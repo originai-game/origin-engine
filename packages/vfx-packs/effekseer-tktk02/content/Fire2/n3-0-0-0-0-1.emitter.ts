@@ -146,6 +146,5 @@ export default file.particles({
       "kind": "off"
     }
   },
-  "blend": "additive",
-  "distortion": 0.004
+  "look": {"kind": "distortion", "strength": 0.004}
 });

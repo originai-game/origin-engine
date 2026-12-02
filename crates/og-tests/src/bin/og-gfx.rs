@@ -47,11 +47,18 @@
 //! the frame's submit), which a frame time overlapped with the next
 //! frame's CPU work hides when the CPU is the slower side (the dev build).
 //! An upper bound: the GPU idles between frames and may clock down.
+//! `gpu_low=` is the lowest quarter's frame: what is left of the GPU's
+//! time with another process drawing on the same GPU.
 //! `OG_GFX_MOVE=turn|walk` moves the camera over the timed frames: `turn`
 //! sweeps its target 15 degrees either side about its up axis, `walk`
 //! carries it 3 m back and forth along its view, each once in 120 frames
 //! (what a frame keeps from the last one only while the camera stands
 //! still shows here; the capture is the still camera's).
+//! `OG_GFX_CLOCK=1` runs the clock over the timed frames as a game's
+//! does: each frame one tick on where the scene's update leaves the tick
+//! (drifting clouds, the live sky's refresh).
+//! `OG_GFX_CLOUDS=off` draws the scene without its og.Clouds (with
+//! `OG_GFX_SERIAL`, their cost is the difference).
 //! `OG_GFX_COMPILES=1` compiles on one worker, so each pipeline compiles
 //! alone, and lists every pipeline the first frame made with its
 //! milliseconds, slowest first, then those the frames asked for without
@@ -206,6 +213,9 @@ fn main() {
     std::process::exit(if failed { 1 } else { 0 });
 }
 
+/// What [`time_frames`] measured.
+type Timing = (f64, f64, Option<[f64; 2]>, FrameStats);
+
 /// Renders `frames` frames of a built scene (after its warm-up frames) and
 /// returns the mean wall time and CPU-submit time per frame in ms, the
 /// mean GPU wait per frame (`OG_GFX_SERIAL`; `None` without) and the last
@@ -215,17 +225,23 @@ fn time_frames(
     built: &mut GfxScene,
     first_frame: u32,
     frames: u32,
-) -> Result<(f64, f64, Option<f64>, FrameStats), String> {
+) -> Result<Timing, String> {
     let serial = std::env::var_os("OG_GFX_SERIAL").is_some();
+    let clock = std::env::var_os("OG_GFX_CLOCK").is_some();
+    let mut tick = built.scene.frame.tick;
     let t = Instant::now();
     let mut cpu = 0.0;
-    let mut gpu = 0.0;
+    let mut gpu = Vec::new();
     let mut stats = FrameStats::default();
     let still = built.scene.frame.camera;
     for f in 0..frames {
         if let Some(update) = built.update {
             update(&mut built.scene, first_frame + f);
         }
+        if clock && built.scene.frame.tick == tick {
+            built.scene.frame.tick += 1;
+        }
+        tick = built.scene.frame.tick;
         move_camera(&mut built.scene.frame.camera, &still, f)?;
         let c = Instant::now();
         stats = renderer
@@ -235,7 +251,7 @@ fn time_frames(
         if serial {
             let w = Instant::now();
             renderer.wait_idle().map_err(|e| e.to_string())?;
-            gpu += w.elapsed().as_secs_f64();
+            gpu.push(w.elapsed().as_secs_f64());
         }
     }
     renderer.wait_idle().map_err(|e| e.to_string())?;
@@ -243,7 +259,9 @@ fn time_frames(
     let ms = t.elapsed().as_secs_f64() * 1000.0 / frames as f64;
     renderer.finish_stats(&mut stats);
     let per_frame = |s: f64| s * 1000.0 / frames as f64;
-    Ok((ms, per_frame(cpu), serial.then(|| per_frame(gpu)), stats))
+    gpu.sort_by(f64::total_cmp);
+    let gpu = serial.then(|| [per_frame(gpu.iter().sum()), gpu[gpu.len() / 4] * 1000.0]);
+    Ok((ms, per_frame(cpu), gpu, stats))
 }
 
 /// Timed frame `f`'s camera under `OG_GFX_MOVE`: `still` turned or walked.
@@ -348,6 +366,11 @@ fn run(
                     .set_vertex_encoding(mesh, og_render::VertexEncoding::Compact);
             }
         }
+    }
+    match std::env::var("OG_GFX_CLOUDS").as_deref() {
+        Ok("off") => built.scene.atmosphere.clouds = None,
+        Err(_) => {}
+        Ok(other) => return Err(format!("OG_GFX_CLOUDS={other}: off")),
     }
     if std::env::var_os("OG_GFX_DEBUG_AO").is_some() {
         built.scene.frame.debug = og_render::DebugView::AmbientOcclusion;
@@ -458,8 +481,8 @@ fn run(
     }
     if let Some((ms, cpu, gpu, last)) = &timing {
         let _ = write!(line, " frame={ms:.3}ms cpu={cpu:.3}ms");
-        if let Some(gpu) = gpu {
-            let _ = write!(line, " gpu={gpu:.3}ms");
+        if let Some([gpu, low]) = gpu {
+            let _ = write!(line, " gpu={gpu:.3}ms gpu_low={low:.3}ms");
         }
         let _ = write!(line, " ({frames} frames)");
         // GPU culling's occlusion uses the frame before's visibility: the
@@ -595,7 +618,6 @@ fn features_off(g: &mut GfxScene) {
     post.ao = None;
     post.ssr = None;
     post.gi = None;
-    post.gi_probes = None;
 }
 
 /// The defaults [`features_off`] took away, back.
@@ -608,7 +630,6 @@ fn defaults_on(g: &mut GfxScene) {
     post.ao = d.ao;
     post.ssr = d.ssr;
     post.gi = d.gi;
-    post.gi_probes = d.gi_probes;
 }
 
 /// Four local lights around the camera's target (alternating point and
@@ -693,9 +714,6 @@ const VARIANTS: &[Variant] = &[
     }),
     ("motion blur", |g| {
         g.scene.look.post.motion_blur = Some(og_render::MotionBlur::default())
-    }),
-    ("god rays", |g| {
-        g.scene.look.post.god_rays = Some(og_render::GodRays::default())
     }),
     ("grading (LUT, vignette, aberration, grain)", |g| {
         og_tests::stage::grade::grade(&mut g.scene)
@@ -898,6 +916,17 @@ fn effect_table(frames: u32, only: Option<&str>) -> Result<String, String> {
         }),
         ("water-fluid-3d", "3D fluid surface (screen space)", |g| {
             g.scene.world.fluids_3d.clear()
+        }),
+        (
+            "gi-probes",
+            "the irradiance field (3 cascades traced and gathered)",
+            |g| g.scene.look.post.gi = None,
+        ),
+        ("gi-light-volume", "a live irradiance region", |g| {
+            g.scene.lighting.live_regions.clear()
+        }),
+        ("gi-ssgi", "screen-space GI over the field", |g| {
+            g.scene.frame.quality.ssgi = false
         }),
     ];
     for (scene, label, strip) in effect_rows {

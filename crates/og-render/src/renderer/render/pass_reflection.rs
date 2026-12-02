@@ -27,7 +27,7 @@ pub(super) struct ReflectionPlan<'f> {
     pub(super) reflections: &'f [(usize, Camera, frame::CameraFrame, Mat4, (u32, u32))],
     pub(super) terrain_draws: &'f [terrain::TerrainDraw],
     pub(super) scatter_batches: &'f scatter::ScatterBatches,
-    pub(super) grass_frame: &'f grass::GrassFrame,
+    pub(super) grass_frame: &'f blades::GrassFrame,
     pub(super) reflection_blended: &'f [DrawList],
     /// Each pass's view of the meshlet dispatch (0: none), and the
     /// frame's batches it draws.
@@ -69,7 +69,7 @@ impl Renderer {
                 b: c.z as f64,
                 a: 1.0,
             },
-            Background::Sky | Background::Procedural { .. } => wgpu::Color::BLACK,
+            Background::Sky | Background::Procedural => wgpu::Color::BLACK,
         };
         let target = self.graph.view(post::reflection_target(k as u8, ""));
         let (view, resolve_target) = if self.samples > 1 {
@@ -176,7 +176,7 @@ impl Renderer {
             let n = n + self.world.grass.get().map_or(Default::default(), |x| {
                 x.draw(
                     &mut pass,
-                    grass::GrassPass::Lit,
+                    blades::GrassPass::Lit,
                     grass_frame,
                     Some(fx),
                     f32::INFINITY,
@@ -188,7 +188,7 @@ impl Renderer {
         let sky = match scene.lighting.background() {
             _ if scene.atmosphere.clouds.is_some() => self.sky.sky_look_pipeline.get(),
             Background::Sky => self.sky.sky_pipeline.get(),
-            Background::Procedural { .. } => self.sky.sky_look_pipeline.get(),
+            Background::Procedural => self.sky.sky_look_pipeline.get(),
             Background::Color(_) => None,
         };
         if let Some(sky) = sky {
@@ -249,7 +249,7 @@ pub(super) struct ReflectionBindIn<'f> {
     pub lit_skinned_standard: &'f [Option<&'f wgpu::RenderPipeline>],
     pub terrain_draws: &'f [terrain::TerrainDraw],
     pub scatter_batches: &'f scatter::ScatterBatches,
-    pub grass_frame: &'f grass::GrassFrame,
+    pub grass_frame: &'f blades::GrassFrame,
 }
 
 impl Pass for ReflectionPass {

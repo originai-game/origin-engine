@@ -50,5 +50,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-suzuki01/textures/glow"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

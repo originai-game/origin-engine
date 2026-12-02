@@ -94,7 +94,10 @@ pub(super) fn extract(world: &World, rs: &mut RenderState) -> Vec<(u64, u32)> {
                     .collect(),
                 texture: None,
                 uv: RibbonUv::Stretch,
-                blend: og_render::ParticleBlend::Alpha,
+                look: og_render::FxLook::Emissive {
+                    opacity: 1.0,
+                    exposure_weight: 1.0,
+                },
                 effect: None,
             });
         }

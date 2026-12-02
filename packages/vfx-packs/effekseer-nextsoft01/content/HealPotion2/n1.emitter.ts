@@ -239,5 +239,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-nextsoft01/textures/Fog001"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

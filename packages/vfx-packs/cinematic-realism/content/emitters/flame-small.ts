@@ -9,7 +9,9 @@ export default file.particles({
       0
     ]
   },
-  "blend": "additive",
+  "look": {
+    "kind": "emissive"
+  },
   "color": [
     1.0499999523162842,
     1.0499999523162842,

@@ -1,12 +1,11 @@
 //! What the scenes stand on: a checker ([`ground`]), packed dirt and
-//! patchy grass ([`terrain`]), a plain untextured plane ([`plain_ground`]),
-//! and grass running out to hills round the scene's own ground
-//! ([`meadow`]).
+//! patchy grass ([`terrain`]), and grass running out to hills round the
+//! scene's own ground ([`meadow`]).
 
 use crate::stage::kit;
 use crate::stage::textures::{smooth, texture, tiling_fbm};
-use glam::{Mat4, Vec2, Vec3};
-use og_render::{ColorSpace, Material, RenderScene, StandardMaterial, shapes};
+use glam::{Mat4, Vec2};
+use og_render::{ColorSpace, Material, RenderScene, shapes};
 
 /// A checker ground `size` metres square at y = 0, its cells `cell_m`
 /// metres, of `roughness`: what a measurement reads distances and edges
@@ -45,17 +44,6 @@ pub fn terrain(scene: &mut RenderScene, size: f32) {
     });
     let mesh = scene.add_mesh(shapes::plane(size, size / 4.0));
     scene.add_instance(mesh, material, Mat4::IDENTITY);
-}
-
-/// A flat, untextured ground plane of `size` metres at height 0.
-pub fn plain_ground(scene: &mut RenderScene, size: f32, color: Vec3) {
-    let plane = scene.add_mesh(shapes::plane(size, 1.0));
-    let m = scene.add_standard_material(StandardMaterial {
-        color,
-        roughness: 0.9,
-        ..Default::default()
-    });
-    scene.add_instance(plane, m, Mat4::IDENTITY);
 }
 
 /// The kit's grass 520 m across at height `y`, round the scene's own

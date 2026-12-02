@@ -66,7 +66,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0,
       "life": 0.5
@@ -116,7 +116,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0,
       "life": 0.5
@@ -170,7 +170,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0,
       "life": 0.5
@@ -220,7 +220,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0,
       "life": 0.5
@@ -274,7 +274,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0,
       "life": 0.5
@@ -324,7 +324,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0,
       "life": 0.5
@@ -378,7 +378,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0,
       "life": 0.5
@@ -428,7 +428,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0,
       "life": 0.5
@@ -478,7 +478,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0167,
       "life": 0.5
@@ -532,7 +532,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0167,
       "life": 0.5
@@ -589,7 +589,7 @@ export default file.vfx({
           0.0104,
           0.502
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.05,
       "life": 0.5
@@ -638,7 +638,7 @@ export default file.vfx({
           2.5,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0167,
       "rotate": [
@@ -692,7 +692,7 @@ export default file.vfx({
           2.5,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0183,
       "rotate": [
@@ -746,7 +746,7 @@ export default file.vfx({
           2.5,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.02,
       "rotate": [
@@ -800,7 +800,7 @@ export default file.vfx({
           2.5,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0217,
       "rotate": [
@@ -858,7 +858,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0833,
       "offset": [
@@ -926,7 +926,7 @@ export default file.vfx({
           0.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0833,
       "offset": [
@@ -974,7 +974,7 @@ export default file.vfx({
           1.0,
           0.7529
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.1,
       "life": 0.45
@@ -1007,7 +1007,7 @@ export default file.vfx({
           0.0104,
           0.502
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.1,
       "life": 0.45

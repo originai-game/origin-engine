@@ -105,6 +105,16 @@ macro_rules! __og_host_bindings_present {
                     desc.as_deref(),
                 ))
             }
+            fn og_render_set_geometry_foliage(
+                &self,
+                world: u32,
+                geometry: f64,
+                desc: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_render_set_geometry_foliage(
+                    world, geometry, &desc,
+                ))
+            }
             fn og_render_update_geometry(
                 &self,
                 world: u32,

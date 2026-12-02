@@ -41,8 +41,7 @@ pub fn dim_scene() -> RenderScene {
     scene.lighting.environment = Environment {
         sky: ProceduralSky {
             sun_direction: sun,
-            sun_color: Vec3::new(1.0, 0.7, 0.45),
-            look: None,
+            ..ProceduralSky::default()
         },
         ..Environment::default()
     };

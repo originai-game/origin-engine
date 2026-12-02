@@ -31,4 +31,4 @@ pub(crate) trait GroundDraw {
 
 pub(crate) const TERRAIN_WGSL: &str = wgsl!("terrain.wgsl");
 /// The blades' shared WGSL (after wind_common.wgsl).
-pub(crate) const GRASS_COMMON_WGSL: &str = wgsl!("grass_common.wgsl");
+pub(crate) const GRASS_COMMON_WGSL: &str = wgsl!("cover_blades_common.wgsl");

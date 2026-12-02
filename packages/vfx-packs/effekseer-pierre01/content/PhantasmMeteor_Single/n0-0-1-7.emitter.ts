@@ -106,7 +106,7 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-pierre01/textures/Smoke"
   },
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "effect": {
     "$ogRef": "base/vfx/effekseer-pierre01/PhantasmMeteor_Single/n0-0-1-7.effect"
   }

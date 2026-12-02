@@ -47,7 +47,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.0,
       "rotate": [
@@ -97,7 +97,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 1.0,
       "rotate": [
@@ -147,7 +147,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 2.0,
       "rotate": [
@@ -233,7 +233,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 3.0,
       "rotate": [
@@ -319,7 +319,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 4.3333,
       "rotate": [
@@ -405,7 +405,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 5.6667,
       "rotate": [
@@ -491,7 +491,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 7.0,
       "rotate": [
@@ -577,7 +577,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 8.3333,
       "rotate": [

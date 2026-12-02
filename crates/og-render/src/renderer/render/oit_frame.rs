@@ -34,7 +34,8 @@ impl Renderer {
         }: PlanOitFrameInputs<'_>,
     ) -> PlanOitFrameOutputs {
         // Order-independent transparency (oit.rs): the main camera's
-        // blended meshes, billboards, alpha particles and alpha strips go
+        // blended meshes, billboards, and particles and strips of an
+        // ordered look go
         // to its OIT pass, whose pipelines are made here for every blended
         // surface of the frame (a debug view keeps the sorted blending:
         // its channels are not colours to weight).
@@ -48,13 +49,14 @@ impl Renderer {
         for r in ribbon_frame
             .runs
             .iter()
-            .filter(|r| r.layer.is_none() && r.blend == ParticleBlend::Alpha)
+            .filter(|r| r.layer.is_none() && r.look.ordered())
         {
+            let look = r.look;
             let src = match (r.points, r.hook) {
-                (true, Some(h)) => oit::Source::StripHook(h),
-                (true, None) => oit::Source::Strip,
-                (false, Some(h)) => oit::Source::RibbonHook(h),
-                (false, None) => oit::Source::Ribbon,
+                (true, Some(h)) => oit::Source::StripHook(look, h),
+                (true, None) => oit::Source::Strip(look),
+                (false, Some(h)) => oit::Source::RibbonHook(look, h),
+                (false, None) => oit::Source::Ribbon(look),
             };
             if !oit_strips.contains(&src) {
                 oit_strips.push(src);

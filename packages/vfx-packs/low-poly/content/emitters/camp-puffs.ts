@@ -60,9 +60,10 @@ export default file.particles({
     "kind": "mesh",
     "mesh": ref("base/vfx/low-poly/models/puff")
   },
-  "lit": true,
-  "roughness": 0.38,
-  "blend": "alpha",
+  "look": {
+    "kind": "surface",
+    "roughness": 0.38
+  },
   "colorOverLife": [
     [
       0,

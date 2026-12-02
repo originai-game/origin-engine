@@ -5,7 +5,6 @@ export default file.particles({
     -18,
     18
   ],
-  "blend": "alpha",
   "color": [
     0.1599999964237213,
     0.15000000596046448,
@@ -61,7 +60,6 @@ export default file.particles({
     2.200000047683716,
     3.4000000953674316
   ],
-  "lit": true,
   "maxParticles": 96,
   "noise": {
     "frequency": 0.6000000238418579,

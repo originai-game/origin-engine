@@ -34,7 +34,7 @@ impl Renderer {
             .iter()
             .map(|b| match b.shader {
                 Some(sh) => self.cache.hook_shadow_pipelines[&(sh, b.faces, true)].get(),
-                None => self.shadows.shadow_pipelines[&(b.faces, true, b.dissolve)].get(),
+                None => self.shadows.shadow_pipelines[&(b.faces, true, b.shadow_cut())].get(),
             })
             .collect();
         let prepass_skinned: Vec<Option<&wgpu::RenderPipeline>> = if prepass {

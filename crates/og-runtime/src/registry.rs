@@ -340,7 +340,7 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: "og.LightMask2D",
         enable: |_, _| Ok(()),
     },
-    // R3: screen-space GI's settings, read by extraction alone: a world
+    // R3: global illumination's settings, read by extraction alone: a world
     // that never names them keeps its type table and hash.
     Lazy {
         name: crate::present::fx::GLOBAL_ILLUMINATION,
@@ -349,11 +349,6 @@ pub(crate) const LAZY: &[Lazy] = &[
     // The lens flare's settings, read by extraction alone.
     Lazy {
         name: crate::present::fx::LENS_FLARE,
-        enable: |_, _| Ok(()),
-    },
-    // R3: realtime light volumes, read by extraction alone.
-    Lazy {
-        name: crate::present::probes::REALTIME_LIGHT_VOLUME,
         enable: |_, _| Ok(()),
     },
     // R12: the runtime's before-tick hook reads and writes them
@@ -431,13 +426,8 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: crate::present::feel::vcam::DROPPED,
         enable: |w, _| crate::present::feel::vcam::enable(w, crate::present::feel::vcam::DROPPED),
     },
-    // R4: the physical sky and the clouds, read by extraction alone (no
-    // system is granted them): a world without them keeps its type table
-    // and hash.
-    Lazy {
-        name: "og.PhysicalSky",
-        enable: |_, _| Ok(()),
-    },
+    // R4: the clouds, read by extraction alone (no system is granted them):
+    // a world without them keeps its type table and hash.
     Lazy {
         name: "og.Clouds",
         enable: |_, _| Ok(()),

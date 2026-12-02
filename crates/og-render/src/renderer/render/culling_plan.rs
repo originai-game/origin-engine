@@ -65,8 +65,8 @@ impl Renderer {
         }: PlanCullingInputs<'_>,
     ) -> PlanCullingOutputs {
         // The passes this frame can cull at most: the camera, the
-        // occluders, the planar reflection, the cascades and the shadowed
-        // local lights' faces (of the lights the quality lets cast, the
+        // occluders, the planar reflection, the cascades and the far static
+        // view and the shadowed local lights' faces (of the lights the quality lets cast, the
         // most faces as many of them as it shadows can take: lights_stage.rs
         // picks which). The buffers must fit them; `encode` sizes them for
         // the frame's actual passes and regrows when that grows.
@@ -90,7 +90,7 @@ impl Renderer {
             + ground_redraw as usize
             + reflection.is_some() as usize
             + if scene.lighting.light.cast_shadows {
-                self.frame_cascades(scene) as usize
+                self.frame_cascades(scene) as usize + quality.far_shadows as usize
             } else {
                 0
             }

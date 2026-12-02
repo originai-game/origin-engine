@@ -36,7 +36,7 @@ pub fn shader_sources() -> Vec<ShaderSource> {
     crate::systems::shader_sources(&mut add);
     drop(add);
     crate::systems::crowd::subgroup_shader_sources(&mut out);
-    crate::systems::vegetation::vertex_storage_shader_sources(&mut out);
+    crate::systems::cover::vertex_storage_shader_sources(&mut out);
     crate::systems::terrain::vertex_storage_shader_sources(&mut out);
     shaders::with_variants(out)
 }
@@ -47,10 +47,14 @@ pub(crate) const SHELTER_SLOT: usize = CASCADES + og_render_data::clusters::SHAD
 /// The shadow pass slot of the grounded ground's height map (ground_heights.rs
 /// `ground_view`), after the shelter map's.
 pub(crate) const GROUND_SLOT: usize = SHELTER_SLOT + 1;
+/// The shadow pass slot of the sun's far static view (shadow_fit.rs
+/// `fit_far`), after the ground's height map's; also its static cache
+/// layer (shadow_cache.rs).
+pub(crate) const FAR_SLOT: usize = GROUND_SLOT + 1;
 /// Uniform slots of the shadow passes (dynamic offsets): the cascades, the
-/// local lights' tiles, the weather occlusion map, then the ground's height
-/// map.
-pub(crate) const SHADOW_SLOTS: usize = GROUND_SLOT + 1;
+/// local lights' tiles, the weather occlusion map, the ground's height
+/// map, then the far static view.
+pub(crate) const SHADOW_SLOTS: usize = FAR_SLOT + 1;
 /// A shadow pass slot's stride: its uniform rounded up to the dynamic
 /// offset alignment.
 pub(crate) const SHADOW_SLOT_STRIDE: u64 =

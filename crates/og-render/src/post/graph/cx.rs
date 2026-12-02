@@ -18,7 +18,8 @@ pub(in crate::post) struct BindCx<'a> {
     pub graph: &'a FrameGraph,
     pub passes: &'a PostPasses,
     pub persistent: &'a Persistent,
-    pub probes: &'a wgpu::Buffer,
+    /// The irradiance field's buffer and moments atlas (field.rs).
+    pub field: (&'a wgpu::Buffer, &'a wgpu::TextureView),
     /// The frame's passes.
     pub frame: &'a [FramePass],
     pub cfg: &'a GraphConfig,

@@ -5,7 +5,6 @@ export default file.particles({
     -12,
     12
   ],
-  "blend": "alpha",
   "color": [
     0.6000000238418579,
     0.7599999904632568,

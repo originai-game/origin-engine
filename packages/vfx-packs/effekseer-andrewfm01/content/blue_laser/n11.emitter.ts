@@ -72,5 +72,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-andrewfm01/textures/orb_colored"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

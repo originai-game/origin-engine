@@ -91,5 +91,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-andrewfm01/textures/smoke_tex"
   },
-  "blend": "alpha"
+  "look": {"kind": "emissive", "opacity": 1}
 });

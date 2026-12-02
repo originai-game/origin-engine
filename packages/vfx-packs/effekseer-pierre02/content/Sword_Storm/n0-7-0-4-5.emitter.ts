@@ -97,6 +97,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-pierre02/textures/ExperimentalBlur"
   },
-  "blend": "alpha",
-  "distortion": 0.02
+  "look": {"kind": "distortion", "strength": 0.02}
 });

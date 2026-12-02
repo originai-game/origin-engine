@@ -111,7 +111,7 @@ function build(world: World): void {
   }
 
   const sun = must(world.spawn({ name: "sun", quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0.3, y: -0.8, z: 0.4 }) }));
-  must(world.insert(sun, og.DirectionalLight, { intensity: 2.6, castShadow: true }));
+  must(world.insert(sun, og.DirectionalLight, { intensity: 0.87, castShadow: true }));
   must(world.resource(og.RenderSettings)).sky = true;
   const cam = must(world.resource(og.Camera));
   cam.position = { x: START.x, y: ground + 4, z: START.z - 8 };

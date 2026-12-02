@@ -17,7 +17,7 @@ fn cloud_radius() -> f32 {
   return frame.clouds[CLOUD_ON].y;
 }
 
-// The sea-level height of world y 0 (og.PhysicalSky's altitude): the
+// The sea-level height of world y 0 (og.Sky's altitude): the
 // clouds' sunlight and the ground below them read it.
 fn cloud_sea() -> f32 {
   return frame.clouds[CLOUD_CLEAR].w;
@@ -235,6 +235,100 @@ fn clouds_over(d: vec3<f32>, pixel: vec2<f32>, ndc: vec2<f32>, temporal_dither: 
   return CloudMarch(mix(column.layer, deck, seen), mix(column.depth, deck_depth, seen), column.limit, column.own);
 }
 
+// The volumetric layers' bounds (clouds/bounds.rs, cloud_bounds.wgsl): over
+// the field's period, a pyramid of each layer's (lo, hi), the heights its
+// cloud's envelope stands between within some 200 m of a texel (lo over hi:
+// none), down to the whole field in one texel; on the second level, b, how
+// many of its texels away the nearest one with cloud is. Read from its second level
+// on (its first is each column's own), only while the baked maps hold the
+// frame's clouds (frame.clouds[CLOUD_MARCH].x).
+@group(1) @binding(11) var cloud_bounds: texture_2d_array<f32>;
+
+// Layer `layer`'s bounds over the texel of level `level` that holds the
+// field's point `xz`.
+fn cloud_bounds_at(layer: u32, xz: vec2<f32>, level: i32) -> vec2<f32> {
+  return textureLoad(cloud_bounds, cloud_bounds_texel(xz, level), layer, level).rg;
+}
+
+// The texel of the bounds' level `level` that holds the field's point `xz`.
+fn cloud_bounds_texel(xz: vec2<f32>, level: i32) -> vec2<i32> {
+  let size = vec2<i32>(textureDimensions(cloud_bounds, level));
+  let p = vec2<i32>(floor(fract(xz / cloud_period()) * vec2<f32>(size)));
+  return clamp(p, vec2<i32>(0), size - 1);
+}
+
+// Where along unit `d` from altitude `viewer`, within `start` to `end`
+// metres, the ray first and last stands between the heights `lo` and `hi`
+// (x over y: never).
+fn cloud_band(viewer: f32, d: vec3<f32>, radius: f32, lo: f32, hi: f32, start: f32, end: f32) -> vec2<f32> {
+  let outer = cloud_sphere_h(viewer, d, hi, radius);
+  var s = start;
+  var e = end;
+  if (viewer >= hi) {
+    if (outer.y <= 0.0) { return vec2<f32>(1.0, 0.0); }
+    s = max(s, outer.x);
+  }
+  e = min(e, outer.y);
+  // Under `lo` over (inner.x, inner.y).
+  let inner = cloud_sphere_h(viewer, d, lo, radius);
+  if (inner.y > 0.0 && inner.y > inner.x) {
+    if (s > inner.x && s < inner.y) { s = inner.y; }
+    if (e > inner.x && e < inner.y) { e = inner.x; }
+  }
+  return vec2<f32>(s, e);
+}
+
+// How far along `ray` from `t` metres, at the field's point `xz` of layer
+// `layer` where the march strides `stride`, its bounds say no cloud stands:
+// the farther of where the ray leaves the texel some four strides wide that
+// holds the point, or first comes between the heights its cloud stands
+// between in it, and where it has crossed the field as far as the nearest
+// cloud (`t`: cloud may stand there).
+fn cloud_bounds_run(layer: u32, ray: CloudRay, t: f32, xz: vec2<f32>, stride: f32) -> f32 {
+  let top = i32(textureNumLevels(cloud_bounds)) - 1;
+  let first = cloud_period() / f32(textureDimensions(cloud_bounds, 0).x);
+  let level = clamp(i32(ceil(log2(4.0 * stride / first))), 1, top);
+  let w = first * exp2(f32(level));
+  let b = cloud_bounds_at(layer, xz, level);
+  let cell = floor(xz / w) * w;
+  let to = select(cell, cell + w, ray.d.xz > vec2<f32>(0.0));
+  let across = select(vec2<f32>(1e9), (to - xz) / ray.d.xz, abs(ray.d.xz) > vec2<f32>(1e-6));
+  let leave = t + max(min(across.x, across.y), 0.0);
+  // How far across the field the nearest cloud stands from the second
+  // level's texel that holds the point (its reach, less that texel's and
+  // the cloud's own half widths): the ray runs clear while it crosses less.
+  let second = first * 2.0;
+  let reach = max(textureLoad(cloud_bounds, cloud_bounds_texel(xz, 1), layer, 1).b - 1.5, 0.0) * second;
+  let clear = t + reach / max(length(ray.d.xz), 1e-4);
+  if (b.x > b.y) { return max(leave, clear); }
+  let band = cloud_band(ray.viewer, ray.d, cloud_radius(), b.x, b.y, t, leave);
+  return max(select(band.x, leave, band.x >= band.y), clear);
+}
+
+// Whether layer `layer`'s bounds hold cloud at the field's point `at` (x,
+// the height, z): its key's samples (clouds_light.wgsl) read none where not.
+fn cloud_bounded(layer: u32, at: vec3<f32>) -> bool {
+  let b = cloud_bounds_at(layer, at.xz, 1);
+  return at.y >= b.x && at.y <= b.y;
+}
+
+// The march's stride through clear air `t` metres out: `grow` of the
+// distance, longer still past CLOUD_FAR (where the air takes the clouds'
+// detail and a stride is a sliver of a pixel's height), within `least` and
+// `most`.
+fn cloud_stride(t: f32, grow: f32, least: f32, most: f32) -> f32 {
+  return min(max(t * grow * (1.0 + t / CLOUD_FAR), least), most);
+}
+
+// How far out the march's strides grow faster than the distance
+// (cloud_stride): some 40 km, where the aerial perspective has taken half
+// of a cloud's contrast.
+const CLOUD_FAR: f32 = 40000.0;
+
+// How far the march moves (of the scale: 54 m at the default) before it
+// reads again what lights a sample from round it (cloud_layer_march).
+const CLOUD_AROUND: f32 = 0.006;
+
 // The fine steps to a stride inside a cloud (cloud_layer_march).
 const CLOUD_FINE: u32 = 5u;
 
@@ -305,7 +399,9 @@ fn cloud_field_at(layer: u32, ray: CloudRay, p: vec3<f32>, h: f32) -> vec3<f32> 
 
 // Volumetric layer `layer` along `ray` from `start` to `end` metres: the
 // march (Schneider 2015's, its strides through clear air and fine steps in
-// a cloud), each sample lit by the key through the cloud towards it (its
+// a cloud; with the maps, only where the ray stands within the layer's
+// bounds, and across the air they say no cloud stands in at once), each
+// sample lit by the key through the cloud towards it (its
 // first tens of metres sampled, the rest its Beer shadow map, the layers
 // over it their shadow maps, and under a low sun a few samples more) and
 // by the sky and the ground through the cloud over and under it (the
@@ -327,17 +423,35 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
   // aerial angles.
   let least = active_thick / (0.6 * steps);
   let max_stride = max(active_thick * 0.45, least);
-  var t = start + min(max(start * grow, least), max_stride) * ray.jitter;
+  let mapped = c[CLOUD_MARCH].x > 0.5;
+  var last = end;
+  var first = start;
+  if (mapped) {
+    let whole = cloud_bounds_at(layer, vec2<f32>(0.0), i32(textureNumLevels(cloud_bounds)) - 1);
+    let band = cloud_band(ray.viewer, d, radius, whole.x, whole.y, start, end);
+    if (whole.x > whole.y || band.x >= band.y) { return CloudSpan(vec3<f32>(0.0), 1.0, start); }
+    first = band.x;
+    last = band.y;
+  }
+  var t = first + cloud_stride(first, grow, least, max_stride) * ray.jitter;
   var dt = least;
-  var dt0 = min(max(t * grow, least), max_stride) / f32(CLOUD_FINE);
+  var dt0 = cloud_stride(t, grow, least, max_stride) / f32(CLOUD_FINE);
   var fine = 0u;
   var strode = true;
   var lengthened = false;
   var recross = 0.0;
   var transmittance = 1.0;
+  // What lights a sample from round it, read again only once the march has
+  // moved CLOUD_AROUND on from where it was last read (its reads are spread
+  // over twice that): the layers over it's beam, its baked sky, the other
+  // layers' depths over and under it.
+  var around_at = vec3<f32>(1e9);
+  var over_through = 1.0;
+  var sky_moments = vec4<f32>(0.0);
+  var others = vec2<f32>(0.0);
+  let around = CLOUD_AROUND * frame.clouds[CLOUD_FIELD].x;
   var scattered = vec3<f32>(0.0);
   var depth = 0.0;
-  let mapped = c[CLOUD_MARCH].x > 0.5;
   let flash = c[CLOUD_FLASH];
   let flash_at = vec3<f32>(flash.x - frame.view_pos.x, radius + flash.y + frame.origin.y, flash.z - frame.view_pos.z);
   let span = max(end - start, 1.0);
@@ -351,15 +465,28 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
   }
   let fog_far = cloud_fog(d, 5000.0);
   for (var i = 0u; i < u32(steps) * 8u; i++) {
-    if (t >= end) { break; }
+    if (t >= last) { break; }
     let p = o + d * t;
     let h = cloud_height_at(ray.viewer, d, t, p, radius);
     let at = cloud_field_at(layer, ray, p, h);
     if (fine == 0u) {
+      let stride = cloud_stride(t, grow, least, max_stride);
+      // Across the air the bounds say no cloud stands in, whole strides
+      // at once (so a pixel's samples keep their dither), and at least the
+      // one stride from a sample the bounds hold no cloud at, without its
+      // column read (which would find none there).
+      if (mapped) {
+        let run = cloud_bounds_run(layer, ray, t, at.xz, stride);
+        let skip = max(floor((run - t) / stride), select(0.0, 1.0, run > t));
+        if (skip >= 1.0) {
+          t += skip * stride;
+          strode = true;
+          continue;
+        }
+      }
       let far_col = cloud_column(layer, at, false);
       let far_y = h - far_col.low;
       let far_profile = cloud_profile(far_col, far_y);
-      let stride = min(max(t * grow, least), max_stride);
       if (far_profile <= 0.0 || far_profile <= cloud_coarse(far_col, at, cloud_up(far_col, far_y), stride * 0.5, CLOUD_COARSE_MIP)) {
         t += stride;
         strode = true;
@@ -370,14 +497,16 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
       lengthened = false;
       fine = CLOUD_FINE + 1u;
       if (strode) {
-        t = max(t - stride, start) + dt * ray.jitter;
+        t = max(t - stride, first) + dt * ray.jitter;
         strode = false;
         continue;
       }
     }
-    dt0 = min(max(t * grow, least), max_stride) / f32(CLOUD_FINE);
+    dt0 = cloud_stride(t, grow, least, max_stride) / f32(CLOUD_FINE);
     let near_w = smoothstep(0.25, 0.70, transmittance);
-    let col = cloud_column(layer, at, detail && near_w > 0.25);
+    // The map between its texels by a cubic while a texel of it spans four
+    // of the march's (beyond, its bilinear kinks are under a texel).
+    let col = cloud_column(layer, at, detail && near_w > 0.25 && 4.0 * t * ray.spread < cloud_period() / f32(textureDimensions(cloud_map).x));
     let y = h - col.low;
     let profile = cloud_profile(col, y);
     var cloud = vec3<f32>(0.0);
@@ -404,9 +533,15 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
         let hf_s = clamp(hf, 0.0, 1.0);
         sun_here = mix(mix(sun_at[0], sun_at[1], hf_s), mix(sun_at[2], sun_at[3], hf_s), along);
       }
-      sun_here *= cloud_over_through(layer, ray, p, h);
+      if (mapped && distance(at, around_at) > around) {
+        around_at = at;
+        over_through = cloud_over_through(layer, ray, p, h);
+        sky_moments = cloud_baked_soft(layer + 2u, at.xz, 2.0 * around);
+        others = vec2<f32>(cloud_others_depth(layer, ray, p, true), cloud_others_depth(layer, ray, p, false));
+      }
+      sun_here *= over_through;
       // The key through the cloud towards it (clouds_light.wgsl).
-      let key = cloud_key_depth(layer, ray, p, h, lit.to_light, detail && near_w > 0.4 && t < 6000.0);
+      let key = cloud_key_depth(layer, ray, p, h, lit.to_light, detail && near_w > 0.4 && t < 6000.0, cloud_light_samples(transmittance, t));
       let within = mix(0.6, 1.0, smoothstep(0.0, 0.3, cloud.y));
       var sun = sun_here * cloud_sunlit(key.x, key.y, key.z, lit.phase, within, lit.cos_t);
       if (flash.w > 0.0) {
@@ -422,12 +557,12 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
       var tau_down = 0.0;
       var column_depth = 0.0;
       if (mapped) {
-        let sky = cloud_baked_soft(layer + 2u, at.xz, 0.012 * frame.clouds[CLOUD_FIELD].x);
+        let sky = sky_moments;
         tau_up = cloud_slab(sky, hf).x;
         tau_down = max(sky.r - tau_up, 0.0);
         column_depth = sky.r;
-        tau_up += cloud_others_depth(layer, ray, p, true);
-        tau_down += cloud_others_depth(layer, ray, p, false);
+        tau_up += others.x;
+        tau_down += others.y;
       } else {
         let solid = l0.y * col.kind.erode.z * 0.7 * cloud_ease(col.inside / CLOUD_SIDE);
         tau_up = solid * max(col.top - y, 0.0);
@@ -444,7 +579,7 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
       if (t < 5000.0) { fog = cloud_fog(d, t); }
       let s = mix((sun + ambient) * c[CLOUD_LOOK].rgb * (1.0 - frame.view_up.w), fog.rgb, fog.a) * sigma;
       // Clip the final step cleanly at `end` (opaque terrain / mountain / aircraft surface).
-      dt = min(min(dt, max(CLOUD_STEP_TAU / sigma, dt0 * 0.125)), max(end - t, 0.0));
+      dt = min(min(dt, max(CLOUD_STEP_TAU / sigma, dt0 * 0.125)), max(last - t, 0.0));
       let seg = exp(-sigma * dt);
       scattered += transmittance * (s - s * seg) / sigma;
       depth += (t + 0.5 * dt) * transmittance * (1.0 - seg);
@@ -453,7 +588,7 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
       dt = dt0 * (1.0 + 2.5 * (1.0 - transmittance));
     } else {
       if (t >= recross) {
-        let clear = min(cloud_clear(col, cloud.z), min(max(t * grow, least), max_stride));
+        let clear = min(cloud_clear(col, cloud.z), cloud_stride(t, grow, least, max_stride));
         let fine_step = dt0 * (1.0 + 2.5 * (1.0 - transmittance));
         lengthened = clear > fine_step * 1.2;
         dt = max(fine_step, clear);

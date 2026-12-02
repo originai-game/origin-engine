@@ -14,7 +14,7 @@ export default file.effect({
       ]
     ]
   },
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "doubleSided": true,
   "main": {
     "texture": ref("base/vfx/effekseer-starter/textures/Particle02-b223f51c"),

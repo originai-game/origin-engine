@@ -55,6 +55,7 @@ impl Prepared {
 
 /// Build after the complete content graph and field snapshots are available.
 /// Imported FX already carry native fields and need no author evaluation.
+/// Every bad source is reported together, one line each.
 pub(crate) fn prepare(sources: &mut [Source], graph: &source_content::Graph) -> Result<(), String> {
     use source_schemas::procedural::{EffectInput, ParticlesInput, VfxInput};
     let builtins: BTreeSet<_> = sources
@@ -75,12 +76,13 @@ pub(crate) fn prepare(sources: &mut [Source], graph: &source_content::Graph) -> 
             .map(|o| o.asset.clone())
             .ok_or_else(|| format!("FX reference '{id}' has no checked output"))
     };
+    let mut errors = Vec::new();
     for i in 0..sources.len() {
         let s = &sources[i];
         if s.fx.is_some() || ![&EMITTER, &EFFECT, &vfx::VFX].contains(&s.kind) {
             continue;
         }
-        let prepared = (|| {
+        let prepared: Result<Prepared, String> = (|| {
             let mut value = if s.kind == &EMITTER {
                 let input: ParticlesInput = s.input()?;
                 Prepared::Emitter(Emitter::capture(|links| {
@@ -138,11 +140,20 @@ pub(crate) fn prepare(sources: &mut [Source], graph: &source_content::Graph) -> 
                 }
             }
             Ok(value)
-        })()
-        .map_err(|e: String| format!("{}: {e}", s.path.display()))?;
-        sources[i].fx = Some(prepared);
+        })();
+        match prepared {
+            Ok(prepared) => sources[i].fx = Some(prepared),
+            Err(e) => errors.push(format!("{}: {e}", s.path.display())),
+        }
     }
-    Ok(())
+    match errors.len() {
+        0 => Ok(()),
+        1 => Err(errors.remove(0)),
+        n => Err(format!(
+            "{n} FX sources are invalid:\n{}",
+            errors.join("\n")
+        )),
+    }
 }
 
 fn bind_resources(

@@ -17,10 +17,11 @@ pub const LIBRARY_WGSL: &str = concat!(
 /// the physical sky's scattering (sky_scatter.wgsl) and the air it puts
 /// between the eye and the scene (aerial.wgsl), what the air, the fog and
 /// the water do to a point's light (media.wgsl), the sky of a chosen look
-/// (sky_look.wgsl), the light volumes' buffer and the probe GI's sampling
-/// that `ambient_light` reads (gi_probes.rs), the sky's harmonics in that
-/// buffer (sky_sh.wgsl) and what surfaces reflect (reflect.wgsl: the
-/// reflection atlas and the probe table).
+/// (sky_look.wgsl), the irradiance field's buffer and its sampling that
+/// `ambient_light` reads (field.rs), the sky's harmonics and the split-sum
+/// BRDF table in that buffer (sky_sh.wgsl, brdf_table.wgsl) and what
+/// surfaces reflect (reflect.wgsl: the reflection
+/// atlas and the probe table).
 pub const FRAME_WGSL: &str = concat!(
     wgsl!("hash.wgsl"),
     wgsl!("common.wgsl"),
@@ -35,8 +36,8 @@ pub const FRAME_WGSL: &str = concat!(
     wgsl!("gi_sample.wgsl"),
     wgsl!("gi_probes.wgsl"),
     wgsl!("sky_sh.wgsl"),
-    wgsl!("reflect.wgsl"),
-    wgsl!("static_far.wgsl")
+    wgsl!("brdf_table.wgsl"),
+    wgsl!("reflect.wgsl")
 );
 /// The lit shader's vertex stages and lights; the standard fragment
 /// shader and the prepass's follow it (`pbr_fs.wgsl`, `pbr_prepass.wgsl`),
@@ -110,8 +111,8 @@ pub const SCREEN_AO_WGSL: &str = wgsl!("screen_ao.wgsl");
 /// What every lit surface does after its own sun term (surface_shade.wgsl):
 /// `surface_ambient`, the one gather of the light around it, and
 /// `surface_shade`, its sum with the caustics and the local lights. After
-/// [`LIGHTING_WGSL`], [`AREA_WGSL`], the light volumes' hook
-/// ([`lightmap::probe_wgsl`]) and [`SCREEN_AO_WGSL`] or its stub.
+/// [`LIGHTING_WGSL`], [`AREA_WGSL`], the lightmap's hook
+/// ([`lightmap::ambient_wgsl`]) and [`SCREEN_AO_WGSL`] or its stub.
 pub const SURFACE_SHADE_WGSL: &str = wgsl!("surface_shade.wgsl");
 
 /// The lit passes' effect group (fx.wgsl) declared at bind group `group`:

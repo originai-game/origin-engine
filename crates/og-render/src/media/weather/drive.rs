@@ -1,0 +1,217 @@
+//! The weather drawn, as a frame takes it: its physical facts
+//! (`og_env::weather::DrawnWeather`) turned into the clouds it closes, the
+//! fog it puts in the air, the particles that fall in it, the sun its air
+//! takes and the rain on the surfaces. A pure function of the drawn
+//! weather, the wind and the camera's region.
+
+use super::precipitation::{Precipitation, precipitation, settling};
+use super::preset::{self, Deck};
+use crate::{Background, CirrusLayer, CloudKind, CloudLayer, Clouds, Fog};
+use glam::Vec3;
+use og_env::weather::{CLEAR_VISIBILITY, DrawnWeather, Fall, RAIN_RATE};
+
+/// What the weather drawn adds to a frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WeatherLook {
+    /// The particles of each drawn kind that has any (the kind building and
+    /// the one fading), each from its kind's own emitter.
+    pub precipitation: Vec<Precipitation>,
+    /// Its fog: as far as one sees in it, beyond what clear air hides (the
+    /// sky's own air draws that), lit as the scene is (added to a declared
+    /// og.Fog).
+    pub fog: Option<Fog>,
+    /// The share of the sky its clouds cover.
+    pub cover: f32,
+    /// The deck its clouds close into, its rain shafts and how far it has
+    /// grown storm towers (0..1, by the lightning).
+    deck: Option<Deck>,
+    shafts: f32,
+    storm: f32,
+    /// How hard it rains (the rate against a moderate rain's 4 mm an hour;
+    /// 0 for every other weather): what ripples the puddles under it
+    /// ([`crate::SurfaceWeather::under`]).
+    pub rain: f32,
+    /// The velocity what falls settles at, in m/s: the rain's or the
+    /// snow's fall slanted by the level wind, straight down for what does
+    /// not fall. The weather's shelter looks along it
+    /// ([`crate::SurfaceWeather::under`]).
+    pub fall: Vec3,
+}
+
+/// The weather `drawn` blown by `wind` (the world's, m/s), its particles
+/// filling `radius` metres round a camera at `eye`; `sprite_layer` draws
+/// them as 2D sprites in that layer (an orthographic camera).
+pub fn weather(
+    drawn: &DrawnWeather,
+    wind: Vec3,
+    eye: Vec3,
+    radius: f32,
+    sprite_layer: Option<i32>,
+) -> WeatherLook {
+    let facts = drawn.facts;
+    let w = drawn.weight();
+    let kinds = [
+        (drawn.kind, drawn.intensity, w),
+        (drawn.fading_kind, drawn.fading_intensity, 1.0 - w),
+    ];
+    // Each drawn kind's particles take its share of what falls; dust its
+    // share of how thick the air is past a kilometre's visibility.
+    let precipitation = kinds
+        .iter()
+        .filter(|(kind, ..)| kind.fall() != Fall::Nothing)
+        .filter_map(|&(kind, ..)| {
+            let share = drawn.share_of(kind);
+            let heaviest = kind.facts(2.0);
+            let (amount, most) = if kind.fall() == Fall::Dust {
+                (
+                    share * 1000.0 / facts.visibility.max(1.0),
+                    1000.0 / heaviest.visibility.max(1.0),
+                )
+            } else {
+                (share * facts.precipitation, heaviest.precipitation)
+            };
+            precipitation(kind, amount, most, wind, radius, sprite_layer)
+        })
+        .collect();
+    // The air: what it hides beyond clear air's, of the drawn kinds' stuff
+    // by their shares, the share lying low anchored at the eye (so the
+    // visibility drawn is the eye's).
+    let airs = kinds.map(|(kind, _, share)| (preset::air(kind), share));
+    let mix =
+        |f: &dyn Fn(&preset::Air) -> f32| airs[0].1 * f(&airs[0].0) + airs[1].1 * f(&airs[1].0);
+    let extinction = (facts.extinction() - 3.0 / CLEAR_VISIBILITY).max(0.0);
+    let ground = mix(&|a| a.ground);
+    let depth = mix(&|a| a.depth).max(1.0);
+    let fog = (extinction > 0.0).then(|| Fog {
+        color: airs[0].0.albedo * airs[0].1 + airs[1].0.albedo * airs[1].1,
+        density: extinction * (1.0 - ground),
+        height_density: extinction * ground,
+        height: eye.y,
+        falloff: 1.0 / depth,
+        sky: mix(&|a| a.sky),
+        anisotropy: mix(&|a| a.phase),
+        ..Fog::default()
+    });
+    // The deck: the building kind's, else the fading one's.
+    let deck = preset::deck(drawn.kind).or_else(|| preset::deck(drawn.fading_kind));
+    let liquid = facts.precipitation * (drawn.share(Fall::Rain) + drawn.share(Fall::Drizzle));
+    // What falls settles as the drawn kinds' particles do, by their shares.
+    let fall = kinds
+        .iter()
+        .filter(|(kind, ..)| kind.fall() != Fall::Nothing)
+        .map(|&(kind, ..)| settling(kind, facts.precipitation, wind) * drawn.share_of(kind))
+        .fold(Vec3::ZERO, |a, b| a + b);
+    WeatherLook {
+        precipitation,
+        fog,
+        cover: facts.cover,
+        deck,
+        shafts: (liquid / 8.0).clamp(0.0, 1.0),
+        storm: (facts.lightning / 6.0).clamp(0.0, 1.0),
+        rain: liquid / RAIN_RATE,
+        fall: if fall == Vec3::ZERO {
+            Vec3::NEG_Y
+        } else {
+            fall
+        },
+    }
+}
+
+impl WeatherLook {
+    /// Lights `scene` under this weather, as every scene with a weather is
+    /// lit (in place of [`Clouds::light_scene`]). The sky closes to its
+    /// cover ([`WeatherLook::close`]): the scene's clouds, and a deck of the
+    /// weather's own where the sky (or the environment map drawn as it) has
+    /// none. The light dims as under those clouds, and the sun's beam
+    /// through the weather's own air as a slab of its depth passes it
+    /// ([`WeatherLook::beam`]). A scene whose background is a plain colour
+    /// keeps it, and its sun takes the air alone. Call once, after the
+    /// scene's light.
+    pub fn light_scene(&self, scene: &mut crate::RenderScene) {
+        let sky = !matches!(scene.lighting.background(), Background::Color(_));
+        if scene.atmosphere.clouds.is_none() && sky && self.cover > 0.0 {
+            scene.atmosphere.clouds = Some(Clouds {
+                low: CloudLayer {
+                    coverage: 0.0,
+                    ..CloudLayer::default()
+                },
+                middle: CloudLayer {
+                    coverage: 0.0,
+                    ..CloudLayer::middle()
+                },
+                high: CirrusLayer {
+                    coverage: 0.0,
+                    ..CirrusLayer::default()
+                },
+                ..Clouds::default()
+            });
+        }
+        if let Some(clouds) = &mut scene.atmosphere.clouds {
+            self.close(clouds);
+            let clouds = *clouds;
+            clouds.light_scene(scene);
+        }
+        let up = scene.lighting.light.direction_to_light.y;
+        scene.lighting.light.cover(self.beam(up));
+    }
+
+    /// The sun's light through the weather's air, `up` the sine of its
+    /// height: the column its fog stands in (the distance fog filling the
+    /// lowest kilometre, the low part its depth) seen along the sun as a
+    /// diffusing slab passes it, 1 / (1 + 0.75 (1 - g) τ) (what it takes
+    /// out of the beam it scatters on, mostly forward, as the clouds'
+    /// light does, `Clouds::light`): a thin haze keeps the sun, a
+    /// sandstorm leaves a sixth of it, dim and diffuse.
+    pub fn beam(&self, up: f32) -> f32 {
+        let Some(fog) = self.fog else {
+            return 1.0;
+        };
+        let column = fog.density * 1000.0 + fog.height_density / fog.falloff.max(1e-3);
+        let tau = column / up.max(0.1);
+        1.0 / (1.0 + 0.75 * (1.0 - fog.anisotropy) * tau)
+    }
+
+    /// The sky closing over this weather: the low layer covers at least
+    /// [`WeatherLook::cover`], and as it closes it turns to the kind of the
+    /// weather's deck (fair cumulus, broken stratocumulus, a stratus
+    /// overcast, the dark, ragged nimbostratus that rain and snow fall
+    /// from: its second kind, in patches, then everywhere), its base
+    /// lowering to the deck's; rain falls from it in shafts as hard as it
+    /// rains; over a rain or snow deck the middle layer thickens into a
+    /// veil of altostratus; lightning builds cumulonimbus towers into it
+    /// ([`Clouds::storm`]). The clouds keep their albedo: a rain cloud is
+    /// dark by its depth.
+    pub fn close(&self, clouds: &mut Clouds) {
+        let cover = self.cover.clamp(0.0, 1.0);
+        if let Some(deck) = self.deck.filter(|_| cover > 0.0) {
+            let low = &mut clouds.low;
+            low.coverage = low.coverage.max(cover);
+            let share = ((cover - 0.3) / 0.6).clamp(0.0, 1.0);
+            let share = share * share * (3.0 - 2.0 * share);
+            turn(low, deck.kind, share);
+            low.base = low.base.min(low.base + (deck.base - low.base) * share);
+            low.thickness = low.thickness.max(deck.thickness);
+            low.density = low.density.max(deck.density);
+            low.rain = low.rain.max(self.shafts * share);
+            if deck.veil {
+                let middle = &mut clouds.middle;
+                middle.coverage = middle.coverage.max(0.8 * cover);
+                turn(middle, CloudKind::Altostratus, share);
+            }
+        }
+        clouds.storm(self.storm);
+    }
+}
+
+/// `layer` turned towards `kind` by `share`: its second kind becomes
+/// `kind` (from none of it), taking at least `share` of the layer.
+fn turn(layer: &mut CloudLayer, kind: CloudKind, share: f32) {
+    if layer.kind == kind {
+        return;
+    }
+    if layer.mix_kind != kind {
+        layer.mix_kind = kind;
+        layer.mix = 0.0;
+    }
+    layer.mix = layer.mix.max(share);
+}

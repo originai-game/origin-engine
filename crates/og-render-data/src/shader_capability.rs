@@ -214,7 +214,7 @@ pub fn assemble(parts: &[&str], closes: &[Capability]) -> String {
 /// a declaration: the module names what its surface has and
 /// [`Shading::text`] is the one place that knows the files, so no module
 /// lists them. Every lit surface has the light tables, the lighting, the
-/// light volumes, the area lights and the one gather and sum of the light
+/// lightmap's hook, the area lights and the one gather and sum of the light
 /// around it ([`Shading::lit`]); the rest it asks for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shading {
@@ -303,7 +303,7 @@ impl Shading {
         if self.weather {
             out.push_str(s::WEATHER_SURFACE_WGSL);
         }
-        out.push_str(&crate::lightmap::probe_wgsl());
+        out.push_str(crate::lightmap::ambient_wgsl());
         out.push_str(s::AREA_WGSL);
         if let Some(group) = self.effects {
             out.push_str(&s::fx_wgsl(group));

@@ -3,7 +3,8 @@
 //
 // - the sea's Gerstner waves (og_env::ocean, the very waves the tick floats bodies on), their phases at the frame's
 //   origin now, each shoaled by the seabed under its rest point (og_env::ocean::Ocean::shoaling: tanh(k d), capped at
-//   the breaking height) with the shore trains rolling in and their swash running up the beach;
+//   the breaking height) with the shore trains rolling in (growing, pitching forward and breaking) and their swash
+//   running up the beach;
 // - the body's wave field: its spectrum's waves shorter than those (a sea's) or all of it (the lakes' and rivers'
 //   inland field), Tessendorf's FFT in cascades whose tiles are incommensurate, each holding the displacement
 //   (Dx, H, Dz), the slopes, their second moments (LEAN mapping, Olano and Baker 2010) and the displacement's
@@ -43,6 +44,8 @@ struct WavesBlock {
   // The shore trains (og_env::shore::ShoreTrains): x their wavenumber (rad/m), y angular frequency (rad/s),
   // z amplitude (m; 0 none), w phase now ((φ - ω t) mod 2π).
   trains: vec4<f32>,
+  // xy: the seabed's first sample (frame xz), where the trains' crests wander from (train_wander); zw unused.
+  shore: vec4<f32>,
   // The clipmap: x its levels, y cells along a level's edge, z the horizon ring's radius (m; 0 without it), w 1 when
   // clip_grid holds this frame's displacement of its points.
   clip: vec4<f32>,
@@ -68,31 +71,43 @@ struct WaveVertex {
 };
 
 // The pixel's mean slope (dh/dx, dh/dz over the frame's xz), the covariance of the slopes it does not hold
-// (xx, zz, xz), the surface's Jacobian there and its height over the rest level.
+// (xx, zz, xz), the surface's Jacobian there, its height over the rest level, and the white water the shore trains'
+// breaking throws there now (shore_surf; 0 off a seabed).
 struct WaveSurface {
   slope: vec2<f32>,
   cov: vec3<f32>,
   jacobian: f32,
   height: f32,
+  surf: f32,
 };
 
 // ---- The seabed ------------------------------------------------------------------------------------------------------
 
-// What the seabed under a rest point does to the sea there (og_env::ocean::Ocean::shoaling): how deep it is, how far
+// What the seabed under a rest point does to the sea there (og_env::ocean::Ocean::shoaling): how deep it is (at least
+// 0) and the bed's own depth under the rest level (m; negative on land), how far
 // inside the seabed's grid (the rest fades to the open sea), the cap at the breaking height, the trains' amplitude,
-// lean, direction and phase there, and their swash's run-up there (m; times swash_level).
+// their sweep along their travel (lean cos θ + skew sin θ: the orbit's and the crest's forward pitch), direction and
+// phase there, how hard they break there (0..1), their swash's run-up there (m; times swash_level) and the phase their
+// crests wander ahead by there (og_env::shore::ShoreTrains::wander).
 struct Shoal {
   depth: f32,
+  bed: f32,
   inside: f32,
   cap: f32,
   amp: f32,
   lean: f32,
+  skew: f32,
   inshore: vec2<f32>,
   phase: f32,
+  breaking: f32,
   run_up: f32,
+  wander: f32,
 };
 
-const OPEN_SEA: Shoal = Shoal(0.0, 0.0, 1.0, 0.0, 0.0, vec2<f32>(0.0), 0.0, 0.0);
+const OPEN_SEA: Shoal = Shoal(0.0, 1e4, 0.0, 1.0, 0.0, 0.0, 0.0, vec2<f32>(0.0), 0.0, 0.0, 0.0, 0.0);
+
+// og_env::shore::BREAKING: the breaking height over the depth (McCowan 1894).
+const SHORE_BREAKING: f32 = 0.78;
 
 // tanh(x) for x >= 0 that holds for any x: Metal's fast-math tanh overflows to NaN past x of some 40.
 fn wave_tanh(x: f32) -> f32 {
@@ -117,11 +132,21 @@ fn swash_level(phase: f32) -> f32 {
   return select(1.0 - 1.2 * e, -0.2 + 1.2 * e, up);
 }
 
+// Where the trains' crests wander along the shore at `at` (m from the seabed grid's first sample): the phase they run
+// ahead by and the factor their groups swell their height by (og_env::shore::ShoreTrains::wander).
+fn train_wander(at: vec2<f32>) -> vec2<f32> {
+  let s1 = sin(0.031 * at.x + 0.018 * at.y + 1.3);
+  let s2 = sin(-0.022 * at.x + 0.047 * at.y + 4.1);
+  let s3 = sin(0.052 * at.x - 0.013 * at.y + 2.2);
+  return vec2<f32>(0.7 * s1 + 0.5 * s2, 1.0 + 0.3 * s3);
+}
+
 fn shoaling(p: vec2<f32>) -> Shoal {
   let sp = shore_at(p);
   if (!sp.on) { return OPEN_SEA; }
   var o = OPEN_SEA;
   o.depth = max(sp.depth, 0.0);
+  o.bed = sp.depth;
   o.inside = sp.inside;
   let glen = length(sp.gradient);
   let coherence = smoothstep(0.5, 0.9, glen);
@@ -134,33 +159,61 @@ fn shoaling(p: vec2<f32>) -> Shoal {
   }
   let t = water.waves.trains;
   let half = PI / max(t.x, 1e-6);
-  let a_s = t.z * (1.0 - smoothstep(0.5 * half, half, o.depth)) * coherence * o.inside;
-  v += a_s * a_s * 0.5;
-  let hs = 4.0 * sqrt(v);
-  let limit = 0.78 * o.depth;
-  if (hs > limit) { o.cap = 1.0 + (limit / hs - 1.0) * o.inside; }
+  let wg = train_wander(p - water.waves.shore.xy);
+  o.wander = wg.x;
+  // Risen in the shallows, grown by Green's law (ShoreTrains::rise, growth), swelling in their groups.
+  let start = 0.5 * half;
+  let growth = sqrt(sqrt(start / clamp(o.depth, start / 39.0625, start)));
+  let a_s = t.z * (1.0 - smoothstep(0.5 * half, half, o.depth)) * growth * wg.y * coherence * o.inside;
+  let height = sqrt(16.0 * v + 4.0 * a_s * a_s);
+  let limit = SHORE_BREAKING * o.depth;
+  if (height > limit) { o.cap = 1.0 + (limit / height - 1.0) * o.inside; }
   var steep = 0.0;
   for (var i = 0u; i < n; i++) {
     let a = wave_row(i);
     steep += dot(a.xy, wave_lean(i).xy) * shoal_keep(length(a.xy), o);
   }
   o.amp = a_s * o.cap;
-  o.phase = t.w - t.x * sp.distance;
+  o.phase = t.w + o.wander - t.x * sp.distance;
   if (o.amp > 0.0) {
+    // The sweep: the shallow water's orbit, pitched forward, stretched towards the steepness the open sea leaves as
+    // the trains near breaking (ShoreTrains::steepness, pitch, standing), its speed within 1.5 √(g d).
     let q = min(0.9 * (1.0 - smoothstep(0.1 * half, half, o.depth)), max(0.95 - steep, 0.0));
-    o.lean = min(q / t.x, 3.0 * o.amp);
+    let orbit = o.amp / max(wave_tanh(t.x * o.depth), 0.05);
+    let pitch = 1.2 * (1.0 - smoothstep(0.1 * half, 0.5 * half, o.depth));
+    let own = orbit * sqrt(1.0 + pitch * pitch);
+    let standing = 1.0 - smoothstep(0.05 * half, 0.3 * half, o.depth);
+    let fastest = 1.5 * sqrt(WAVE_G * max(o.depth, 1e-4)) / max(t.y, 1e-6);
+    let scale = min(min(own + (q / t.x - own) * standing, q / t.x), fastest) / max(own, 1e-6);
+    o.lean = orbit * scale;
+    o.skew = orbit * pitch * scale;
     o.inshore = select(vec2<f32>(0.0), -sp.gradient / glen, glen > 1e-6);
+    o.breaking = smoothstep(0.9, 1.0, height / max(limit, 1e-6)) * o.inside;
   }
   // The swash (ShoreTrains::run_up): Hunt's R = ξ H over the mean slope from the waterline, fading seaward over the
   // inner surf zone.
-  let height = 2.0 * t.z * coherence * o.inside;
-  if (height > 0.0) {
+  let h0 = 2.0 * t.z * wg.y * coherence * o.inside;
+  if (h0 > 0.0) {
     let slope = clamp(abs(sp.depth) / max(abs(sp.distance), 0.5), 0.01, 1.0);
     let length0 = 2.0 * PI / max(t.x, 1e-6);
-    let xi = min(slope / sqrt(height / length0), 2.3);
-    o.run_up = xi * height * (1.0 - smoothstep(0.0, height, sp.depth));
+    let xi = min(slope / sqrt(h0 / length0), 2.3);
+    o.run_up = xi * h0 * (1.0 - smoothstep(0.0, h0, sp.depth));
   }
   return o;
+}
+
+// The cover a breaking crest's roller lays at its whitest: like all white water, its bubbles rise and burst as fast as
+// they come, so the water shows between its clumps.
+const SHORE_SURF_COVER: f32 = 0.6;
+
+// How much white water the trains' breaking throws at a point of the seabed `sh` now (0..SHORE_SURF_COVER): a line
+// along each breaking crest, from just behind its top down its pitched front face (the spilling roller), rolling
+// inshore with it.
+fn shore_surf(sh: Shoal) -> f32 {
+  if (sh.breaking <= 0.0 || sh.depth <= 0.0) { return 0.0; }
+  // The phase past the crest (π/2), wrapped to (-π, π]: the front face is ahead of it.
+  let x = sh.phase - 0.5 * PI - 2.0 * PI * floor((sh.phase - 0.5 * PI + PI) / (2.0 * PI));
+  return SHORE_SURF_COVER * sh.breaking * smoothstep(-0.25, 0.05, x) * (1.0 - smoothstep(0.3, 0.8, x));
 }
 
 // ---- The vertices ----------------------------------------------------------------------------------------------------
@@ -216,14 +269,15 @@ fn wave_vertex(rest: vec2<f32>, cell: f32) -> WaveVertex {
   let t = water.waves.trains;
   if (sh.amp > 0.0) {
     let keep = vertex_keep(t.x, cell);
-    let lean = sh.inshore * sh.lean;
     let tp = sh.phase + t.y * dt;
-    d += vec3<f32>(lean.x * cos(sh.phase), sh.amp * sin(sh.phase), lean.y * cos(sh.phase)) * keep;
-    dp += vec3<f32>(lean.x * cos(tp), sh.amp * sin(tp), lean.y * cos(tp)) * keep;
+    let sweep = sh.inshore * (sh.lean * cos(sh.phase) + sh.skew * sin(sh.phase));
+    let sweep_p = sh.inshore * (sh.lean * cos(tp) + sh.skew * sin(tp));
+    d += vec3<f32>(sweep.x, sh.amp * sin(sh.phase), sweep.y) * keep;
+    dp += vec3<f32>(sweep_p.x, sh.amp * sin(tp), sweep_p.y) * keep;
   }
   if (sh.run_up > 0.0) {
-    d.y += sh.run_up * swash_level(t.w);
-    dp.y += sh.run_up * swash_level(t.w + t.y * dt);
+    d.y += sh.run_up * swash_level(t.w + sh.wander);
+    dp.y += sh.run_up * swash_level(t.w + sh.wander + t.y * dt);
   }
   let f = field_displacement(rest, cell, sh);
   return WaveVertex(d + f, dp + f);
@@ -318,13 +372,15 @@ fn gerstner_surface(p: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, sh: Shoal) -> Wa
     let kv = sh.inshore * k;
     let keep = pixel_keep(kv, gx, gy);
     let sn = sin(sh.phase) * keep;
-    o.s += kv * (sh.amp * cos(sh.phase) * keep);
-    o.j -= vec3<f32>(sh.inshore.x * kv.x, sh.inshore.y * kv.y, sh.inshore.x * kv.y) * (sh.lean * sn);
+    let cs = cos(sh.phase) * keep;
+    o.s += kv * (sh.amp * cs);
+    // The sweep's divergence along the travel: d/dx of lean cos θ + skew sin θ.
+    o.j += vec3<f32>(sh.inshore.x * kv.x, sh.inshore.y * kv.y, sh.inshore.x * kv.y) * (sh.skew * cs - sh.lean * sn);
     o.h += sh.amp * sn;
     let ka = k * sh.amp;
     o.cov += along(sh.inshore, ka * ka * 0.5 * (1.0 - keep * keep));
   }
-  o.h += sh.run_up * swash_level(water.waves.trains.w);
+  o.h += sh.run_up * swash_level(water.waves.trains.w + sh.wander);
   return o;
 }
 
@@ -421,5 +477,5 @@ fn wave_surface(rest: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, flow: vec2<f32>, 
   let jzz = 1.0 + w.j.y;
   let det = jxx * jzz - w.j.z * w.j.z;
   let slope = vec2<f32>(w.s.x * jzz - w.s.y * w.j.z, w.s.y * jxx - w.s.x * w.j.z) / max(det, 0.15);
-  return WaveSurface(slope, w.cov, det, w.h);
+  return WaveSurface(slope, w.cov, det, w.h, shore_surf(sh));
 }

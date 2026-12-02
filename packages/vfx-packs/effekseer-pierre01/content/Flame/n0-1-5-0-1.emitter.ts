@@ -145,7 +145,7 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-pierre01/textures/Fire_Blur"
   },
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "effect": {
     "$ogRef": "base/vfx/effekseer-pierre01/Flame/n0-1-5-0-1.effect"
   }

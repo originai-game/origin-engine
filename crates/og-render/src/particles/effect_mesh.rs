@@ -1,15 +1,17 @@
 //! Dedicated instanced [`crate::EffectMesh`] renderer: batches effect meshes
 //! sharing `(mesh, material, blend, double_sided, hook, layers)` into single
 //! instanced `draw_indexed` calls with full OIT support and zero per-mesh
-//! particle uniform overhead.
+//! particle uniform overhead; each instance carries its look
+//! (`FxLook::gpu`).
 
 use crate::RenderError;
 use crate::deferred::Deferred;
-use crate::particles::{ALPHA_OVER, KEEP_ALPHA, ParticleBlend, hash_seed};
+use crate::particles::blend::{FX_LIGHT_WGSL, FX_LOOK_WGSL, blend_state};
+use crate::particles::hash_seed;
 use crate::particles_gpu::{MESH_LAYOUT, ParticlePart};
 use crate::scene::RenderScene;
 use glam::Vec3;
-use og_render_data::shader_source::FRAME_WGSL;
+use og_render_data::{FxBlend, FxLook};
 use std::collections::HashMap;
 
 const EFFECT_MESH_WGSL: &str = wgsl!("effect_mesh.wgsl");
@@ -25,9 +27,10 @@ pub(crate) struct EffectMeshInstance {
     pub col2: [f32; 4],
     pub col3: [f32; 4],
     pub color: [f32; 4],
-    /// x: life (0..1), y: hue (rad), z: blend id, w: soft enabled (0 or 1).
+    /// x: life (0..1), y: hue (rad), z: its look's kind, w: soft enabled (0 or 1).
     pub life_hue: [f32; 4],
-    /// x: hashed seed, y: flags (bit 0: billboard), z/w: pad.
+    /// x: hashed seed, y: flags (bit 0: billboard), z/w: its look's
+    /// parameters (f32 bits).
     pub seed_flags: [u32; 4],
 }
 
@@ -84,7 +87,7 @@ pub(crate) const EFFECT_MESH_BUFFERS: &[Option<wgpu::VertexBufferLayout<'static>
 pub(crate) struct EffectMeshBatch {
     pub mesh: crate::MeshHandle,
     pub material: crate::EffectMaterialHandle,
-    pub blend: ParticleBlend,
+    pub blend: FxBlend,
     pub double_sided: bool,
     pub hook: Option<usize>,
     pub layers: u32,
@@ -95,7 +98,7 @@ pub(crate) struct EffectMeshBatch {
 
 impl EffectMeshBatch {
     pub(crate) fn in_oit(&self) -> bool {
-        self.blend == ParticleBlend::Alpha
+        self.blend == FxBlend::Ordered
     }
 
     pub(crate) fn oit_source(&self) -> crate::oit::Source {
@@ -109,14 +112,22 @@ pub(crate) struct EffectMeshFrame {
     pub batches: Vec<EffectMeshBatch>,
 }
 
-/// WGSL source for the standalone instanced effect mesh module.
+/// WGSL source for the standalone instanced effect mesh module, after the
+/// lit prelude (a medium mesh is lit).
 pub(crate) fn source(hook: Option<&crate::MaterialShader>) -> String {
-    format!(
-        "{FRAME_WGSL}{}{}{COMMON_WGSL}{}{}{EFFECT_MESH_WGSL}",
-        crate::oit::OIT_WGSL,
-        crate::oit::ARENA_WGSL,
-        crate::effect::EFFECT_WGSL,
-        crate::effect::hooks_source(hook),
+    crate::assemble(
+        &[
+            &crate::fluid_shared_source(),
+            crate::oit::OIT_WGSL,
+            crate::oit::ARENA_WGSL,
+            COMMON_WGSL,
+            crate::effect::EFFECT_WGSL,
+            &crate::effect::hooks_source(hook),
+            FX_LOOK_WGSL,
+            FX_LIGHT_WGSL,
+            EFFECT_MESH_WGSL,
+        ],
+        &[crate::Capability::ScreenAo],
     )
 }
 
@@ -133,11 +144,11 @@ struct BatchKey {
 pub(crate) struct EffectMeshRenderer {
     pub(crate) module: crate::deferred::Module,
     hook_modules: HashMap<usize, wgpu::ShaderModule>,
-    pipelines: HashMap<(ParticleBlend, u32, bool, Option<usize>), Deferred<wgpu::RenderPipeline>>,
+    pipelines: HashMap<(FxBlend, u32, bool, Option<usize>), Deferred<wgpu::RenderPipeline>>,
     /// Their marks in the reactive target (post/reactive.rs), by sides and
     /// hook (the blend is each instance's).
     reactive: crate::post::reactive::Pipelines<(bool, Option<usize>)>,
-    reachable: Vec<(ParticleBlend, bool)>,
+    reachable: Vec<(FxBlend, bool)>,
     instances: wgpu::Buffer,
     scratch: Vec<EffectMeshInstance>,
 }
@@ -236,23 +247,21 @@ impl EffectMeshRenderer {
             let soft = soft_quality && material.soft_depth > 0.0;
             *needs_depth |= soft;
             *soft_out |= soft;
-            let blend = if diagnostic {
-                ParticleBlend::Alpha
+            let fx = if diagnostic {
+                FxLook::Emissive {
+                    opacity: 1.0,
+                    exposure_weight: 1.0,
+                }
             } else {
-                material.blend.unwrap_or(m.blend)
+                material.look.unwrap_or(m.look)
             };
-            let blend_id = match blend {
-                ParticleBlend::Additive => 0.0,
-                ParticleBlend::Alpha => 1.0,
-                ParticleBlend::Subtractive => 2.0,
-                ParticleBlend::Multiply => 3.0,
-            };
+            let look = fx.gpu();
             let cols = m.transform.to_cols_array_2d();
             let depth = (m.transform.w_axis.truncate() - eye).dot(forward);
-            let order_sensitive = blend == ParticleBlend::Alpha && !oit_order_free;
+            let order_sensitive = fx.blend() == FxBlend::Ordered && !oit_order_free;
             let key = BatchKey {
                 layers: m.layers,
-                blend: blend_order(blend),
+                blend: blend_order(fx.blend()),
                 double_sided: material.double_sided,
                 hook: material.shader.map(|h| h.index()),
                 material: m.material.index(),
@@ -267,17 +276,23 @@ impl EffectMeshRenderer {
                 life_hue: [
                     m.life.clamp(0.0, 1.0),
                     m.hue,
-                    blend_id,
+                    look[0],
                     u32::from(soft) as f32,
                 ],
-                seed_flags: [hash_seed(m.seed), u32::from(m.billboard), 0, 0],
+                seed_flags: [
+                    hash_seed(m.seed),
+                    u32::from(m.billboard),
+                    look[1].to_bits(),
+                    look[2].to_bits(),
+                ],
             };
             items.push((key, order_sensitive, depth, inst));
         }
 
-        // Order-independent batches (Additive, Sub, Mul, and OIT Alpha) group
-        // aggressively by state key so identical meshes collapse into 1 draw.
-        // Non-OIT Alpha sorts back-to-front by depth and merges adjacent runs.
+        // Order-independent batches (multiply, subtract, and the ordered
+        // looks under OIT) group by state key so identical meshes collapse
+        // into one draw; ordered looks without OIT sort back to front by
+        // depth and merge adjacent runs.
         og_core::sort::sort_by(&mut items, |a, b| match (a.1, b.1) {
             (true, true) => b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)),
             (true, false) => std::cmp::Ordering::Less,
@@ -346,20 +361,12 @@ impl EffectMeshRenderer {
             if m.shader.is_some() {
                 continue;
             }
-            let blends: &[ParticleBlend] = match m.blend {
-                Some(b) => std::slice::from_ref(match b {
-                    ParticleBlend::Additive => &ParticleBlend::Additive,
-                    ParticleBlend::Alpha => &ParticleBlend::Alpha,
-                    ParticleBlend::Subtractive => &ParticleBlend::Subtractive,
-                    ParticleBlend::Multiply => &ParticleBlend::Multiply,
-                }),
-                None => &[ParticleBlend::Additive, ParticleBlend::Alpha],
-            };
-            for &b in blends {
-                let k = (b, m.double_sided);
-                if !self.reachable.contains(&k) {
-                    self.reachable.push(k);
-                }
+            let k = (
+                m.look.map_or(FxBlend::Ordered, FxLook::blend),
+                m.double_sided,
+            );
+            if !self.reachable.contains(&k) {
+                self.reachable.push(k);
             }
         }
     }
@@ -388,38 +395,12 @@ impl EffectMeshRenderer {
         &mut self,
         device: &wgpu::Device,
         layout: &wgpu::PipelineLayout,
-        key: (ParticleBlend, u32, bool, Option<usize>),
+        key: (FxBlend, u32, bool, Option<usize>),
         shaders: &[crate::MaterialShader],
     ) {
         let (blend_of, samples, double_sided, hook) = key;
         let module = self.shader_module(device, hook, shaders);
-        let blend = match blend_of {
-            ParticleBlend::Additive => wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::SrcAlpha,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
-                },
-                alpha: KEEP_ALPHA,
-            },
-            ParticleBlend::Alpha => ALPHA_OVER,
-            ParticleBlend::Subtractive => wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::SrcAlpha,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::ReverseSubtract,
-                },
-                alpha: KEEP_ALPHA,
-            },
-            ParticleBlend::Multiply => wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::Dst,
-                    dst_factor: wgpu::BlendFactor::Zero,
-                    operation: wgpu::BlendOperation::Add,
-                },
-                alpha: KEEP_ALPHA,
-            },
-        };
+        let blend = blend_state(blend_of);
         let (device, layout) = (device.clone(), layout.clone());
         let p = Deferred::anywhere(move || {
             crate::hdr_pipeline(
@@ -558,20 +539,22 @@ impl EffectMeshRenderer {
     }
 }
 
-fn blend_order(b: ParticleBlend) -> u8 {
+/// A batch's blend as its sort key: ordered looks first (their depth
+/// order matters without OIT), then multiply, then subtract.
+fn blend_order(b: FxBlend) -> u8 {
     match b {
-        ParticleBlend::Alpha => 0,
-        ParticleBlend::Multiply => 1,
-        ParticleBlend::Subtractive => 2,
-        ParticleBlend::Additive => 3,
+        FxBlend::Ordered => 0,
+        FxBlend::Multiply => 1,
+        FxBlend::Subtract => 2,
+        FxBlend::Distort => 3,
     }
 }
 
-fn blend_from_order(v: u8) -> ParticleBlend {
+fn blend_from_order(v: u8) -> FxBlend {
     match v {
-        0 => ParticleBlend::Alpha,
-        1 => ParticleBlend::Multiply,
-        2 => ParticleBlend::Subtractive,
-        _ => ParticleBlend::Additive,
+        0 => FxBlend::Ordered,
+        1 => FxBlend::Multiply,
+        2 => FxBlend::Subtract,
+        _ => FxBlend::Distort,
     }
 }

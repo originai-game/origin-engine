@@ -180,5 +180,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-nextsoft01/textures/Sword002"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

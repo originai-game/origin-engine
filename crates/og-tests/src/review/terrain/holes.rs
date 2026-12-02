@@ -1,6 +1,7 @@
 //! Holes cut in a terrain (`TerrainData::holes`): `terrain-holes`.
 
-use super::island::{camera_at, island_meadow};
+use super::island::camera_at;
+use super::meadow::island_meadow;
 use crate::registry::GfxScene;
 use crate::stage::island::{ISLAND_SAMPLES, ISLAND_SIZE, island_height};
 use crate::stage::light::fair_sky;
@@ -45,7 +46,7 @@ fn pit_rim() -> (f32, f32) {
 /// shadow; only the walls shade their foot), the meadow round it unbroken.
 pub fn holes(g: &mut GfxScene) -> Result<(), String> {
     use crate::stage::kit;
-    let mut scene = island_meadow();
+    let mut scene = island_meadow()?;
     let handle = scene.world.terrains[0].terrain;
     let mut data = scene.terrain(handle).expect("the island").clone();
     let (cx, cz) = data.cells();

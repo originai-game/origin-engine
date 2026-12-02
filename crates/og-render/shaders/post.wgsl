@@ -10,12 +10,11 @@
 struct Post {
   exposure: vec4<f32>,  // x: manual ev, y: manual (0) or auto (1: `luminance` holds the adapted EV), z: min ev, w: max ev
   bloom: vec4<f32>,     // x: threshold, y: knee, z: intensity (0: off)
-  mode: vec4<f32>,      // x: tonemap (0 ACES, 1 none, 2 AgX, 3 Khronos PBR Neutral), y: upsample radius in texels, z: 1 when the lit image feeds bloom, w: 1 when the glow buffer does
+  mode: vec4<f32>,      // x: tonemap (0 ACES, 1 none, 2 AgX, 3 Khronos PBR Neutral), y: 1 when the lit image's alpha is the tone-mapped fraction (untonemapped sprites), z: 1 when the lit image feeds bloom, w: 1 when the glow buffer does
   grade: vec4<f32>,     // x: LUT intensity (0 off), y: vignette intensity (0 off), z: vignette radius, w: vignette smoothness
   vignette: vec4<f32>,  // rgb: vignette colour, w: chromatic aberration at the corners (uv units, 0 off)
-  grain: vec4<f32>,     // x: intensity (0 off), y: size in pixels, z: seed (0..1)
+  grain: vec4<f32>,     // x: grain intensity (0 off), y: its size in pixels, z: its seed (0..1), w: the sharpening's strength (0 off)
   flash: vec4<f32>,     // rgb: flash colour, w: amount (0 off)
-  extra: vec4<f32>,     // x: 1 with god rays, y: 1 when the lit image's alpha is the tone-mapped fraction (untonemapped sprites), z: 1 with sharpening, w: its strength
   unreal: vec4<f32>,    // x: 1 for three.js UnrealBloomPass bloom, y: its radius, z: the first bloom level's width, w: the contrast its high pass sees
   hdr: vec4<f32>,       // the HDR curves (post/display.rs `curve`): x headroom (0 SDR), y ACES and z AgX input scales
   flare: vec4<f32>,     // the lens flare (lens_flare.wgsl): x intensity (0 off), y 1 with the starburst, z its turn with the camera
@@ -26,8 +25,7 @@ struct Post {
 @group(0) @binding(3) var luminance: texture_2d<f32>;
 @group(0) @binding(4) var bloom_tex: texture_2d<f32>;
 @group(0) @binding(5) var grade_lut: texture_3d<f32>;
-@group(0) @binding(6) var god_rays: texture_2d<f32>;
-@group(0) @binding(7) var flare_tex: texture_2d<f32>;
+@group(0) @binding(6) var flare_tex: texture_2d<f32>;
 
 fn exposure() -> f32 {
   return exposure_from(post.exposure, luminance);
@@ -35,7 +33,7 @@ fn exposure() -> f32 {
 
 fn tonemapped(uv: vec2<f32>) -> vec3<f32> {
   let curved = curve(uv);
-  if (post.extra.y < 0.5) { return curved; }
+  if (post.mode.y < 0.5) { return curved; }
   // Untonemapped sprites (sprite.wgsl `fs_untonemapped`) left the alpha at
   // the fraction of the pixel to tone map: the rest is their colour as
   // given, without exposure or the curve.
@@ -78,7 +76,7 @@ fn starburst(uv: vec2<f32>) -> f32 {
   return clamp(mask + (1.0 - smoothstep(0.0, 0.3, d)), 0.0, 1.0);
 }
 
-// The lit image exposed, with bloom, the lens flare and god rays, through
+// The lit image exposed, with bloom and the lens flare, through
 // the tone curve (the HDR output's too).
 fn curve(uv: vec2<f32>) -> vec3<f32> {
   var lit: vec3<f32>;
@@ -104,9 +102,6 @@ fn curve(uv: vec2<f32>) -> vec3<f32> {
     let f = textureSampleLevel(flare_tex, linear_sampler, uv, 0.0);
     let halo = clamp(f.a / max(dot(f.rgb, LUMA), 1e-6), 0.0, 1.0);
     c += f.rgb * (post.flare.x * mix(1.0, starburst(uv), halo));
-  }
-  if (post.extra.x > 0.5) {
-    c += textureSampleLevel(god_rays, linear_sampler, uv, 0.0).rgb * exposure();
   }
   if (post.hdr.x > 0.0) { return tone_curve_hdr(c, post.mode.x, post.hdr); }
   return tone_curve(c, post.mode.x);
@@ -139,7 +134,7 @@ fn graded(uv: vec2<f32>) -> vec3<f32> {
 }
 
 // Contrast-adaptive sharpening (PostEffects.sharpen and RenderDesc.taa_sharpen
-// fused into Tonemap, post.extra.w its strength): evaluate graded(uv) once for
+// fused into Tonemap, post.grain.w its strength): evaluate graded(uv) once for
 // the centre and measure local contrast from the 4 cardinal neighbours of
 // `source` in perceptual luma space via direct integer loads.
 fn cas_luma(px: vec2<i32>, last: vec2<i32>, exp_gain: f32) -> f32 {
@@ -162,7 +157,7 @@ fn sharpened(uv: vec2<f32>, sharpen: bool) -> vec3<f32> {
   let mn = min(c_l, min(min(n_l, s_l), min(w_l, e_l)));
   let mx = max(c_l, max(max(n_l, s_l), max(w_l, e_l)));
   let amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
-  let w = amp * (-1.0 / mix(8.0, 5.0, post.extra.w));
+  let w = amp * (-1.0 / mix(8.0, 5.0, post.grain.w));
   let sharp_l = clamp((c_l + (n_l + w_l + e_l + s_l) * w) / (1.0 + 4.0 * w), 0.0, 1.0);
   let delta = sharp_l - c_l;
   let highlights = select(vec3<f32>(0.0), max(center - 1.0, vec3<f32>(0.0)), post.hdr.x > 0.0);
@@ -173,7 +168,7 @@ fn sharpened(uv: vec2<f32>, sharpen: bool) -> vec3<f32> {
 // Display-linear colour (paper-white units in HDR): grading, vignette, sharpening, grain, flash.
 fn finished(uv: vec2<f32>, pos: vec2<f32>) -> vec3<f32> {
   var c: vec3<f32>;
-  c = sharpened(uv, post.extra.z > 0.5);
+  c = sharpened(uv, post.grain.w > 0.0);
   if (post.grain.x > 0.0) {
     let cell = vec2<u32>(pos / max(post.grain.y, 1.0));
     let g = grain_hash(cell, u32(post.grain.z * 16777216.0)) - 0.5;
@@ -204,12 +199,12 @@ fn bloom_source_size() -> vec2<f32> {
   return vec2<f32>(textureDimensions(source));
 }
 
-// One tap of the 13-tap downsample (bloom_chain.wgsl): with untonemapped sprites (extra.y)
+// One tap of the 13-tap downsample (bloom_chain.wgsl): with untonemapped sprites (mode.y)
 // the lit image's colour weighted by its alpha, the tone-mapped fraction,
 // so those sprites neither bloom nor dim the bloom round them.
 fn bloom_tap(uv: vec2<f32>) -> vec3<f32> {
   let s = textureSampleLevel(source, linear_sampler, uv, 0.0);
-  if (post.extra.y > 0.5) { return s.rgb * clamp(s.a, 0.0, 1.0); }
+  if (post.mode.y > 0.5) { return s.rgb * clamp(s.a, 0.0, 1.0); }
   return s.rgb;
 }
 
@@ -309,5 +304,5 @@ fn fs_bloom_up(in: VsOut) -> @location(0) vec4<f32> {
   if (post.unreal.x > 0.5) {
     return vec4<f32>(textureSampleLevel(source, linear_sampler, in.uv, 0.0).rgb, 1.0);
   }
-  return vec4<f32>(bloom_tent(in.uv, post.mode.y), 1.0);
+  return vec4<f32>(bloom_tent(in.uv, 1.0), 1.0);
 }

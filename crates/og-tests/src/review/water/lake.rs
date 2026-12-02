@@ -147,22 +147,23 @@ pub fn probe(g: &mut GfxScene) -> Result<(), String> {
 
 /// `water-underwater`: the view from under a water (the fog its medium
 /// makes, the sun's shafts through it, Snell's window) with its caustics
-/// on the bed. Under the lake 3 m down, looking up towards the sun: its
-/// light coming down in shafts from the bright side of Snell's window, the
-/// sky through the window and the water's own colour mirrored outside it,
-/// the water darker below the shafts than above, the caustics where they
-/// reach the bed, the jetty's piles standing down into it.
+/// on the bed. Under the lake 5 m down, some 2.5 m over its bed, looking
+/// up towards the sun and the jetty 13 m off (the lake's water lets the
+/// eye see a dozen metres or so): the sun's light coming down in shafts
+/// from the bright side of Snell's window at the top, the sky through the
+/// window and the water's own colour mirrored outside it, the water
+/// darker below the shafts than above, the jetty's piles and the bed
+/// fading into the water with distance, the caustics where they reach
+/// the bed.
 pub fn underwater(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = island_scene();
     jetty(&mut scene);
     // The caustics' and the surface's waves 1.5 s in.
     scene.frame.tick = 90;
     let sun = scene.lighting.light.direction_to_light.normalize();
-    let eye = Vec3::new(LAKE.x - 40.0, LAKE_LEVEL - 3.2, LAKE.y + 70.0);
-    scene.frame.camera = camera_at(
-        eye,
-        eye + Vec3::new(sun.x, 0.0, sun.z).normalize() * 20.0 + Vec3::Y * 5.0,
-    );
+    let toward = Vec3::new(sun.x, 0.0, sun.z).normalize();
+    let eye = Vec3::new(LAKE.x - 40.0, LAKE_LEVEL - 5.0, LAKE.y + 70.0) + toward * 22.0;
+    scene.frame.camera = camera_at(eye, eye + toward * 20.0 + Vec3::Y * 6.5);
     g.scene = scene;
     Ok(())
 }

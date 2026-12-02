@@ -37,7 +37,7 @@ impl Pass for AerialPass {
         r.aerial.prepare(
             &r.device,
             &r.frame_layout,
-            &r.lights.frame_buffer,
+            (&r.lights.frame_buffer, &r.sky.cloud_shadow.view),
             &scene.frame.quality,
             samples,
         );

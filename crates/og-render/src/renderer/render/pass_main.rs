@@ -22,7 +22,7 @@ pub(super) struct MainPlan<'f> {
     pub(super) scatter_batches: &'f scatter::ScatterBatches,
     /// Where the crowds' cards come from in this pass.
     pub(super) cards: scatter::CardSource<'f>,
-    pub(super) grass_frame: &'f grass::GrassFrame,
+    pub(super) grass_frame: &'f blades::GrassFrame,
     pub(super) blended_list: &'f DrawList,
     pub(super) sprite_frame: &'f sprites::SpriteFrame,
     pub(super) sprite_fx_group: &'f wgpu::BindGroup,
@@ -101,6 +101,28 @@ impl Renderer {
         } = plan;
         let (ctx, encoder, stats, sky_group) =
             (cx.ctx, &mut *cx.encoder, &mut *cx.stats, cx.sky_group);
+        // The exposure effects of exposure weight below 1 are drawn against.
+        let manual_ev = match scene.frame.camera.exposure {
+            crate::Exposure::Manual { ev } => ev,
+            crate::Exposure::Auto { .. } => 0.0,
+        };
+        let adapted = matches!(scene.frame.camera.exposure, crate::Exposure::Auto { .. })
+            .then(|| self.post.exposure.previous())
+            .flatten();
+        self.particles
+            .gpu
+            .effects
+            .set_exposure(encoder, &self.queue, adapted, manual_ev);
+        // The light at the eye, for auto exposure to meter by
+        // (post/incident.rs), through the frame group the lit passes read.
+        if post::incident::weight(scene) > 0.0 {
+            self.post.exposure.incident.encode(
+                &self.device,
+                &self.frame_layout,
+                encoder,
+                frame_bind_group,
+            );
+        }
         let clear = match scene.lighting.background() {
             Background::Color(c) => wgpu::Color {
                 r: c.x as f64,
@@ -108,7 +130,7 @@ impl Renderer {
                 b: c.z as f64,
                 a: 1.0,
             },
-            Background::Sky | Background::Procedural { .. } => wgpu::Color::BLACK,
+            Background::Sky | Background::Procedural => wgpu::Color::BLACK,
         };
         let hdr = self.graph.view("hdr");
         let msaa = self.samples > 1;
@@ -458,7 +480,7 @@ impl Renderer {
         if let Some(x) = self.world.grass.get() {
             stats.draw_calls += bundled!("main: grass", |d| x.draw(
                 d,
-                grass::GrassPass::Lit,
+                blades::GrassPass::Lit,
                 grass_frame,
                 Some(fx_group),
                 f32::INFINITY,
@@ -491,7 +513,7 @@ impl Renderer {
             Background::Sky if use_ground => self.sky.ground.pipeline.get(),
             _ if clouds_low.is_some() => self.sky.clouds_low.sky.get(),
             Background::Sky => self.sky.sky_pipeline.get(),
-            Background::Procedural { .. } => self.sky.sky_look_pipeline.get(),
+            Background::Procedural => self.sky.sky_look_pipeline.get(),
             Background::Color(_) => None,
         }
         .filter(|_| !scene.frame.plate.is_some_and(|p| p.active()));
@@ -606,6 +628,23 @@ impl Renderer {
                     copy.texture().as_image_copy(),
                     size,
                 );
+            }
+            // Without the water's prepass, the view depth under the water
+            // from the depth drawn so far (systems/water/under_depth.rs).
+            if !water_draws.is_empty()
+                && !self.graph.order().contains(&FramePass::WaterPrepass)
+                && let (Some(target), Some(w)) =
+                    (self.graph.try_view("under-depth"), self.world.water.get())
+            {
+                w.under_depth.encode(
+                    &self.device,
+                    encoder,
+                    frame_bind_group,
+                    self.graph.view("depth"),
+                    self.samples,
+                    target,
+                );
+                stats.draw_calls += 1;
             }
             if let Some((view, chain)) = transmission_view {
                 encoder.copy_texture_to_texture(
@@ -884,6 +923,7 @@ impl Renderer {
                         target("oit.accum", 0.0),
                         target("oit.reveal", 1.0),
                         target("oit.front", 0.0),
+                        target("oit.emit", 0.0),
                     ],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: self.graph.view("depth"),
@@ -954,7 +994,7 @@ impl Renderer {
                     &mut pass,
                     &ribbon_frame.runs,
                     diagnostic,
-                    StripPart::Additive,
+                    StripPart::After,
                     marked,
                 );
             }

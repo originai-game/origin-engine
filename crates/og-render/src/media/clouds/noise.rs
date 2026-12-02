@@ -1,5 +1,5 @@
 //! The clouds' baked fields (clouds_noise.wgsl): the shape and detail
-//! volumes and the map's two layers, made on the GPU from the seed the
+//! volumes and the map's three layers, made on the GPU from the seed the
 //! first frame that has clouds, and made again when it changes.
 
 /// The shape volume's size per side and its levels (clouds_noise.wgsl).
@@ -15,7 +15,7 @@ const MAP_LEVELS: u32 = 7;
 
 /// The clouds' baked fields and their sampler, bound by the sky pass (its
 /// group's bindings 1, 2, 7 and 8) and the shadow's bake: the shape and
-/// detail volumes and the map's two layers (clouds_noise.wgsl).
+/// detail volumes and the map's three layers (clouds_noise.wgsl).
 /// Placeholders of one texel until a frame has clouds.
 pub(crate) struct CloudNoise {
     /// The shape volume.
@@ -70,14 +70,14 @@ const FIELD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const MAP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// A field's texture: a volume of `size` a side with `levels` levels, or
-/// (`flat`) the map's two layers of `size` a side.
+/// (`flat`) the map's three layers of `size` a side.
 fn field(device: &wgpu::Device, label: &str, size: u32, levels: u32, flat: bool) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
             width: size,
             height: size,
-            depth_or_array_layers: if flat { 2 } else { size },
+            depth_or_array_layers: if flat { 3 } else { size },
         },
         mip_level_count: levels,
         sample_count: 1,
@@ -93,7 +93,7 @@ fn field(device: &wgpu::Device, label: &str, size: u32, levels: u32, flat: bool)
     })
 }
 
-/// One level of `texture` (`flat`: the map's, both its layers).
+/// One level of `texture` (`flat`: the map's, all its layers).
 fn level(texture: &wgpu::Texture, level: u32, flat: bool) -> wgpu::TextureView {
     texture.create_view(&wgpu::TextureViewDescriptor {
         base_mip_level: level,
@@ -103,7 +103,7 @@ fn level(texture: &wgpu::Texture, level: u32, flat: bool) -> wgpu::TextureView {
     })
 }
 
-/// The map's view the sky and the bake read: both layers, every level.
+/// The map's view the sky and the bake read: all its layers, every level.
 fn map_view(texture: &wgpu::Texture) -> wgpu::TextureView {
     texture.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::D2Array),

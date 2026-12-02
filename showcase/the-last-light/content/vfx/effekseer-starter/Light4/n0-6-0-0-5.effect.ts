@@ -1,7 +1,7 @@
 import { file, ref } from '@origingame/engine/author';
 
 export default file.effect({
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "main": {
     "texture": ref("base/vfx/effekseer-starter/textures/Particle02-b223f51c"),
     "channel": "rgba",

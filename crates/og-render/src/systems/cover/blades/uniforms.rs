@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// A field's canopy as the shaders hold it (grass.wgsl `grass_canopy`):
+/// A field's canopy as the shaders hold it (cover_blades.wgsl `grass_canopy`):
 /// its extinction per metre of a ray
 /// (blades per square metre times their width times [`CANOPY_BLOCKING`])
 /// and its top, the field's mean blade height.
@@ -18,7 +18,7 @@ pub(super) fn seed_bits(seed: u32) -> f32 {
     (hash(seed ^ 0x9e37_79b9) >> 8) as f32
 }
 
-/// `GrassFill` in grass_fill.wgsl.
+/// `GrassFill` in cover_blades_fill.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct FillGpu {
@@ -31,7 +31,7 @@ pub(super) struct FillGpu {
     pub(super) maps: [f32; 4],
 }
 
-/// `GrassUniform` in grass_blade.wgsl.
+/// `GrassUniform` in cover_blades_vertex.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct DrawGpu {
@@ -58,7 +58,7 @@ pub(super) struct DrawGpu {
     pub(super) wind: WindFieldGpu,
 }
 
-/// `GrassArgs` in grass_args.wgsl.
+/// `GrassArgs` in cover_blades_args.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct ArgsGpu {
@@ -121,7 +121,7 @@ pub(super) fn look_gpu(g: &Grass, distance: f32) -> [[f32; 4]; 4] {
 }
 
 /// How far lying snow weighs the blades down, 0..1 (`GrassUniform.limits.w`,
-/// grass_blade.wgsl): its cover, as weather_surface.wgsl lays it. A
+/// cover_blades_vertex.wgsl): its cover, as weather_surface.wgsl lays it. A
 /// uniform for the whole field, so the lit, prepass and shadow passes and
 /// the motion vectors bend every blade alike (a roof's shelter is not in
 /// the shadow pass).

@@ -81,5 +81,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-magicalxspiral/textures/particle2"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

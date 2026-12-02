@@ -15,8 +15,9 @@
 //! - after the depth prepass the surfaces are drawn into it (their normal,
 //!   velocity, view depth and roughness: the screen's reflections trace
 //!   them, the AO and the fog end at them), over a copy of the view depth
-//!   of what lies under them (`under-depth`), then shaded in the main pass
-//!   over a copy of the frame drawn so far, which they refract;
+//!   of what lies under them (`under-depth`; without a prepass the main
+//!   pass draws it from its own depth, [`under_depth`]), then shaded in the
+//!   main pass over a copy of the frame drawn so far, which they refract;
 //! - a body mirrors the scene by the screen's reflections over the
 //!   reflection probes and the sky, or by the scene drawn again mirrored
 //!   in it ([`reflection`]); the eye under a body sees its fog, the sun's
@@ -45,6 +46,7 @@ mod reflection;
 mod river;
 mod shore;
 mod two_d;
+mod under_depth;
 mod underwater;
 mod uniform;
 pub(crate) mod waves;
@@ -62,21 +64,21 @@ pub(crate) use extent::{rect_half, seconds, surface};
 pub(crate) use prepare::{Face, WaterFrame, WaterRenderer};
 pub(crate) use quality::WaterQuality;
 pub(crate) use reflection::{asks_planar, mirrored_camera, oblique, planar_auto};
-pub(crate) use shore::shore_wet_mask;
+pub(crate) use shore::{SHORES, shore_wet_mask, shores};
 pub(crate) use two_d::water_2d_strips;
-pub(crate) use underwater::{underwater, underwater_fog, underwater_light, waterline};
+pub(crate) use under_depth::FORMAT as UNDER_DEPTH_FORMAT;
+pub(crate) use underwater::{DIFFUSE_SHARE, Underwater, underwater, waterline};
 
 /// The lit features the scene's water asks for (`pipeline_features.rs`):
-/// the surf's wetness on a sea's shore and the caustics under a body.
+/// the wetness of the shores it laps (all but a river's) and the caustics
+/// under a body.
 pub(crate) fn features(scene: &crate::RenderScene) -> crate::pipeline_features::Features {
     use crate::pipeline_features::Features;
     let water = &scene.world.water;
     Features::NONE
         .with(
             Features::WEATHER,
-            water
-                .iter()
-                .any(|w| matches!(&w.form, WaterForm::Sea(s) if s.shore.is_some())),
+            water.iter().any(|w| !matches!(w.form, WaterForm::River(_))),
         )
         .with(Features::CAUSTICS, water.iter().any(|w| w.caustics > 0.0))
 }
@@ -92,4 +94,5 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     fall::shader_sources(add);
     disturbance::shader_sources(add);
     caustics::shader_sources(add);
+    under_depth::shader_sources(add);
 }

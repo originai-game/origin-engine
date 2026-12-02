@@ -128,7 +128,7 @@ impl Renderer {
                         }
                     );
                 }
-                let key = (b.faces, b.dissolve);
+                let key = (b.faces, b.shadow_cut());
                 if !is_skinned {
                     add_job!(jobs, Slot::ArrayShadow(key), a.shadow.contains_key(&key), {
                         let (d, layouts, module) = (
@@ -380,7 +380,7 @@ impl Renderer {
             if uses_standard_shadow {
                 let surface_shadow =
                     !is_skinned && b.simulated && self.cache.meshes[b.mesh].surface.is_some();
-                let key = (b.faces, is_skinned, b.dissolve || surface_shadow);
+                let key = (b.faces, is_skinned, b.shadow_cut() || surface_shadow);
                 add_job!(
                     jobs,
                     Slot::Shadow(key),

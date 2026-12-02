@@ -1,6 +1,5 @@
 //! The sprites' pipelines, made with the renderer: plain, additive,
-//! untonemapped, cover, text (MSDF) and glow, and the additive blend the
-//! strips share.
+//! untonemapped, cover, text (MSDF) and glow.
 
 use super::*;
 
@@ -14,7 +13,6 @@ pub(super) struct SpritePipelinesInputs<'a> {
 }
 
 pub(super) struct SpritePipelinesOutputs {
-    pub additive: wgpu::BlendState,
     pub sprite_pipeline: Sampled<wgpu::RenderPipeline>,
     pub sprite_additive_pipeline: Sampled<wgpu::RenderPipeline>,
     pub sprite_untonemapped_pipeline: Sampled<wgpu::RenderPipeline>,
@@ -207,7 +205,6 @@ impl Renderer {
             })
         };
         SpritePipelinesOutputs {
-            additive,
             sprite_pipeline,
             sprite_additive_pipeline,
             sprite_untonemapped_pipeline,

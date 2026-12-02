@@ -96,9 +96,8 @@ impl PostPasses {
                         multisampled: false,
                     },
                 ),
-                layout_entry(6, float_texture(true)),
                 // The lens flare (`flare.rs`), black without one.
-                layout_entry(7, float_texture(true)),
+                layout_entry(6, float_texture(true)),
             ],
         });
         let fx_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -116,9 +115,10 @@ impl PostPasses {
                     6,
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
                 ),
-                // The light volumes' buffer with the probe GI's probes
-                // (the frame group's binding 10): the screen GI takes
-                // from them what its rays replace (ssgi.wgsl).
+                // The irradiance field's buffer (the frame group's binding
+                // 8): the screen GI takes from it what its rays replace
+                // (ssgi.wgsl), testing the live probes' visibility in the
+                // field's moments (binding 9).
                 layout_entry(
                     7,
                     wgpu::BindingType::Buffer {
@@ -130,6 +130,14 @@ impl PostPasses {
                 // Half..sixteenth filtered depth pyramid (depth_mips.wgsl);
                 // 1x1 far_depth placeholder when unused.
                 layout_entry(8, float_texture(false)),
+                layout_entry(
+                    9,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                ),
             ],
         });
         let taa_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -285,6 +293,7 @@ impl PostPasses {
                 layout_entry(0, float_texture(false)),
                 layout_entry(1, float_texture(false)),
                 layout_entry(2, UNIFORM),
+                layout_entry(3, float_texture(false)),
             ],
         });
         let adapt = deferred_fullscreen(
@@ -330,6 +339,7 @@ impl PostPasses {
             ring: vec![None; EXPOSURE_SAVES as usize],
             next_id: 1,
             last: None,
+            incident: super::incident::IncidentMeter::new(device),
         };
         let prefilter = deferred_fullscreen(
             device,
@@ -498,25 +508,9 @@ impl PostPasses {
         let mut fx: HashMap<&'static str, Deferred<wgpu::RenderPipeline>> = FX_PASSES
             .iter()
             .map(|&(entry, format)| {
-                let target_format = if matches!(
-                    entry,
-                    "fs_godrays_mask" | "fs_godrays_blur" | "fs_godrays_resolve"
-                ) {
-                    rgb_hdr_format
-                } else {
-                    format
-                };
                 (
                     entry,
-                    deferred_fullscreen(
-                        device,
-                        entry,
-                        &fx_shader,
-                        entry,
-                        &fx_pl,
-                        target_format,
-                        None,
-                    ),
+                    deferred_fullscreen(device, entry, &fx_shader, entry, &fx_pl, format, None),
                 )
             })
             .collect();

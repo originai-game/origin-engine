@@ -2,19 +2,21 @@
 // chosen by the player (or a command) and blended in over a few seconds.
 //
 // Each axis keeps a weight per state in the Climate resource, and what is
-// drawn is the weighted mean of the states' tables below. The weather's
-// weights are read from og.Weather's drawn weather, which follows the
-// chosen one over `change`; a season's move towards the chosen one here.
-// A switch made halfway through another carries on from where the air is.
-import { WEATHER_MIST, WEATHER_NONE, WEATHER_RAIN, WEATHER_SNOW, defineResource, defineSystem, f32, f64, og, u32 } from "@origingame/engine";
-import type { Color, World } from "@origingame/engine";
+// drawn is the weighted mean of the states' tables below. The weather is
+// og.Weather's own kinds: it draws their clouds, air, wind, rain, snow and
+// lightning, following the chosen one over `change`, and its weights are
+// read from the weather drawn; a season's move towards the chosen one
+// here. A switch made halfway through another carries on from where the
+// air is.
+import { defineResource, defineSystem, f32, f64, og, u32 } from "@origingame/engine";
+import type { Color, WeatherKind, World } from "@origingame/engine";
 import { must } from "./must.ts";
 
 export const WEATHERS = ["clear", "rain", "storm", "fog", "snow"] as const;
 export const SEASONS = ["spring", "summer", "autumn", "winter"] as const;
 export const TIMES = ["sunset", "night", "dawn"] as const;
 
-/** Seconds a weather (at most: the heaviest, a storm, included) and a season take to come in. */
+/** Seconds a weather and a season take to come in. */
 const WEATHER_SECONDS = 6, SEASON_SECONDS = 8;
 /** Game hours the clock runs through per second on its way to the chosen time (always forwards). */
 const HOURS_PER_SECOND = 1.6;
@@ -32,29 +34,19 @@ export const Climate = defineResource("Climate", {
 type Table = { readonly [key: string]: number | Color };
 const rgb = (r: number, g: number, b: number): Color => ({ r, g, b });
 
-/** Each weather as og.Weather draws it: a storm is rain at 1.6, fog is mist (og.Fog draws its haze). */
-const KINDS = [
-  /* clear */ { kind: WEATHER_NONE, intensity: 0 },
-  /* rain  */ { kind: WEATHER_RAIN, intensity: 1 },
-  /* storm */ { kind: WEATHER_RAIN, intensity: 1.6 },
-  /* fog   */ { kind: WEATHER_MIST, intensity: 1 },
-  /* snow  */ { kind: WEATHER_SNOW, intensity: 1.2 },
-] as const;
-/** og.Weather.change is per unit of intensity: the storm's 1.6 builds or clears in WEATHER_SECONDS. */
-const CHANGE = WEATHER_SECONDS / KINDS[2].intensity;
+/** Each weather is og.Weather's kind of that name, at intensity 1. */
+const KINDS: readonly WeatherKind[] = WEATHERS;
+/** og.Weather.change is per unit of intensity: each weather builds or clears in WEATHER_SECONDS. */
+const CHANGE = WEATHER_SECONDS;
 
-// The weathers that draw a sheet of cloud, each with its kind.
-const FOUL = ["rain", "storm", "fog", "snow"] as const;
-const SHEET = { rain: "nimbostratus", storm: "cumulonimbus", fog: "stratus", snow: "nimbostratus" } as const;
-
-// What each weather does to the sky, the air and the sea (`sea` its wind in
-// m/s, `swell` its swell's height in metres).
+// What each weather does to the sea (`sea` its wind in m/s, `swell` its
+// swell's height in metres) and to the picture's grade.
 const AIR = [
-  /* clear */ { cover: 0.28, cloud: 0.03, grey: 1, haze: 0.00005, mist: 0.00015, veil: 0.08, wind: 4, sea: 6.5, swell: 1.2, lightning: 0, warmth: 0, colour: 0 },
-  /* rain  */ { cover: 0.62, cloud: 0.05, grey: 0.62, haze: 0.0016, mist: 0.012, veil: 0.2, wind: 6.5, sea: 9, swell: 1.5, lightning: 0, warmth: -0.22, colour: -0.12 },
-  /* storm */ { cover: 0.72, cloud: 0.08, grey: 0.36, haze: 0.003, mist: 0.02, veil: 0.25, wind: 11, sea: 14, swell: 2, lightning: 30, warmth: -0.34, colour: -0.2 },
-  /* fog   */ { cover: 0.7, cloud: 0.03, grey: 0.86, haze: 0.011, mist: 0.05, veil: 1, wind: 1.5, sea: 4, swell: 0.7, lightning: 0, warmth: -0.12, colour: -0.16 },
-  /* snow  */ { cover: 0.64, cloud: 0.045, grey: 0.82, haze: 0.003, mist: 0.01, veil: 0.3, wind: 3, sea: 6, swell: 0.9, lightning: 0, warmth: -0.14, colour: -0.14 },
+  /* clear */ { sea: 6.5, swell: 1.2, warmth: 0, colour: 0 },
+  /* rain  */ { sea: 9, swell: 1.5, warmth: -0.22, colour: -0.12 },
+  /* storm */ { sea: 14, swell: 2, warmth: -0.34, colour: -0.2 },
+  /* fog   */ { sea: 4, swell: 0.7, warmth: -0.12, colour: -0.16 },
+  /* snow  */ { sea: 6, swell: 0.9, warmth: -0.14, colour: -0.14 },
 ] as const satisfies readonly Table[];
 
 // What each season does to the land. `melt` is metres of lying snow lost a
@@ -86,16 +78,18 @@ function blend<T extends Table>(tables: readonly T[], weights: readonly number[]
 type Weights = { [name: string]: number };
 
 /** The weathers' weights from og.Weather's drawn weather (the last tick's: it draws after the game's systems). */
-function drawnWeights(climate: Weights, weather: { kind: number; intensity: number; drawnKind: number; drawnIntensity: number; fadingKind: number; fadingIntensity: number }): void {
-  const drawn = (kind: number): number => {
+function drawnWeights(climate: Weights, weather: { kind: WeatherKind; intensity: number; drawnKind: WeatherKind; drawnIntensity: number; fadingKind: WeatherKind; fadingIntensity: number }): void {
+  const drawn = (kind: WeatherKind): number => {
     if (weather.drawnIntensity < 0) return weather.kind === kind ? weather.intensity : 0;
     return (weather.drawnKind === kind ? weather.drawnIntensity : 0) + (weather.fadingKind === kind ? weather.fadingIntensity : 0);
   };
-  // Rain at 1 is rain; on to 1.6 it turns into the storm.
-  const wet = drawn(WEATHER_RAIN), heavy = KINDS[2].intensity;
-  const storm = Math.min(1, Math.max(0, (wet - 1) / (heavy - 1))), rain = Math.min(1, wet) - storm;
-  const fog = Math.min(1, drawn(WEATHER_MIST) / KINDS[3].intensity), snow = Math.min(1, drawn(WEATHER_SNOW) / KINDS[4].intensity);
-  Object.assign(climate, { clear: Math.max(0, 1 - rain - storm - fog - snow), rain, storm, fog, snow });
+  let foul = 0;
+  for (const name of WEATHERS) {
+    if (name === "clear") continue;
+    climate[name] = Math.min(1, drawn(name));
+    foul += climate[name]!;
+  }
+  climate.clear = Math.max(0, 1 - foul);
 }
 
 /** Moves an axis's weights `rate` towards its chosen state; whether any moved. */
@@ -144,15 +138,15 @@ export function buildClimate(world: World): void {
   state.lightningRadius = 220;
   const weather = must(world.resource(og.Weather));
   weather.change = CHANGE;
-  weather.kind = KINDS[0].kind;
-  weather.intensity = KINDS[0].intensity;
+  weather.kind = KINDS[0]!;
+  weather.intensity = 1;
   must(og.input.defineAction(world, { name: "weather", kind: "button", bindings: [{ control: "KeyZ" }, { control: "pad.x" }] }));
   must(og.input.defineAction(world, { name: "season", kind: "button", bindings: [{ control: "KeyX" }, { control: "pad.y" }] }));
   must(og.input.defineAction(world, { name: "time", kind: "button", bindings: [{ control: "KeyC" }, { control: "pad.b" }] }));
 }
 
 export const Seasons = defineSystem("Seasons", {
-  writes: [Climate, og.Clouds, og.Fog, og.Wind, og.Weather, og.WeatherState, og.DayNight, og.RenderSettings, og.PostEffects, og.Sea, og.CoverBlades, og.GroundCover, og.Model],
+  writes: [Climate, og.Weather, og.WeatherState, og.DayNight, og.RenderSettings, og.PostEffects, og.Sea, og.CoverBlades, og.GroundCover, og.Model],
 }, (_q, time, world) => {
   const climate = must(world.resource(Climate));
   if (og.input.isActionJustPressed(world, "weather")) {
@@ -173,9 +167,9 @@ export const Seasons = defineSystem("Seasons", {
   const weather = must(world.resource(og.Weather));
   const chosen = KINDS[climate.weather]!;
   // A `now` choice switched at once (change 0); once it is drawn, back to the blend.
-  if (weather.change === 0 && weather.drawnKind === chosen.kind && weather.drawnIntensity === chosen.intensity && weather.fadingIntensity === 0) weather.change = CHANGE;
-  weather.kind = chosen.kind;
-  weather.intensity = chosen.intensity;
+  if (weather.change === 0 && weather.drawnKind === chosen && weather.drawnIntensity === 1 && weather.fadingIntensity === 0) weather.change = CHANGE;
+  weather.kind = chosen;
+  weather.intensity = 1;
   drawnWeights(weights, weather);
   const turned = step(weights, SEASONS, climate.season, time.dt / SEASON_SECONDS);
   // The hour is stored in 32 bits: against the goal as written, 23.2 held there reads as a day away.
@@ -189,22 +183,6 @@ export const Seasons = defineSystem("Seasons", {
   const year = blend(YEAR, SEASONS.map(name => weights[name]!));
   const air = blend(AIR, WEATHERS.map(name => weights[name]!));
 
-  const clouds = must(world.resource(og.Clouds));
-  // Fair weather heaps cumulus; rain and snow fall from nimbostratus, a
-  // storm from cumulonimbus, and fog sits under stratus. The kind turns as
-  // soon as the weather does, while the cover is still a fair-weather one,
-  // so the sheet grows out of a thin cover.
-  const foul = FOUL.reduce((a, b) => (weights[b]! > weights[a]! ? b : a));
-  clouds.lowKind = weights.clear! < 0.92 ? SHEET[foul] : "cumulus";
-  clouds.lowCoverage = air.cover;
-  clouds.lowDensity = air.cloud;
-  clouds.color = rgb(air.grey, air.grey, air.grey);
-  const fog = must(world.resource(og.Fog));
-  fog.density = air.haze;
-  fog.heightDensity = air.mist;
-  fog.sky = air.veil;
-  must(world.resource(og.Wind)).speed = air.wind;
-  must(world.resource(og.WeatherState)).lightning = air.lightning;
   const sea = world.find("sea");
   if (sea !== null) must(world.set(sea, og.Sea, { wind: { x: -0.894 * air.sea, y: 0.447 * air.sea }, swellHeight: air.swell }));
 

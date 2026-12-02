@@ -399,68 +399,32 @@ pub fn key_light(lights: &[DirectionalLight]) -> Option<KeyLight> {
 pub use crate::shadows::MAX_SHADOWED_LIGHTS;
 pub use og_render_data::clusters::MAX_LIGHTS;
 
-/// The procedural sky the environment lighting is generated from: Earth's
-/// clear atmosphere by default, or an authored gradient. A change
-/// regenerates the image-based light (a few passes; a day-night cycle
-/// changes it in steps).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ProceduralSky {
-    /// Where the sun sits on the sky (from the origin towards the sun).
-    pub sun_direction: Vec3,
-    pub sun_color: Vec3,
-    /// The sky's colours, disc, glow and stars (`None`: the analytic gradient).
-    pub look: Option<crate::SkyLook>,
-}
-
-impl Default for ProceduralSky {
-    fn default() -> Self {
-        ProceduralSky {
-            sun_direction: DirectionalLight::default().direction_to_light,
-            sun_color: Vec3::new(1.0, 0.95, 0.85),
-            look: Some(crate::SkyLook {
-                physical: Some(crate::PhysicalAtmosphere::EARTH),
-                sun_size: crate::SkyLook::PHYSICAL_SUN_SIZE,
-                sun_intensity: crate::SkyLook::PHYSICAL_SUN_INTENSITY,
-                ..crate::SkyLook::DEFAULT
-            }),
-        }
-    }
-}
-
 /// What fills the pixels no geometry covers.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Background {
     /// The environment's sky, the default: its map where one is set
     /// ([`SceneLighting::environment_map`]); without one, the procedural
-    /// sky ([`Environment::sky`]) drawn per pixel at its sun, as
-    /// [`Background::Procedural`] draws it, clouds, stars and its live
-    /// light included ([`SceneLighting::background`]).
+    /// sky ([`Environment::sky`]) drawn per pixel, as
+    /// [`Background::Procedural`] draws it ([`SceneLighting::background`]).
     #[default]
     Sky,
     /// A flat linear HDR colour (exposed and tonemapped like the scene).
     Color(Vec3),
-    /// The procedural sky drawn per pixel with the environment sky's look
-    /// (or the built-in colours), its sun at `sun_direction` with
-    /// `sun_color`. Without an environment map the image-based light and
-    /// the reflections' fallback follow this sky live, clouds included:
-    /// captured a slice a frame, a full refresh every eight frames
-    /// (`sky_capture.rs`). Stars are drawn here only.
-    Procedural {
-        sun_direction: Vec3,
-        sun_color: Vec3,
-    },
+    /// The procedural sky ([`Environment::sky`]) drawn per pixel: its air,
+    /// sun, moon and stars, the clouds and the aurora in it, and its air
+    /// between the eye and the scene. Without an environment map the
+    /// image-based light and the reflections' fallback follow this sky
+    /// live, clouds included (`sky_capture.rs`). Stars are drawn here only.
+    Procedural,
 }
 
 impl SceneLighting {
     /// The background as the frame draws it: [`Background::Sky`] without
-    /// an environment map is [`Background::Procedural`] at the environment
-    /// sky's sun; any other is itself.
+    /// an environment map is [`Background::Procedural`]; any other is
+    /// itself.
     pub fn background(&self) -> Background {
         match self.environment.background {
-            Background::Sky if self.environment_map.is_none() => Background::Procedural {
-                sun_direction: self.environment.sky.sun_direction,
-                sun_color: self.environment.sky.sun_color,
-            },
+            Background::Sky if self.environment_map.is_none() => Background::Procedural,
             background => background,
         }
     }
@@ -598,7 +562,9 @@ impl SkyParams {
 /// Environment lighting and background.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Environment {
-    pub sky: ProceduralSky,
+    /// The procedural sky: what the background draws without a map, and
+    /// what the image-based light is made from without one.
+    pub sky: crate::ProceduralSky,
     /// Strength of the image-based (ambient) light.
     pub intensity: f32,
     pub background: Background,
@@ -616,7 +582,7 @@ pub struct Environment {
 impl Default for Environment {
     fn default() -> Self {
         Environment {
-            sky: ProceduralSky::default(),
+            sky: crate::ProceduralSky::default(),
             intensity: 1.0,
             background: Background::Sky,
             background_blurriness: 0.0,
@@ -690,7 +656,6 @@ pub struct PostEffects {
     pub outline: Option<Outline>,
     pub depth_of_field: Option<DepthOfField>,
     pub motion_blur: Option<MotionBlur>,
-    pub god_rays: Option<GodRays>,
     /// Lens flare after bloom (`None`: off, no pass recorded).
     pub lens_flare: Option<crate::LensFlare>,
     /// The 2D glow buffer (sprites with [`SpriteFx::glow`]).
@@ -714,13 +679,12 @@ pub struct PostEffects {
     pub flash: Option<ScreenFlash>,
     /// Screen-space reflections (`None`: off).
     pub ssr: Option<crate::ScreenSpaceReflections>,
-    /// Screen-space global illumination (`None`: off; `ssgi.rs`).
-    pub gi: Option<crate::ScreenSpaceGlobalIllumination>,
-    /// Probe global illumination: light bounced through the whole scene and
-    /// the sky occluded by it, from camera-centred probes traced in
-    /// software (`None`: off; `gi_probes.rs`). Beside or instead of
-    /// [`PostEffects::gi`].
-    pub gi_probes: Option<crate::ProbeGlobalIllumination>,
+    /// Global illumination: light bounced through the whole scene and the
+    /// sky occluded by it, from the irradiance field's probes traced round
+    /// the camera in software (`gi_probes.rs`), with the screen's
+    /// near-field bounce over it where the quality draws it (`ssgi.rs`;
+    /// `None`: off).
+    pub gi: Option<crate::GlobalIllumination>,
     /// `Some(radius)`: [`PostEffects::bloom`] as three.js UnrealBloomPass
     /// (luminance high pass, five Gaussian mips mixed by `radius`, the knee
     /// as its smoothWidth and the intensity as its strength); `None`: the
@@ -742,7 +706,6 @@ impl Default for PostEffects {
             outline: None,
             depth_of_field: None,
             motion_blur: None,
-            god_rays: None,
             lens_flare: None,
             glow: None,
             color_grading: None,
@@ -755,8 +718,7 @@ impl Default for PostEffects {
             sharpen: None,
             flash: None,
             ssr: Some(crate::ScreenSpaceReflections::default()),
-            gi: Some(crate::ScreenSpaceGlobalIllumination::default()),
-            gi_probes: Some(crate::ProbeGlobalIllumination::default()),
+            gi: Some(crate::GlobalIllumination::default()),
             bloom_unreal: None,
             bloom_contrast: 1.0,
             exposure_meter: ExposureMeter::default(),
@@ -784,6 +746,14 @@ pub struct ExposureMeter {
     /// edges' midpoints and the corners not at all), falling with the
     /// square of the distance from the middle.
     pub centre: f32,
+    /// How much of the metered log2 luminance is the light arriving at the
+    /// eye (post/incident.rs: the sun through its shadows, the irradiance
+    /// field and the sky, as a world of middle grey would show it) rather
+    /// than the frame's own, 0 to 1. The light alone keeps a white world
+    /// white and a dark one dark: a snowfield under an overcast sky is a
+    /// bright white, not a grey; the frame's own share follows what the
+    /// eye's light does not hold (a lamp-lit room at night). 0.7.
+    pub incident: f32,
 }
 
 impl Default for ExposureMeter {
@@ -792,6 +762,7 @@ impl Default for ExposureMeter {
             low: 0.1,
             high: 0.95,
             centre: 0.5,
+            incident: 0.7,
         }
     }
 }

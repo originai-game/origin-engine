@@ -90,17 +90,15 @@ pub(crate) fn caustic_body(bodies: &[WaterBody], eye: Vec3) -> Option<usize> {
 /// its xz rectangle; then where the scene's `origin` lies in the ripples'
 /// tile, in cells, so the pattern stays put when it moves (`origin.rs`);
 /// with the curvature `grid` drawn this frame, the grid's place and then
-/// that place again and a 1. Then the wet shore (`shore.rs`). Zero
-/// without a body with caustics.
-pub(crate) fn caustics(bodies: &[WaterBody], origin: Vec3, eye: Vec3, grid: bool) -> [[f32; 4]; 6] {
-    let mut rows = [[0.0; 4]; 6];
-    [rows[4], rows[5]] = super::shore::shore_wet(bodies);
+/// that place again and a 1. Zero without a body with caustics.
+pub(crate) fn caustics(bodies: &[WaterBody], origin: Vec3, eye: Vec3, grid: bool) -> [[f32; 4]; 4] {
+    let mut rows = [[0.0; 4]; 4];
     let Some(w) = caustic_body(bodies, eye).map(|i| &bodies[i]) else {
         return rows;
     };
     let within = |o: f32| (f64::from(o) * f64::from(RIPPLE_SCALE)).rem_euclid(RIPPLE_TILE) as f32;
     let (_, at, lo, hi) = surface(w);
-    let fade = super::underwater::DIFFUSE_SHARE * w.optics.underwater_fog().1;
+    let fade = super::underwater::DIFFUSE_SHARE * w.optics.seen_extinction();
     rows[0] = [at.y, w.caustics, RIPPLE_SCALE, fade];
     rows[1] = [lo.x, lo.y, hi.x, hi.y];
     let place = [within(origin.x), within(origin.z), 0.0, 0.0];

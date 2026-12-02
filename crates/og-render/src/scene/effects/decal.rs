@@ -35,7 +35,7 @@ pub const MAX_CLUSTER_DECALS: usize = 255;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Decal {
     pub transform: Mat4,
-    /// The image (`None`: a solid colour). A sheet of several images is one
+    /// The image (`None`: a soft round mark of `color`). A sheet of several images is one
     /// texture, each decal a `uv_rect` of it.
     pub texture: Option<TextureHandle>,
     /// `[u0, v0, u1, v1]` in `texture` and `normal_map`, v down (local +x

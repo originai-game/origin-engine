@@ -125,5 +125,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-tktk01/textures/rainnmizu"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

@@ -1,5 +1,5 @@
 //! Grass: blades placed on the GPU over a terrain layer, chunk by chunk,
-//! once, and drawn every frame from that (R6, `shaders/grass*.wgsl`).
+//! once, and drawn every frame from that (R6, `shaders/cover_blades*.wgsl`).
 //!
 //! A [`GrassDraw`] in [`crate::RenderScene::grass`] grows a field over one
 //! of the frame's terrains where its layer shows. Candidates are the
@@ -13,7 +13,7 @@
 //! **Filled once** ([`cache`]): a chunk the view needs is filled at the
 //! coarsest level (a power-of-two share of the tile's points) its nearest
 //! point needs, into pages of a pool, by three compute passes
-//! (grass_fill.wgsl: evaluate, scan, compact) that also count its blades
+//! (cover_blades_fill.wgsl: evaluate, scan, compact) that also count its blades
 //! per run of points (its rank table); it is filled again only nearer than
 //! its level holds, when its terrain's tiles under it change, or when the
 //! field or what it reads changes. Every blade's place follows from the
@@ -21,7 +21,7 @@
 //!
 //! **Each frame** the CPU lists the drawn chunks (in the view or, for a
 //! field that casts, throwing their shadow into it) and their levels of
-//! detail, one compute pass (grass_args.wgsl) turns each chunk's rank
+//! detail, one compute pass (cover_blades_args.wgsl) turns each chunk's rank
 //! table into an indexed indirect draw of the prefix its nearest point
 //! keeps, and the vertex stage keeps each blade by its own distance (the
 //! survivors widen to keep the ground covered), takes its level of detail
@@ -233,7 +233,7 @@ impl Grass {
     }
 }
 
-// ── the CPU model (twins of grass_fill.wgsl and grass_blade.wgsl) ────────
+// ── the CPU model (twins of cover_blades_fill.wgsl and cover_blades_vertex.wgsl) ────────
 
 /// A chunk's side (m in the world, divided by the terrain's horizontal scale).
 pub const CHUNK: f32 = 16.0;
@@ -241,7 +241,7 @@ pub const CHUNK: f32 = 16.0;
 pub const TILE_POINTS: u32 = 1024;
 /// Candidates per slice: one fill workgroup's share of a chunk.
 pub const SLICE: u32 = 512;
-/// Points of the tile a rank table's bucket counts (grass_fill.wgsl GRASS_BUCKET).
+/// Points of the tile a rank table's bucket counts (cover_blades_fill.wgsl GRASS_BUCKET).
 pub const BUCKET: u32 = 16;
 /// A chunk's rank table: buckets of [`BUCKET`] points.
 pub const BUCKETS: u32 = TILE_POINTS / BUCKET;
@@ -257,17 +257,17 @@ pub const POOL_BLADES: u32 = 1 << 22;
 /// The most chunks a field holds.
 pub const MAX_CHUNKS: u32 = 2048;
 /// The most draws (a chunk at a level of detail) a field makes in a frame
-/// (grass_blade.wgsl `grass_records`).
+/// (cover_blades_vertex.wgsl `grass_records`).
 pub const MAX_DRAWS: u32 = 2048;
 /// The most slices a field fills in a frame; the rest wait for the next.
 pub const FILL_SLICES: u32 = 4096;
 /// Rows of each level of detail's strip (15 and 7 vertices; the farthest
-/// level a quad of 4 standing for several blades, grass_blade.wgsl
+/// level a quad of 4 standing for several blades, cover_blades_vertex.wgsl
 /// `grass_strip_cut`).
 pub const LOD_ROWS: [u32; 3] = [7, 3, 1];
 /// The narrowest a blade draws (px).
 const MIN_WIDTH_PX: f32 = 1.0;
-/// The upper blade's gloss (grass.wgsl grass_sheen): gusts show as
+/// The upper blade's gloss (cover_blades.wgsl grass_sheen): gusts show as
 /// moving sheen.
 const SHEEN: f32 = 0.4;
 /// How much of a blade's width blocks a ray crossing the field's canopy

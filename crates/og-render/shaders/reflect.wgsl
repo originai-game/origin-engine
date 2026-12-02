@@ -17,7 +17,7 @@ const REFLECT_CONTENT: f32 = 0.875;
 // probe, smallest box first, three rows: its box's min corner (w: its
 // layer), its max corner (w: its intensity), its capture point (w: how far
 // past the box's faces it fades, m; 0: a hard edge).
-const REFLECT_AT: u32 = 61u;
+const REFLECT_AT: u32 = 47u;
 
 // The texture coordinate of unit direction `d` on a layer.
 fn reflect_uv(d: vec3<f32>) -> vec2<f32> {
@@ -57,11 +57,12 @@ fn probe_lookup(r: vec3<f32>, p: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>, at: ve
 
 // What a surface at `p` reflects along `r_in` at level `lod`: the probes'
 // share (at their intensities) and the environment's (at its intensity),
-// apart, so the probe GI occludes the sky alone (gi_probes.wgsl
-// `gi_sky_seen`).
+// apart, so the irradiance field stands in for the sky alone (gi_probes.wgsl
+// `gi_reflected_sky`), and the share the probes left to the sky.
 struct Reflection {
   probes: vec3<f32>,
   sky: vec3<f32>,
+  left: f32,
 };
 
 // The probes whose reach holds `p`, smallest box first, at most two, each
@@ -92,7 +93,8 @@ fn reflection_at(r_in: vec3<f32>, p: vec3<f32>, lod: f32) -> Reflection {
       if (taken == 2u || cover >= 0.999) { break; }
     }
   }
-  o.sky = atlas_read(dome_lookup(p, r_in), 0u, lod) * ((1.0 - cover) * frame.params.x);
+  o.left = 1.0 - cover;
+  o.sky = atlas_read(dome_lookup(p, r_in), 0u, lod) * (o.left * frame.params.x);
   return o;
 }
 

@@ -50,10 +50,7 @@ export default og.game({
     if (!terrain.ok) throw new Error(terrain.reason);
     const collider = world.insert(ground.value, og.Collider, { shape: "heightfield", mesh: land.value.geometry });
     if (!collider.ok) throw new Error(collider.reason);
-    const sky = world.resource(og.PhysicalSky);
-    if (sky.ok) {
-      sky.value.enabled = true;
-      sky.value.haze = 4;
-    }
+    const sky = world.resource(og.Sky);
+    if (sky.ok) sky.value.haze = 4;
   },
 });

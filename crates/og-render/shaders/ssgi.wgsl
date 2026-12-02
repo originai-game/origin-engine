@@ -18,17 +18,22 @@
 // (gi_denoise.wgsl) accumulates over frames and filters, and at half
 // resolution fs_gi_upsample brings to the frame's.
 
-// With the probe GI on as well (`method: both`), the gather reaches the
-// near field, one probe spacing, and the sectors it lights replace the
-// probes' light from their directions and no more: the pass gathers the
-// probes once (gi_sample.wgsl) and takes from their harmonics the light
+// Over the irradiance field, the gather reaches the near field, one probe
+// spacing, and the sectors it lights replace the field's light from their
+// directions and no more: the pass gathers the field once
+// (gi_sample.wgsl) and takes from its harmonics the light
 // along the lit sectors' directions, which a lit pass's ambient occlusion
 // alone would take as an even share of every direction's. Sectors whose
 // light the screen cannot give leave it to the probes.
 
-// The light volumes' buffer with the probe GI's probes (the frame group's
-// binding 10, gi_probes.wgsl).
+// The irradiance field's buffer and its moments atlas (the frame group's
+// bindings 8 and 4, gi_probes.wgsl).
 @group(0) @binding(7) var<storage, read> probe_data: ProbeWords;
+@group(0) @binding(9) var gi_moments: texture_2d_array<f32>;
+
+fn gi_moment_read(uv: vec2<f32>, layer: u32) -> vec2<f32> {
+  return textureSampleLevel(gi_moments, fx_linear, uv, layer, 0.0).rg;
+}
 
 // Sectors of visibility in a slice: one u32's bits.
 const GI_SECTORS: f32 = 32.0;
@@ -360,7 +365,7 @@ fn fs_ssgi(in: VsOut) -> @location(0) vec4<f32> {
     }
   }
   light *= fxp.gi0.z;
-  var ao = 1.0 - fxp.gi2.x * hits;
+  var ao = 1.0 - hits;
   if (fxp.gi1.w > 1.5) {
     ao = ssao_term(in);
   } else if (fxp.gi1.w > 0.5) {
@@ -383,7 +388,7 @@ fn fs_ssgi(in: VsOut) -> @location(0) vec4<f32> {
     // lit pass's gi_sample_at).
     let eye = -(to_world * fxp.view[3].xyz);
     let towards_eye = select(normalize(eye - wp), to_world * vec3<f32>(0.0, 0.0, 1.0), ortho_cam);
-    let g = gi_gather(wp, wn, towards_eye, true);
+    let g = gi_gather(wp, wn, towards_eye, true, -1.0);
     if (g.w > 0.0) {
       let s = to_world * towards;
       let all = gi_eval(g, wn);

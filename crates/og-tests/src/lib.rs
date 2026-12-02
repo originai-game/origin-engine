@@ -8,7 +8,6 @@
 //! WebGPU; those whose content the cook makes are native only.
 
 pub mod contract;
-pub mod dev_lighting;
 pub mod harness;
 pub mod perf;
 pub mod registry;

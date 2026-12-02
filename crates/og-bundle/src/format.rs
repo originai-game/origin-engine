@@ -562,10 +562,19 @@ row!(
         stream_size: u32,
         /// Bit 0: its triangles are leaf cards (`extras.ogFoliage.leaves`).
         flags: u32,
-        /// The share of its leaf cards' area its material covers (its
-        /// cut-out base colour texture's texels at or past the cut; 1
-        /// without one): a needle card's crown is that much thinner.
+        /// The share of its leaf cards' area its material covers (where
+        /// their texture coordinates read its cut-out base colour texture,
+        /// the texels at or past the cut; 1 without one): a needle card's
+        /// crown is that much thinner. 1 for a primitive that is not leaf
+        /// cards.
         coverage: f32,
+        /// Its leaf cards' mean linear albedo over the area its material
+        /// covers: vertex colour (the crown's shade the cook baked in it)
+        /// × base colour factor × base colour texture where they read it.
+        /// Zero for a primitive that is not leaf cards.
+        albedo_r: f32,
+        albedo_g: f32,
+        albedo_b: f32,
     }
 );
 

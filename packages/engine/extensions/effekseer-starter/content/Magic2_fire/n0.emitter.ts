@@ -5,7 +5,7 @@ export default file.particles({
     180,
     180
   ],
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "bursts": [
     {
       "count": 1,

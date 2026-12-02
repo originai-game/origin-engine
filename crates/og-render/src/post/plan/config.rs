@@ -12,6 +12,9 @@ pub(crate) struct GraphConfig {
     pub chain_format: wgpu::TextureFormat,
     /// The cloud pass's depth targets (clouds.rs `cloud_depth_format`).
     pub cloud_depth_format: wgpu::TextureFormat,
+    /// The frame's pixels a cloud texel spans each way (clouds.rs
+    /// `texel_of`).
+    pub cloud_texel: u32,
     /// Alpha-free HDR post target format (`Rg11b10Ufloat` on Full, else `HDR_FORMAT`).
     pub rgb_hdr_format: wgpu::TextureFormat,
     pub samples: u32,
@@ -40,6 +43,10 @@ pub(crate) struct GraphConfig {
     /// The main pass draws water or a 3D fluid: it copies the scene drawn
     /// so far.
     pub water: bool,
+    /// The main pass draws bodies of water (`water` counts the fluids'
+    /// and the distortion's copy too): without a depth prepass it writes
+    /// the view depth under them (`under-depth`) itself.
+    pub water_bodies: bool,
     /// The main pass copies the opaque scene for transmissive materials
     /// (into the renderer's own mip-chained target, not a graph target).
     pub transmission: bool,

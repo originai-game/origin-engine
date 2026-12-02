@@ -5,7 +5,6 @@ export default file.particles({
     -120,
     120
   ],
-  "blend": "alpha",
   "collision": {
     "against": "depth",
     "bounce": 0,
@@ -61,7 +60,6 @@ export default file.particles({
     5,
     7
   ],
-  "lit": true,
   "maxParticles": 32,
   "noise": {
     "frequency": 0.5,

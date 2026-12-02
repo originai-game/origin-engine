@@ -1,5 +1,4 @@
-//! The tonemap with grading, which adds the bloom, the god rays and the
-//! lens flare: into the output, or into the chain's first target when passes
+//! The tonemap with grading, which adds the bloom and the lens flare: into the output, or into the chain's first target when passes
 //! follow it (chain.rs). The bloom's passes are the same module's and
 //! bind the same group (bloom.rs).
 
@@ -28,7 +27,6 @@ impl BindCx<'_> {
                 tex(self.lum(slot)),
                 tex(bloom),
                 tex(self.lut),
-                tex(self.view_of(FramePass::GodRaysResolve, "god.resolve")),
                 tex(flare),
             ],
         )

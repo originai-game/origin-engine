@@ -123,7 +123,7 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-pierre02/textures/Yakiniku"
   },
-  "blend": "alpha",
+  "look": {"kind": "emissive", "opacity": 1},
   "effect": {
     "$ogRef": "base/vfx/effekseer-pierre02/GateOfCalve/n0-0-0-5-0.effect"
   }

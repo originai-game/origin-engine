@@ -1,4 +1,4 @@
-//! Baked light: og-bake's lightmaps and light volume in a cellar.
+//! Baked light: og-bake's lightmaps and a baked irradiance region in a cellar.
 
 use crate::registry::GfxScene;
 use crate::stage::kit;
@@ -10,7 +10,7 @@ use og_render::{
     TextureData, shapes,
 };
 
-/// og-bake's lightmaps and light volume, baked when the scene is built
+/// og-bake's lightmaps and a baked irradiance region, baked when the scene is built
 /// (xatlas charts, 64 paths a texel, one thread: the same pages every
 /// build), drawn through every kind of lit batch. A monastery's closed
 /// cellar at night, 4 × 3 × 4 m, seen from just inside its front wall,
@@ -19,7 +19,7 @@ use og_render::{
 /// the left wall painted red and the right green, a plastered pier
 /// standing out of the back wall on the left and a plank chest at the
 /// front right, every one of them lightmapped, and wine barrels and
-/// crates lit by the cellar's light volume. The ceiling is a physical
+/// crates lit by the cellar's irradiance region. The ceiling is a physical
 /// material, the back wall a plain one from compact vertices, the pier
 /// an array-map material and the chest a material shader; the floor and
 /// side walls standard: each draws its bake (one that ignored it would
@@ -157,7 +157,7 @@ pub(super) fn gi_baked(g: &mut GfxScene) -> Result<(), String> {
         glow(Vec3::new(1.0, 0.78, 0.5), 6.0),
         Mat4::from_scale_rotation_translation(Vec3::splat(0.16), Quat::IDENTITY, lantern),
     );
-    // The lantern's chain and the cellar's stores, lit by its light volume.
+    // The lantern's chain and the cellar's stores, lit by its irradiance region.
     put(
         &mut scene,
         shapes::cuboid(Vec3::new(0.02, 0.17, 0.02)),
@@ -263,7 +263,7 @@ fn part_material(
 }
 
 /// What [`bake_parts`] bakes its parts under: the sky's radiance, the
-/// lights and the light volume's box.
+/// lights and the irradiance region's box.
 struct BakeLight<'a> {
     sky: Vec3,
     lights: &'a [LightDesc],
@@ -274,7 +274,7 @@ struct BakeLight<'a> {
 /// to `scene`, each drawn by `place` (its index, its mesh, its albedo),
 /// lightmapped by og-bake under `light` (xatlas charts 16 texels a metre
 /// in pages up to 256, 64 paths a texel, one thread: the same pages every
-/// build), and bakes the light volume over its `volume` (L1 harmonics),
+/// build), and bakes the irradiance region over its `volume` (L1 harmonics),
 /// its pages and volume added to the scene's bake.
 fn bake_parts(
     scene: &mut RenderScene,
@@ -382,7 +382,6 @@ fn bake_parts(
     scene.lighting.baked.volumes.push(ProbeVolume {
         min: volume.min,
         max: volume.max,
-        fade: 0.0,
         counts: volume.counts,
         probes: Arc::new(volume.probes),
     });

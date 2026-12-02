@@ -1,19 +1,20 @@
 //! Volumetric fog (docs/design.md §2.6): fog lit as a participating medium.
 //!
-//! [`crate::RenderScene::volumetric_fog`] replaces the frame's plain fog
-//! (`RenderScene::fog`) while it is set, for a perspective camera above
-//! water. The medium (volumetric.wgsl): a density per metre plus height
-//! fog, scattering its colour times `scattering` of the sun's and the local
-//! lights' light with a Henyey-Greenstein phase, out to `distance` metres of
-//! view depth. Its colour is an albedo, not emitted radiance: light from
-//! every side comes from the environment and, where present, probe GI.
-//! Unlit air does not glow. Past `distance` the fog
+//! Where the quality draws it ([`crate::RenderQuality::volumetric_fog`]),
+//! for a perspective camera above water, the scene's [`crate::Fog`] is
+//! drawn by this volume instead of in closed form (media.wgsl
+//! `fog_amount`). The medium (volumetric.wgsl): a density per metre plus
+//! height fog, scattering its albedo of the sun's and the local lights'
+//! light with a Henyey-Greenstein phase, out to [`FOG_REACH`] metres of
+//! view depth; light from every side comes from the environment and, where
+//! present, probe GI. Unlit air does not glow. Past the reach the fog
 //! goes on to what the pixel shows without the grid (volumetric.wgsl
 //! `far_air`), its ambient light and the unshadowed sun's light in it, and
-//! over the sky as far as the scene's fog covers it ([`crate::Fog::sky`]).
-//! A [`FogVolume`]'s colour is an
-//! albedo alone: it takes the light from every side from the environment
-//! (the probe GI's where it reaches, the hemisphere light's), evenly.
+//! over the sky as far as the scene's fog covers it ([`crate::Fog::sky`]),
+//! the same closed form the fog takes where no volume is drawn.
+//! A [`FogVolume`]'s colour is an albedo alone: it takes the light from
+//! every side from the environment (the probe GI's where it reaches),
+//! evenly.
 //!
 //! - [`VolumetricMethod::Froxel`] (the default): the graph pass `volumetric`
 //!   (two compute dispatches after the shadow passes) lights a froxel grid
@@ -39,9 +40,13 @@
 //!   has no froxel grid to fill and no slice blur, at the cost of fewer
 //!   lights per sample and a per-pixel loop.
 //!
+//! The froxel grid's inject also fills the light grid the effects' lit
+//! media read (froxel_light.rs) where the frame asks for it, alone where no
+//! fog is drawn.
+//!
 //! Either way the last thing the `main` pass does is blend the result over
 //! the lit image (colour × transmittance + in-scattered light) at each
-//! pixel's prepass depth, so opaque surfaces, the sky (at `distance`) and
+//! pixel's prepass depth, so opaque surfaces, the sky (at the reach) and
 //! whatever was blended in front of them are all seen through the volume.
 //! The bodies of water are in the prepass depth (their own prepass,
 //! systems/water/draw.rs), so the fog ends at their surfaces.
@@ -53,66 +58,10 @@
 
 use glam::Vec3;
 
-/// Fog lit as a participating medium ([`crate::RenderScene::volumetric_fog`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct VolumetricFog {
-    /// The medium's colour (its albedo's tint).
-    pub color: Vec3,
-    /// Distance extinction per metre past `start`.
-    pub density: f32,
-    /// Distance from the eye at which distance fog starts; height fog and
-    /// local fog volumes are independent of it.
-    pub start: f32,
-    /// With `end > start`, also a linear distance-fog ramp to full opacity.
-    pub end: f32,
-    /// Maximum opacity of the global distance and height fog together,
-    /// not of local fog volumes.
-    pub max_opacity: f32,
-    /// The height below which the height fog is densest.
-    pub height: f32,
-    /// Extra extinction per metre at and below `height`.
-    pub height_density: f32,
-    /// How fast the height fog thins above `height`, per metre.
-    pub falloff: f32,
-    /// The share of the light a scattering event sends on (0 dims only).
-    pub scattering: f32,
-    /// Henyey-Greenstein g: towards 1 forward (shafts against the light).
-    pub anisotropy: f32,
-    /// How far the volume reaches, in view depth.
-    pub distance: f32,
-}
-
-impl Default for VolumetricFog {
-    fn default() -> Self {
-        VolumetricFog {
-            color: Vec3::ONE,
-            density: 0.02,
-            start: 0.0,
-            end: 0.0,
-            max_opacity: 1.0,
-            height: 0.0,
-            height_density: 0.0,
-            falloff: 0.5,
-            scattering: 0.8,
-            anisotropy: 0.6,
-            distance: 48.0,
-        }
-    }
-}
-
-impl VolumetricFog {
-    /// No fog of the scene's own, lit out to `distance`: the medium the
-    /// frame's [`FogVolume`]s are drawn in where the scene has no
-    /// volumetric fog.
-    pub(crate) fn empty(distance: f32) -> VolumetricFog {
-        VolumetricFog {
-            density: 0.0,
-            height_density: 0.0,
-            distance,
-            ..Default::default()
-        }
-    }
-}
+/// How far the volume lights the scene's fog from the eye, in view depth:
+/// within it the sun's shafts and the local lights; past it the fog goes
+/// on lit in closed form (volumetric.wgsl `far_air`).
+pub const FOG_REACH: f32 = 48.0;
 
 /// Fog inside a region (og.FogVolume): its extinction and colour added to
 /// the frame's volumetric medium where its shape reaches, lit as that
@@ -197,12 +146,12 @@ pub(crate) fn nearest_volumes(
 
 /// How far the volume must reach from `eye` to hold every one of `all`
 /// (a scene with fog volumes and no volumetric fog of its own): to the far
-/// side of the farthest, within what [`VolumetricFog::distance`] allows.
+/// side of the farthest, at least [`FOG_REACH`].
 pub(crate) fn volumes_distance(all: &[FogVolume], eye: Vec3) -> f32 {
     all.iter()
         .map(|v| match v.reach() {
             r if r.is_finite() => (v.at.position - eye).length() + r,
-            _ => VolumetricFog::default().distance,
+            _ => FOG_REACH,
         })
         .fold(4.0, f32::max)
         .min(400.0)
@@ -273,14 +222,15 @@ pub(crate) fn lights(method: VolumetricMethod) -> u32 {
 /// What the volumetric pass draws in a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Medium {
-    /// The scene's fog, above water.
-    Fog(VolumetricFog),
-    /// The water the eye is under, of `density` extinction per metre (its
-    /// fog's: `water::underwater_fog`). The frame's fog draws the water's
-    /// even light and dims what is seen through it; the volume adds the
-    /// sun's own share of that light (`water::underwater_light`), lit
-    /// through the waves and the sun's shadows.
-    Water { density: f32 },
+    /// The scene's fog, above water (a fog of no density: its fog
+    /// volumes' medium), lit out to `reach` metres of view depth.
+    Fog { fog: crate::Fog, reach: f32 },
+    /// The water the eye is under (the frame's fog: `water::Underwater`),
+    /// `clearest` the extinction per metre of the colour it lets through
+    /// farthest. The frame's fog draws the water's even light and dims
+    /// what is seen through it; the volume adds the sun's own share of
+    /// that light, lit through the waves and the sun's shadows.
+    Water { clearest: f32 },
 }
 
 /// Henyey-Greenstein g of the sun's light in water as the volume scatters
@@ -289,8 +239,8 @@ pub(crate) enum Medium {
 /// ch. 3), but the share the volume draws stands for the sun's light
 /// after every order of scattering, each of which spreads it.
 const WATER_ANISOTROPY: f32 = 0.35;
-/// How far the water's volume reaches, in the water's extinction lengths
-/// (what lies past it reaches the eye at under 5 %).
+/// How far the water's volume reaches, in extinction lengths of its
+/// clearest colour (what lies past it reaches the eye at under 5 %).
 const WATER_REACH: f32 = 3.0;
 
 impl Medium {
@@ -308,8 +258,9 @@ impl Medium {
     /// isotropic scattering albedo and opacity cap (volumetric.wgsl `Vol`).
     fn uniform(&self) -> ([f32; 4], [f32; 4], f32, [f32; 4]) {
         match *self {
-            Medium::Fog(fog) => (
-                (fog.color.max(Vec3::ZERO) * fog.scattering.max(0.0))
+            Medium::Fog { fog, reach } => (
+                fog.color
+                    .max(Vec3::ZERO)
                     .extend(fog.anisotropy.clamp(-0.95, 0.95))
                     .to_array(),
                 [
@@ -318,15 +269,16 @@ impl Medium {
                     fog.height_density.max(0.0),
                     fog.falloff.max(1e-4),
                 ],
-                fog.distance.max(1.0),
-                (fog.color.max(Vec3::ZERO) * fog.scattering.max(0.0))
+                reach.max(1.0),
+                fog.color
+                    .max(Vec3::ZERO)
                     .extend(fog.max_opacity.clamp(0.0, 1.0))
                     .to_array(),
             ),
-            Medium::Water { density } => (
+            Medium::Water { clearest } => (
                 [1.0, 1.0, 1.0, WATER_ANISOTROPY],
                 [0.0; 4],
-                (WATER_REACH / density.max(1e-3)).clamp(4.0, 96.0),
+                (WATER_REACH / clearest.max(1e-3)).clamp(4.0, 96.0),
                 [0.0; 4],
             ),
         }
@@ -334,12 +286,13 @@ impl Medium {
 }
 
 /// What the froxels read of the light from every side (volumetric.wgsl
-/// `env_in`, `ambient_in`): the light volumes' buffer, which holds the
-/// sky's harmonics and the probe GI's probes, and the frame group's IBL
-/// sampler the cookies are read with.
+/// `env_in`, `ambient_in`): the irradiance field's buffer, which holds the
+/// sky's harmonics and the field's probes, its moments atlas, and the frame
+/// group's IBL sampler the cookies and the moments are read with.
 pub(crate) struct FroxelAmbient<'a> {
     pub sampler: &'a wgpu::Sampler,
     pub probes: &'a wgpu::Buffer,
+    pub moments: &'a wgpu::TextureView,
 }
 
 const FROXEL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -376,29 +329,93 @@ struct FroxelFrameKey {
     sampler: wgpu::Sampler,
     tables: wgpu::Buffer,
     probes: wgpu::Buffer,
+    moments: wgpu::TextureView,
     caustics: wgpu::Buffer,
     cloud_shadow: wgpu::TextureView,
+}
+
+/// The inject pipelines (volumetric_froxel.wgsl), by what they fill: the
+/// fog's grid (`inject`), the water's (`inject` with `VOL_WATER`), the
+/// fog's and the light grid from the same samples (`inject_lit`), the light
+/// grid alone (`inject_light`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Inject {
+    Fog,
+    Water,
+    FogLit,
+    Light,
+}
+
+impl Inject {
+    const ALL: usize = 4;
+
+    /// What the frame fills: its medium's grid (`Some(water)`), and with
+    /// `light` the light grid (never under water).
+    fn of(medium: Option<bool>, light: bool) -> Option<Inject> {
+        match (medium, light) {
+            (Some(true), _) => Some(Inject::Water),
+            (Some(false), false) => Some(Inject::Fog),
+            (Some(false), true) => Some(Inject::FogLit),
+            (None, true) => Some(Inject::Light),
+            (None, false) => None,
+        }
+    }
+
+    fn entry_point(self) -> &'static str {
+        match self {
+            Inject::Fog | Inject::Water => "inject",
+            Inject::FogLit => "inject_lit",
+            Inject::Light => "inject_light",
+        }
+    }
+
+    fn fog(self) -> bool {
+        self != Inject::Light
+    }
+
+    fn light(self) -> bool {
+        matches!(self, Inject::FogLit | Inject::Light)
+    }
+}
+
+/// The fog's volumes at one size: the scatter volumes, double-buffered for
+/// their temporal reprojection, the sum the apply pass reads, and the
+/// groups that bind them.
+struct FogVolumes {
+    scatter: [wgpu::TextureView; 2],
+    sum: wgpu::TextureView,
+    inject_group: [wgpu::BindGroup; 2],
+    integrate_group: [wgpu::BindGroup; 2],
 }
 
 struct Froxels {
     frame_layout: wgpu::BindGroupLayout,
     inject_layout: wgpu::BindGroupLayout,
     integrate_layout: wgpu::BindGroupLayout,
-    inject_pipeline: wgpu::PipelineLayout,
-    /// The inject pipeline of the fog and of the water, each made on the
-    /// first frame with its medium.
-    inject: [Option<wgpu::ComputePipeline>; 2],
+    /// The pipeline layout of each [`Inject`]: the fog's group 1, with the
+    /// light grid's group 2 where it fills that, and for the light grid
+    /// alone `light_vol` as group 1.
+    inject_pipeline: [wgpu::PipelineLayout; Inject::ALL],
+    /// The inject pipeline of each [`Inject`], made on the first frame
+    /// that fills it.
+    inject: [Option<wgpu::ComputePipeline>; Inject::ALL],
     integrate: wgpu::ComputePipeline,
-    /// Double-buffered scatter volumes for temporal reprojection EMA.
-    scatter: [wgpu::TextureView; 2],
-    sum: wgpu::TextureView,
-    inject_group: [wgpu::BindGroup; 2],
-    integrate_group: [wgpu::BindGroup; 2],
-    /// Active ping-pong index (0 or 1) written this frame.
+    /// The fog's volumes, made on the first frame that draws fog.
+    fog: Option<FogVolumes>,
+    /// The light grid (froxel_light.rs).
+    light: crate::froxel_light::LightGrid,
+    /// `inject_light`'s group 1: the volume's uniform and the history's
+    /// sampler.
+    light_vol: wgpu::BindGroup,
+    /// What this frame fills.
+    now: Option<Inject>,
+    /// Active ping-pong index (0 or 1) of the fog's scatter written this
+    /// frame.
     phase: usize,
     prev_distance: f32,
-    prev_water: bool,
-    prev_frame: Option<u64>,
+    /// The frame the fog's volumes were last drawn in, and whether they
+    /// held the water.
+    fog_drawn: Option<(u64, bool)>,
     frame_cache: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<FroxelFrameKey>>,
     /// The volumes' size ([`froxel_grid`]).
     grid: [u32; 3],
@@ -504,8 +521,9 @@ fn compute_pipeline(
 }
 
 impl Froxels {
-    /// The grid's layouts, volumes and the integrate pipeline (the inject
-    /// pipelines are each medium's: [`Volumetric::ensure`]).
+    /// The grid's layouts and the integrate pipeline (the inject pipelines
+    /// are made as frames fill them: [`Volumetric::ensure`]; the volumes as
+    /// frames draw them).
     fn new(
         device: &wgpu::Device,
         module: &wgpu::ShaderModule,
@@ -527,6 +545,8 @@ impl Froxels {
                 crate::shadow_atlas::atlas_layout_entry(1, compute),
                 crate::shadow_atlas::compare_layout_entry(2, compute),
                 crate::area::cookie_layout_entry(compute),
+                // The field's moments (field_moments.rs, `ambient_in`).
+                crate::field_moments::layout_entry(4, compute),
                 entry(
                     6,
                     compute,
@@ -568,19 +588,44 @@ impl Froxels {
                 storage_3d(3),
             ],
         });
-        let layout = |label, group: &wgpu::BindGroupLayout| {
+        // `inject_light`'s group 1: the uniform and the history's sampler.
+        let light_vol_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("volumetric light"),
+            entries: &[
+                entry(0, compute, uniform_ty()),
+                entry(
+                    8,
+                    compute,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
+            ],
+        });
+        let light = crate::froxel_light::LightGrid::new(device);
+        let layout = |label, groups: &[&wgpu::BindGroupLayout]| {
+            let layouts: Vec<_> = std::iter::once(&frame_layout_c)
+                .chain(groups.iter().copied())
+                .map(Some)
+                .collect();
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
-                bind_group_layouts: &[Some(&frame_layout_c), Some(group)],
+                bind_group_layouts: &layouts,
                 immediate_size: 0,
             })
         };
-        let inject_pipeline = layout("volumetric inject", &inject_layout);
+        let inject_pipeline = [
+            layout("volumetric inject", &[&inject_layout]),
+            layout("volumetric inject", &[&inject_layout]),
+            layout("volumetric inject lit", &[&inject_layout, &light.layout]),
+            layout(
+                "volumetric inject light",
+                &[&light_vol_layout, &light.layout],
+            ),
+        ];
         // The integrate pass reads no medium.
         let integrate = compute_pipeline(
             device,
             module,
-            &layout("volumetric integrate", &integrate_layout),
+            &layout("volumetric integrate", &[&integrate_layout]),
             "volumetric integrate",
             "integrate",
             &[],
@@ -591,76 +636,75 @@ impl Froxels {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let scatter = [
-            froxel_volume(device, "froxel scatter 0", grid),
-            froxel_volume(device, "froxel scatter 1", grid),
-        ];
-        let sum = froxel_volume(device, "froxel sum", grid);
-        let (inject_group, integrate_group) = Self::build_groups(
+        let light_vol = bind_at(
             device,
-            &inject_layout,
-            &integrate_layout,
-            uniform,
-            &scatter,
-            &sum,
-            &sampler,
+            "volumetric light",
+            &light_vol_layout,
+            &[
+                (0, uniform.as_entire_binding()),
+                (8, wgpu::BindingResource::Sampler(&sampler)),
+            ],
         );
         Froxels {
             frame_layout: frame_layout_c,
             inject_layout,
             integrate_layout,
             inject_pipeline,
-            inject: [None, None],
+            inject: [None, None, None, None],
             integrate,
-            scatter,
-            sum,
-            inject_group,
-            integrate_group,
+            fog: None,
+            light,
+            light_vol,
+            now: None,
             phase: 0,
             prev_distance: 0.0,
-            prev_water: false,
-            prev_frame: None,
+            fog_drawn: None,
             frame_cache: Default::default(),
             grid,
             sampler,
         }
     }
+}
 
-    fn build_groups(
-        device: &wgpu::Device,
-        inject_layout: &wgpu::BindGroupLayout,
-        integrate_layout: &wgpu::BindGroupLayout,
-        uniform: &wgpu::Buffer,
-        scatter: &[wgpu::TextureView; 2],
-        sum: &wgpu::TextureView,
-        sampler: &wgpu::Sampler,
-    ) -> ([wgpu::BindGroup; 2], [wgpu::BindGroup; 2]) {
-        let inject = std::array::from_fn(|p| {
+impl FogVolumes {
+    /// The fog's volumes at `grid` and their groups.
+    fn new(device: &wgpu::Device, f: &Froxels, uniform: &wgpu::Buffer) -> FogVolumes {
+        let scatter = [
+            froxel_volume(device, "froxel scatter 0", f.grid),
+            froxel_volume(device, "froxel scatter 1", f.grid),
+        ];
+        let sum = froxel_volume(device, "froxel sum", f.grid);
+        let inject_group = std::array::from_fn(|p| {
             bind_at(
                 device,
                 "volumetric inject",
-                inject_layout,
+                &f.inject_layout,
                 &[
                     (0, uniform.as_entire_binding()),
                     (1, wgpu::BindingResource::TextureView(&scatter[p])),
                     (7, wgpu::BindingResource::TextureView(&scatter[1 - p])),
-                    (8, wgpu::BindingResource::Sampler(sampler)),
+                    (8, wgpu::BindingResource::Sampler(&f.sampler)),
                 ],
             )
         });
-        let integrate = std::array::from_fn(|p| {
+        let integrate_group = std::array::from_fn(|p| {
             bind_at(
                 device,
                 "volumetric integrate",
-                integrate_layout,
+                &f.integrate_layout,
                 &[
                     (0, uniform.as_entire_binding()),
                     (2, wgpu::BindingResource::TextureView(&scatter[p])),
-                    (3, wgpu::BindingResource::TextureView(sum)),
+                    (3, wgpu::BindingResource::TextureView(&sum)),
                 ],
             )
         });
-        (inject, integrate)
+        FogVolumes {
+            scatter,
+            sum,
+            inject_group,
+            integrate_group,
+        }
     }
 }
 
@@ -703,6 +747,8 @@ pub(crate) struct Volumetric {
     apply_samples: u32,
     /// Last prepared froxel max distance (0 when inactive).
     froxel_distance: f32,
+    /// The light grid's reach this frame (0: not filled).
+    light_reach: f32,
     /// Whether the frame's medium is the water.
     water: bool,
     /// The lit features the renderer is made without (pipeline_features.rs).
@@ -797,12 +843,15 @@ pub(crate) fn source(froxel: bool) -> String {
 }
 
 impl Volumetric {
-    /// GPU bytes of the froxel volumes, when made.
+    /// GPU bytes of the froxel volumes and the light grid, when made.
     pub(crate) fn bytes(&self) -> u64 {
         self.froxels.as_ref().map_or(0, |f| {
-            crate::gpu::texture::view_bytes(&f.scatter[0])
-                + crate::gpu::texture::view_bytes(&f.scatter[1])
-                + crate::gpu::texture::view_bytes(&f.sum)
+            f.light.bytes()
+                + f.fog.as_ref().map_or(0, |v| {
+                    crate::gpu::texture::view_bytes(&v.scatter[0])
+                        + crate::gpu::texture::view_bytes(&v.scatter[1])
+                        + crate::gpu::texture::view_bytes(&v.sum)
+                })
         })
     }
 }
@@ -859,6 +908,7 @@ impl Volumetric {
             apply: [None, None],
             apply_samples: 1,
             froxel_distance: 0.0,
+            light_reach: 0.0,
             water: false,
             off,
             warned_volumes: false,
@@ -869,17 +919,35 @@ impl Volumetric {
     /// the froxel grid is available for forward volumetric fog sampling in FX.
     pub(crate) fn froxel_info(&self) -> Option<(&wgpu::TextureView, f32, u32)> {
         let f = self.froxels.as_ref()?;
-        (self.froxel_distance > 0.0).then_some((&f.sum, self.froxel_distance, f.grid[2]))
+        let fog = f.fog.as_ref()?;
+        (self.froxel_distance > 0.0).then_some((&fog.sum, self.froxel_distance, f.grid[2]))
     }
 
-    /// Makes the module, the froxel volumes (of `grid`) and the pipelines
-    /// of the medium (`water`) on first use; `frame_layout`: the lit frame
-    /// group's.
+    /// The light grid the effects' lit media read (froxel_light.rs), once
+    /// made: what their group binds (froxel_light.wgsl `fx_light_grid`).
+    #[expect(
+        dead_code,
+        reason = "the effect group binds it once the effects read the grid"
+    )]
+    pub(crate) fn light_grid(&self) -> Option<&wgpu::TextureView> {
+        self.froxels.as_ref()?.light.view()
+    }
+
+    /// The light grid's reach in view depth when the last prepared frame
+    /// fills it (the frame uniform's `vol_light`).
+    pub(crate) fn light_reach(&self) -> Option<f32> {
+        (self.light_reach > 0.0).then_some(self.light_reach)
+    }
+
+    /// Makes the module, the froxel grid's layouts (of `grid`) and the
+    /// pipelines of the medium (`Some(water)`; `None`: no medium drawn) and
+    /// of what the inject fills (`inject`) on first use; `frame_layout`:
+    /// the lit frame group's.
     fn ensure(
         &mut self,
         device: &wgpu::Device,
         frame_layout: &wgpu::BindGroupLayout,
-        water: bool,
+        (medium, inject): (Option<bool>, Option<Inject>),
         samples: u32,
         grid: [u32; 3],
     ) {
@@ -916,40 +984,47 @@ impl Volumetric {
             self.apply = [None, None];
             self.apply_samples = samples;
         }
-        let constants = Medium::constants(water);
-        if self.apply[water as usize].is_none() {
-            self.apply[water as usize] = Some(apply_pipeline(
-                device, module, layout, froxel, constants, samples,
-            ));
-        }
-        if let Some(f) = &mut self.froxels
-            && f.inject[water as usize].is_none()
+        if let Some(water) = medium
+            && self.apply[water as usize].is_none()
         {
-            f.inject[water as usize] = Some(compute_pipeline(
+            self.apply[water as usize] = Some(apply_pipeline(
                 device,
                 module,
-                &f.inject_pipeline,
+                layout,
+                froxel,
+                Medium::constants(water),
+                samples,
+            ));
+        }
+        if let (Some(f), Some(inject)) = (&mut self.froxels, inject)
+            && f.inject[inject as usize].is_none()
+        {
+            f.inject[inject as usize] = Some(compute_pipeline(
+                device,
+                module,
+                &f.inject_pipeline[inject as usize],
                 "volumetric inject",
-                "inject",
-                constants,
+                inject.entry_point(),
+                Medium::constants(inject == Inject::Water),
             ));
         }
     }
 
-    /// Writes the frame's medium, with the fog volumes of `local` nearest
-    /// `eye` in the scene's fog; `sky`: how much of the air past the
-    /// volume covers the sky ([`crate::Fog::sky`]); `size`: the HDR
-    /// target's. Another froxel grid at `size` and `quality` ([`froxel_grid`])
-    /// makes its volumes again.
+    /// Writes the frame's medium (`None`: none drawn), with the fog
+    /// volumes of `local` nearest `eye` in the scene's fog (the air past
+    /// the volume covers the sky by [`crate::Fog::sky`]), and with `light`
+    /// fills the light grid (froxel_light.rs: on the froxel grid, never
+    /// under water; out to [`FOG_REACH`] without a medium); `size`: the HDR
+    /// target's. Another froxel grid at `size` and `quality`
+    /// ([`froxel_grid`]) makes its volumes again.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         frame_layout: &wgpu::BindGroupLayout,
-        medium: &Medium,
+        (medium, light): (Option<&Medium>, bool),
         (local, eye): (&[FogVolume], Vec3),
-        sky: f32,
         size: (u32, u32),
         samples: u32,
         frame: u64,
@@ -958,50 +1033,51 @@ impl Volumetric {
         temporal_ok: bool,
         spot_list: &[u8],
     ) {
-        self.water = matches!(medium, Medium::Water { .. });
+        let water = medium.map(|m| matches!(m, Medium::Water { .. }));
+        self.water = water == Some(true);
+        let inject = Inject::of(water, light && self.method == VolumetricMethod::Froxel);
         let grid = froxel_grid(size, quality);
-        self.ensure(device, frame_layout, self.water, samples, grid);
-        let (scatter, fog, distance, own) = medium.uniform();
-        self.froxel_distance = distance;
+        self.ensure(device, frame_layout, (water, inject), samples, grid);
+        let (scatter, fog, distance, own) =
+            medium.map_or(([0.0; 4], [0.0; 4], FOG_REACH, [0.0; 4]), Medium::uniform);
+        self.froxel_distance = if medium.is_some() { distance } else { 0.0 };
+        self.light_reach = 0.0;
         let mut temporal_blend = 0.0f32;
+        let mut light_blend = 0.0f32;
         let mut prev_distance = distance;
         if let Some(f) = &mut self.froxels {
-            let mut reset = !temporal_ok
-                || f.prev_water != self.water
-                || f.prev_frame != Some(frame.wrapping_sub(1));
             if f.grid != grid {
-                f.scatter = [
-                    froxel_volume(device, "froxel scatter 0", grid),
-                    froxel_volume(device, "froxel scatter 1", grid),
-                ];
-                f.sum = froxel_volume(device, "froxel sum", grid);
-                let (inject_group, integrate_group) = Froxels::build_groups(
-                    device,
-                    &f.inject_layout,
-                    &f.integrate_layout,
-                    &self.uniform,
-                    &f.scatter,
-                    &f.sum,
-                    &f.sampler,
-                );
-                f.inject_group = inject_group;
-                f.integrate_group = integrate_group;
                 f.grid = grid;
-                reset = true;
+                f.fog = None;
+                f.fog_drawn = None;
             }
-            if !reset {
-                f.phase ^= 1;
-                temporal_blend = 0.90;
+            f.now = inject;
+            if inject.is_some_and(Inject::fog) {
+                if f.fog.is_none() {
+                    let volumes = FogVolumes::new(device, f, &self.uniform);
+                    f.fog = Some(volumes);
+                }
+                if temporal_ok && f.fog_drawn == Some((frame.wrapping_sub(1), self.water)) {
+                    f.phase ^= 1;
+                    temporal_blend = 0.90;
+                }
+                f.fog_drawn = Some((frame, self.water));
+            }
+            if inject.is_some_and(Inject::light) {
+                f.light.ensure(device, grid);
+                light_blend = f.light.fill(frame, temporal_ok);
+                self.light_reach = distance;
+            }
+            // Either history is the frame before's, drawn at its distance.
+            if temporal_blend > 0.0 || light_blend > 0.0 {
                 prev_distance = f.prev_distance;
             }
             f.prev_distance = distance;
-            f.prev_water = self.water;
-            f.prev_frame = Some(frame);
         }
         // The water's medium is the water alone.
         let (near, dropped) = match medium {
-            Medium::Fog(_) => nearest_volumes(local, eye, distance),
-            Medium::Water { .. } => (Vec::new(), 0),
+            Some(Medium::Fog { .. }) => nearest_volumes(local, eye, distance),
+            _ => (Vec::new(), 0),
         };
         if dropped > 0 && !self.warned_volumes {
             self.warned_volumes = true;
@@ -1014,9 +1090,9 @@ impl Volumetric {
         for (slot, v) in volumes.iter_mut().zip(&near) {
             *slot = v.record();
         }
-        let (start, end) = match medium {
-            Medium::Fog(fog) => (fog.start.max(0.0), fog.end.max(0.0)),
-            Medium::Water { .. } => (0.0, 0.0),
+        let (start, end, sky) = match medium {
+            Some(Medium::Fog { fog, .. }) => (fog.start.max(0.0), fog.end.max(0.0), fog.sky),
+            _ => (0.0, 0.0, 1.0),
         };
         let mut spot_indices = [[0u32; 4]; 16];
         let spot_count = spot_list.len().min(256);
@@ -1043,7 +1119,12 @@ impl Volumetric {
             local: [near.len() as f32, sky.clamp(0.0, 1.0), start, end],
             own,
             prev_view_proj: prev_view_proj.to_cols_array_2d(),
-            temporal: [temporal_blend, prev_distance, spot_count as f32, 0.0],
+            temporal: [
+                temporal_blend,
+                prev_distance,
+                spot_count as f32,
+                light_blend,
+            ],
             spot_indices,
             volumes,
         };
@@ -1051,7 +1132,9 @@ impl Volumetric {
     }
 
     /// The froxel dispatches (nothing with the raymarch): after the
-    /// shadow passes, whose maps they read.
+    /// shadow passes, whose maps they read. The fog's inject and integrate,
+    /// or the light grid's inject alone, which then copies the grid it
+    /// wrote over the one the effects read.
     #[allow(clippy::too_many_arguments)]
     pub fn encode_froxels(
         &self,
@@ -1066,7 +1149,10 @@ impl Volumetric {
         let Some(f) = &self.froxels else {
             return;
         };
-        let Some(inject_pipeline) = &f.inject[self.water as usize] else {
+        let Some(inject) = f.now else {
+            return;
+        };
+        let Some(inject_pipeline) = &f.inject[inject as usize] else {
             return;
         };
         let key = FroxelFrameKey {
@@ -1076,6 +1162,7 @@ impl Volumetric {
             sampler: ambient.sampler.clone(),
             tables: tables.clone(),
             probes: ambient.probes.clone(),
+            moments: ambient.moments.clone(),
             caustics: caustics.clone(),
             cloud_shadow: cloud_shadow.clone(),
         };
@@ -1089,6 +1176,7 @@ impl Volumetric {
                     (0, frame.as_entire_binding()),
                     (1, wgpu::BindingResource::TextureView(atlas)),
                     (2, wgpu::BindingResource::Sampler(compare)),
+                    (4, wgpu::BindingResource::TextureView(ambient.moments)),
                     (6, wgpu::BindingResource::Sampler(ambient.sampler)),
                     (7, tables.as_entire_binding()),
                     (8, ambient.probes.as_entire_binding()),
@@ -1104,12 +1192,27 @@ impl Volumetric {
         });
         pass.set_bind_group(0, frame_group, &[]);
         pass.set_pipeline(inject_pipeline);
-        pass.set_bind_group(1, &f.inject_group[f.phase], &[]);
+        let fog = f.fog.as_ref().filter(|_| inject.fog());
+        match fog {
+            Some(fog) => pass.set_bind_group(1, &fog.inject_group[f.phase], &[]),
+            None => pass.set_bind_group(1, &f.light_vol, &[]),
+        }
+        if inject.light()
+            && let Some(group) = f.light.group()
+        {
+            pass.set_bind_group(2, group, &[]);
+        }
         let [x, y, slices] = f.grid;
         pass.dispatch_workgroups(x.div_ceil(8), y.div_ceil(8), slices);
-        pass.set_pipeline(&f.integrate);
-        pass.set_bind_group(1, &f.integrate_group[f.phase], &[]);
-        pass.dispatch_workgroups(x.div_ceil(8), y.div_ceil(8), 1);
+        if let Some(fog) = fog {
+            pass.set_pipeline(&f.integrate);
+            pass.set_bind_group(1, &fog.integrate_group[f.phase], &[]);
+            pass.dispatch_workgroups(x.div_ceil(8), y.div_ceil(8), 1);
+        }
+        drop(pass);
+        if inject.light() {
+            f.light.copy(encoder);
+        }
     }
 
     /// Blends the volume over the open Main pass's HDR attachment at the
@@ -1124,16 +1227,20 @@ impl Volumetric {
         let Some(pipeline) = &self.apply[self.water as usize] else {
             return;
         };
-        let key = (depth.clone(), self.froxels.as_ref().map(|f| f.sum.clone()));
+        let froxels = self
+            .froxels
+            .as_ref()
+            .and_then(|f| Some((f.fog.as_ref()?, &f.sampler)));
+        let key = (depth.clone(), froxels.map(|(fog, _)| fog.sum.clone()));
         let mut cache = self.apply_cache.borrow_mut();
         let group = cache.get_or_insert_with(key, || {
             let mut resources = vec![
                 (0, self.uniform.as_entire_binding()),
                 (4, wgpu::BindingResource::TextureView(depth)),
             ];
-            if let Some(f) = &self.froxels {
-                resources.push((5, wgpu::BindingResource::TextureView(&f.sum)));
-                resources.push((6, wgpu::BindingResource::Sampler(&f.sampler)));
+            if let Some((fog, sampler)) = froxels {
+                resources.push((5, wgpu::BindingResource::TextureView(&fog.sum)));
+                resources.push((6, wgpu::BindingResource::Sampler(sampler)));
             }
             bind_at(device, "volumetric apply", &self.apply_layout, &resources)
         });

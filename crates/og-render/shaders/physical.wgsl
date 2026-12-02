@@ -143,9 +143,9 @@ fn max3(c: vec3<f32>) -> f32 {
 }
 
 // The sheen's directional albedo E(cos, roughness) (sheen.wgsl), from the
-// BRDF table's blue channel (ibl.wgsl fs_brdf_lut).
+// BRDF table (brdf_table.wgsl).
 fn sheen_albedo(cos_theta: f32, roughness: f32) -> f32 {
-  return textureSampleLevel(brdf_lut, ibl_sampler, vec2<f32>(max(cos_theta, 1e-3), roughness), 0.0).b;
+  return brdf_table(max(cos_theta, 1e-3), roughness).z;
 }
 
 // How much of the layers under the sheen one light reaches: what the
@@ -359,13 +359,13 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
     if (max(k.subsurface, k.hair) <= 0.0 || dot(n, r.l) > 0.0) { radiance *= contact_shadow(light, frag); }
   }
   let b = physical_source_brdf(s, k, n, geo, v, r.l, light.position_range.xyz - p, light.source.x);
-  o.diffuse = b.diffuse * radiance * r.diffuse;
+  o.diffuse = b.diffuse * radiance;
   o.specular = b.specular * radiance;
   if (any(b.through > vec3<f32>(0.0))) {
     // The light that comes through from behind: shadowed where it enters.
     var open = 1.0;
     if (receives) { open = local_shadow(light, p + r.l * b.enters, r.l); }
-    o.diffuse += b.through * r.radiance * open * r.diffuse;
+    o.diffuse += b.through * r.radiance * open;
   }
   return o;
 }
@@ -972,7 +972,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     let coat_gi = around.gi;
     var coat_env = surface_reflection(at, rc, s.coat_roughness, coat_gi);
     if (at.opaque) { coat_env = ssr_reflected(coat_env, in.world_pos, in.clip.xy); }
-    let coat_lut = textureSampleLevel(brdf_lut, ibl_sampler, vec2<f32>(c_dot_v, s.coat_roughness), 0.0).rg;
+    let coat_lut = brdf_table(c_dot_v, s.coat_roughness).xy;
     let coat_f = (0.04 * coat_lut.x + coat_lut.y) * s.coat;
     coat_keep = 1.0 - coat_f;
     coat_ibl = coat_env * coat_f * specular_horizon_occlusion(rc, geo_n);

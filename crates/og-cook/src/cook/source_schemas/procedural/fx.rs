@@ -44,15 +44,6 @@ fn value(input: &EffectValue) -> Result<render::EffectValue, String> {
     })
 }
 
-fn blend(input: &Blend) -> render::ParticleBlend {
-    match input {
-        Blend::Alpha => render::ParticleBlend::Alpha,
-        Blend::Additive => render::ParticleBlend::Additive,
-        Blend::Multiply => render::ParticleBlend::Multiply,
-        Blend::Subtractive => render::ParticleBlend::Subtractive,
-    }
-}
-
 fn slot(
     input: &EffectTextureSlot,
     default: render::EffectChannel,
@@ -171,7 +162,7 @@ impl EffectInput {
                 *target = value(v)?;
             }
         }
-        m.blend = self.blend.as_ref().map(blend);
+        m.look = self.look.as_ref().map(FxLookInput::native);
         m.double_sided = self.double_sided.unwrap_or(false);
         if let Some(shader) = &self.shader {
             if let Some((handle, params)) = (links.shader)(&shader.id)? {
@@ -241,8 +232,7 @@ impl ParticlesInput {
             prewarm => prewarm, pivot => pivot, lifetime => lifetime, speed => speed,
             size => size, color => color, rotation => rotation_degrees,
             angular_velocity => angular_velocity_degrees, drag => drag, wind => wind,
-            force_fields => force_fields, soft_distance => soft_distance, lit => lit,
-            roughness => roughness, translucency => translucency, distortion => distortion, glow => glow, round => round,
+            force_fields => force_fields, soft_distance => soft_distance, round => round,
             inherit_velocity => inherit_velocity);
         if let Some(v) = self.gravity {
             em.gravity = v.into();
@@ -342,7 +332,7 @@ impl ParticlesInput {
             em.sheet.frames = v.layers.unwrap_or(0);
             em.sheet.mode = v.mode.as_ref().map(sheet_mode).unwrap_or_default();
         }
-        em.blend = self.blend.as_ref().map(blend);
+        em.look = self.look.as_ref().map(FxLookInput::native);
         if let Some(v) = &self.space {
             em.space = match v {
                 Space::World => render::SimulationSpace::World,
@@ -544,7 +534,7 @@ impl VfxInput {
                     scale,
                     spin,
                     color,
-                    blend: b,
+                    look,
                     face_camera,
                     stretch: s,
                 } => {
@@ -572,10 +562,9 @@ impl VfxInput {
                             .unwrap_or(render::EffectValue::Constant(1.0)),
                         spin: spin.unwrap_or([0.0; 3]).into(),
                         color: color.unwrap_or([1.0; 4]),
-                        blend: b
+                        look: look
                             .as_ref()
-                            .map(blend)
-                            .unwrap_or(render::ParticleBlend::Additive),
+                            .map_or(render::FxLook::EMISSIVE, FxLookInput::native),
                         face_camera: face_camera.unwrap_or(false),
                     }
                 }
@@ -691,9 +680,12 @@ impl VfxInput {
                     id: asset.id.clone(),
                     size: size.unwrap_or(1.0),
                     color: color.unwrap_or([1.0; 4]),
-                    blend: match blend {
-                        Some(SpriteBlend::Additive) => render::ParticleBlend::Additive,
-                        _ => render::ParticleBlend::Alpha,
+                    look: match blend {
+                        Some(SpriteBlend::Additive) => render::FxLook::EMISSIVE,
+                        _ => render::FxLook::Emissive {
+                            opacity: 1.0,
+                            exposure_weight: 1.0,
+                        },
                     },
                 },
             };

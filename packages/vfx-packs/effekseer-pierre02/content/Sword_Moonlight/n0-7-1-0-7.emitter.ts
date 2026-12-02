@@ -118,7 +118,7 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-pierre02/textures/Splash"
   },
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "effect": {
     "$ogRef": "base/vfx/effekseer-pierre02/Sword_Moonlight/n0-7-1-0-7.effect"
   }

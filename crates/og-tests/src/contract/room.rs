@@ -1,5 +1,5 @@
 //! The GI room `tests/presentation.rs` captures: an open-topped room
-//! whose coloured walls bounce the sun ([`gi_scene`]), and the probe
+//! whose coloured walls bounce the sun ([`gi_scene`]), and the GI
 //! settings it is lit by there ([`room_probes`]).
 
 use crate::stage::ground::ground;
@@ -9,7 +9,7 @@ use og_render::{Camera, Material, RenderScene, shapes};
 
 /// An open-topped room under a high sun from the front right: a red wall
 /// on the left, a green one on the right, a white back wall and floor, a
-/// white block and sphere in the middle, screen-space GI on. The sunlit
+/// white block and sphere in the middle, the screen's near-field GI on. The sunlit
 /// floor lights the walls and the block, and the coloured walls tint the
 /// floor and the white faces beside them.
 pub fn gi_scene() -> RenderScene {
@@ -62,7 +62,7 @@ pub fn gi_scene() -> RenderScene {
     }
     // The floor and the red wall in sun, the green wall's inside in shade.
     physical_light_under(&mut scene, Vec3::new(0.45, 0.8, 0.4));
-    scene.look.post.gi = Some(og_render::ScreenSpaceGlobalIllumination::default());
+    scene.frame.quality.ssgi = true;
     scene.frame.camera = Camera {
         position: Vec3::new(0.0, 2.2, 6.0),
         target: Vec3::new(0.0, 0.9, -1.0),
@@ -71,13 +71,13 @@ pub fn gi_scene() -> RenderScene {
     scene
 }
 
-/// The probe GI's settings the room is lit by: probes 0.75 m apart, two
-/// cascades (12 × 6 × 12 m, then twice that), so the room and the floor
-/// around it are inside the first.
-pub fn room_probes() -> og_render::ProbeGlobalIllumination {
-    og_render::ProbeGlobalIllumination {
+/// The GI the room is lit by: probes 0.75 m apart, two cascades (12 × 6 ×
+/// 12 m, then twice that), so the room and the floor around it are inside
+/// the first.
+pub fn room_probes(scene: &mut RenderScene) {
+    scene.look.post.gi = Some(og_render::GlobalIllumination {
         spacing: 0.75,
-        cascades: 2,
         ..Default::default()
-    }
+    });
+    scene.frame.quality.gi_cascades = 2;
 }

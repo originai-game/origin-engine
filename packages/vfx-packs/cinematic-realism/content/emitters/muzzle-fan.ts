@@ -5,7 +5,9 @@ export default file.particles({
     "kind": "velocity",
     "stretch": 0.03500000014901161
   },
-  "blend": "additive",
+  "look": {
+    "kind": "emissive"
+  },
   "bursts": [
     {
       "count": 9,

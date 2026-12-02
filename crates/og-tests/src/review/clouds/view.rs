@@ -16,3 +16,12 @@ pub(crate) fn sky_view(mut scene: RenderScene, height: f32, pitch: f32) -> Rende
     camera.far = 100_000.0;
     scene
 }
+
+/// `scene`'s camera turned `yaw` degrees about the vertical, clockwise seen
+/// from above.
+pub(crate) fn turned(mut scene: RenderScene, yaw: f32) -> RenderScene {
+    let camera = &mut scene.frame.camera;
+    let view = glam::Quat::from_rotation_y(-yaw.to_radians()) * (camera.target - camera.position);
+    camera.target = camera.position + view;
+    scene
+}

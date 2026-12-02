@@ -89,7 +89,7 @@ export default file.vfx({
           1.0,
           0.9333
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.2167,
       "rotate": [
@@ -160,7 +160,7 @@ export default file.vfx({
           1.0,
           0.9333
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.2222,
       "rotate": [
@@ -231,7 +231,7 @@ export default file.vfx({
           1.0,
           0.9333
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.2277,
       "rotate": [

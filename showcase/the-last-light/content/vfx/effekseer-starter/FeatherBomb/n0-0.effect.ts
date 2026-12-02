@@ -22,7 +22,7 @@ export default file.effect({
       ]
     ]
   },
-  "blend": "alpha",
+  "look": {"kind": "emissive", "opacity": 1},
   "doubleSided": true,
   "main": {
     "texture": ref("base/vfx/effekseer-starter/textures/Fire_Single"),

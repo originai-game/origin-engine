@@ -144,7 +144,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.3667,
       "life": 0.5
@@ -213,7 +213,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.3667,
       "life": 0.5
@@ -330,7 +330,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.3667,
       "life": 0.3333

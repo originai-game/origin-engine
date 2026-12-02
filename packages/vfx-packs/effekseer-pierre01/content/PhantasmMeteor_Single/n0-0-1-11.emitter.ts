@@ -98,5 +98,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-pierre01/textures/Particle_Soft"
   },
-  "blend": "subtractive"
+  "look": {"kind": "subtract"}
 });

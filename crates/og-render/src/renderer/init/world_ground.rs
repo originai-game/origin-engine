@@ -22,7 +22,7 @@ pub(super) struct WorldGroundOutputs {
     pub terrain: OnDemand<terrain::TerrainRenderer>,
     pub terrain_fx: terrain::fx::TerrainFx,
     pub scatter: OnDemand<scatter::ScatterRenderer>,
-    pub grass: OnDemand<grass::GrassRenderer>,
+    pub grass: OnDemand<blades::GrassRenderer>,
     pub cover_field: crate::systems::cover::field::CoverField,
 }
 
@@ -107,10 +107,10 @@ impl Renderer {
         let grass = {
             let fx_layout = fx_layout.clone();
             OnDemand::new(Box::new(move || {
-                grass::GrassRenderer::new(
+                blades::GrassRenderer::new(
                     &device,
                     &queue,
-                    grass::GrassPipelines {
+                    blades::GrassPipelines {
                         frame_layout: &frame_layout,
                         shadow_layout: &shadow_layout,
                         fx_layout: &fx_layout,

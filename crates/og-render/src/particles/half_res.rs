@@ -8,7 +8,7 @@
 //! silhouettes on composite onto the full-resolution HDR target.
 
 use crate::deferred::{Deferred, Sampled};
-use crate::particles::KEEP_ALPHA;
+use crate::particles::blend::KEEP_ALPHA;
 use std::sync::Mutex;
 
 pub(crate) const FX_UPSAMPLE_WGSL: &str = wgsl!("fx_upsample.wgsl");

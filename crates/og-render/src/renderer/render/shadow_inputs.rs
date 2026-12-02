@@ -84,7 +84,10 @@ impl Renderer {
                     count: b.count,
                     cast: b.cast,
                     triangles: meshes[b.mesh].index_count / 3,
+                    // A blended or transmissive caster's hashed texels
+                    // turn every frame (`Batch::shadow_cut`).
                     always_dynamic: b.simulated
+                        || b.transparent
                         || shadow_cache::deforms(b.foliage, swaying, b.shader.is_some())
                         || moves(b),
                 })

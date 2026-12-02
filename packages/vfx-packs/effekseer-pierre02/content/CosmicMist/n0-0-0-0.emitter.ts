@@ -88,7 +88,7 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-pierre02/textures/Smoke"
   },
-  "blend": "alpha",
+  "look": {"kind": "emissive", "opacity": 1},
   "effect": {
     "$ogRef": "base/vfx/effekseer-pierre02/CosmicMist/n0-0-0-0.effect"
   }

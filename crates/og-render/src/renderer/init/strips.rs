@@ -1,6 +1,6 @@
-//! The strips' pipelines made with the renderer (alpha and additive), and
-//! the GPU trails that expand strips from their points where the device
-//! can.
+//! The strips' pipelines made with the renderer (one a look,
+//! `ribbons::StripLook`), and the GPU trails that expand strips from their
+//! points where the device can.
 
 use super::*;
 
@@ -9,7 +9,6 @@ pub(super) struct StripPipelinesInputs<'a> {
     pub ribbon_pl: &'a wgpu::PipelineLayout,
     pub ribbon_shader: &'a deferred::Module,
     pub samples: u32,
-    pub additive: wgpu::BlendState,
     pub flags: wgpu::DownlevelFlags,
     pub frame_layout: &'a wgpu::BindGroupLayout,
     pub sprite_layout: &'a wgpu::BindGroupLayout,
@@ -18,7 +17,7 @@ pub(super) struct StripPipelinesInputs<'a> {
 }
 
 pub(super) struct StripPipelinesOutputs {
-    pub ribbon_pipelines: [Sampled<wgpu::RenderPipeline>; 2],
+    pub ribbon_pipelines: [Sampled<wgpu::RenderPipeline>; 5],
     pub strip_pl: Option<wgpu::PipelineLayout>,
     pub gpu_trails: Option<ribbons_gpu::GpuTrails>,
 }
@@ -32,15 +31,17 @@ impl Renderer {
             ribbon_pl,
             ribbon_shader,
             samples,
-            additive,
             flags,
             frame_layout,
             sprite_layout,
             effects_layout,
         }: StripPipelinesInputs<'_>,
     ) -> StripPipelinesOutputs {
-        let alpha = crate::particles::ALPHA_OVER;
-        let ribbon_state = |fs: &'static str, blend| {
+        let ribbon_state = |look: ribbons::StripLook| {
+            let (fs, blend) = (
+                look.fs(),
+                crate::particles::blend::blend_state(look.blend()),
+            );
             deferred_hdr(
                 device,
                 ribbon_pl,
@@ -62,10 +63,7 @@ impl Renderer {
                 },
             )
         };
-        let ribbon_pipelines = [
-            ribbon_state("fs", additive),
-            ribbon_state("fs_alpha", alpha),
-        ];
+        let ribbon_pipelines = ribbons::StripLook::ALL.map(ribbon_state);
         // The strips expanded from their points (ribbons_gpu.rs), where
         // the device can: `vs_strip` reads them from group 2.
         let mut strip_pl_out = None;
@@ -81,7 +79,11 @@ impl Renderer {
                 ],
                 immediate_size: 0,
             });
-            let strip_state = |fs: &'static str, blend| {
+            let strip_state = |look: ribbons::StripLook| {
+                let (fs, blend) = (
+                    look.fs(),
+                    crate::particles::blend::blend_state(look.blend()),
+                );
                 deferred_hdr(
                     device,
                     &strip_pl,
@@ -103,7 +105,7 @@ impl Renderer {
                     },
                 )
             };
-            let pipelines = [strip_state("fs", additive), strip_state("fs_alpha", alpha)];
+            let pipelines = ribbons::StripLook::ALL.map(strip_state);
             strip_pl_out = Some(strip_pl);
             ribbons_gpu::GpuTrails::new(device, points, pipelines)
         });

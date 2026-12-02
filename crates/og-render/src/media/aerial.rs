@@ -3,10 +3,10 @@
 //! view ray to what it meets, so far land fades towards the sky's horizon
 //! behind it, reddened and dimmed by the sun the sky has (Hillaire, "A
 //! Scalable and Production Ready Sky and Atmosphere Rendering Technique",
-//! EGSR 2020, §5.5). Only under og.PhysicalSky (a procedural background with
-//! a physical look): a gradient, a colour or an environment map holds no
-//! air to put in front of the scene, and og.Fog is the haze a game adds
-//! there. An orthographic view and the underwater view see none.
+//! EGSR 2020, §5.5). Only under the procedural sky: a colour or an
+//! environment map holds no air to put in front of the scene, and og.Fog is
+//! the haze a game adds there. An orthographic view and the underwater view
+//! see none.
 //!
 //! aerial.wgsl marches it (`air_to`: sky_scatter.wgsl's `air_path` at the
 //! sky's lights, under the clouds' cover as the sky is) and media.wgsl puts
@@ -33,8 +33,16 @@
 //! What the volume holds per texel is the same march at the column's
 //! direction and the slice's distance; it is filled every frame (the camera
 //! and the sun move it), at about a thousandth of the frame's pixels.
+//!
+//! The sun lights the air as the clouds over it let it through (their
+//! shadow, frame.wgsl `cloud_shadow`, at each sample of the march), so the
+//! clouds cast shafts through it: in front of the scene in the march, and
+//! against the sky in the sky pass (aerial.wgsl `air_shafts`, a march of the
+//! air under the clouds in [`shaft_steps`] samples, by the sky's quality).
+//! They are every tier's: the mini-game and GL tiers take them in their
+//! surfaces' own marches and in the sky as the others do.
 
-use crate::frame::quality::RenderQuality;
+use crate::frame::quality::{QualityPreset, RenderQuality};
 use crate::scene::{Background, RenderScene};
 
 /// The volume's columns across and down the frustum.
@@ -43,31 +51,34 @@ pub(crate) const AIR_ACROSS: u32 = 32;
 /// The volume's format: the air's light, and what it lets through.
 const AIR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-/// Whether the scene's view has the physical sky's air: a procedural
-/// background drawn with a physical look, in a frame that draws no
-/// diagnostic view.
+/// Whether the scene's view has the sky's air: the procedural background,
+/// in a frame that draws no diagnostic view.
 pub(crate) fn wanted(scene: &RenderScene) -> bool {
-    matches!(scene.lighting.background(), Background::Procedural { .. })
-        && scene
-            .lighting
-            .environment
-            .sky
-            .look
-            .as_ref()
-            .is_some_and(|l| l.physical.is_some())
+    scene.lighting.background() == Background::Procedural
         && scene.frame.debug == crate::DebugView::None
 }
 
 /// The frame uniform's row (frame.wgsl `aerial`) for a view whose surfaces
 /// take the air themselves: x 1 with the air, y the most samples a march
-/// takes. The main camera's copy sets x 2 when the volume's pass runs.
+/// takes, z the samples of the sky's shafts. The main camera's copy sets x 2
+/// when the volume's pass runs.
 pub(crate) fn frame_row(on: bool, quality: &RenderQuality) -> [f32; 4] {
     [
         f32::from(u8::from(on)),
         quality.air_steps() as f32,
-        0.0,
+        shaft_steps(quality.sky) as f32,
         0.0,
     ]
+}
+
+/// The samples the sky's shafts take along a pixel's ray under the clouds
+/// (aerial.wgsl `air_shafts`) at the sky's quality: none at low.
+pub(crate) fn shaft_steps(sky: QualityPreset) -> u32 {
+    match sky {
+        QualityPreset::Low => 0,
+        QualityPreset::Medium => 6,
+        QualityPreset::High => 10,
+    }
 }
 
 /// The module of the volume's fill and apply: the frame group's text, then
@@ -78,8 +89,8 @@ pub(crate) fn source() -> String {
 
 /// The volume, its passes and their bindings.
 pub(crate) struct Aerial {
-    /// The fill's group 0 (the frame uniform alone, as the compute stage
-    /// sees it) and group 1 (the volume it writes).
+    /// The fill's group 0 (the frame uniform and the clouds' shadow, as the
+    /// compute stage sees them) and group 1 (the volume it writes).
     fill_frame_layout: wgpu::BindGroupLayout,
     fill_layout: wgpu::BindGroupLayout,
     apply_layout: wgpu::BindGroupLayout,
@@ -89,13 +100,14 @@ pub(crate) struct Aerial {
     /// The apply pipeline and the sample count it is made for.
     apply: Option<(u32, wgpu::RenderPipeline)>,
     volume: Option<Volume>,
+    /// The fill's group 0, made again when the clouds' shadow is.
+    fill_frame_cache: crate::gpu::bind_cache::SingleBindCache<wgpu::TextureView>,
     apply_cache: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<wgpu::TextureView>>,
 }
 
 struct Volume {
     view: wgpu::TextureView,
     size: [u32; 3],
-    frame_group: wgpu::BindGroup,
     fill_group: wgpu::BindGroup,
 }
 
@@ -103,16 +115,20 @@ impl Aerial {
     pub(crate) fn new(device: &wgpu::Device) -> Aerial {
         let fill_frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("aerial fill frame"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                // The clouds' shadow (frame.wgsl `cloud_shadow`).
+                crate::clouds::CloudShadow::layout_entry(12, wgpu::ShaderStages::COMPUTE),
+            ],
         });
         let fill_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("aerial fill"),
@@ -174,6 +190,7 @@ impl Aerial {
             fill: None,
             apply: None,
             volume: None,
+            fill_frame_cache: Default::default(),
             apply_cache: Default::default(),
         }
     }
@@ -187,12 +204,13 @@ impl Aerial {
 
     /// Makes the module, the pipelines (the apply's for `samples`, the main
     /// pass's before its reactive part) and the volume of `quality`'s
-    /// slices, filled from the main camera's frame uniform `frame`.
+    /// slices, filled from the main camera's frame uniform `frame` under the
+    /// clouds' shadow `cloud_shadow`.
     pub(crate) fn prepare(
         &mut self,
         device: &wgpu::Device,
         frame_layout: &wgpu::BindGroupLayout,
-        frame: &wgpu::Buffer,
+        (frame, cloud_shadow): (&wgpu::Buffer, &wgpu::TextureView),
         quality: &RenderQuality,
         samples: u32,
     ) {
@@ -250,14 +268,6 @@ impl Aerial {
                 texture_binding_view_dimension: None,
             });
             let view = texture.create_view(&Default::default());
-            let frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("aerial fill frame"),
-                layout: &self.fill_frame_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: frame.as_entire_binding(),
-                }],
-            });
             let fill_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("aerial fill"),
                 layout: &self.fill_layout,
@@ -270,15 +280,34 @@ impl Aerial {
             self.volume = Some(Volume {
                 view,
                 size,
-                frame_group,
                 fill_group,
             });
         }
+        let layout = &self.fill_frame_layout;
+        self.fill_frame_cache
+            .get_or_insert_with(cloud_shadow.clone(), || {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("aerial fill frame"),
+                    layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: frame.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 12,
+                            resource: wgpu::BindingResource::TextureView(cloud_shadow),
+                        },
+                    ],
+                })
+            });
     }
 
     /// Fills the volume from the frame uniform as it is this frame.
     pub(crate) fn encode_fill(&self, encoder: &mut crate::Encoder) {
-        let (Some(fill), Some(v)) = (&self.fill, &self.volume) else {
+        let (Some(fill), Some(v), Some(frame_group)) =
+            (&self.fill, &self.volume, self.fill_frame_cache.get())
+        else {
             return;
         };
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -286,7 +315,7 @@ impl Aerial {
             timestamp_writes: None,
         });
         pass.set_pipeline(fill);
-        pass.set_bind_group(0, &v.frame_group, &[]);
+        pass.set_bind_group(0, frame_group, &[]);
         pass.set_bind_group(1, &v.fill_group, &[]);
         pass.dispatch_workgroups(
             v.size[0].div_ceil(4),

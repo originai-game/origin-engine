@@ -836,11 +836,7 @@ pub fn og_render_ribbon(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
             } else {
                 og_render::RibbonUv::Stretch
             },
-            blend: if d.blend == wire::Blend::Alpha {
-                og_render::ParticleBlend::Alpha
-            } else {
-                og_render::ParticleBlend::Additive
-            },
+            look: crate::present::fx::fx_look(d.look as u64),
             effect: None,
         });
         Ok(())

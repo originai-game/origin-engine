@@ -9,7 +9,7 @@ export default file.particles({
       0.9797999858856201
     ]
   },
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "bursts": [
     {
       "count": 27,

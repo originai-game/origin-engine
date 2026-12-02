@@ -275,8 +275,8 @@ pub(crate) fn waters_cached(
     let zero = r.zero(origin.as_ref())?;
     let rs = eng.render.borrow();
     let terrains = &rs.terrain;
-    // og.Wind, read only where a sea blows with it (a system calling
-    // og.physics.waterHeight declares it then).
+    // og.Wind and og.Weather, read only where a sea blows with them (a
+    // system calling og.physics.waterHeight declares them then).
     let needs_wind = rows.iter().any(|w| match &w.form {
         Form::Sea(s) => s.wind.length_squared() == 0.0,
         Form::Terrain {
@@ -289,7 +289,7 @@ pub(crate) fn waters_cached(
         Form::Lake(_) | Form::River(_) => false,
     });
     let wind = if needs_wind {
-        water::world_wind(r, layouts.wind.as_ref())?
+        water::world_wind(r, &layouts)?
     } else {
         Vec2::ZERO
     };
@@ -482,6 +482,7 @@ const ENV_LAZY: &[&str] = &[
     "og.TerrainWater",
     "og.Terrain",
     "og.Wind",
+    "og.Weather",
     "og.WindMotor",
     "og.ForceField",
     "og.Volume",

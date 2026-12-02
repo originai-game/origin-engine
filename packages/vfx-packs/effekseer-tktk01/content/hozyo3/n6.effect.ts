@@ -1,6 +1,6 @@
 import { file } from '@origingame/engine/author';
 // Effekseer node 6 "ヘックスグロー"
 export default file.effect({
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "doubleSided": true
 });

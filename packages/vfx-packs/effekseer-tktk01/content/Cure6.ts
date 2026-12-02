@@ -92,7 +92,7 @@ export default file.vfx({
           30.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.5167,
       "rotate": [

@@ -18,11 +18,9 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
     post.outline = None;
     post.depth_of_field = None;
     post.motion_blur = None;
-    post.god_rays = None;
     post.lens_flare = None;
     post.ssr = None;
     post.gi = None;
-    post.gi_probes = None;
     post.glow = None;
     post.color_grading = None;
     post.color_adjust = None;
@@ -101,16 +99,6 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
                 center: p.screen_blur_center,
                 angle: p.screen_blur_angle.to_radians(),
                 samples: p.screen_blur_samples,
-            });
-        }
-        if p.god_rays {
-            post.god_rays = Some(GodRays {
-                intensity: p.god_rays_intensity,
-                decay: p.god_rays_decay,
-                density: p.god_rays_density,
-                tint: rgb(&p.god_rays_tint),
-                samples: p.god_rays_samples,
-                threshold: p.god_rays_threshold,
             });
         }
         if p.ssr {
@@ -267,28 +255,10 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
         && g.enabled
         && g.allowed
     {
-        if g.method != wire::GiMethod::Screen {
-            post.gi_probes = Some(og_render::ProbeGlobalIllumination {
-                spacing: g.probe_spacing.max(0.05),
-                cascades: g.probe_cascades.clamp(1, 4),
-                rays: g.probe_rays.clamp(32, 256),
-                intensity: g.intensity.max(0.0),
-            });
-        }
-        if g.method != wire::GiMethod::Probes {
-            post.gi = Some(og_render::ScreenSpaceGlobalIllumination {
-                intensity: g.intensity,
-                max_distance: g.max_distance,
-                thickness: g.thickness,
-                steps: g.steps,
-                rays: g.rays,
-                occlusion: g.occlusion.clamp(0.0, 1.0),
-                resolution: match g.resolution {
-                    wire::AoResolution::Full => AoResolution::Full,
-                    wire::AoResolution::Half => AoResolution::Half,
-                },
-            });
-        }
+        post.gi = Some(og_render::GlobalIllumination {
+            spacing: g.spacing.max(0.05),
+            intensity: g.intensity.max(0.0),
+        });
     }
     if let Some(l) = read_resource::<record::Lighting2D>(world, layouts.lighting_2d.as_ref())
         && l.enabled

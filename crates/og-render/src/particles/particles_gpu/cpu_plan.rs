@@ -86,6 +86,21 @@ pub(super) fn take_hosted(
     }
 }
 
+/// How a sprite-mode emitter's sprites blend in the 2D batch: a glow adds,
+/// everything else is alpha blended.
+pub(super) fn sprite_blend(e: &ParticleEmitter) -> crate::SpriteBlend {
+    match e.look() {
+        FxLook::Emissive { .. } => crate::SpriteBlend::Additive,
+        _ => crate::SpriteBlend::Alpha,
+    }
+}
+
+/// A sprite-mode emitter's strength in the 2D glow ([`crate::Glow`]): a
+/// glow's sprites glow, nothing else does.
+pub(super) fn sprite_glow(e: &ParticleEmitter) -> f32 {
+    f32::from(u8::from(matches!(e.look(), FxLook::Emissive { .. })))
+}
+
 /// Sprite-mode particles as sprites (alive slots, in slot order), as the
 /// frame draws them: `drawn` the emitter's drawn transform, `present` the
 /// drawn instant ([`ParticleState::drawn_at`]).
@@ -102,10 +117,7 @@ pub(super) fn push_sprites(
 ) {
     let columns = e.sheet.columns.max(1);
     let rows = e.sheet.rows.max(1);
-    let blend = match e.blend() {
-        ParticleBlend::Additive => crate::SpriteBlend::Additive,
-        _ => crate::SpriteBlend::Alpha,
-    };
+    let blend = sprite_blend(e);
     let z = drawn.w_axis.z;
     let frames = array.map_or_else(|| sheet_frames(&e.sheet), |(_, n)| n);
     let soft = e.round || (e.texture.is_none() && array.is_none());
@@ -157,7 +169,7 @@ pub(super) fn push_sprites(
                 clip: None,
             },
             blend,
-            glow: e.glow,
+            glow: sprite_glow(e),
             soft,
             array: array.map(|(a, _)| (a, frame)),
             layers,
@@ -272,7 +284,7 @@ pub(super) struct CpuSystemCtx<'a> {
     pub pull: f32,
     pub force_fields_peak: f32,
     pub kind: DrawKind,
-    pub blend: ParticleBlend,
+    pub fx: FxLook,
     pub look: Look,
     pub soft: f32,
     pub effect: Option<crate::EffectMaterialHandle>,
@@ -349,13 +361,16 @@ pub(super) fn plan_cpu_system(
             cx.soft,
             billboard_crop(e, texture_bounds),
             false,
+            cx.fx,
+            crate::particles::budget::FxBudget::of(cx.scene.frame.quality.effects).cheap_medium,
+            cx.quality_thinning,
         );
         newest_sample(&mut draw, cx.interval, state.cpu.time);
         draw_entries.push(draw);
         let cpu_half = qualifies_half_res(
             cx.scene,
             cx.kind,
-            cx.blend,
+            cx.fx,
             cx.look,
             e.align,
             cover(cx.scene, e, sys.transform, cx.depth, alive),
@@ -364,7 +379,7 @@ pub(super) fn plan_cpu_system(
         out.systems.push(FrameSystem {
             id: sys.id,
             draw_entry,
-            blend: cx.blend,
+            fx: cx.fx,
             texture: e.texture,
             depth: cx.depth,
             layers: cx.layers,
@@ -440,12 +455,8 @@ fn push_trail(
         return Ok(());
     };
     let (effect, material) = effect_of(scene, e, DrawKind::Trail, emitter)?;
-    let look = look_of(
-        DrawKind::Trail,
-        material,
-        material.and_then(|m| m.shader).map(|h| h.index()),
-    );
     let last = out.systems.last_mut().expect("the system's");
+    let look = look_of(DrawKind::Trail, material, last.fx);
     if !t.head {
         last.kind = DrawKind::Trail;
         last.mesh = None;
@@ -456,7 +467,7 @@ fn push_trail(
     let trail = FrameSystem {
         id: last.id,
         draw_entry: last.draw_entry,
-        blend: last.blend,
+        fx: last.fx,
         texture: last.texture,
         depth: last.depth,
         layers: last.layers,

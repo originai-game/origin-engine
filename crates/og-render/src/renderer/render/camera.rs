@@ -53,7 +53,7 @@ impl Renderer {
     ) -> (
         Option<crate::volumetric::Medium>,
         Option<Fog>,
-        Option<[f32; 3]>,
+        Option<water::Underwater>,
         Vec<PlanarReflection>,
     ) {
         // Water: the surface the camera is under (its fog replaces the
@@ -85,51 +85,54 @@ impl Renderer {
             .flatten()
             .filter(|_| line.is_none());
         // The volume (volumetric.rs), for a perspective camera, where the
-        // quality lets it. Above water it is the scene's volumetric fog,
-        // which replaces the plain fog. Under water it is the water's own,
+        // quality lets it. Above water it draws the scene's fog, in place
+        // of its closed form. Under water it is the water's own,
         // over the water's fog: the sun's share of the water's light
-        // (water::underwater_light), which is the caustics' light, so none
-        // in a renderer made without them (RenderDesc::without) or under a
+        // (water::Underwater), which is the caustics' light, so none in a
+        // renderer made without them (RenderDesc::without) or under a
         // surface without them.
         let volume = scene.frame.quality.volumetric_fog && !cam.orthographic;
-        let mut underwater = under.map(|i| water::underwater_light(&scene_water[i]));
-        let volumetric_fog = match (under, &mut underwater) {
-            (Some(i), Some(light)) => {
-                let shafts =
-                    volume && light[2] > 0.0 && !self.info.without.contains(LitFeatures::CAUSTICS);
+        let mut underwater = under.map(|i| water::Underwater::of(&scene_water[i]));
+        let volumetric_fog = match &mut underwater {
+            Some(water) => {
+                let shafts = volume
+                    && water.shafts > 0.0
+                    && !self.info.without.contains(LitFeatures::CAUSTICS);
                 // Without the volume the water's fog keeps the sun's share.
                 if !shafts {
-                    light[2] = 0.0;
+                    water.shafts = 0.0;
                 }
                 shafts.then(|| crate::volumetric::Medium::Water {
-                    density: scene_water[i].optics.underwater_fog().1,
+                    clearest: water.extinction.min_element(),
                 })
             }
-            // The scene's lit fog, or with none the medium its fog
-            // volumes are drawn in, out to the farthest of them.
-            _ => scene
-                .atmosphere
-                .volumetric_fog
-                .or_else(|| {
-                    let local = &scene.atmosphere.fog_volumes;
-                    (!local.is_empty()).then(|| {
-                        crate::VolumetricFog::empty(crate::volumetric::volumes_distance(
-                            local,
-                            camera.position,
-                        ))
+            // The scene's fog, or with none the medium its fog volumes are
+            // drawn in (no density of its own), out to the farthest of them.
+            _ => {
+                let local = &scene.atmosphere.fog_volumes;
+                let volumes = crate::volumetric::volumes_distance(local, camera.position);
+                let reach = match (&scene.atmosphere.fog, local.is_empty()) {
+                    (_, true) => crate::volumetric::FOG_REACH,
+                    (Some(_), false) => volumes.max(crate::volumetric::FOG_REACH),
+                    (None, false) => volumes,
+                };
+                let fog = scene.atmosphere.fog.or_else(|| {
+                    (!local.is_empty()).then(|| crate::Fog {
+                        density: 0.0,
+                        height_density: 0.0,
+                        ..Default::default()
                     })
-                })
-                .filter(|_| volume)
-                .map(crate::volumetric::Medium::Fog),
+                });
+                fog.filter(|_| volume)
+                    .map(|fog| crate::volumetric::Medium::Fog { fog, reach })
+            }
         };
-        // The scene's lit fog replaces its plain fog; fog volumes alone
-        // lie over it.
+        // The volume draws the scene's fog in place of its closed form;
+        // fog volumes alone lie over it. Under water the water is the fog
+        // (AtmosphereGpu::underwater).
         let frame_fog = match under {
-            Some(i) => Some(water::underwater_fog(
-                &scene_water[i],
-                &scene.lighting.light,
-            )),
-            None if volume && scene.atmosphere.volumetric_fog.is_some() => None,
+            Some(_) => None,
+            None if volume => None,
             None => scene.atmosphere.fog,
         };
         // Up to `planar_reflections` bodies mirror the scene, each in its own pass: those that ask

@@ -55,7 +55,10 @@ export default file.vfx({
           0.055,
           1
         ],
-        "blend": "alpha"
+        "look": {
+          "kind": "emissive",
+          "opacity": 1
+        }
       }
     },
     {
@@ -104,7 +107,10 @@ export default file.vfx({
           0.33,
           1
         ],
-        "blend": "alpha"
+        "look": {
+          "kind": "emissive",
+          "opacity": 1
+        }
       }
     },
     {
@@ -153,7 +159,10 @@ export default file.vfx({
           1.133,
           1
         ],
-        "blend": "alpha"
+        "look": {
+          "kind": "emissive",
+          "opacity": 1
+        }
       }
     },
     {

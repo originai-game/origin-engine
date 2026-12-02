@@ -82,7 +82,7 @@ impl RenderScene {
     /// coordinates: subtracts it from every world-space position the frame
     /// draws (instances, the camera and secondary cameras, lights, sprites,
     /// text, particle systems, debris, trails, ribbons, beams, lines and points,
-    /// decals, probes and light volumes, water, terrains, scatters' instance
+    /// decals, probes and irradiance regions, water, terrains, scatters' instance
     /// sets and clearings, fog heights, 2D
     /// lights and fluids, wind motors, grass pushers) and adds it to [`RenderScene::origin`]. Screen
     /// lines, screen points and the overlay are screen space and stay.
@@ -345,13 +345,14 @@ impl RenderScene {
             v.min += d;
             v.max += d;
         }
+        for r in &mut self.lighting.live_regions {
+            r.min += d;
+            r.max += d;
+        }
         if let Some(g) = &mut self.lighting.environment.ground {
             g.center += d;
         }
         if let Some(f) = &mut self.atmosphere.fog {
-            f.height += d.y;
-        }
-        if let Some(f) = &mut self.atmosphere.volumetric_fog {
             f.height += d.y;
         }
         for v in &mut self.atmosphere.fog_volumes {

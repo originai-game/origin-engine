@@ -14,9 +14,8 @@
 
 use super::forms;
 use crate::registry::GfxScene;
-use crate::stage::ground::plain_ground;
-use crate::stage::light::physical_light;
-use crate::stage::light::sky;
+use crate::stage::ground::terrain;
+use crate::stage::light::{physical_light, physical_light_under};
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{
     Camera, LakeForm, LakeOutline, MaterialShader, MeshData, PhysicalAtmosphere, RenderScene,
@@ -241,8 +240,8 @@ const SLAB_B: Vec3 = Vec3::new(3.5, 3.0, -7.5);
 pub fn planar_two(g: &mut GfxScene) -> Result<(), String> {
     g.desc.planar_reflections = 2;
     let scene = &mut g.scene;
-    sky(scene, Vec3::new(0.3, 0.8, 0.4), 3.0);
-    plain_ground(scene, 60.0, Vec3::new(0.3, 0.28, 0.22));
+    physical_light_under(scene, Vec3::new(0.3, 0.8, 0.4));
+    terrain(scene, 60.0);
     for c in [POOL_A, POOL_B] {
         let mut pool = forms::lake(c, Vec2::new(6.0, 8.0));
         pool.reflection = WaterReflection::Planar;

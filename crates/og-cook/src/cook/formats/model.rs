@@ -15,6 +15,7 @@ use std::path::Path;
 mod blob;
 pub(crate) mod ext;
 mod impostor;
+mod leaf_surface;
 mod lod_bake;
 mod operand;
 pub(crate) mod orient;

@@ -1,7 +1,9 @@
 import { file, ref } from '@origingame/engine/author';
 
 export default file.effect({
-  "blend": "additive",
+  "look": {
+    "kind": "emissive"
+  },
   "color": [
     0.800000011920929,
     4,

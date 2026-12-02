@@ -192,35 +192,25 @@ impl Default for Clouds {
 
 impl Clouds {
     /// Towards the light that keys the clouds in `scene`, which their own
-    /// shadow is baked along (`clouds/shadow.rs`): under a procedural
-    /// physical sky the sky's sun or its moon, whichever is the brighter
-    /// at the cloud base, as sky.wgsl `cloud_key` chooses; under any other
-    /// sky the scene's directional light.
+    /// shadow is baked along (`clouds/shadow.rs`): under the procedural sky
+    /// its sun or its moon, whichever is the brighter at the cloud base, as
+    /// sky.wgsl `cloud_key` chooses; under any other sky the scene's
+    /// directional light.
     pub(crate) fn key_direction(&self, scene: &crate::RenderScene) -> Vec3 {
-        let environment = &scene.lighting.environment;
-        let crate::Background::Procedural {
-            sun_direction,
-            sun_color,
-        } = scene.lighting.background()
-        else {
+        if scene.lighting.background() != crate::Background::Procedural {
             return scene.lighting.light.direction_to_light;
-        };
-        let Some((look, air)) = environment
-            .sky
-            .look
-            .and_then(|look| Some((look, look.physical?)))
-        else {
-            return scene.lighting.light.direction_to_light;
-        };
-        let sun = sun_direction.normalize_or(Vec3::Y);
-        let moon_light = look.moon_light();
+        }
+        let p = &scene.lighting.environment.sky;
+        let air = &p.sky.air;
+        let sun = p.sun_direction.normalize_or(Vec3::Y);
+        let moon_light = p.moon_light();
         if moon_light == Vec3::ZERO {
             return sun;
         }
-        let moon = look.moon_toward(sun);
+        let moon = p.sky.moon_toward(sun);
         let base = self.low_base() + air.altitude.max(0.0);
         let luma = Vec3::new(0.2126, 0.7152, 0.0722);
-        let s = (sun_color * air.sun_transmittance(base, sun.y)).dot(luma);
+        let s = (p.sun_light * air.sun_transmittance(base, sun.y)).dot(luma);
         let m = (moon_light * air.sun_transmittance(base, moon.y)).dot(luma);
         if m > s { moon } else { sun }
     }

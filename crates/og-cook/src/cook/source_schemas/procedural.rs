@@ -496,12 +496,80 @@ words!(Channel {
     Blue,
     Alpha
 });
-words!(Blend {
-    Alpha,
-    Additive,
+/// How an effect draws (og_render_data::FxLook): what its colour means and
+/// how it covers what lies behind it. Every look but multiply and subtract
+/// is composited in depth order with the other blended surfaces.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum FxLookInput {
+    /// Light it gives off (fire, sparks, magic, lasers): its colour times
+    /// its coverage is added; `opacity` (0 to 1, default 0: a pure glow) of
+    /// its coverage hides what lies behind (1: a solid flame core, an
+    /// opaque stylised shape). `exposureWeight` 1 (default) exposes it with
+    /// the scene; towards 0 its colour reaches the screen as authored.
+    Emissive {
+        #[schemars(range(min = 0, max = 1))]
+        opacity: Option<f32>,
+        #[serde(rename = "exposureWeight")]
+        #[schemars(range(min = 0, max = 1))]
+        exposure_weight: Option<f32>,
+    },
+    /// A medium lit by the scene (smoke, dust, steam, spray): its colour is
+    /// the albedo, its coverage hides what lies behind; it scatters the sun
+    /// forwards by `phase` (Henyey-Greenstein's g, default 0.55).
+    Medium {
+        #[schemars(range(min = -0.99, max = 0.99))]
+        phase: Option<f32>,
+    },
+    /// Solid pieces lit as surfaces (mesh particles): `roughness` (default
+    /// 1, matte; below it glinting), `translucency` (default 0: the share
+    /// of the light on its far side a thin piece lets through).
+    Surface {
+        #[schemars(range(min = 0, max = 1))]
+        roughness: Option<f32>,
+        #[schemars(range(min = 0, max = 1))]
+        translucency: Option<f32>,
+    },
+    /// Bends the image behind by up to `strength` of the screen's height
+    /// (heat haze, shock rings; billboards only).
+    Distortion {
+        #[schemars(range(min = 0, max = 1))]
+        strength: f32,
+    },
+    /// What lies behind multiplied by its colour.
     Multiply,
-    Subtractive
-});
+    /// Its colour taken away from what lies behind.
+    Subtract,
+}
+
+impl FxLookInput {
+    pub fn native(&self) -> og_render_data::FxLook {
+        use og_render_data::FxLook;
+        match *self {
+            FxLookInput::Emissive {
+                opacity,
+                exposure_weight,
+            } => FxLook::Emissive {
+                opacity: opacity.unwrap_or(0.0),
+                exposure_weight: exposure_weight.unwrap_or(1.0),
+            },
+            FxLookInput::Medium { phase } => FxLook::Medium {
+                phase: phase.unwrap_or(0.55),
+            },
+            FxLookInput::Surface {
+                roughness,
+                translucency,
+            } => FxLook::Surface {
+                roughness: roughness.unwrap_or(1.0),
+                translucency: translucency.unwrap_or(0.0),
+            },
+            FxLookInput::Distortion { strength } => FxLook::Distortion { strength },
+            FxLookInput::Multiply => FxLook::Multiply,
+            FxLookInput::Subtract => FxLook::Subtract,
+        }
+    }
+}
 input! {
     /// UV transform evaluated over the surface's life.
     UvInput {
@@ -555,7 +623,7 @@ input! {
         offset_v: Option<EffectValue>,
         #[schemars(length(max = 8))]
         custom: Option<Vec<EffectValue>>,
-        blend: Option<Blend>,
+        look: Option<FxLookInput>,
         double_sided: Option<bool>,
         #[schemars(extend("x-og-ref-kinds" = ["shader"]))]
         shader: Option<ContentRef>,
@@ -622,25 +690,16 @@ input! {
         texture: Option<ContentRef>,
         sheet: Option<Sheet>,
         array: Option<ParticleArray>,
-        blend: Option<Blend>,
+        look: Option<FxLookInput>,
         space: Option<Space>,
         align: Option<Align>,
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         soft_distance: Option<f32>,
         collision: Option<Collision>,
         render: Option<ParticleRender>,
-        lit: Option<bool>,
-        #[schemars(range(min = 0, max = 1))]
-        roughness: Option<f32>,
-        #[schemars(range(min = 0, max = 1))]
-        translucency: Option<f32>,
-        #[schemars(range(min = 0, max = 1))]
-        distortion: Option<f32>,
         events: Option<Vec<ParticleEvent>>,
         #[schemars(length(max = 4))]
         sub_emitters: Option<Vec<SubEmitter>>,
-        #[schemars(range(min = 0))]
-        glow: Option<f32>,
         round: Option<bool>,
         #[schemars(extend("x-og-ref-kinds" = ["effect"]))]
         effect: Option<ContentRef>,
@@ -896,7 +955,7 @@ pub enum VfxNode {
         #[schemars(extend("x-og-unit" = "degrees/s"))]
         spin: Option<[f32; 3]>,
         color: Option<[f32; 4]>,
-        blend: Option<Blend>,
+        look: Option<FxLookInput>,
         face_camera: Option<bool>,
         stretch: Option<String>,
     },

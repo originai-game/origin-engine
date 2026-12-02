@@ -78,7 +78,8 @@ pub(crate) fn sun(
     sun.direction = (og_core::glam::Quat::from_rotation_y(rotation)
         * og_core::glam::Vec3::from_array(sun.direction))
     .to_array();
-    sun.intensity *= intensity.max(0.0);
+    // In suns, as og.DirectionalLight.intensity counts them.
+    sun.intensity *= intensity.max(0.0) / og_render::SUN_ILLUMINANCE;
     Ok(sun)
 }
 

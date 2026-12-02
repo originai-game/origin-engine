@@ -36,7 +36,9 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "additive",
+        "look": {
+          "kind": "emissive"
+        },
         "color": [
           1,
           1,
@@ -215,11 +217,13 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "alpha",
+        "look": {
+          "kind": "medium"
+        },
         "color": [
-          0.800000011920929,
-          0.8799999952316284,
-          0.949999988079071,
+          0.632,
+          0.695,
+          0.75,
           1
         ],
         "effect": ref("base/vfx/cinematic-realism/water"),
@@ -307,11 +311,13 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "alpha",
+        "look": {
+          "kind": "medium"
+        },
         "color": [
-          0.800000011920929,
-          0.8799999952316284,
-          0.949999988079071,
+          0.632,
+          0.695,
+          0.75,
           1
         ],
         "effect": ref("base/vfx/cinematic-realism/water"),

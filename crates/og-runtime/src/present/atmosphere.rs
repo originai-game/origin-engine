@@ -1,6 +1,6 @@
 //! The E5 round's rendering from the world (`og.atmosphere` and the
-//! drawing of the physics that has a look): og.Fog, og.Sky, og.DayNight
-//! and og.Weather into the scene's fog, sky, light and particles; og.Water
+//! drawing of the physics that has a look): og.Fog, og.Sky's clouds and
+//! aurora and og.Weather into the scene's fog, sky and particles; og.Water
 //! and its form (with an og.WaterSurface's heights), og.Water2D over an og.WaterLine,
 //! og.Fluid2D as metaballs (a group as one surface), og.Fluid3D as a
 //! screen-space surface (a group's particles coloured by their mix), visible og.Rope and
@@ -20,10 +20,10 @@ pub use shader::{
     og_load_shader, og_render_set_material_shader, og_render_set_shader_param,
     og_render_shader_material,
 };
-pub(crate) use sky::day_night_look;
 #[cfg(not(feature = "publish"))]
 pub(crate) use sky::derive;
 pub use sky::og_atmosphere_time_of_day;
+pub(crate) use sky::{day_night_sun, sky_of};
 
 use crate::host::codec::Layout;
 use crate::host::wire::{Color, record};
@@ -42,7 +42,6 @@ pub(crate) struct AtmoLayouts {
     fog_volume: Option<Layout>,
     volume: Option<Layout>,
     sky: Option<Layout>,
-    physical_sky: Option<Layout>,
     clouds: Option<Layout>,
     aurora: Option<Layout>,
     day_night: Option<Layout>,
@@ -69,8 +68,8 @@ impl AtmoLayouts {
         self.day_night.as_ref()
     }
 
-    pub(crate) fn physical_sky(&self) -> Option<&Layout> {
-        self.physical_sky.as_ref()
+    pub(crate) fn sky(&self) -> Option<&Layout> {
+        self.sky.as_ref()
     }
 
     pub(crate) fn season(&self) -> Option<&Layout> {
@@ -80,7 +79,14 @@ impl AtmoLayouts {
     /// The air a frame draws: og.Wind and the og.WindMotors where `h`
     /// places them (`wind::frame_air`).
     pub(crate) fn air(&self, world: &World, h: &mut Hierarchy) -> og_env::air::Air {
-        crate::bind::wind::frame_air(world, self.wind.as_ref(), self.wind_motor.as_ref(), h).1
+        crate::bind::wind::frame_air(
+            world,
+            self.wind.as_ref(),
+            self.weather.as_ref(),
+            self.wind_motor.as_ref(),
+            h,
+        )
+        .1
     }
 
     pub fn from(
@@ -92,7 +98,6 @@ impl AtmoLayouts {
             fog_volume: get("og.FogVolume"),
             volume: get("og.Volume"),
             sky: get("og.Sky"),
-            physical_sky: get("og.PhysicalSky"),
             clouds: get("og.Clouds"),
             aurora: get("og.Aurora"),
             day_night: get("og.DayNight"),
@@ -119,7 +124,11 @@ impl AtmoLayouts {
 /// cloths' meshes, the loaded shaders and the shader materials.
 #[derive(Default)]
 pub(crate) struct AtmoState {
-    weather: Vec<(u32, Vec<u32>, og_render::EmitterHandle)>,
+    weather: Vec<(
+        og_render::WeatherKind,
+        og_render::ParticleEmitter,
+        og_render::EmitterHandle,
+    )>,
     cloths: IdMap<u64, MeshHandle>,
     cloth_material: Option<MaterialHandle>,
     softs: IdMap<u64, MeshHandle>,
@@ -146,11 +155,12 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         world,
         scene,
         layouts.wind.as_ref(),
+        layouts.weather.as_ref(),
         layouts.wind_motor.as_ref(),
         h,
     );
-    let fog_tint = sky::extract(world, scene, layouts, world_wind);
-    weather::extract(world, scene, layouts, atmo, world_wind, fog_tint);
+    sky::extract(world, scene, layouts, world_wind);
+    weather::extract(world, scene, layouts, atmo, world_wind);
     fog_volumes(world, scene, layouts, h);
 
     // Ragdolls blended into their models' palettes, interpolated across display frames.

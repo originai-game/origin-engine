@@ -151,13 +151,11 @@ impl Renderer {
             || (world && self.warm_plain_lit())
             || self.warm_full_lit()
             || (r.ribbons
-                && deferred::warm_one(&[
-                    &self.strips.ribbon_pipelines[0],
-                    &self.strips.ribbon_pipelines[1],
-                ]))
+                && deferred::warm_one(&self.strips.ribbon_pipelines.each_ref().map(|p| p as _)))
             || (r.ribbons
                 && self.strips.gpu_trails.as_ref().is_some_and(|g| {
-                    deferred::warm_one(&[&g.pipeline, &g.pipelines[0], &g.pipelines[1]])
+                    deferred::warm_one(&[&g.pipeline])
+                        || deferred::warm_one(&g.pipelines.each_ref().map(|p| p as _))
                 }))
             || (r.particles && self.particles.gpu.warm())
             || self.particles.gpu.warm_loaded(&self.device, self.samples)

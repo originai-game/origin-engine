@@ -306,6 +306,7 @@ impl Renderer {
             + self.probes.bytes()
             + self.sky.sky_capture.as_ref().map_or(0, |c| c.bytes())
             + self.gi_probes.as_ref().map_or(0, |g| g.bytes())
+            + self.lights.field.bytes()
             + self.volumetric.bytes()
             + self.aerial.bytes();
         let buffers = [

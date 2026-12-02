@@ -67,7 +67,7 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-pierre02/textures/Feather"
   },
-  "blend": "alpha",
+  "look": {"kind": "emissive", "opacity": 1},
   "effect": {
     "$ogRef": "base/vfx/effekseer-pierre02/FeatherBomb/n0-1-0-0.effect"
   }

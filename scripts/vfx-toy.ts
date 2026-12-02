@@ -209,10 +209,9 @@ function emitter(v: Variant, p: Piece): J {
     inheritVelocity: p.inherit,
     space: p.space,
     render: { kind: "mesh", mesh: meshOf(v, p.kind) },
-    lit: lit || undefined,
-    roughness: lit ? (p.gloss ? v.gloss : v.roughness) : undefined,
-    translucency: lit && v.translucency > 0 ? v.translucency : undefined,
-    blend: "alpha",
+    look: lit
+      ? obj({ kind: "surface", roughness: p.gloss ? v.gloss : v.roughness, translucency: v.translucency > 0 ? v.translucency : undefined })
+      : { kind: "emissive", opacity: 1 },
     trail: trail && obj({ lifetime: Number(trail[0]), width: trail[1] && trail[1] !== "only" ? Number(trail[1]) : undefined, head: trail.includes("only") ? false : undefined }),
     colorOverLife: keys(c0, c1),
     randomColorOverLife: vary && keys(vary, vary),
@@ -262,7 +261,7 @@ const RING = (o: { at?: number; life: number; scale: string; col: string; alpha?
     scale: keyed(o.scale),
     spin: o.spin,
     color: [...painted(v, o.col, o.hot), o.alpha ?? 1],
-    blend: "alpha",
+    look: { kind: "emissive", opacity: 1 },
   }));
 
 /** A solid mesh of the pack (a coin, a star, a gem) that pops, spins and leaves. */
@@ -276,7 +275,7 @@ const SHOW = (o: { model: Kind; at?: number; life: number; scale: string; col: s
       scale: keyed(o.scale),
       spin: o.spin,
       color: [...painted(v, o.col, o.hot), 1],
-      blend: "alpha",
+      look: { kind: "emissive", opacity: 1 },
     }));
   };
 
@@ -516,7 +515,7 @@ fx({ name: "shield", title: "Shield", category: "buff", element: "light", placem
     effect: id(v.pack, "bubble"),
     scale: keyed("0 1.1 0.5 1.14 1 1.1"),
     color: [...painted(v, C.sky), 0.5],
-    blend: "alpha",
+    look: { kind: "emissive", opacity: 1 },
   }),
   RING({ life: 2, scale: "0 0.56 0.5 0.6 1 0.56", col: C.white, inner: 0.9, offset: [0, -0.5, 0], hot: 1.2, spin: [0, 0, 60], fade: false }),
   E("shield-glints", stars(C.white, 0, { rate: 6, duration: 2, loop: true, life: [0.4, 0.6], speed: [0, 0], size: [0.06, 0.09], shape: "sphere 0.56 surface", spread: 0, gravity: 0, drag: 0, grow: "0 0 0.3 1 1 0", hot: 1.4 }), "Glints twinkling on the shield."),
@@ -914,9 +913,9 @@ const VARIANTS: Variant[] = [
 // The effect materials every pack ships.
 const FADE_OUT = { kind: "curve", keys: [[0, 1], [0.5, 0.9], [1, 0]] };
 const MATERIALS: Record<string, [string, J]> = {
-  solid: ["Solid unlit colour: the pack's shapes supply the form.", { blend: "alpha", doubleSided: true }],
-  fade: ["Solid colour fading out over the last half of its life: rings and ripples.", { blend: "alpha", doubleSided: true, alpha: FADE_OUT }],
-  bubble: ["A glossy clear bubble: brighter at its rim.", { blend: "alpha", doubleSided: false, fresnel: { power: 2.5, strength: 1.6 } }],
+  solid: ["Solid unlit colour: the pack's shapes supply the form.", { look: { kind: "emissive", opacity: 1 }, doubleSided: true }],
+  fade: ["Solid colour fading out over the last half of its life: rings and ripples.", { look: { kind: "emissive", opacity: 1 }, doubleSided: true, alpha: FADE_OUT }],
+  bubble: ["A glossy clear bubble: brighter at its rim.", { look: { kind: "emissive", opacity: 1 }, doubleSided: false, fresnel: { power: 2.5, strength: 1.6 } }],
 };
 
 function write(v: Variant): { effects: number; files: number } {

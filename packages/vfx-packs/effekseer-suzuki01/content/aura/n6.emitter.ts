@@ -41,7 +41,7 @@ export default file.particles({
     ]
   ],
   "size": [
-    -0.03,
+    0,
     0.05
   ],
   "heightOverLife": [
@@ -85,5 +85,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-suzuki01/textures/Burst01"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

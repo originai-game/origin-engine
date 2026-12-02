@@ -1,47 +1,28 @@
-// The probe GI's sampling (gi_probes.rs), after gi_common.wgsl: what the
-// lit modules (gi_probes.wgsl, through the frame group's binding 10) and
-// the screen GI (ssgi.wgsl, through the effect group's binding 7) read of
-// the probes. Each declares `probe_data` over the light volumes' buffer.
+// The irradiance field's sampling (field.rs), after gi_common.wgsl: what
+// the lit modules (gi_probes.wgsl, through the frame group's bindings 8
+// and 4), the probe GI's trace and the screen GI (ssgi.wgsl, through the
+// effect group's bindings 7 and 9) read of it. Each declares
+// `probe_data` over the field's buffer and `gi_moment_read`, one bilinear
+// read of the moments atlas.
 //
-// A gather weighs the 8 probes around a point in each cascade once and
-// returns their weighted harmonics (GiSample), which are linear in the
-// direction: the caller evaluates them along the normal for the diffuse
-// light and along the reflected ray for the reflections' occlusion, and
-// the screen GI takes from them exactly what its rays' hits replace.
+// A gather weighs the 8 probes around a point in one entry (a region, else
+// the finest cascade holding the point) and returns their weighted
+// harmonics (GiSample), which are linear in the direction: the caller
+// evaluates them along the normal for the diffuse light and along the
+// reflected ray for the reflections' stand-in for the sky, and the screen GI takes
+// from them exactly what its rays' hits replace.
 
 struct ProbeWords { v: array<vec4<f32>> };
 
 // The probes' irradiance over π around a point, `[c1.xyz, c0]` per
 // channel (E/π along n is c0 + c1·n), and w how much of it to take (0
-// off or outside every cascade).
+// outside every entry).
 struct GiSample {
   r: vec4<f32>,
   g: vec4<f32>,
   b: vec4<f32>,
   w: f32,
 };
-
-// The normalized distance moments (mean/range, (mean/range)²) of a probe's
-// map at texel `t` (4 packed texels per vec4).
-fn gi_moments(at: u32, t: vec2<i32>) -> vec2<f32> {
-  let i = u32(t.y) * GI_DEPTH + u32(t.x);
-  let w = probe_data.v[at + GI_DEPTH_AT + (i >> 2u)];
-  return gi_unpack_moments(w[i & 3u]);
-}
-
-// The moments seen from the probe along `dir`, bilinear over its map with
-// the octahedral fold at the edges.
-fn gi_moments_along(at: u32, dir: vec3<f32>) -> vec2<f32> {
-  let n = i32(GI_DEPTH);
-  let p = (oct_encode(dir) * 0.5 + 0.5) * f32(GI_DEPTH) - 0.5;
-  let base = vec2<i32>(floor(p));
-  let f = p - floor(p);
-  let a = gi_moments(at, gi_oct_wrap(base, n));
-  let b = gi_moments(at, gi_oct_wrap(base + vec2<i32>(1, 0), n));
-  let c = gi_moments(at, gi_oct_wrap(base + vec2<i32>(0, 1), n));
-  let d = gi_moments(at, gi_oct_wrap(base + vec2<i32>(1, 1), n));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
 
 // `s`'s irradiance over π along `n`, never negative (the harmonics were
 // deringed when they were written; a weighted sum of them stays so along
@@ -51,32 +32,59 @@ fn gi_eval(s: GiSample, n: vec3<f32>) -> vec3<f32> {
   return max(vec3<f32>(s.r.w + dot(s.r.xyz, n), s.g.w + dot(s.g.xyz, n), s.b.w + dot(s.b.xyz, n)), vec3<f32>(0.0));
 }
 
-// Entry `c`'s harmonics at `p` for normal `n`, seen along `v` (towards
-// the eye), with `visibility` the probes' distance test (Wicked's
-// ddgi_sample_irradiance, the bias of RTXGI's DDGIGetSurfaceBias, which
-// the paper's section 5 describes), normalised; w the entry's weight
-// there (0 outside it; 1 two cells inside a cascade's faces, one cell
-// inside a region's: on its box), 0 where no probe around p holds its
-// cell yet or every one lies inside geometry.
-fn gi_cascade(c: u32, region: bool, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, visibility: bool) -> GiSample {
-  var out = GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0);
+// The moments a live probe sees along `dir`: one bilinear read of its
+// tile `tile` (gi_common.wgsl), whose border folds the octahedron's edges.
+fn gi_moments_along(tile: u32, dir: vec3<f32>) -> vec2<f32> {
+  let o = gi_tile_origin(tile);
+  let texel = vec2<f32>(o.xy) + 1.0 + (oct_encode(dir) * 0.5 + 0.5) * f32(GI_MOMENTS);
+  return gi_moment_read(texel / f32(GI_TILES_ROW * GI_TILE), o.z);
+}
+
+// Entry `c` of the field seen from `p` for normal `n` along `v` (towards
+// the eye): its header rows, the biased point the probes are weighed
+// from (off the surface along its normal and towards the eye, so a probe
+// test is never made at the surface, where shadowed and lit meet), that
+// point in the entry's cells and the entry's weight there (`edge`: 0
+// outside it; 1 two cells inside a cascade's faces, one cell inside a
+// region's: on its box).
+struct GiEntry {
+  r0: vec4<f32>,
+  r1: vec4<f32>,
+  tile: f32,
+  biased: vec3<f32>,
+  g: vec3<f32>,
+  edge: f32,
+};
+
+fn gi_entry(c: u32, region: bool, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> GiEntry {
   let head = probe_data.v[GI_HEADER_AT];
-  let r0 = probe_data.v[GI_HEADER_AT + 2u + 2u * c];
-  let r1 = probe_data.v[GI_HEADER_AT + 3u + 2u * c];
-  let spacing = r0.w;
-  let counts = vec3<i32>(r1.xyz);
-  let first = u32(r1.w);
-  // The biased point the probes are weighed from: off the surface along
-  // its normal and towards the eye, so a probe test is never made at the
-  // surface, where shadowed and lit meet.
-  let biased = p + (n * head.z + v * head.w) * spacing;
-  let g = biased / spacing - r0.xyz;
-  let cmax = vec3<f32>(counts - vec3<i32>(1));
+  let at = GI_HEADER_AT + 2u + GI_ENTRY_ROWS * c;
+  let r0 = probe_data.v[at];
+  let r1 = probe_data.v[at + 1u];
+  let tile = probe_data.v[at + 2u].x;
+  let biased = p + (n * head.z + v * head.w) * r0.w;
+  let g = biased / r0.w - r0.xyz;
+  let cmax = r1.xyz - vec3<f32>(1.0);
   let inside = min(min(g.x, min(g.y, g.z)), min(cmax.x - g.x, min(cmax.y - g.y, cmax.z - g.z)));
   let edge = clamp(inside * select(0.5, 1.0, region), 0.0, 1.0);
-  if (edge <= 0.0) { return out; }
-  let base = vec3<i32>(floor(r0.xyz + floor(g)));
-  let alpha = fract(g);
+  return GiEntry(r0, r1, tile, biased, g, edge);
+}
+
+// Entry `e`'s harmonics at `p` for normal `n`, with `visibility` the live
+// probes' distance test (Wicked's ddgi_sample_irradiance, the bias of
+// RTXGI's DDGIGetSurfaceBias, which the paper's section 5 describes; a
+// baked region's probes take none), normalised; w the entry's edge
+// weight, 0 where no probe around p holds its cell yet or every one lies
+// inside geometry.
+fn gi_cascade(e: GiEntry, p: vec3<f32>, n: vec3<f32>, visibility: bool) -> GiSample {
+  var out = GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0);
+  let spacing = e.r0.w;
+  let counts = vec3<i32>(e.r1.xyz);
+  let first = u32(e.r1.w);
+  let tested = visibility && e.tile >= 0.0;
+  let tile = u32(max(e.tile, 0.0));
+  let base = vec3<i32>(floor(e.r0.xyz + floor(e.g)));
+  let alpha = fract(e.g);
   // gi_slot and gi_key of the base cell, once: the other corners are one
   // cell further along an axis, wrapping to slot 0 and the next key there
   // (integer division is slow, and eight corners did it eight times).
@@ -91,7 +99,8 @@ fn gi_cascade(c: u32, region: bool, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, vi
     let slot = select(base_slot + o, vec3<i32>(0), past);
     let cycle = (base_wrap + select(vec3<i32>(0), vec3<i32>(1), past)) & vec3<i32>(255);
     let key = f32(cycle.x + cycle.y * 256 + cycle.z * 65536 + 1);
-    let at = first + gi_flat(slot, counts) * GI_STRIDE;
+    let flat = gi_flat(slot, counts);
+    let at = first + flat * GI_RECORD;
     let state = probe_data.v[at];
     // A slot holding another cell (the grid just scrolled over it), never
     // traced, or a probe inside geometry is left out.
@@ -104,13 +113,13 @@ fn gi_cascade(c: u32, region: bool, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, vi
     let to_probe = safe_normalize(probe - p, n);
     let wrap = (dot(to_probe, n) + 1.0) * 0.5;
     weight *= wrap * wrap + 0.2;
-    if (visibility) {
+    if (tested) {
       // Chebyshev's bound on the probe seeing the biased point (variance
       // shadow maps, Donnelly and Lauritzen 2006, eq. 5), sharpened.
-      let from_probe = biased - probe;
+      let from_probe = e.biased - probe;
       let dist = length(from_probe);
       let dist_n = dist * inv_range;
-      let m = gi_moments_along(at, from_probe / max(dist, 1e-5));
+      let m = gi_moments_along(tile + flat, from_probe / max(dist, 1e-5));
       let variance = abs(m.y - m.x * m.x);
       let over = max(dist_n - m.x, 0.0);
       var chebyshev = variance / max(variance + over * over, 1e-8);
@@ -129,18 +138,35 @@ fn gi_cascade(c: u32, region: bool, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, vi
     total += weight;
   }
   if (total <= 1e-6) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
-  return GiSample(out.r / total, out.g / total, out.b / total, edge);
+  return GiSample(out.r / total, out.g / total, out.b / total, e.edge);
 }
 
-// The probes' harmonics at `p` for `n` seen along `v`: a region holding
-// p, over the finest cascade holding it, each faded into the next over
-// its outer cells.
-fn gi_gather(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, visibility: bool) -> GiSample {
+// The field's harmonics at `p` for `n` seen along `v`: a region holding p,
+// else the finest cascade holding it, each fading into what lies under it
+// (the next entry; past the last, the caller's own light) over its outer
+// cells. One entry a point: across a fade band `dither` (0 to 1, a
+// pixel's noise that turns every frame under TAA) takes the entry or
+// leaves the point to what lies under it, so the frames average the fade;
+// a negative `dither` blends the two there instead.
+fn gi_gather(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, visibility: bool, dither: f32) -> GiSample {
   var out = GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0);
   let entries = min(u32(probe_data.v[GI_HEADER_AT].x), GI_ENTRIES);
   let regions = u32(probe_data.v[GI_HEADER_AT + 1u].x);
+  var d = dither;
   for (var c = 0u; c < entries; c++) {
-    let s = gi_cascade(c, c < regions, p, n, v, visibility);
+    let e = gi_entry(c, c < regions, p, n, v);
+    if (e.edge <= 0.0) { continue; }
+    if (d >= 0.0) {
+      // Left to what lies under it: the noise rescaled to the share left.
+      if (d >= e.edge) {
+        d = (d - e.edge) / (1.0 - e.edge);
+        continue;
+      }
+      let s = gi_cascade(e, p, n, visibility);
+      if (s.w <= 0.0) { continue; }
+      return GiSample(s.r, s.g, s.b, 1.0);
+    }
+    let s = gi_cascade(e, p, n, visibility);
     if (s.w <= 0.0) { continue; }
     // Under what the entries before it took (front to back).
     let take = s.w * (1.0 - out.w);

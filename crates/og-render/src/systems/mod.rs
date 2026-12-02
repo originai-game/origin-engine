@@ -8,7 +8,6 @@ pub(crate) mod softbody;
 pub(crate) mod stylise;
 pub(crate) mod terrain;
 pub mod ui;
-pub(crate) mod vegetation;
 pub(crate) mod water;
 
 /// The lit features the scene's systems ask for, beside the mechanisms'
@@ -27,6 +26,5 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     stylise::shader_sources(add);
     terrain::shader_sources(add);
     ui::shader_sources(add);
-    vegetation::shader_sources(add);
     water::shader_sources(add);
 }

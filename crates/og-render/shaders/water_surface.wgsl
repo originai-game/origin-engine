@@ -9,7 +9,8 @@
 // 3. the water's body (water_optics.wgsl): what lies under it seen through it, bent by the facet, and the light it
 //    scatters back, by its medium; a backlit crest passing the sun;
 // 4. Fresnel over the facets, and what the surface mirrors (water_reflect.wgsl);
-// 5. the key light's highlight (water_glitter.wgsl);
+// 5. the key light's highlight (water_glitter.wgsl: its average over the pixel, broken into the glints of the facets
+//    no wave draws);
 // 6. the foam (water_foam.wgsl: the foam field and its sources; its light here, `foam_light`);
 // 7. the air between the surface and the eye (media.wgsl apply_fog: the fog and the physical sky's aerial perspective).
 //
@@ -17,7 +18,8 @@
 // drawn into the depth prepass (`fs_prepass`: its normal, velocity, view depth and roughness, so the screen's
 // reflections trace it and the passes that read the view depth end at it), then in the main pass after the opaque
 // scene and the sky, over a copy of the frame drawn so far (scene_color) and the view depth of what lies under it
-// (under_depth, the prepass's before the water), writing depth; `fs_marked` marks the reactive target beside it.
+// (under_depth: the prepass's before the water, or without a prepass the main pass's depth before it as view depth,
+// systems/water/under_depth.rs), writing depth; `fs_marked` marks the reactive target beside it.
 // Prepended by frame.wgsl, the lighting and the rain's part.
 
 // A body's own numbers (body.rs, uniform.rs `BodyGpu`).
@@ -38,7 +40,7 @@ struct BodyBlock {
   // exposure; 1 for a sea).
   wind: vec4<f32>,
   // x: 1 drawn with the planar reflection, y: 1 when the screen's reflections were traced for it (it is in the
-  // prepass), z: one over the twilight's adaptation (the sky it mirrors is drawn without it), w: the mips of
+  // prepass), z: unused, w: the mips of
   // scene_color past its first the refraction blurs by (0: none).
   look: vec4<f32>,
   // x: how agitated it is (0 still .. 1 a gale's sea or a torrent: the contact foam's band), y: its waves'
@@ -51,8 +53,6 @@ struct BodyBlock {
   screen: vec4<f32>,
   // The camera's view projection without the temporal jitter, now and a frame earlier (the prepass's velocity).
   motion: array<mat4x4<f32>, 2>,
-  // The fog under the surface (its medium's: medium.rs underwater_fog): rgb its colour, w its density (1/m).
-  under: vec4<f32>,
 };
 
 // What the body's form maps over it (uniform.rs `FormGpu`).
@@ -84,7 +84,7 @@ struct WaterUniform {
 @group(1) @binding(2) var water_foam: texture_2d_array<f32>;
 // The frame drawn so far (the refraction's source).
 @group(1) @binding(3) var scene_color: texture_2d<f32>;
-// The view depth of what lies under the surface (the prepass's, before the water: rg32float, r the depth).
+// The view depth of what lies under the surface (r; the prepass's before the water, or the main pass's: under_depth.rs).
 @group(1) @binding(4) var under_depth: texture_2d<f32>;
 // The planar reflection pass's frame (the mirrored camera's view, flipped left to right), when this body is drawn with it.
 @group(1) @binding(5) var reflection_tex: texture_2d<f32>;
@@ -274,7 +274,9 @@ fn foam_light(f: FoamLook, n: vec3<f32>, l: vec3<f32>, sun_e: vec3<f32>, sky_e: 
 // The waves a pixel of the surface sees (every derivative taken here, before any branch on a per-pixel value): its
 // mean slope and the covariance of the slopes it does not hold (the composer's waves, the disturbance's and the rain's
 // rings over them, widened by the slopes' change across the pixel: Kaplanyan 2016's geometric antialiasing), the
-// composer's surface, a river's current and whiteness there, the disturbance and the pixel's footprint (m).
+// composer's surface, a river's current and whiteness there, the disturbance, the pixel's footprint (m: its longer
+// side, and its area in m²) and the slope variance of the facets no wave draws in it (the spectrum's tail and the rain's
+// rings: the highlight's glints, water_glitter.wgsl).
 struct PixelWaves {
   slope: vec2<f32>,
   cov: vec3<f32>,
@@ -283,6 +285,8 @@ struct PixelWaves {
   white: f32,
   stir: vec4<f32>,
   footprint: f32,
+  area: f32,
+  facets: f32,
 };
 
 fn pixel_waves(in: WaterOut) -> PixelWaves {
@@ -291,6 +295,7 @@ fn pixel_waves(in: WaterOut) -> PixelWaves {
   let gy = dpdyFine(in.rest);
   var o: PixelWaves;
   o.footprint = max(length(gx), length(gy));
+  o.area = abs(gx.x * gy.y - gx.y * gy.x);
   o.flow = vec2<f32>(0.0);
   o.white = 0.0;
   if (water_is(FORM_RIVER)) {
@@ -298,7 +303,9 @@ fn pixel_waves(in: WaterOut) -> PixelWaves {
     o.flow = r.xy;
     o.white = r.z;
   }
-  o.surface = wave_surface(in.rest, gx, gy, o.flow, wave_amp(in.rest));
+  let amp = wave_amp(in.rest);
+  o.surface = wave_surface(in.rest, gx, gy, o.flow, amp);
+  o.facets = water.waves.tail.x * amp * amp;
   o.stir = stir_at(in.rest);
   var slope = o.surface.slope + o.stir.yz;
   var cov = o.surface.cov;
@@ -311,6 +318,7 @@ fn pixel_waves(in: WaterOut) -> PixelWaves {
     let held = weather_ripples_held(o.footprint);
     let spread = WEATHER_RIPPLES_SPREAD * rain * rain * (1.0 - held * held);
     cov += vec3<f32>(spread, spread, 0.0);
+    o.facets += 2.0 * spread;
   }
   // The slopes' change across the pixel widens the lobe (geometric specular antialiasing, Kaplanyan 2016), up to the
   // surface's whole slope variance (Cox and Munk's at its wind, stats.w; at least 0.004, so a calm lake's ripples
@@ -322,7 +330,13 @@ fn pixel_waves(in: WaterOut) -> PixelWaves {
   let room = max(max(water.waves.stats.w, 0.004) - (cov.x + cov.y), 0.0);
   cov += aa * min(1.0, room / max(aa.x + aa.y, 1e-8));
   o.slope = slope;
-  o.cov = cov;
+  // Kept a covariance: the filtered moments (LEAN's second moments less the square of the mean, a river's two flow
+  // phases through its stretch) can leave a variance under zero or the cross term past what the variances allow,
+  // whose roughness and Gaussian are then no number.
+  let xx = max(cov.x, 0.0);
+  let zz = max(cov.y, 0.0);
+  let bound = 0.99 * sqrt(xx * zz);
+  o.cov = vec3<f32>(xx, zz, clamp(cov.z, -bound, bound));
   return o;
 }
 
@@ -433,7 +447,10 @@ fn water_shade(in: WaterOut) -> WaterShade {
   var color = mix(body, reflected, fresnel);
 
   // 5. The key light's highlight, and the local lights' on the same lobe.
-  var spec = water_glitter(slope, cov, v, l, sun_e);
+  var spec = water_glints(
+    water_glitter(slope, cov, v, l, sun_e), sun_e, in.rest + frame.origin.xz, pw.area, slope, cov, pw.facets, v, l,
+    water.body.clock.x,
+  );
   let s = Surface(vec3<f32>(0.0), 0.0, max(rough, 0.02), vec3<f32>(WATER_F0), 0.0, 0.0, n, 0.0);
   spec += local_lights_on(px, s, p, n, up, v, false);
 
@@ -447,17 +464,7 @@ fn water_shade(in: WaterOut) -> WaterShade {
   let contact = (1.0 - smoothstep(0.0, band, depth_under + 0.5 * edge_rate)) * agitation * agitation;
   var src: FoamSources;
   src.jacobian = ws.jacobian;
-  src.surf = 0.0;
-  src.shore_depth = 1e4;
-  if (water_is(FORM_SEA)) {
-    let sh = shore_at(in.rest);
-    let t = water.waves.trains;
-    if (sh.on && t.z > 0.0) {
-      src.shore_depth = sh.depth;
-      // The trains' crests over the bed (water.waves.trains: their phase now), the surf where they break.
-      src.surf = smoothstep(0.6, 1.0, 0.5 + 0.5 * cos(t.w - t.x * sh.distance)) * sh.inside;
-    }
-  }
+  src.surf = ws.surf;
   src.white = pw.white;
   src.speed = length(flow);
   src.stir = stir.w;
@@ -473,7 +480,9 @@ fn water_shade(in: WaterOut) -> WaterShade {
   color = mix(color, foam_c, a) + lit_spec;
 
   // 7. The air between the surface and the eye.
-  return WaterShade(apply_fog(color, p), vec2<f32>(a * FOAM_REACTIVE, luma(lit_spec)));
+  // Held within the half-float target's range: a glint brighter than it would be stored as infinity, which the bloom
+  // and the temporal resolve spread as NaN.
+  return WaterShade(min(apply_fog(color, p), vec3<f32>(65504.0)), vec2<f32>(a * FOAM_REACTIVE, min(luma(lit_spec), 65504.0)));
 }
 
 @fragment

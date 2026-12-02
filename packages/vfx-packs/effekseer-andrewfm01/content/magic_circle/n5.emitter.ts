@@ -64,5 +64,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-andrewfm01/textures/eggzero"
   },
-  "blend": "alpha"
+  "look": {"kind": "emissive", "opacity": 1}
 });

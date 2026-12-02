@@ -1,7 +1,6 @@
 //! The effects over the lit image: the depth bands before TAA; after it
 //! the depth of field, the motion blur and the screen blur, each reading
-//! what the one before left; and the god rays' mask and blur, which the
-//! tonemap adds.
+//! what the one before left.
 
 use super::*;
 
@@ -54,9 +53,6 @@ pub(super) fn groups(cx: &BindCx, pass: FramePass) -> Option<Pair> {
             )
         }),
         FramePass::ScreenBlur => cx.pair(|slot| cx.fx_after(cx.stage(names.after_mb, slot), black)),
-        FramePass::GodRaysMask => cx.pair(|slot| cx.fx_after(cx.source(slot), black)),
-        FramePass::GodRaysBlur => cx.pair(|_| cx.fx_after(black, cx.view("god.mask"))),
-        FramePass::GodRaysResolve => cx.pair(|_| cx.fx_after(black, cx.view("god.blur"))),
         _ => return None,
     })
 }
@@ -73,9 +69,6 @@ pub(super) fn draw(pass: FramePass) -> Option<fx::Draw> {
         FramePass::DofFill => ("fs_dof_fill", "dof.blur"),
         FramePass::DofComposite => ("fs_dof_composite", "hdr.dof"),
         FramePass::ScreenBlur => ("fs_screen_blur", "hdr.blur"),
-        FramePass::GodRaysMask => ("fs_godrays_mask", "god.mask"),
-        FramePass::GodRaysBlur => ("fs_godrays_blur", "god.blur"),
-        FramePass::GodRaysResolve => ("fs_godrays_resolve", "god.resolve"),
         _ => return None,
     })
 }

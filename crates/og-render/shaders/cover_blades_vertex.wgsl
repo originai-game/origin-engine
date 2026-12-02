@@ -1,12 +1,12 @@
-// Grass blades (grass.rs): what every grass draw (lit, prepass, shadow)
+// Grass blades (blades.rs): what every grass draw (lit, prepass, shadow)
 // needs to turn a packed blade and a vertex index into a point of the
 // blade, and its colour. Group 1 of every grass pipeline. Needs
-// grass_common.wgsl before it.
+// cover_blades_common.wgsl before it.
 //
 // A blade is a strip of rows from its root to its tip, `rows` per level
-// of detail (grass.rs LOD_ROWS): row r is vertices 2r and 2r + 1, the tip
+// of detail (blades.rs LOD_ROWS): row r is vertices 2r and 2r + 1, the tip
 // vertex 2 * rows. Each draw is one chunk's blades at one level, an
-// indirect draw (grass_args.wgsl) whose base vertex is (its record * 4 +
+// indirect draw (cover_blades_args.wgsl) whose base vertex is (its record * 4 +
 // its level) * GRASS_LOD_STRIDE, so the record and the level are known
 // from the vertex index alone (no first instance, an optional feature on
 // the web). The record says where the chunk's blades start in the pool
@@ -17,10 +17,10 @@
 //
 // Ported from bevy_grass v0.20.3 (src/shaders/blade.wesl, look.wesl;
 // third_party/bevy-grass). MIT License, Copyright (c) 2026 Gediminas
-// Mikelenas: the full notice is in grass_common.wgsl and
+// Mikelenas: the full notice is in cover_blades_common.wgsl and
 // third_party/bevy-grass/LICENSE.
 
-// grass.rs DrawGpu.
+// blades.rs DrawGpu.
 struct GrassUniform {
   view_proj: mat4x4<f32>,       // unjittered (the prepass's motion)
   prev_view_proj: mat4x4<f32>,
@@ -40,15 +40,15 @@ struct GrassUniform {
   dry_color: vec4<f32>,   // rgb: dry grass, w: roughness
   variation: vec4<f32>,   // x: colour variation, y: dryness, z: patch size (m), w: the field's distance (m)
   rows: vec4<u32>,      // xyz: rows of each level of detail, w: the sun's cascades the field casts into
-  canopy: vec4<f32>,    // x: the canopy's extinction (per metre), y: its top (m): grass.wgsl grass_canopy, z: clump lean, w: 1 seasonal
-  // Per kind of blade, the field's own first (grass.rs Grass::kinds):
+  canopy: vec4<f32>,    // x: the canopy's extinction (per metre), y: its top (m): cover_blades.wgsl grass_canopy, z: clump lean, w: 1 seasonal
+  // Per kind of blade, the field's own first (blades.rs Grass::kinds):
   // [2k] rgb its roots' colour, w its curve; [2k + 1] rgb its tips'.
   kinds: array<vec4<f32>, 8>,
   wind: WindField,
 };
 
 @group(1) @binding(0) var<uniform> grass: GrassUniform;
-// The pool of the chunks' blades (grass_fill.wgsl), a data texture
+// The pool of the chunks' blades (cover_blades_fill.wgsl), a data texture
 // (data_texture.rs).
 @group(1) @binding(1) var grass_blades: texture_2d<u32>;
 fn grass_blade_word(i: u32) -> vec4<u32> { return textureLoad(grass_blades, data_at(i), 0); }
@@ -61,7 +61,7 @@ fn grass_blade_word(i: u32) -> vec4<u32> { return textureLoad(grass_blades, data
 @group(1) @binding(4) var grass_trample_tex: texture_2d<f32>;
 
 // The distance table: 1 to the start of LOD 1, lod_density.x where LOD 2
-// starts, lod_density.y where the fade starts, 0 at the radius. grass.rs
+// starts, lod_density.y where the fade starts, 0 at the radius. blades.rs
 // DistanceLod::thinning.
 fn grass_thinning(d: f32) -> f32 {
   let lod1 = grass.lod.x;
@@ -74,14 +74,14 @@ fn grass_thinning(d: f32) -> f32 {
   return mix(grass.lod_density.y, 0.0, clamp((d - edge) / max(radius - edge, 1e-4), 0.0, 1.0));
 }
 
-// grass.rs DistanceLod::falloff: the table times the further share kept
+// blades.rs DistanceLod::falloff: the table times the further share kept
 // from LOD 1's band on.
 fn grass_falloff(d: f32) -> f32 {
   let into = clamp((d - (grass.lod.x - grass.lod.z * 0.5)) / grass.lod.z, 0.0, 1.0);
   return grass_thinning(d) * mix(1.0, grass.lod_density.z, into);
 }
 
-// grass.rs DistanceLod::lod: inside a band round each start the blade
+// blades.rs DistanceLod::lod: inside a band round each start the blade
 // changes level when its own dither says so.
 fn grass_lod(d: f32, dither: f32) -> u32 {
   var lod = 0u;
@@ -223,7 +223,7 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let across = vec3<f32>(face.y, 0.0, -face.x);
 
   // Tall blades droop the most, each its own amount. Lying snow bows
-  // them further, each its own way, tall and short alike (grass.rs
+  // them further, each its own way, tall and short alike (blades.rs
   // snow_weight).
   let own_droop = grass.kinds[b.kind * 2u].w * grass_random(b, 0x7c2u) * (0.5 + 0.5 * height / max(grass.shape.x, 1e-3));
   let droop = mix(own_droop, max(own_droop, 0.55 + 0.45 * grass_random(b, 0x5a1u)), grass.limits.w);

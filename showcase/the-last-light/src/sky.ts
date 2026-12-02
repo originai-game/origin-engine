@@ -6,7 +6,7 @@ import { must } from "./must.ts";
 
 export function buildSky(world: World): void {
   const sun = must(world.spawn({ name: "sun" }));
-  must(world.insert(sun, og.DirectionalLight, { intensity: 3, castShadow: true, shadowDistance: 160 }));
+  must(world.insert(sun, og.DirectionalLight, { intensity: 1, castShadow: true, shadowDistance: 160 }));
   const day = must(world.resource(og.DayNight));
   day.enabled = true;
   day.start = 17.8;
@@ -14,8 +14,7 @@ export function buildSky(world: World): void {
   // The sun goes down over the sea, to the right of the headland.
   day.azimuth = 333;
   day.tilt = 35;
-  const air = must(world.resource(og.PhysicalSky));
-  air.enabled = true;
+  const air = must(world.resource(og.Sky));
   // A sea haze: a wider glow round the low sun, a redder horizon.
   air.haze = 1;
   air.airDensity = 1.1;

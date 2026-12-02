@@ -503,7 +503,7 @@ fn was_occluded(uv: vec2<f32>, expected: f32) -> bool {
 // post/graph/temporal.rs): the prepass's (`view_depth_tex`, the visible
 // surface's), resolved over the jitter's frames as the colour is, so that
 // what those passes find on depth (ink on depth edges, the depth of
-// field's focus, the god rays' sky) stands still where the frame does.
+// field's focus) stands still where the frame does.
 // Each pixel takes the sample TAA takes this frame and blends it into the
 // last frame's resolved depth (`resolved_depth`) moved along the prepass's
 // velocity and clamped to the 3x3 round the sample, in inverse depth (a

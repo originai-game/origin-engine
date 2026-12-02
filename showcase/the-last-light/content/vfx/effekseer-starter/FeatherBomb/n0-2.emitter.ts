@@ -5,7 +5,7 @@ export default file.particles({
     -60,
     60
   ],
-  "blend": "alpha",
+  "look": {"kind": "distortion", "strength": 0.019999999552965164},
   "bursts": [
     {
       "count": 13,
@@ -52,7 +52,6 @@ export default file.particles({
       ]
     ]
   ],
-  "distortion": 0.019999999552965164,
   "duration": 0.016699999570846558,
   "lifetime": [
     0.75,

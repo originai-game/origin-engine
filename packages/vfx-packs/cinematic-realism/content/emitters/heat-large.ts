@@ -1,7 +1,10 @@
 import { file, ref } from '@origingame/engine/author';
 
 export default file.particles({
-  "blend": "alpha",
+  "look": {
+    "kind": "distortion",
+    "strength": 0.014000000432133675
+  },
   "bursts": [
     {
       "count": 7,
@@ -45,7 +48,6 @@ export default file.particles({
       ]
     ]
   ],
-  "distortion": 0.014000000432133675,
   "drag": 1,
   "duration": 0.10000000149011612,
   "gravity": [

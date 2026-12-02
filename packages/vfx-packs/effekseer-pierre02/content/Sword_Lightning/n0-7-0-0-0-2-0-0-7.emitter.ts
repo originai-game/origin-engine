@@ -83,7 +83,7 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-pierre02/textures/Smoke_Lighting"
   },
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "effect": {
     "$ogRef": "base/vfx/effekseer-pierre02/Sword_Lightning/n0-7-0-0-0-2-0-0-7.effect"
   }

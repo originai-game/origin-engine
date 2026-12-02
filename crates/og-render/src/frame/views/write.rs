@@ -89,14 +89,8 @@ impl Views {
                     height: p.size.1,
                 },
             );
-            let records = crate::frame::view_records(
-                scene,
-                kept,
-                lights,
-                &slot.clusters.kept,
-                p.position,
-                skip_rects,
-            );
+            let records =
+                crate::frame::view_records(scene, kept, lights, &slot.clusters.kept, p.position);
             crate::clusters::write_tables(
                 queue,
                 &slot.light_tables,
@@ -127,6 +121,7 @@ impl Views {
             // The main camera's screen-space reflections and froxel volume lie elsewhere.
             u.ssr = [0.0; 4];
             u.vol_froxel = [0.0; 4];
+            u.vol_light = [0.0; 4];
             // Its own level-of-detail tint (meshlet.wgsl).
             u.drawn[1] = u32::from(scene.frame.views[p.index].lod_debug);
             crate::traffic::write_buffer(queue, &slot.frame_buffer, 0, bytemuck::bytes_of(&u));

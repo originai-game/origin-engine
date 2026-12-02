@@ -2,7 +2,7 @@
 //! press what covers the ground, a camera-centred map of [`N`]² cells of
 //! [`CELL`] metres records the push away from them, the lowest they reached,
 //! and the seconds since each cell was last pressed
-//! (`shaders/grass_trample.wgsl`). og.CoverBlades blades bend away and flatten
+//! (`shaders/trample.wgsl`). og.CoverBlades blades bend away and flatten
 //! under it and rise again over the field's `recovery`; scattered copies
 //! part the same way; a terrain's lying snow and sand keep a track
 //! (terrain_weather.wgsl `ground_track`). After Wohllaib, *Procedural Grass in
@@ -47,10 +47,10 @@ pub struct GrassPusher {
 pub(crate) const READ_WGSL: &str = wgsl!("trample_read.wgsl");
 
 pub(crate) fn source() -> String {
-    wgsl!("grass_trample.wgsl").to_string()
+    wgsl!("trample.wgsl").to_string()
 }
 
-/// `Trample` in grass_trample.wgsl.
+/// `Trample` in trample.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct TrampleGpu {
@@ -417,7 +417,7 @@ impl Trample {
 }
 
 /// The scene's pushers nearest the eye (world `eye`), at most
-/// [`MAX_PUSHERS`], as grass_trample.wgsl's rows (absolute), and how many.
+/// [`MAX_PUSHERS`], as trample.wgsl's rows (absolute), and how many.
 fn pushers_gpu(
     scene: &crate::RenderScene,
     eye: glam::DVec3,

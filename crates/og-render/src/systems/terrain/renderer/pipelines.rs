@@ -50,7 +50,7 @@ impl TerrainRenderer {
         queue: &wgpu::Queue,
         p: TerrainPipelines,
     ) -> TerrainRenderer {
-        // Compute too: grass generation reads the terrain (grass.rs).
+        // Compute too: grass generation reads the terrain (blades.rs).
         let vf = wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE;
         let tex = |binding| wgpu::BindGroupLayoutEntry {
             binding,

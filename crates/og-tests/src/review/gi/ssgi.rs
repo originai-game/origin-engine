@@ -5,7 +5,9 @@ use crate::stage::kit;
 use glam::{Vec2, Vec3};
 use og_render::{Camera, Material, RenderScene, shapes};
 
-/// Screen-space GI (og-render's `ssgi.rs`, on by default) under TAA, whose
+/// Screen-space GI (og-render's `ssgi.rs`, the near-field bounce over the
+/// irradiance field the high preset draws; the scene turns on that switch
+/// alone) under TAA, whose
 /// history averages the rays that turn every frame and is the image the
 /// GI reads (32 frames: a bounce more each frame). The atrium of a Roman
 /// villa on a summer afternoon: a Pompeian-red wall on the left, a green
@@ -154,6 +156,7 @@ pub(super) fn gi_ssgi(g: &mut GfxScene) -> Result<(), String> {
         far: 2500.0,
         ..Default::default()
     };
+    scene.frame.quality.ssgi = true;
     g.scene = scene;
     g.frames = 32;
     Ok(())

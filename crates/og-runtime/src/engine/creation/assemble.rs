@@ -687,7 +687,7 @@ pub(crate) fn initial(profile: u32, schema: &str) -> Option<Value> {
     } else {
         match schema {
             "og.PostEffects" => Some(json!({ "ssr": true })),
-            "og.GlobalIllumination" => Some(json!({ "enabled": true, "method": "both" })),
+            "og.GlobalIllumination" => Some(json!({ "enabled": true })),
             _ => None,
         }
     }

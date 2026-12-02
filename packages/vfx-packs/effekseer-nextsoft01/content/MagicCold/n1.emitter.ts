@@ -134,5 +134,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-nextsoft01/textures/SnowCrystals_S"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

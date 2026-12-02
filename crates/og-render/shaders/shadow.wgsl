@@ -2,8 +2,9 @@
 // weather occlusion map's, a local light's tile), one uniform slot per
 // pass selected with a dynamic offset (shadow_pass.wgsl). The plain and
 // skinned casters have no fragment stage (shadow_atlas.rs
-// `caster_fragment`); the dissolving and alpha-tested ones and those with
-// a material shader cut their texels in `fs_dissolve` / `fs_hooked`.
+// `caster_fragment`); the dissolving, alpha-tested, blended and
+// transmissive ones and those with a material shader cut their texels in
+// `fs_dissolve` / `fs_hooked`.
 // Prepended by noise.wgsl, material.wgsl (group 1: dissolving and hooked
 // casters), skin_*.wgsl (group 2: skinned casters), the material shader
 // hooks (hooks.rs) and shadow_pass.wgsl: a material with a shader casts
@@ -56,7 +57,7 @@ fn shadow_vertex(model: mat4x4<f32>, v: VertexIn) -> VsOut {
   o.world = world.xyz;
   o.uv = v.uv;
   o.local_pos = v.position;
-  o.normal = vec3<f32>(0.0, 1.0, 0.0);
+  o.normal = world_normal(model, v.normal);
   o.color = v.color;
   o.hidden = 0.0;
   return o;
@@ -110,7 +111,6 @@ fn shadow_hook(o: VsOut) -> Hook {
 // A caster with a material shader: moved by its vertex_offset, as lit.
 fn shadow_vertex_hooked(model: mat4x4<f32>, v: VertexIn) -> VsOut {
   var o = shadow_vertex(model, v);
-  o.normal = world_normal(model, v.normal);
   o.world = o.world + vertex_offset(shadow_hook(o), shader_params());
   o.clip = shadow_clip(vec4<f32>(o.world, 1.0));
   return o;
@@ -158,28 +158,45 @@ fn vs_skinned_hooked(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedInst
   return o;
 }
 
+// Whether a caster's texel of `alpha` casts no shadow: under the
+// material's alpha cutoff, or for a blended or transmissive material past
+// its hashed coverage (material.wgsl `material_shadow_coverage`).
+fn shadow_alpha_cut(alpha: f32, in: VsOut) -> bool {
+  var hashed = false;
+  // The material's mode is uniform: the hash's derivatives stay in
+  // uniform control flow, and an alpha-tested caster skips them.
+  if ((u32(material.flags.w) & 2048u) != 0u) {
+    let facing = abs(dot(normalize(in.normal), shadow_toward_light(in.world)));
+    hashed = shadow_hashed(in.local_pos, material_shadow_coverage(alpha, facing));
+  }
+  return (material.emissive.w >= 0.0 && alpha < material.emissive.w) || hashed;
+}
+
 fn shadow_dissolve(in: VsOut) {
   let base_uv = material_uv(UV_MAP, in.uv);
   let alpha = material.base_color.a * base_texel(base_uv, dpdxFine(base_uv), dpdyFine(base_uv)).a * in.color.a;
-  let cut = dissolve_at(in.uv, in.local_pos).w > 0.5
-    || dither_cut(in.hidden, in.clip.xy, shadow_dither_turn())
-    || (material.emissive.w >= 0.0 && alpha < material.emissive.w);
+  let cut = shadow_alpha_cut(alpha, in)
+    || dissolve_at(in.uv, in.local_pos).w > 0.5
+    || dither_cut(in.hidden, in.clip.xy, shadow_dither_turn());
   shadow_cut(cut);
 }
 
-// Dissolving and alpha-tested casters: the dissolved pixels, and those under
-// the material's alpha cutoff (leaf and grass cards), cast no shadow.
+// Dissolving, alpha-tested and blended or transmissive casters: the
+// dissolved pixels, those under the material's alpha cutoff (leaf and
+// grass cards) and those past a blended surface's hashed coverage cast no
+// shadow.
 @fragment
 fn fs_dissolve(in: VsOut) {
   shadow_dissolve(in);
 }
 
 // Casters with a material shader: what its surface_color cuts below the
-// alpha test (and the dissolve) casts no shadow, as it is not drawn lit.
+// alpha test or past its hashed coverage (and the dissolve) casts no
+// shadow, as it is not drawn lit.
 @fragment
 fn fs_hooked(in: VsOut) {
   let base_uv = material_uv(UV_MAP, in.uv);
   let base = surface_color(shadow_hook(in), shader_params(), material.base_color * base_texel(base_uv, dpdxFine(base_uv), dpdyFine(base_uv)) * in.color);
   let dissolved = dissolve_at(in.uv, in.local_pos).w > 0.5 || dither_cut(in.hidden, in.clip.xy, shadow_dither_turn());
-  shadow_cut((material.emissive.w >= 0.0 && base.a < material.emissive.w) || dissolved);
+  shadow_cut(shadow_alpha_cut(base.a, in) || dissolved);
 }

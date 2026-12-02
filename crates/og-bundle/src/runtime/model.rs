@@ -63,10 +63,23 @@ pub struct CookedPrimitive {
     pub collider: Option<Vec<u8>>,
     /// Its vertices' foliage (glTF `_OG_PIVOT`, `_OG_ANCHOR`), one per
     /// vertex in [`Self::vertices`]' order, whether its triangles are
-    /// leaf cards and the share of their area its material covers
-    /// (`og.ModelFoliage` coverage); `None` without.
+    /// leaf cards and what its material makes of them; `None` without.
     /// [`CookedModel::mesh_foliage`] makes it og-render's.
-    pub foliage: Option<(Vec<og_render_data::foliage::FoliageVertex>, bool, f32)>,
+    pub foliage: Option<(
+        Vec<og_render_data::foliage::FoliageVertex>,
+        bool,
+        LeafSurface,
+    )>,
+}
+
+/// What a leaf primitive's material makes of its leaf cards
+/// (`og.ModelFoliage`): the share of their area it covers and their mean
+/// linear albedo over that area (vertex colour × base colour factor ×
+/// texture; zero for a primitive that is not leaf cards).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeafSurface {
+    pub coverage: f32,
+    pub albedo: Vec3,
 }
 
 impl CookedPrimitive {
@@ -676,7 +689,11 @@ impl CookedModel {
                             leaf: [v[4], v[5], v[6], v[7]],
                         })
                         .collect();
-                    Some((vertices, f.flags & 1 != 0, f.coverage))
+                    let surface = LeafSurface {
+                        coverage: f.coverage,
+                        albedo: Vec3::new(f.albedo_r, f.albedo_g, f.albedo_b),
+                    };
+                    Some((vertices, f.flags & 1 != 0, surface))
                 }
             };
             primitives.push(CookedPrimitive {
@@ -1150,23 +1167,28 @@ impl CookedModel {
         // The crown: the box of the leaf cards' full meshes about the
         // canopy centre, as an ellipsoid, and their one-sided area in it,
         // each card's as much as its material covers (a needle texture's
-        // card is mostly gaps the sky shows through).
+        // card is mostly gaps the sky shows through); their albedo the
+        // mean of every leaf primitive's over that area.
         let mut crown = Vec3::ZERO;
         let mut area = 0.0f32;
+        let mut albedo = Vec3::ZERO;
         for (p, f) in foliage().filter(|(_, f)| f.1) {
-            let covered = f.2.clamp(0.0, 1.0);
+            let covered = f.2.coverage.clamp(0.0, 1.0);
             let full = p.lods[0];
             let at = |i: u32| Vec3::from_array(p.vertices[i as usize].position);
+            let mut own = 0.0f32;
             for [i, j, k] in p.indices[full.first..full.first + full.count]
                 .as_chunks::<3>()
                 .0
             {
                 let (a, b, c) = (at(*i), at(*j), at(*k));
-                area += 0.5 * (b - a).cross(c - a).length() * covered;
+                own += 0.5 * (b - a).cross(c - a).length() * covered;
                 for v in [a, b, c] {
                     crown = crown.max((v - center).abs());
                 }
             }
+            area += own;
+            albedo += own * f.2.albedo;
         }
         let volume = 4.0 / 3.0 * std::f32::consts::PI * crown.x * crown.y * crown.z;
         let extinction = if volume > 0.0 {
@@ -1181,6 +1203,11 @@ impl CookedModel {
             leaves: *leaves,
             crown: if volume > 0.0 { crown } else { Vec3::ZERO },
             extinction,
+            albedo: if area > 0.0 {
+                albedo / area
+            } else {
+                Vec3::ZERO
+            },
             level_scales: self.primitives[i]
                 .lods
                 .iter()

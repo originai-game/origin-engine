@@ -133,7 +133,7 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-pierre01/textures/Smoke"
   },
-  "blend": "alpha",
+  "look": {"kind": "emissive", "opacity": 1},
   "effect": {
     "$ogRef": "base/vfx/effekseer-pierre01/Flame/n0-1-3-0-0.effect"
   }

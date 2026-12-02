@@ -11,8 +11,8 @@ use glam::{Mat4, Vec3};
 use og_bundle::vfx::{VfxDrawKind, VfxInstance};
 use og_ecs::World;
 use og_render::{
-    Beam, ColorCurve, Curve, Decal, EffectMesh, LightDesc, LightKind, ParticleBlend,
-    ParticleSystem, RibbonUv, Trail, TrailStyle,
+    Beam, ColorCurve, Curve, Decal, EffectMesh, LightDesc, LightKind, ParticleSystem, RibbonUv,
+    Trail, TrailStyle,
 };
 
 /// A playing og.Vfx expanded for the frame: its asset, start, look, layers,
@@ -493,7 +493,7 @@ pub(crate) fn extract(
                         life,
                         seed,
                         color,
-                        blend,
+                        look,
                         billboard,
                     },
                     Link::Mesh(mesh, material),
@@ -506,7 +506,7 @@ pub(crate) fn extract(
                         life,
                         seed,
                         color,
-                        blend,
+                        look,
                         layers,
                         hue,
                         billboard,
@@ -528,7 +528,6 @@ pub(crate) fn extract(
                         width: Curve::linear(width[0], width[1]),
                         color: ColorCurve::constant(color),
                         uv: RibbonUv::Stretch,
-                        blend: ParticleBlend::Additive,
                         effect: *effect,
                         ..Default::default()
                     };
@@ -561,7 +560,6 @@ pub(crate) fn extract(
                         segments,
                         jitter,
                         seed,
-                        blend: ParticleBlend::Additive,
                         effect: *effect,
                         ..Default::default()
                     });

@@ -22,11 +22,11 @@ test("a weather and a season blend in and arrive", async () => {
   });
   const mid = run.json<Climate>("mid.json").value, end = run.json<Climate>("end.json").value;
   // Two seconds into the weather's ramp and a season's eight. og.Weather
-  // draws the storm as rain building to 1.6 over 6 s (change 3.75 s a unit),
-  // so two seconds in it is still rain, at 2 / 3.75.
-  expect(Math.abs(mid.rain - 2 / 3.75)).toBeLessThanOrEqual(0.02);
-  expect(Math.abs(mid.clear - (1 - 2 / 3.75))).toBeLessThanOrEqual(0.02);
-  expect(mid.storm).toBe(0);
+  // builds its storm over 6 s (change 6 s a unit), so two seconds in it is
+  // a third drawn.
+  expect(Math.abs(mid.storm - 2 / 6)).toBeLessThanOrEqual(0.02);
+  expect(Math.abs(mid.clear - (1 - 2 / 6))).toBeLessThanOrEqual(0.02);
+  expect(mid.rain).toBe(0);
   expect(Math.abs(mid.winter - 2 / 8)).toBeLessThanOrEqual(0.02);
   expect(Math.abs(mid.summer - 6 / 8)).toBeLessThanOrEqual(0.02);
   expect([end.clear, end.rain, end.storm, end.fog, end.snow]).toEqual([0, 0, 1, 0, 0]);

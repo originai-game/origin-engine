@@ -74,21 +74,36 @@ fn kind(k: wire::PlantKind) -> Kind {
     }
 }
 
-/// The plant `d` describes, and its leaves' translucency.
-fn described(d: wire::PlantDesc) -> Result<(Plant, f32), String> {
+/// How a plant's leaves look: their translucency and their year.
+struct Look {
+    translucency: f32,
+    season: wire::LeafSeason,
+}
+
+/// The plant `d` describes, and how its leaves look.
+fn described(d: wire::PlantDesc) -> Result<(Plant, Look), String> {
     let canopy = match d.canopy {
         wire::PlantCanopy::Leaves => Canopy::Leaves,
         wire::PlantCanopy::Masses => Canopy::Masses,
     };
     if let Some(k) = d.kind {
         let (p, look): (Plant, PlantLook) = kind(k).plant();
+        let fallback = wire::LeafSeason::default();
         return Ok((
             Plant {
                 seed: d.seed,
                 canopy,
                 ..p
             },
-            look.translucency,
+            Look {
+                translucency: look.translucency,
+                season: wire::LeafSeason {
+                    season: look.season,
+                    autumn_color: look.autumn_color.map_or(fallback.autumn_color, colour),
+                    autumn_color2: look.autumn_color2.map_or(fallback.autumn_color2, colour),
+                    season_shift: look.season_shift,
+                },
+            },
         ));
     }
     let defaults = Plant::default();
@@ -110,7 +125,21 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, f32), String> {
             };
         }
     }
-    let translucency = d.leaves.as_ref().map_or(0.5, |l| l.translucency);
+    let look = d.leaves.as_ref().map_or_else(
+        || Look {
+            translucency: 0.5,
+            season: wire::LeafSeason::default(),
+        },
+        |l| Look {
+            translucency: l.translucency,
+            season: wire::LeafSeason {
+                season: l.season,
+                autumn_color: l.autumn_color.clone(),
+                autumn_color2: l.autumn_color2.clone(),
+                season_shift: l.season_shift,
+            },
+        },
+    );
     let p = Plant {
         seed: d.seed,
         growth: match d.growth {
@@ -190,7 +219,7 @@ fn described(d: wire::PlantDesc) -> Result<(Plant, f32), String> {
         leaf_mesh: foliage_mesh(d.leaf_mesh)?,
         flower_mesh: foliage_mesh(d.flower_mesh)?,
     };
-    Ok((p, translucency))
+    Ok((p, look))
 }
 
 fn leaf_kind(k: LeafKind) -> wire::PlantLeafKind {
@@ -223,23 +252,29 @@ fn vec3(v: DVec3) -> og_core::glam::Vec3 {
 
 pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, String> {
     let d: wire::PlantDesc = wire::decode(desc, "desc")?;
-    let (spec, translucency) = described(d)?;
+    let (spec, look) = described(d)?;
     let grown = plant::plant(&spec, 1.0)?;
     let (bark, bark_normal) = plant::bark_texture(&spec.bark);
+    // One texture every level's leaves read: the cards' atlas (the full
+    // level's leaves read its own tile), else a tuft's needles.
     let tufts = spec.leaf_mesh.is_none()
         && spec.leaves.is_some_and(|l| l.shape == LeafShape::Tuft)
         && grown.full.leaf_kind == LeafKind::Leaves;
+    let leaves = match grown.atlas {
+        Some(a) => Some(image(plant::ATLAS_TEXELS, a)),
+        None => tufts.then(|| image(plant::TUFT_TEXELS, plant::tuft_texture())),
+    };
     let full = &grown.full;
     Ok(wire::PlantMeshResult {
         wood: flatten_plant_part(&full.wood, &full.wood_wind),
         leaves: leaves_of(full),
         leaf_kind: leaf_kind(full.leaf_kind),
-        translucency,
+        translucency: look.translucency,
+        leaf_season: look.season,
         textures: wire::PlantTextures {
             bark: image(plant::BARK_TEXELS, bark),
             bark_normal: image(plant::BARK_TEXELS, bark_normal),
-            needles: tufts.then(|| image(plant::TUFT_TEXELS, plant::tuft_texture())),
-            cards: grown.atlas.map(|a| image(plant::ATLAS_TEXELS, a)),
+            leaves,
         },
         crown: grown.crown.map(|c| wire::PlantCrown {
             centre: vec3(c.centre),

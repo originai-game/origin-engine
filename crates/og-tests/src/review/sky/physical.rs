@@ -1,4 +1,4 @@
-//! The physical sky (`DayNightLook::with_atmosphere`, the sky scattered
+//! The sky (`og_render::Sky`, sunlight and moonlight scattered
 //! through the air) over the colonnade: at noon, into the setting sun, in
 //! the twilight after it, and into the afternoon sun through hazy air.
 
@@ -25,7 +25,7 @@ pub(super) fn sunset(g: &mut GfxScene) -> Result<(), String> {
 
 /// `sky-physical@twilight`: 18:27 facing where the sun has set, the sky's
 /// light ten stops below noon's: the afterglow over the west, the eye
-/// adapted to the shade (`DayNightLook::adaptation`).
+/// adapted to it (the incident meter).
 pub(super) fn twilight(g: &mut GfxScene) -> Result<(), String> {
     g.scene = physical_sky_scene(18.45, PhysicalAtmosphere::EARTH, true);
     Ok(())

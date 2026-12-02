@@ -1,6 +1,5 @@
 //! The camera's own effects: metered exposure at deep dusk, depth of
-//! field down the high street, lens flare from the sun and from lamps,
-//! and god rays through the ruined colonnade.
+//! field down the high street and lens flare from the sun and from lamps.
 
 use crate::registry::GfxScene;
 use crate::stage::court::{court, light_toro, toro};
@@ -11,8 +10,8 @@ use crate::stage::light::physical_light_under;
 use crate::stage::square::{high_street, light_lanterns, wares};
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_render::{
-    Camera, DepthOfField, DofQuality, GodRays, LensFlare, LightDesc, LightKind, Projection,
-    RenderScene, shapes,
+    Camera, DepthOfField, DofQuality, LensFlare, LightDesc, LightKind, Projection, RenderScene,
+    shapes,
 };
 
 /// `post-exposure`: the shrine court at deep dusk, the sun gone below the
@@ -83,28 +82,6 @@ fn dof_market_scene(quality: DofQuality) -> RenderScene {
         ..Default::default()
     };
     scene
-}
-
-/// `post-god-rays`: the ruined colonnade late in the day, the camera
-/// beside the way looking obliquely down its left row into a sun low over
-/// the arch: column after column cuts its glow into shafts that fan out
-/// towards the viewer.
-pub(super) fn god_rays(g: &mut GfxScene) -> Result<(), String> {
-    let mut scene = RenderScene::new();
-    crate::stage::colonnade::colonnade(&mut scene);
-    let eye = Vec3::new(4.0, 1.7, 6.0);
-    let along = (Vec3::new(-6.0, 0.0, -60.0) - eye).normalize();
-    let sun = (along + Vec3::Y * 0.2).normalize();
-    physical_light_under(&mut scene, sun);
-    scene.look.post.god_rays = Some(GodRays::default());
-    scene.frame.camera = Camera {
-        position: eye,
-        target: eye + along + Vec3::Y * 0.16,
-        far: 2500.0,
-        ..Default::default()
-    };
-    g.scene = scene;
-    Ok(())
 }
 
 /// How high the sun's line crosses the torii, as a share of its height:

@@ -21,7 +21,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
         | FramePass::Wind
         | FramePass::WaterFields
         | FramePass::Trails
-        | FramePass::Aurora
+        | FramePass::SkyLut
         | FramePass::CloudShadow
         | FramePass::Visual
         | FramePass::Surfaces
@@ -36,9 +36,10 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
         | FramePass::UiLayers
         | FramePass::Overlay
         | FramePass::HdrOutput => g.pass(name, &[], &["output"]),
-        FramePass::Cascade(_) | FramePass::Shelter | FramePass::GroundHeights => {
-            g.pass(name, &[], &["cascades"])
-        }
+        FramePass::Cascade(_)
+        | FramePass::FarShadow
+        | FramePass::Shelter
+        | FramePass::GroundHeights => g.pass(name, &[], &["cascades"]),
         FramePass::LocalFace(_) => g.pass(name, &[], &["local-shadows"]),
         FramePass::Prepass => {
             let mut writes = vec![
@@ -126,7 +127,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 "clouds.depth",
             ],
         ),
-        // Into the light volumes' buffer, sampling cascades for sun visibility.
+        // Into the irradiance field, sampling cascades for sun visibility.
         FramePass::GiProbes => g.pass(name, &["cascades"], &[]),
         FramePass::Reflection(k) => {
             let mut writes = vec![reflection_target(k, ""), reflection_target(k, "-depth")];
@@ -198,11 +199,16 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if cfg.water {
                 writes.push("scene-copy");
             }
+            // Without the water's prepass it draws the view depth under
+            // the water itself (systems/water/under_depth.rs).
+            if cfg.water_bodies && !has(FramePass::WaterPrepass) {
+                writes.push("under-depth");
+            }
             if gi_copy {
                 writes.push("gi-write");
             }
             if cfg.oit.is_some() {
-                writes.extend(["oit.accum", "oit.reveal", "oit.front"]);
+                writes.extend(["oit.accum", "oit.reveal", "oit.front", "oit.emit"]);
             }
             if cfg.fx_half {
                 writes.extend(["fx.half_depth", "fx.half"]);

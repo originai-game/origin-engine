@@ -1,53 +1,55 @@
-//! The scenes' lighting, every preset the day-night look (`og_render::
-//! day_night`) under Earth's physical sky: a scene lit at an hour
+//! The scenes' lighting, every preset og.Sky (`og_render::Sky`) under a
+//! sun it places, as og-runtime lights a 3D world: a scene lit at an hour
 //! ([`physical_light`]) or under a sun it aims ([`physical_light_under`]),
 //! the island's afternoon ([`afternoon`]), a fair day under drifting
-//! cumulus ([`fair_sky`]), a moonlit night ([`night`]); and an interior
-//! with no sky at all ([`dark`]).
+//! cumulus ([`fair_sky`]), a night ([`night`]); and an interior with no
+//! sky at all ([`dark`]).
 
 use glam::Vec3;
 use og_render::{
-    Background, DayNightLook, DirectionalLight, Environment, PhysicalAtmosphere, ProceduralSky,
-    RenderScene, day_night,
+    Background, DirectionalLight, Environment, PhysicalAtmosphere, ProceduralSky, RenderScene,
+    SUN_WHITE, Sky, SkyBodies, sun_at_hour,
 };
 
-/// `scene` lit by `look`: its key light, its sky drawn and lighting the
-/// land at its ambient, the eye's adaptation. Returns the look.
-pub fn physical_look(scene: &mut RenderScene, look: DayNightLook) -> DayNightLook {
-    scene.lighting.light = look.key();
+/// `scene` under `sky` with its sun towards unit `sun` (below the horizon
+/// at night), as og-runtime draws a world's sky: the brighter of its sun
+/// and its moon the key light, the sky drawn and lighting the land.
+/// Returns the bodies.
+pub fn sky_lit(scene: &mut RenderScene, sky: Sky, sun: Vec3) -> SkyBodies {
+    let sun = sun.normalize_or(Vec3::Y);
+    let bodies = sky.bodies(sun, 1.0, sky.air.altitude);
+    scene.lighting.light = bodies.key(&DirectionalLight::default());
     scene.lighting.environment = Environment {
         sky: ProceduralSky {
-            sun_direction: look.sun_direction,
-            sun_color: look.sun_color,
-            look: Some(look.sky),
+            sun_direction: sun,
+            sun_light: SUN_WHITE,
+            sky,
         },
-        intensity: look.ambient,
-        background: Background::Procedural {
-            sun_direction: look.sun_direction,
-            sun_color: look.sun_color,
-        },
+        background: Background::Procedural,
         ..Environment::default()
     };
-    scene.atmosphere.adaptation = look.adaptation;
-    look
+    bodies
 }
 
-/// `scene` lit at `hours` under the physical sky of `air` (the sun's path
-/// tilted 25°, rising at 70°). Returns the look.
-pub fn physical_light(
-    scene: &mut RenderScene,
-    hours: f32,
-    air: PhysicalAtmosphere,
-) -> DayNightLook {
-    physical_look(scene, day_night(hours, 25.0, 70.0).with_atmosphere(&air))
+/// `scene` lit at `hours` under the sky of `air` (the sun's path tilted
+/// 25°, rising at 70°). Returns towards the sun.
+pub fn physical_light(scene: &mut RenderScene, hours: f32, air: PhysicalAtmosphere) -> Vec3 {
+    let sun = sun_at_hour(hours, 25.0, 70.0);
+    sky_lit(
+        scene,
+        Sky {
+            air,
+            ..Sky::default()
+        },
+        sun,
+    );
+    sun
 }
 
 /// `scene` lit with the sun at `sun` (towards it) over Earth's air: for a
 /// shot that aims its sun.
-pub fn physical_light_under(scene: &mut RenderScene, sun: Vec3) -> DayNightLook {
-    let look =
-        og_render::day_night_under(sun.normalize()).with_atmosphere(&PhysicalAtmosphere::EARTH);
-    physical_look(scene, look)
+pub fn physical_light_under(scene: &mut RenderScene, sun: Vec3) -> SkyBodies {
+    sky_lit(scene, Sky::default(), sun)
 }
 
 /// The island's afternoon sun: 27° up in the south-east.
@@ -112,24 +114,5 @@ pub fn dark(scene: &mut RenderScene, ambient: f32) {
         intensity: ambient,
         background: Background::Color(Vec3::new(0.004, 0.006, 0.015)),
         ..Default::default()
-    };
-}
-
-/// A sunlit sky toward `sun` at `intensity`, its procedural sky lighting
-/// the scene at 1 (no day-night look: `water-planar-two`'s flat light).
-pub fn sky(scene: &mut RenderScene, sun: Vec3, intensity: f32) {
-    scene.lighting.light = DirectionalLight {
-        direction_to_light: sun,
-        intensity,
-        ..Default::default()
-    };
-    scene.lighting.environment = Environment {
-        sky: ProceduralSky {
-            sun_direction: sun,
-            ..Default::default()
-        },
-        intensity: 1.0,
-        background: Background::Sky,
-        ..Environment::default()
     };
 }

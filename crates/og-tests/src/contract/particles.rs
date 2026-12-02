@@ -7,8 +7,8 @@ use crate::stage::light::night;
 use crate::stage::textures::spark_texture;
 use glam::{Mat4, Vec3};
 use og_render::{
-    Bloom, Burst, Camera, ColorCurve, Curve, EmitterShape, LightDesc, Material, ParticleAlign,
-    ParticleCollision, ParticleEmitter, ParticleNoise, ParticleSystem, RenderScene,
+    Bloom, Burst, Camera, ColorCurve, Curve, EmitterShape, FxLook, LightDesc, Material,
+    ParticleAlign, ParticleCollision, ParticleEmitter, ParticleNoise, ParticleSystem, RenderScene,
     SimulationSpace, shapes,
 };
 
@@ -59,6 +59,7 @@ pub fn particles_scene() -> RenderScene {
         },
         texture: Some(spark),
         space: SimulationSpace::Local,
+        look: Some(FxLook::EMISSIVE),
         ..Default::default()
     });
     scene.effects.particles.push(ParticleSystem::new(
@@ -92,6 +93,7 @@ pub fn particles_scene() -> RenderScene {
         color: [6.0, 2.5, 8.0, 1.0],
         gravity: Vec3::ZERO,
         texture: Some(spark),
+        look: Some(FxLook::EMISSIVE),
         ..Default::default()
     });
     scene
@@ -123,6 +125,7 @@ pub fn particles_scene() -> RenderScene {
         texture: Some(spark),
         align: ParticleAlign::Velocity { stretch: 0.05 },
         collision: Some(ParticleCollision::default()),
+        look: Some(FxLook::EMISSIVE),
         ..Default::default()
     });
     scene.effects.particles.push(ParticleSystem::new(

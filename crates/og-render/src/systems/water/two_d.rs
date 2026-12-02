@@ -95,7 +95,7 @@ pub(crate) fn water_2d_strips(waters: &[Water2d], frame: &mut crate::ribbons::Ri
         }
         frame.runs.push(RibbonRun {
             texture: None,
-            blend: crate::ParticleBlend::Alpha,
+            look: crate::ribbons::StripLook::Solid,
             layer: Some(w.layer),
             points: false,
             first,

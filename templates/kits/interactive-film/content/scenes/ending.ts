@@ -11,17 +11,11 @@ export default file.scene({
       bloomThreshold: 1.0,
       bloomIntensity: 0.28,
     },
+    // Dawn: the sun 8° up in the north-east, the air reddening it.
+    "og.DayNight": { enabled: true, start: 6.6, speed: 0, azimuth: 51 },
     "og.Sky": {
-      enabled: true,
-      zenith: [0.05, 0.07, 0.15],
-      horizon: [0.38, 0.22, 0.11],
-      ground: [0.03, 0.024, 0.018],
-      sunSize: 0.9,
-      sunIntensity: 0.85,
-      glow: 0.45,
       stars: 0.2,
       moonSize: 0,
-      moonDirection: [-0.42, 0.7, 0.56],
     },
   },
   entities: [
@@ -35,7 +29,7 @@ export default file.scene({
       name: "truth-dawn-light",
       components: {
         "og.Transform": { position: [4, 4, 3], quaternion: [-0.34, 0.36, 0, 0.87] },
-        "og.DirectionalLight": { color: [1, 0.82, 0.56], intensity: 2.0, angularRadius: 1.72 },
+        "og.DirectionalLight": { intensity: 0.67, angularRadius: 1.72 },
       },
     },
     {

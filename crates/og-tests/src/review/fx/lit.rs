@@ -7,9 +7,8 @@ use crate::stage::kit;
 use crate::stage::textures::smoke_texture;
 use glam::{Mat4, Vec3};
 use og_render::{
-    Burst, Camera, ColorCurve, Curve, EmitterShape, LightDesc, Material, ParticleBlend,
-    ParticleCollision, ParticleEmitter, ParticleNoise, ParticleRender, ParticleSystem, RenderScene,
-    shapes,
+    Burst, Camera, ColorCurve, Curve, EmitterShape, FxLook, LightDesc, Material, ParticleCollision,
+    ParticleEmitter, ParticleNoise, ParticleRender, ParticleSystem, RenderScene, shapes,
 };
 
 const PIT: Vec3 = Vec3::new(-1.7, 0.0, -0.8);
@@ -91,8 +90,6 @@ pub(super) fn fx_particles_lit(g: &mut GfxScene) -> Result<(), String> {
             scroll: 0.3,
         },
         texture: Some(smoke_tex),
-        blend: Some(ParticleBlend::Alpha),
-        lit: true,
         ..Default::default()
     });
     scene.effects.particles.push(ParticleSystem::new(
@@ -119,8 +116,6 @@ pub(super) fn fx_particles_lit(g: &mut GfxScene) -> Result<(), String> {
         color: [0.2, 0.17, 0.13, 1.0],
         gravity: Vec3::new(0.0, 0.2, 0.0),
         texture: Some(smoke_tex),
-        blend: Some(ParticleBlend::Alpha),
-        lit: true,
         ..Default::default()
     });
     let shard = scene.add_mesh(shapes::tetrahedron());
@@ -148,8 +143,6 @@ pub(super) fn fx_particles_lit(g: &mut GfxScene) -> Result<(), String> {
         render: ParticleRender::Mesh { mesh: shard },
         // Solid stone chips: alpha at full opacity (an additive lit mesh
         // glows pale and see-through).
-        blend: Some(ParticleBlend::Alpha),
-        lit: true,
         sub_emitters: vec![og_render::SubEmitter {
             trigger: og_render::SubTrigger::Event(og_render::ParticleEventKind::Collision),
             emitter: dust,
@@ -187,7 +180,7 @@ pub(super) fn fx_particles_lit(g: &mut GfxScene) -> Result<(), String> {
         ]),
         rotation_degrees: [0.0, 360.0],
         gravity: Vec3::ZERO,
-        distortion: 0.012,
+        look: Some(FxLook::Distortion { strength: 0.012 }),
         ..Default::default()
     });
     scene.effects.particles.push(ParticleSystem::new(

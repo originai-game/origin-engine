@@ -78,5 +78,8 @@ export default file.particles({
   ],
   "trail": { "lifetime": 0.32, "width": 0.45, "head": true },
   "spread": 180,
-  "texture": ref("@styles/shared/fx/glint.png")
+  "texture": ref("@styles/shared/fx/glint.png"),
+  "look": {
+    "kind": "emissive"
+  }
 });

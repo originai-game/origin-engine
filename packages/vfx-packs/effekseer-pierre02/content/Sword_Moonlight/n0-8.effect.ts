@@ -8,6 +8,6 @@ export default file.effect({
     "channel": "rgba",
     "uv": {}
   },
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "doubleSided": true
 });

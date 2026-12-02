@@ -1,4 +1,4 @@
-//! The disturbance (`shaders/water_disturbance.wgsl`): a camera-centred
+//! The disturbance (`shaders/water_disturbance.wgsl`): a view-following
 //! square of dynamic waves (eWave, linear deep water solved per Fourier
 //! mode) over one body of water, stirred by what cuts it ([`WaterWakes`]:
 //! the bodies' footprints, drafts and motion) and drawn on top of the
@@ -12,17 +12,24 @@
 //! waves fade): its waves are a picture near the camera, and two stirred
 //! bodies in one view are rare. Its side is `WaterQuality::disturbance`
 //! points of [`CELL`]; a body nothing cuts costs nothing, the square being
-//! made with the first cut and at rest once its waves are gone.
+//! made with the first cut and at rest once its waves are gone. It lies
+//! over the water the view looks at: centred where the view's middle meets
+//! the body's level, no further from the eye than [`AHEAD`] of its side,
+//! so the water before the camera is in it and the eye's own surroundings
+//! stay inside its faded edge.
 //!
 //! It steps once per tick of the wakes, never by the wall clock: a frame
 //! steps the ticks the world took since the last; a world that went back,
-//! was restored or jumped further starts from calm water. The square
-//! follows the camera in whole cells, moving its state with it at the next
+//! was restored or jumped further starts from calm water, each hull resting
+//! in its own dent (a floating hull's equilibrium), so a start raises no
+//! splash a hull that was already afloat never made. The square
+//! follows the view in whole cells, moving its state with it at the next
 //! step. Without compute (the GL tier) there is none.
 
 use super::body::{WaterBody, WaterCut, WaterWakes};
+use crate::Camera;
 use crate::fields::window;
-use glam::{DVec2, IVec2, Vec2, Vec3};
+use glam::{DVec2, IVec2, Vec2, Vec3, Vec3Swizzles};
 
 /// The square's cell (m): the Kelvin wake of a hull at 5 m/s (16 m waves)
 /// at 32 cells a wavelength.
@@ -36,14 +43,20 @@ const DAMPING: f32 = 0.07;
 /// The deepest dent a hull presses (m), and the highest crest drawn.
 const MAX_DRAFT: f32 = 1.5;
 const CREST: f32 = 1.2;
-/// How long its foam takes to thin to half (s).
-const FOAM_HALF_LIFE: f32 = 2.0;
+/// How long its foam takes to thin to half (s): it is the foam field's
+/// source, which carries and ages what it lays (a device with the square
+/// has the field), so its own lasts only as the churn that lays it.
+const FOAM_HALF_LIFE: f32 = 0.5;
 /// The fraction of the square over which the waves fade out at its edge.
 const EDGE_FADE: f32 = 0.15;
 /// How long after the last cut the square is at rest (s): [`DAMPING`] has
 /// taken the highest crest under a millimetre, so it is not stepped or
 /// drawn until something cuts the water again.
 const QUIET: f32 = 120.0;
+/// How far ahead of the eye the square's centre lies at most, a share of
+/// its side: the eye stays a fifth of the side inside its back edge, past
+/// the [`EDGE_FADE`].
+const AHEAD: f32 = 0.3;
 
 /// The state's format: (height, vertical velocity, foam, the hulls' dent).
 const STATE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
@@ -93,8 +106,8 @@ pub(crate) struct DisturbFrame<'a> {
     /// The square's points along its side (`WaterQuality::disturbance`; 0:
     /// none).
     pub side: u32,
-    /// The eye (frame coordinates).
-    pub eye: Vec3,
+    /// The view (frame coordinates).
+    pub camera: &'a Camera,
     /// Where the frame's origin lies in the absolute world.
     pub origin: Vec3,
 }
@@ -152,13 +165,14 @@ impl Disturbance {
         if held.is_some_and(|h| h != index) {
             grid.rest();
         }
-        let world = |v: Vec3| DVec2::new(f64::from(v.x), f64::from(v.z));
+        let world = |v: Vec2| DVec2::new(f64::from(v.x), f64::from(v.y));
         let at = body.transform.w_axis;
-        let origin = world(frame.origin);
+        let origin = world(frame.origin.xz());
+        let focus = focus(frame.camera, at.y, side as f32 * CELL);
         let drawn = grid.update(
             queue,
             wakes,
-            world(frame.eye) + origin,
+            world(focus) + origin,
             Vec2::new(at.x, at.z),
             origin,
         );
@@ -180,6 +194,22 @@ impl Disturbance {
             g.encode(encoder);
         }
     }
+}
+
+/// Where the square of `side` metres over water at `level` (frame y) is
+/// centred for `camera` (frame xz): where the view's middle meets the
+/// water, or straight ahead past it, at most [`AHEAD`] of the side from
+/// the eye.
+fn focus(camera: &Camera, level: f32, side: f32) -> Vec2 {
+    let eye = camera.position;
+    let forward = (camera.target - eye).normalize_or(Vec3::NEG_Y);
+    let reach = AHEAD * side;
+    let ahead = if forward.y < -1e-4 {
+        forward.xz() * ((level - eye.y) / forward.y).max(0.0)
+    } else {
+        forward.xz().normalize_or_zero() * reach
+    };
+    eye.xz() + ahead.clamp_length_max(reach)
 }
 
 /// The body the square runs over this frame: the first with something to
@@ -304,6 +334,9 @@ struct Grid {
     cell: Option<IVec2>,
     /// Whether both states were set calm since the last reset.
     cleared: bool,
+    /// Whether the next step starts from calm water: its hulls settle into
+    /// their dents first.
+    settle: bool,
     /// The seconds stepped since a body last cut the water.
     quiet: f32,
     pending: Option<Pending>,
@@ -480,6 +513,7 @@ impl Grid {
             at: None,
             cell: None,
             cleared: false,
+            settle: false,
             quiet: 0.0,
             pending: None,
         }
@@ -503,7 +537,7 @@ impl Grid {
 
     /// Plans the steps of the ticks of `wakes` since the last frame and
     /// writes their uniforms, for [`Grid::encode`] to record, the square
-    /// moved to `eye` (absolute world xz) at the first; `at` is the body's
+    /// moved to `focus` (absolute world xz) at the first; `at` is the body's
     /// centre (frame xz) and `origin` the frame's (absolute world xz).
     /// False, with nothing planned and the square at rest, once nothing has
     /// cut the water for [`QUIET`]: there is nothing left to draw.
@@ -511,7 +545,7 @@ impl Grid {
         &mut self,
         queue: &wgpu::Queue,
         wakes: &WaterWakes,
-        eye: DVec2,
+        focus: DVec2,
         at: Vec2,
         origin: DVec2,
     ) -> bool {
@@ -525,7 +559,7 @@ impl Grid {
             self.rest();
             return false;
         }
-        let target = window::camera_cell(eye, f64::from(CELL));
+        let target = window::camera_cell(focus, f64::from(CELL));
         // The cells the square moves at the first step (none without one:
         // it stays where the state is until the next).
         let mut shift = match self.cell {
@@ -551,18 +585,29 @@ impl Grid {
             centre: [centre.x, centre.y, 0.5f32.powf(dt / FOAM_HALF_LIFE), 0.0],
             foam: [0.08, EDGE_FADE, 0.05, CREST],
         };
+        // A frame planned and never recorded keeps its calm.
+        let calm = !std::mem::replace(&mut self.cleared, true)
+            || self.pending.as_ref().is_some_and(|p| p.calm);
+        self.settle |= calm;
         let mut params: Vec<u8> = Vec::new();
         let mut cuts: Vec<CutGpu> = Vec::new();
         for (k, (before, now)) in ticks.steps.iter().enumerate() {
             let first = cuts.len();
             cuts.extend(cuts_gpu(*before, now, at, dt));
             let moved = if k == 0 { shift } else { IVec2::ZERO };
+            let settle = k == 0 && std::mem::take(&mut self.settle);
             let p = Params {
                 shift: [
                     moved.x as f32,
                     moved.y as f32,
                     first as f32,
                     (cuts.len() - first) as f32,
+                ],
+                centre: [
+                    base.centre[0],
+                    base.centre[1],
+                    base.centre[2],
+                    f32::from(u8::from(settle)),
                 ],
                 ..base
             };
@@ -575,9 +620,6 @@ impl Grid {
         if !cuts.is_empty() {
             crate::traffic::write_buffer(queue, &self.cuts, 0, bytemuck::cast_slice(&cuts));
         }
-        // A frame planned and never recorded keeps its calm.
-        let calm = !std::mem::replace(&mut self.cleared, true)
-            || self.pending.as_ref().is_some_and(|p| p.calm);
         self.pending = Some(Pending {
             calm,
             steps: ticks.steps.len(),

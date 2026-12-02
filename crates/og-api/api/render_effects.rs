@@ -42,7 +42,7 @@ pub struct Environment {
     #[og::unit(rad)]
     #[og::tunable]
     pub rotation: f32,
-    /// Draw the map behind the scene, as three.js scene.background = the environment (Camera.background, og.Sky and RenderSettings.sky give way); false leaves the background as they set it.
+    /// Draw the map behind the scene, as three.js scene.background = the environment (Camera.background and RenderSettings.sky give way): the map is the sky, its light the scene's; og.Sky's air is not drawn in front of the scene under it, og.DayNight turns its sun alone, og.Clouds and og.Weather's cover draw over it; false leaves the background as they set it.
     pub background: bool,
     /// Multiplies the map where it is drawn behind the scene, as three.js scene.backgroundIntensity; the light is not changed.
     #[og::default(1)]
@@ -150,7 +150,7 @@ pub enum ScreenBlur {
 #[og::column(array = Uint32Array, stride = 1, value = ScreenBlur)]
 pub struct ScreenBlur;
 
-/// How a sprite, trail, ribbon or beam is blended over what is below it. Sprites default to alpha; trails, ribbons and beams to additive.
+/// How a sprite is blended over what is below it (a sprite's default is alpha).
 pub enum Blend {
     /// Ordinary alpha blending: smoke, dust, tyre marks, solid shapes.
     alpha,
@@ -161,6 +161,24 @@ pub enum Blend {
 /// A Blend field: the variant's index.
 #[og::column(array = Uint32Array, stride = 1, value = Blend)]
 pub struct Blend;
+
+/// How a trail, beam, ribbon or effect mesh draws. Every look but multiply and subtract is composited in depth order with the other blended surfaces (smoke in front of a glow dims it).
+pub enum FxLook {
+    /// Light it gives off, added over what lies behind (fire trails, lasers, magic, slashes of light), exposed with the scene: a colour above 1 blooms.
+    emissive,
+    /// Its colour as it is, unlit, hiding what lies behind (flat stylised shapes).
+    solid,
+    /// A medium lit by the scene's light, hiding what lies behind by its opacity: smoke trails, dust ribbons, tyre marks.
+    medium,
+    /// What lies behind multiplied by its colour (scorch, a shadow under a spell).
+    multiply,
+    /// Its colour taken away from what lies behind (a void, ink).
+    subtract,
+}
+
+/// A FxLook field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = FxLook)]
+pub struct FxLook;
 
 /// How a world sprite turns towards the camera that draws it: a billboard (three.js Sprite), a mode of og.Sprite and SpriteDesc. The turn is computed on the GPU from each drawing camera's own axes, so it never feeds back into the simulation. It turns about its anchor (a nine-slice as one panel), `rotation` still turns it in its plane, and its drop shadow is cast by the quad stood upright facing the sun. Without sortY, and tone mapped, it sorts back to front among the transparent meshes by its anchor's view depth; otherwise it keeps the sprite order. World text takes the same modes.
 pub enum SpriteFacing {
@@ -177,7 +195,7 @@ pub enum SpriteFacing {
 pub struct SpriteFacing;
 
 /// The post stack beyond RenderSettings, and camera shake. Half-resolution GTAO is on initially in 3D, off in 2D; low quality disables it. Other effects default off and record no pass. Read after each tick; never feeds back into simulation.
-/// AO, outlines, depth of field, motion blur and god rays turn on the depth-normal prepass. Grading, the colour adjustments, vignette, aberration, grain and the flash apply to the display colour after tone mapping, lens distortion bends the result, and the overlay comes after all of it.
+/// AO, outlines, depth of field and motion blur turn on the depth-normal prepass. Grading, the colour adjustments, vignette, aberration, grain and the flash apply to the display colour after tone mapping, lens distortion bends the result, and the overlay comes after all of it.
 #[og::resource]
 pub struct PostEffects {
     #[og::group("Ambient occlusion")]
@@ -300,35 +318,6 @@ pub struct PostEffects {
     #[og::min(4)]
     #[og::max(64)]
     pub screenBlurSamples: u32,
-    #[og::group("God rays")]
-    /// Screen-space light shafts from the DirectionalLight (the sun must be in front of the camera). The sun casts them with its own light, as a source of a fixed angular size whatever size its disc is drawn, dimmed by the clouds over it; the bright sky around it adds its own.
-    pub godRays: bool,
-    /// How bright the shafts are.
-    #[og::default(0.5)]
-    #[og::min(0)]
-    #[og::tunable]
-    pub godRaysIntensity: f32,
-    /// How fast the rays fade along their length.
-    #[og::default(0.965)]
-    #[og::min(0.5)]
-    #[og::max(1)]
-    pub godRaysDecay: f32,
-    /// How far towards the sun each ray samples (a fraction of the distance).
-    #[og::default(1)]
-    #[og::min(0)]
-    pub godRaysDensity: f32,
-    /// A linear tint on the light the rays carry.
-    #[og::default(1, 1, 1)]
-    pub godRaysTint: Color,
-    /// Taps per ray.
-    #[og::default(48)]
-    #[og::min(8)]
-    #[og::max(128)]
-    pub godRaysSamples: u32,
-    /// Brightness (linear, before exposure) below which the sky and the sun carry no rays: only what is brighter casts shafts.
-    #[og::default(2)]
-    #[og::min(0)]
-    pub godRaysThreshold: f32,
     #[og::group("2D glow")]
     /// Order-independent 2D glow: sprites with SpriteDesc.glow (and 2D particles with a glow) are blurred and added back, with or without bloom.
     pub glow: bool,
@@ -607,81 +596,24 @@ pub struct LensFlare {
     pub lights: f32,
 }
 
-/// How GlobalIllumination bounces the light.
-pub enum GiMethod {
-    /// In screen space: rays through the depth-normal prepass take the light the previous frame showed where they hit. Fine detail and contact, but nothing from off screen or behind what the screen shows.
-    screen,
-    /// With probes: a grid of probes around the camera, each casting rays through a simplified copy of the scene (meshes and terrains) every few frames, gathers light from every side, sky included; every lit surface takes its ambient light from the nearby probes that see it. Coarse: probeSpacing apart.
-    probes,
-    /// Probes for the light from the whole scene and the sky, the screen-space rays for the detail they see.
-    both,
-}
-
-/// A GiMethod field: the variant's index.
-#[og::column(array = Uint32Array, stride = 1, value = GiMethod)]
-pub struct GiMethod;
-
-/// Bounced diffuse light from screen-space rays, probes, or both. Hits occlude ambient light (PostEffects.ao supplies that term when on). Read after each tick; never affects simulation.
-/// 3D without this resource draws physical-intensity screen and probe GI without adding world or save state. A look that names it keeps that default for each field it does not name; a game that adds the resource itself starts it disabled. Low suppresses GI; medium keeps authored resolution (half by default), high uses full.
+/// Bounced diffuse light: a grid of probes ahead of the camera in cascades (RenderSettings.giCascades, each twice as coarse and far as the one before), each casting rays (RenderSettings.giRays) through a simplified copy of the scene (meshes and terrains) every few frames, gathers light from every side, the sky included, so every lit surface takes the light the scene around it sends and the sky it sees, its shadowed sides and rooms dark. Where RenderSettings.screenSpaceGi draws (the high preset), screen-space rays add the near detail the probes are too coarse for. An IrradianceRegion's probes win inside its box. Read after each tick; never affects simulation.
+/// 3D without this resource draws it at physical intensity without adding world or save state. A look that names it keeps that default for each field it does not name; a game that adds the resource itself starts it disabled. Past the cascades, without it, and where the quality or the device draws none, surfaces take the sky's light occluded by ambient occlusion alone.
 #[og::resource]
 #[og::split(render3d)]
 pub struct GlobalIllumination {
     /// Bounce the light.
     pub enabled: bool,
-    /// In screen space, with probes, or both.
-    pub method: GiMethod,
-    /// Scales the bounced light; 1 is physical. With probes the sky's light and emission are not scaled, only what surfaces bounce.
+    /// Scales the bounced light; 1 is physical. The sky's light and emission are not scaled, only what surfaces bounce.
     #[og::default(1)]
     #[og::min(0)]
     #[og::tunable]
     pub intensity: f32,
-    /// How far each ray travels at most: the reach of a bounce. A ray also stops where it leaves the screen, its steps spread over what it crosses on screen. With probes (`both`) the rays reach one probe spacing at most: farther, the probes give the light.
-    #[og::default(16)]
-    #[og::min(0)]
-    #[og::unit(m)]
-    #[og::tunable]
-    pub maxDistance: f32,
-    /// How far behind the depth buffer a surface is taken to extend: a ray passing behind a surface by less than this hits it.
-    #[og::default(0.5)]
-    #[og::min(0)]
-    #[og::unit(m)]
-    #[og::tunable]
-    pub thickness: f32,
-    /// Steps along each ray: more finds thinner things and gives a smoother still frame.
-    #[og::default(16)]
-    #[og::min(4)]
-    #[og::max(64)]
-    pub steps: u32,
-    /// Rays per pixel each frame, two to a line across the pixel (an odd count is the next even one); each gathers every surface along it, so two give the whole bounce. More is smoother and costlier (TAA adds the frames' rays together).
-    #[og::default(2)]
-    #[og::min(1)]
-    #[og::max(16)]
-    pub rays: u32,
-    /// How much of the ambient light the rays that hit something take away (1 physical, 0 the bounce is only added); not read while PostEffects.ao is on, whose term occludes.
-    #[og::default(1)]
-    #[og::min(0)]
-    #[og::max(1)]
-    #[og::tunable]
-    pub occlusion: f32,
-    /// Half (the default) traces a quarter of the rays with a normal- and depth-aware upsample; full traces every pixel. With PostEffects.ao on, the AO is drawn at this resolution too. RenderSettings.aoResolution replaces it as it replaces the AO's; QualityPreset.high sets that to full.
-    #[og::default(half)]
-    pub resolution: AoResolution,
-    /// With probes: the distance between neighbouring probes of the finest cascade (16 × 8 × 16 probes around the camera); each next cascade's probes are twice as far apart, reaching twice as far. About a third of a room's size indoors, a few metres outdoors.
+    /// The distance between neighbouring probes of the finest cascade (16 × 8 × 16 probes ahead of the camera); each next cascade's probes are twice as far apart, reaching twice as far. About a third of a room's size indoors, a few metres outdoors.
     #[og::default(1)]
     #[og::min(0.05)]
     #[og::unit(m)]
-    pub probeSpacing: f32,
-    /// With probes: how many cascades, each doubling the reach of the one before (the first is updated every frame, the next every second frame, then every fourth).
-    #[og::default(3)]
-    #[og::min(1)]
-    #[og::max(4)]
-    pub probeCascades: u32,
-    /// With probes: rays each probe casts when it is updated; more is smoother and costlier.
-    #[og::default(64)]
-    #[og::min(32)]
-    #[og::max(256)]
-    pub probeRays: u32,
-    /// The graphics quality's switch: false draws none and enabled keeps the game's choice. og.render.applyQuality writes it (false in the low preset, true in medium and high) on a world that has this resource; a game that names the resource after applying a preset applies the preset again.
+    pub spacing: f32,
+    /// The graphics quality's switch: false traces none (IrradianceRegion's bakes still draw) and enabled keeps the game's choice. og.render.applyQuality writes it (true in every preset: the low one traces one cascade of 32 rays) on a world that has this resource; a game that names the resource after applying a preset applies the preset again.
     #[og::default(true)]
     pub allowed: bool,
 }

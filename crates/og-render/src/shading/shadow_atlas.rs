@@ -11,7 +11,9 @@
 //! - Past those: the local lights' views, tiles a quarter of the layer's
 //!   side ([`TILES_ACROSS`]² a layer), handed out in the order the frame's
 //!   shadowed lights list them; the array grows by whole layers when a
-//!   frame draws more.
+//!   frame draws more. With the far static view (shadow_fit.rs
+//!   `fit_far`), the first of those layers keeps its corner's [`FAR_TILES`]
+//!   tiles for it: a square half the layer's side.
 //!
 //! A shadow pass writes depth alone: a caster has no fragment stage unless
 //! it cuts texels (an alpha test, a dissolve, a card's surface), and the
@@ -30,6 +32,12 @@ pub(crate) const SHADOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth
 /// cascades' side (512 texels at the default 2048).
 pub(crate) const TILES_ACROSS: u32 = 4;
 const TILES_PER_LAYER: usize = (TILES_ACROSS * TILES_ACROSS) as usize;
+
+/// The tiles the far static view's square takes, two by two in the first
+/// local layer's corner, and the cells of that layer left to local views
+/// in their order.
+const FAR_TILES: usize = 4;
+const BESIDE_FAR: [usize; FAR_TILES] = [2, 3, 6, 7];
 
 /// The casters' slope-scaled depth bias, in multiples of the triangle's
 /// depth change per texel: two texels' worth, the reach of the soft
@@ -67,20 +75,26 @@ pub(crate) struct ShadowAtlas {
     pub(crate) cascades: u32,
     /// Whether the weather occlusion map's layer follows them.
     pub(crate) shelter: bool,
+    /// Whether the far static view's square is kept in the first local
+    /// layer.
+    pub(crate) far: bool,
 }
 
 impl ShadowAtlas {
     /// An atlas of `side` texels a layer with `cascades` cascade layers, the
-    /// weather's with `shelter` and room for `tiles` local views.
+    /// weather's with `shelter`, the far static view's square with `far`
+    /// and room for `tiles` local views.
     pub(crate) fn new(
         device: &wgpu::Device,
         side: u32,
         cascades: u32,
         shelter: bool,
+        far: bool,
         tiles: usize,
     ) -> ShadowAtlas {
         let cascades = cascades.min(CASCADES as u32);
-        let count = cascades + u32::from(shelter) + tiles.div_ceil(TILES_PER_LAYER).max(1) as u32;
+        let cells = tiles + if far { FAR_TILES } else { 0 };
+        let count = cascades + u32::from(shelter) + cells.div_ceil(TILES_PER_LAYER).max(1) as u32;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("shadow atlas"),
             size: wgpu::Extent3d {
@@ -116,13 +130,21 @@ impl ShadowAtlas {
             side,
             cascades,
             shelter,
+            far,
             texture,
         }
     }
 
     /// The same layers at another side.
     pub(crate) fn resized(&self, device: &wgpu::Device, side: u32) -> ShadowAtlas {
-        ShadowAtlas::new(device, side, self.cascades, self.shelter, self.tiles())
+        ShadowAtlas::new(
+            device,
+            side,
+            self.cascades,
+            self.shelter,
+            self.far,
+            self.tiles(),
+        )
     }
 
     /// The weather occlusion map's layer, with one.
@@ -138,6 +160,14 @@ impl ShadowAtlas {
     /// The local views the atlas has room for.
     pub(crate) fn tiles(&self) -> usize {
         (self.layers.len() - self.first_tile_layer() as usize) * TILES_PER_LAYER
+            - if self.far { FAR_TILES } else { 0 }
+    }
+
+    /// The far static view's square: its layer and side in texels (half
+    /// the layer's), its corner the layer's; none without it.
+    pub(crate) fn far_square(&self) -> Option<(u32, u32)> {
+        self.far
+            .then(|| (self.first_tile_layer(), self.side / TILES_ACROSS * 2))
     }
 
     /// A local tile's side in texels.
@@ -145,10 +175,16 @@ impl ShadowAtlas {
         self.side / TILES_ACROSS
     }
 
-    /// Local tile `slot`'s layer and its square's corner in texels.
+    /// Local tile `slot`'s layer and its square's corner in texels: past
+    /// the far static view's square, where the atlas keeps one.
     pub(crate) fn tile_at(&self, slot: usize) -> (u32, [u32; 2]) {
-        let layer = self.first_tile_layer() + (slot / TILES_PER_LAYER) as u32;
-        let k = (slot % TILES_PER_LAYER) as u32;
+        let cell = match (self.far, slot) {
+            (false, _) => slot,
+            (true, s) if s < FAR_TILES => BESIDE_FAR[s],
+            (true, s) => s + FAR_TILES,
+        };
+        let layer = self.first_tile_layer() + (cell / TILES_PER_LAYER) as u32;
+        let k = (cell % TILES_PER_LAYER) as u32;
         let t = self.tile_side();
         (layer, [(k % TILES_ACROSS) * t, (k / TILES_ACROSS) * t])
     }

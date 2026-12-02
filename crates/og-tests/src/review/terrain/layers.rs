@@ -1,7 +1,8 @@
 //! A terrain's eight layers (two control-map pages) and plants scattered on
 //! its layers without shadows: `terrain-layers`.
 
-use super::island::{MEADOW_AHEAD, MEADOW_EYE, View, camera_at, island_view};
+use super::island::camera_at;
+use super::meadow::{MEADOW_AHEAD, MEADOW_EYE, View, island_view};
 use super::noise::fbm;
 use crate::registry::GfxScene;
 use crate::stage::island::{ISLAND_SIZE, island_height};
@@ -119,12 +120,12 @@ pub(super) fn flower_clump(petal: [f32; 3], spike: bool) -> MeshData {
     m
 }
 
-/// The weights of `terrain-layers`' four extra layers at world `p` (xz),
-/// their sum at most 1: the path from behind the near camera to the gate
-/// (2.4 m wide), the ruin's floor round the gate, and drifts of heather
-/// and of gold flowers over the meadow within 150 m of the gate, none
-/// within 5 m of the path.
-fn layer_paint(p: Vec2) -> [f32; 4] {
+/// The weights of `terrain-layers`' three extra layers at world `p` (xz),
+/// their sum at most 1: the trodden mud of the path from behind the near
+/// camera to the gate (2.4 m wide) and of the ruin's floor round the gate,
+/// and drifts of heather and of gold flowers over the meadow within 150 m
+/// of the gate, none within 5 m of the path.
+fn layer_paint(p: Vec2) -> [f32; 3] {
     let right = Vec2::new(-MEADOW_AHEAD.y, MEADOW_AHEAD.x);
     let rel = p - MEADOW_EYE;
     let (ahead, to_right) = (rel.dot(MEADOW_AHEAD), rel.dot(right));
@@ -155,29 +156,28 @@ fn layer_paint(p: Vec2) -> [f32; 4] {
     };
     let heather = drift(34.0, 64);
     let gold = drift(27.0, 65) * (1.0 - heather);
-    [mud, clay, heather, gold]
+    [mud + clay, heather, gold]
 }
 
 /// `terrain-layers`: a terrain's eight layers (`MAX_TERRAIN_LAYERS`), the
 /// last four on the control map's second page (two 2048² pages), each
 /// blended into the grass by the terrain's height blend, and plants
-/// scattered on two of them that cast no shadow (`ScatterDraw.cast_shadows`
-/// false). The island's meadow from 7 m up behind the near camera: its four
-/// layers, and four more painted ([`layer_paint`]) where the first page
-/// then gives the grass nothing: a mud path to the gate and the clay floor
-/// of the ruin (the island's rock and sand, tinted), heather and gold
-/// flowers in drifts (their ground [`flowers`], the plants
-/// [`flower_clump`]s scattered on the two layers, unshadowed, beside the
-/// boulders' and the gate's shadows).
+/// scattered on two of them. The island's meadow from 7 m up behind the
+/// near camera: its five layers (the woods' floor on the second page), and
+/// three more painted ([`layer_paint`]) where the island's then give the
+/// grass nothing: a mud path to the gate and the ruin's floor (the
+/// island's rock, tinted), heather and gold flowers in drifts (their
+/// ground [`flowers`], the plants [`flower_clump`]s scattered on the two
+/// layers, beside the boulders' and the gate's shadows).
 pub fn layers(g: &mut GfxScene) -> Result<(), String> {
-    let mut scene = island_view(View::Near);
+    let mut scene = island_view(View::Near)?;
     let heather = flowers(&mut scene, [150.0, 72.0, 176.0], 201);
     let gold = flowers(&mut scene, [236.0, 190.0, 44.0], 211);
     let t = &mut scene.world.terrains[0];
-    let (grass, rock, sand) = (t.layers[0], t.layers[1], t.layers[2]);
+    let (grass, rock) = (t.layers[0], t.layers[1]);
+    let painted = t.layers.len();
     for (albedo, tint, tile) in [
         (rock.albedo, [0.86, 0.72, 0.6], 5.0),
-        (sand.albedo, [0.66, 0.5, 0.4], 5.0),
         (Some(heather), [1.0; 3], 6.0),
         (Some(gold), [1.0; 3], 6.0),
     ] {
@@ -199,8 +199,8 @@ pub fn layers(g: &mut GfxScene) -> Result<(), String> {
         ..Default::default()
     });
     for (layer, petal, spike, seed) in [
-        (6, [0.42, 0.12, 0.52], true, 31),
-        (7, [0.95, 0.66, 0.05], false, 37),
+        (painted + 1, [0.42, 0.12, 0.52], true, 31),
+        (painted + 2, [0.95, 0.66, 0.05], false, 37),
     ] {
         let mesh = scene.add_mesh(flower_clump(petal, spike));
         scene.world.scatters.push(ScatterDraw {
@@ -232,9 +232,9 @@ pub fn layers(g: &mut GfxScene) -> Result<(), String> {
     );
     let handle = scene.world.terrains[0].terrain;
     let mut data = scene.terrain(handle).expect("the island").clone();
-    // Both pages at 2048 texels (1 m): the first resampled from the
-    // island's, its weights scaled down under the second's by as much as
-    // those take.
+    // Both pages at 2048 texels (1 m): the island's layers resampled from
+    // its map, their weights scaled down under the painted ones' by as
+    // much as those take.
     let m = 2048u32;
     let page = (m * m * 4) as usize;
     let mut rgba = vec![0u8; page * 2];
@@ -248,12 +248,13 @@ pub fn layers(g: &mut GfxScene) -> Result<(), String> {
             // Only the meadow about the view is painted.
             if (p - MEADOW_EYE).length() < 260.0 {
                 for (i, w) in layer_paint(p).into_iter().enumerate() {
-                    rgba[page + at + i] = (w * 255.0).round() as u8;
+                    let k = painted + i;
+                    rgba[k / 4 * page + at + k % 4] = (w * 255.0).round() as u8;
                     keep -= w;
                 }
             }
-            for k in 0..4 {
-                rgba[at + k] = (c[k] * keep.max(0.0) * 255.0).round() as u8;
+            for (k, &w) in c.iter().enumerate().take(painted) {
+                rgba[k / 4 * page + at + k % 4] = (w * keep.max(0.0) * 255.0).round() as u8;
             }
         }
     }

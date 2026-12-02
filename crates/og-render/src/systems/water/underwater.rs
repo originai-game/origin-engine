@@ -1,7 +1,8 @@
 //! The eye under a body of water: which body it is under, whether the
 //! camera's near plane crosses a surface (the waterline pass then fogs
-//! what lies under it pixel by pixel), and the frame's fog and light
-//! under it, both from the body's medium (`WaterOptics::underwater_fog`).
+//! what lies under it pixel by pixel), and what the frame's fog holds
+//! under it ([`Underwater`]): the body's medium, per colour, and how
+//! daylight falls off in it (media.wgsl `underwater_*`).
 
 use super::body::WaterBody;
 use super::extent::{surface, surface_height};
@@ -43,63 +44,50 @@ pub(crate) fn underwater(
     })
 }
 
-/// The fog under `body` (its medium's: `WaterOptics::underwater_fog`): its
-/// colour, the single scattering albedo lit by the key light's irradiance
-/// on a level surface over π (the light a metre of it scatters back,
-/// whatever direction), and its density, the mean extinction per metre.
-pub(crate) fn fog_colour(body: &WaterBody, light: &crate::DirectionalLight) -> (Vec3, f32) {
-    let (albedo, density) = body.optics.underwater_fog();
-    let up = light.direction_to_light.normalize_or_zero().y.max(0.0);
-    let irradiance = light.color * (light.intensity.max(0.0) * up / std::f32::consts::PI);
-    (albedo * irradiance, density)
+/// The view under a body (`AtmosphereGpu::underwater`, media.wgsl
+/// `underwater_*`): the frame's fog becomes its water, lit by the daylight
+/// that enters through its surface (the sun's and the sky's, as the shader
+/// has them), which falls off with depth by the diffuse attenuation,
+/// [`DIFFUSE_SHARE`] of the extinction, colour by colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Underwater {
+    /// The surface's height in the frame.
+    pub surface: f32,
+    /// What the water scatters per metre (1/m, rgb).
+    pub scattering: Vec3,
+    /// What it takes out per metre, absorbed or scattered (1/m, rgb).
+    pub extinction: Vec3,
+    /// Its extinction as the eye sees it (`WaterOptics::seen_extinction`).
+    pub seen: f32,
+    /// The share of the sun's light in the water that the water volume
+    /// draws as shafts (volumetric.rs `Medium::Water`): 0 without the
+    /// volume, when the fog keeps all of it.
+    pub shafts: f32,
 }
 
-/// The fog of the view under `body` lit by `light` ([`fog_colour`]), the
-/// sky left clear (Snell's window shows it). Its light falls off with depth
-/// and comes down in shafts (media.wgsl `underwater_light`), which
-/// [`underwater_light`] sets.
-pub(crate) fn underwater_fog(body: &WaterBody, light: &crate::DirectionalLight) -> crate::Fog {
-    let (color, density) = fog_colour(body, light);
-    crate::Fog {
-        color,
-        density,
-        start: 0.0,
-        end: 0.0,
-        max_opacity: 1.0,
-        height_density: 0.0,
-        sky: 0.0,
-        sun_color: color,
-        sun_power: 8.0,
-        ..Default::default()
+impl Underwater {
+    /// The view under `body`, its sun's share drawn as shafts: the same
+    /// light the waves focus into the caustics, so it takes the caustics'
+    /// strength, up to [`SUN_SHARE`].
+    pub(crate) fn of(body: &WaterBody) -> Underwater {
+        let (_, at, _, _) = surface(body);
+        Underwater {
+            surface: at.y,
+            scattering: body.optics.scattering.max(Vec3::ZERO),
+            extinction: body.optics.extinction().max(Vec3::splat(1e-4)),
+            seen: body.optics.seen_extinction().max(1e-4),
+            shafts: SUN_SHARE * body.caustics.clamp(0.0, 1.0),
+        }
     }
 }
 
-/// How the light falls off under `body`: its surface's height in the
-/// frame, the daylight's attenuation per metre of depth and the sun's own
-/// share of the water's light.
-///
-/// The attenuation is 0.45 of the fog's density: the diffuse attenuation
-/// of natural water is its absorption and backscatter, between a third
-/// and a half of its beam attenuation (Mobley, Light and Water, 1994,
-/// ch. 3 and 5). The sun's share is the light the water volume draws as
-/// shafts (volumetric.rs `Medium::Water`): the same light the waves focus
-/// into the caustics, so it takes the caustics' strength, up to
-/// [`SUN_SHARE`].
-pub(crate) fn underwater_light(body: &WaterBody) -> [f32; 3] {
-    let (_, at, _, _) = surface(body);
-    [
-        at.y,
-        DIFFUSE_SHARE * body.optics.underwater_fog().1,
-        SUN_SHARE * body.caustics.clamp(0.0, 1.0),
-    ]
-}
-
-/// The diffuse attenuation of daylight in water over its beam attenuation
-/// ([`underwater_light`]): also how fast the caustics fade with depth.
+/// The diffuse attenuation of daylight in water over its beam attenuation:
+/// natural water's is its absorption and backscatter, between a third and
+/// a half of its beam attenuation (Mobley, Light and Water, 1994, ch. 3
+/// and 5). Also how fast the caustics fade with depth.
 pub(crate) const DIFFUSE_SHARE: f32 = 0.45;
 
-/// The most of the water's own light that is the sun's, still in its
-/// beam: the rest is the sky's and what the water has scattered about,
-/// which is even. (Under a clear sky the sun is some four fifths of the
-/// light entering the water; scattering spreads it with depth.)
+/// The most of the sun's light in the water that is still in its beam:
+/// the rest the water has scattered about, which is even. (Scattering
+/// spreads the beam with depth.)
 const SUN_SHARE: f32 = 0.6;

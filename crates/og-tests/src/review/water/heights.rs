@@ -101,8 +101,7 @@ pub fn heights(g: &mut GfxScene) -> Result<(), String> {
     scene.lighting.environment = Environment {
         sky: ProceduralSky {
             sun_direction: sun,
-            sun_color: Vec3::new(1.0, 0.9, 0.75),
-            look: None,
+            ..ProceduralSky::default()
         },
         background: Background::Sky,
         ..Environment::default()

@@ -61,7 +61,6 @@ fn equal_depth_meshlets_choose_the_same_triangle_across_frames() {
     // (TAA, screen-space reflections, GI).
     scene.look.post.ssr = None;
     scene.look.post.gi = None;
-    scene.look.post.gi_probes = None;
     let mut renderer = Renderer::new_blocking(&RenderDesc {
         width: 128,
         height: 128,

@@ -20,7 +20,7 @@ og-env = { path = "../og-env" }
 og-tween = { path = "../og-tween" }
 og-shape = { path = "../og-shape" }
 og-tilemap = { path = "../og-tilemap" }
-# The island: its recipe (the TerrainDesc), run by og-worldgen, and its pines.
+# The island: its recipe (the TerrainDesc), run by og-worldgen.
 og-api = { path = "../og-api" }
 og-generation = { path = "../og-generation" }
 og-worldgen = { path = "../og-worldgen" }

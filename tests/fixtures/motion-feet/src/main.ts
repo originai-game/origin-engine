@@ -77,7 +77,7 @@ function build(world: World): void {
   stout(world, t);
 
   const sun = must(world.spawn({ name: "sun", quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0.45, y: -0.7, z: -0.55 }) }));
-  world.insert(sun, og.DirectionalLight, { intensity: 3, castShadow: true });
+  world.insert(sun, og.DirectionalLight, { intensity: 1, castShadow: true });
   const cam = must(world.resource(og.Camera));
   const eye = CLOSE ? { x: 9.2, y: 1.1, z: 4.2 } : { x: 6, y: 1.4, z: 9.5 };
   cam.position = eye;

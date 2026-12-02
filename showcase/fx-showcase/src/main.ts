@@ -125,7 +125,7 @@ export default og.game({
     block({ x: 3, y: 1.5, z: -4 }, { x: 1, y: 3, z: 1 }, { r: 0.1, g: 0.11, b: 0.12 });
     block({ x: -4, y: 1, z: -7 }, { x: 4, y: 2, z: 1 }, { r: 0.13, g: 0.14, b: 0.15 });
     const sun = must(world.spawn({ quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: -0.4, y: -0.8, z: -0.3 }) }));
-    must(world.insert(sun, og.DirectionalLight, { color: { r: 1, g: 0.9, b: 0.78 }, intensity: 2, castShadow: true }));
+    must(world.insert(sun, og.DirectionalLight, { color: { r: 1, g: 0.9, b: 0.78 }, intensity: 0.67, castShadow: true }));
     play(world, 0);
   },
   commands: {

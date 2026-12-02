@@ -83,12 +83,18 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
             ),
         );
     }
-    let mut depth_usage =
-        if ((cfg.taa || smaa_t2x) && !msaa) || cfg.oit == Some(true) || cfg.transmission {
-            ATTACH_BIND
-        } else {
-            wgpu::TextureUsages::RENDER_ATTACHMENT
-        };
+    // Without a prepass the water's view depth under it is read from the
+    // main pass's depth (systems/water/under_depth.rs).
+    let water_reads_depth = cfg.water_bodies && !cx.has(FramePass::WaterPrepass);
+    let mut depth_usage = if ((cfg.taa || smaa_t2x) && !msaa)
+        || cfg.oit == Some(true)
+        || cfg.transmission
+        || water_reads_depth
+    {
+        ATTACH_BIND
+    } else {
+        wgpu::TextureUsages::RENDER_ATTACHMENT
+    };
     if cfg.taa {
         depth_usage |= wgpu::TextureUsages::COPY_SRC;
     }
@@ -104,6 +110,10 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
         .transient(
             "oit.front",
             desc(w, h, crate::oit::FRONT_FORMAT, cfg.samples, ATTACH_BIND),
+        )
+        .transient(
+            "oit.emit",
+            desc(w, h, crate::oit::EMIT_FORMAT, cfg.samples, ATTACH_BIND),
         );
     }
     if cfg.fx_half {
@@ -313,7 +323,7 @@ fn composed(g: &mut RenderGraph, cx: &PlanCx) {
     }
     if has(FramePass::Clouds) {
         // Copied into the clouds' history after the resolve (clouds.rs `CloudsTemporal`).
-        let (cw, ch) = crate::clouds::low_size(w, h);
+        let (cw, ch) = crate::clouds::low_size(w, h, cfg.cloud_texel);
         g.transient(
             "clouds",
             desc(
@@ -439,20 +449,6 @@ fn effects(g: &mut RenderGraph, cx: &PlanCx) {
     for &name in &CUSTOM_POST_NAMES[..customs] {
         g.transient(name, desc(pw, ph, HDR_FORMAT, 1, ATTACH_BIND));
     }
-    if has(FramePass::GodRaysMask) {
-        g.transient(
-            "god.mask",
-            desc(phw, phh, cfg.rgb_hdr_format, 1, ATTACH_BIND),
-        )
-        .transient(
-            "god.blur",
-            desc(phw, phh, cfg.rgb_hdr_format, 1, ATTACH_BIND),
-        )
-        .transient(
-            "god.resolve",
-            desc(phw, phh, cfg.rgb_hdr_format, 1, ATTACH_BIND),
-        );
-    }
     if has(FramePass::Reduce(0)) {
         for (i, (w, h)) in METER_TARGETS.into_iter().enumerate() {
             g.transient(
@@ -510,21 +506,31 @@ fn effects(g: &mut RenderGraph, cx: &PlanCx) {
     }
 }
 
-/// The view depth of what lies under the bodies of water (`under-depth`):
-/// the prepass's, copied by the water's prepass before it draws the
-/// surfaces into it, which the main pass's water reads.
+/// The view depth of what lies under the bodies of water (`under-depth`),
+/// which the main pass's water reads: the prepass's, copied by the water's
+/// prepass before it draws the surfaces into it; without a prepass, the
+/// main pass's depth before the water, drawn into it as view depth
+/// (systems/water/under_depth.rs).
 fn under_depth(g: &mut RenderGraph, cx: &PlanCx) {
     let cfg = cx.cfg;
-    if cx.has(FramePass::WaterPrepass) {
-        g.transient(
-            "under-depth",
-            desc(
-                cfg.width,
-                cfg.height,
-                LINDEPTH_FORMAT,
-                1,
-                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            ),
-        );
-    }
+    let (format, usage) = if cx.has(FramePass::WaterPrepass) {
+        (LINDEPTH_FORMAT, wgpu::TextureUsages::COPY_DST)
+    } else if cfg.water_bodies {
+        (
+            crate::water::UNDER_DEPTH_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+        )
+    } else {
+        return;
+    };
+    g.transient(
+        "under-depth",
+        desc(
+            cfg.width,
+            cfg.height,
+            format,
+            1,
+            wgpu::TextureUsages::TEXTURE_BINDING | usage,
+        ),
+    );
 }

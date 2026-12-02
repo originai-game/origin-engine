@@ -1,6 +1,6 @@
 //! The compute the frame encodes before its draws, which the graph's
 //! passes read (the crowds' cull, the culling's counts, the wind, the
-//! water's fields, the trails, the aurora's footprint, the simulated
+//! water's fields, the trails, the physical Sky-View LUT, the simulated
 //! meshes, the terrain's corners, the grass, the scatter): the first
 //! nodes of the render graph, in the frame encoder's order. Each
 //! kind's needs are its entry in the capability table (schedule.rs
@@ -45,11 +45,11 @@ pub(crate) const TRAILS: PassDesc = PassDesc {
     needs: Caps::COMPUTE,
 };
 
-/// The aurora's footprint at the frame's time (aurora.rs), before every
-/// pass that reads the sky.
-pub(crate) const AURORA: PassDesc = PassDesc {
-    pass: FramePass::Aurora,
-    name: "aurora",
+/// The physical sky's Sky-View LUT baked for the frame (media/sky_lut.rs),
+/// before every pass that reads the sky.
+pub(crate) const SKY_LUT: PassDesc = PassDesc {
+    pass: FramePass::SkyLut,
+    name: "sky view lut",
     needs: Caps::COMPUTE,
 };
 
@@ -95,7 +95,7 @@ pub(crate) const COVER_FIELD: PassDesc = PassDesc {
 };
 
 /// The grass's new chunks filled and its draws' arguments written
-/// (grass.rs), in compute before every pass that draws them.
+/// (blades.rs), in compute before every pass that draws them.
 pub(crate) const GRASS: PassDesc = PassDesc {
     pass: FramePass::Grass,
     name: "grass",

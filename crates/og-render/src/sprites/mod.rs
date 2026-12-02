@@ -186,11 +186,10 @@ pub(crate) enum RunSource {
     Glyphs(GlyphTier, u16),
     /// A 2D trail's strip: `first`/`count` are vertices of the ribbon
     /// buffer, or strip points when the third field is true
-    /// ([`crate::ribbons::RibbonRun::points`]); the blend is
-    /// `ParticleBlend as u8`, followed by the optional effect material and
-    /// its shader hook index.
+    /// ([`crate::ribbons::RibbonRun::points`]); its look, followed by the
+    /// optional effect material and its shader hook index.
     Strip(
-        u8,
+        crate::ribbons::StripLook,
         Option<TextureHandle>,
         bool,
         Option<crate::EffectMaterialHandle>,

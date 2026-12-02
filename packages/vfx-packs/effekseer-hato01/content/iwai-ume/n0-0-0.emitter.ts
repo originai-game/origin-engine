@@ -132,5 +132,5 @@ export default file.particles({
       "fps": 1.5
     }
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

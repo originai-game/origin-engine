@@ -4,14 +4,15 @@
 
 use crate::deferred::Deferred;
 use crate::particles::{
-    CpuParticles, EmitterShape, MAX_CURVE_KEYS, ParticleAlign, ParticleBlend, ParticleEmitter,
-    ParticleRender, ParticleState, ParticleSystem, SheetMode, SimulationSpace, TRAIL_POINTS,
-    TickStep, appearance, array_frames, hash_seed, plan_ticks, sheet_frames,
+    CpuParticles, EmitterShape, MAX_CURVE_KEYS, ParticleAlign, ParticleEmitter, ParticleRender,
+    ParticleState, ParticleSystem, SheetMode, SimulationSpace, TRAIL_POINTS, TickStep, appearance,
+    array_frames, hash_seed, plan_ticks, sheet_frames,
 };
 use crate::scene::{RenderScene, Sprite};
 use crate::sprites::ExtraSprite;
 use crate::{HDR_FORMAT, RenderError};
 use glam::{Mat4, Vec2, Vec3};
+use og_render_data::{FxBlend, FxLook};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -31,7 +32,12 @@ const DRAW_COMMON_WGSL: &str = wgsl!("particle_draw_common.wgsl");
 const SIM_WGSL: &str = wgsl!("particles_sim.wgsl");
 const COMPACT_WGSL: &str = wgsl!("particles_compact.wgsl");
 const COLLIDERS_WGSL: &str = wgsl!("scene_colliders.wgsl");
-const DRAW_WGSL: &str = wgsl!("particles.wgsl");
+const DRAW_WGSL: &str = wgsl!("particle_draw.wgsl");
+const BILLBOARD_WGSL: &str = wgsl!("particle_billboard.wgsl");
+const MESH_WGSL: &str = wgsl!("particle_mesh.wgsl");
+const TRAIL_WGSL: &str = wgsl!("particle_trail.wgsl");
+const FS_WGSL: &str = wgsl!("particle_fs.wgsl");
+const DISTORT_WGSL: &str = wgsl!("particle_distort.wgsl");
 const SPRITES_WGSL: &str = wgsl!("particle_sprites.wgsl");
 
 /// Bytes between draw-only emitter uniform entries (a multiple of the 256-byte
@@ -64,12 +70,12 @@ pub(crate) enum DrawKind {
 fn draw_kind(e: &ParticleEmitter) -> DrawKind {
     match e.render {
         ParticleRender::Mesh { .. } => DrawKind::Mesh,
-        _ if e.distortion > 0.0 => DrawKind::Distort,
+        _ if matches!(e.look(), og_render_data::FxLook::Distortion { .. }) => DrawKind::Distort,
         _ => DrawKind::Billboard,
     }
 }
 
-/// A particle's trail beside it (`TrailIn` in particles.wgsl): its
+/// A particle's trail beside it (`TrailIn` in particle_trail.wgsl): its
 /// [`TRAIL_POINTS`] samples, one instance per particle.
 pub(crate) const TRAIL_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     array_stride: (TRAIL_POINTS * 16) as u64,
@@ -80,7 +86,7 @@ pub(crate) const TRAIL_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexB
     ],
 };
 
-/// A mesh's vertices beside the particles (`MeshIn` in particles.wgsl):
+/// A mesh's vertices beside the particles (`MeshIn` in particle_mesh.wgsl):
 /// [`crate::Vertex`]'s position, normal and colour.
 pub(crate) const MESH_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     array_stride: std::mem::size_of::<crate::Vertex>() as u64,
@@ -234,7 +240,8 @@ pub(crate) struct FrameSystem {
     id: u64,
     /// Draw entry index in `emitter_draw_buffer`.
     draw_entry: u32,
-    pub blend: ParticleBlend,
+    /// How it draws (its emitter's or its effect material's look).
+    pub fx: FxLook,
     pub texture: Option<crate::TextureHandle>,
     /// View depth of the emitter (draw order: far first).
     depth: f32,
@@ -282,21 +289,23 @@ fn drawn(max: u32, live: Option<std::ops::Range<u64>>) -> [std::ops::Range<u32>;
     }
 }
 
-/// What an effect material changes in a system's pipeline: its hook's
-/// module (by shader index), and for a mesh drawn with one, no depth
-/// written and both faces where it is double sided.
+/// What changes in a system's pipeline besides its blend: its effect
+/// material's hook (by shader index); for a mesh drawn with one, both
+/// faces where it is double sided; for debris (`solid`: a surface look
+/// without one), the depth written.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Look {
     hook: Option<usize>,
     effect_mesh: bool,
     double_sided: bool,
+    solid: bool,
 }
 
 /// Every draw the scene's loaded emitters (each with its trail) can need.
 /// Effect meshes are warmed separately via [`EffectMeshRenderer`].
-pub(crate) fn reachable_draws(scene: &crate::RenderScene) -> Vec<(ParticleBlend, DrawKind, Look)> {
+pub(crate) fn reachable_draws(scene: &crate::RenderScene) -> Vec<(FxBlend, DrawKind, Look)> {
     let mut out = Vec::new();
-    let mut push = |k: (ParticleBlend, DrawKind, Look)| {
+    let mut push = |k: (FxBlend, DrawKind, Look)| {
         if k.2.hook.is_none() && !out.contains(&k) {
             out.push(k);
         }
@@ -311,30 +320,33 @@ pub(crate) fn reachable_draws(scene: &crate::RenderScene) -> Vec<(ParticleBlend,
             DrawKind::Billboard | DrawKind::Mesh | DrawKind::Trail | DrawKind::Distort => material,
             DrawKind::Sprite => None,
         };
-        let blend = drawn(kind)
-            .and_then(|m| m.blend)
-            .unwrap_or_else(|| e.blend());
-        let hook = |kind| drawn(kind).and_then(|m| m.shader).map(|h| h.index());
+        let fx = fx_of(e, drawn(kind));
         if e.trail.is_none_or(|t| t.head) {
-            push((blend, kind, look_of(kind, drawn(kind), hook(kind))));
+            push((fx.blend(), kind, look_of(kind, drawn(kind), fx)));
         }
         if e.trail.is_some() {
             let t = DrawKind::Trail;
-            push((blend, t, look_of(t, drawn(t), hook(t))));
+            push((fx.blend(), t, look_of(t, drawn(t), fx)));
         }
     }
     out
 }
 
-/// The [`Look`] of a system of kind `kind` drawn with `material`.
-fn look_of(kind: DrawKind, material: Option<&crate::EffectMaterial>, hook: Option<usize>) -> Look {
-    match material {
-        Some(m) => Look {
-            hook,
-            effect_mesh: kind == DrawKind::Mesh,
-            double_sided: kind == DrawKind::Mesh && m.double_sided,
-        },
-        None => Look::default(),
+/// How a system of `e` drawn with `material` looks: the material's own
+/// look, else the emitter's.
+pub(crate) fn fx_of(e: &ParticleEmitter, material: Option<&crate::EffectMaterial>) -> FxLook {
+    material.and_then(|m| m.look).unwrap_or_else(|| e.look())
+}
+
+/// The [`Look`] of a system of kind `kind` drawn with `material`,
+/// looking `fx`.
+fn look_of(kind: DrawKind, material: Option<&crate::EffectMaterial>, fx: FxLook) -> Look {
+    let mesh = kind == DrawKind::Mesh;
+    Look {
+        hook: material.and_then(|m| m.shader).map(|h| h.index()),
+        effect_mesh: mesh && material.is_some(),
+        double_sided: mesh && material.is_some_and(|m| m.double_sided),
+        solid: mesh && material.is_none() && matches!(fx, FxLook::Surface { .. }),
     }
 }
 
@@ -436,18 +448,17 @@ pub(crate) struct ParticleRenderer {
     compact_layout: wgpu::BindGroupLayout,
     compact_pipeline: Deferred<[wgpu::ComputePipeline; 3]>,
     pub draw_layout: wgpu::BindGroupLayout,
-    pub(crate) draw: HashMap<
-        (ParticleBlend, u32, DrawKind, Look),
-        crate::deferred::Deferred<wgpu::RenderPipeline>,
-    >,
-    reachable: (usize, usize, Vec<(ParticleBlend, DrawKind, Look)>),
+    pub(crate) draw:
+        HashMap<(FxBlend, u32, DrawKind, Look), crate::deferred::Deferred<wgpu::RenderPipeline>>,
+    reachable: (usize, usize, Vec<(FxBlend, DrawKind, Look)>),
     pub(crate) draw_module: crate::deferred::Module,
     /// The draw module with an effect material's hook, by shader index.
     hook_modules: HashMap<usize, wgpu::ShaderModule>,
     frame_wgsl: String,
     draw_pl: wgpu::PipelineLayout,
-    /// Half-resolution soft-particle draw pipelines (Additive and Alpha, sample_count = 1).
-    half_draw: HashMap<ParticleBlend, crate::deferred::Deferred<wgpu::RenderPipeline>>,
+    /// The half-resolution soft-particle draw pipeline (sample_count 1),
+    /// made at first use.
+    half_draw: Option<crate::deferred::Deferred<wgpu::RenderPipeline>>,
     /// The systems' marks in the reactive target (post/reactive.rs), by
     /// kind and look (the blend is the system's uniform's).
     reactive: crate::post::reactive::Pipelines<(DrawKind, Look)>,
@@ -582,22 +593,23 @@ impl ParticlePart {
     }
 }
 
-/// Debris: opaque alpha-blended mesh particles that write depth (additive,
-/// subtractive, multiply and effect-material mesh particles never write depth).
+/// Debris: surface-look mesh particles without an effect material, which
+/// write depth (every other look blends without it).
 fn solid_mesh(s: &FrameSystem) -> bool {
-    s.kind == DrawKind::Mesh && !s.look.effect_mesh && s.blend == ParticleBlend::Alpha
+    s.look.solid
 }
 
-/// OIT pipeline source for a particle system that joins the OIT pass.
-/// Systems routed to the half-resolution soft pass are never drawn in OIT too.
+/// OIT pipeline source for a particle system that joins the OIT pass: an
+/// ordered look ([`FxBlend::Ordered`]), not debris. Systems routed to the
+/// half-resolution soft pass are never drawn in OIT too.
 pub(crate) fn oit_source_of(s: &FrameSystem) -> Option<crate::oit::Source> {
-    if s.blend != ParticleBlend::Alpha || s.half_res {
+    if s.fx.blend() != FxBlend::Ordered || s.half_res || solid_mesh(s) {
         return None;
     }
     let kind = match s.kind {
         DrawKind::Billboard => crate::oit::ParticleOit::Billboard,
         DrawKind::Trail => crate::oit::ParticleOit::Trail,
-        DrawKind::Mesh if s.look.effect_mesh => crate::oit::ParticleOit::Mesh,
+        DrawKind::Mesh => crate::oit::ParticleOit::Mesh,
         _ => return None,
     };
     let double_sided = kind == crate::oit::ParticleOit::Mesh && s.look.double_sided;
@@ -854,7 +866,14 @@ pub(crate) fn draw_source(frame_wgsl: &str, hook: Option<&crate::MaterialShader>
             DRAW_COMMON_WGSL,
             crate::effect::EFFECT_WGSL,
             &crate::effect::hooks_source(hook),
+            crate::particles::blend::FX_LOOK_WGSL,
+            crate::particles::blend::FX_LIGHT_WGSL,
             DRAW_WGSL,
+            BILLBOARD_WGSL,
+            MESH_WGSL,
+            TRAIL_WGSL,
+            FS_WGSL,
+            DISTORT_WGSL,
         ],
         &[crate::Capability::ScreenAo],
     )

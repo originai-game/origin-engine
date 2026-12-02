@@ -1,21 +1,6 @@
-//! Fog, a procedural sky, the day-night cycle, weather, the wind that sways vegetation and water, declared as resources and components (the E5 round). Everything is off by default: a world that sets none of them draws exactly as before.
+//! Fog, the sky, the day-night cycle, weather, the wind that sways vegetation and water, declared as resources and components (the E5 round). Everything is off by default: a world that sets none of them draws exactly as before.
 //! The day-night clock is a function of the tick (DayNight.start plus the simulated time times speed), so it is the same on every run and after a restore; rendering reads the world and never writes it.
 #![og::module(atmosphere)]
-
-/// Weather.kind: clear.
-pub const WEATHER_NONE: u32 = 0;
-
-/// Weather.kind: rain streaks falling with the wind, the light dimmed and a grey distance fog.
-pub const WEATHER_RAIN: u32 = 1;
-
-/// Weather.kind: flakes drifting down on gusts, a pale fog.
-pub const WEATHER_SNOW: u32 = 2;
-
-/// Weather.kind: dust blowing along the wind near the ground, a warm thick fog.
-pub const WEATHER_DUST: u32 = 3;
-
-/// Weather.kind: no particles, a dense low height fog.
-pub const WEATHER_MIST: u32 = 4;
 
 /// og.Season.start: the northern spring equinox, about 20 March (the autumn equinox south of the equator).
 pub const SEASON_SPRING: u32 = 79;
@@ -29,21 +14,21 @@ pub const SEASON_AUTUMN: u32 = 265;
 /// og.Season.start: the northern winter solstice, about 21 December (the summer solstice south of the equator).
 pub const SEASON_WINTER: u32 = 355;
 
-/// Distance and height fog over the 3D scene and world sprites, in front of og.PhysicalSky's air when there is one (the air has its own aerial perspective: fog is for what the sky's air is not, mist, smoke, a storm's murk): distance fog, measured from the camera, thickens exponentially by density per metre past start and, when end > start, also by a linear ramp from start to full fog at end; the two apply together, and density defaults to 0.02, so setting only end still adds exponential fog (set density 0 for the ramp alone). Height fog is densest below height and thins by falloff per metre above it. Plain fog turns towards sunColor looking into the sun; volumetric fog scatters the actual lights with anisotropy's phase. The overlay is never fogged.
+/// Distance and height fog over the 3D scene and world sprites: a scattering medium lit by the scene's light (the sun through its shadows and the clouds, the sky, and where the device draws volumetric fog the point, spot and rect lights), in front of og.PhysicalSky's air when there is one (the air has its own aerial perspective: fog is for what the sky's air is not, mist, smoke, a storm's murk). Its colour is an albedo, so it is as bright as the light it stands in: pale grey under an overcast, dark at night, glowing round a street lamp. Distance fog, measured from the camera, thickens exponentially by density per metre past start and, when end > start, also by a linear ramp from start to full fog at end; the two apply together, and density defaults to 0.02, so setting only end still adds exponential fog (set density 0 for the ramp alone). Height fog is densest below height and thins by falloff per metre above it. og.Weather's fog adds to it as one medium. Where the device draws volumetric fog (RenderSettings.quality), the fog near the camera shows light shafts and the local lights; elsewhere it is lit in closed form by the unshadowed sun and the sky. The overlay is never fogged.
 #[og::resource]
 pub struct Fog {
     /// Draw the fog.
     pub enabled: bool,
-    /// Plain fog's target colour; lit fog's scattering albedo, illuminated by the environment, sun and local lights (linear, before exposure).
-    #[og::default(0.62, 0.68, 0.76)]
+    /// Its scattering albedo (linear): what share of the light it takes it sends on, per colour (0.9: mist of water droplets; a smoke's lower).
+    #[og::default(0.9, 0.92, 0.95)]
     pub color: Color,
-    /// Exponential distance fog per metre past start, with or without end's ramp (0: none).
+    /// Exponential distance fog per metre past start, with or without end's ramp (0: none). 3 / density is the distance a dark object fades to 5% of its contrast.
     #[og::default(0.02)]
     #[og::min(0)]
     #[og::max(2)]
     #[og::tunable]
     pub density: f32,
-    /// The distance from the camera where distance fog starts, also with volumetric on. Height fog and FogVolume are independent of start.
+    /// The distance from the camera where distance fog starts. Height fog and FogVolume are independent of start.
     #[og::min(0)]
     #[og::unit(m)]
     #[og::tunable]
@@ -69,16 +54,7 @@ pub struct Fog {
     #[og::max(20)]
     #[og::tunable]
     pub falloff: f32,
-    /// Plain fog's colour looking into the sun. Ignored by volumetric fog, which scatters the actual lights' colours; anisotropy controls its angular spread.
-    #[og::default(1, 0.86, 0.62)]
-    pub sunColor: Color,
-    /// How tight plain fog's sun-colour glow is (higher: smaller). Ignored by volumetric fog: use anisotropy for its Henyey-Greenstein angular spread.
-    #[og::default(8)]
-    #[og::min(0)]
-    #[og::max(256)]
-    #[og::tunable]
-    pub sunPower: f32,
-    /// The most the global distance and height fog together hide, also with volumetric on. Does not limit independent FogVolume media.
+    /// The most the global distance and height fog together hide. Does not limit independent FogVolume media.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(1)]
@@ -92,11 +68,8 @@ pub struct Fog {
     #[og::unit(ratio)]
     #[og::tunable]
     pub sky: f32,
-    /// Light the fog as a medium: color is scattering albedo for environment/probe light, the sun through its cascades and point, spot and rect lights (up to RenderCapabilities.volumetricLights a sample). Unlit fog does not emit light. Blended surfaces and sprites take the plain fog.
-    #[og::default(true)]
-    pub volumetric: bool,
-    /// How much environment, sun and lamp light the lit fog scatters (albedo tinted by color): 0 only absorbs, 1 scatters all incoming light, above 1 brightens for effect. Plain fog ignores this.
-    #[og::default(0.8)]
+    /// A multiplier on color: 0 only absorbs, 1 scatters by its albedo, above 1 brightens for effect.
+    #[og::default(1)]
     #[og::min(0)]
     #[og::max(4)]
     #[og::tunable]
@@ -107,12 +80,6 @@ pub struct Fog {
     #[og::max(0.95)]
     #[og::tunable]
     pub anisotropy: f32,
-    /// How far from the camera the fog shows shafts and the local lights; past it the fog goes on in its colour, with the sun's light in it unshadowed.
-    #[og::default(48)]
-    #[og::min(4)]
-    #[og::max(400)]
-    #[og::unit(m)]
-    pub volumetricDistance: f32,
 }
 
 /// Fog inside the og.Volume on its entity (none: everywhere), lit by the sun through its shadows, by the point, spot and rect lights and by the sky's light: mist in a hollow, smoke in a room, the haze a light shaft shows in. It needs no og.Fog and adds to one. Drawn for a perspective camera where the device draws volumetric fog; the 16 nearest the camera.
@@ -139,84 +106,64 @@ pub struct FogVolume {
     pub scattering: f32,
 }
 
-/// A procedural sky of chosen colours, drawn behind the scene per pixel and lighting it: the image-based light and the reflections' sky (where a surface reflects no probe and SSR misses) follow it as drawn, clouds and all, captured from the camera a slice a frame, eight frames to a whole capture. Without it, RenderSettings.sky draws the built-in sky. A DayNight that is enabled sets the sky itself.
+/// The sky: Earth's air by default, sunlight and moonlight scattered by it (Rayleigh) and its haze (Mie), with ozone, in a spherical atmosphere with multiple scattering (Hillaire 2020), the sun, the moon by its phase and the stars behind it. It is the 3D world's sky whatever the game sets (a world that never names it has these defaults): drawn behind the scene where nothing else is (RenderSettings.sky; an og.Environment with background is the sky instead, and a Camera.background colour hides it), lighting it through the image-based light, and between a perspective camera and everything it draws (aerial perspective: far land and sea dim and take the sky's light, bluer by day, redder towards a low sun, dark at night, under clouds as grey as the sky under them). The sun is the og.DirectionalLight drawn (its direction, its intensity a multiplier on the real sun's light, its colour a tint above the air): its colour and strength on the land are the sky's, after crossing the air, and so is the disc the sky draws, as wide as its angularRadius. The moon stands opposite it (or towards moonDirection) and takes over the light once the sun has set. og.DayNight moves the sun with the clock. A stylised sky changes the air, not a gradient: airColor tints its scattering (a green or a violet sky), haze whitens it, airDensity 0 leaves a black sky with the sun alone. RenderSettings.airStepScale sets its cost. Visual only: drawn from the tick.
 #[og::resource]
 pub struct Sky {
-    /// Draw and light by this sky.
-    pub enabled: bool,
-    /// Overhead.
-    #[og::default(0.18, 0.36, 0.78)]
-    pub zenith: Color,
-    /// At the horizon.
-    #[og::default(0.78, 0.84, 0.92)]
-    pub horizon: Color,
-    /// Below the horizon.
-    #[og::default(0.16, 0.14, 0.12)]
-    pub ground: Color,
-    /// Towards the sun: the opposite of the way its light shines. Zero (the default) follows the frame's light: towards the DirectionalLight drawn (its entity's +Z; it shines down -Z; the brightest of several), or the built-in sun's (0.45, 0.8, 0.35) with none. A non-zero direction is used as given.
-    pub sunDirection: Vector3,
-    /// The sun's colour.
-    #[og::default(1, 0.95, 0.88)]
-    pub sunColor: Color,
-    /// The sun disc's angular radius (0: no disc).
-    #[og::default(1.8)]
+    /// How much haze the air holds, a multiplier on Earth's aerosols (1: a clear day; 0: pure air; 5 to 10: a hazy or smoggy day, a whiter sky and a wider glow round the sun).
+    #[og::default(1)]
     #[og::min(0)]
-    #[og::max(20)]
-    #[og::unit(deg)]
+    #[og::max(40)]
     #[og::tunable]
-    pub sunSize: f32,
-    /// The disc's brightness.
-    #[og::default(40)]
+    pub haze: f32,
+    /// A multiplier on the air's scattering (1: Earth; above 1 a deeper blue and redder sunsets, below 1 a thinner, darker sky; 0 none: a black sky).
+    #[og::default(1)]
     #[og::min(0)]
+    #[og::max(10)]
     #[og::tunable]
-    pub sunIntensity: f32,
-    /// The glow around the sun.
-    #[og::default(0.6)]
+    pub airDensity: f32,
+    /// The air's scattering per colour relative to Earth's (white): a planet's sky of another colour, scattered as the air's blue is (its sunsets the colour it lets through).
+    #[og::default(1, 1, 1)]
+    pub airColor: Color,
+    /// A multiplier on ozone's absorption, which keeps the sky blue overhead at twilight (0: none, the twilight sky turns grey and yellow).
+    #[og::default(1)]
     #[og::min(0)]
+    #[og::max(10)]
     #[og::tunable]
-    pub glow: f32,
-    /// How tight the glow is.
-    #[og::default(24)]
-    #[og::min(1)]
-    #[og::tunable]
-    pub glowPower: f32,
-    /// Stars where the sky is dark: 0 none, 1 a full night sky.
+    pub ozone: f32,
+    /// The land's albedo far off, as the air sees it from below: the ground the sky draws under the horizon (in patches of field and wood about it) and the light it sends back up into the haze.
+    #[og::default(0.2, 0.2, 0.17)]
+    pub groundAlbedo: Color,
+    /// The height above sea level of the world's y 0 (the camera's height is added): from high up the sky darkens overhead and the sun stays up longer.
     #[og::min(0)]
-    #[og::max(1)]
-    #[og::unit(ratio)]
+    #[og::max(100000)]
+    #[og::unit(m)]
     #[og::tunable]
-    pub stars: f32,
-    /// A multiplier on the whole sky.
-    #[og::default(1.1)]
-    #[og::min(0)]
-    #[og::tunable]
-    pub brightness: f32,
-    /// The moon disc's angular radius (0: no moon). It sets below the horizon and hides the stars behind it.
+    pub altitude: f32,
+    /// The moon disc's angular radius (0: no moon, and no moonlight). 0.26 is the real moon's.
+    #[og::default(0.26)]
     #[og::min(0)]
     #[og::max(20)]
     #[og::unit(deg)]
     #[og::tunable]
     pub moonSize: f32,
-    /// How much of the moon is lit: 0 new, 0.25 the first quarter (its right half), 0.5 full, 0.75 the last quarter (its left half).
+    /// How much of the moon is lit: 0 new, 0.25 the first quarter (its right half), 0.5 full, 0.75 the last quarter (its left half). The moonlight follows it: a quarter moon gives about 0.38 of the full moon's light, a new moon none (Jensen et al. 2001).
     #[og::default(0.5)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
     #[og::tunable]
     pub moonPhase: f32,
-    /// The lit moon's brightness.
-    #[og::default(1.4)]
-    #[og::min(0)]
-    #[og::tunable]
-    pub moonIntensity: f32,
-    /// The moon's colour.
-    #[og::default(0.9, 0.92, 1)]
-    pub moonColor: Color,
-    /// Towards the moon; zero puts it opposite sunDirection.
+    /// Towards the moon; zero puts it opposite the sun, so it rises as the sun sets.
     pub moonDirection: Vector3,
+    /// The stars' brightness where the sky is dark (0: none, 1: a clear night's).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(4)]
+    #[og::tunable]
+    pub stars: f32,
 }
 
-/// A day-night cycle: the time of day drives the sun's direction, the sky's colours, stars and moon, the DirectionalLight drawn (the sun by day, a dim moon opposite it by night), the ambient light and the fog's colour. The clock is start plus the simulated seconds times speed, wrapped to 24 hours; the sky, its LUT and the light share that frame's time. The drive happens as the frame is drawn and never writes the world: the DirectionalLight keeps the colour, intensity and transform it was given; the probe's `get` answers what is drawn.
+/// A day-night cycle: the clock moves og.Sky's sun (the og.DirectionalLight drawn, or the renderer's default sun) along its path, and the sky, its light and the moon opposite follow it: the sun's colour and strength through the air, the twilight, the moon and the stars, all og.Sky's. The clock is start plus the simulated seconds times speed, wrapped to 24 hours; the sky, its LUT and the light share that frame's time. The drive happens as the frame is drawn and never writes the world: the DirectionalLight keeps the transform it was given; the probe's `get` answers what is drawn. Under an og.Environment drawn as the background (a photographed sky) the clock turns its sun alone: blend to an evening map with og.Environment.blendTo for the day's colours.
 #[og::resource]
 pub struct DayNight {
     /// Run the cycle.
@@ -245,29 +192,6 @@ pub struct DayNight {
     #[og::unit(deg)]
     #[og::tunable]
     pub azimuth: f32,
-    /// A multiplier on the sun and moon light.
-    #[og::default(1)]
-    #[og::min(0)]
-    #[og::max(10)]
-    #[og::tunable]
-    pub lightIntensity: f32,
-    /// Turn the og.Fog colour towards the horizon's.
-    #[og::default(true)]
-    pub tintFog: bool,
-    /// The moon disc's angular radius, opposite the sun so it rises as the sun sets (0: no moon).
-    #[og::default(1.6)]
-    #[og::min(0)]
-    #[og::max(20)]
-    #[og::unit(deg)]
-    #[og::tunable]
-    pub moonSize: f32,
-    /// How much of the moon is lit: 0 new, 0.25 the first quarter, 0.5 full, 0.75 the last quarter. The moonlight follows it: a quarter moon gives about 0.38 of the full moon's light, a new moon none (Jensen et al. 2001).
-    #[og::default(0.5)]
-    #[og::min(0)]
-    #[og::max(1)]
-    #[og::unit(ratio)]
-    #[og::tunable]
-    pub moonPhase: f32,
 }
 
 /// The time of year: a calendar date, a latitude and a climate. With og.DayNight it sets where the sun rises, how high it climbs and how long the day is; og.atmosphere.season gives the date, the season, the temperature and how far the leaves and the grass are through their year. The date is start plus the simulated seconds times speed, wrapped to 365 days, the same on every run and after a restore. Registered the first time a game names it: a world that never does keeps its type table and hash.
@@ -329,43 +253,6 @@ pub struct Season {
     pub day: f32,
 }
 
-/// A physical sky: sunlight, and by night moonlight by its phase, scattered by the air (Rayleigh) and haze (Mie), with ozone, in a spherical atmosphere of Earth's proportions with multiple scattering (Hillaire 2020). It replaces og.Sky's and og.DayNight's gradient, and the image-based light follows it. The same air lies between a perspective camera and everything it draws (aerial perspective): far land and sea dim and take the sky's light, bluer by day, redder towards a low sun, dark at night, under clouds as grey as the sky under them, so they fade into the horizon behind them; haze and airDensity thicken it. og.Fog, when enabled, is drawn in front of it as a medium of its own. Without og.PhysicalSky (a gradient, a colour or an environment map behind the scene) there is no air: og.Fog is the haze. RenderSettings.airStepScale sets its cost. With og.DayNight it also gives the cycle its sun colour, ambient light and fog colour; with og.Sky, og.Sky's sun, disc, stars, moon and brightness are drawn through the air; alone it draws towards the DirectionalLight drawn. Visual only: drawn from the tick.
-#[og::resource]
-pub struct PhysicalSky {
-    /// Draw the sky by scattering.
-    pub enabled: bool,
-    /// How much haze the air holds, a multiplier on Earth's aerosols (1: a clear day; 0: pure air; 5 to 10: a hazy or smoggy day, a whiter sky and a wider glow round the sun).
-    #[og::default(1)]
-    #[og::min(0)]
-    #[og::max(40)]
-    #[og::tunable]
-    pub haze: f32,
-    /// A multiplier on the air's scattering (1: Earth; above 1 a deeper blue and redder sunsets, below 1 a thinner, darker sky).
-    #[og::default(1)]
-    #[og::min(0)]
-    #[og::max(10)]
-    #[og::tunable]
-    pub airDensity: f32,
-    /// A multiplier on ozone's absorption, which keeps the sky blue overhead at twilight (0: none, the twilight sky turns grey and yellow).
-    #[og::default(1)]
-    #[og::min(0)]
-    #[og::max(10)]
-    #[og::tunable]
-    pub ozone: f32,
-    /// The ground's colour as the air sees it from below: it lights the haze and the sky below the horizon.
-    #[og::default(0.3, 0.3, 0.3)]
-    pub groundAlbedo: Color,
-    /// The height above sea level of the world's y 0 (the camera's height is added): from high up the sky darkens overhead and the sun stays up longer.
-    #[og::min(0)]
-    #[og::max(100000)]
-    #[og::unit(m)]
-    #[og::tunable]
-    pub altitude: f32,
-    /// The sky's light with the sun far below the horizon (airglow and starlight), so a night is dark blue rather than black and the land under it keeps a deep blue-grey ambient.
-    #[og::default(0.0022, 0.0032, 0.0075)]
-    pub night: Color,
-}
-
 /// The kind of cloud in one of og.Clouds' volumetric layers (low, middle): the shape its clouds take, whatever their cover. Any kind stands in either layer; the low ones belong low and the alto- kinds in the middle.
 pub enum CloudKind {
     /// Fair-weather heaps on a flat base, their tops domes of billows, standing apart at a low cover; each lives some minutes (og.Clouds.lifetime).
@@ -404,7 +291,7 @@ pub enum CirrusKind {
 #[og::column(array = Uint32Array, stride = 1, value = CirrusKind)]
 pub struct CirrusKind;
 
-/// Volumetric clouds in layers over any background, including an authored LDR or HDR Environment: a low layer and a middle layer, each of a kind of cloud with a second kind taking a share of it in patches (cumulus towering here and there, a sheet closing in), and a high sheet of cirrus, cirrostratus (its 22-degree halo) or cirrocumulus. Each layer has its own cover, heights, wind and shear; they shade and shadow one another and the world. Heaps grow, stand and dissolve over lifetime; rain falls from a layer in shafts. The same march works above, inside or below them. Lit by the DirectionalLight (aim from og.load.environmentSun for an authored sky) and the environment's SH ambient; procedural skies keep their clear-sky lighting. og.Wind carries them, faster the higher they are, and og.Weather closes the low layer into nimbostratus and rain. Cover dims scene lighting. RenderSettings.cloudStepScale, cloudLayers and cloudDetail set their cost. Alone clouds bring the built-in sky. Visual only: the clock, the seed and these fields decide them.
+/// Volumetric clouds in layers over any background, including an authored LDR or HDR Environment: a low layer and a middle layer, each of a kind of cloud with a second kind taking a share of it in patches (cumulus towering here and there, a sheet closing in), and a high sheet of cirrus, cirrostratus (its 22-degree halo) or cirrocumulus. Each layer has its own cover, heights, wind and shear; they shade and shadow one another and the world. Heaps grow, stand and dissolve over lifetime; rain falls from a layer in shafts. The same march works above, inside or below them. Lit by og.Sky's sun and moon (under an environment map, the DirectionalLight: aim it with og.load.environmentSun) and the clear sky's light. og.Wind carries them, faster the higher they are, and og.Weather closes the low layer into nimbostratus and rain. Cover dims scene lighting. RenderSettings.cloudStepScale, cloudLayers, cloudDetail and cloudTexel set their cost. Over a plain colour background (RenderSettings.sky off) they bring og.Sky with them. Visual only: the clock, the seed and these fields decide them.
 #[og::resource]
 pub struct Clouds {
     /// Draw the clouds.
@@ -468,7 +355,7 @@ pub struct Clouds {
     #[og::max(0.5)]
     #[og::tunable]
     pub lowDensity: f32,
-    /// The low layer's base, world y in metres; negative places it below the game's origin. With og.PhysicalSky, its altitude is the sea-level height of world y 0 for the clouds too.
+    /// The low layer's base, world y in metres; negative places it below the game's origin. og.Sky's altitude is the sea-level height of world y 0 for the clouds too.
     #[og::default(1500)]
     #[og::unit(m)]
     #[og::tunable]
@@ -587,7 +474,7 @@ pub struct Clouds {
     pub highWind: Vector2,
 }
 
-/// The aurora: curtains of light in the upper atmosphere raymarched in the procedural sky (after Lawlor and Genetti 2011), each a sheet of falling electrons along the auroral oval, folded by travelling waves and curled by a Kelvin-Helmholtz instability, glowing by height as the electrons' energy deposits (green oxygen near 114 km, a nitrogen border below, red oxygen above 200 km; Whiter et al. 2023). Emission only, under the clouds; invisible against a daylight sky. It follows the tick's clock. Drawn over the procedural sky. Visual only.
+/// The aurora: curtains of light in the upper atmosphere raymarched in og.Sky (after Lawlor and Genetti 2011), each a sheet of falling electrons along the auroral oval, folded by travelling waves and curled by a Kelvin-Helmholtz instability, glowing by height as the electrons' energy deposits (green oxygen near 114 km, a nitrogen border below, red oxygen above 200 km; Whiter et al. 2023). Emission only, under the clouds; invisible against a daylight sky. It follows the tick's clock. Drawn in og.Sky, not over an environment map. Visual only.
 #[og::resource]
 pub struct Aurora {
     /// Draw the aurora.
@@ -653,11 +540,11 @@ pub struct Aurora {
     pub nitrogenColor: Color,
 }
 
-/// The weather's effect on the world, simulated in the tick from og.Weather so gameplay can read it: how wet the ground is, how much standing water, snow and dust lie on it, and the lightning strikes, drawn from a stream forked from og.Rng (`fork("og.weather")`) and kept here, so replays, restores and every host strike alike. Registered the first time a game names it: a world that never does keeps its type table and hash. The renderer draws the same values on every lit surface (StandardMaterialDesc.weathering opts a material out); rendering never writes it.
+/// The weather's effect on the world, simulated in the tick from og.Weather's drawn weather so gameplay can read it: how wet the ground is, how much standing water, snow and dust lie on it (each rate here for a moderate rain of 4 mm an hour, a snowfall of 1 mm of water an hour and dust a kilometre thick, and scaled by how hard it rains, snows and blows), and where og.Weather's lightning strikes, drawn from a stream forked from og.Rng (`fork("og.weather")`) and kept here, so replays, restores and every host strike alike. Registered the first time a game names it: a world that never does keeps its type table and hash. The renderer draws the same values on every lit surface (StandardMaterialDesc.weathering opts a material out); rendering never writes it.
 #[og::resource]
 pub struct WeatherState {
     #[og::group("Wetness")]
-    /// Seconds of rain at intensity 1 to soak dry ground (wetness 0 to 1).
+    /// Seconds of a moderate rain (4 mm an hour) to soak dry ground (wetness 0 to 1).
     #[og::default(60)]
     #[og::min(0.1)]
     #[og::unit(s)]
@@ -669,7 +556,7 @@ pub struct WeatherState {
     #[og::unit(s)]
     #[og::tunable]
     pub dryTime: f32,
-    /// Seconds of rain at intensity 1 on soaked ground to fill the puddles (puddles 0 to 1).
+    /// Seconds of a moderate rain on soaked ground to fill the puddles (puddles 0 to 1).
     #[og::default(120)]
     #[og::min(0.1)]
     #[og::unit(s)]
@@ -689,7 +576,7 @@ pub struct WeatherState {
     #[og::tunable]
     pub puddleLimit: f32,
     #[og::group("Snow")]
-    /// How much snow settles per minute of snowfall at intensity 1.
+    /// How much snow settles per minute of a snowfall of 1 mm of water an hour.
     #[og::default(0.01)]
     #[og::min(0)]
     #[og::unit(m)]
@@ -708,13 +595,13 @@ pub struct WeatherState {
     #[og::tunable]
     pub snowCover: f32,
     #[og::group("Dust")]
-    /// Seconds of a dust storm at intensity 1 to cover what faces up with dust and sand (dust 0 to 1). It stays when the storm ends; rain washes it off.
+    /// Seconds of blowing dust a kilometre thick (og.Weather dust at 2 km settles half as fast, a sandstorm at 200 m four times) to cover what faces up with dust and sand (dust 0 to 1). It stays when the storm ends; rain washes it off.
     #[og::default(600)]
     #[og::min(0.1)]
     #[og::unit(s)]
     #[og::tunable]
     pub dustTime: f32,
-    /// Seconds of rain at intensity 1 to wash full dust off.
+    /// Seconds of a moderate rain to wash full dust off.
     #[og::default(90)]
     #[og::min(0.1)]
     #[og::unit(s)]
@@ -724,12 +611,7 @@ pub struct WeatherState {
     #[og::default(0.62, 0.5, 0.36)]
     pub dustColor: Color,
     #[og::group("Lightning")]
-    /// Lightning strikes per minute on average, at random ticks (0: none), whatever the kind of weather.
-    #[og::min(0)]
-    #[og::max(600)]
-    #[og::tunable]
-    pub lightning: f32,
-    /// The centre of the area strikes land in (its y is the ground's height there).
+    /// The centre of the area og.Weather's lightning lands in (its y is the ground's height there).
     #[og::unit(m)]
     #[og::worldspace(world)]
     pub lightningCenter: Vector3,
@@ -780,7 +662,7 @@ pub struct WeatherState {
     pub stream: u32,
 }
 
-/// Lightning struck, in the tick og.weather drew it (og.WeatherState.lightning): read in the systems after og.weather that tick, or the next tick's first.
+/// Lightning struck, in the tick og.weather drew it (og.Weather's drawn lightning): read in the systems after og.weather that tick, or the next tick's first.
 #[og::event]
 pub struct LightningStrike {
     /// Where it landed: in the disc of og.WeatherState.lightningRadius around lightningCenter, at its height.
@@ -789,73 +671,155 @@ pub struct LightningStrike {
     pub position: Vector3,
     /// Which strike it is, counting from 1 (og.WeatherState.strikes after it).
     pub strike: u32,
+    /// How far it landed from og.Camera's position, the listener (from the world's origin without an og.Camera).
+    #[og::unit(m)]
+    pub distance: f32,
+    /// How long its thunder takes to reach the listener: distance over the speed of sound, 343 m/s. Play the clap that much later.
+    #[og::unit(s)]
+    pub thunderDelay: f32,
 }
 
-/// A weather preset around the camera: particles (rain, snow, dust), its fog (unless og.Fog is enabled, which takes precedence), the cloud cover rain and snow fall from (og.Clouds' low layer closed to it and turned towards dark nimbostratus with its base lowered and rain shafts under it, the middle layer to altostratus; or a deck of the weather's own under a procedural sky) and the light under it, dimmed once. og.WeatherState.lightning builds cumulonimbus towers into the low layer. Particles are simulated by the renderer from the tick, so they look the same on every run; they never touch the simulation.
+/// A kind of weather (og.Weather.kind): each is a set of physical facts (og.Weather's drawn fields) and the look they make.
+pub enum WeatherKind {
+    /// Clear air: no cloud of its own (og.Clouds as declared), some 40 km to see.
+    clear,
+    /// Fair-weather cumulus over a third of the sky, a light breeze, 30 km to see.
+    fair,
+    /// Broken stratocumulus over most of the sky, 20 km to see.
+    cloudy,
+    /// A closed grey deck of stratus: flat light, 10 km to see.
+    overcast,
+    /// Fog lying in the lowest tens of metres under low stratus, 150 m to see in it (75 m at intensity 2).
+    fog,
+    /// Fine drops a fifth of a millimetre across, drifting more than falling, under a low deck: 0.3 mm an hour, a misty 2 km to see. Not a light rain: that is rain at intensity 0.5.
+    drizzle,
+    /// Rain from nimbostratus: 4 mm an hour at intensity 1 (1 at 0.5, 16 at 2), some 2 km to see, rain shafts under the deck.
+    rain,
+    /// A thunderstorm: 12 mm an hour under cumulonimbus towers, a gale in gusts, 1 km to see and lightning six times a minute.
+    storm,
+    /// Snowfall from nimbostratus: 1 mm of water an hour (about a centimetre of snow), some 900 m to see.
+    snow,
+    /// Snow driven on a gale, fine flakes flying level: 200 m to see.
+    blizzard,
+    /// Dust blowing near the ground on a fresh wind, 2 km to see.
+    dust,
+    /// A wall of sand on a gale: 200 m to see, the sun dim and brown through it.
+    sandstorm,
+}
+
+/// A WeatherKind field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = WeatherKind)]
+pub struct WeatherKind;
+
+/// The weather around the camera: a kind at an intensity, which sets the clouds (og.Clouds' low layer closed to its cover and turned towards its kind of cloud, its base lowered, rain shafts under it, cumulonimbus towers where it has lightning; or a deck of the weather's own, over og.Sky or an environment map alike), how far one sees (a fog added to og.Fog as one lit medium, lying low in fog, dust and sand), the wind (added to og.Wind's: vegetation, clouds, the sea, ropes and bodies all take it), what falls (drizzle, rain, snow and blown dust as particles, as dense, as large and as fast as the precipitation makes them) and the lightning. The light under it dims only through its clouds and its air. Each fact can be overridden; the weather drawn follows the game's over `change`, every fact on its own, and gameplay and audio read it from the drawn fields. Particles are simulated by the renderer from the tick, so they look the same on every run; they never touch the simulation.
 #[og::resource]
 pub struct Weather {
-    /// WEATHER_NONE 0, WEATHER_RAIN 1, WEATHER_SNOW 2, WEATHER_DUST 3, WEATHER_MIST 4.
-    #[og::min(0)]
-    #[og::max(4)]
+    /// The kind of weather.
     #[og::label("Kind")]
-    pub kind: u32,
-    /// How heavy: the share of the particles born, the fog, the cover and the dimming. The weather drawn follows it over `change`, keeping the particles in the air.
+    pub kind: WeatherKind,
+    /// How heavy, 0 clear air to 2: 1 is the kind as named. Rain's rate grows as its square, cover closes over the first half.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(2)]
     #[og::tunable]
     pub intensity: f32,
-    /// How long the weather takes to follow a change of kind or intensity: the drawn intensity moves by 1 in this many seconds, a new kind building as the one before thins out. The first tick takes the weather as it is; 0 switches at once.
+    /// How long the weather takes to follow a change: the drawn intensity moves by 1 in this many seconds, a new kind building as the one before thins out, and each drawn fact moves at least a moderate swing of itself (all the cover, 4 mm an hour, 5 m/s, six strikes a minute, visibility down to 2 km) in this many seconds. The first tick takes the weather as it is; 0 switches at once.
     #[og::default(20)]
     #[og::min(0)]
     #[og::max(600)]
     #[og::unit(s)]
     #[og::tunable]
     pub change: f32,
-    /// The kind drawn now, which follows `kind` (written by the tick).
-    #[og::readonly]
-    pub drawnKind: u32,
-    /// The intensity drawn now, which follows `intensity` over `change`; -1 before the first tick (written by the tick).
-    #[og::default(-1)]
-    #[og::readonly]
-    pub drawnIntensity: f32,
-    /// The kind thinning out after a switch, 0 when none is (written by the tick).
-    #[og::readonly]
-    pub fadingKind: u32,
-    /// How much of fadingKind is still drawn (written by the tick).
-    #[og::readonly]
-    pub fadingIntensity: f32,
-    /// Seconds the faded kind's last particles still fall once fadingIntensity reaches 0 (written by the tick).
-    #[og::unit(s)]
-    #[og::readonly]
-    pub settling: f32,
-    /// A wind of the weather's own on the particles, added to og.Wind's.
+    #[og::group("Overrides", "Each in place of the kind's at its intensity; 0 takes the kind's.")]
+    /// The share of the sky the low clouds cover.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub cover: f32,
+    /// How far one sees, in metres (where a dark object keeps 5 % of its contrast).
+    #[og::min(0)]
+    #[og::max(100000)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub visibility: f32,
+    /// What falls, in millimetres of water an hour (drizzle 0.1 to 1, rain 1 to 50, snow 0.5 to 3).
+    #[og::min(0)]
+    #[og::max(200)]
+    #[og::tunable]
+    pub precipitation: f32,
+    /// The wind it brings, added to og.Wind's speed along og.Wind's direction (+x without one).
+    #[og::min(0)]
+    #[og::max(50)]
     #[og::unit(mps)]
     #[og::tunable]
-    pub wind: Vector3,
-    /// The size of the region around the camera the particles fill. Rain's streaks fill at most its nearest 10 m: farther drops are thinner than a pixel, and its fog draws them.
+    pub wind: f32,
+    /// How gusty its wind is: og.Wind.gust is raised to it.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub gust: f32,
+    /// Lightning strikes a minute on average, at random ticks, over og.WeatherState's lightning area (strikes need an og.WeatherState).
+    #[og::min(0)]
+    #[og::max(600)]
+    #[og::tunable]
+    pub lightning: f32,
+    #[og::group("Region")]
+    /// The size of the region around the camera the particles fill. Rain's streaks fill at most its nearest 12 m, drizzle's 4 m and a blizzard's 10 m: farther drops are thinner than a pixel, and the weather's fog draws them.
     #[og::default(18)]
     #[og::min(1)]
     #[og::max(200)]
     #[og::unit(m)]
     #[og::tunable]
     pub radius: f32,
-    /// Multiplies the particles' colour.
-    #[og::default(1, 1, 1)]
-    pub tint: Color,
-    /// How much of the preset's cloud cover and dimming of the sunlight applies.
-    #[og::default(1)]
-    #[og::min(0)]
-    #[og::max(1)]
-    #[og::unit(ratio)]
-    #[og::tunable]
-    pub dim: f32,
     /// With an orthographic camera (2D), the sprite layer the particles draw in.
     #[og::default(50)]
     pub layer: i32,
+    #[og::group("Drawn", "Written by og.weather each tick; read them, never write them.")]
+    /// The kind drawn now, which follows `kind`.
+    #[og::readonly]
+    pub drawnKind: WeatherKind,
+    /// The intensity drawn now, which follows `intensity` over `change`; -1 before the first tick.
+    #[og::default(-1)]
+    #[og::readonly]
+    pub drawnIntensity: f32,
+    /// The kind thinning out after a switch, clear when none is.
+    #[og::readonly]
+    pub fadingKind: WeatherKind,
+    /// How much of fadingKind is still drawn.
+    #[og::readonly]
+    pub fadingIntensity: f32,
+    /// Seconds the faded kind's last particles still fall once fadingIntensity reaches 0.
+    #[og::unit(s)]
+    #[og::readonly]
+    pub settling: f32,
+    /// The share of the sky its clouds cover now.
+    #[og::unit(ratio)]
+    #[og::readonly]
+    pub drawnCover: f32,
+    /// How far one sees in it now, in metres.
+    #[og::default(40000)]
+    #[og::unit(m)]
+    #[og::readonly]
+    pub drawnVisibility: f32,
+    /// What falls now, in millimetres of water an hour: rain's patter, drizzle's hush, snow's silence.
+    #[og::readonly]
+    pub drawnPrecipitation: f32,
+    /// The wind it adds to og.Wind's now (m/s): its howl.
+    #[og::unit(mps)]
+    #[og::readonly]
+    pub drawnWind: f32,
+    /// How gusty its wind is now.
+    #[og::unit(ratio)]
+    #[og::readonly]
+    pub drawnGust: f32,
+    /// Lightning strikes a minute now.
+    #[og::readonly]
+    pub drawnLightning: f32,
 }
 
-/// The world's wind: where the air moves and how fast. Everything in the air moves in it and adds its own `wind`: vegetation leans downwind and sways in gusts (og.GroundCover, trees, og.Model with a sway: 0.05 of its height per m/s), og.Clouds drift, og.Weather slants, and the tick pushes og.Rope, og.Cloth, og.Garment and bodies with RigidBody.airDrag. Material shader hooks read it as `h.wind` (xyz where it blows, w the lean). Where RenderCapabilities.compute allows, vegetation reads one simulated field that carries og.WindMotor pushes. An og.Sea whose wind is 0 0 is raised by it, and an og.Lake's and og.River's ripples follow it.
+/// The world's wind: where the air moves and how fast. og.Weather adds its own wind and gusts to it (og.Weather.drawnWind). Everything in the air moves in it and adds its own `wind`: vegetation leans downwind and sways in gusts (og.GroundCover, trees, og.Model with a sway: 0.05 of its height per m/s), og.Clouds drift, og.Weather's particles slant, and the tick pushes og.Rope, og.Cloth, og.Garment and bodies with RigidBody.airDrag. Material shader hooks read it as `h.wind` (xyz where it blows, w the lean). Where RenderCapabilities.compute allows, vegetation reads one simulated field that carries og.WindMotor pushes. An og.Sea whose wind is 0 0 is raised by it, and an og.Lake's and og.River's ripples follow it.
 #[og::resource]
 #[og::split(render3d)]
 pub struct Wind {

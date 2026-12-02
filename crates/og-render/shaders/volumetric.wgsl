@@ -1,11 +1,10 @@
 // Volumetric fog (volumetric.rs), after frame.wgsl, the light tables,
 // lighting.wgsl and area.wgsl. The medium: `density` per metre plus height
 // fog (`height density` below `height`, thinning above it by `falloff`),
-// scattering `colour × scattering` of the sun's and the local lights' light
-// with a Henyey-Greenstein phase of `anisotropy`. Both the global fog and a fog
-// volume use colour as albedo, and take light from every side from the
-// environment (`ambient_in`: the environment's, the probe GI's where it
-// reaches, the hemisphere light's), evenly.
+// scattering its albedo of the sun's and the local lights' light with a
+// Henyey-Greenstein phase of `anisotropy`. Both the global fog and a fog
+// volume take light from every side from the environment (`ambient_in`:
+// the environment's, the probe GI's where it reaches), evenly.
 //
 // The froxel grid: `inject` lights every froxel (vol.grid: a cell per
 // volumetric.rs `froxel_tile` pixels of the frame each way and the quality's
@@ -40,14 +39,14 @@ struct FogVolume {
 const FOG_VOLUMES: u32 = 16u;
 
 struct Vol {
-  scatter: vec4<f32>,  // rgb: colour × scattering, w: anisotropy
+  scatter: vec4<f32>,  // rgb: the fog's albedo, w: anisotropy
   medium: vec4<f32>,   // x: density, y: height, z: height density, w: falloff
   extent: vec4<f32>,   // x: distance, y: raymarch steps, zw: the target's size in pixels
   grid: vec4<f32>,     // xyz: froxels across, down and deep, w: the frame's noise seed
   local: vec4<f32>,    // x: how many of `volumes` are set, y: far-air sky coverage, zw: distance fog start/end
-  own: vec4<f32>,      // rgb: global fog's isotropic scattering albedo, w: maximum opacity
+  own: vec4<f32>,      // rgb: the fog's albedo for the light from every side, w: maximum opacity
   prev_view_proj: mat4x4<f32>, // previous frame unjittered view-projection (relative to current frame origin)
-  temporal: vec4<f32>, // x: history EMA weight (0 when invalid), y: prev distance, z: active spot light count
+  temporal: vec4<f32>, // x: history EMA weight (0 when invalid), y: prev distance, z: active spot light count, w: the light grid's history weight (volumetric_froxel.wgsl)
   spot_indices: array<vec4<u32>, 16>, // compact active spot light indices (4 x u8 per u32)
   volumes: array<FogVolume, FOG_VOLUMES>,
 };
@@ -79,7 +78,7 @@ struct MediumAt {
 // its column is averaged over (one equal share of a froxel, or a march step).
 // The distance contribution uses interval overlap, not a jittered point test.
 fn vol_medium(p: vec3<f32>, dir: vec3<f32>, span: vec3<f32>) -> MediumAt {
-  // The water's: its fog's, below its surface.
+  // The water's, below its surface: its extinction as the eye sees it (frame.fog_distance.x).
   if (VOL_WATER) {
     let sigma = select(0.0, max(frame.fog_distance.x, 1e-5), p.y < frame.fog_height.x);
     return MediumAt(vol.scatter.rgb * sigma, sigma, vec3<f32>(0.0), vec3<f32>(0.0));
@@ -125,13 +124,15 @@ fn sun_in(p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
 }
 
 // The sun's light in the water at p scattered towards the eye (dir: the view ray), as a sample `width` metres
-// across holds it, per unit of the water's extinction: the sun's share of the water's own light there
-// (frame.wgsl `underwater_sun` of `underwater_body`'s source, the fog colour falling off with depth), times what
-// the waves make of the sun at p (caustics.wgsl `water_focus`, the light field that draws the caustics on the bed),
-// the sun's shadow there, and a Henyey-Greenstein phase about the sun's refracted direction over an even one (water
-// scatters forwards: brighter looking up the light). Summed along a view ray that is the light shafts: parallel
-// beams along the refracted sun, each under the patch of surface that focuses it, cut where something shadows
-// them, converging on the sun's place in Snell's window only as perspective makes parallel lines converge.
+// across holds it, per unit of the extinction the volume takes: the share of the sun's light still in its beam
+// (media.wgsl `underwater_sun`), on a level surface and fallen off with depth colour by colour as the water's path has
+// it (`underwater_path`), times the water's single scattering albedo colour by colour (the volume takes one
+// extinction, frame.fog_distance.x, and so the light it gathers over a long ray is the albedo's, as the path's is),
+// times what the waves make of the sun at p (caustics.wgsl `water_focus`, the light field that draws the caustics on
+// the bed), the sun's shadow there, and a Henyey-Greenstein phase about the sun's refracted direction over an even
+// one (water scatters forwards: brighter looking up the light). Summed along a view ray that is the light shafts:
+// parallel beams along the refracted sun, each under the patch of surface that focuses it, cut where something
+// shadows them, converging on the sun's place in Snell's window only as perspective makes parallel lines converge.
 // (Light scattered once in a medium lit through a refracting surface: Nishita and Nakamae, "Method of displaying
 // optical effects within water using accumulation buffer", SIGGRAPH 1994; Iwasaki, Dobashi and Nishita, "An
 // efficient method for rendering underwater optical effects using graphics hardware", CGF 2002.)
@@ -143,9 +144,10 @@ fn water_in(p: vec3<f32>, dir: vec3<f32>, width: f32) -> vec3<f32> {
   if (frame.light_dir.w > 0.5) { shadow = cascade_shadow_lookup(p, l, 1.0, false); }
   let up_light = -refract(-l, vec3<f32>(0.0, 1.0, 0.0), 1.0 / 1.33);
   let phase = 4.0 * PI * hg_phase(dot(dir, up_light), vol.scatter.w);
-  let sun_tint = max(frame.light_color.rgb, vec3<f32>(0.25)) / max(luma(frame.light_color.rgb), 0.25);
-  let light = underwater_sun() * exp(-frame.fog_height.y * depth) * phase * shadow * max(1.0 + water_focus(p, width), 0.0);
-  return frame.fog_color.rgb * sun_tint * light;
+  let fall = exp(-frame.fog_height.y * frame.fog_sun.rgb * depth);
+  let sun = frame.light_color.rgb * (l.y / PI * underwater_sun()) * fall;
+  let focus = phase * shadow * max(1.0 + water_focus(p, width), 0.0);
+  return frame.fog_color.rgb / max(frame.fog_sun.rgb, vec3<f32>(1e-5)) * sun * focus;
 }
 
 // The light scattered towards the eye at p (frag: its pixel; `most`: as `locals_in`), a sample `width` metres
@@ -172,7 +174,7 @@ fn ambient_in(p: vec3<f32>, env: vec3<f32>) -> vec3<f32> {
   if (VOL_WATER) { return vec3<f32>(0.0); }
   if (!OG_GI || probe_data.v[GI_HEADER_AT].x < 0.5) { return env; }
   // A point in the air has no surface: no normal to weigh the probes by and no bias off it.
-  let s = gi_gather(p, vec3<f32>(0.0), vec3<f32>(0.0), true);
+  let s = gi_gather(p, vec3<f32>(0.0), vec3<f32>(0.0), true, -1.0);
   if (s.w <= 0.0) { return env; }
   return mix(env, max(vec3<f32>(s.r.w, s.g.w, s.b.w), vec3<f32>(0.0)), s.w);
 }
@@ -304,6 +306,14 @@ fn spot_span(light: LocalLight, p: vec3<f32>, dir: vec3<f32>, span: vec2<f32>) -
 
 // One local light's radiance scattered towards the eye, before the medium's tint.
 fn local_in(light: LocalLight, p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
+  let to_light = light.position_range.xyz - p;
+  let l = to_light * inverseSqrt(max(dot(to_light, to_light), 1e-4));
+  return local_light(light, p) * hg_phase(dot(dir, l), vol.scatter.w);
+}
+
+// One local light's light arriving at p from its direction (its irradiance there), through its falloff, cone or
+// panel, shadow and cookie.
+fn local_light(light: LocalLight, p: vec3<f32>) -> vec3<f32> {
   let kind = light.color_kind.w;
   let to_light = light.position_range.xyz - p;
   let d2 = max(dot(to_light, to_light), 1e-4);
@@ -322,7 +332,7 @@ fn local_in(light: LocalLight, p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     if (atten > 0.0) { atten *= local_shadow_lookup(light, p, l, false); }
   }
   if (atten <= 0.0) { return vec3<f32>(0.0); }
-  return light.color_kind.rgb * atten * light_cookie(light, -l) * hg_phase(dot(dir, l), vol.scatter.w);
+  return light.color_kind.rgb * atten * light_cookie(light, -l);
 }
 
 // The cluster's lights scattered towards the eye at p (frag: its pixel),

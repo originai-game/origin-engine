@@ -32,8 +32,8 @@
 //! tick.
 //!
 //! Near a shore ([`Ocean::surface_near`]) the seabed shoals every wave, the
-//! shore trains roll in on it and their swash runs up and back down the
-//! beach ([`ShoreTrains::run_up`]): the surface the tick floats bodies on
+//! shore trains roll in on it, steepen, pitch forward and break, and their
+//! swash runs up and back down the beach ([`ShoreTrains::run_up`]): the surface the tick floats bodies on
 //! includes the swash's rise of the level, its rate and its acceleration.
 //!
 //! Everything is deterministic: the transcendentals are [`og_core::math`]'s,
@@ -43,7 +43,8 @@
 
 mod spectrum;
 
-pub use crate::shore::{Shore, ShorePoint, ShoreTrains};
+use crate::shore::smoothstep;
+pub use crate::shore::{BREAKING, Shore, ShorePoint, ShoreTrains};
 use og_core::math::{self, DVec2, Vec2, Vec3};
 pub use spectrum::{SeaComponent, SeaSource, SeaSpectrum};
 
@@ -191,9 +192,10 @@ impl Ocean {
         }
         if shoal.amplitude > 0.0 {
             let (s, c) = math::sin_cos(shoal.phase);
-            d.x += shoal.inshore.x * shoal.lean * c;
+            let sweep = shoal.lean * c + shoal.skew * s;
+            d.x += shoal.inshore.x * sweep;
             d.y += shoal.amplitude * s;
-            d.z += shoal.inshore.y * shoal.lean * c;
+            d.z += shoal.inshore.y * sweep;
         }
         d.y += shoal.swash;
         d
@@ -202,17 +204,27 @@ impl Ocean {
     /// How the seabed `at` a point (`None`: the open sea) changes this sea
     /// there, with `trains` rolling in: each wave shoaled by `tanh(k d)`
     /// (Crest's and the TMA spectrum's depth attenuation: none in water
-    /// deeper than half its length, all of it on the beach), the trains
-    /// risen in the shallows, and the whole capped at the breaking height,
-    /// a significant height of 0.78 d (McCowan's limit, which the surf zone
-    /// saturates at). The trains' swash (`Shoaling::swash`) is the rise of the
-    /// water's level by their run-up over the beach's slope there ([`ShoreTrains::run_up`], the
-    /// slope the mean from the waterline, depth over distance), up the
-    /// beach and back each period ([`ShoreTrains::swash`]), fading seaward
-    /// over the inner surf zone (where the water is shallower than the
-    /// trains are high), where the bores that drive it are still waves.
-    /// Near the seabed grid's edge it all fades to the open sea.
-    /// `trains_phase` is their (φ - ω t) mod 2π now ([`Ocean::train_phase`]).
+    /// deeper than half its length, all of it on the beach); the trains
+    /// risen in the shallows, grown by Green's law ([`ShoreTrains::growth`])
+    /// and swelling in their groups along the shore
+    /// ([`ShoreTrains::wander`]); and the whole capped at the breaking
+    /// height, a height of 0.78 d (McCowan's limit, which the surf zone
+    /// saturates at; the trains' crest-to-trough height with the open sea's
+    /// significant height). How far it is capped is how hard the trains
+    /// break there (`Shoaling::breaking`). Their orbits sweep the shallow
+    /// water's `a / tanh(k d)` along their travel, stretched towards all of
+    /// their steepness as they near breaking ([`ShoreTrains::standing`]),
+    /// the crest pitched forward ([`ShoreTrains::pitch`]), never folding
+    /// with the open sea's and never sweeping faster than one and a half
+    /// times the shallow water's wave speed `√(g d)`. The trains' swash (`Shoaling::swash`) is the
+    /// rise of the water's level by their run-up over the beach's slope
+    /// there ([`ShoreTrains::run_up`], the slope the mean from the
+    /// waterline, depth over distance), up the beach and back each period
+    /// at their phase there ([`ShoreTrains::swash`]), fading seaward over
+    /// the inner surf zone (where the water is shallower than the trains
+    /// are high), where the bores that drive it are still waves. Near the
+    /// seabed grid's edge it all fades to the open sea. `trains_phase` is
+    /// their (φ - ω t) mod 2π now ([`Ocean::train_phase`]).
     pub fn shoaling(
         &self,
         at: Option<ShorePoint>,
@@ -229,12 +241,17 @@ impl Ocean {
             *f = 1.0 + (tanh(w.k * depth) - 1.0) * sp.inside;
             var += (w.amplitude * *f) * (w.amplitude * *f) * 0.5;
         }
-        let a_s = trains.amplitude * trains.rise(depth) * sp.coherence * sp.inside;
-        var += a_s * a_s * 0.5;
-        let hs = 4.0 * var.sqrt();
-        let limit = 0.78 * depth;
-        let cap = if hs > limit {
-            1.0 + (limit / hs - 1.0) * sp.inside
+        let (wander, group) = trains.wander(sp.at);
+        let a_s = trains.amplitude
+            * trains.rise(depth)
+            * trains.growth(depth)
+            * group
+            * sp.coherence
+            * sp.inside;
+        let height = (16.0 * var + 4.0 * a_s * a_s).sqrt();
+        let limit = BREAKING * depth;
+        let cap = if height > limit {
+            1.0 + (limit / height - 1.0) * sp.inside
         } else {
             1.0
         };
@@ -245,23 +262,35 @@ impl Ocean {
         }
         out.amplitude = a_s * cap;
         if out.amplitude > 0.0 {
-            // Gerstner's steepness Q = k · lean, what the open sea leaves
-            // of 0.95 so the sum never folds over.
+            let k = trains.k;
+            // Gerstner's steepness for the whole sweep: what the open sea
+            // leaves of 0.95, so the sum never folds over.
             let q = trains.steepness(depth).min((0.95 - open_steep).max(0.0));
-            out.lean = (q / trains.k).min(3.0 * out.amplitude);
-            out.k = trains.k;
+            let orbit = out.amplitude / tanh(k * depth).max(0.05);
+            let pitch = trains.pitch(depth);
+            let own = orbit * (1.0 + pitch * pitch).sqrt();
+            // A particle never outruns the shallow water's waves by much (they
+            // break when it does): the sweep's speed stays within 1.5 √(g d).
+            let fastest = 1.5 * (GRAVITY * depth.max(1e-4)).sqrt() / trains.omega;
+            let sweep = (own + (q / k - own) * trains.standing(depth))
+                .min(q / k)
+                .min(fastest);
+            let scale = sweep / own.max(1e-6);
+            out.lean = orbit * scale;
+            out.skew = orbit * pitch * scale;
+            out.k = k;
             out.omega = trains.omega;
             out.inshore = sp.inshore;
             // Their crests are the lines of equal distance to the waterline,
             // travelling inshore (down the distance).
-            out.phase = trains_phase - trains.k * sp.distance;
+            out.phase = trains_phase + wander - k * sp.distance;
+            out.breaking = smoothstep(0.9, 1.0, height / limit.max(1e-6)) * sp.inside;
         }
-        let height = 2.0 * trains.amplitude * sp.coherence * sp.inside;
+        let height = 2.0 * trains.amplitude * group * sp.coherence * sp.inside;
         if height > 0.0 {
             let slope = (sp.depth.abs() / sp.distance.abs().max(0.5)).clamp(0.01, 1.0);
-            let t = (sp.depth / height).clamp(0.0, 1.0);
-            let reach = trains.run_up(height, slope) * (1.0 - t * t * (3.0 - 2.0 * t));
-            let (level, rate, accel) = trains.swash(trains_phase);
+            let reach = trains.run_up(height, slope) * (1.0 - smoothstep(0.0, height, sp.depth));
+            let (level, rate, accel) = trains.swash(trains_phase + wander);
             out.swash = reach * level;
             out.swash_rate = reach * rate;
             out.swash_accel = reach * accel;
@@ -327,9 +356,10 @@ impl Ocean {
             }
             if sh.amplitude > 0.0 {
                 let (s, c) = math::sin_cos(sh.phase);
-                dx += sh.inshore.x * sh.lean * c;
-                dz += sh.inshore.y * sh.lean * c;
-                let kl = sh.k * sh.lean * s;
+                let sweep = sh.lean * c + sh.skew * s;
+                dx += sh.inshore.x * sweep;
+                dz += sh.inshore.y * sweep;
+                let kl = sh.k * (sh.lean * s - sh.skew * c);
                 jxx -= sh.inshore.x * sh.inshore.x * kl;
                 jzz -= sh.inshore.y * sh.inshore.y * kl;
                 jxz -= sh.inshore.x * sh.inshore.y * kl;
@@ -369,6 +399,11 @@ impl Ocean {
                 shoal.phase,
                 1.0,
             );
+            // The forward pitch, skew · sin θ along the travel.
+            let (s, c) = math::sin_cos(shoal.phase);
+            let skew = Vec3::new(shoal.inshore.x, 0.0, shoal.inshore.y) * shoal.skew;
+            point.velocity -= skew * (c * shoal.omega);
+            point.acceleration -= skew * (s * shoal.omega * shoal.omega);
         }
         // The swash raises and lowers the level itself.
         point.velocity.y += shoal.swash_rate;
@@ -491,18 +526,22 @@ pub struct Coast<'a> {
 
 /// What the seabed under a point does to the sea there ([`Ocean::shoaling`]):
 /// each open wave's factor (amplitude and lean), the shore train's
-/// amplitude, lean, wavenumber, frequency, direction and phase there, and
-/// the swash's rise of the level there (m) with its rate (m/s) and its
+/// amplitude, its sweep along its travel (`lean · cos θ + skew · sin θ`:
+/// the orbit's and the crest's forward pitch), wavenumber, frequency,
+/// direction and phase there, how hard it breaks there (0..1), and the
+/// swash's rise of the level there (m) with its rate (m/s) and its
 /// acceleration (m/s²).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shoaling {
     pub open: [f32; OCEAN_WAVES],
     pub amplitude: f32,
     pub lean: f32,
+    pub skew: f32,
     pub k: f32,
     pub omega: f32,
     pub inshore: Vec2,
     pub phase: f32,
+    pub breaking: f32,
     pub swash: f32,
     pub swash_rate: f32,
     pub swash_accel: f32,
@@ -514,10 +553,12 @@ impl Shoaling {
         open: [1.0; OCEAN_WAVES],
         amplitude: 0.0,
         lean: 0.0,
+        skew: 0.0,
         k: 0.0,
         omega: 0.0,
         inshore: Vec2::ZERO,
         phase: 0.0,
+        breaking: 0.0,
         swash: 0.0,
         swash_rate: 0.0,
         swash_accel: 0.0,

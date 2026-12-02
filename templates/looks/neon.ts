@@ -23,13 +23,13 @@ export default file.look({
   Environment: {
     intensity: 0.09,
   },
-  // A black field: the sky drawn and lighting near black, so only the lines
-  // and what the game makes emissive glow.
+  // A black field: a sky with no air to scatter the sun, no stars and black
+  // land under it, so only the lines and what the game makes emissive glow.
   Sky: {
-    enabled: true,
-    zenith: [0, 0, 0],
-    horizon: [0.004, 0.002, 0.01],
-    ground: [0, 0, 0],
+    airDensity: 0,
+    haze: 0,
+    groundAlbedo: [0, 0, 0],
+    stars: 0,
   },
   // The art contract (docs/art.md §2.1), from the catalogue entry's palette and
   // assets: black plus 2 to 4 saturated hues; the line is the shape (geometry,

@@ -140,7 +140,6 @@ fn layer_one(scene: &mut RenderScene) {
         size: [0.45, 0.6],
         gravity: Vec3::ZERO,
         color: [0.1, 0.85, 0.15, 1.0],
-        blend: Some(og_render::ParticleBlend::Alpha),
         ..Default::default()
     });
     scene.effects.particles.push(og_render::ParticleSystem::new(

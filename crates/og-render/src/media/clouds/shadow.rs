@@ -15,13 +15,17 @@
 //!   which the march reads for the cloud over and under a sample that the
 //!   sky's and the ground's light cross (sky.wgsl `cloud_slab`; the Beer
 //!   maps, two layers each, and the skies are the six layers of the sky
-//!   group's `cloud_light`).
+//!   group's `cloud_light`);
+//! - each volumetric layer's bounds' first level (clouds/bounds.rs): the
+//!   heights its cloud's envelope stands between in each column, which the
+//!   march strides over empty air by.
 //!
 //! The field repeats every four tiles of the scale, so the maps tile over
 //! the world: the wind's drift and the eye's place only shift where they
 //! are read, and they are baked again only when the layers, the sun's
 //! height or the clouds' life move them a step.
 
+use super::bounds::CloudBounds;
 use super::{CLOUD_VEC4S, CloudNoise, CloudQuality, Clouds};
 use glam::{Vec2, Vec3};
 
@@ -46,6 +50,14 @@ const LIGHTS: u32 = 6;
 const BAKE_STEP: f32 = 1.0 / 36.0;
 /// The steps of the clouds' life the maps are baked at.
 const LIFE_STEPS: f64 = 512.0;
+/// The bands of rows a bake after the first is spread over, one a frame:
+/// a whole bake marches each column of two layers some hundred times, a
+/// dozen frames' worth of the sky's own march in one frame; in bands it
+/// is done in half a second, long before the clouds' life moves the next
+/// step (some two seconds at the default lifetime). Between two steps the
+/// clouds hardly change, so the band of the next bake meets the last's
+/// with no seam.
+const BAKE_BANDS: u32 = 32;
 
 /// The maps the frame groups bind and the ones the sky group binds (each a
 /// texel of nothing until a frame's clouds cast a shadow), what bakes
@@ -55,17 +67,28 @@ pub(crate) struct CloudShadow {
     pub view: wgpu::TextureView,
     /// The Beer shadow maps and the skies.
     pub light: wgpu::TextureView,
+    /// The layers' bounds.
+    pub bounds: CloudBounds,
     pass: Option<BakePass>,
     /// What the map was last baked from.
     baked: Option<Bake>,
     /// The frame's bake, planned ([`CloudShadow::update`]) and not yet
-    /// recorded ([`CloudShadow::encode`]).
-    pending: bool,
+    /// recorded ([`CloudShadow::encode`]): all its rows at once (`Whole`),
+    /// or its band of rows this frame.
+    pending: Option<Rows>,
     /// Whether the maps hold a bake.
     drawn: bool,
     /// The frame uniform's rows for this frame's shadow, when it has one
     /// ([`CloudShadow::rows`]).
     rows: Option<([f32; 4], f32)>,
+}
+
+/// The rows of the maps a frame bakes ([`BAKE_BANDS`]).
+#[derive(Clone, Copy, PartialEq)]
+enum Rows {
+    Whole,
+    /// The `k`th band.
+    Band(u32),
 }
 
 struct BakePass {
@@ -136,9 +159,10 @@ impl CloudShadow {
         CloudShadow {
             view: texture(device, 1, SHADOWS, FORMAT),
             light: texture(device, 1, LIGHTS, LIGHT_FORMAT),
+            bounds: CloudBounds::placeholder(device),
             pass: None,
             baked: None,
-            pending: false,
+            pending: None,
             drawn: false,
             rows: None,
         }
@@ -190,6 +214,7 @@ impl CloudShadow {
         if self.pass.is_none() {
             self.view = texture(device, SIDE, SHADOWS, FORMAT);
             self.light = texture(device, SIDE, LIGHTS, LIGHT_FORMAT);
+            self.bounds = CloudBounds::new(device);
             self.pass = Some(BakePass::new(device, frame));
         }
         let pass = self.pass.as_ref().expect("made above");
@@ -198,13 +223,27 @@ impl CloudShadow {
                 // Seed changed: invalidate stale maps until new noise + bake run.
                 self.drawn = false;
             }
-            crate::traffic::write_buffer(queue, &pass.uniform, 0, bytemuck::cast_slice(&bake.ray));
             self.baked = Some(bake);
-            self.pending = true;
+            // Maps of nothing (or of another seed) are baked whole at once;
+            // maps that hold the last step, in bands.
+            self.pending = Some(if self.drawn {
+                Rows::Band(0)
+            } else {
+                Rows::Whole
+            });
+        }
+        if let Some(rows) = self.pending {
+            let first = match rows {
+                Rows::Whole => 0,
+                Rows::Band(k) => k * SIDE / BAKE_BANDS,
+            };
+            let uniform = [bake.ray, [first as f32, 0.0, 0.0, 0.0]];
+            crate::traffic::write_buffer(queue, &pass.uniform, 0, bytemuck::cast_slice(&uniform));
         }
         // The maps hold a bake, or this frame's is recorded before its
         // passes (encode).
-        let held = self.drawn || (pass.pipeline.ready().is_some() && noise.drawing());
+        let held = self.drawn
+            || (pass.pipeline.ready().is_some() && self.bounds.ready() && noise.drawing());
         let strength = if world && to_light.y > 1e-3 {
             clouds.shadow()
         } else {
@@ -225,15 +264,22 @@ impl CloudShadow {
         noise: &CloudNoise,
         encoder: &mut crate::Encoder,
     ) {
-        let (true, Some(pass)) = (self.pending, &self.pass) else {
+        let (Some(rows), Some(pass)) = (self.pending, &self.pass) else {
             return;
         };
-        // Its pipeline is not ready, or the noise it reads is not drawn:
+        // Its pipelines are not ready, or the noise it reads is not drawn:
         // baked by a later frame (gpu/deferred.rs).
-        if pass.pipeline.ready().is_none() || !noise.drawn() {
+        if pass.pipeline.ready().is_none() || !self.bounds.ready() || !noise.drawn() {
             return;
         }
-        self.pending = false;
+        let (height, done) = match rows {
+            Rows::Whole => (SIDE, true),
+            Rows::Band(k) => (SIDE / BAKE_BANDS, k + 1 == BAKE_BANDS),
+        };
+        self.pending = match rows {
+            Rows::Band(k) if !done => Some(Rows::Band(k + 1)),
+            _ => None,
+        };
         self.drawn = true;
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cloud shadow"),
@@ -260,6 +306,10 @@ impl CloudShadow {
                     resource: wgpu::BindingResource::TextureView(&self.light),
                 },
                 wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&self.bounds.first),
+                },
+                wgpu::BindGroupEntry {
                     binding: 7,
                     resource: wgpu::BindingResource::TextureView(&noise.detail),
                 },
@@ -276,7 +326,11 @@ impl CloudShadow {
         compute.set_pipeline(pass.pipeline.wait());
         compute.set_bind_group(0, &pass.frame, &[]);
         compute.set_bind_group(1, &group, &[]);
-        compute.dispatch_workgroups(SIDE / 8, SIDE / 8, SHADOWS);
+        compute.dispatch_workgroups(SIDE / 8, height / 8, SHADOWS);
+        drop(compute);
+        if done {
+            self.bounds.encode(encoder);
+        }
     }
 
     /// The lit shaders' read of the shadows (the frame group's
@@ -381,6 +435,14 @@ impl BakePass {
                     },
                 ),
                 entry(
+                    5,
+                    wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: LIGHT_FORMAT,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                    },
+                ),
+                entry(
                     7,
                     wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
@@ -432,7 +494,7 @@ impl BakePass {
             device,
             &wgpu::BufferDescriptor {
                 label: Some("cloud shadow"),
-                size: 16,
+                size: 32,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             },

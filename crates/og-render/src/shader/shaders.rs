@@ -120,11 +120,22 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
     // The probe GI's trace and blend (gi_probes.rs).
     add("gi probes trace", crate::gi_probes::trace_source());
     add("gi probes blend", crate::gi_probes::blend_source());
+    // Auto exposure's incident meter (post/incident.rs).
+    add("incident meter", crate::post::incident::source());
     add("ssr", crate::ssr::source());
     add("ribbon", crate::ribbon_source());
     add("volumetric", crate::volumetric::source(true));
     // RenderDesc::volumetric's raymarch.
     add("volumetric raymarch", crate::volumetric::source(false));
+    // The light grid's reader on its own, until the effect modules read it.
+    add(
+        "froxel light",
+        format!(
+            "{}{}",
+            crate::FRAME_WGSL,
+            crate::froxel_light::FROXEL_LIGHT_WGSL
+        ),
+    );
     add("cookie", crate::area::cookie_source());
     add("shadow keep", crate::shadow_keep::source());
     add(
@@ -155,6 +166,7 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
     add("ibl", crate::ibl::ibl_source());
     add("cloud noise", crate::clouds::NOISE_WGSL.to_string());
     add("cloud shadow", crate::clouds::bake_source());
+    add("cloud bounds", crate::clouds::BOUNDS_WGSL.to_string());
     add("trails", crate::ribbons_gpu::WGSL.to_string());
     add("particle sprites", crate::particles_gpu::sprites_source());
     add("pack", crate::physical::PACK_WGSL.to_string());

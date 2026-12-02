@@ -114,5 +114,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-tktk01/textures/naihu"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

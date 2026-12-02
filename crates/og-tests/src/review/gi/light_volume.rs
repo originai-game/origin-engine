@@ -1,4 +1,4 @@
-//! The realtime light volume and a realtime reflection probe in an inn's
+//! A live irradiance region and a realtime reflection probe in an inn's
 //! room.
 
 use crate::registry::GfxScene;
@@ -12,14 +12,14 @@ use og_render::{
 /// The gazing balls' roughness, left to right: a mirror, glossy, rough.
 const BALLS: [f32; 3] = [0.02, 0.4, 0.7];
 
-/// A realtime light volume (`RealtimeLightVolume`, the probe GI's region) and a
+/// A live irradiance region (`IrradianceRegion`, the probe GI's region) and a
 /// realtime reflection probe (`ProbeMode::Realtime`) capturing the room it
 /// lights. A closed room of an inn lit by one lamp under its ceiling
 /// (its shadows drawn): limewashed plaster, an ochre-red wall on the left
 /// and a green one on the right, a plank floor, ceiling and beams, a
 /// stack of crates and an oak barrel; no environment light to speak of
 /// (a black background, intensity 0.05: a closed room's), so whatever
-/// lights the shade is the lamp's bounce. The light volume fills the room
+/// lights the shade is the lamp's bounce. The region fills the room
 /// (its box 0.3 short of the walls, floor and ceiling, its probes 1.35 m
 /// apart, a cell past it on every side) and traces every probe each frame:
 /// the shade takes the lamp's light off the walls, pink on the left, mint
@@ -27,7 +27,7 @@ const BALLS: [f32; 3] = [0.02, 0.4, 0.7];
 /// balls on broken columns' stumps across the middle of the frame, of
 /// roughness 0.02, 0.4 and 0.7, reflect the room as the probe captures it
 /// (every 8 ticks, the clock running as in a game, so it sees the room
-/// once the volume has lit it): red on their left, green on their right,
+/// once the region has lit it): red on their left, green on their right,
 /// the capture blurring with the roughness into the probes' own soft
 /// light with no step between them.
 pub(super) fn gi_light_volume(g: &mut GfxScene) -> Result<(), String> {
@@ -35,7 +35,7 @@ pub(super) fn gi_light_volume(g: &mut GfxScene) -> Result<(), String> {
     let sphere = scene.add_mesh(shapes::sphere(32, 24));
     // A painted room of an inn: limewashed plaster, an ochre-red wall on
     // the left and a green one on the right (their bounce is what the
-    // light volume carries), a plank floor and ceiling.
+    // region carries), a plank floor and ceiling.
     let plaster = |s: &mut RenderScene, tint: [f32; 3]| kit::surface_tinted(s, "stone", tint);
     let white = plaster(&mut scene, [1.15, 1.1, 1.0]);
     let red = plaster(&mut scene, [1.3, 0.22, 0.16]);
@@ -123,8 +123,8 @@ pub(super) fn gi_light_volume(g: &mut GfxScene) -> Result<(), String> {
     };
     scene
         .lighting
-        .light_volumes
-        .push(og_render::RealtimeLightVolume {
+        .live_regions
+        .push(og_render::IrradianceRegion {
             min: Vec3::new(-2.7, 0.15, -2.7),
             max: Vec3::new(2.7, 2.75, 2.7),
             spacing: 1.35,

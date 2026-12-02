@@ -30,7 +30,7 @@ use og_core::math;
 use og_draw::paint::{IMAGE_FILL, Paint, PaintBlend, PaintKind, PaintQuad};
 use og_env::force::Forces;
 use og_render_data::{
-    CpuParticles, EmitterHandle, EmitterShape, ParticleAlign, ParticleBlend, ParticleEmitter,
+    CpuParticles, EmitterHandle, EmitterShape, FxLook, ParticleAlign, ParticleEmitter,
     ParticleRender, ParticleSystem, SimulationSpace, TRAIL_POINTS, appearance, sheet_frames,
     trail_newest,
 };
@@ -146,7 +146,7 @@ impl Particles {
     /// The first line of `e` the UI does not draw, for the host's warning;
     /// `None` when all of it draws.
     pub(crate) fn undrawn(e: &ParticleEmitter) -> Option<&'static str> {
-        let checks: [(bool, &'static str); 14] = [
+        let checks: [(bool, &'static str); 13] = [
             (!matches!(e.render, ParticleRender::Billboard), "render"),
             (
                 matches!(
@@ -158,17 +158,16 @@ impl Particles {
             (e.wind != 0.0, "wind"),
             (e.force_fields != 0.0, "forceFields"),
             (e.collision.is_some(), "collision"),
-            (e.lit, "lit"),
-            (e.distortion != 0.0, "distortion"),
+            (
+                matches!(e.look(), FxLook::Distortion { .. }),
+                "look distortion",
+            ),
             (!e.sub_emitters.is_empty(), "subEmitter"),
             (!e.events.is_empty(), "events"),
             (e.effect.is_some(), "effect"),
             (e.array.is_some(), "array"),
             (e.sheet.blend, "sheet blend"),
-            (
-                e.blend == Some(ParticleBlend::Subtractive),
-                "subtractive blend",
-            ),
+            (e.look() == FxLook::Subtract, "look subtract"),
             (
                 matches!(
                     e.align,
@@ -229,12 +228,10 @@ impl Particles {
         let frames = sheet_frames(&e.sheet);
         let texture = e.texture.map(|t| t.to_bits());
         let local = e.space == SimulationSpace::Local;
-        let blend = match e.blend {
-            Some(ParticleBlend::Additive) => PaintBlend::Add as u32,
-            Some(ParticleBlend::Multiply) => PaintBlend::Multiply as u32,
-            None | Some(ParticleBlend::Alpha | ParticleBlend::Subtractive) => {
-                PaintBlend::Normal as u32
-            }
+        let blend = match e.look() {
+            FxLook::Emissive { opacity, .. } if opacity < 0.5 => PaintBlend::Add as u32,
+            FxLook::Multiply => PaintBlend::Multiply as u32,
+            _ => PaintBlend::Normal as u32,
         };
         for (slot, s) in self.sim.slots.iter().enumerate().filter(|(_, s)| s.alive()) {
             let ([w, h], color, rotation, frame) = appearance(e, s, frames);

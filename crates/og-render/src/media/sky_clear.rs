@@ -1,0 +1,125 @@
+//! The clear sky's light the clouds are lit by besides the sun (sky_look.wgsl
+//! `clear_sky_light`, `low_sky_light`): the sky as drawn without its clouds,
+//! integrated on the CPU over a few hemispheres. The live sky's capture holds
+//! the clouds themselves, and clouds lit by their own capture converged
+//! several times too dark (an overcast noon drawn as night).
+
+use crate::ProceduralSky;
+use glam::Vec3;
+
+/// CPU twin of `sky.wgsl` `sky_rolloff`: rolls off strongly saturated sky
+/// highlights while preserving hue, so clear-sky cloud ambient matches the
+/// drawn physical sky at sunset/sunrise instead of over-lighting clouds.
+fn sky_rolloff(c: Vec3, knee: f32, chroma: f32) -> Vec3 {
+    let m = c.x.max(c.y).max(c.z);
+    if m <= knee {
+        return c;
+    }
+    let saturation = 1.0 - c.x.min(c.y).min(c.z) / m;
+    let w = ramp(0.3, 0.7, saturation);
+    let rolled = knee + (m - knee) / (1.0 + (m - knee) / knee);
+    let over = ramp(knee, 3.0 * knee, m);
+    let exp = 1.0 + chroma * w * over;
+    let ratio = c / m;
+    let hue = Vec3::new(
+        ratio.x.max(0.0).powf(exp),
+        ratio.y.max(0.0).powf(exp),
+        ratio.z.max(0.0).powf(exp),
+    );
+    mix3(c, hue * rolled, w)
+}
+
+/// The clear sky's radiance along unit `d` as the sky pass draws it
+/// (sky.wgsl `sky_physical_look`) without the sun's disc, the stars or the
+/// moon's disc: the air's scattering of the sun and the moon and the
+/// night's floor, rolled off as the sky is.
+fn clear_sky(p: &ProceduralSky, d: Vec3) -> Vec3 {
+    let air = &p.sky.air;
+    let sun = p.sun_direction.normalize_or(Vec3::Y);
+    let moon = p.moon_light();
+    let moonlit = if moon == Vec3::ZERO {
+        Vec3::ZERO
+    } else {
+        air.radiance(air.altitude, d, p.sky.moon_toward(sun), 8) * moon
+    };
+    let raw =
+        air.radiance(air.altitude, d, sun, 8) * p.sun_light + moonlit + air.night.max(Vec3::ZERO);
+    sky_rolloff(raw, 0.6, 0.8)
+}
+
+/// The clear sky's light on surfaces facing overhead, then horizontally
+/// towards the sun's bearing, away from it and across it: the cosine
+/// weighted mean of [`clear_sky`] over each hemisphere (the irradiance over
+/// π, as the image-based light holds it), by a fixed quadrature of three
+/// rings of eight. What the clouds are lit by besides the sun (sky_look.wgsl
+/// `clear_sky_light`): the sky above and around them, which holds no
+/// clouds.
+fn clear_sky_light(p: &ProceduralSky) -> [Vec3; 4] {
+    let s = p.sun_direction.normalize_or(Vec3::Y);
+    let toward = Vec3::new(s.x, 0.0, s.z).normalize_or(Vec3::Z);
+    let across = Vec3::new(-toward.z, 0.0, toward.x);
+    [Vec3::Y, toward, -toward, across].map(|n| clear_sky_mean(p, n))
+}
+
+/// Cached `(clear_sky_light, clear_sky_mean(NEG_Y))` keyed by the exact
+/// sky: 120 CPU atmosphere marches a frame spared while the sky and the sun
+/// hold still.
+pub(crate) fn clear_sky_light_cached(p: &ProceduralSky) -> ([Vec3; 4], Vec3) {
+    const CAP: usize = 8;
+    type Entry = (ProceduralSky, ([Vec3; 4], Vec3));
+    static CACHE: std::sync::Mutex<Vec<Entry>> = std::sync::Mutex::new(Vec::new());
+    {
+        let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = cache.iter().position(|(k, _)| k == p) {
+            let entry = cache.remove(i);
+            let out = entry.1;
+            cache.push(entry);
+            return out;
+        }
+    }
+    let out = (clear_sky_light(p), clear_sky_mean(p, Vec3::NEG_Y));
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(i) = cache.iter().position(|(k, _)| k == p) {
+        let entry = cache.remove(i);
+        let existing = entry.1;
+        cache.push(entry);
+        return existing;
+    }
+    if cache.len() >= CAP {
+        cache.remove(0);
+    }
+    cache.push((*p, out));
+    out
+}
+
+/// The cosine weighted mean of [`clear_sky`] over the hemisphere about unit
+/// `n` ([`clear_sky_light`]). About straight down it is what lies under
+/// the horizon: the ground the sky draws there, which a surface facing
+/// the horizon takes half of its light from (sky_look.wgsl
+/// `low_sky_light` takes it out again).
+fn clear_sky_mean(p: &ProceduralSky, n: Vec3) -> Vec3 {
+    let t = if n.y.abs() > 0.5 { Vec3::X } else { Vec3::Y };
+    let b = n.cross(t).normalize();
+    let t = b.cross(n);
+    let (mut sum, mut weight) = (Vec3::ZERO, 0.0);
+    for theta in [15.0f32, 45.0, 75.0] {
+        let (st, ct) = theta.to_radians().sin_cos();
+        for k in 0..8 {
+            let (sp, cp) = (k as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+            let d = (n * ct + (t * cp + b * sp) * st).normalize();
+            let w = ct * st;
+            sum += clear_sky(p, d) * w;
+            weight += w;
+        }
+    }
+    sum / weight
+}
+
+fn mix3(a: Vec3, b: Vec3, t: f32) -> Vec3 {
+    a + (b - a) * t.clamp(0.0, 1.0)
+}
+
+fn ramp(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}

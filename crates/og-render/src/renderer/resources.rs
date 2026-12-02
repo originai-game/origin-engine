@@ -392,7 +392,7 @@ pub(crate) const PALETTE_BYTES: u64 =
 /// background scaled (as bits, so a key compares exactly).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum EnvironmentKey {
-    Sky(ProceduralSky),
+    Sky(crate::ProceduralSky),
     /// The per-pixel sky's (`Background::Procedural`): made once, then
     /// kept up to date by the live sky's capture (`sky_capture.rs`), not
     /// remade when the sky changes.
@@ -521,7 +521,8 @@ pub(crate) struct SkinnedFrame {
 /// ones', made with every feature, always carry it. The physical pipelines
 /// are keyed the same (`physical.rs`).
 pub(crate) type PbrKey = (Faces, bool, bool, bool);
-/// The shadow pipelines: (side, skinned, dissolving).
+/// The shadow pipelines: (side, skinned, cutting texels:
+/// [`Batch::shadow_cut`], or a simulated surface's).
 pub(crate) type ShadowKey = (Faces, bool, bool);
 /// What a lit pass's draws switch pipelines on: (side, blended, effects,
 /// material shader, physical, lean, dissolve, compact, array).
@@ -572,6 +573,14 @@ pub(crate) struct DrawList {
 }
 
 impl Batch {
+    /// Whether its casters cut texels in the shadow passes (the material
+    /// group bound, a fragment stage): dissolving or alpha-tested, or
+    /// blended or transmissive, whose shadow is alpha-hashed
+    /// (`material::casts_hashed`).
+    pub(crate) fn shadow_cut(&self) -> bool {
+        self.dissolve || self.transparent
+    }
+
     /// Whether one of its instances may touch the volume inside `planes`
     /// ([`instances::reaches`]): false where a GPU cull of that volume
     /// keeps none of them, so its draw there would draw nothing.
@@ -606,7 +615,7 @@ pub(crate) fn indirect_list(
 }
 
 /// The frame's lighting every lit pass binds: the frame uniform, the light
-/// tables and clusters, the light volumes, the IBL and environment, the
+/// tables and clusters, the irradiance field, the IBL and environment, the
 /// decals, and the effect buffer and groups.
 pub(crate) struct Lights {
     pub(crate) frame_buffer: wgpu::Buffer,
@@ -618,11 +627,12 @@ pub(crate) struct Lights {
     /// tables repeat.
     pub(crate) records: Vec<frame::LightGpu>,
     pub(crate) clusters: clusters::ClusterBuilder,
-    /// The static lights' far field (`static_far.rs`).
-    pub(crate) static_far: static_far::StaticFar,
-    /// Baked lighting: lightmap pages and uvs, the light volumes' buffer
-    /// (frame binding 10).
+    /// Baked lighting: lightmap pages and uvs.
     pub(crate) lightmaps: lightmap::Lightmaps,
+    /// The irradiance field: its buffer (frame binding 8, with the sky's
+    /// harmonics and the reflection probes' table) and its moments atlas
+    /// (frame binding 4; field.rs).
+    pub(crate) field: field::Field,
     /// The rect lights' LTC table (frame binding 11).
     pub(crate) ltc: wgpu::Buffer,
     /// A sea's caustics grid (W2, `water::caustic_buffer`), in the frame group.
@@ -664,14 +674,14 @@ pub(crate) struct Lights {
 /// What a frame group made beside the environment's binds
 /// ([`Renderer::frame_entries`]), by identity: the environment's own group
 /// (made again when what it shares with them changes), its layout, the
-/// uniform's buffer and offset, the reflection atlas, the reflections'
-/// read, the cloud shadow, the shadow atlas, the cookies, the light
-/// tables, the light volumes, the caustics grid and the OIT lists' arena.
+/// uniform's buffer and offset, the reflection atlas, the field's moments,
+/// the reflections' read, the cloud shadow, the shadow atlas, the cookies,
+/// the light tables, the field, the caustics grid and the OIT lists' arena.
 pub(crate) type FrameGroupKey = (
     wgpu::BindGroup,
     wgpu::BindGroupLayout,
     (wgpu::Buffer, u64),
-    [wgpu::TextureView; 5],
+    [wgpu::TextureView; 6],
     [wgpu::Buffer; 3],
     Option<wgpu::Buffer>,
 );
@@ -727,20 +737,12 @@ impl Lights {
         budget: frame::LocalShadowBudget,
     ) -> (Vec<frame::LightGpu>, Vec<frame::LocalShadow>, u32) {
         self.clusters.build(&scene.lighting.lights, view);
-        let (mut gpu, shadows, dropped) = frame::local_lights(
+        let (gpu, shadows, dropped) = frame::local_lights(
             &scene.lighting.lights,
             &self.clusters.kept,
             position,
             budget,
         );
-        // A far light's record says how far its diffuse light is shaded per
-        // pixel (`static_far.rs`).
-        let far = static_far::far_lights(scene, self.clusters.skip_rects);
-        for (record, i) in gpu.iter_mut().zip(&self.clusters.kept) {
-            if far.binary_search(i).is_ok() {
-                record.source[1] = scene.lighting.static_reach;
-            }
-        }
         (gpu, shadows, dropped)
     }
 
@@ -833,18 +835,19 @@ pub(crate) struct ReflectionTargets {
     pub(crate) warned_planar: bool,
 }
 
-/// The strips' resources: their two pipelines, shader, vertex buffer and sampler, hook caches, and the CPU and GPU trails.
+/// The strips' resources: their pipelines (one a look), shader, vertex buffer and sampler, hook caches, and the CPU and GPU trails.
 pub(crate) struct StripState {
-    pub(crate) ribbon_pipelines: [Sampled<wgpu::RenderPipeline>; 2],
+    pub(crate) ribbon_pipelines: [Sampled<wgpu::RenderPipeline>; 5],
     pub(crate) ribbon_pl: wgpu::PipelineLayout,
     pub(crate) strip_pl: Option<wgpu::PipelineLayout>,
-    pub(crate) additive: wgpu::BlendState,
     pub(crate) hook_modules: HashMap<usize, wgpu::ShaderModule>,
-    /// Hooked strip pipelines keyed by `(points, alpha_idx, samples, hook)`.
-    pub(crate) hook_pipelines: HashMap<(bool, usize, u32, usize), Deferred<wgpu::RenderPipeline>>,
+    /// Hooked strip pipelines keyed by `(points, look, samples, hook)`.
+    pub(crate) hook_pipelines:
+        HashMap<(bool, ribbons::StripLook, u32, usize), Deferred<wgpu::RenderPipeline>>,
     /// Their marks in the reactive target (post/reactive.rs), keyed by
-    /// `(points, alpha_idx, hook)`.
-    pub(crate) reactive: crate::post::reactive::Pipelines<(bool, usize, Option<usize>)>,
+    /// `(points, look, hook)`.
+    pub(crate) reactive:
+        crate::post::reactive::Pipelines<(bool, ribbons::StripLook, Option<usize>)>,
     pub(crate) ribbon_buffer: wgpu::Buffer,
     pub(crate) ribbon_sampler: wgpu::Sampler,
     pub(crate) ribbon_shader: deferred::Module,
@@ -971,7 +974,7 @@ pub(crate) struct WorldRenderers {
     /// draws a terrain).
     pub(crate) terrain_fx: terrain::fx::TerrainFx,
     pub(crate) scatter: OnDemand<scatter::ScatterRenderer>,
-    pub(crate) grass: OnDemand<grass::GrassRenderer>,
+    pub(crate) grass: OnDemand<blades::GrassRenderer>,
     /// What covers the ground around the camera (cover/field.rs), which
     /// the terrain, the blades and the far canopy read.
     pub(crate) cover_field: crate::systems::cover::field::CoverField,

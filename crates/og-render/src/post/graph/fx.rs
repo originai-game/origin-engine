@@ -27,8 +27,9 @@ impl BindCx<'_> {
                 tex(self.gbuffer()),
                 tex(b),
                 wgpu::BindingResource::Sampler(&self.passes.nearest_sampler),
-                self.probes.as_entire_binding(),
+                self.field.0.as_entire_binding(),
                 tex(d_mips),
+                tex(self.field.1),
             ],
         )
     }

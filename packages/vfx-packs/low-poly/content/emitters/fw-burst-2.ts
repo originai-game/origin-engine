@@ -62,7 +62,10 @@ export default file.particles({
     "kind": "mesh",
     "mesh": ref("base/vfx/low-poly/models/star")
   },
-  "blend": "alpha",
+  "look": {
+    "kind": "emissive",
+    "opacity": 1
+  },
   "trail": {
     "lifetime": 0.18,
     "width": 0.4

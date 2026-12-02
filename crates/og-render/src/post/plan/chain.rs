@@ -29,9 +29,6 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                     "bloom.0"
                 });
             }
-            if has(FramePass::GodRaysResolve) {
-                reads.push("god.resolve");
-            }
             if has(FramePass::FlareBlurY) {
                 reads.push("flare");
             }

@@ -65,7 +65,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "alpha",
+        "look": {"kind": "emissive", "opacity": 1},
         "color": [
           1,
           1,
@@ -165,7 +165,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "alpha",
+        "look": {"kind": "emissive", "opacity": 1},
         "color": [
           1,
           1,
@@ -265,7 +265,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "alpha",
+        "look": {"kind": "emissive", "opacity": 1},
         "color": [
           1,
           1,
@@ -365,7 +365,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "alpha",
+        "look": {"kind": "emissive", "opacity": 1},
         "color": [
           1,
           1,
@@ -523,7 +523,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "alpha",
+        "look": {"kind": "emissive", "opacity": 1},
         "color": [
           1,
           1,
@@ -635,7 +635,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "alpha",
+        "look": {"kind": "emissive", "opacity": 1},
         "color": [
           1,
           1,
@@ -747,7 +747,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "alpha",
+        "look": {"kind": "emissive", "opacity": 1},
         "color": [
           1,
           1,
@@ -859,7 +859,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "alpha",
+        "look": {"kind": "emissive", "opacity": 1},
         "color": [
           1,
           1,
@@ -1000,7 +1000,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "alpha",
+        "look": {"kind": "emissive", "opacity": 1},
         "color": [
           1,
           1,
@@ -1112,7 +1112,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "alpha",
+        "look": {"kind": "emissive", "opacity": 1},
         "color": [
           1,
           1,
@@ -1224,7 +1224,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "alpha",
+        "look": {"kind": "emissive", "opacity": 1},
         "color": [
           1,
           1,
@@ -1336,7 +1336,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "alpha",
+        "look": {"kind": "emissive", "opacity": 1},
         "color": [
           1,
           1,

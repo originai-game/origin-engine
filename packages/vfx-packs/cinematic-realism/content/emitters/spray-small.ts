@@ -5,7 +5,6 @@ export default file.particles({
     "kind": "velocity",
     "stretch": 0.019999999552965164
   },
-  "blend": "alpha",
   "bursts": [
     {
       "count": 32,
@@ -21,9 +20,9 @@ export default file.particles({
     "friction": 0
   },
   "color": [
-    0.8799999952316284,
-    0.9399999976158142,
-    1,
+    0.66,
+    0.705,
+    0.75,
     1
   ],
   "colorOverLife": [

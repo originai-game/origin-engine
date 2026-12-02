@@ -24,7 +24,7 @@ export default file.vfx({
           0.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.0,
       "velocity": [
@@ -50,7 +50,7 @@ export default file.vfx({
           0.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 1.675,
       "velocity": [
@@ -76,7 +76,7 @@ export default file.vfx({
           0.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 3.35,
       "velocity": [
@@ -102,7 +102,7 @@ export default file.vfx({
           0.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 5.025,
       "velocity": [
@@ -128,7 +128,7 @@ export default file.vfx({
           0.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.0,
       "velocity": [
@@ -154,7 +154,7 @@ export default file.vfx({
           0.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 1.675,
       "velocity": [
@@ -180,7 +180,7 @@ export default file.vfx({
           0.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 3.35,
       "velocity": [
@@ -206,7 +206,7 @@ export default file.vfx({
           0.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 5.025,
       "velocity": [

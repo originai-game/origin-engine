@@ -105,5 +105,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-andrewfm01/textures/glow"
   },
-  "blend": "alpha"
+  "look": {"kind": "emissive", "opacity": 1}
 });

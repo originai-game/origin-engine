@@ -46,9 +46,10 @@ impl Renderer {
             crate::shadow_atlas::compare_layout_entry(2, wgpu::ShaderStages::FRAGMENT),
             // The reflection atlas (reflection_atlas.rs): the environment's
             // and every reflection probe's light in one texture slot.
-            // Binding 4 is free.
             reflection_atlas::layout_entry(3, wgpu::ShaderStages::FRAGMENT),
-            tex2d(5),
+            // The irradiance field's moments (field_moments.rs): its live
+            // probes' visibility, a bilinear read each.
+            field_moments::layout_entry(4, wgpu::ShaderStages::FRAGMENT),
             wgpu::BindGroupLayoutEntry {
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ..sampler_entry(6, wgpu::SamplerBindingType::Filtering)
@@ -57,11 +58,11 @@ impl Renderer {
             // pipelines keep their sixteen texture slots and within
             // WebGPU compatibility mode's four storage buffers.
             clusters::layout_entry(),
-            // Baked light volumes, the probe GI, the sky's harmonics and the
-            // reflection probes' table, and the rect lights' LTC table
-            // (lightmap.rs, sky_sh.rs, reflection_atlas.rs, area.rs):
-            // buffers, as the light tables.
-            lightmap::probe_layout_entry(),
+            // The irradiance field, the sky's harmonics and the reflection
+            // probes' table, and the rect lights' LTC table (field.rs,
+            // sky_sh.rs, reflection_atlas.rs, area.rs): buffers, as the
+            // light tables.
+            field::layout_entry(),
             area::ltc_layout_entry(),
             // A sea's caustics (W2, water.rs `Caustics`): a uniform, as the
             // storage buffers a lit pipeline may bind are spent.
@@ -104,8 +105,8 @@ impl Renderer {
                 // blends towards (the sky cube again without a map).
                 texture_entry(4, true, wgpu::TextureViewDimension::Cube),
                 texture_entry(5, true, wgpu::TextureViewDimension::Cube),
-                // The aurora's footprint and table (aurora.rs), read with
-                // the frame group's IBL sampler.
+                // The aurora's curtains, table and strip (aurora/map.rs),
+                // read with the frame group's IBL sampler.
                 texture_entry(6, true, wgpu::TextureViewDimension::D2),
                 // The clouds' detail volume and map's two layers (clouds.rs)
                 // and their Beer shadow maps and skies (clouds/shadow.rs).
@@ -114,6 +115,8 @@ impl Renderer {
                 texture_entry(9, true, wgpu::TextureViewDimension::D2Array),
                 // Hillaire 2020 Sky-View LUT (media/sky_lut.rs).
                 texture_entry(10, true, wgpu::TextureViewDimension::D2),
+                // The clouds' bounds (clouds/bounds.rs).
+                texture_entry(11, false, wgpu::TextureViewDimension::D2Array),
             ],
         });
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

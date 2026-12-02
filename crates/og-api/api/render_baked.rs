@@ -1,6 +1,6 @@
 #![og::part(render)]
 
-/// How the device draws Fog.volumetric (RenderCapabilities.volumetricFog).
+/// How the device draws the volumetric fog (RenderCapabilities.volumetricFog).
 pub enum VolumetricFog {
     /// A grid of view-aligned cells over the camera's frustum (160 by 90 by 64, slices deepening quadratically) lit in compute by the sun through its cascades and by the clustered lights through their shadows and cookies (eight samples a cell), integrated front to back: what the engine draws with.
     froxel,
@@ -41,29 +41,37 @@ pub struct RectLight {
     pub mobility: LightMobility,
 }
 
-/// A box of baked light probes (an irradiance volume): og bake lightmaps traces the light arriving from the scene at a grid of points spacing metres apart inside it. Every surface drawn inside it without a lightmap takes its ambient light from the probes instead of the sky's, fading out over og.Volume.fade past the box's faces.
-/// The box is the og.Volume on its entity, as the world's axes bound it; without one it has no box and nothing is baked. Unbaked, it lights nothing and og doctor --project names the scene.
+/// A box of irradiance probes: every surface drawn inside it without a lightmap takes its ambient light (the sky's, bounced by the scene and occluded by it) from the probes, over GlobalIllumination's probes round the camera and the sky's light, fading out one probe spacing past the box's faces. The smallest box holding a point wins.
+/// The box is the og.Volume on its entity, as the world's axes bound it; without one it has no box and nothing is baked or drawn. og bake lightmaps traces the light arriving at a grid of points spacing metres apart inside it, whatever its update; unbaked, a baked region lights nothing and og doctor --project names the scene. A box that would take more than 32 probes a side or 4096 in all is given a coarser spacing. Up to eight regions are drawn, the nearest the camera.
 #[og::component]
-pub struct LightVolume {
-    /// The most distance between neighbouring probes (the box is divided evenly, with probes on its faces; at most 64 a side).
+pub struct IrradianceRegion {
+    /// The most distance between neighbouring probes.
     #[og::default(1)]
     #[og::min(0.1)]
     #[og::max(16)]
     #[og::unit(m)]
     pub spacing: f32,
-}
-
-/// Relights the LightVolume on the same entity while the game runs, as a region of the probe GI fixed over its box: its probes trace the scene each frame (a share of them when the regions hold more than 2048 probes), following moving lights, doors and the sun, gaining a bounce each frame, and win over the camera's GI cascades and the box's baked probes, fading out one probe spacing past the box. Shiny surfaces inside see the probes' occlusion of the sky. A box that would take more than 32 probes a side or 4096 in all is given a coarser spacing.
-/// While GlobalIllumination.allowed is false, or on a device without compute shaders (WebGL2), the box takes its LightVolume's baked probes, else the sky's. Static models keep their lightmaps. Up to eight volumes are drawn. Presentation only; a world that never names it keeps its type table, saves and hash.
-#[og::component]
-#[og::split(render3d)]
-pub struct RealtimeLightVolume {
-    /// A multiplier on the light its probes take off the surfaces around them; 1 is physical. The sky's light and emissive surfaces' are not scaled.
+    /// Whether its probes keep their bake (baked, the default) or are traced again while the game runs (live).
+    #[og::default(baked)]
+    pub update: RegionUpdate,
+    /// While live: a multiplier on the light its probes take off the surfaces around them; 1 is physical. The sky's light and emissive surfaces' are not scaled.
     #[og::default(1)]
     #[og::min(0)]
     #[og::tunable]
     pub intensity: f32,
 }
+
+/// How an IrradianceRegion's probes follow the game.
+pub enum RegionUpdate {
+    /// As og bake lightmaps traced them: the static scene's light, drawn on every device.
+    baked,
+    /// Traced again while the game runs, as GlobalIllumination's probes are (a share of them each frame when the live regions hold more than 2048 probes): they follow moving lights, doors and the sun, gaining a bounce each frame, and shiny surfaces inside see their occlusion of the sky. Where nothing is traced (GlobalIllumination.allowed false, or a device without compute shaders: WebGL2) the region draws its bake.
+    live,
+}
+
+/// A RegionUpdate field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = RegionUpdate)]
+pub struct RegionUpdate;
 
 /// One instantiated scene's baked lighting, as og.render.bakedLighting reports it.
 pub struct BakedScene {
@@ -79,13 +87,13 @@ pub struct BakedScene {
     pub pages: u32,
     /// The pages' side in texels.
     pub texels: u32,
-    /// LightVolume grids its dynamic objects sample.
+    /// Baked IrradianceRegion grids its dynamic objects sample.
     pub volumes: u32,
-    /// Probes in those volumes.
+    /// Probes in those grids.
     pub probes: u32,
 }
 
-/// The baked lighting of every scene instantiated in the world, in instantiation order: whether it is drawn, and why not. A scene with no static model and no LightVolume is not listed.
+/// The baked lighting of every scene instantiated in the world, in instantiation order: whether it is drawn, and why not. A scene with no static model and no IrradianceRegion is not listed.
 pub fn bakedLighting(
     /// The world asked.
     world: World,

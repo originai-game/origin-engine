@@ -5,7 +5,10 @@ export default file.particles({
     -25,
     25
   ],
-  "blend": "alpha",
+  "look": {
+    "kind": "emissive",
+    "opacity": 1
+  },
   "bursts": [
     {
       "count": 10,

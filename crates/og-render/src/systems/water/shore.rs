@@ -1,11 +1,27 @@
-//! A sea's seabed as the renderer draws it: its texture (the form map the
-//! surface and the clipmap's fill shoal the waves by, the foam field's
-//! surf), and the shore its surf wets (`FrameUniform::caustics` rows 4-5
-//! and `FrameUniform::shore_mask`, weather_surface.wgsl `shore_wetness`).
+//! The shore as the renderer draws it: a sea's seabed texture (the form map
+//! the surface and the clipmap's fill shoal the waves by, the foam field's
+//! surf), and the shores the water wets (`FrameUniform::shores` and
+//! `FrameUniform::shore_mask`, weather_surface.wgsl `shore_wetness`).
+//!
+//! What stands above a body's rest level by less than its shore's wet
+//! height is wet: darkened as its pores fill, and under the swash's film
+//! (the lower part, up to the height the waves run up) glossy too. Over a
+//! seabed the wet height is the trains' swash's, Hunt's run-up over the
+//! beach's own slope there (`og_env::shore::ShoreTrains::run_up`): the
+//! film to the run-up of the waves' groups at their mean, the damp sand to
+//! twice it, where the higher swashes of the last minutes reached and the
+//! sand is draining. The mask over the seabed carries the local share of it
+//! and keeps the basins inland of the sea's own water dry. Without a
+//! seabed (a sea's rocks, a lake's banks) the water laps its shore by half
+//! its significant height, a still pond's by its meniscus' few centimetres,
+//! within the body's rectangle. A river's surface slopes with its course:
+//! its banks are left to its contact foam. The frame wets the [`SHORES`]
+//! bodies nearest the eye.
 
 use super::body::{WaterBody, WaterForm, WaterShore};
 use glam::{Vec2, Vec3};
-use std::sync::Arc;
+use og_env::ocean::{Shore, ShoreTrains};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 /// The seabed of `body`, a sea with one.
 pub(super) fn sea_shore(body: &WaterBody) -> Option<&WaterShore> {
@@ -57,186 +73,268 @@ pub(super) fn shore_texture(
     t.create_view(&Default::default())
 }
 
-/// How much a wet shore is darkened at full wetness (weather_surface.wgsl:
-/// a porous surface's albedo times 1 - 0.7 of this; wet sand is about half
-/// as bright as dry).
-const SHORE_WET: f32 = 0.7;
+/// How many shores the frame wets ([`shores`]).
+pub(crate) const SHORES: usize = 4;
 
-/// Side resolution of the packed 4-bit coastal proximity mask in
-/// `FrameUniform::shore_mask` (64 × 64 × 4 bits = 2048 bytes).
-const SHORE_MASK_RES: usize = 64;
+/// How a shore entry is gated: by the seabed sea's mask, or by its
+/// rectangle alone (weather_surface.wgsl `shore_wetness`).
+const GATE_MASK: f32 = 1.0;
+const GATE_RECT: f32 = 2.0;
 
-/// The shore the first sea with a seabed wets (W1, weather_surface.wgsl
-/// `shore_wetness`): its rest level, the band its surf runs up (half the
-/// sea's significant height times the trains' strength, the run-up of a
-/// gentle beach: Stockdon et al. 2006's R2 ≈ 0.4–0.6 Hs), how wet; and the
-/// seabed's xz rectangle in the frame. Zero without one.
-pub(super) fn shore_wet(bodies: &[WaterBody]) -> [[f32; 4]; 2] {
-    let Some((w, s)) = bodies.iter().find_map(|w| Some((w, sea_shore(w)?))) else {
-        return [[0.0; 4]; 2];
-    };
-    let at = w.transform.transform_point3(Vec3::ZERO);
-    // The trains' amplitude is a quarter of Hs times their strength.
-    let band = (2.0 * s.trains.amplitude).max(0.15);
+/// The damp sand's height over the swash's film's ([`shores`]).
+const DAMP_OVER_FILM: f32 = 2.0;
+
+/// A still body's meniscus and lap (m): the least wet height of a shore.
+const LAP: f32 = 0.03;
+
+/// Side resolution of the seabed sea's mask (`FrameUniform::shore_mask`:
+/// 64 × 64 × 4 bits = 2048 bytes).
+const MASK_RES: usize = 64;
+
+/// The seabed sea whose shore the mask holds: the first with a seabed.
+fn masked_sea(bodies: &[WaterBody]) -> Option<(usize, &WaterShore)> {
+    bodies
+        .iter()
+        .enumerate()
+        .find_map(|(i, b)| Some((i, sea_shore(b)?)))
+}
+
+/// The shores the frame wets (`FrameUniform::shores`): for each of the
+/// [`SHORES`] bodies nearest `eye` (frame) but rivers, its rest level, its
+/// wet and film heights over it and its gate, then its xz rectangle (the
+/// seabed's for the masked sea). Zero rows past them.
+pub(crate) fn shores(
+    bodies: &[WaterBody],
+    wind: Option<&crate::Wind>,
+    eye: Vec3,
+) -> [[f32; 4]; 2 * SHORES] {
+    let masked = masked_sea(bodies);
+    let mut found: Vec<(f32, [[f32; 4]; 2])> = bodies
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| !matches!(b.form, WaterForm::River(_)))
+        .map(|(i, b)| {
+            let (_, at, mut lo, mut hi) = super::extent::surface(b);
+            let (gate, film) = match masked {
+                Some((m, s)) if m == i => {
+                    (lo, hi) = seabed_rect(s);
+                    (GATE_MASK, sea_mask(s).film)
+                }
+                _ => {
+                    let h = super::waves::significant_height(b, wind);
+                    (GATE_RECT, 0.5 * (LAP + 0.5 * h))
+                }
+            };
+            let p = Vec2::new(eye.x, eye.z);
+            let off = (p.clamp(lo, hi) - p).length();
+            (
+                off,
+                [
+                    [at.y, film * DAMP_OVER_FILM, film, gate],
+                    [lo.x, lo.y, hi.x, hi.y],
+                ],
+            )
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut rows = [[0.0; 4]; 2 * SHORES];
+    for (k, (_, e)) in found.into_iter().take(SHORES).enumerate() {
+        rows[2 * k] = e[0];
+        rows[2 * k + 1] = e[1];
+    }
+    rows
+}
+
+/// The seabed's xz rectangle in the frame.
+fn seabed_rect(s: &WaterShore) -> (Vec2, Vec2) {
     let hi = s.origin
         + Vec2::new(
             (s.field.columns.max(1) - 1) as f32,
             (s.field.rows.max(1) - 1) as f32,
         ) * s.field.cell;
-    [
-        [at.y, band, SHORE_WET, 1.0],
-        [s.origin.x, s.origin.y, hi.x, hi.y],
-    ]
+    (s.origin, hi)
 }
 
-/// Ocean-connected coastal horizontal proximity mask for `weather_surface.wgsl`
-/// `shore_wetness`: 64×64 4-bit values packed into `[[u32; 4]; 128]`.
-///
-/// Flood-fills wet (`depth > 0`) cells connected to the seabed grid's open
-/// boundary so inland basins/valleys that happen to dip below sea level stay
-/// dry instead of turning dark and glossy. Cached per `(Shore, band)`.
+/// The seabed sea's mask (`FrameUniform::shore_mask`): 64 × 64 4-bit
+/// shares of its wet height, zero without one.
 pub(crate) fn shore_wet_mask(bodies: &[WaterBody]) -> [[u32; 4]; 128] {
-    use std::collections::VecDeque;
-    use std::sync::{Mutex, OnceLock, Weak};
+    masked_sea(bodies).map_or([[0; 4]; 128], |(_, s)| sea_mask(s).packed)
+}
 
-    type CacheEntry = (Weak<og_env::ocean::Shore>, u32, [[u32; 4]; 128]);
-    static CACHE: OnceLock<Mutex<Vec<CacheEntry>>> = OnceLock::new();
+/// A seabed sea's wet shore: the mask and the swash's highest film (m).
+#[derive(Clone, Copy)]
+struct SeaMask {
+    packed: [[u32; 4]; 128],
+    film: f32,
+}
 
-    let Some(s) = bodies.iter().find_map(sea_shore) else {
-        return [[0; 4]; 128];
-    };
-    let band = (2.0 * s.trains.amplitude).max(0.15);
-    let band_bits = band.to_bits();
+/// [`sea_mask_of`] for `s`, kept while its seabed lives and its trains are
+/// the same.
+fn sea_mask(s: &WaterShore) -> SeaMask {
+    type Entry = (Weak<Shore>, ShoreTrains, SeaMask);
+    static CACHE: OnceLock<Mutex<Vec<Entry>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(Vec::new()));
-    if let Ok(mut guard) = cache.lock() {
-        guard.retain(|(w, _, _)| w.strong_count() > 0);
-        if let Some((_, _, mask)) = guard.iter().find(|(w, b, _)| {
-            *b == band_bits && w.upgrade().is_some_and(|arc| Arc::ptr_eq(&arc, &s.field))
+    if let Ok(mut held) = cache.lock() {
+        held.retain(|(w, _, _)| w.strong_count() > 0);
+        if let Some((_, _, m)) = held.iter().find(|(w, t, _)| {
+            *t == s.trains && w.upgrade().is_some_and(|f| Arc::ptr_eq(&f, &s.field))
         }) {
-            return *mask;
+            return *m;
         }
     }
+    let m = sea_mask_of(&s.field, &s.trains);
+    if let Ok(mut held) = cache.lock() {
+        if held.len() >= 4 {
+            held.remove(0);
+        }
+        held.push((Arc::downgrade(&s.field), s.trains, m));
+    }
+    m
+}
 
-    let cols = s.field.columns as usize;
-    let rows = s.field.rows as usize;
-    let mask = if cols < 2 || rows < 2 || s.field.texels.len() < cols * rows {
-        [[u32::MAX; 4]; 128]
-    } else {
-        const N: usize = SHORE_MASK_RES;
-        let mut wet = [false; N * N];
-        for gz in 0..N {
-            let r0 = (gz * rows) / N;
-            let r1 = (((gz + 1) * rows) / N).max(r0 + 1).min(rows);
-            for gx in 0..N {
-                let c0 = (gx * cols) / N;
-                let c1 = (((gx + 1) * cols) / N).max(c0 + 1).min(cols);
-                let mut any_wet = false;
-                'block: for r in r0..r1 {
-                    let row_off = r * cols;
-                    for c in c0..c1 {
-                        if s.field.texels[row_off + c].x > 0.0 {
-                            any_wet = true;
-                            break 'block;
-                        }
-                    }
-                }
-                wet[gz * N + gx] = any_wet;
-            }
-        }
-        // Flood-fill wet cells reachable from the seabed rectangle's outer edges.
-        let mut ocean = [false; N * N];
-        let mut q = VecDeque::with_capacity(N * 4);
-        for g in 0..N {
-            for &(x, z) in &[(g, 0), (g, N - 1), (0, g), (N - 1, g)] {
-                let idx = z * N + x;
-                if wet[idx] && !ocean[idx] {
-                    ocean[idx] = true;
-                    q.push_back((x, z));
-                }
-            }
-        }
-        if q.is_empty() {
-            // Landlocked body with no edge contact: every wet cell is part of the body.
-            ocean = wet;
-        } else {
-            while let Some((x, z)) = q.pop_front() {
-                for (dx, dz) in [(-1isize, 0), (1, 0), (0, -1), (0, 1)] {
-                    let nx = x as isize + dx;
-                    let nz = z as isize + dz;
-                    if nx >= 0 && nx < N as isize && nz >= 0 && nz < N as isize {
-                        let idx = nz as usize * N + nx as usize;
-                        if wet[idx] && !ocean[idx] {
-                            ocean[idx] = true;
-                            q.push_back((nx as usize, nz as usize));
-                        }
-                    }
-                }
-            }
-        }
-        // Distance transform (8-connected chamfer, metres) outward from ocean-connected cells.
-        let step_x = ((cols - 1) as f32 * s.field.cell) / (N - 1) as f32;
-        let step_z = ((rows - 1) as f32 * s.field.cell) / (N - 1) as f32;
-        let step_d = (step_x * step_x + step_z * step_z).sqrt();
-        let mut dist = [f32::INFINITY; N * N];
-        for i in 0..N * N {
-            if ocean[i] {
-                dist[i] = 0.0;
-            }
-        }
-        // Forward pass
-        for z in 0..N {
-            for x in 0..N {
-                let mut d = dist[z * N + x];
-                if x > 0 {
-                    d = d.min(dist[z * N + (x - 1)] + step_x);
-                }
-                if z > 0 {
-                    d = d.min(dist[(z - 1) * N + x] + step_z);
-                    if x > 0 {
-                        d = d.min(dist[(z - 1) * N + (x - 1)] + step_d);
-                    }
-                    if x + 1 < N {
-                        d = d.min(dist[(z - 1) * N + (x + 1)] + step_d);
-                    }
-                }
-                dist[z * N + x] = d;
-            }
-        }
-        // Backward pass
-        for z in (0..N).rev() {
-            for x in (0..N).rev() {
-                let mut d = dist[z * N + x];
-                if x + 1 < N {
-                    d = d.min(dist[z * N + (x + 1)] + step_x);
-                }
-                if z + 1 < N {
-                    d = d.min(dist[(z + 1) * N + x] + step_z);
-                    if x > 0 {
-                        d = d.min(dist[(z + 1) * N + (x - 1)] + step_d);
-                    }
-                    if x + 1 < N {
-                        d = d.min(dist[(z + 1) * N + (x + 1)] + step_d);
-                    }
-                }
-                dist[z * N + x] = d;
-            }
-        }
-        let reach = (band * 8.0).max(step_x.max(step_z) * 2.5).max(4.0);
-        let mut packed = [[0u32; 4]; 128];
-        for (k, &d) in dist.iter().enumerate() {
-            let t = (1.0 - d / reach).clamp(0.0, 1.0);
-            let smooth = t * t * (3.0 - 2.0 * t);
-            let nibble = ((smooth * 15.0).round() as u32).min(15);
-            packed[k >> 5][(k >> 3) & 3] |= nibble << ((k & 7) * 4);
-        }
-        packed
+/// The seabed `field`'s wet shore under `trains`: over a 64 × 64 grid on
+/// it, the swash's film height of each cell (the trains' run-up at their
+/// mean group over the mean slope from the waterline of its wet samples
+/// near the shore, as og_env shoals them), carried to the cells without
+/// such samples from the nearest that has them; the cells inland of the
+/// water connected to the grid's edge (the sea's own) none, fading over
+/// the distance the damp sand can reach at the gentlest slope. Each cell
+/// holds its share of the highest film.
+fn sea_mask_of(field: &Shore, trains: &ShoreTrains) -> SeaMask {
+    const N: usize = MASK_RES;
+    let (cols, rows) = (field.columns as usize, field.rows as usize);
+    let none = SeaMask {
+        packed: [[0; 4]; 128],
+        film: 0.0,
     };
-
-    if let Ok(mut guard) = cache.lock() {
-        if guard.len() >= 4 {
-            guard.remove(0);
-        }
-        guard.push((Arc::downgrade(&s.field), band_bits, mask));
+    let height = 2.0 * trains.amplitude;
+    if cols < 2 || rows < 2 || field.texels.len() < cols * rows || height <= 0.0 {
+        return none;
     }
-    mask
+    let cell_of =
+        |c: usize, r: usize| ((r * N) / rows).min(N - 1) * N + ((c * N) / cols).min(N - 1);
+    // Per cell: is any sample wet, and the slopes of its wet samples within
+    // the inner shore (some 20 m of the waterline).
+    let mut wet = [false; N * N];
+    let mut slope = [(0.0f32, 0u32); N * N];
+    for r in 0..rows {
+        for c in 0..cols {
+            let t = field.texels[r * cols + c];
+            let k = cell_of(c, r);
+            if t.x > 0.0 {
+                wet[k] = true;
+                if t.y > 0.5 && t.y < 20.0 {
+                    let s = &mut slope[k];
+                    s.0 += (t.x / t.y).clamp(0.01, 1.0);
+                    s.1 += 1;
+                }
+            }
+        }
+    }
+    // The sea's own water: the wet cells connected to the grid's edge (all
+    // of them for a landlocked body that touches no edge).
+    let mut sea = [false; N * N];
+    let mut queue = std::collections::VecDeque::new();
+    for g in 0..N {
+        for (x, z) in [(g, 0), (g, N - 1), (0, g), (N - 1, g)] {
+            let k = z * N + x;
+            if wet[k] && !sea[k] {
+                sea[k] = true;
+                queue.push_back((x, z));
+            }
+        }
+    }
+    if queue.is_empty() {
+        sea = wet;
+    }
+    while let Some((x, z)) = queue.pop_front() {
+        for (dx, dz) in [(-1isize, 0isize), (1, 0), (0, -1), (0, 1)] {
+            let (nx, nz) = (x as isize + dx, z as isize + dz);
+            if (0..N as isize).contains(&nx) && (0..N as isize).contains(&nz) {
+                let k = nz as usize * N + nx as usize;
+                if wet[k] && !sea[k] {
+                    sea[k] = true;
+                    queue.push_back((nx as usize, nz as usize));
+                }
+            }
+        }
+    }
+    // The film of the cells with shore samples; the distance (m) from the
+    // sea's water and the film carried from the nearest cell that has one
+    // (two chamfer passes each).
+    let step = Vec2::new(
+        (cols - 1) as f32 * field.cell / (N - 1) as f32,
+        (rows - 1) as f32 * field.cell / (N - 1) as f32,
+    );
+    let film_of = |s: (f32, u32)| trains.run_up(height, s.0 / s.1 as f32);
+    let mut film = [(f32::INFINITY, 0.0f32); N * N];
+    let mut dist = [f32::INFINITY; N * N];
+    for k in 0..N * N {
+        if slope[k].1 > 0 {
+            film[k] = (0.0, film_of(slope[k]));
+        }
+        if sea[k] {
+            dist[k] = 0.0;
+        }
+    }
+    chamfer(&mut dist, &mut film, step);
+    let highest = film.iter().map(|f| f.1).fold(0.0f32, f32::max);
+    if highest <= 0.0 {
+        return none;
+    }
+    // The damp sand reaches twice the film up the gentlest slope.
+    let reach = (DAMP_OVER_FILM * highest / 0.02)
+        .clamp(4.0, 100.0)
+        .max(2.5 * step.max_element());
+    let mut packed = [[0u32; 4]; 128];
+    for k in 0..N * N {
+        let share = film[k].1 / highest * (1.0 - smoothstep(0.6 * reach, reach, dist[k]));
+        let nibble = ((share * 15.0).round() as u32).min(15);
+        packed[k >> 5][(k >> 3) & 3] |= nibble << ((k & 7) * 4);
+    }
+    SeaMask {
+        packed,
+        film: highest,
+    }
+}
+
+/// Two-pass 8-connected chamfer distances over a 64 × 64 grid of cells
+/// `step` metres apart: `dist` from its zeros, and `carried` (its distance,
+/// its value) the value of the nearest cell holding one.
+fn chamfer(dist: &mut [f32], carried: &mut [(f32, f32)], step: Vec2) {
+    const N: usize = MASK_RES;
+    let diagonal = step.length();
+    let pass = |dist: &mut [f32],
+                carried: &mut [(f32, f32)],
+                order: &mut dyn Iterator<Item = usize>,
+                back: bool| {
+        for k in order {
+            let (x, z) = ((k % N) as isize, (k / N) as isize);
+            let s = if back { 1isize } else { -1 };
+            for (dx, dz, d) in [
+                (s, 0, step.x),
+                (0, s, step.y),
+                (s, s, diagonal),
+                (-s, s, diagonal),
+            ] {
+                let (nx, nz) = (x + dx, z + dz);
+                if !((0..N as isize).contains(&nx) && (0..N as isize).contains(&nz)) {
+                    continue;
+                }
+                let n = nz as usize * N + nx as usize;
+                dist[k] = dist[k].min(dist[n] + d);
+                if carried[n].0 + d < carried[k].0 {
+                    carried[k] = (carried[n].0 + d, carried[n].1);
+                }
+            }
+        }
+    };
+    pass(dist, carried, &mut (0..N * N), false);
+    pass(dist, carried, &mut (0..N * N).rev(), true);
+}
+
+/// 0 under `a`, 1 over `b`, Hermite between.
+fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }

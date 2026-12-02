@@ -113,7 +113,7 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-pierre02/textures/Splash"
   },
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "effect": {
     "$ogRef": "base/vfx/effekseer-pierre02/Benediction/n0-1-0-1-2-0-1.effect"
   }

@@ -162,6 +162,19 @@ macro_rules! __og_host_bindings_assets {
                 ))
             }
 
+            fn og_load_image_pixels(
+                &self,
+                world: u32,
+                name: String,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_load_image_pixels(
+                    world,
+                    name,
+                    desc.as_deref(),
+                ))
+            }
+
             fn og_load_gltf_data(
                 &self,
                 world: u32,

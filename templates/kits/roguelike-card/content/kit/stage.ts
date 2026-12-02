@@ -8,7 +8,7 @@ export default file.scene({
       name: "key-light",
       components: {
         "og.Transform": { quaternion: [-0.382683, -0.239118, -0.099046, 0.886399] },
-        "og.DirectionalLight": { color: [1.0, 0.94, 0.84], intensity: 1.55 },
+        "og.DirectionalLight": { color: [1.0, 0.94, 0.84], intensity: 0.52 },
       },
     },
     {

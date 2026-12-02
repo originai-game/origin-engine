@@ -86,7 +86,6 @@ impl Prepared {
                         entity: v.entity,
                         min: v.min,
                         max: v.max,
-                        fade: v.fade.unwrap_or(0.0),
                         counts: v.counts,
                         probes: probes
                             .iter()

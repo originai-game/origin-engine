@@ -192,7 +192,7 @@ pub(super) fn mesh(cx: &mut Ctx<'_>, chain: &[&Node], p: &Place, sch: &Schedule,
         };
         let mut s = json!({"life": q(life / FPS), "node": {
             "kind": "mesh", "shape": shape, "effect": reference(&effect),
-            "color": qs(col), "blend": blend
+            "color": qs(col), "look": look_of(blend)
         }});
         element_head(&mut s, at, &me);
         // Effekseer's billboard (0) and rotated billboard (3) rings face

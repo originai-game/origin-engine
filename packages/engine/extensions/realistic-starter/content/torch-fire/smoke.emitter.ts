@@ -5,7 +5,6 @@ export default file.particles({
     -25,
     25
   ],
-  "blend": "alpha",
   "color": [
     0.4000000059604645,
     0.3799999952316284,
@@ -51,7 +50,6 @@ export default file.particles({
     1.600000023841858,
     2.4000000953674316
   ],
-  "lit": true,
   "maxParticles": 16,
   "rate": 5,
   "rotation": [

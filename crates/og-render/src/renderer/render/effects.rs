@@ -1,6 +1,6 @@
 //! The frame's effects decisions: which screen-space effects run (AO, GI,
 //! contact shadows, bent normals, outlines, depth of field, motion and
-//! screen blur, god rays, lens flare, SSR, custom posts, depth bands), who
+//! screen blur, lens flare, SSR, custom posts, depth bands), who
 //! reads the motion vectors, and whether the depth prepass runs.
 
 use super::*;
@@ -24,7 +24,7 @@ pub(super) struct DecideEffectsInputs<'a> {
 
 pub(super) struct FrameEffects {
     pub ao: Option<AmbientOcclusion>,
-    pub gi: Option<ScreenSpaceGlobalIllumination>,
+    pub gi: Option<crate::ssgi::ScreenSpaceGlobalIllumination>,
     pub ao_target: bool,
     pub contact: bool,
     pub bent: bool,
@@ -34,7 +34,6 @@ pub(super) struct FrameEffects {
     pub dof: Option<DepthOfField>,
     pub motion_blur: Option<MotionBlur>,
     pub screen_blur: Option<ScreenBlur>,
-    pub god_rays: Option<GodRays>,
     pub lens_flare: Option<crate::LensFlare>,
     pub flare_sources_on: bool,
     pub fluids_3d: bool,
@@ -51,6 +50,10 @@ pub(super) struct FrameEffects {
     /// without, its previous records are the instances' own and are not
     /// built (draw_frame.rs `previous_valid`).
     pub instances_moved: bool,
+    /// The effects drawn as a lit medium read the froxel light grid
+    /// (froxel_light.rs, froxel_light.wgsl `froxel_light`): the volumetric
+    /// pass fills it where it can (pass_volumetric.rs), with no fog too.
+    pub froxel_light: bool,
 }
 
 impl Renderer {
@@ -84,9 +87,10 @@ impl Renderer {
                 resolution: scene.frame.quality.ao_resolution.unwrap_or(a.resolution),
                 ..a
             });
-        // Screen-space GI (ssgi.rs), in the AO passes' place: its targets
-        // hold the AO too, at the GI's resolution when both are on. Its
-        // denoiser is compute (gi_denoise.rs): a device without draws none.
+        // Screen-space GI (ssgi.rs), the field's near-field bounce where
+        // the quality draws it, in the AO passes' place: its targets hold
+        // the AO too, at the GI's resolution when both are on. Its denoiser
+        // is compute (gi_denoise.rs): a device without draws none.
         let gi = post_fx
             .gi
             .filter(|g| {
@@ -95,9 +99,13 @@ impl Renderer {
                     && g.intensity > 0.0
                     && self.runs(FramePass::GiDenoise)
             })
-            .map(|g| ScreenSpaceGlobalIllumination {
-                resolution: scene.frame.quality.ao_resolution.unwrap_or(g.resolution),
-                ..g
+            .map(|g| crate::ssgi::ScreenSpaceGlobalIllumination {
+                intensity: g.intensity,
+                resolution: scene
+                    .frame
+                    .quality
+                    .ao_resolution
+                    .unwrap_or(AoResolution::Half),
             });
         let ao = ao.map(|a| AmbientOcclusion {
             resolution: gi.map_or(a.resolution, |g| g.resolution),
@@ -126,13 +134,12 @@ impl Renderer {
                         .lights
                         .iter()
                         .any(|l| l.cast_shadows && !matches!(l.kind, LightKind::Rect { .. })));
-        // GTAO's bent normals for the probe GI (fxpost.wgsl `fs_gtao_bent`):
-        // the AO layer holds them in gba, where screen GI's bounce would
-        // be, so screen GI takes their place. Contact shadows are separate.
+        // GTAO's bent normals for the field's gather (fxpost.wgsl
+        // `fs_gtao_bent`): the AO layer holds them in gba, where screen
+        // GI's bounce would be, so screen GI takes their place. Contact
+        // shadows are separate.
         let bent = gi.is_none()
-            && ao.is_some_and(|a| a.method == AoMethod::Gtao)
-            && post_fx.gi_probes.is_some()
-            && scene.frame.quality.global_illumination
+            && ao.is_some_and(|a| matches!(a.method, AoMethod::Auto | AoMethod::Gtao))
             && !self.info.without.contains(LitFeatures::GI);
         // The style's outline also lines what no batch draws: the terrain
         // and scattered copies (lighting.wgsl outline_bytes).
@@ -163,7 +170,6 @@ impl Renderer {
         let dof = post_fx.depth_of_field;
         let motion_blur = post_fx.motion_blur;
         let screen_blur = post_fx.screen_blur.filter(|b| b.strength != 0.0);
-        let god_rays = post_fx.god_rays;
         // Lens flare (post/flare.rs), after bloom. The sun's and the
         // lights' own flares, seen by a perspective 3D camera, read the
         // prepass depth for their occlusion.
@@ -240,7 +246,6 @@ impl Renderer {
             || outline
             || dof.is_some()
             || motion_blur.is_some()
-            || god_rays.is_some()
             || flare_sources_on
             || particle_frame.needs_depth
             // Water and 3D fluids read the depth below them.
@@ -281,7 +286,6 @@ impl Renderer {
                 dof: None,
                 motion_blur: None,
                 screen_blur,
-                god_rays: None,
                 lens_flare: None,
                 flare_sources_on: false,
                 fluids_3d: false,
@@ -297,6 +301,7 @@ impl Renderer {
                 ui_depth,
                 prepass: ui_depth,
                 instances_moved: false,
+                froxel_light: false,
             };
         }
         FrameEffects {
@@ -310,7 +315,6 @@ impl Renderer {
             dof,
             motion_blur,
             screen_blur,
-            god_rays,
             lens_flare,
             flare_sources_on,
             fluids_3d,
@@ -322,6 +326,7 @@ impl Renderer {
             ui_depth,
             prepass,
             instances_moved,
+            froxel_light: false,
         }
     }
 }

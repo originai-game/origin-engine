@@ -87,18 +87,15 @@ impl Renderer {
                     (at.buffer.clone(), at.offset),
                     [
                         &self.lights.reflections.view,
+                        &self.lights.field.moments.view,
                         ssr_view,
                         &self.sky.cloud_shadow.view,
                         &self.shadows.atlas.array_view,
                         &self.shadows.cookies.view,
                     ]
                     .map(Clone::clone),
-                    [
-                        lights,
-                        &self.lights.lightmaps.probe_buffer,
-                        &self.lights.caustic_grid,
-                    ]
-                    .map(Clone::clone),
+                    [lights, &self.lights.field.buffer, &self.lights.caustic_grid]
+                        .map(Clone::clone),
                     arena.cloned(),
                 );
                 let mut groups = self.lights.frame_groups.borrow_mut();

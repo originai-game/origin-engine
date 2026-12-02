@@ -13,11 +13,11 @@ const FILL_TEX_DECL: &str = "@group(0) @binding(5) var pool: texture_storage_2d<
 const FILL_BUF_DECL: &str = "@group(0) @binding(5) var<storage, read_write> pool: array<vec4<u32>>;\nfn grass_store_blade(i: u32, words: vec4<u32>) { pool[i] = words; }";
 
 fn grass_blade_wgsl(vertex_storage: bool) -> String {
-    let base = wgsl!("grass_blade.wgsl");
+    let base = wgsl!("cover_blades_vertex.wgsl");
     if vertex_storage {
         assert!(
             base.contains(BLADE_TEX_DECL),
-            "grass_blade.wgsl missing expected texture blade binding"
+            "cover_blades_vertex.wgsl missing expected texture blade binding"
         );
         base.replacen(BLADE_TEX_DECL, BLADE_BUF_DECL, 1)
     } else {
@@ -38,7 +38,7 @@ pub(crate) fn lit_source(vertex_storage: bool) -> String {
             crate::foliage::WGSL,
             crate::ground::GRASS_COMMON_WGSL,
             &blade,
-            wgsl!("grass.wgsl"),
+            wgsl!("cover_blades.wgsl"),
         ],
         &crate::Capability::OPAQUE_SURFACE,
     )
@@ -56,7 +56,7 @@ pub(crate) fn shadow_source(vertex_storage: bool) -> String {
         crate::foliage::WGSL,
         crate::ground::GRASS_COMMON_WGSL,
         &blade,
-        wgsl!("grass_shadow.wgsl"),
+        wgsl!("cover_blades_shadow.wgsl"),
     ]
     .concat()
 }
@@ -64,11 +64,11 @@ pub(crate) fn shadow_source(vertex_storage: bool) -> String {
 /// The chunks' fill module over a terrain's group (`vertex_storage`: the
 /// pool a linear storage buffer instead of a 2D `rgba32uint` DataTexture).
 pub(crate) fn fill_source(vertex_storage: bool) -> String {
-    let base = wgsl!("grass_fill.wgsl");
+    let base = wgsl!("cover_blades_fill.wgsl");
     let fill = if vertex_storage {
         assert!(
             base.contains(FILL_TEX_DECL),
-            "grass_fill.wgsl missing expected storage texture binding"
+            "cover_blades_fill.wgsl missing expected storage texture binding"
         );
         base.replacen(FILL_TEX_DECL, FILL_BUF_DECL, 1)
     } else {
@@ -91,7 +91,7 @@ pub(crate) fn args_source() -> String {
         crate::LIBRARY_WGSL,
         crate::wind::WIND_COMMON_WGSL,
         crate::ground::GRASS_COMMON_WGSL,
-        wgsl!("grass_args.wgsl"),
+        wgsl!("cover_blades_args.wgsl"),
     ]
     .concat()
 }

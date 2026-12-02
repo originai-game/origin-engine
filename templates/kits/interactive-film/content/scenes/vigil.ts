@@ -11,14 +11,10 @@ export default file.scene({
       bloomThreshold: 0.95,
       bloomIntensity: 0.3,
     },
+    // The last of the twilight, the sun some 10° under the horizon, a
+    // moon up over the vigil keying the light.
+    "og.DayNight": { enabled: true, start: 19.0, speed: 0 },
     "og.Sky": {
-      enabled: true,
-      zenith: [0.025, 0.018, 0.065],
-      horizon: [0.16, 0.11, 0.22],
-      ground: [0.02, 0.016, 0.028],
-      sunSize: 0,
-      sunIntensity: 0,
-      glow: 0.24,
       stars: 0.72,
       moonSize: 0.95,
       moonDirection: [0.46, 0.54, 0.68],
@@ -35,7 +31,9 @@ export default file.scene({
       name: "vigil-twilight-key",
       components: {
         "og.Transform": { position: [3.2, 4.6, 3.6], quaternion: [-0.36, 0.28, 0, 0.89] },
-        "og.DirectionalLight": { color: [0.68, 0.56, 0.96], intensity: 1.45, angularRadius: 1.72 },
+        // The sky's sun, set: its intensity scales the moonlight too (3.2:
+        // the moon as bright as this key was).
+        "og.DirectionalLight": { intensity: 3.2, angularRadius: 1.72 },
       },
     },
     {

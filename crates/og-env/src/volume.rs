@@ -1,7 +1,7 @@
 //! The one shape of a region of the world (og.Volume): a box along its
 //! entity's axes or a sphere about it, with a fade past its surface. A
 //! region component on the same entity (og.ReverbZone, og.StreamCell,
-//! og.ForceField, og.FogVolume, og.ReflectionProbe, og.LightVolume)
+//! og.ForceField, og.FogVolume, og.ReflectionProbe, og.IrradianceRegion)
 //! takes its extent from it, so every region is placed, turned, scaled
 //! and faded the same way, and one entity may be several regions of one
 //! shape.
@@ -81,7 +81,7 @@ impl Volume {
 
     /// The box along the world's axes that holds the region placed at `at`
     /// (its fade not counted): what a region read along the world's axes
-    /// covers (a reflection probe's box projection, a light volume's grid).
+    /// covers (a reflection probe's box projection, an irradiance region's grid).
     pub fn bounds(&self, at: &Placement) -> (Vec3, Vec3) {
         let half = self.half_extent(at);
         (at.position - half, at.position + half)

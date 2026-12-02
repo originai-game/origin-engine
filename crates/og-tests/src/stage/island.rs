@@ -1,7 +1,8 @@
 //! The 2 km island's land (hills, a ridge of mountains to the north, a
 //! lake, beaches into the sea: og-worldgen's generator over a shape drawn
-//! here), its four layers (grass, rock on slopes, sand by the water, snow
-//! on the peaks), and grass tufts to scatter on its grass.
+//! here), its five layers (grass, rock on slopes, sand by the water, snow
+//! on the peaks, the woods' floor in stands over the gentle land), and
+//! grass tufts to scatter on its grass.
 
 use crate::stage::textures::{smooth, texture, tiling_fbm};
 use glam::{Vec2, Vec3};
@@ -17,6 +18,9 @@ pub const ISLAND_SAMPLES: u32 = 1025;
 /// Where the lake is (its centre's xz) and its surface's height.
 pub const LAKE: Vec2 = Vec2::new(180.0, 260.0);
 pub const LAKE_LEVEL: f32 = 6.0;
+/// The island's woodland layer: the floor of its woods, where its trees
+/// grow (on the control map's second page).
+pub const WOODLAND: usize = 4;
 
 /// The island's shape before the generator works it: the coast (land
 /// inside about 0.78 of the half size, sea floor beyond), hills, a ridge
@@ -73,12 +77,14 @@ fn island_track() -> Vec<Vec2> {
 
 /// The island's recipe over [`island_shape`]: fluvial and thermal erosion,
 /// the track laid into the ground, and the layers painted by the ground:
-/// grass on the gentle land, rock on slopes, sand on the beaches, the
-/// lake's shore and the track, snow on the peaks.
+/// the gentle land shared between grass and the woods' floor in stands
+/// (where a noise 120 m across rises past 0.1), rock on slopes, sand on
+/// the beaches, the lake's shore and the track, snow on the peaks.
 fn island_desc() -> og_api::wire::TerrainDesc {
     use og_api::wire::{
-        CorridorPart, CorridorSection, FluvialErosionDesc, MaterialBand, MaterialInput,
-        MaterialRuleDesc, MaterialsDesc, RoadsDesc, TerrainDesc, TerrainStage, ThermalErosionDesc,
+        CorridorPart, CorridorSection, FluvialErosionDesc, MaterialBand, MaterialBreakupDesc,
+        MaterialInput, MaterialRuleDesc, MaterialsDesc, RoadsDesc, TerrainDesc, TerrainStage,
+        ThermalErosionDesc,
     };
     let band = |input, min, max, fade, breakup| MaterialBand {
         input,
@@ -92,9 +98,21 @@ fn island_desc() -> og_api::wire::TerrainDesc {
         bands,
         ..Default::default()
     };
-    let (height, slope) = (MaterialInput::Height, MaterialInput::Slope);
+    let (height, slope, noise) = (
+        MaterialInput::Height,
+        MaterialInput::Slope,
+        MaterialInput::Noise,
+    );
     let (low, high) = (-1.0e6, 1.0e6);
     let beach = LAKE_LEVEL + 2.5;
+    // The gentle land, and where the stands are on it.
+    let gentle = || {
+        vec![
+            band(height, beach + 2.5, 185.0, 2.5, 1.5),
+            band(slope, 0.0, 34.0, 6.0, 4.0),
+        ]
+    };
+    let stands = 0.1;
     TerrainDesc {
         size: Vec2::splat(ISLAND_SIZE),
         columns: ISLAND_SAMPLES,
@@ -135,13 +153,18 @@ fn island_desc() -> og_api::wire::TerrainDesc {
                 ..Default::default()
             }),
             TerrainStage::Materials(MaterialsDesc {
+                breakup: MaterialBreakupDesc {
+                    wavelength: 120.0,
+                    ..Default::default()
+                },
                 rules: vec![
                     rule(
                         0,
-                        vec![
-                            band(height, beach + 2.5, 185.0, 2.5, 1.5),
-                            band(slope, 0.0, 34.0, 6.0, 4.0),
-                        ],
+                        [gentle(), vec![band(noise, low, stands, 0.06, 0.0)]].concat(),
+                    ),
+                    rule(
+                        WOODLAND as u32,
+                        [gentle(), vec![band(noise, stands, high, 0.06, 0.0)]].concat(),
                     ),
                     rule(1, vec![band(slope, 30.0, 90.0, 6.0, 4.0)]),
                     rule(
@@ -216,7 +239,7 @@ pub fn island() -> TerrainData {
     }
 }
 
-/// The island's four layers (where each shows is the recipe's control
+/// The island's five layers (where each shows is the recipe's control
 /// map), their textures made here.
 pub fn island_layers(scene: &mut RenderScene) -> Vec<TerrainLayer> {
     let grass = scene.add_texture(texture(256, ColorSpace::Srgb, |u, v| {
@@ -269,6 +292,26 @@ pub fn island_layers(scene: &mut RenderScene) -> Vec<TerrainLayer> {
         let g = 0.92 + 0.08 * tiling_fbm(u, v, 16, 41);
         [(236.0 * g) as u8, (240.0 * g) as u8, (248.0 * g) as u8, 200]
     }));
+    // The woods' floor: dark humus under a litter of fallen needles and
+    // leaves (lighter, in drifts), and patches of moss.
+    let litter = scene.add_texture(texture(256, ColorSpace::Srgb, |u, v| {
+        let drift = tiling_fbm(u, v, 6, 51);
+        let fallen = smooth(0.45, 0.6, tiling_fbm(u, v, 40, 52) + 0.25 * (drift - 0.5));
+        let moss = smooth(0.58, 0.7, tiling_fbm(u, v, 3, 53)) * (1.0 - fallen);
+        let grain = 0.8 + 0.4 * tiling_fbm(u, v, 96, 56);
+        let mix = |a: [f32; 3], b: [f32; 3], t: f32| {
+            std::array::from_fn::<f32, 3, _>(|i| a[i] + (b[i] - a[i]) * t)
+        };
+        let humus = [46.0, 34.0, 24.0];
+        let c = mix(humus, [124.0, 92.0, 56.0], fallen);
+        let c = mix(c, [58.0, 74.0, 32.0], moss);
+        [
+            (c[0] * grain) as u8,
+            (c[1] * grain) as u8,
+            (c[2] * grain) as u8,
+            (60.0 + 110.0 * fallen + 50.0 * moss) as u8,
+        ]
+    }));
     vec![
         TerrainLayer {
             albedo: Some(grass),
@@ -310,6 +353,16 @@ pub fn island_layers(scene: &mut RenderScene) -> Vec<TerrainLayer> {
             tile: 8.0,
             height_contrast: 0.6,
             anti_tiling: 1.0,
+            ..Default::default()
+        },
+        TerrainLayer {
+            albedo: Some(litter),
+            color: Vec3::ONE,
+            roughness: 0.95,
+            tile: 4.0,
+            anti_tiling: 1.0,
+            macro_tint: 0.5,
+            macro_relief: 0.5,
             ..Default::default()
         },
     ]

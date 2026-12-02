@@ -58,7 +58,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0,
       "life": 1.4167
@@ -115,7 +115,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0,
       "offset": [
@@ -177,7 +177,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0,
       "offset": [
@@ -228,7 +228,7 @@ export default file.vfx({
           0.2195,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0,
       "life": 1.4167
@@ -386,7 +386,7 @@ export default file.vfx({
           2.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.8,
       "life": 0.5
@@ -467,7 +467,7 @@ export default file.vfx({
           2.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.8,
       "life": 0.5
@@ -544,7 +544,7 @@ export default file.vfx({
           2.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.8,
       "life": 0.5
@@ -621,7 +621,7 @@ export default file.vfx({
           2.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.6333,
       "life": 0.6667
@@ -702,7 +702,7 @@ export default file.vfx({
           2.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.6333,
       "life": 0.6667
@@ -779,7 +779,7 @@ export default file.vfx({
           2.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.6333,
       "life": 0.6667

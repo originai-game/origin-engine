@@ -233,7 +233,7 @@ impl Renderer {
             } else {
                 let surface_shadow =
                     batch.simulated && self.cache.meshes[batch.mesh].surface.is_some();
-                let shadow_dissolve = batch.dissolve || surface_shadow;
+                let shadow_dissolve = batch.shadow_cut() || surface_shadow;
                 pos_only = batch.shader.is_none() && !batch.array && !shadow_dissolve;
                 let key = (
                     (batch.faces, false, shadow_dissolve),
@@ -246,7 +246,7 @@ impl Renderer {
                         Some(sh) => &self.cache.hook_shadow_pipelines[&(sh, batch.faces, false)],
                         None if batch.array => {
                             &self.lit.array_maps.as_ref().expect("an array batch").shadow
-                                [&(batch.faces, batch.dissolve)]
+                                [&(batch.faces, batch.shadow_cut())]
                         }
                         None if batch.compact => {
                             &self.shadows.compact_shadow_pipelines[&batch.faces]

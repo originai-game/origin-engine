@@ -98,5 +98,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-tktk01/textures/Wind"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

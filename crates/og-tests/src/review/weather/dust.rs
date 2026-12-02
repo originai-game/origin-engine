@@ -1,4 +1,5 @@
-//! `weather-dust`: dust lying on an oasis hamlet's yard.
+//! `weather-dust`: dust lying on an oasis hamlet's yard; `weather-sandstorm`:
+//! the hamlet in a sandstorm.
 
 use super::ground::{bx, ground, mottled, relief};
 use crate::registry::GfxScene;
@@ -16,6 +17,26 @@ use og_render::{Camera, PhysicalAtmosphere, RenderScene, StandardMaterial, Surfa
 /// dust takes their gloss). Palms lean over the houses.
 pub(super) fn weather_dust(g: &mut GfxScene) -> Result<(), String> {
     g.scene = desert();
+    Ok(())
+}
+
+/// `weather-sandstorm`: the same yard, its dust lying, in og.Weather's
+/// sandstorm at intensity 1 (no og.Wind, no og.Fog): a wall of sand on a
+/// 16 m/s gale, 200 m to see, thickest in its lowest tens of metres, the
+/// low sun dim and diffuse through it, puffs of sand flying past the
+/// camera. Its particles fill the view over the frames (`WEATHER_FRAMES`).
+pub(super) fn sandstorm(g: &mut GfxScene) -> Result<(), String> {
+    let mut scene = desert();
+    crate::stage::sky::add_weather(
+        &mut scene,
+        og_render::WeatherKind::Sandstorm,
+        1.0,
+        Vec3::ZERO,
+        18.0,
+    );
+    g.scene = scene;
+    g.frames = crate::stage::sky::WEATHER_FRAMES;
+    g.update = Some(crate::stage::clock::tick_update);
     Ok(())
 }
 

@@ -10,7 +10,7 @@
 //! cache textures the plans copy through, at their layer's side on first
 //! need.
 
-use super::shadow_encode::ShadowView;
+use super::shadow_encode::{Casting, ShadowView};
 use super::*;
 use og_render_data::clusters::SHADOW_TILES;
 
@@ -26,7 +26,7 @@ pub(super) struct Casters<'a> {
     /// or more casting skinned instances than `MAX_TESTED_DYNAMIC`), forcing
     /// every cached layer to take a dynamic overlay pass.
     unbounded_overlay: bool,
-    /// World AABBs of casting opaque skinned instances (bounded overlay check).
+    /// World AABBs of casting skinned instances (bounded overlay check).
     skinned_boxes: Vec<(Vec3, Vec3)>,
     /// World spheres of casting scatter chunks and model impostor batches.
     scatter_spheres: Vec<(Vec3, f32)>,
@@ -46,7 +46,7 @@ impl<'a> Casters<'a> {
         all_skinned_boxes: &[(Vec3, Vec3)],
         scatter_batches: &scatter::ScatterBatches,
         scatter_renderer: Option<&scatter::ScatterRenderer>,
-        grass_frame: &grass::GrassFrame,
+        grass_frame: &blades::GrassFrame,
         terrain_casters: bool,
         terrain_draws: &'a [terrain::TerrainDraw],
     ) -> Casters<'a> {
@@ -69,7 +69,7 @@ impl<'a> Casters<'a> {
         let mut unbounded_overlay = cards_cast;
         let mut skinned_boxes = Vec::new();
         for b in skinned_batches {
-            if !b.cast || b.transparent {
+            if !b.cast {
                 continue;
             }
             // A GPU crowd's count lives on the GPU (`count` is 0): it has
@@ -216,10 +216,11 @@ impl<'a> Casters<'a> {
         })
     }
 
-    /// The two lists of a cascade or local face seeing `frustum` under
-    /// its cache `plan`, and its meshlet view (0: none): registered as a
-    /// GPU shadow pass under GPU culling, else culled here.
-    fn layer_lists(
+    /// The two lists of a cascade, local face or the far static view
+    /// seeing `frustum` under its cache `plan`, and its meshlet view (0:
+    /// none): registered as a GPU shadow pass under GPU culling, else
+    /// culled here.
+    pub(super) fn layer_lists(
         &self,
         r: &Renderer,
         cull: &mut FrameCulling,
@@ -315,11 +316,13 @@ fn cache_maps<'p>(
     }
 }
 
-/// A frame's cascades: the point they are nested round, then each one's
-/// view, casters, cache plan and meshlet view (0: none), by cascade.
+/// A frame's cascades: the point they are nested round and what they were
+/// fitted to (the casters' bounds: center, radius), then each one's view,
+/// casters, cache plan and meshlet view (0: none), by cascade.
 #[derive(Default)]
 pub(super) struct CascadeFrame {
     pub anchor: Vec3,
+    pub bounds: (Vec3, f32),
     pub cascades: Vec<Cascade>,
     pub lists: Vec<[DrawList; 2]>,
     pub plans: Vec<crate::shadow_cache::Plan>,
@@ -382,6 +385,7 @@ impl Pass for CascadePass {
             aspect,
         }: CascadeIn<'_>,
     ) -> CascadeFrame {
+        let mut fitted = (Vec3::ZERO, 0.0);
         let (anchor, cascades) = if light.cast_shadows && has_casters {
             let bounds = match light.shadow_bounds {
                 ShadowBounds::Sphere { center, radius } => (center, radius.max(1e-3)),
@@ -406,6 +410,7 @@ impl Pass for CascadePass {
                     ))
                 }
             };
+            fitted = bounds;
             shadow_fit::fit_cascades(
                 camera,
                 cam,
@@ -436,6 +441,7 @@ impl Pass for CascadePass {
                     key,
                     &c.frustum,
                     casters.overlay_in(i, &c.seen),
+                    true,
                     u64::from(shadow_size).pow(2),
                     extra_static,
                 )
@@ -458,6 +464,7 @@ impl Pass for CascadePass {
             .collect();
         CascadeFrame {
             anchor,
+            bounds: fitted,
             cascades,
             lists,
             plans,
@@ -501,7 +508,7 @@ impl Pass for CascadePass {
             &plan.cascades[i as usize].seen,
             plan.views.get(i as usize).copied().unwrap_or(0),
             cx.stats,
-            true,
+            Casting::Every,
             plan.cascades[i as usize].reach,
         );
     }
@@ -593,7 +600,7 @@ impl Pass for ShelterPass {
             plan.frustum,
             plan.view,
             cx.stats,
-            false,
+            Casting::Still,
             f32::INFINITY,
         );
     }
@@ -698,7 +705,7 @@ impl Pass for GroundHeightsPass {
             plan.frustum,
             plan.view,
             cx.stats,
-            false,
+            Casting::Still,
             f32::INFINITY,
         );
         // The openness, from the heights just drawn (ground_open.wgsl).
@@ -787,6 +794,7 @@ impl Pass for LocalFacePass {
                     key,
                     &face.frustum,
                     casters.overlay_in(slot, &face.frustum),
+                    true,
                     u64::from(side).pow(2),
                     extra_static,
                 );
@@ -847,7 +855,7 @@ impl Pass for LocalFacePass {
             plan.frustums[t].as_ref().expect("a frustum per drawn view"),
             plan.views[t],
             cx.stats,
-            true,
+            Casting::Every,
             f32::INFINITY,
         );
     }

@@ -22,10 +22,6 @@ pub(super) fn billboard_crop(
     e.texture.map_or(FULL_UV, |t| texture_bounds(t.index()))
 }
 
-/// The least share of the view's height one particle of a half-resolution
-/// system spans at its largest: below it a quad is too small to lose half
-/// its resolution unseen.
-const HALF_RES_SIZE: f32 = 0.04;
 /// The least screen a half-resolution system's particles cover together,
 /// in squares of the view's height: below it the full-resolution fill
 /// costs too little to be worth the pass.
@@ -75,9 +71,11 @@ pub(super) fn cover(
 /// Whether a 3D system draws in the half-resolution pass (`fx.half`: a
 /// quarter of the fill, composited onto the full resolution against the
 /// depth): the engine's choice for large, low-detail billboards. A
-/// camera-facing billboard without an effect hook, additive or (where the
-/// main pass has no order-independent transparency for it) alpha, whose
-/// particles are each at least [`HALF_RES_SIZE`] of the view's height and
+/// camera-facing billboard without an effect hook, a glow that hides
+/// nothing or (where the main pass has no order-independent transparency
+/// for it, or the quality's budget lets every ordered look:
+/// [`crate::particles::budget::FxBudget`]) any ordered look, whose
+/// particles are each at least the budget's share of the view's height and
 /// together cover [`HALF_RES_COVER`] of it. Whether it fades softly
 /// against the depth is apart from this: one without a soft distance is
 /// hidden behind the half-resolution depth outright (`particle_soft`).
@@ -86,20 +84,21 @@ pub(super) fn cover(
 pub(super) fn qualifies_half_res(
     scene: &RenderScene,
     kind: DrawKind,
-    blend: ParticleBlend,
+    fx: FxLook,
     look: Look,
     align: ParticleAlign,
     cover: Cover,
     main_oit_capable: bool,
 ) -> bool {
+    let budget = crate::particles::budget::FxBudget::of(scene.frame.quality.effects);
     scene.frame.debug == crate::DebugView::None
         && kind == DrawKind::Billboard
         && look.hook.is_none()
         && !matches!(align, ParticleAlign::Velocity { .. })
-        && cover.share >= HALF_RES_SIZE
+        && cover.share >= budget.half_res_size
         && cover.count as f32 * cover.share * cover.share >= HALF_RES_COVER
-        && (blend == ParticleBlend::Additive
-            || (blend == ParticleBlend::Alpha && !main_oit_capable))
+        && (matches!(fx, FxLook::Emissive { opacity, .. } if opacity <= 0.0)
+            || (fx.blend() == FxBlend::Ordered && (budget.half_res_ordered || !main_oit_capable)))
 }
 
 /// The box a system's particles are drawn in, from `b`, the box they stay
@@ -182,15 +181,35 @@ pub(super) fn child_bound(
     Some((plo + clo - Vec3::splat(air), phi + chi + Vec3::splat(air)))
 }
 
-/// Tie-break order at equal view depth: alpha/multiply/subtractive before
-/// additive so glowing emissives layer cleanly over smoke.
-pub(super) fn blend_order(b: ParticleBlend) -> u8 {
-    match b {
-        ParticleBlend::Alpha => 0,
-        ParticleBlend::Multiply => 1,
-        ParticleBlend::Subtractive => 2,
-        ParticleBlend::Additive => 3,
+/// Tie-break order at equal view depth (the order views without the
+/// order-independent pass draw in): what covers, then what multiplies and
+/// subtracts, then what glows over them, then what bends them.
+pub(super) fn fx_order(fx: FxLook) -> u8 {
+    match fx {
+        FxLook::Medium { .. } | FxLook::Surface { .. } => 0,
+        FxLook::Multiply => 1,
+        FxLook::Subtract => 2,
+        FxLook::Emissive { .. } => 3,
+        FxLook::Distortion { .. } => 4,
     }
+}
+
+/// The soft distance a system of `e` drawn with `material` fades by
+/// (`EmitterDraw.render.z`): the larger of its emitter's and its
+/// material's; without either, below 0: the engine's, half of each
+/// particle's radius; 0 (none) where the frame's quality draws no soft
+/// particles.
+pub(super) fn soft_of(
+    scene: &RenderScene,
+    e: &ParticleEmitter,
+    material: Option<&crate::EffectMaterial>,
+) -> f32 {
+    if !scene.frame.quality.soft_particles {
+        return 0.0;
+    }
+    let material = material.map_or(0.0, |m| m.soft_depth);
+    let own = e.soft_distance.max(material);
+    if own > 0.0 { own } else { -1.0 }
 }
 
 /// Shared metadata needed to push a child [`FrameSystem`] for either the GPU or CPU path.
@@ -233,23 +252,11 @@ pub(super) fn push_child_draw(
                 .index(),
         ),
     )?;
-    let csoft = if scene.frame.quality.soft_particles {
-        ce.soft_distance
-            .max(cmaterial.map_or(0.0, |m| m.soft_depth))
-            .max(0.0)
-    } else {
-        0.0
-    };
-    out.needs_depth |= csoft > 0.0;
-    out.soft |= csoft > 0.0;
-    let clook = look_of(
-        ckind,
-        cmaterial,
-        cmaterial.and_then(|m| m.shader).map(|h| h.index()),
-    );
-    let cblend = cmaterial
-        .and_then(|m| m.blend)
-        .unwrap_or_else(|| ce.blend());
+    let csoft = soft_of(scene, ce, cmaterial);
+    out.needs_depth |= csoft != 0.0;
+    out.soft |= csoft != 0.0;
+    let cfx = fx_of(ce, cmaterial);
+    let clook = look_of(ckind, cmaterial, cfx);
     let draw_entry = draw_entries.len() as u32;
     let entry = emitter_draw_gpu(
         ce,
@@ -262,12 +269,15 @@ pub(super) fn push_child_draw(
         csoft,
         billboard_crop(ce, texture_bounds),
         true,
+        cfx,
+        crate::particles::budget::FxBudget::of(scene.frame.quality.effects).cheap_medium,
+        1.0,
     );
     draw_entries.push(entry);
     out.systems.push(FrameSystem {
         id: args.sys.id,
         draw_entry,
-        blend: cblend,
+        fx: cfx,
         texture: ce.texture,
         depth: args.depth,
         layers: args.layers,
@@ -285,7 +295,7 @@ pub(super) fn push_child_draw(
         half_res: qualifies_half_res(
             scene,
             ckind,
-            cblend,
+            cfx,
             clook,
             ce.align,
             cover(scene, ce, args.sys.transform, args.depth, args.count),

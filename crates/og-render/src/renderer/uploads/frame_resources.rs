@@ -7,7 +7,8 @@ impl Renderer {
     /// Fits the shadow atlas (shadow_atlas.rs) and the light cookies'
     /// array to the frame of `scene`: the atlas's
     /// cascades ([`Self::frame_cascades`]), the weather occlusion map's
-    /// layer while the scene's surface weather has shelter, and room for the
+    /// layer while the scene's surface weather has shelter, the far static
+    /// view's square with the quality's far shadows, and room for the
     /// local views its shadowed lights could take (never shrinking). The
     /// atlas is made again, and with it the views' caches and the frame
     /// groups, when that changes.
@@ -23,6 +24,7 @@ impl Renderer {
                 .surface_weather
                 .is_some_and(|w| w.shelter > 0.0);
         let cascades = self.frame_cascades(scene);
+        let far = scene.frame.quality.far_shadows;
         // Every shadowed light of the scene's, within the frame's budget.
         let lights = scene
             .frame
@@ -43,10 +45,13 @@ impl Renderer {
         let tiles =
             crate::shadow_atlas::tiles_wanted(&views, lights).max(self.shadows.atlas.tiles());
         let atlas = &self.shadows.atlas;
-        if (atlas.cascades, atlas.shelter, atlas.tiles()) == (cascades, shelter, tiles) {
+        if (atlas.cascades, atlas.shelter, atlas.far, atlas.tiles())
+            == (cascades, shelter, far, tiles)
+        {
             return;
         }
-        self.shadows.atlas = ShadowAtlas::new(&self.device, atlas.side, cascades, shelter, tiles);
+        self.shadows.atlas =
+            ShadowAtlas::new(&self.device, atlas.side, cascades, shelter, far, tiles);
         self.forget_shadow_atlas();
     }
 
@@ -170,8 +175,7 @@ impl Renderer {
         let blend = drawn.and_then(|d| d.1);
         // The per-pixel sky without an environment map is live: captured
         // as it is drawn, a slice a frame (sky_capture.rs).
-        let live =
-            map.is_none() && matches!(scene.lighting.background(), Background::Procedural { .. });
+        let live = map.is_none() && matches!(scene.lighting.background(), Background::Procedural);
         if !live {
             self.sky.sky_capture = None;
         }
@@ -205,7 +209,7 @@ impl Renderer {
         // compute: without it the clouds cast none.
         {
             let render_s = scene.frame.render_time_s();
-            let procedural = matches!(scene.lighting.background(), Background::Procedural { .. });
+            let procedural = matches!(scene.lighting.background(), Background::Procedural);
             // The clouds' own shadow is baked under any sky; the world
             // takes it under the procedural one.
             let clouds = scene
@@ -227,47 +231,24 @@ impl Renderer {
                 self.lights.environment = None;
             }
         }
-        // The aurora's footprint follows the clock every frame; the first
-        // frame with one makes its texture, and the sky group again. It is
-        // drawn by compute: without it the sky keeps the empty footprint.
-        if let Some(a) = &scene.atmosphere.aurora
-            && self.info.caps.contains(crate::Caps::COMPUTE)
-        {
+        // The aurora's curtains follow the clock every frame; the first
+        // frame with one makes its texture, and the sky group again.
+        if let Some(a) = &scene.atmosphere.aurora {
             let made = self.sky.aurora_map.made();
-            let viewer = scene.frame.camera.position + scene.frame.origin;
-            // The planet the frame's aurora block stands on (AtmosphereGpu::new).
-            let radius_km = scene
-                .lighting
-                .environment
-                .sky
-                .look
-                .as_ref()
-                .and_then(|l| l.physical)
-                .map_or(6_360.0, |p| p.planet_radius.clamp(10.0, 1.0e5));
-            self.sky.aurora_map.update(
-                &self.device,
-                &self.queue,
-                a,
-                scene.frame.render_time_s(),
-                viewer,
-                radius_km,
-            );
+            self.sky
+                .aurora_map
+                .update(&self.device, &self.queue, a, scene);
             if !made {
                 self.lights.environment = None;
             }
         }
-        if let Some(look) = &sky.look
-            && self.info.caps.contains(crate::Caps::COMPUTE)
-        {
+        if self.info.caps.contains(crate::Caps::COMPUTE) {
             let viewer_y = scene.frame.camera.position.y + scene.frame.origin.y;
-            if self.sky.sky_lut.update(
-                &self.device,
-                &self.queue,
-                look,
-                sky.sun_direction,
-                sky.sun_color,
-                viewer_y,
-            ) {
+            if self
+                .sky
+                .sky_lut
+                .update(&self.device, &self.queue, sky, viewer_y)
+            {
                 self.lights.environment = None;
             }
         }
@@ -317,9 +298,7 @@ impl Renderer {
                 &self.device,
                 &self.queue,
                 &self.lights.reflections.layers,
-                sky.sun_direction,
-                sky.sun_color,
-                sky.look.as_ref(),
+                sky,
             ),
             None => {}
         }
@@ -376,6 +355,7 @@ impl Renderer {
                 wgpu::BindingResource::TextureView(&self.sky.cloud_noise.map),
                 wgpu::BindingResource::TextureView(&self.sky.cloud_shadow.light),
                 wgpu::BindingResource::TextureView(&self.sky.sky_lut.view),
+                wgpu::BindingResource::TextureView(&self.sky.cloud_shadow.bounds.view),
             ],
         );
         self.lights.environment = Some((key, group, sky_group, reflection_group));

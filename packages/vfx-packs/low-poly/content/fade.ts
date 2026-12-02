@@ -2,7 +2,10 @@ import { file } from '@origingame/engine/author';
 
 // MIT Origin Engine (scripts/vfx-toy.ts). Solid colour fading out over the last half of its life: rings and ripples.
 export default file.effect({
-  "blend": "alpha",
+  "look": {
+    "kind": "emissive",
+    "opacity": 1
+  },
   "doubleSided": true,
   "alpha": {
     "kind": "curve",

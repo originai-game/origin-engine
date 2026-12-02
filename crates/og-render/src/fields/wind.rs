@@ -7,7 +7,7 @@
 //! and a long session moves as its first minute. Never read by the tick.
 //!
 //! Ported from bevy_grass v0.20.3 (third_party/bevy-grass). MIT License,
-//! Copyright (c) 2026 Gediminas Mikelenas: the full notice is in grass.rs
+//! Copyright (c) 2026 Gediminas Mikelenas: the full notice is in blades.rs
 //! and third_party/bevy-grass/LICENSE.
 
 use glam::{Vec2, Vec3};

@@ -68,5 +68,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-nextsoft01/textures/Photon"
   },
-  "blend": "alpha"
+  "look": {"kind": "emissive", "opacity": 1}
 });

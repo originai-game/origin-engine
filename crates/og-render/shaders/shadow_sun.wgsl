@@ -1,6 +1,8 @@
 // The sun's shadow (shading/shadow_fit.rs): its cascades, nested round the
 // camera, each a whole layer of the shadow atlas (layer c for cascade c),
-// read through shadow_filter.wgsl, under the clouds' shadow (frame.wgsl
+// read through shadow_filter.wgsl, and past them its far static view (a
+// square of the atlas holding the static casters but the terrain, which
+// its horizon map shades), under the clouds' shadow (frame.wgsl
 // `cloud_shadow`). After shadow_filter.wgsl.
 
 // How far p is from the point the cascades are nested round (the camera;
@@ -114,13 +116,32 @@ fn cascade_sample(c: u32, p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) 
   return lit;
 }
 
+// The far static view's shadow at p (normal `n`, at `n_dot_l` to the
+// sun): one bilinear comparison, the receiver pushed off its surface as a
+// cascade's (`cascade_at`); 1 without the view or outside it, fading out
+// over the last tenth of its square.
+fn far_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32) -> f32 {
+  let far = frame.far_shadow;
+  if (far.z <= 0.0) { return 1.0; }
+  let sin_l = sqrt(max(1.0 - n_dot_l * n_dot_l, 0.0));
+  let sp = frame.far_view_proj * vec4<f32>(p + n * far.x * (0.5 + sin_l), 1.0);
+  let edge = max(abs(sp.x), abs(sp.y));
+  if (sp.z > 1.0 || edge >= 1.0) { return 1.0; }
+  let half = 0.5 * shadow_texel();
+  let r = ShadowRect(vec2<f32>(half), vec2<f32>(far.z - half), u32(far.w));
+  let uv = vec2<f32>(sp.x * 0.5 + 0.5, 0.5 - sp.y * 0.5) * far.z;
+  let lit = shadow_read(r, uv, sp.z - far.y);
+  return mix(lit, 1.0, smoothstep(0.9, 1.0, edge));
+}
+
 // The cascades' shadow at p: across a cascade's blend band
 // (cascade_bias.w to its edge) it fades into the next one, which holds
 // all of it (under TAA one cascade a pixel, chosen by dithering across
-// the band). Shadows fade out over the last tenth of the shadow distance.
+// the band). Over the last tenth of the shadow distance the last one
+// fades into the far static view (`far_shadow`), which shades past it.
 fn cascade_occlusion(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) -> f32 {
   let c = cascade_index(p);
-  if (c >= CASCADES) { return 1.0; }
+  if (c >= CASCADES) { return far_shadow(p, n, n_dot_l); }
   let count = u32(frame.light_dir.w);
   let depth = cascade_distance(p);
   let band = frame.cascade_bias[c].w;
@@ -144,7 +165,10 @@ fn cascade_occlusion(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) -> f3
     }
   }
   let last = frame.cascade_bias[count - 1u].z;
-  return mix(shadow, 1.0, smoothstep(0.9 * last, last, depth));
+  let out = smoothstep(0.9 * last, last, depth);
+  var beyond = 1.0;
+  if (out > 0.0) { beyond = far_shadow(p, n, n_dot_l); }
+  return mix(shadow, beyond, out);
 }
 
 // The sun's shadow on a lit surface at `p` (normal `n`, at `n_dot_l` to

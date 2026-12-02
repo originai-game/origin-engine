@@ -2,8 +2,13 @@
 // target after the opaque scene (depth tested, no depth write). u runs
 // along the strip, v across it. Untextured strips get a soft edge across v;
 // effect strips get it always (unless their material's mask is their cross
-// section), and an effect beam fades in over its width at each end.
-// Prepended by frame.wgsl.
+// section), and an effect beam fades in over its width at each end. A
+// run draws with its look (fx_look.wgsl; ribbons.rs `StripLook`): a glow
+// (`fs`), its colour solid (`fs_solid`), a lit medium (`fs_medium`: smoke
+// trails, tyre marks), a multiply or a subtraction; each fragment entry
+// has its look's order-independent and reactive entries beside it. Prepended by the lit prelude, oit.wgsl,
+// oit_arena.wgsl, effect.wgsl and its hook contract, fx_look.wgsl and
+// fx_light.wgsl.
 //
 // `vs_strip` turns the strip points (ribbons_gpu.rs; a trail's written by
 // trails.wgsl) into two triangles a segment facing the bound camera, so a
@@ -143,68 +148,9 @@ fn vs_strip(@builtin(vertex_index) vi: u32) -> RibbonOut {
   return o;
 }
 
-@fragment
-fn fs(in: RibbonOut) -> Marked {
-  return marked(ribbon_fragment(in, false), 0u);
-}
-
-@fragment
-fn fs_alpha(in: RibbonOut) -> Marked {
-  return marked(ribbon_fragment(in, true), 1u);
-}
-
-// A strip's mark in the reactive pass (post/reactive.rs) on a device
-// without a second colour target, cheaply: its texture's and colour's
-// alpha across its width, its unlit colour's light; no effect shading
-// (oit.wgsl `reactive_of`): an added one's light, an alpha one's coverage.
-fn ribbon_mark(in: RibbonOut) -> vec4<f32> {
-  let tex = textureSample(ribbon_tex, ribbon_sampler, in.uv);
-  let e = 1.0 - abs(in.uv.y * 2.0 - 1.0);
-  var c = in.color;
-  if (in.textured > 0.5) {
-    c *= tex;
-  } else {
-    c.a *= e * e * (3.0 - 2.0 * e);
-  }
-  return c;
-}
-
-@fragment
-fn fs_reactive(in: RibbonOut) -> @location(0) vec4<f32> {
-  return reactive_of(ribbon_mark(in), 0u);
-}
-
-@fragment
-fn fs_alpha_reactive(in: RibbonOut) -> @location(0) vec4<f32> {
-  return reactive_of(ribbon_mark(in), 1u);
-}
-
-// An alpha strip in the main camera's order-independent passes (oit.rs).
-@fragment
-fn fs_oit(in: RibbonOut) -> OitOutput {
-  return oit_weighted(ribbon_fragment(in, true), in.clip.z);
-}
-
-@fragment
-fn fs_oit_list(in: RibbonOut, @builtin(sample_mask) mask: u32) -> OitOutput {
-  let c = ribbon_fragment(in, true);
-  oit_store(in.clip, c, mask, in.oit_key);
-  return oit_weighted(c, in.clip.z);
-}
-
-@fragment
-fn fs_oit_front(in: RibbonOut) -> OitOutput {
-  let c = ribbon_fragment(in, true);
-  return oit_hybrid(c, in.clip);
-}
-
-@fragment
-fn fs_oit_mark(in: RibbonOut) {
-  let c = ribbon_fragment(in, true);
-  oit_front_mark(in.clip, c.a);
-}
-
-fn ribbon_fragment(in: RibbonOut, alpha: bool) -> vec4<f32> {
+// What a strip shows before its look: its colour times its texture or
+// effect material, else soft across its width.
+fn ribbon_color(in: RibbonOut) -> vec4<f32> {
   let tex = textureSample(ribbon_tex, ribbon_sampler, in.uv);
   let e = 1.0 - abs(in.uv.y * 2.0 - 1.0);
   let soft = e * e * (3.0 - 2.0 * e);
@@ -215,9 +161,9 @@ fn ribbon_fragment(in: RibbonOut, alpha: bool) -> vec4<f32> {
     f.shape_uv = in.shape_uv;
     // Light, not a slab: a beam fades in at its ends whatever the
     // material, and the strip is soft across its width unless the
-    // material's mask is its cross-section. Squared: an additive colour
-    // above 1 stays bright until its alpha is low, so a tent alone reads
-    // as a slab with a soft rim.
+    // material's mask is its cross-section. Squared: a colour above 1
+    // stays bright until its alpha is low, so a tent alone reads as a
+    // slab with a soft rim.
     let life = in.shape_uv.x;
     let cap = max(in.cap, 1e-4);
     let ends = select(1.0, smoothstep(0.0, cap, life) * smoothstep(0.0, cap, 1.0 - life), in.cap > 0.0);
@@ -242,8 +188,90 @@ fn ribbon_fragment(in: RibbonOut, alpha: bool) -> vec4<f32> {
   } else {
     c.a *= soft;
   }
-  c = fx_fog(c, in.world, in.clip.xy, alpha);
-  if (c.a <= 0.0) { discard; }
-  if (frame.light_color.w > 0.5) { return debug_unsupported(in.clip.xy); }
   return c;
 }
+
+// A strip's looks (fx_look.wgsl's numbers; ribbons.rs `StripLook`): a
+// glow hides nothing and is exposed with the scene; a solid one is its
+// colour as it is, hiding what lies behind (a 2D water's columns); a
+// medium scatters smoke's way.
+const STRIP_GLOW: vec4<f32> = vec4<f32>(0.0, 0.0, 1.0, 0.0);
+const STRIP_SOLID: vec4<f32> = vec4<f32>(0.0, 1.0, 1.0, 0.0);
+const STRIP_MEDIUM: vec4<f32> = vec4<f32>(1.0, 0.55, 0.0, 0.0);
+const STRIP_MULTIPLY: vec4<f32> = vec4<f32>(4.0, 0.0, 0.0, 0.0);
+const STRIP_SUBTRACT: vec4<f32> = vec4<f32>(5.0, 0.0, 0.0, 0.0);
+
+// A strip's fragment as `look` draws it.
+fn ribbon_fx(in: RibbonOut, look: vec4<f32>) -> FxOut {
+  let kind = fx_kind(look);
+  let c = ribbon_color(in);
+  if (c.a <= 0.0) { discard; }
+  var o = fx_covering(c.rgb, c.a);
+  if (kind == FX_EMISSIVE) {
+    o = fx_emissive(c, look);
+  } else if (kind == FX_MEDIUM) {
+    o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, look.y, 1.0 - c.a, 0.0, 0.0, 0.0, false), c.a);
+  }
+  o = fx_aired(o, kind, in.world, in.clip.xy);
+  if (frame.light_color.w > 0.5) { return fx_covering(debug_unsupported(in.clip.xy).rgb, 1.0); }
+  return o;
+}
+
+// Its mark in the reactive pass (post/reactive.rs) on a device without a
+// second colour target, cheaply: its colour and coverage; no light, no fog.
+fn ribbon_mark(in: RibbonOut, look: vec4<f32>) -> vec4<f32> {
+  let kind = fx_kind(look);
+  let c = ribbon_color(in);
+  var o = fx_covering(c.rgb, c.a);
+  if (kind == FX_EMISSIVE) { o = fx_emissive(c, look); }
+  return fx_reactive(o, kind);
+}
+
+fn ribbon_out(in: RibbonOut, look: vec4<f32>) -> Marked {
+  return fx_marked(ribbon_fx(in, look), fx_kind(look));
+}
+
+fn ribbon_weighted(in: RibbonOut, look: vec4<f32>) -> OitOutput {
+  let o = ribbon_fx(in, look);
+  return oit_weighted_fx(o.over, o.emit, in.clip.z);
+}
+
+fn ribbon_listed(in: RibbonOut, look: vec4<f32>, mask: u32) -> OitOutput {
+  let o = ribbon_fx(in, look);
+  oit_store_fx(in.clip, o.over, o.emit, mask, in.oit_key);
+  return oit_weighted_fx(o.over, o.emit, in.clip.z);
+}
+
+fn ribbon_hybrid(in: RibbonOut, look: vec4<f32>) -> OitOutput {
+  let o = ribbon_fx(in, look);
+  return oit_hybrid_fx(o.over, o.emit, in.clip);
+}
+
+@fragment fn fs(in: RibbonOut) -> Marked { return ribbon_out(in, STRIP_GLOW); }
+@fragment fn fs_solid(in: RibbonOut) -> Marked { return ribbon_out(in, STRIP_SOLID); }
+@fragment fn fs_medium(in: RibbonOut) -> Marked { return ribbon_out(in, STRIP_MEDIUM); }
+@fragment fn fs_multiply(in: RibbonOut) -> Marked { return ribbon_out(in, STRIP_MULTIPLY); }
+@fragment fn fs_subtract(in: RibbonOut) -> Marked { return ribbon_out(in, STRIP_SUBTRACT); }
+
+@fragment fn fs_reactive(in: RibbonOut) -> @location(0) vec4<f32> { return ribbon_mark(in, STRIP_GLOW); }
+@fragment fn fs_solid_reactive(in: RibbonOut) -> @location(0) vec4<f32> { return ribbon_mark(in, STRIP_SOLID); }
+@fragment fn fs_medium_reactive(in: RibbonOut) -> @location(0) vec4<f32> { return ribbon_mark(in, STRIP_MEDIUM); }
+@fragment fn fs_multiply_reactive(in: RibbonOut) -> @location(0) vec4<f32> { return ribbon_mark(in, STRIP_MULTIPLY); }
+@fragment fn fs_subtract_reactive(in: RibbonOut) -> @location(0) vec4<f32> { return ribbon_mark(in, STRIP_SUBTRACT); }
+
+// The ordered looks in the main camera's order-independent passes (oit.rs).
+@fragment fn fs_oit(in: RibbonOut) -> OitOutput { return ribbon_weighted(in, STRIP_GLOW); }
+@fragment fn fs_oit_list(in: RibbonOut, @builtin(sample_mask) mask: u32) -> OitOutput { return ribbon_listed(in, STRIP_GLOW, mask); }
+@fragment fn fs_oit_front(in: RibbonOut) -> OitOutput { return ribbon_hybrid(in, STRIP_GLOW); }
+// A glow hides nothing: it is never the front layer.
+@fragment fn fs_oit_mark(in: RibbonOut) {}
+
+@fragment fn fs_solid_oit(in: RibbonOut) -> OitOutput { return ribbon_weighted(in, STRIP_SOLID); }
+@fragment fn fs_solid_oit_list(in: RibbonOut, @builtin(sample_mask) mask: u32) -> OitOutput { return ribbon_listed(in, STRIP_SOLID, mask); }
+@fragment fn fs_solid_oit_front(in: RibbonOut) -> OitOutput { return ribbon_hybrid(in, STRIP_SOLID); }
+@fragment fn fs_solid_oit_mark(in: RibbonOut) { oit_front_mark(in.clip, ribbon_color(in).a); }
+
+@fragment fn fs_medium_oit(in: RibbonOut) -> OitOutput { return ribbon_weighted(in, STRIP_MEDIUM); }
+@fragment fn fs_medium_oit_list(in: RibbonOut, @builtin(sample_mask) mask: u32) -> OitOutput { return ribbon_listed(in, STRIP_MEDIUM, mask); }
+@fragment fn fs_medium_oit_front(in: RibbonOut) -> OitOutput { return ribbon_hybrid(in, STRIP_MEDIUM); }
+@fragment fn fs_medium_oit_mark(in: RibbonOut) { oit_front_mark(in.clip, ribbon_color(in).a); }

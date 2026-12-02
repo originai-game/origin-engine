@@ -1,15 +1,15 @@
-//! Whole plants scattered on a terrain as og.TerrainScatter.model has
-//! og-runtime make them, their copies handing over to their impostor cards
-//! with distance: `vegetation-scatter`, with `@autumn`, `@winter` and
-//! `@toon`.
+//! Whole plants scattered on a terrain as og.GroundCover with an
+//! og.CoverModel has og-runtime make them, their copies handing over to
+//! their impostor cards with distance: `vegetation-scatter`, with
+//! `@autumn`, `@winter` and `@toon`.
 
-use super::plants::{bundle, plant};
 use crate::registry::GfxScene;
 use crate::stage::kit;
-use glam::{Mat4, Vec2, Vec3};
+use crate::stage::plants::{bundle, model_cover, plant};
+use glam::{Vec2, Vec3};
 use og_render::{
-    Camera, Grass, GrassDraw, MaterialStyle, OutlinePlace, Projection, ScatterDraw, Terrain,
-    TerrainControl, TerrainData, TerrainLayer, TerrainScatter, Wind,
+    Camera, Grass, GrassDraw, MaterialStyle, OutlinePlace, Projection, Terrain, TerrainControl,
+    TerrainData, TerrainLayer, TerrainScatter, Wind,
 };
 use std::sync::Arc;
 
@@ -58,8 +58,8 @@ fn hill() -> TerrainData {
 const LEAF_BUD: f32 = 100.0;
 const LEAF_GROWING: f32 = 190.0;
 
-/// `vegetation-scatter`: og.TerrainScatter.model's whole plants: one
-/// `ScatterDraw` per part, the parts after the first drawn `with` it, each
+/// `vegetation-scatter`: og.CoverModel's whole plants (each over the
+/// cover's defaults, [`model_cover`]): one `ScatterDraw` per part, the parts after the first drawn `with` it, each
 /// with its cooked levels (`lods`, `lod_materials`), oaks keeping pines and
 /// shrubs out of their footprint (`priority`, `footprint`), every copy
 /// handing over to its impostor card where the engine's vegetation budget
@@ -97,8 +97,6 @@ pub fn scatter(g: &mut GfxScene) -> Result<(), String> {
         terrain: 0,
         grass: Grass {
             layers: 1 << 1,
-            height: 0.4,
-            dryness: 0.1,
             ..Default::default()
         },
     });
@@ -114,41 +112,16 @@ pub fn scatter(g: &mut GfxScene) -> Result<(), String> {
         ("pine", 0.016, 5, 2, 4.0, 0.55),
         ("bush", 0.03, 9, 1, 2.0, 0.4),
     ] {
-        let p = plant(scene, &bundle, name)?;
         let scatter = TerrainScatter {
             density,
-            scale: [0.7, 1.15],
             seed,
             priority,
             footprint,
             noise_scale: 14.0,
             noise_threshold: bare,
-            sway: 1.0,
-            ..TerrainScatter::default()
+            ..model_cover()
         };
-        // A model's parts are one copy: the first places it, the rest
-        // draw with it (og-runtime's terrain.rs `extract`).
-        let first = scene.world.scatters.len();
-        for (k, (mesh, material, local)) in p.parts.into_iter().enumerate() {
-            // A scatter draws a part as it is made: a grown plant's stand
-            // at its origin (og-runtime skips a model whose nodes move
-            // its parts and that has no impostor).
-            if local != Mat4::IDENTITY {
-                return Err(format!("{name}: a part is moved by its node"));
-            }
-            scene.world.scatters.push(ScatterDraw {
-                id: 0,
-                terrain: 0,
-                mesh,
-                material,
-                scatter,
-                impostor: p.impostor,
-                with: (k > 0).then_some(first),
-                lods: p.levels[k],
-                lod_materials: p.level_materials[k],
-                instances: None,
-            });
-        }
+        plant(scene, &bundle, name)?.cover(scene, name, 0, scatter)?;
     }
     scene.atmosphere.wind = Some(Wind {
         strength: 0.06,

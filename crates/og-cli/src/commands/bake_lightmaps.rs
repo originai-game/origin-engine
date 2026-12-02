@@ -1,5 +1,5 @@
 //! `og bake lightmaps [project]` (docs/design.md §2.6): the baked lighting
-//! of every scene that has static models or light volumes.
+//! of every scene that has static models or irradiance regions.
 //!
 //! The project is cooked first; then, per such scene, its cooked entities
 //! are placed in world space (Transform and parent), every model entity's
@@ -11,7 +11,7 @@
 //! meshes in world space (one texel density across the scene), og-bake
 //! traces the light arriving at each texel (bounces, sky, emissive and the
 //! static lights' direct light; not a stationary light's direct term,
-//! which the renderer draws) and at each LightVolume's
+//! which the renderer draws) and at each IrradianceRegion's
 //! probes, and writes a checked file.lightmap TS declaration under content/
 //! with binary KTX2 pages under assets/ in the scene's module. The project is
 //! cooked again so its manifest explicitly associates the scene and lighting.
@@ -125,14 +125,15 @@ pub fn run(args: &[&str]) -> ExitCode {
     }
 }
 
-/// The scenes of a cooked bundle that have static models or light volumes.
+/// The scenes of a cooked bundle that have static models or irradiance
+/// regions.
 fn bakeable_scenes(bundle: &Bundle) -> Vec<(String, SceneDesc)> {
     bundle
         .manifest()
         .outputs()
         .filter(|o| o.ty == "og.Scene")
         .filter_map(|o| Some((o.id.clone(), bundle.load_scene(&o.id).ok()?)))
-        .filter(|(_, s)| !statics(s).is_empty() || table(s, "LightVolume").is_some())
+        .filter(|(_, s)| !statics(s).is_empty() || table(s, "IrradianceRegion").is_some())
         .collect()
 }
 
@@ -253,10 +254,19 @@ fn lights(s: &SceneDesc, world: &[Mat4]) -> (Vec<LightDesc>, Option<DirectionalL
     for (e, m) in world.iter().enumerate() {
         let at = m.transform_point3(Vec3::ZERO);
         if let Some(t) = table(s, "DirectionalLight").filter(|t| t.get(e).is_some()) {
+            // The sky's sun as the frame draws it: its colour tinting the
+            // sun's light, its intensity in suns, through the air.
+            let toward = -forward(m);
+            let sun = og_render::Sky::default().sunlight(
+                toward,
+                color(t, e),
+                num(t, e, "intensity", 1.0),
+                0.0,
+            );
             directional.push(DirectionalLight {
-                direction_to_light: -forward(m),
-                color: color(t, e),
-                intensity: num(t, e, "intensity", DirectionalLight::default().intensity),
+                direction_to_light: toward,
+                color: sun.color,
+                intensity: sun.intensity,
                 mobility: mobility(t, e),
                 ..Default::default()
             });
@@ -340,7 +350,7 @@ fn bake(o: &Options) -> Result<(), String> {
         .collect();
     if scenes.is_empty() {
         println!(
-            "og bake lightmaps: no scene of {} has a static model or a LightVolume",
+            "og bake lightmaps: no scene of {} has a static model or an IrradianceRegion",
             root.display()
         );
         return Ok(());
@@ -560,7 +570,7 @@ fn bake_scene(
             first += g.pages.len() as f32;
         }
     }
-    if let Some(t) = table(s, "LightVolume") {
+    if let Some(t) = table(s, "IrradianceRegion") {
         let shapes = table(s, "Volume");
         for (e, m) in world.iter().enumerate() {
             if t.get(e).is_none() {
@@ -570,7 +580,7 @@ fn bake_scene(
             // bound it (the runtime's `present::probes`).
             let Some(shapes) = shapes.filter(|v| v.get(e).is_some()) else {
                 eprintln!(
-                    "og bake lightmaps: {id}: the LightVolume on '{}' has no og.Volume, so no box: nothing baked for it",
+                    "og bake lightmaps: {id}: the IrradianceRegion on '{}' has no og.Volume, so no box: nothing baked for it",
                     s.entities[e].name
                 );
                 continue;
@@ -597,7 +607,6 @@ fn bake_scene(
                 entity: s.entities[e].name.clone(),
                 min: v.min.to_array(),
                 max: v.max.to_array(),
-                fade: shape.fade.max(0.0),
                 counts: v.counts,
                 probes: v.probes,
             });
@@ -781,11 +790,10 @@ fn write_source(
                     .collect(),
             );
             format!(
-                "{{entity:{},min:{},max:{},fade:{},counts:{},probes:{probes}}}",
+                "{{entity:{},min:{},max:{},counts:{},probes:{probes}}}",
                 json!(v.entity),
                 json!(v.min),
                 json!(v.max),
-                v.fade,
                 json!(v.counts)
             )
         })

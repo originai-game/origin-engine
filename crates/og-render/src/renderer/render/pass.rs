@@ -181,6 +181,7 @@ passes! {
     live_sky: pass_live_sky::LiveSkyPass => FramePass::LiveSky,
     gi_probes: pass_gi_probes::GiProbesPass => FramePass::GiProbes,
     cascade: pass_shadows::CascadePass => FramePass::Cascade(_),
+    far_shadow: pass_far_shadow::FarShadowPass => FramePass::FarShadow,
     shelter: pass_shadows::ShelterPass => FramePass::Shelter,
     ground_heights: pass_shadows::GroundHeightsPass => FramePass::GroundHeights,
     local_face: pass_shadows::LocalFacePass => FramePass::LocalFace(_),

@@ -181,38 +181,32 @@ impl SkyLut {
         self.ready_altitude = -1.0;
     }
 
-    /// Updates the LUT uniform and schedules a dispatch when the physical sky
-    /// parameters or quantized viewer altitude changed. Returns `true` when the
-    /// LUT texture was newly allocated (caller must rebuild the sky group).
+    /// Updates the LUT uniform and schedules a dispatch when the sky or the
+    /// quantized viewer altitude changed. Returns `true` when the LUT
+    /// texture was newly allocated (caller must rebuild the sky group).
     pub(crate) fn update(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        look: &crate::SkyLook,
-        sun_dir: glam::Vec3,
-        sun_color: glam::Vec3,
+        sky: &crate::ProceduralSky,
         viewer_y: f32,
     ) -> bool {
-        let Some(air) = &look.physical else {
-            self.ready_altitude = -1.0;
-            return false;
-        };
         let had = self.pass.is_some();
         self.ensure(device);
-        let scatter = air.gpu();
-        let sun = sun_dir.normalize_or(glam::Vec3::Y);
+        let scatter = sky.sky.air.gpu();
+        let sun = sky.sun_direction.normalize_or(glam::Vec3::Y);
         let h0 = (scatter[3][2] + viewer_y * 0.001).max(0.001);
-        let moon_on = look.moon_size.clamp(0.0, 20.0) > 0.0;
-        let moon = if moon_on { look.moon_toward(sun) } else { sun };
-        let moon_light = if moon_on {
-            look.moon_light()
+        let moon_light = sky.moon_light();
+        let moon_on = moon_light != glam::Vec3::ZERO;
+        let moon = if moon_on {
+            sky.sky.moon_toward(sun)
         } else {
-            glam::Vec3::ZERO
+            sun
         };
         let u = SkyLutUniform {
             scatter,
             sun_dir: [sun.x, sun.y, sun.z, h0],
-            sun_light: [sun_color.x, sun_color.y, sun_color.z, look.brightness],
+            sun_light: sky.sun_light.extend(1.0).to_array(),
             moon_dir: [moon.x, moon.y, moon.z, if moon_on { 1.0 } else { 0.0 }],
             moon_light: [moon_light.x, moon_light.y, moon_light.z, 0.0],
         };

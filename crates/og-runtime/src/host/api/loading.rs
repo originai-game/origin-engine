@@ -146,6 +146,7 @@ pub fn og_render_apply_quality(world: u32, preset: String) -> Result<(), String>
         "shadowedLights": q.shadowed_lights,
         "shadowCascades": q.shadow_cascades,
         "shadowMapScale": q.shadow_map_scale,
+        "farShadows": q.far_shadows,
         "volumetricFog": q.volumetric_fog,
         "skyCaptureSliced": q.sky_capture_sliced,
         "softParticles": q.soft_particles,
@@ -170,10 +171,13 @@ pub fn og_render_apply_quality(world: u32, preset: String) -> Result<(), String>
         "cloudStepScale": q.cloud_step_scale,
         "cloudLayers": q.cloud_layers,
         "cloudDetail": q.cloud_detail,
+        "cloudTexel": q.cloud_texel,
         "airStepScale": q.air_step_scale,
         "terrainQuality": crate::present::extract::terrain_quality_setting(q.terrain),
         "waterQuality": crate::present::extract::graphics_quality_setting(q.water),
         "vegetationQuality": crate::present::extract::graphics_quality_setting(q.vegetation),
+        "effectsQuality": crate::present::extract::graphics_quality_setting(q.effects),
+        "skyQuality": crate::present::extract::graphics_quality_setting(q.sky),
     });
     engine(world).and_then(|eng| {
         super::engine::write_resource_value(eng.id, "og.RenderSettings", &fields)?;
@@ -463,6 +467,22 @@ pub fn og_load_image_data(
         let eng = engine(world)?;
         let d: wire::ImageDataDesc = wire::decode(desc, "desc")?;
         crate::world::uncooked::image_data(&eng, &name, bytes, &d).map(asset_value)
+    })()
+}
+
+pub fn og_load_image_pixels(
+    world: u32,
+    name: String,
+    desc: Option<&[u8]>,
+) -> Result<wire::ImagePixelsInfo, String> {
+    (|| {
+        let eng = engine(world)?;
+        let d: wire::ImagePixelsDesc = wire::decode(desc, "desc")?;
+        let (asset, texture) = crate::world::uncooked::image_pixels(&eng, &name, d)?;
+        Ok(wire::ImagePixelsInfo {
+            asset: asset_value(asset),
+            texture: assets::handle(texture),
+        })
     })()
 }
 

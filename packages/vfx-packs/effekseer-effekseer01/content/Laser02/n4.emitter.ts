@@ -89,5 +89,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-effekseer01/textures/Burst01"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

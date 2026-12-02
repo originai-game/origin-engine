@@ -73,7 +73,7 @@ fn a_renderer_made_again_after_a_lost_device_draws_the_same_frame() {
 #[ignore = "requires GPU"]
 fn gi_reference_captures_are_pure_and_preserve_display_history() {
     let mut scene = og_tests::contract::room::gi_scene();
-    scene.look.post.gi_probes = Some(og_tests::contract::room::room_probes());
+    og_tests::contract::room::room_probes(&mut scene);
     scene.look.post.ssr = Some(Default::default());
     scene.look.post.ao = Some(Default::default());
     let desc = og_render::RenderDesc {

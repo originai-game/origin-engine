@@ -21,8 +21,8 @@
 use super::jet::{G, Jet};
 use crate::particles::InternalSystem;
 use crate::{
-    ColorCurve, Curve, EmitterShape, ParticleAlign, ParticleBlend, ParticleCollision,
-    ParticleEmitter, ParticleNoise, SimulationSpace,
+    ColorCurve, Curve, EmitterShape, FxLook, ParticleAlign, ParticleCollision, ParticleEmitter,
+    ParticleNoise, SimulationSpace,
 };
 use glam::{Mat4, Vec3, Vec3Swizzles};
 
@@ -112,7 +112,7 @@ fn drops(jet: &Jet, share: f32) -> Option<(ParticleEmitter, Mat4)> {
         ]),
         gravity: Vec3::new(0.0, -G, 0.0),
         drag: 0.05,
-        blend: Some(ParticleBlend::Alpha),
+        look: Some(FxLook::MEDIUM),
         space: SimulationSpace::World,
         align: ParticleAlign::Velocity {
             stretch: 1.0 / 48.0,
@@ -121,7 +121,6 @@ fn drops(jet: &Jet, share: f32) -> Option<(ParticleEmitter, Mat4)> {
             die: true,
             ..ParticleCollision::default()
         }),
-        lit: true,
         ..ParticleEmitter::default()
     };
     Some((emitter, frame))
@@ -146,9 +145,10 @@ fn spray(jet: &Jet, share: f32) -> Option<ParticleEmitter> {
         rate,
         lifetime: [1.2 * life, 2.8 * life],
         speed: [0.15 * strike, 0.35 * strike],
-        size: [0.05 * scale, 0.16 * scale],
-        size_over_life: Curve::new(&[(0.0, 0.6), (1.0, 1.0 + 1.2 * scale)]),
-        color: lit_white(0.28),
+        // Each a puff of drops, not one: a plunge's splash skirt is dense.
+        size: [0.2 * scale, 0.5 * scale],
+        size_over_life: Curve::new(&[(0.0, 0.6), (1.0, 1.0 + 1.5 * scale)]),
+        color: lit_white(0.3),
         color_over_life: ColorCurve::new(&[
             (0.0, [1.0, 1.0, 1.0, 0.0]),
             (0.12, [1.0, 1.0, 1.0, 1.0]),
@@ -163,10 +163,9 @@ fn spray(jet: &Jet, share: f32) -> Option<ParticleEmitter> {
             scroll: 0.3,
         },
         rotation_degrees: [0.0, 360.0],
-        blend: Some(ParticleBlend::Alpha),
+        look: Some(FxLook::MEDIUM),
         space: SimulationSpace::World,
         soft_distance: 0.5,
-        lit: true,
         ..ParticleEmitter::default()
     })
 }

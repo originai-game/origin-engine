@@ -139,11 +139,10 @@ pub(crate) struct DrawLayouts {
     pub points: Option<Layout>,
     /// og.ReflectionProbe (`crate::present::probes`).
     pub probe: Option<Layout>,
-    /// og.LightVolume and the lazy og.RealtimeLightVolume beside it
-    /// (`crate::present::probes::extract_light_volumes`).
-    pub light_volume: Option<Layout>,
-    pub realtime_volume: Option<Layout>,
-    /// og.Volume: the box of a reflection probe or light volume on its
+    /// og.IrradianceRegion
+    /// (`crate::present::probes::extract_irradiance_regions`).
+    pub irradiance_region: Option<Layout>,
+    /// og.Volume: the box of a reflection probe or irradiance region on its
     /// entity.
     pub volume: Option<Layout>,
     /// og.SightMap (`crate::bind::sight`): the fog of war's look.
@@ -192,8 +191,7 @@ pub(crate) fn extract_layouts(
             lines: get("og.Lines"),
             points: get("og.Points"),
             probe: get("og.ReflectionProbe"),
-            light_volume: get("og.LightVolume"),
-            realtime_volume: get(crate::present::probes::REALTIME_LIGHT_VOLUME),
+            irradiance_region: get("og.IrradianceRegion"),
             volume: get("og.Volume"),
             sight: get(crate::bind::sight::MAP),
             interpolation: get("og.Interpolation"),

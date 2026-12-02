@@ -205,5 +205,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-nextsoft01/textures/PolkaDot"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

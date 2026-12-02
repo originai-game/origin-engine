@@ -1,7 +1,7 @@
 // IBL generation by render passes: a procedural sky into a cubemap, its
 // light's harmonics (fs_sky_sh), its GGX-prefiltered levels into a layer of
-// the reflection atlas (fs_oct_prefilter, reflect.wgsl's octahedral map),
-// and the split-sum BRDF LUT. Each cube face is a fullscreen triangle whose
+// the reflection atlas (fs_oct_prefilter, reflect.wgsl's octahedral map).
+// Each cube face is a fullscreen triangle whose
 // fragment direction is derived from the face index; each atlas texel's
 // direction is its place on the layer's map.
 
@@ -13,20 +13,18 @@ struct Params {
   // An atlas layer's level drawn (fs_oct_*): x its side in texels, y the
   // octahedral map's share of it (reflection_atlas.rs CONTENT).
   oct: vec4<f32>,
+  // xyz: towards the sun, w: the disc's outer cosine.
   sun_dir: vec4<f32>,
-  sun_color: vec4<f32>,
-  // A chosen look (`SkyLook::gpu`): zenith (w: 1 when set), horizon (w:
-  // brightness), ground (w: stars), disc (outer, inner, intensity, glow),
-  // glow power and sun colour. Unset: the built-in sky below.
-  look: array<vec4<f32>, 5>,
+  // rgb: the sun's light above the air (ProceduralSky::sun_light), w: the disc's radiance per unit of it.
+  sun_light: vec4<f32>,
   // A cooked environment map (fs_env_copy, fs_oct_env_copy): (cos, sin) of
   // its turn about +y, the scale of what is copied and the blended map's
   // weight.
   env: vec4<f32>,
-  // The physical sky (sky_scatter.wgsl, appended to this module; [0].w 0: off).
+  // The sky's air (sky_scatter.wgsl, appended to this module).
   scatter: array<vec4<f32>, 38>,
   // The moon the physical sky scatters: [0] xyz towards it, [1] rgb its
-  // light above the air (SkyLook::moon_light; zero: none).
+  // light above the air (ProceduralSky::moon_light; zero: none).
   moon: array<vec4<f32>, 2>,
 };
 @group(0) @binding(0) var<uniform> params: Params;
@@ -49,44 +47,17 @@ fn vs(@builtin(vertex_index) i: u32) -> VsOut {
   return o;
 }
 
-// The sky of a chosen look (sky_look.wgsl's sky_look without the stars, which
-// would only add noise to the lighting).
-fn looked_sky(d: vec3<f32>) -> vec3<f32> {
-  let sun = normalize(params.sun_dir.xyz);
-  if (scatter_on()) {
-    // The physical sky from the look's altitude (sky.wgsl's sky_physical_look
-    // without the stars and the moon's disc).
-    let h0 = params.scatter[3].z;
-    let sky = physical_sky_lit(d, sun, params.look[4].yzw, params.moon[0].xyz, params.moon[1].rgb, vec4<f32>(0.0, 0.0, 0.0, 1.0), h0, 16u) + params.scatter[5].rgb;
-    let disc = smoothstep(params.look[3].x, params.look[3].y, dot(d, sun)) * params.look[3].z;
-    return sky * params.look[1].w + params.look[4].yzw * physical_sun(d, h0) * disc;
-  }
-  let up = clamp(d.y, -1.0, 1.0);
-  var sky = mix(params.look[1].rgb, params.look[0].rgb, pow(max(up, 0.0), 0.55));
-  sky = mix(params.look[2].rgb, sky, smoothstep(-0.08, 0.02, up));
-  let cos_sun = dot(d, sun);
-  let glow = pow(max(cos_sun, 0.0), max(params.look[4].x, 1.0)) * params.look[3].w;
-  let disc = smoothstep(params.look[3].x, params.look[3].y, cos_sun) * params.look[3].z;
-  return sky * params.look[1].w + params.look[4].yzw * (glow + disc);
-}
-
-// A simple analytic sky: horizon haze, zenith blue, a sun disc with a glow, dark ground.
+// The sky as the sky pass draws it (sky.wgsl `sky_physical_look`) without the stars, which would only add noise to
+// the lighting, and the moon's disc: the air's light of the sun and the moon from the air's own altitude, and the sun's
+// disc through it.
 @fragment
 fn fs_sky(in: VsOut) -> @location(0) vec4<f32> {
   let d = face_dir(params.face, in.uv);
-  if (params.look[0].w > 0.5) { return vec4<f32>(looked_sky(d), 1.0); }
   let sun = normalize(params.sun_dir.xyz);
-  let up = clamp(d.y, -1.0, 1.0);
-  let zenith = vec3<f32>(0.18, 0.36, 0.78);
-  let horizon = vec3<f32>(0.78, 0.84, 0.92);
-  let ground = vec3<f32>(0.16, 0.14, 0.12);
-  var sky = mix(horizon, zenith, pow(max(up, 0.0), 0.55));
-  sky = mix(ground, sky, smoothstep(-0.08, 0.02, up));
-  let cos_sun = dot(d, sun);
-  let glow = pow(max(cos_sun, 0.0), 24.0) * 0.6;
-  let disc = smoothstep(0.9993, 0.9997, cos_sun) * 40.0;
-  let color = sky * 1.1 + params.sun_color.rgb * (glow + disc);
-  return vec4<f32>(color, 1.0);
+  let h0 = params.scatter[3].z;
+  let sky = physical_sky_lit(d, sun, params.sun_light.rgb, params.moon[0].xyz, params.moon[1].rgb, vec4<f32>(0.0, 0.0, 0.0, 1.0), h0, 16u) + params.scatter[5].rgb;
+  let disc = smoothstep(params.sun_dir.w, mix(params.sun_dir.w, 1.0, 0.5), dot(d, sun)) * params.sun_light.w;
+  return vec4<f32>(sky + params.sun_light.rgb * physical_sun(d, h0) * disc, 1.0);
 }
 
 // The standard real spherical harmonic `k` (0 to 8; z up, the cook's
@@ -220,50 +191,6 @@ fn fs_oct_prefilter(in: VsOut) -> @location(0) vec4<f32> {
   let content = params.oct.x * params.oct.y;
   let floor_mip = max(0.5 * log2(6.0 * params.source_size * params.source_size / (content * content)), 0.0);
   return vec4<f32>(ggx_prefilter(n, floor_mip), 1.0);
-}
-
-@fragment
-fn fs_brdf_lut(in: VsOut) -> @location(0) vec4<f32> {
-  let n_dot_v = max(in.uv.x * 0.5 + 0.5, 1e-3);
-  let roughness = clamp(0.5 - in.uv.y * 0.5, 0.02, 1.0);
-  let v = vec3<f32>(sqrt(1.0 - n_dot_v * n_dot_v), 0.0, n_dot_v);
-  let n = vec3<f32>(0.0, 0.0, 1.0);
-  var a = 0.0;
-  var b = 0.0;
-  let count = 256u;
-  for (var i = 0u; i < count; i++) {
-    let xi = hammersley(i, count);
-    let h = importance_sample_ggx(xi, n, roughness);
-    let l = normalize(2.0 * dot(v, h) * h - v);
-    let n_dot_l = max(l.z, 0.0);
-    let n_dot_h = max(h.z, 0.0);
-    let v_dot_h = saturate(dot(v, h));
-    if (n_dot_l > 0.0) {
-      // The lobe's D V over the samples' pdf, D n.h / (4 v.h), times n.l,
-      // with direct light's visibility (ggx.wgsl).
-      let g_vis = 4.0 * v_ggx(n_dot_v, n_dot_l, roughness * roughness) * n_dot_l * v_dot_h / (n_dot_h + 1e-5);
-      let fc = pow(1.0 - v_dot_h, 5.0);
-      a += (1.0 - fc) * g_vis;
-      b += fc * g_vis;
-    }
-  }
-  // b: the sheen's directional albedo E(n.v, alpha) (sheen.wgsl), over
-  // the hemisphere sampled evenly in cos(theta) (pdf 1 / 2 pi): what the
-  // fibres reflect of light from everywhere, which the layers under the
-  // sheen give up and which lights it under the image-based light.
-  var e = 0.0;
-  let alpha = roughness * roughness;
-  let sheen_count = 1024u;
-  for (var i = 0u; i < sheen_count; i++) {
-    let xi = hammersley(i, sheen_count);
-    let cos_l = 1.0 - xi.y;
-    let sin_l = sqrt(max(1.0 - cos_l * cos_l, 0.0));
-    let phi = 2.0 * PI * xi.x;
-    let l = vec3<f32>(cos(phi) * sin_l, sin(phi) * sin_l, cos_l);
-    let h = normalize(v + l);
-    e += d_charlie(alpha, h.z) * v_charlie(alpha, n_dot_v, cos_l) * cos_l;
-  }
-  return vec4<f32>(a / f32(count), b / f32(count), e * 2.0 * PI / f32(sheen_count), 1.0);
 }
 
 // A reflection probe's radiance (probes.rs) from its capture, whose faces

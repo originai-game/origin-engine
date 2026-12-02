@@ -2,15 +2,16 @@
 
 use super::*;
 
-/// Which of the main camera's strips a draw takes: every one, the alpha
-/// ones into the OIT pass (oit.rs), the additive ones after its resolve,
-/// or their marks in the reactive target (post/reactive.rs): every one,
-/// or with `oit` the ones the OIT pass does not mark for itself.
+/// Which of the main camera's strips a draw takes: every one, those of an
+/// ordered look into the OIT pass (oit.rs), the multiplies and
+/// subtractions after its resolve, or their marks in the reactive target
+/// (post/reactive.rs): every one, or with `oit` the ones the OIT pass does
+/// not mark for itself.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum StripPart {
     All,
     Oit(oit::Oit),
-    Additive,
+    After,
     Reactive { oit: bool },
 }
 
@@ -27,32 +28,32 @@ impl Renderer {
     ) -> u32 {
         let mut draws = 0;
         for run in runs.iter().filter(|r| r.layer.is_none()) {
-            let blend = if diagnostic {
-                ParticleBlend::Alpha
+            let look = if diagnostic {
+                ribbons::StripLook::Medium
             } else {
-                run.blend
+                run.look
             };
-            let alpha = blend == ParticleBlend::Alpha;
+            let ordered = look.ordered();
             let reactive;
             let pipeline = match part {
                 StripPart::All => None,
-                StripPart::Reactive { oit: true } if alpha => continue,
+                StripPart::Reactive { oit: true } if ordered => continue,
                 StripPart::Reactive { .. } => {
-                    reactive = self.strip_reactive(blend, run.points, run.hook);
+                    reactive = self.strip_reactive(look, run.points, run.hook);
                     match &reactive {
                         Some(p) => Some(p),
                         None => continue,
                     }
                 }
-                StripPart::Additive if alpha => continue,
-                StripPart::Additive => None,
-                StripPart::Oit(_) if !alpha => continue,
+                StripPart::After if ordered => continue,
+                StripPart::After => None,
+                StripPart::Oit(_) if !ordered => continue,
                 StripPart::Oit(mode) => {
                     let source = match (run.points && self.strips.gpu_trails.is_some(), run.hook) {
-                        (true, Some(h)) => oit::Source::StripHook(h),
-                        (true, None) => oit::Source::Strip,
-                        (false, Some(h)) => oit::Source::RibbonHook(h),
-                        (false, None) => oit::Source::Ribbon,
+                        (true, Some(h)) => oit::Source::StripHook(look, h),
+                        (true, None) => oit::Source::Strip(look),
+                        (false, Some(h)) => oit::Source::RibbonHook(look, h),
+                        (false, None) => oit::Source::Ribbon(look),
                     };
                     match self.oit_pipeline(source, mode) {
                         Some(p) => Some(p),
@@ -63,7 +64,7 @@ impl Renderer {
             self.draw_strip_run(
                 pass,
                 pipeline,
-                blend as u8,
+                look,
                 run.texture,
                 run.points,
                 run.first,
@@ -77,18 +78,17 @@ impl Renderer {
         draws
     }
 
-    /// The reactive pipeline of a strip run drawn with `blend`, from its
-    /// points or not, with `hook` (post/reactive.rs): its own pipeline's
-    /// vertex state, its `*_reactive` fragment entry, made on first use.
+    /// The reactive pipeline of a strip run of `look`, from its points or
+    /// not, with `hook` (post/reactive.rs): its own pipeline's vertex
+    /// state, its `*_reactive` fragment entry, made on first use.
     pub(super) fn strip_reactive(
         &self,
-        blend: ParticleBlend,
+        look: ribbons::StripLook,
         points: bool,
         hook: Option<usize>,
     ) -> Option<wgpu::RenderPipeline> {
         let strips = &self.strips;
         let points = points && strips.gpu_trails.is_some();
-        let alpha = usize::from(blend != ParticleBlend::Additive);
         let module = match hook {
             Some(h) => strips.hook_modules.get(&h)?.clone(),
             None => strips.ribbon_shader.get().clone(),
@@ -99,7 +99,7 @@ impl Renderer {
         };
         strips
             .reactive
-            .get(&self.device, (points, alpha, hook), move |device| {
+            .get(&self.device, (points, look, hook), move |device| {
                 crate::post::reactive::pipeline(
                     device,
                     &[],
@@ -109,7 +109,7 @@ impl Renderer {
                         layout: &layout,
                         module: &module,
                         vs: if points { "vs_strip" } else { "vs" },
-                        fs: if alpha == 0 { "fs" } else { "fs_alpha" },
+                        fs: look.fs(),
                         buffers: if points { &[] } else { RIBBON_BUFFERS },
                         cull: None,
                         depth_write: false,
@@ -130,7 +130,7 @@ impl Renderer {
         pass: &mut wgpu::RenderPass,
         // An OIT pipeline in place of the run's own (oit.rs).
         pipeline: Option<&wgpu::RenderPipeline>,
-        blend: u8,
+        look: ribbons::StripLook,
         texture: Option<TextureHandle>,
         points: bool,
         first: u32,
@@ -145,17 +145,16 @@ impl Renderer {
         let samples = if marked { 1 | MARKED } else { self.samples };
         let (group, offset) = self.particles.gpu.effects.bind(effect);
         pass.set_bind_group(3, group, &[offset]);
-        let alpha = usize::from(blend != ParticleBlend::Additive as u8);
         let gpu = self.strips.gpu_trails.as_ref().filter(|_| points);
         let Some(pipeline) = (match (pipeline, hook, gpu) {
             (Some(p), _, _) => Some(p),
             (None, Some(h), _) => self
                 .strips
                 .hook_pipelines
-                .get(&(gpu.is_some(), alpha, samples, h))
+                .get(&(gpu.is_some(), look, samples, h))
                 .and_then(|p| p.get()),
-            (None, None, Some(g)) => pick(&g.pipelines[alpha], marked),
-            (None, None, None) => pick(&self.strips.ribbon_pipelines[alpha], marked),
+            (None, None, Some(g)) => pick(&g.pipelines[look as usize], marked),
+            (None, None, None) => pick(&self.strips.ribbon_pipelines[look as usize], marked),
         }) else {
             return;
         };

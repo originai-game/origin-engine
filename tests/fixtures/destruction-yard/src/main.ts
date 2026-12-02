@@ -59,7 +59,7 @@ function build(world: World): void {
   prop("base/props/pane", "pane", PANE, material(MATERIAL_GLASS));
 
   const sun = must(world.spawn({ name: "sun", quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0.4, y: -0.75, z: -0.5 }) }));
-  must(world.insert(sun, og.DirectionalLight, { intensity: 2.4, castShadow: true }));
+  must(world.insert(sun, og.DirectionalLight, { intensity: 0.8, castShadow: true }));
   const cam = must(world.resource(og.Camera));
   cam.position = { x: 1, y: 2.6, z: 8 };
   cam.quaternion = og.transform.lookAt(cam.position, { x: 1, y: 1, z: 0 });

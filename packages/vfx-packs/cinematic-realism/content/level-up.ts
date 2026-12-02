@@ -120,7 +120,9 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "additive",
+        "look": {
+          "kind": "emissive"
+        },
         "color": [
           2,
           1.5,
@@ -212,7 +214,9 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "additive",
+        "look": {
+          "kind": "emissive"
+        },
         "color": [
           2,
           1.5,

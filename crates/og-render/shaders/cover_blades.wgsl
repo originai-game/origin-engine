@@ -1,6 +1,6 @@
-// Grass's lit and prepass draws (grass.rs). Prepended by frame.wgsl
+// Grass's lit and prepass draws (blades.rs). Prepended by frame.wgsl
 // (group 0), the light tables (clusters.rs), lighting.wgsl, area.wgsl,
-// grass_common.wgsl and grass_blade.wgsl (group 1); the lit pass's effect
+// cover_blades_common.wgsl and cover_blades_vertex.wgsl (group 1); the lit pass's effect
 // group is group 2.
 //
 // Shading: the blade's colour lit like the terrain under it (the sun with
@@ -15,7 +15,7 @@
 //
 // Ported from bevy_grass v0.20.3 (src/shaders/grass.wesl, look.wesl,
 // grass_prepass.wesl; third_party/bevy-grass). MIT License, Copyright (c)
-// 2026 Gediminas Mikelenas: the full notice is in grass_common.wgsl and
+// 2026 Gediminas Mikelenas: the full notice is in cover_blades_common.wgsl and
 // third_party/bevy-grass/LICENSE.
 
 struct GrassOut {
@@ -31,7 +31,7 @@ struct GrassOut {
   // How high above its root this point of the blade stands (m).
   @location(5) above: f32,
   // The sun's and the sky's light the field shows on average from here,
-  // and the sun's through its blades (grass_common.wgsl grass_mean's sun,
+  // and the sun's through its blades (cover_blades_common.wgsl grass_mean's sun,
   // sky and through), a far blade's.
   @location(6) mean: vec2<f32>,
   @location(7) local: vec3<f32>,

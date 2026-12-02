@@ -200,11 +200,16 @@ impl ParticleRenderer {
                 history: None,
             });
         }
+        let budget = crate::particles::budget::FxBudget::of(scene.frame.quality.effects);
         for run in &runs {
             let (sys, key, e, layers, history) =
                 (&run.sys, run.key, run.emitter, run.layers, run.history);
             e.validate()
                 .map_err(|m| RenderError::InvalidData(format!("{key}: {m}")))?;
+            // A quality without distortion neither simulates nor draws it.
+            if !budget.distortion && matches!(e.look(), FxLook::Distortion { .. }) {
+                continue;
+            }
             let quality_thinning = e.thinned(scene.frame.quality.particle_emission);
             if let Some(t) = e.texture
                 && t.index() >= texture_count
@@ -446,27 +451,21 @@ impl ParticleRenderer {
                 None => draw_kind(e),
             };
             let (effect, material) = effect_of(scene, e, kind, key)?;
-            let soft = if scene.frame.quality.soft_particles && sprite.is_none() {
-                e.soft_distance
-                    .max(material.map_or(0.0, |m| m.soft_depth))
-                    .max(0.0)
+            let soft = if sprite.is_none() {
+                soft_of(scene, e, material)
             } else {
                 0.0
             };
             let invisible_parent =
                 e.size[0] <= 0.0 && e.size[1] <= 0.0 && e.trail.is_none() && sprite.is_none();
             if !invisible_parent {
-                out.needs_depth |= soft > 0.0;
-                out.soft |= soft > 0.0;
+                out.needs_depth |= soft != 0.0;
+                out.soft |= soft != 0.0;
                 out.distortion |= kind == DrawKind::Distort;
             }
             out.needs_depth |= collide_depth;
-            let look = look_of(
-                kind,
-                material,
-                material.and_then(|m| m.shader).map(|h| h.index()),
-            );
-            let blend = material.and_then(|m| m.blend).unwrap_or_else(|| e.blend());
+            let fx = fx_of(e, material);
+            let look = look_of(kind, material, fx);
             let mesh = match e.render {
                 ParticleRender::Mesh { mesh } => Some(mesh),
                 _ => None,
@@ -516,7 +515,7 @@ impl ParticleRenderer {
                         force_fields_peak,
                         sprite,
                         kind,
-                        blend,
+                        fx,
                         look,
                         soft,
                         effect,
@@ -562,7 +561,7 @@ impl ParticleRenderer {
                         pull,
                         force_fields_peak,
                         kind,
-                        blend,
+                        fx,
                         look,
                         soft,
                         effect,
@@ -616,15 +615,18 @@ impl ParticleRenderer {
         if scene.frame.debug != crate::DebugView::None {
             for s in &mut out.systems {
                 if s.kind != DrawKind::Sprite {
-                    s.blend = ParticleBlend::Alpha;
+                    s.fx = FxLook::Emissive {
+                        opacity: 1.0,
+                        exposure_weight: 1.0,
+                    };
                 }
             }
         }
-        // Far systems first; additive after alpha within the same depth.
+        // Far systems first; at the same depth as `fx_order` lays them.
         og_core::sort::sort_by(&mut out.systems, |a, b| {
             b.depth
                 .total_cmp(&a.depth)
-                .then(blend_order(a.blend).cmp(&blend_order(b.blend)))
+                .then(fx_order(a.fx).cmp(&fx_order(b.fx)))
                 .then(a.id.cmp(&b.id))
                 .then(a.child.cmp(&b.child))
         });

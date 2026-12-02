@@ -15,7 +15,7 @@ pub(crate) struct FrameGroupParts<'a> {
 
 impl crate::Renderer {
     /// A frame group's entries by binding (frame.wgsl, `frame_layout`):
-    /// the one list every frame group is made from. Binding 4 is free.
+    /// the one list every frame group is made from.
     pub(crate) fn frame_entries<'a>(
         &'a self,
         parts: FrameGroupParts<'a>,
@@ -32,10 +32,13 @@ impl crate::Renderer {
                 3,
                 wgpu::BindingResource::TextureView(&self.lights.reflections.view),
             ),
-            (5, wgpu::BindingResource::TextureView(&ibl.brdf_lut)),
+            (
+                4,
+                wgpu::BindingResource::TextureView(&self.lights.field.moments.view),
+            ),
             (6, wgpu::BindingResource::Sampler(&ibl.sampler)),
             (7, parts.lights.as_entire_binding()),
-            (8, self.lights.lightmaps.probe_buffer.as_entire_binding()),
+            (8, self.lights.field.buffer.as_entire_binding()),
             (9, self.lights.ltc.as_entire_binding()),
             (10, self.lights.caustic_grid.as_entire_binding()),
             (11, wgpu::BindingResource::TextureView(parts.ssr)),

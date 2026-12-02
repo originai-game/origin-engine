@@ -58,8 +58,6 @@ impl LightmapFile {
                 .try_fold(1usize, |n, c| n.checked_mul(*c as usize));
             if volume.entity.is_empty()
                 || !entities.insert(&volume.entity)
-                || !volume.fade.is_finite()
-                || volume.fade < 0.0
                 || volume.counts.contains(&0)
                 || count != Some(volume.probes.len())
                 || (0..3).any(|i| {
@@ -143,7 +141,6 @@ impl LightmapFile {
                 max_x: volume.max[0],
                 max_y: volume.max[1],
                 max_z: volume.max[2],
-                fade: volume.fade,
                 count_x: volume.counts[0],
                 count_y: volume.counts[1],
                 count_z: volume.counts[2],
@@ -274,7 +271,6 @@ pub(crate) fn decode(blob: &Blob<'_>) -> Result<CookedLightmap, LoadError> {
             entity: text(v.entity_offset, v.entity_len)?,
             min: [v.min_x, v.min_y, v.min_z],
             max: [v.max_x, v.max_y, v.max_z],
-            fade: v.fade,
             counts: [v.count_x, v.count_y, v.count_z],
             probes: range(&probes, v.probes_start, v.probes_count)
                 .map_err(|e| invalid(blob, e))?

@@ -77,7 +77,7 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-tktk02/textures/Line01"
   },
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "effect": {
     "$ogRef": "base/vfx/effekseer-tktk02/Light3/n0-0-0-2-0-0-0-0.effect"
   }

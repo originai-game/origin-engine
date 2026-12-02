@@ -317,27 +317,6 @@ impl Default for SpriteSheet {
     }
 }
 
-/// How particles blend into the image (sort-free either way).
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
-)]
-pub enum ParticleBlend {
-    /// Added: fire, sparks, magic. Order independent.
-    #[default]
-    Additive,
-    /// Alpha blended: smoke, dust. Unsorted within a system; systems draw
-    /// back to front.
-    Alpha,
-    /// Taken away from what is behind, at its alpha: dark smoke over a
-    /// bright sky, a void, an ink cloud. Order independent. Particles and
-    /// effect meshes; a trail, ribbon or beam blends it as alpha.
-    Subtractive,
-    /// What is behind multiplied by its colour, at its alpha (scorch,
-    /// tinted glass, a shadow under a spell). Order independent. Particles
-    /// and effect meshes; a trail, ribbon or beam blends it as alpha.
-    Multiply,
-}
-
 /// The space particles move in.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
@@ -422,7 +401,7 @@ impl Default for ParticleCollision {
         ParticleCollision {
             bounce: 0.4,
             friction: 0.2,
-            against: CollisionTarget::Depth,
+            against: CollisionTarget::Colliders,
             die: false,
         }
     }
@@ -434,14 +413,17 @@ impl Default for ParticleCollision {
 )]
 pub enum CollisionTarget {
     /// The depth prepass (turning it on): whatever the camera sees, and
-    /// nothing it does not (off screen, behind something). Billboards and
-    /// meshes; a sprite-mode emitter, which has no depth to read, meets
-    /// the colliders instead.
-    #[default]
+    /// nothing it does not (off screen, behind something), so what a
+    /// particle meets depends on the view and on the frame it was
+    /// simulated in (a replay draws them differently from the stepped
+    /// run). Billboards and meshes; a sprite-mode emitter, which has no
+    /// depth to read, meets the colliders instead.
     Depth,
     /// The scene's colliders ([`crate::RenderScene::colliders`]: the
     /// game's boxes, spheres, capsules, planes and height fields), as the
-    /// CPU path meets them, on or off screen. Every render mode.
+    /// CPU path meets them, on or off screen, so both paths and every
+    /// replay meet the same things. Every render mode; the default.
+    #[default]
     Colliders,
 }
 
@@ -464,7 +446,8 @@ pub enum ParticleRender {
     #[default]
     Billboard,
     /// Sprites in the 2D batch on `layer` (positions in the xy plane, z
-    /// from the emitter): always simulated on the CPU.
+    /// from the emitter), simulated in compute like billboards (on the CPU
+    /// with sub-emitters).
     Sprite { layer: i32 },
     /// A mesh of the scene per particle (debris, leaves, shell casings),
     /// `size` its scale, turned by the particle's rotation about an axis
@@ -535,7 +518,7 @@ pub enum SubTrigger {
 
 /// The emitter description: an asset. `[min, max]` pairs are uniform random
 /// ranges per particle. The default is a small fountain of soft white
-/// points.
+/// points of lit spray.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParticleEmitter {
     /// Ring capacity: the newest particles overwrite the oldest beyond it.
@@ -603,45 +586,23 @@ pub struct ParticleEmitter {
     /// its texture or array layer.
     pub round: bool,
     pub sheet: SpriteSheet,
-    /// None chooses alpha for a lit mesh and additive otherwise.
-    /// Some preserves an explicit blend, including additive lit meshes.
-    pub blend: Option<ParticleBlend>,
+    /// How the particles draw ([`crate::FxLook`]): a glow (fire, sparks,
+    /// magic), a lit medium (smoke, dust, steam, spray), lit solid pieces
+    /// (mesh particles), a distortion, a multiply or a subtraction. None:
+    /// [`ParticleEmitter::look`]'s default for its render mode.
+    pub look: Option<crate::FxLook>,
     pub space: SimulationSpace,
     pub align: ParticleAlign,
     /// Soft particles: fade where the quad comes within this distance of the
-    /// scene behind it (0: off). Turns the depth prepass on.
+    /// scene behind it. 0: the engine's, half of each particle's radius for
+    /// billboards and trails, none for meshes. Turns the depth prepass on.
     pub soft_distance: f32,
     pub collision: Option<ParticleCollision>,
     pub render: ParticleRender,
-    /// Sprite mode: strength of the order-independent glow ([`crate::Glow`]).
-    pub glow: f32,
-    /// Lit by the scene's lights (the sun with its shadows, the image-based
-    /// light, the cluster's point and spot lights) instead of drawn at its
-    /// colour: smoke and dust that darken away from the sun, debris that
-    /// shades. A billboard is lit as a soft ball facing the camera; a mesh
-    /// by its normals. 3D modes only.
-    pub lit: bool,
-    /// A lit mesh's surface roughness: 1 (the default) matte; below it a
-    /// smooth surface whose reflection (the sun's highlight, the lights',
-    /// the sky's at a grazing angle) is added over the body at full
-    /// strength, so an alpha-blended body stays clear and glints where it
-    /// faces the light (glass shards, ice, wet pebbles). Meshes only.
-    pub roughness: f32,
-    /// A lit mesh's share, 0 (the default) to 1, of the light on its other
-    /// side that passes through it: a thin piece (paper, a leaf, a petal,
-    /// confetti) seen from its shadowed side shows the sun and sky behind
-    /// it through its colour instead of going dark. Meshes only.
-    pub translucency: f32,
-    /// Above 0 the particles bend the image behind them instead of adding
-    /// colour (heat haze, shock rings, a portal's shimmer): the opaque scene
-    /// behind each one is drawn shifted by up to this fraction of the
-    /// screen's height, along the texture's red and green as a normal map
-    /// (an untextured particle pushes outwards from its centre), weighted
-    /// by the colour curve's alpha. `blend` and the colour are not used.
-    /// Billboards only.
-    pub distortion: f32,
-    /// Emitters fired at this one's particle events. A system with any
-    /// simulates on the CPU.
+    /// Emitters fired at this one's particle events. They simulate in
+    /// compute with their parent, except a sprite-mode child or a `Life`
+    /// child with `rate_over_time`, more than two bursts or a burst of more
+    /// than 16 cycles, which puts the system on the CPU.
     pub sub_emitters: Vec<SubEmitter>,
     /// The particle events gameplay reads (`og.ParticleEvent`), in no
     /// order; empty sends none. A host that reads them simulates the
@@ -731,17 +692,12 @@ impl Default for ParticleEmitter {
             array: None,
             round: false,
             sheet: SpriteSheet::default(),
-            blend: None,
+            look: None,
             space: SimulationSpace::World,
             align: ParticleAlign::Camera,
             soft_distance: 0.0,
             collision: None,
             render: ParticleRender::Billboard,
-            glow: 0.0,
-            lit: false,
-            roughness: 1.0,
-            translucency: 0.0,
-            distortion: 0.0,
             sub_emitters: Vec::new(),
             events: Vec::new(),
             effect: None,
@@ -795,12 +751,12 @@ fn validate_color_curve(name: &str, keys: &[(f32, [f32; 4])]) -> Result<(), Stri
 }
 
 impl ParticleEmitter {
-    /// The authored blend, or the shared per-kind default: lit mesh
-    /// particles are solid chips; everything else is added light.
-    pub fn blend(&self) -> ParticleBlend {
-        self.blend.unwrap_or(match self.render {
-            ParticleRender::Mesh { .. } if self.lit => ParticleBlend::Alpha,
-            _ => ParticleBlend::Additive,
+    /// How it draws: its own look, or for a mesh a matte surface and
+    /// otherwise a lit medium.
+    pub fn look(&self) -> crate::FxLook {
+        self.look.unwrap_or(match self.render {
+            ParticleRender::Mesh { .. } => crate::FxLook::SURFACE,
+            _ => crate::FxLook::MEDIUM,
         })
     }
 
@@ -893,14 +849,8 @@ impl ParticleEmitter {
         if !(self.drag.is_finite() && self.drag >= 0.0) {
             return Err(format!("drag {}", self.drag));
         }
-        if !(self.glow.is_finite() && self.glow >= 0.0) {
-            return Err(format!("glow {}", self.glow));
-        }
         if !(self.emission.is_finite() && (0.0..=1.0).contains(&self.emission)) {
             return Err(format!("emission {}", self.emission));
-        }
-        if !(self.roughness.is_finite() && (0.0..=1.0).contains(&self.roughness)) {
-            return Err(format!("roughness {}", self.roughness));
         }
         if !(self.wind.is_finite() && self.force_fields.is_finite()) {
             return Err("wind and force_fields must be finite".into());
@@ -924,15 +874,25 @@ impl ParticleEmitter {
                 );
             }
         }
-        if matches!(
-            self.blend(),
-            ParticleBlend::Subtractive | ParticleBlend::Multiply
-        ) && matches!(self.render, ParticleRender::Sprite { .. })
-        {
-            return Err(
-                "a subtractive or multiply blend draws billboards and meshes, not sprite mode"
-                    .into(),
-            );
+        let look = self.look();
+        look.validate()?;
+        let sprite = matches!(self.render, ParticleRender::Sprite { .. });
+        match look {
+            crate::FxLook::Multiply | crate::FxLook::Subtract if sprite => {
+                return Err(
+                    "a multiply or subtract look draws billboards and meshes, not sprite mode"
+                        .into(),
+                );
+            }
+            crate::FxLook::Surface { .. }
+                if !matches!(self.render, ParticleRender::Mesh { .. }) =>
+            {
+                return Err("a surface look is drawn by mesh particles (render mesh)".into());
+            }
+            crate::FxLook::Distortion { .. } if self.render != ParticleRender::Billboard => {
+                return Err("a distortion look is drawn by billboards (render billboard)".into());
+            }
+            _ => {}
         }
         if self.sheet.blend {
             if !matches!(
@@ -944,18 +904,6 @@ impl ParticleEmitter {
             if self.render != ParticleRender::Billboard {
                 return Err("a blended sheet is drawn by billboards (render billboard)".into());
             }
-        }
-        if !(0.0..=1.0).contains(&self.translucency) {
-            return Err(format!("translucency {}", self.translucency));
-        }
-        if self.translucency > 0.0 && !matches!(self.render, ParticleRender::Mesh { .. }) {
-            return Err("translucency is drawn by lit meshes (render mesh)".into());
-        }
-        if !(self.distortion.is_finite() && self.distortion >= 0.0) {
-            return Err(format!("distortion {}", self.distortion));
-        }
-        if self.distortion > 0.0 && self.render != ParticleRender::Billboard {
-            return Err("distortion is drawn by billboards (render billboard)".into());
         }
         for (name, c) in [
             ("height_over_life", &self.height_over_life),

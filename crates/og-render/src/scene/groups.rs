@@ -52,19 +52,16 @@ pub struct SceneUi {
     pub ui_materials: Vec<crate::ui::UiMaterialShader>,
 }
 
-/// The air and the weather: fog, volumetric fog, clouds, aurora, the eye's
-/// adaptation, the surface weather, the wind and what pushes the grass.
+/// The air and the weather: fog, fog volumes, clouds, aurora, the eye's
+/// surface weather, the wind and what pushes the grass.
 #[derive(Debug)]
 pub struct SceneAtmosphere {
-    /// Fog over the main pass (`None`: none).
+    /// The fog, a lit medium (`None`: none): drawn by the volume where
+    /// [`crate::RenderQuality::volumetric_fog`] lets it (`volumetric.rs`),
+    /// else in closed form (media.wgsl `fog_amount`).
     pub fog: Option<crate::Fog>,
-    /// Fog lit as a participating medium (`volumetric.rs`; `None`: none).
-    /// It replaces [`RenderScene::fog`] over the frame while it is set
-    /// (and [`crate::RenderQuality::volumetric_fog`] lets it).
-    pub volumetric_fog: Option<crate::VolumetricFog>,
-    /// Fog inside regions (og.FogVolume), drawn in the volumetric medium:
-    /// in [`Self::volumetric_fog`], or alone over [`Self::fog`] where the
-    /// scene has none.
+    /// Fog inside regions (og.FogVolume), drawn in the volumetric medium
+    /// with [`Self::fog`] (in its place where the scene has none).
     pub fog_volumes: Vec<crate::FogVolume>,
     /// Clouds in the procedural sky (`clouds.rs`; `None`: none). Drawn
     /// only with [`crate::Background::Procedural`].
@@ -72,13 +69,6 @@ pub struct SceneAtmosphere {
     /// An aurora in the procedural sky (`aurora.rs`; `None`: none). Drawn
     /// only with [`crate::Background::Procedural`].
     pub aurora: Option<crate::Aurora>,
-    /// How much of the image-based light's strength
-    /// ([`crate::Environment::intensity`]) is the eye's adaptation to shade
-    /// rather than the sky's own light: the day-night cycle's twilight lift
-    /// ([`crate::DayNightLook::adaptation`]). It lights surfaces, but a
-    /// mirror of the sky (the sea's reflection) divides it out, so it shows
-    /// the sky as bright as the sky is drawn. 1: none.
-    pub adaptation: f32,
     /// Rain, puddles and snow on the lit surfaces (`None`: dry).
     pub surface_weather: Option<crate::SurfaceWeather>,
     /// The wind that sways the scattered copies (`None` or strength 0:
@@ -96,9 +86,9 @@ pub struct SceneAtmosphere {
     pub grass_pushers: Vec<crate::GrassPusher>,
 }
 
-/// The 3D lighting: the sun and the local lights, their cookies and the
-/// baked light and light volumes, the reflection probes, the hemisphere and
-/// the environment.
+/// The 3D lighting: the sun and the local lights, their cookies, the baked
+/// light and the irradiance field's regions, the reflection probes and the
+/// environment.
 #[derive(Debug)]
 pub struct SceneLighting {
     pub light: DirectionalLight,
@@ -107,18 +97,14 @@ pub struct SceneLighting {
     /// Light cookies of point and spot lights, by index into
     /// [`RenderScene::lights`] (`area.rs`).
     pub light_cookies: Vec<crate::LightCookie>,
-    /// How far from itself a light that never moves (stationary or static,
-    /// [`crate::LightDesc::mobility`]) is shaded per pixel: past it, its
-    /// diffuse light comes from a grid of probes round the camera
-    /// (`static_far.rs`; m, 0: every light over its whole range).
-    pub static_reach: f32,
     /// Baked lighting: lightmap pages, the lightmap uvs of the meshes drawn
-    /// with them, light volumes (`lightmap.rs`). Empty by default.
+    /// with them, the irradiance field's baked regions (`lightmap.rs`).
+    /// Empty by default.
     pub baked: crate::BakedLighting,
-    /// Light volumes relit while the game runs: the probe GI's regions
-    /// (`gi_probes.rs`), over the baked volume of the same box; the first
-    /// [`crate::PROBE_VOLUMES`]. Empty by default.
-    pub light_volumes: Vec<crate::RealtimeLightVolume>,
+    /// The irradiance field's live regions (field.rs): boxes of probes the
+    /// probe GI traces while the game runs, over the baked region of the
+    /// same box; the first [`crate::IRRADIANCE_REGIONS`]. Empty by default.
+    pub live_regions: Vec<crate::IrradianceRegion>,
     /// Reflection probes: boxes reflecting a cube captured inside them
     /// instead of the environment (the first [`crate::MAX_REFLECTION_PROBES`]).
     pub reflection_probes: Vec<crate::ReflectionProbe>,
@@ -151,7 +137,7 @@ pub struct SceneWorld {
     /// whose root stands in one, no blade of grass.
     pub scatter_clearings: Vec<crate::ScatterClearing>,
     /// Fields of grass over this frame's terrains, generated and drawn by
-    /// the renderer on the GPU (`grass.rs`).
+    /// the renderer on the GPU (`blades.rs`).
     pub grass: Vec<crate::GrassDraw>,
     /// 3D particle fluids, drawn as one screen-space surface after the
     /// opaque scene, the sky and water.

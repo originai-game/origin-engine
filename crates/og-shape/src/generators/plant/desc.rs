@@ -66,7 +66,8 @@ pub enum CrownShape {
     Column,
     /// Wide and flat on top: an acacia, a stone pine.
     Umbrella,
-    /// Round on top, its sides hanging below the crown's foot: a willow.
+    /// Round on top, its last limbs hanging in a curtain below the
+    /// crown's foot: a willow.
     Weeping,
 }
 
@@ -145,8 +146,9 @@ pub struct Leaves {
     /// Their angle from the branch (degrees).
     pub angle: f64,
     /// How far a leaf's face turns from the branch's side towards the
-    /// sky (0..1): 0 as it grows, 1 flat to the light, as most broadleaves
-    /// hold theirs.
+    /// light it sees (0..1): the sky, and in a crown the side of the crown
+    /// it grows on; 0 as it grows, 1 flat to that light, as most
+    /// broadleaves hold theirs.
     pub facing: f64,
     /// The rows the leaves stand in round the branch: 0 anywhere round
     /// it; 2 in two rows, one to each side of it and level with the

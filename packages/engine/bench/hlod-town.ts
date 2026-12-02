@@ -208,7 +208,7 @@ function one(scene: string, view: string): Run {
     start(world: World) {
       must(world.instantiate(must(og.load.scene(world, `scenes/${scene}.ogt`))));
       const sun = must(world.spawn({ name: "sun" }));
-      world.insert(sun, og.DirectionalLight, { intensity: 3 });
+      world.insert(sun, og.DirectionalLight, { intensity: 1 });
       world.set(sun, og.Transform, { quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0.5, y: -0.6, z: -0.4 }) });
     },
   });

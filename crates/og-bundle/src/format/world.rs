@@ -698,7 +698,6 @@ row!(
         entity_offset: u32, entity_len: u32,
         min_x: f32, min_y: f32, min_z: f32,
         max_x: f32, max_y: f32, max_z: f32,
-        fade: f32,
         count_x: u32, count_y: u32, count_z: u32,
         probes_start: u32, probes_count: u32,
     }

@@ -116,7 +116,7 @@ impl Renderer {
         wanted.extend_from_slice(billboards);
         wanted.extend_from_slice(particles);
         for &src in strips {
-            if matches!(src, Source::Strip | Source::StripHook(_))
+            if matches!(src, Source::Strip(_) | Source::StripHook(..))
                 && self.strips.gpu_trails.is_none()
             {
                 continue;
@@ -327,12 +327,15 @@ impl Renderer {
                     });
                     (none, job)
                 }
-                Source::Ribbon | Source::Strip | Source::RibbonHook(_) | Source::StripHook(_) => {
-                    let (strip, hook) = match source {
-                        Source::Ribbon => (false, None),
-                        Source::Strip => (true, None),
-                        Source::RibbonHook(h) => (false, Some(h)),
-                        Source::StripHook(h) => (true, Some(h)),
+                Source::Ribbon(_)
+                | Source::Strip(_)
+                | Source::RibbonHook(..)
+                | Source::StripHook(..) => {
+                    let (strip, look, hook) = match source {
+                        Source::Ribbon(l) => (false, l, None),
+                        Source::Strip(l) => (true, l, None),
+                        Source::RibbonHook(l, h) => (false, l, Some(h)),
+                        Source::StripHook(l, h) => (true, l, Some(h)),
                         _ => unreachable!(),
                     };
                     let mut rest = vec![&self.sprite.sprite_layout];
@@ -366,7 +369,7 @@ impl Renderer {
                                 layout: &layout,
                                 module: &shader,
                                 vs: if strip { "vs_strip" } else { "vs" },
-                                fs: "fs",
+                                fs: look.fs(),
                                 buffers: if strip { &[] } else { RIBBON_BUFFERS },
                                 cull: None,
                                 depth_write: false,
@@ -569,6 +572,7 @@ impl Renderer {
             wgpu::BindingResource::TextureView(self.graph.view("oit.accum")),
             wgpu::BindingResource::TextureView(self.graph.view("oit.reveal")),
             wgpu::BindingResource::TextureView(self.graph.view("oit.front")),
+            wgpu::BindingResource::TextureView(self.graph.view("oit.emit")),
         ];
         let group = bind_group(&self.device, "oit resolve", layout, &resources);
         pass.set_pipeline(pipeline);
@@ -607,6 +611,7 @@ impl Renderer {
             wgpu::BindingResource::TextureView(self.graph.view("oit.accum")),
             wgpu::BindingResource::TextureView(self.graph.view("oit.reveal")),
             wgpu::BindingResource::TextureView(self.graph.view("oit.front")),
+            wgpu::BindingResource::TextureView(self.graph.view("oit.emit")),
         ];
         if list {
             let arena = self.oit.arena.as_ref().expect("a list frame's arena");

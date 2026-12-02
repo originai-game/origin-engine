@@ -1,7 +1,7 @@
 // A full custom shader's shadow casters (custom.rs), after
 // custom_common.wgsl and the shader's code, under shadow_pass.wgsl: the
 // hooked casters' entry names (`vs_hooked`, `vs_skinned_hooked`,
-// `fs_hooked`), so every cascade, spot, cube-face and paraboloid pass
+// `fs_hooked`), so every cascade, spot, cube-face and rect light pass
 // draws the mesh where its vertex entry put it and drops what its
 // fragment entry cuts.
 
@@ -29,7 +29,16 @@ fn vs_skinned_hooked(@builtin(vertex_index) vi: u32, v: CustomVertexIn, i: Custo
   return custom_skinned(vi, v, i, s);
 }
 
+// What the fragment entry cuts below the alpha test, or past a blended or
+// transmissive material's hashed coverage (shadow.wgsl's casters'), casts
+// no shadow.
 @fragment
 fn fs_hooked(in: CustomOut) {
-  shadow_cut(custom_cut(custom_surface(in, vec3<f32>(0.0))));
+  let s = custom_surface(in, vec3<f32>(0.0));
+  var hashed = false;
+  if ((u32(material.flags.w) & 2048u) != 0u) {
+    let facing = abs(dot(normalize(in.normal), shadow_toward_light(in.world)));
+    hashed = shadow_hashed(in.local, material_shadow_coverage(s.color.a, facing));
+  }
+  shadow_cut(custom_cut(s) || hashed);
 }

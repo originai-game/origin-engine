@@ -20,7 +20,7 @@ struct LocalLight {
   color_kind: vec4<f32>,      // rgb: color * intensity, w: 0 point, 1 spot
   direction_slot: vec4<f32>,  // xyz: spot axis (away from the light), w: its first shadow view (clusters.rs shadow_tile; -1: none), a quarter per contact mask channel past it
   cone: vec4<f32>,            // x: cos outer, y: 1 / (cos inner - cos outer); a rect light's half height in xyz
-  source: vec4<f32>,          // x: spherical source radius in metres, y: a static light's reach (0: none; static_far.rs); zw unused
+  source: vec4<f32>,          // x: spherical source radius in metres; yzw unused
 };
 
 // How much of a local light's intensity reaches `d2` (the squared distance
@@ -35,18 +35,6 @@ fn range_window(light: LocalLight, d2: f32) -> f32 {
 
 // Radius zero retains the punctual source's exact falloff, including its
 // near-distance floor. Shared by surfaces, participating media and probe GI.
-// The share of a static light's diffuse light shaded per pixel at `d2`
-// (the squared distance from it; static_far.rs `near`): whole within three
-// quarters of its reach (source.y; 0: not static), falling smoothly to
-// none at it, where the far field (static_far.wgsl) holds the rest. Its
-// highlight stays per pixel (area.wgsl leaves a rect light's out on rough
-// surfaces past the reach).
-fn static_near(light: LocalLight, d2: f32) -> f32 {
-  let reach = light.source.y;
-  if (reach <= 0.0) { return 1.0; }
-  return 1.0 - smoothstep(0.75 * reach, reach, sqrt(d2));
-}
-
 fn local_falloff(light: LocalLight, d2: f32) -> f32 {
   return range_window(light, d2) / (d2 + light.source.x * light.source.x);
 }
@@ -71,20 +59,20 @@ struct Frame {
   // w: where it fades into the next (from the anchor; z: no blending)
   cascade_bias: array<vec4<f32>, CASCADES>,
   cascade_anchor: vec4<f32>,  // xyz: the point the cascades are nested round (shadow_fit.rs), the same in every view
+  far_view_proj: mat4x4<f32>, // the sun's far static view past the cascades (shadow_fit.rs fit_far)
+  far_shadow: vec4<f32>,      // x: its texel in metres, y: in its normalized depth, z: its square's side in the atlas's uv (0: none), w: its layer
   cluster: vec4<f32>,         // x, y: clusters per pixel across and down, z, w: depth slice scale and bias (of log2 depth in perspective); x -1 in a cube face with a light list, y and z its first reference and count (clusters.rs frame_lights)
   // The atmosphere (`AtmosphereGpu` in atmosphere.rs).
-  fog_color: vec4<f32>,       // rgb: colour, w: 1 when fog is on, 2 under water (`underwater_light`: fog_height is x the surface's height, y the daylight's attenuation per metre; fog_sun.w the shafts' strength)
+  fog_color: vec4<f32>,       // rgb: colour, w: 1 when fog is on, 2 under water (media.wgsl `underwater_path`: the fields then hold the water's)
   fog_distance: vec4<f32>,    // x: density, y: start, z: end, w: max opacity
   fog_height: vec4<f32>,      // x: height, y: falloff, z: height density, w: sky amount
   fog_sun: vec4<f32>,         // rgb: scattering colour, w: power
-  sky_zenith: vec4<f32>,      // rgb, w: 1 when the sky pass draws this look
-  sky_horizon: vec4<f32>,     // rgb, w: brightness
-  sky_ground: vec4<f32>,      // rgb, w: stars
-  sky_sun: vec4<f32>,         // x: disc outer cos, y: inner cos, z: disc intensity, w: glow
-  sky_glow: vec4<f32>,        // x: glow power, yzw: sun colour
-  sky_sun_dir: vec4<f32>,     // xyz: towards the drawn sun
+  // The sky (sky_model.rs ProceduralSky::gpu; zero: no sky drawn).
+  sky_sun_dir: vec4<f32>,     // xyz: towards the sun, w: 1 when the sky pass draws the procedural sky
+  sky_sun: vec4<f32>,         // rgb: the sun's light above the air (in the sun's units), w: the disc's angular radius (rad)
+  sky_bodies: vec4<f32>,      // x: the sun disc's radiance per unit of its light, y: the moon's light above the air per unit of its disc's radiance, w: the stars
   sky_moon: vec4<f32>,        // xyz: towards the moon, w: its angular radius (0: none)
-  sky_moon_look: vec4<f32>,   // rgb: the lit moon's colour, w: phase (0 new, 0.5 full)
+  sky_moon_look: vec4<f32>,   // rgb: the full moon disc's radiance, w: phase (0 new, 0.5 full)
   time: vec4<f32>,            // x: seconds, y: tick, z: ticks per second, w: previous drawn seconds
   sky_scatter: array<vec4<f32>, 38>,  // the physical sky (sky_scatter.wgsl; [0].w 0: the gradient)
   clouds: array<vec4<f32>, 47>,  // the clouds (clouds.rs Clouds::gpu; rows CLOUD_* below)
@@ -99,9 +87,10 @@ struct Frame {
   caustics: vec4<f32>,        // x: the surface's height, y: strength (0: none), z: cells per metre, w: fade per metre of depth
   caustics_area: vec4<f32>,   // xy: the surface's min xz, zw: its max xz
   caustics_cells: array<vec4<f32>, 2>,  // [0].xy: the frame's origin in the ripples' tile (cells); a sea: [0] its grid, [1].xy that origin, [1].w 1
-  // W1: the shore a sea's surf wets (water.rs caustics; weather_surface.wgsl shore_wetness).
-  shore_wet: vec4<f32>,       // x: the sea's rest level, y: how high above it the surf wets (m), z: how wet (0: none)
-  shore_area: vec4<f32>,      // its seabed's xz rectangle: xy min, zw max
+  // The shores the water wets (water/shore.rs shores; weather_surface.wgsl shore_wetness), two rows each:
+  // [2i] x the body's rest level, y how high above it its shore is wet (m), z how high its swash's film glosses it (m),
+  // w 1 gated by shore_mask (the seabed sea), 2 by the rectangle alone, 0 none; [2i + 1] the xz rectangle: xy min, zw max.
+  shores: array<vec4<f32>, 8>,
   shadow: vec4<f32>,          // x: the tangent of the sun's angular radius (0: a point), y: the lit surfaces' filter (shadow_filter.wgsl: 0 hard, 1 soft, 2 contact), z: how much of the sun's shadow the cover scattered away (0: none), w: 1 + the drawn frame of 16 under TAA (0: not temporal)
   // Stylisation (stylise.rs): the retro-3D vertex path and the material style.
   stylise: vec4<f32>,         // xy: the vertex snap grid in cells (0: none), z: affine texturing, w: depth bits (0: full)
@@ -133,14 +122,19 @@ struct Frame {
   view_rays: array<vec4<f32>, 3>,
   // Main camera's integrated 3D volumetric froxel volume: x max distance (0: inactive), y slices, z 1/width, w 1/height.
   vol_froxel: vec4<f32>,
-  // Ocean-connected coastal proximity mask (64x64 4-bit texels, water/caustics.rs shore_wet_mask).
+  // The seabed sea's wet shore (64x64 4-bit texels over its seabed, water/shore.rs shore_wet_mask): the share of its
+  // wet height each reaches (0 inland of the sea-connected water).
   shore_mask: array<vec4<u32>, 128>,
   // The material maps' level of detail (texture_grad_scale below): x the scale on their sampling gradients, y its
   // log2; 1 and 0 but in the main camera's own copy under a temporal upscale (frame_uniform.rs texture_lod).
   texture_lod: vec4<f32>,
   // The physical sky's air between the eye and the scene (aerial.wgsl): x 0 none, 1 every surface takes it itself,
-  // 2 the air's volume pass takes it for the opaque surfaces (aerial.rs); y the most samples a surface's own march takes.
+  // 2 the air's volume pass takes it for the opaque surfaces (aerial.rs); y the most samples a surface's own march takes;
+  // z the samples the sky's shafts take (aerial.wgsl `air_shafts`; 0: none).
   aerial: vec4<f32>,
+  // The main camera's froxel light grid (froxel_light.rs, froxel_light.wgsl): x its reach in view depth (0: none this
+  // frame), y unused, z 1/width, w 1/height.
+  vol_light: vec4<f32>,
 };
 
 // What the material maps' sampling gradients are scaled by (material_stochastic.wgsl, the terrain's layers): under
@@ -187,7 +181,6 @@ fn params_moved(stamp: u32) -> bool {
 @group(0) @binding(1) var shadow_atlas: texture_depth_2d_array;
 @group(0) @binding(2) var shadow_compare: sampler_comparison;
 // Binding 3 is the reflection atlas (reflect.wgsl).
-@group(0) @binding(5) var brdf_lut: texture_2d<f32>;
 @group(0) @binding(6) var ibl_sampler: sampler;
 // Screen-space reflections (ssr.rs): rgb the reflected radiance over the
 // share of the lobe the screen resolved, a that share. A storage texture, so it takes none of the lit pipelines'
@@ -202,7 +195,7 @@ fn params_moved(stamp: u32) -> bool {
 @group(0) @binding(13) var light_cookies: texture_2d_array<f32>;
 
 // The radiance a surface at `p` drawn at fragment `clip` reflects:
-// `prefiltered` (the probes, the probe GI and the environment: reflect.wgsl) with the
+// `prefiltered` (the probes, the field and the environment: reflect.wgsl) with the
 // main camera's screen-space reflections over it where they resolved the
 // surface's lobe. Only the opaque surface the camera drew at the pixel
 // reads them: one more than a pixel and a half off where `p` projects lies
@@ -233,15 +226,15 @@ fn box_outside(p: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> f32 {
 }
 
 // The diffuse light along `n` around a surface: the sky's (sky_sh.wgsl
-// `sky_irradiance`) at the environment's intensity; where the probe GI
-// reaches (gi_probes.rs), its light over that, from its gather `s` there.
-// No texture and no screen derivatives, so a shader may gather after a
-// fragment has returned.
+// `sky_irradiance`) at the environment's intensity; where the irradiance
+// field reaches (field.rs), its light over that, from its gather `s`
+// there. No screen derivatives (the field's one texture is read at its
+// level), so a shader may gather after a fragment has returned.
 fn ambient_light_from(n: vec3<f32>, s: GiSample) -> vec3<f32> {
   return gi_ambient_from(sky_irradiance(n) * frame.params.x, s, n);
 }
 
-// ambient_light_from with the probe GI's own gather at `p`.
+// ambient_light_from with the field's own gather at `p`.
 fn ambient_light(n: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
   return ambient_light_from(n, gi_sample_at(p, n));
 }

@@ -33,7 +33,7 @@ pub struct MatrixWorld {
     pub matrix: Matrix4,
 }
 
-/// The shape of a region of the world: a box along the entity's axes, or a sphere about it, with a fade past its surface. A region component on the same entity takes its extent from it: og.ReverbZone (where the room is heard), og.StreamCell (the box its anchors approach), og.ForceField, og.FogVolume, og.ReflectionProbe and og.LightVolume. So every region is placed, turned, scaled and faded the same way, and one entity can be several regions of one shape. Alone it does nothing.
+/// The shape of a region of the world: a box along the entity's axes, or a sphere about it, with a fade past its surface. A region component on the same entity takes its extent from it: og.ReverbZone (where the room is heard), og.StreamCell (the box its anchors approach), og.ForceField, og.FogVolume, og.ReflectionProbe and og.IrradianceRegion (whose probes fade out over one spacing past the box, not its fade). So every region is placed, turned, scaled and faded the same way, and one entity can be several regions of one shape. Alone it does nothing.
 #[og::aliases(
     "zone shape, region bounds, the box or sphere a zone covers, area an effect applies in, size of a zone, soft edge of a zone, area of effect"
 )]

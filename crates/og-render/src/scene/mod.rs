@@ -23,7 +23,7 @@ pub use sprites::*;
 
 use crate::effects::{
     AmbientOcclusion, CameraShake, ChromaticAberration, ColorGrading, ColorLut, Decal,
-    DepthOfField, FilmGrain, Glow, GodRays, Light2d, Lighting2d, MotionBlur, Occluder2d, Outline,
+    DepthOfField, FilmGrain, Glow, Light2d, Lighting2d, MotionBlur, Occluder2d, Outline,
     ScreenFlash, SpriteFx, Vignette,
 };
 use crate::material::StandardMaterial;
@@ -135,9 +135,9 @@ pub struct RenderScene {
     /// (its cut and layers), the viewport views, the world origin, the debug
     /// view, the quality, the camera shake and the CSS height.
     pub frame: SceneFrame,
-    /// The 3D lighting: the sun and the local lights, their cookies and the
-    /// baked light and light volumes, the reflection probes, the hemisphere and
-    /// the environment.
+    /// The 3D lighting: the sun and the local lights, their cookies, the
+    /// baked light and the irradiance field's regions, the reflection probes
+    /// and the environment.
     pub lighting: SceneLighting,
     /// The frame's look: its post effects and stylise, the custom post passes
     /// and their parameters, and the colour filter.
@@ -158,7 +158,7 @@ pub struct RenderScene {
     /// materials.
     pub ui: SceneUi,
     /// The air and the weather: fog, volumetric fog, clouds, aurora, the eye's
-    /// adaptation, the surface weather, the wind and what pushes the grass.
+    /// surface weather, the wind and what pushes the grass.
     pub atmosphere: SceneAtmosphere,
     /// How each texture is sampled by sprites, tiles and text (by texture index).
     texture_filters: Vec<TextureFilter>,

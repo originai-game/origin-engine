@@ -30,7 +30,7 @@ export default file.effect({
       ]
     ]
   },
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "doubleSided": true,
   "main": {
     "texture": ref("base/vfx/effekseer-starter/textures/Shock_wave_ring004"),

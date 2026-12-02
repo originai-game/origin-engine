@@ -1,8 +1,8 @@
 //! What the water is made of ([`WaterMedium`]): how much of each colour it
 //! absorbs and scatters per metre ([`WaterOptics`]), the one optical model
 //! of every body (Beer–Lambert along the light's path, single scattering
-//! of the sun and the sky; water_optics.wgsl), and the fog it makes around
-//! an eye under its surface.
+//! of the sun and the sky; water_optics.wgsl), and of the view under its
+//! surface (underwater.rs).
 //!
 //! The presets' coefficients are per metre at about 600, 550 and 450 nm:
 //! pure water's absorption (Pope & Fry 1997) with what each kind of water
@@ -63,13 +63,13 @@ impl WaterOptics {
         self.absorption + self.scattering
     }
 
-    /// The fog around an eye under the surface: its colour (the share of
-    /// the light a metre of it scatters rather than absorbs, the single
-    /// scattering albedo, under a white light) and its density, the mean
-    /// extinction per metre.
-    pub fn underwater_fog(&self) -> (Vec3, f32) {
-        let ext = self.extinction().max(Vec3::splat(1e-4));
-        let albedo = self.scattering / ext;
-        (albedo, (ext.x + ext.y + ext.z) / 3.0)
+    /// Its extinction as the eye sees it: per metre, weighted by each
+    /// colour's share of luminance (Rec. 709), the one figure for what
+    /// takes a single rate (the light shafts' volume, how fast the
+    /// caustics fade).
+    pub fn seen_extinction(&self) -> f32 {
+        self.extinction()
+            .max(Vec3::ZERO)
+            .dot(Vec3::new(0.2126, 0.7152, 0.0722))
     }
 }

@@ -65,38 +65,65 @@ pub(crate) fn kh_strip(seed: u32) -> Vec<[u8; 4]> {
     out
 }
 
-/// The strip's mip levels (width, height, texels), 2×2 box averages down
-/// to one texel, the first the strip itself. The footprint samples the
-/// level of its texel's size: the sheet is far thinner than a footprint
-/// texel away from the viewer (half a kilometre against a few), and read
-/// at one point per texel it shows only where it crosses a texel's
-/// centre, an even comb of false rays. The averages keep each texel's
-/// flux, the sheet's column, at every distance.
-pub(super) fn strip_mips(strip: &[[u8; 4]]) -> Vec<(usize, usize, Vec<[u8; 4]>)> {
-    let mut levels = vec![(STRIP_X, STRIP_Y, strip.to_vec())];
-    while levels.len() < STRIP_MIPS as usize {
-        let (w, h, last) = levels.last().expect("the strip itself");
-        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-        let mut next = vec![[0u8; 4]; nw * nh];
-        for y in 0..nh {
-            for x in 0..nw {
-                let mut sum = [0u32; 4];
-                let (ys, xs) = ((h / nh).max(1), w / nw);
-                for dy in 0..ys {
-                    for dx in 0..xs {
-                        let t = last[(y * ys + dy) * w + x * xs + dx];
-                        for c in 0..4 {
-                            sum[c] += u32::from(t[c]);
-                        }
+/// The strip's levels along it, 0 to [`STRIP_LEVELS`] - 1 (2^l cells
+/// a texel, box averages that keep the dye's column), each summed across
+/// the sheet: row k holds the dye of the first k cells across. A ray
+/// crossing a sheet takes, per sample, the difference of two reads at the
+/// edges of its stretch across (`sky_aurora.wgsl` `aurora_sheet`), the
+/// dye's exact sum there whatever the samples' number or offset: seen face
+/// on, a curtain's column; seen edge on, its dye along the stretch, read
+/// at the level of the stretch's length along.
+pub(super) const STRIP_LEVELS: usize = 6;
+/// The atlas the levels are packed in, in the map (`map.rs`): level l at
+/// x = 512 - (512 >> l) + 2 l, each with a texel either side along the
+/// strip that wraps it, so filtering across its period's seam reads the
+/// other end; [`STRIP_Y`] + 1 rows.
+pub(super) const STRIP_ATLAS_W: usize = 512 - (512 >> STRIP_LEVELS) + 2 * STRIP_LEVELS;
+pub(super) const STRIP_ATLAS_H: usize = STRIP_Y + 1;
+
+/// The strip's levels summed across in their atlas, row-major, in cells of
+/// dye (0..1 each).
+pub(super) fn strip_atlas(strip: &[[u8; 4]]) -> Vec<[f32; 4]> {
+    let mut atlas = vec![[0.0f32; 4]; STRIP_ATLAS_W * STRIP_ATLAS_H];
+    for level in 0..STRIP_LEVELS {
+        let (w, block) = (STRIP_X >> level, 1 << level);
+        let x0 = 512 - (512 >> level) + 2 * level;
+        for x in 0..w {
+            let mut sum = [0.0f32; 4];
+            for y in 0..=STRIP_Y {
+                let row = y * STRIP_ATLAS_W + x0;
+                atlas[row + 1 + x] = sum;
+                if x == w - 1 {
+                    atlas[row] = sum;
+                }
+                if x == 0 {
+                    atlas[row + w + 1] = sum;
+                }
+                if y == STRIP_Y {
+                    break;
+                }
+                for dx in 0..block {
+                    let t = strip[y * STRIP_X + x * block + dx];
+                    for c in 0..4 {
+                        sum[c] += f32::from(t[c]) / (255.0 * block as f32);
                     }
                 }
-                let n = (ys * xs) as u32;
-                next[y * nw + x] = sum.map(|v| ((v + n / 2) / n) as u8);
             }
         }
-        levels.push((nw, nh, next));
     }
-    levels
+    atlas
+}
+
+/// The strip's mean dye per snapshot: a sheet's column across it, per km
+/// along, is this times its width (`light.rs`).
+pub(super) fn strip_mean(strip: &[[u8; 4]]) -> [f32; 4] {
+    let mut sum = [0.0f64; 4];
+    for t in strip {
+        for c in 0..4 {
+            sum[c] += f64::from(t[c]);
+        }
+    }
+    sum.map(|v| (v / (strip.len() as f64 * 255.0)) as f32)
 }
 
 /// Bilinear sample of a strip field, periodic along x, clamped across y.

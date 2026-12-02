@@ -88,7 +88,7 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-pierre01/textures/Splash"
   },
-  "blend": "alpha",
+  "look": {"kind": "emissive", "opacity": 1},
   "effect": {
     "$ogRef": "base/vfx/effekseer-pierre01/MonsterRoar/n0-0-2.effect"
   }

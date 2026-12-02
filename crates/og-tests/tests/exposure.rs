@@ -14,7 +14,6 @@ fn scene(brightness: f32) -> RenderScene {
     // Each frame is the exposure's alone: nothing carries an earlier
     // frame's light into it (GI, reflections; TAA is off in `renderer`).
     s.look.post.gi = None;
-    s.look.post.gi_probes = None;
     s.look.post.ssr = None;
     dim_light(&mut s, brightness);
     s.frame.camera.exposure = Exposure::Auto {

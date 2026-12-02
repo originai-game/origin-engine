@@ -95,5 +95,5 @@ export default file.particles({
       "kind": "off"
     }
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

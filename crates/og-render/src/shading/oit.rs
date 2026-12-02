@@ -1,9 +1,15 @@
 //! Order-independent transparency (`docs/design.md` §2.6): the blended
 //! surfaces of the main camera (transparent meshes of every material
-//! family, skinned ones, alpha billboards and their drop shadows, alpha
-//! particles and alpha strips) drawn in any order into targets whose
-//! result does not depend on that order, then resolved over the opaque
-//! scene before the additive effects, the sprites and the post chain.
+//! family, skinned ones, alpha billboards and their drop shadows, and the
+//! particles, effect meshes and strips of an ordered look: emissive,
+//! medium or surface, og_render_data's `FxLook`) drawn in any order into
+//! targets whose result does not depend on that order, then resolved over
+//! the opaque scene before the multiplying and subtracting effects, the
+//! sprites and the post chain. An effect's fragment keeps what it covers
+//! (weighted as any surface's) apart from the light it adds (`oit.emit`,
+//! added whole): the resolve dims that light by the transmittance in front
+//! of it, so smoke in front of a fire hides it and a glow behind smoke
+//! shows through it.
 //!
 //! - [`Transparency::Weighted`], the default: weighted blended OIT
 //!   (McGuire and Bavoil, JCGT 2(2), 2013) with one exact layer (hybrid
@@ -44,11 +50,11 @@
 //! surfaces have no depth or motion of their own, so the history is
 //! trusted less under them.
 //!
-//! What stays as it was: additive particles, strips and billboards (added
-//! after the resolve, so lightning is never dimmed by weighting), the
-//! distortion particles and debris, lines, 2D sprites and text in their
-//! layer order, the UI, and the secondary cameras, reflections and probe
-//! faces, which sort their blended surfaces back to front. Transparent
+//! What stays as it was: additive billboards, multiplying and subtracting
+//! effects (order-free, after the resolve), the distortion particles and
+//! debris, lines, 2D sprites and text in their layer order, the UI, and
+//! the secondary cameras, reflections and probe faces, which sort their
+//! blended surfaces back to front. Transparent
 //! surfaces still write no depth or velocity, so depth of field, motion
 //! blur and contact shadows see the opaque scene behind them.
 
@@ -110,8 +116,11 @@ pub(crate) const ACCUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16
 /// transmittance (r) and of the front layer's (g).
 pub(crate) const REVEAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 /// The front layer: its premultiplied colour and alpha, added (one
-/// fragment, or the coplanar ones that share the front).
+/// fragment, or the coplanar ones that share the front), and the light
+/// effects add in front of it.
 pub(crate) const FRONT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// The light effects add behind the front layer (rgb, added unweighted).
+pub(crate) const EMIT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 const RESOLVE_WGSL: &str = wgsl!("oit_resolve.wgsl");
 const LIST_WGSL: &str = wgsl!("oit_list.wgsl");
@@ -128,10 +137,10 @@ pub(crate) fn fragment_entry(fs: &str, mode: Oit) -> String {
     }
 }
 
-/// The three targets an OIT pass draws: the tail's colour and alpha
+/// The four targets an OIT pass draws: the tail's colour and alpha
 /// added, the revealages multiplied by each fragment's transmittance, the
-/// front layer added.
-pub(crate) fn targets() -> [Option<wgpu::ColorTargetState>; 3] {
+/// front layer added, the effects' light added.
+pub(crate) fn targets() -> [Option<wgpu::ColorTargetState>; 4] {
     let add = wgpu::BlendComponent {
         src_factor: wgpu::BlendFactor::One,
         dst_factor: wgpu::BlendFactor::One,
@@ -166,6 +175,14 @@ pub(crate) fn targets() -> [Option<wgpu::ColorTargetState>; 3] {
                 alpha: add,
             }),
             write_mask: wgpu::ColorWrites::ALL,
+        }),
+        Some(wgpu::ColorTargetState {
+            format: EMIT_FORMAT,
+            blend: Some(wgpu::BlendState {
+                color: add,
+                alpha: add,
+            }),
+            write_mask: wgpu::ColorWrites::COLOR,
         }),
     ]
 }
@@ -528,7 +545,7 @@ impl Arena {
     }
 }
 
-/// Particle draw variant in the OIT pass (`particles.wgsl`).
+/// Particle draw variant in the OIT pass (particle_draw.wgsl and its stages).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ParticleOit {
     Billboard,
@@ -551,18 +568,19 @@ pub(crate) enum Source {
     Sprite,
     /// Billboards' text (sprite.wgsl `fs_msdf`).
     Msdf,
-    /// Alpha strips from their vertices (ribbon.wgsl `vs`).
-    Ribbon,
-    /// Alpha strips from their vertices with an effect material shader hook.
-    RibbonHook(usize),
-    /// Alpha strips from their points (ribbon.wgsl `vs_strip`).
-    Strip,
-    /// Alpha strips from their points with an effect material shader hook.
-    StripHook(usize),
-    /// Alpha particle systems (billboards, trails, or effect-material meshes):
+    /// Strips of an ordered look from their vertices (ribbon.wgsl `vs`).
+    Ribbon(crate::ribbons::StripLook),
+    /// The same with an effect material shader hook.
+    RibbonHook(crate::ribbons::StripLook, usize),
+    /// Strips of an ordered look from their points (ribbon.wgsl `vs_strip`).
+    Strip(crate::ribbons::StripLook),
+    /// The same with an effect material shader hook.
+    StripHook(crate::ribbons::StripLook, usize),
+    /// Particle systems of an ordered look (billboards, trails, meshes):
     /// kind, `double_sided` (for meshes), optional effect hook shader index.
     Particles(ParticleOit, bool, Option<usize>),
-    /// Instanced alpha effect meshes (`double_sided`, optional hook shader index).
+    /// Instanced effect meshes of an ordered look (`double_sided`, optional
+    /// hook shader index).
     EffectMesh(bool, Option<usize>),
 }
 
@@ -719,9 +737,11 @@ pub(crate) fn resolve_source(msaa: bool, list_limit: Option<u32>) -> String {
 @group(0) @binding(0) var oit_accum: {texture};
 @group(0) @binding(1) var oit_reveal: {texture};
 @group(0) @binding(2) var oit_front: {texture};
+@group(0) @binding(3) var oit_emit: {texture};
 fn oit_accum_at(p: vec2<i32>, s: u32) -> vec4<f32> {{ return textureLoad(oit_accum, p, {sample}); }}
 fn oit_reveal_at(p: vec2<i32>, s: u32) -> vec2<f32> {{ return textureLoad(oit_reveal, p, {sample}).rg; }}
 fn oit_front_at(p: vec2<i32>, s: u32) -> vec4<f32> {{ return textureLoad(oit_front, p, {sample}); }}
+fn oit_emit_at(p: vec2<i32>, s: u32) -> vec3<f32> {{ return textureLoad(oit_emit, p, {sample}).rgb; }}
 "
     );
     if let Some(limit) = list_limit {
@@ -738,8 +758,8 @@ fn oit_front_at(p: vec2<i32>, s: u32) -> vec4<f32> {{ return textureLoad(oit_fro
             "texture_2d<f32>"
         };
         s.push_str(&format!(
-            "@group(0) @binding(3) var oit_depth: {depth};
-@group(0) @binding(4) var<storage, read> oit_nodes: array<u32>;
+            "@group(0) @binding(4) var oit_depth: {depth};
+@group(0) @binding(5) var<storage, read> oit_nodes: array<u32>;
 fn oit_depth_at(p: vec2<i32>, s: u32) -> f32 {{ return textureLoad(oit_depth, p, {sample}).r; }}
 {list_wgsl}"
         ));
@@ -801,10 +821,10 @@ impl Resolver {
                     },
                     count: None,
                 };
-                let mut entries = vec![texture(0), texture(1), texture(2)];
+                let mut entries = vec![texture(0), texture(1), texture(2), texture(3)];
                 if list {
                     entries.push(wgpu::BindGroupLayoutEntry {
-                        binding: 3,
+                        binding: 4,
                         visibility: wgpu::ShaderStages::FRAGMENT,
                         ty: wgpu::BindingType::Texture {
                             sample_type: wgpu::TextureSampleType::Float { filterable: false },
@@ -814,7 +834,7 @@ impl Resolver {
                         count: None,
                     });
                     entries.push(wgpu::BindGroupLayoutEntry {
-                        binding: 4,
+                        binding: 5,
                         visibility: wgpu::ShaderStages::FRAGMENT,
                         ty: wgpu::BindingType::Buffer {
                             ty: wgpu::BufferBindingType::Storage { read_only: true },

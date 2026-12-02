@@ -103,5 +103,8 @@ export default file.particles({
     290
   ],
   "sizeOverLife": [[0, 0.65], [0.2, 1], [0.6, 0.95], [1, 0]],
-  "texture": ref("@styles/shared/fx/coin.png")
+  "texture": ref("@styles/shared/fx/coin.png"),
+  "look": {
+    "kind": "emissive"
+  }
 });

@@ -2,8 +2,8 @@
 //!
 //! Pure CPU and native: lightmap UVs from xatlas ([`atlas`]), a BVH
 //! ([`bvh`]), a progressive diffuse path tracer ([`trace`]) that fills
-//! lightmap pages ([`lightmap`]) and spherical-harmonic light volumes
-//! ([`volume`]), and the transfer of a detailed surface's look into a
+//! lightmap pages ([`lightmap`]) and spherical-harmonic probe grids
+//! (an irradiance region's, [`volume`]), and the transfer of a detailed surface's look into a
 //! simpler mesh's pages ([`transfer`], og-cook's HLOD proxies). The crate knows nothing about cooked files or the ECS:
 //! og-cli's `bake_lightmaps.rs` builds a [`scene::Scene`] from a cooked
 //! scene and writes what comes back.

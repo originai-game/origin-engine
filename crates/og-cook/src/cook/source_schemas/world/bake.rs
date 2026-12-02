@@ -257,8 +257,6 @@ pub struct BakedVolume {
     pub min: [f32; 3],
     #[schemars(extend("x-og-unit" = "m"))]
     pub max: [f32; 3],
-    #[schemars(extend("x-og-unit" = "m"))]
-    pub fade: Option<f32>,
     pub counts: [u32; 3],
     /// Flat RGB coefficients [c1.x,c1.y,c1.z,c0] per probe (12 floats),
     /// x fastest; accepts Float32Array.

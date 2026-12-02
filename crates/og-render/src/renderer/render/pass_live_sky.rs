@@ -52,10 +52,7 @@ impl Pass for LiveSkyPass {
         c.record(
             cx.encoder,
             &r.lights.ibl,
-            (
-                &r.lights.reflections.layers,
-                &r.lights.lightmaps.probe_buffer,
-            ),
+            (&r.lights.reflections.layers, &r.lights.field.buffer),
             frame,
             cx.sky_group,
         );

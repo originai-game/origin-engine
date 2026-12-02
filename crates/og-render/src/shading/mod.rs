@@ -2,10 +2,13 @@
 
 pub(crate) mod area;
 pub(crate) mod bindless;
+pub(crate) mod brdf_table;
 pub(crate) mod clusters;
 pub(crate) mod decal_atlas;
 pub(crate) mod decals;
 pub(crate) mod environment;
+pub(crate) mod field;
+pub(crate) mod field_moments;
 pub(crate) mod gi_probes;
 pub(crate) mod gi_scene;
 pub(crate) mod ground_heights;
@@ -26,5 +29,4 @@ pub(crate) mod shadows;
 pub(crate) mod sky_sh;
 pub(crate) mod ssgi;
 pub(crate) mod ssr;
-pub(crate) mod static_far;
 pub(crate) mod stochastic;

@@ -91,7 +91,7 @@ export default file.vfx({
           0.0478,
           0.1961
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0,
       "rotate": [
@@ -177,7 +177,7 @@ export default file.vfx({
           3.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0833,
       "rotate": [
@@ -263,7 +263,7 @@ export default file.vfx({
           4.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0833,
       "rotate": [
@@ -353,7 +353,7 @@ export default file.vfx({
           3.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0833,
       "rotate": [

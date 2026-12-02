@@ -3410,7 +3410,7 @@ pub enum PlantLeafShape {
     blade,
     /// A conifer's tuft: four thin needles fanned in a cone round the leaf's stem, `width` the cone's half-width as a share of their length.
     needles,
-    /// A conifer's needle cluster: two crossed UV-mapped cards for a branchlet's needle texture (PlantMeshResult.textures.needles; a `file.model` plant's take it as made).
+    /// A conifer's needle cluster: two crossed UV-mapped cards for a branchlet's needle texture (PlantMeshResult.textures.leaves; a `file.model` plant's take it as made).
     tuft,
 }
 
@@ -3420,7 +3420,7 @@ pub enum PlantKind {
     oak,
     /// A slender broadleaf with a narrow crown and pale peeling bark; turns yellow early.
     birch,
-    /// A broadleaf whose long shoots hang in a weeping crown.
+    /// A broadleaf about 9 m whose arching limbs hang their long shoots in a curtain nearly to the ground.
     willow,
     /// A conifer about 14 m: a cone of whorled boughs of needle tufts, plated bark.
     pine,
@@ -3454,7 +3454,7 @@ pub enum PlantCrownShape {
     column,
     /// Wide and flat on top: an acacia, a stone pine.
     umbrella,
-    /// Round on top, its sides hanging below the crown's foot: a willow.
+    /// Round on top, its last limbs hanging in a curtain below the crown's foot: a willow.
     weeping,
 }
 
@@ -3508,7 +3508,7 @@ pub struct PlantBarkDesc {
 
 /// How the crown is drawn.
 pub enum PlantCanopy {
-    /// Each leaf near; leaf-cluster cards (PlantMeshResult.textures.cards) at the coarser levels. A realistic look.
+    /// Each leaf near; leaf-cluster cards (PlantMeshResult.textures.leaves) at the coarser levels. A realistic look.
     leaves,
     /// Solid flat-shaded masses of the leaves' extent, at every level. A `file.model` plant takes it under a faceted look (ArtShape normals flat, untextured).
     masses,
@@ -3516,9 +3516,9 @@ pub enum PlantCanopy {
 
 /// What a plant level's leaves mesh holds, for its material.
 pub enum PlantLeafKind {
-    /// The plant's own leaves and flowers in vertex colours (a tuft's cards read textures.needles): double-sided, lit through.
+    /// The plant's own leaves and flowers in vertex colours (reading textures.leaves where the plant has one): double-sided, lit through.
     leaves,
-    /// Leaf-cluster cards reading textures.cards (uv), tinted by their vertex colours: double-sided, lit through, alpha cut at 0.5.
+    /// Leaf-cluster cards reading textures.leaves (uv), tinted by their vertex colours: double-sided, lit through, alpha cut at 0.5.
     cards,
     /// Solid masses, one flat colour a face: one-sided, no light through them.
     masses,
@@ -3606,7 +3606,7 @@ pub struct PlantLeavesDesc {
     #[og::max(175)]
     #[og::unit(deg)]
     pub angle: f32,
-    /// How much leaves turn flat towards the sky (0..1).
+    /// How much leaves turn flat towards the light they see (0..1): the sky, and out of their side of the crown.
     #[og::default(0.7)]
     #[og::min(0)]
     #[og::max(1)]
@@ -3649,6 +3649,41 @@ pub struct PlantLeavesDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub translucency: f32,
+    /// How far the leaves follow the year (og.Season): 0 evergreen, 1 they turn, brown and fall; as a `file.model` plant's leaves.season. Returned in PlantMeshResult.leafSeason.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub season: f32,
+    /// Each leaf turns to a colour between this and autumnColor2 (linear) before it browns and falls.
+    #[og::default(0.42, 0.12, 0.015)]
+    pub autumnColor: Color,
+    /// The other autumn colour.
+    #[og::default(0.25, 0.025, 0.015)]
+    pub autumnColor2: Color,
+    /// Days the leaves run early (negative) or late in the year.
+    #[og::min(-120)]
+    #[og::max(120)]
+    pub seasonShift: f32,
+}
+
+/// How a plant's leaves follow the year (og.Season), for its leaf geometry's foliage (GeometryFoliageDesc.season).
+#[og::desc]
+pub struct LeafSeason {
+    /// How far they follow it: 0 evergreen, 1 they turn, brown and fall.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub season: f32,
+    /// Each leaf turns to a colour between this and autumnColor2 (linear) before it browns and falls.
+    #[og::default(0.42, 0.12, 0.015)]
+    pub autumnColor: Color,
+    /// The other autumn colour.
+    #[og::default(0.25, 0.025, 0.015)]
+    pub autumnColor2: Color,
+    /// Days they run early (negative) or late in the year.
+    #[og::min(-120)]
+    #[og::max(120)]
+    pub seasonShift: f32,
 }
 
 /// Blossom/flower configuration on terminal branches.
@@ -3765,7 +3800,7 @@ pub struct PlantDesc {
     pub flowers: Option<PlantFlowersDesc>,
 }
 
-/// One mesh part of a procedural plant (wood or foliage) with vertex and foliage-wind TypedArrays ready for og.render.bufferGeometry.
+/// One mesh part of a procedural plant (wood or foliage) with vertex and foliage-wind TypedArrays ready for og.render.bufferGeometry (windPivot and windLeaf as its foliage's pivots and anchors).
 pub struct PlantMeshPart {
     /// Vertex positions, x y z per vertex.
     pub positions: Float32Array,
@@ -3801,16 +3836,14 @@ pub struct PlantImage {
     pub rgba: Uint8Array,
 }
 
-/// The textures a plant's materials read.
+/// The textures a plant's materials read; og.load.imagePixels makes each a Texture (bark and leaves of kind color, barkNormal of kind linear).
 pub struct PlantTextures {
     /// The bark's colour (sRGB, opaque), for the wood's map; the wood's vertex colours are the crown's shade over it.
     pub bark: PlantImage,
     /// The bark's tangent-space normal map (linear), for the wood's normalMap.
     pub barkNormal: PlantImage,
-    /// A tuft's needles (sRGB colour near white, alpha its coverage), for the full level's leaves' map with alphaTest 0.5; null for other leaves.
-    pub needles: Option<PlantImage>,
-    /// The leaf-cluster cards' atlas (sRGB colour, alpha its coverage), for the cards levels' leaves' map with alphaTest 0.5; null without cards.
-    pub cards: Option<PlantImage>,
+    /// What every level's leaves read (sRGB colour near white for their vertex colours to tint, alpha their coverage), for one leaf material's map with alphaTest 0.5 that draws them all: the leaf-cluster cards' atlas when the plant has cards (the full level's leaves read its own tile of it: a tuft's needles, else white), a tuft's needles without; null when its leaves read no texture (vertex colours alone).
+    pub leaves: Option<PlantImage>,
 }
 
 /// What a crown is, for whatever stands in for it from afar: its box, its leaves' mean colour and their one-sided area.
@@ -3835,6 +3868,8 @@ pub struct PlantMeshResult {
     pub leafKind: PlantLeafKind,
     /// The leaves' translucency, for their material's foliage.translucency.
     pub translucency: f32,
+    /// How the leaves follow the year, for their geometry's foliage (GeometryFoliageDesc.season): the kind's, else PlantLeavesDesc's.
+    pub leafSeason: LeafSeason,
     /// The textures the materials read.
     pub textures: PlantTextures,
     /// The crown, or null for a plant without one (a flower, a reed).

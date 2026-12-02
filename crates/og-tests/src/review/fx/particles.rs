@@ -10,9 +10,8 @@ use crate::stage::textures::texture;
 use crate::stage::textures::{hash2, smooth, spark_texture, tiling_fbm};
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{
-    Beam, Camera, ColorCurve, Curve, EmitterShape, LightDesc, Material, ParticleAlign,
-    ParticleBlend, ParticleEmitter, ParticleNoise, ParticleSystem, RenderScene, SheetMode,
-    SpriteSheet, shapes,
+    Beam, Camera, ColorCurve, Curve, EmitterShape, FxLook, LightDesc, Material, ParticleAlign,
+    ParticleEmitter, ParticleNoise, ParticleSystem, RenderScene, SheetMode, SpriteSheet, shapes,
 };
 
 /// Where the orb stands and the fire burns.
@@ -73,8 +72,14 @@ pub(super) fn fx_particles(g: &mut GfxScene) -> Result<(), String> {
                     frequency: 1.6,
                     scroll: 0.9,
                 },
-                blend: Some(ParticleBlend::Additive),
+                // A flame's dense core hides the flames behind it.
+                look: Some(FxLook::Emissive {
+                    opacity: 0.35,
+                    exposure_weight: 1.0,
+                }),
                 align: ParticleAlign::Upright { axis: Vec3::Y },
+                // Each frame's foot on its particle: the roots in the logs.
+                pivot: [0.0, -0.5],
                 sheet: SpriteSheet {
                     columns: 4,
                     rows: 4,
@@ -83,7 +88,6 @@ pub(super) fn fx_particles(g: &mut GfxScene) -> Result<(), String> {
                     blend: true,
                 },
                 effect: Some(burn),
-                soft_distance: 0.15,
                 ..Default::default()
             })
         };
@@ -101,18 +105,10 @@ pub(super) fn fx_particles(g: &mut GfxScene) -> Result<(), String> {
         Vec3::ZERO,
         10,
     );
-    // An upright quad stands centred on its particle: the flames' roots
-    // (each frame's foot) sit half a quad below it, so the systems stand
-    // that much higher, the roots in the logs.
-    for p in &mut scene.effects.particles {
-        if p.emitter == flames {
-            p.transform = Mat4::from_translation(Vec3::Y * 0.8) * p.transform;
-        }
-    }
     scene.effects.particles.push(ParticleSystem::new(
         13,
         core,
-        Mat4::from_translation(Vec3::Y * 0.36),
+        Mat4::from_translation(Vec3::Y * 0.06),
         0x5eed + 13,
         0,
     ));
@@ -180,6 +176,7 @@ fn orb(scene: &mut RenderScene) {
         color: [6.0, 2.5, 8.0, 1.0],
         gravity: Vec3::ZERO,
         texture: Some(spark),
+        look: Some(FxLook::EMISSIVE),
         ..Default::default()
     });
     scene
@@ -211,6 +208,7 @@ fn orb(scene: &mut RenderScene) {
         },
         texture: Some(spark),
         align: ParticleAlign::Velocity { stretch: 0.05 },
+        look: Some(FxLook::EMISSIVE),
         ..Default::default()
     });
     let aim = (to_fire + Vec3::Y * 0.6).normalize();

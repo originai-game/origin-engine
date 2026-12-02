@@ -124,5 +124,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-nextsoft01/textures/Line01"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

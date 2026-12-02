@@ -81,19 +81,33 @@ fn shore_coastal(xz: vec2<f32>, area: vec4<f32>) -> f32 {
   return mix(a, b, f.y);
 }
 
-// How wet a sea's surf leaves `p` (frame coordinates; W1, water.rs shore_wet):
-// gated by ocean-connected horizontal proximity (`frame.shore_mask`) so inland
-// basins below sea level stay dry, then fading raggedly up through the surf band.
-fn shore_wetness(p: vec3<f32>) -> f32 {
-  let s = frame.shore_wet;
-  if (s.z <= 0.0) { return 0.0; }
-  let a = frame.shore_area;
-  if (any(p.xz < a.xy) || any(p.xz > a.zw)) { return 0.0; }
-  let coastal = shore_coastal(p.xz, a);
-  if (coastal <= 0.0) { return 0.0; }
+// How soaked a shore's damp band is (a porous surface's albedo times mix(1, 0.3, it): damp sand about half as bright
+// as dry); under the swash's film it is soaked through.
+const SHORE_SOAK: f32 = 0.7;
+
+// How wet the water's shores leave `p` (frame coordinates; water/shore.rs shores): x how soaked (0..SHORE_SOAK), y how
+// much of the swash's film glosses it (0..1). Each shore wets what stands above its rest level by less than its wet
+// height, raggedly, the film the lower part; the seabed sea's by its mask's local share (none inland of its water),
+// the others' within their rectangle.
+fn shore_wetness(p: vec3<f32>) -> vec2<f32> {
+  var o = vec2<f32>(0.0);
   let q = p + frame.origin.xyz;
-  let ragged = (weather_fbm(q.xz * 0.35) - 0.5) * 0.6 * s.y;
-  return s.z * coastal * (1.0 - smoothstep(0.55 * s.y, s.y, p.y - s.x + ragged));
+  let ragged = weather_fbm(q.xz * 0.35) - 0.5;
+  for (var i = 0u; i < 4u; i++) {
+    let e = frame.shores[2u * i];
+    if (e.w <= 0.0) { break; }
+    let a = frame.shores[2u * i + 1u];
+    if (any(p.xz < a.xy) || any(p.xz > a.zw)) { continue; }
+    var share = 1.0;
+    if (e.w < 1.5) { share = shore_coastal(p.xz, a); }
+    let top = e.y * share;
+    if (top <= 0.0) { continue; }
+    let h = p.y - e.x + ragged * 0.6 * top;
+    o.x = max(o.x, SHORE_SOAK * (1.0 - smoothstep(0.55 * top, top, h)));
+    let film = e.z * share;
+    o.y = max(o.y, 1.0 - smoothstep(0.6 * film, film, h));
+  }
+  return o;
 }
 
 // Drops hitting a wet surface: each throws a tiny crown that spreads as
@@ -131,8 +145,8 @@ fn weather_surface_at(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: v
   if (!OG_WEATHER) { return o; }
   let w = frame.weather * amount;
   let dust = frame.weather_dust.w * amount;
-  // A sea's surf (W1, shore_wetness) wets its shore whatever the sky does.
-  let surf = frame.shore_wet.z > 0.0;
+  // The water's shores (shore_wetness) are wet whatever the sky does.
+  let surf = frame.shores[0].w > 0.0;
   if (max(max(max(w.x, w.y), w.z), dust) <= 0.0 && !surf) { return o; }
   // How sharply the surface curves, per metre (its normal's change over
   // its position's across the pixel): standing water lies only on what is
@@ -151,12 +165,14 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   if (!OG_WEATHER) { return o; }
   var w = frame.weather * amount;
   var dust = frame.weather_dust.w * amount;
-  let surf = frame.shore_wet.z > 0.0;
+  let surf = frame.shores[0].w > 0.0;
   if (max(max(max(w.x, w.y), w.z), dust) <= 0.0 && !surf) { return o; }
-  let surf_wet = shore_wetness(p_frame) * amount;
+  var beach = vec2<f32>(0.0);
+  if (surf) { beach = shore_wetness(p_frame) * amount; }
+  let surf_wet = beach.x;
   if (max(max(max(w.x, w.y), w.z), max(dust, surf_wet)) <= 0.0) { return o; }
   // Under a roof: dry, no puddles, no snow (the drip line softened). Dust
-  // is blown in under it, thinner. The surf's wet reaches under one.
+  // is blown in under it, thinner. The shore's wet reaches under one.
   var open = 1.0;
   if (max(max(max(w.x, w.y), w.z), dust) > 0.0) { open = weather_open(p_frame, geo); }
   // (How much snow the weather has laid, open to the sky or not: the snow
@@ -222,6 +238,8 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   // (A face turned from the sky takes less of the rain, but in a steady
   // rain the run-off and the splashes soak a stone wall too.)
   var wet = wet_raw * mix(0.7, 1.0, up) * (1.0 - snow);
+  // A shore is wet through, not in the drying patches: soaked under the swash's film.
+  wet = max(wet, max(beach.x, beach.y) * (1.0 - snow));
 
   // Rain runs down what faces sideways in streaks, flowing while it rains.
   let wall = 1.0 - smoothstep(0.35, 0.75, abs(geo.y));
@@ -307,7 +325,8 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   let m1 = mix(0.5, weather_noise(p.xz * 23.0 + 5.0), 1.0 - smoothstep(0.01, 0.022, footprint));
   let m2 = mix(0.5, weather_noise(p.xz * 67.0 + 9.0), 1.0 - smoothstep(0.004, 0.008, footprint));
   let mottle = smoothstep(0.3, 0.7, m1 * 0.6 + m2 * 0.4);
-  let soaked = wet * mix(1.0, mix(0.3, 1.0, mottle), drained * (1.0 - puddle));
+  // (A shore is soaked through: its sand is not drying in patches.)
+  let soaked = max(wet * mix(1.0, mix(0.3, 1.0, mottle), drained * (1.0 - puddle)), max(beach.x, beach.y) * (1.0 - snow));
   o.s.albedo *= mix(1.0, 0.3, soaked * porosity);
   o.s.roughness = mix(o.s.roughness, max(o.s.roughness * 0.5, 0.1), wet * wet * (1.0 - porosity));
   o.s.roughness = mix(o.s.roughness, max(o.s.roughness * 0.75, 0.4), wet * wet * porosity);
@@ -324,6 +343,11 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   if (exposed > 0.0) {
     let grain = weather_noise(p.xz * 31.0 + 3.0) * 0.6 + weather_noise(p.xz * 7.0 + 11.0) * 0.4;
     o.s.roughness = mix(o.s.roughness, mix(0.32, 0.7, grain), exposed);
+  }
+  // The swash's film left on a shore as the water draws back: a sheet of water over the soaked sand, nearly as smooth
+  // as the water, mirroring the sky.
+  if (beach.y > 0.0) {
+    o.s.roughness = mix(o.s.roughness, 0.06, beach.y * (1.0 - snow));
   }
 
   // Drops splash on the wet level ground outside the puddles.

@@ -1,4 +1,4 @@
-// Grass (grass.rs): what the chunks' fill, the blade draws and the
+// Grass (blades.rs): what the chunks' fill, the blade draws and the
 // terrain's far tint share. No bindings; needs wind_common.wgsl before it.
 //
 // Ported from bevy_grass v0.20.3 (src/shaders/common.wesl, wind.wesl;
@@ -23,7 +23,7 @@
 const GRASS_WIDTH_RANGE: f32 = 4.0;
 // Vertex indices between one level of detail and the next: a draw's
 // base vertex is (its record * 4 + its level) * GRASS_LOD_STRIDE
-// (grass.rs LOD_STRIDE).
+// (blades.rs LOD_STRIDE).
 const GRASS_LOD_STRIDE: u32 = 64u;
 // How much a gust brightens the blades it presses down.
 const GRASS_GUST_SHEEN: f32 = 1.5;
@@ -63,7 +63,7 @@ fn grass_clump(p: vec2<f32>, size: f32, seed: u32) -> vec4<f32> {
 }
 
 // How much brighter grass at world point `at` shows where a gust presses
-// it down (its paler, glossier sides turned up), by `amount` (grass.rs
+// it down (its paler, glossier sides turned up), by `amount` (blades.rs
 // GUST_SHEEN): the same on the blades and on the ground past them, so a
 // gust band rolls across both.
 fn grass_gust_sheen(w: WindField, at: vec2<f32>, amount: f32) -> f32 {
@@ -94,12 +94,12 @@ fn grass_straw(c: vec3<f32>) -> vec3<f32> {
   return vec3<f32>(dot(c, vec3<f32>(0.3, 0.59, 0.11))) * vec3<f32>(1.25, 1.1, 0.6);
 }
 
-// A blade as a chunk's fill stores it (grass_fill.wgsl) and the draws
+// A blade as a chunk's fill stores it (cover_blades_fill.wgsl) and the draws
 // read it, 16 bytes, its place in its chunk's terrain space: x its root's
 // x and z across the chunk (16 bits each), y its height over the
 // terrain's range (16 bits), its facing and seed (8 each); z its height
 // and width (shares of the field's tallest and of GRASS_WIDTH_RANGE times
-// its width, 8 each), its clump's tint (8) and its kind (2: grass.rs
+// its width, 8 each), its clump's tint (8) and its kind (2: blades.rs
 // Grass::kinds); w its rank over the share its spot keeps (12 bits: a
 // draw keeps it while the distance's share is above it), and how far it
 // leans out of its clump at rest (8 bits each, x and z, -1..1, the

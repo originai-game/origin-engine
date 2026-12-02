@@ -13,7 +13,7 @@ export default file.particles({
     -60,
     60
   ],
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "bursts": [
     {
       "count": 54,

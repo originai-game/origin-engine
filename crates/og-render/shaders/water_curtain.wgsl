@@ -21,8 +21,9 @@
 // water's clock. Past its break-up length the sheet tears into strands along the same field (jet.rs torn), and its
 // edges fray as the air widens them.
 
-// The bubbles' scattering per metre of aerated water (1/m): a void fraction of 0.08 in bubbles 1.5 mm across.
-const CURTAIN_BUBBLES: f32 = 80.0;
+// The bubbles' scattering per metre of aerated water (1/m): a void fraction of 0.08 in bubbles 1.5 mm across (3 alpha
+// / (2 r), r 0.75 mm).
+const CURTAIN_BUBBLES: f32 = 160.0;
 // Their asymmetry: bubbles in water scatter forward (Mie, refractive index 0.75).
 const CURTAIN_BUBBLE_G: f32 = 0.85;
 
@@ -152,12 +153,15 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   let sun_e = frame.light_color.rgb * sun;
   let gi = gi_sample_at(p, ng);
   let sky_e = surface_irradiance(ShadeAt(p, up, up, v, px, false, false, false), up, gi);
-  // The light around a point in the open, half of it the sky's.
-  let around = sky_e * (0.5 / PI);
+  // The light around a point in the open, half of it the sky's (surface_irradiance is what a matte face of albedo 1
+  // returns of it, as fx_light.wgsl reads it).
+  let around = sky_e * 0.5;
 
   // The bubbles: how many the view crosses, the streaks the turbulence draws in them (and strands are air through).
+  // Its edges take air from the side as well as the faces, so they whiten first and fray into spray.
   let path = thick * sheet_cover / nv;
-  let aerated = max(clamp(air * (0.4 + 1.2 * streak), 0.0, 1.0), torn);
+  let rim = (1.0 - smoothstep(0.0, 3.0 * fray, half_width - abs(x))) * min(0.3 + 2.0 * air, 1.0);
+  let aerated = max(clamp(air * (0.4 + 1.2 * streak), 0.0, 1.0), max(torn, rim));
   let tau = CURTAIN_BUBBLES * path * aerated;
   let direct = exp(-tau);
   let passed = 1.0 / (1.0 + 0.75 * tau * (1.0 - CURTAIN_BUBBLE_G));

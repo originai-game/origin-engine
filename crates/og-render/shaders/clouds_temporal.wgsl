@@ -1,10 +1,12 @@
-// The main camera's clouds at half the frame's size (render/pass_clouds.rs,
+// The main camera's clouds at half or a quarter of the frame's size
+// (RenderQuality::cloud_texel; render/pass_clouds.rs,
 // clouds/temporal.rs): the march into the cloud target, one texel of each
 // two by two a frame, the history reprojected round it by each layer's own
 // wind and clamped to the march's neighbourhood, and the target drawn over
 // opaque pixels. In the sky's module.
 
-// The main camera's clouds, marched at half the frame's size each way (the cloud pass, pass_clouds.rs: a march is
+// The main camera's clouds, marched at half or a quarter of the frame's size each way (the cloud pass,
+// pass_clouds.rs, RenderQuality::cloud_texel: a march is
 // the sky's whole cost and a cloud has no edge a pixel wide) and drawn from there over the sky and opaque scene.
 // The live sky's faces, the probes, the mirrors and the views march at their own pixels (fs_sky_look).
 @group(2) @binding(0) var clouds_low: texture_2d<f32>;
@@ -397,7 +399,7 @@ fn clouds_low_layer(dir: vec3<f32>, ndc: vec2<f32>) -> vec4<f32> {
   return textureSampleLevel(clouds_low, ibl_sampler, uv, 0.0);
 }
 
-// Depth-aware bilateral upsample compositing the half-resolution cloud layer
+// Depth-aware bilateral upsample compositing the cloud target's layer
 // OVER opaque and water pixels (`depth_compare: Less` at z = 0.0, premultiplied
 // blend One + SrcAlpha). Foreground geometry closer than the cloud shell entry
 // exits immediately with identity `(0, 0, 0, 1)` for razor-sharp silhouettes;

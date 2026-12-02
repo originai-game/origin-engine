@@ -10,10 +10,9 @@ use glam::{Mat4, Vec2, Vec3};
 use og_render::geometry::primitives::{ring, torus};
 use og_render::{
     Beam, Camera, ColorCurve, ColorSpace, Curve, EffectChannel, EffectMaterial, EffectMesh,
-    EffectTexture, EffectUv, EffectValue, EmitterShape, Erosion, Flow, Fresnel, LightDesc,
-    Material, MaterialShader, Mips, ParamKind, ParticleBlend, ParticleEmitter, ParticleSystem,
-    RenderScene, Ribbon, RibbonPoint, RibbonUv, ShaderParam, TextureHandle, Trail, TrailStyle,
-    shapes,
+    EffectTexture, EffectUv, EffectValue, EmitterShape, Erosion, Flow, Fresnel, FxLook, LightDesc,
+    Material, MaterialShader, Mips, ParamKind, ParticleEmitter, ParticleSystem, RenderScene,
+    Ribbon, RibbonPoint, RibbonUv, ShaderParam, TextureHandle, Trail, TrailStyle, shapes,
 };
 
 /// Tiling greyscale noise (erosion, flow, smoke shapes), linear.
@@ -223,6 +222,7 @@ pub(super) fn fx_shrine(g: &mut GfxScene) -> Result<(), String> {
         gravity: Vec3::new(0.0, 0.8, 0.0),
         drag: 0.6,
         effect: Some(puffs),
+        look: Some(FxLook::EMISSIVE),
         ..Default::default()
     });
     scene.effects.particles.push(ParticleSystem::new(
@@ -280,7 +280,7 @@ pub(super) fn fx_shrine(g: &mut GfxScene) -> Result<(), String> {
         life: 0.5,
         seed: 2,
         color: [1.0; 4],
-        blend: ParticleBlend::Additive,
+        look: FxLook::EMISSIVE,
         layers: 1,
         hue: 0.0,
         billboard: false,
@@ -307,7 +307,7 @@ pub(super) fn fx_shrine(g: &mut GfxScene) -> Result<(), String> {
         life: 0.5,
         seed: 3,
         color: [1.0; 4],
-        blend: ParticleBlend::Additive,
+        look: FxLook::EMISSIVE,
         layers: 1,
         hue: 0.0,
         billboard: false,
@@ -347,7 +347,7 @@ pub(super) fn fx_shrine(g: &mut GfxScene) -> Result<(), String> {
         life: 0.5,
         seed: 4,
         color: [1.0; 4],
-        blend: ParticleBlend::Additive,
+        look: FxLook::EMISSIVE,
         layers: 1,
         hue: 0.0,
         billboard: false,
@@ -432,6 +432,7 @@ pub(super) fn fx_shrine(g: &mut GfxScene) -> Result<(), String> {
         size: [0.5, 0.7],
         gravity: Vec3::ZERO,
         effect: Some(banded),
+        look: Some(FxLook::EMISSIVE),
         ..Default::default()
     });
     scene.effects.particles.push(ParticleSystem::new(
@@ -548,7 +549,7 @@ fn ward(scene: &mut RenderScene, fire: Vec3) {
         points,
         texture: None,
         uv: RibbonUv::Stretch,
-        blend: ParticleBlend::Additive,
+        look: FxLook::EMISSIVE,
         effect: None,
     });
     // The lantern's own flame.

@@ -2,7 +2,7 @@
 
 use glam::Vec3;
 use og_render::{
-    Background, Camera, LightDesc, LightKind, Projection, RenderDesc, RenderScene, VolumetricFog,
+    Background, Camera, Fog, LightDesc, LightKind, Projection, RenderDesc, RenderScene,
     VolumetricMethod, render_to_rgba,
 };
 
@@ -22,11 +22,10 @@ fn a_subfroxel_spot_beam_does_not_disappear_between_columns() {
     scene.lighting.environment.intensity = 0.0;
     scene.lighting.light.intensity = 0.0;
     scene.lighting.light.cast_shadows = false;
-    scene.atmosphere.volumetric_fog = Some(VolumetricFog {
+    scene.atmosphere.fog = Some(Fog {
         density: 0.1,
-        scattering: 1.0,
+        color: Vec3::ONE,
         anisotropy: 0.0,
-        distance: 20.0,
         ..Default::default()
     });
     // At z=-10 the adjacent centre rays lie at y=±0.06415 m.
@@ -49,7 +48,6 @@ fn a_subfroxel_spot_beam_does_not_disappear_between_columns() {
     scene.frame.camera.exposure = og_render::Exposure::Manual { ev: 0.0 };
     scene.look.post.bloom = None;
     scene.look.post.gi = None;
-    scene.look.post.gi_probes = None;
     scene.look.post.ssr = None;
     let desc = RenderDesc {
         width: 640,

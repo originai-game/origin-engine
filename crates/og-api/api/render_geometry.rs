@@ -70,6 +70,49 @@ pub fn updateGeometry(
 ) -> Result<Void> {
 }
 
+/// What a geometry's vertices carry for og.Wind and og.Season, as a cooked plant model's foliage does: og.procgen.plant's parts and result give every array and value. Give every part of one plant (its wood and its leaves) the same top and crown, so they bend as one.
+#[og::desc]
+pub struct GeometryFoliageDesc {
+    /// Per vertex, the pivot its limb sways about and that limb's stiffness (0..1): px py pz stiffness, in the geometry's own space (PlantMeshPart.windPivot).
+    pub pivots: Float32Array,
+    /// Per vertex, the point its leaf hangs from and how much it flutters (0..1): ax ay az flutter (PlantMeshPart.windLeaf).
+    pub anchors: Float32Array,
+    /// Its triangles are leaves: they turn, brown and fall with the year (season) and fill the crown.
+    pub leaves: bool,
+    /// The plant's top in the geometry's own space: where the trunk's bend is full.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub top: f32,
+    /// The crown's centre (PlantMeshResult.crown.centre): what its leaves' shade and the sky they hide from each other are reckoned about.
+    pub crownCentre: Vector3,
+    /// The crown's half size along each axis (PlantMeshResult.crown.halfExtent); zero for no crown.
+    #[og::unit(m)]
+    pub crownHalfExtent: Vector3,
+    /// The crown's leaves' one-sided area (PlantMeshResult.crown.leafArea).
+    #[og::min(0)]
+    pub leafArea: f32,
+    /// The crown's leaves' mean linear colour (PlantMeshResult.crown.albedo): what stands in for it from afar.
+    pub albedo: Color,
+    /// How its leaves follow the year (PlantMeshResult.leafSeason).
+    pub season: LeafSeason,
+}
+
+/// Give a geometry foliage (desc), or take it away (null): copies an og.CoverMesh draws of it then sway with og.Wind and their leaves follow og.Season, as a cooked plant model's copies do. An og.Mesh draws it as before: only cooked models' clustered meshes sway and turn as og.Mesh. og.render.updateGeometry takes it away: set it again after.
+#[og::aliases("procedural tree wind, sway a generated plant, seasonal leaves for a generated mesh")]
+#[og::returns(
+    "Refused for a dead geometry, or arrays that are not 4 numbers a vertex, a number that is not finite, or a stiffness or flutter past 0..1."
+)]
+pub fn setGeometryFoliage(
+    /// The world whose renderer owns the geometry.
+    world: World,
+    /// The geometry.
+    geometry: Geometry,
+    /// Its foliage; null takes it away.
+    desc: Option<GeometryFoliageDesc>,
+) -> Result<Void> {
+}
+
 /// A geometry's counts and bounds.
 #[og::returns("Refused for a dead geometry.")]
 pub fn geometryInfo(

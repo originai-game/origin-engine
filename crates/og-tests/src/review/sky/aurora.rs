@@ -3,9 +3,9 @@
 
 use crate::registry::GfxScene;
 use crate::stage::colonnade::{colonnade, colonnade_camera};
-use crate::stage::light::physical_look;
+use crate::stage::light::sky_lit;
 use glam::Vec3;
-use og_render::{Aurora, PhysicalAtmosphere, RenderScene, day_night};
+use og_render::{Aurora, RenderScene, Sky, sun_at_hour};
 
 /// `sky-aurora`: a substorm's breakup of soft electrons 200 km out
 /// (activity 0.95, energy 0.9: red tops over the green): seen from the
@@ -17,7 +17,6 @@ pub(super) fn aurora(g: &mut GfxScene) -> Result<(), String> {
         Aurora {
             activity: 0.95,
             energy: 0.9,
-            intensity: 1.5,
             distance: 200_000.0,
             ..Aurora::default()
         },
@@ -33,7 +32,6 @@ pub(super) fn arcs(g: &mut GfxScene) -> Result<(), String> {
     g.scene = auroral(
         Aurora {
             activity: 0.3,
-            intensity: 1.6,
             curtains: 2,
             distance: 280_000.0,
             spread: 200_000.0,
@@ -51,10 +49,14 @@ pub(super) fn arcs(g: &mut GfxScene) -> Result<(), String> {
 fn auroral(aurora: Aurora, lift: f32) -> RenderScene {
     let mut scene = RenderScene::new();
     colonnade(&mut scene);
-    let look = day_night(23.5, 25.0, 70.0)
-        .with_moon(0.0, 0.0)
-        .with_atmosphere(&PhysicalAtmosphere::EARTH);
-    physical_look(&mut scene, look);
+    sky_lit(
+        &mut scene,
+        Sky {
+            moon_size: 0.0,
+            ..Sky::default()
+        },
+        sun_at_hour(23.5, 25.0, 70.0),
+    );
     scene.frame.camera = colonnade_camera();
     scene.frame.camera.target += Vec3::Y * lift;
     scene.atmosphere.aurora = Some(aurora);

@@ -142,5 +142,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-tktk01/textures/smoke_tex"
   },
-  "blend": "subtractive"
+  "look": {"kind": "subtract"}
 });

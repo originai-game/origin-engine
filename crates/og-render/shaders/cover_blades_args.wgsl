@@ -1,14 +1,14 @@
-// Grass draws' arguments (grass.rs): per draw of a chunk at a level of
+// Grass draws' arguments (blades.rs): per draw of a chunk at a level of
 // detail, the blades it draws this frame, from the chunk's rank table
-// (grass_fill.wgsl): every blade from the first `points` points of the
+// (cover_blades_fill.wgsl): every blade from the first `points` points of the
 // tile, the prefix the nearest of the chunk keeps at its distance (the
-// draws drop the rest by their own: grass_blade.wgsl). Needs
-// grass_common.wgsl before it.
+// draws drop the rest by their own: cover_blades_vertex.wgsl). Needs
+// cover_blades_common.wgsl before it.
 
 const GRASS_BUCKET: u32 = 16u;
 const GRASS_BUCKETS: u32 = 64u;
 
-// grass.rs ArgsGpu.
+// blades.rs ArgsGpu.
 struct GrassArgs {
   counts: vec4<u32>,  // x: draws, z: rows of LOD 0, w: LOD 1's and 2's (8 bits each)
 };
@@ -31,7 +31,7 @@ fn args(@builtin(global_invocation_id) id: vec3<u32>) {
   var blades = 0u;
   for (var b = 0u; b < buckets; b++) { blades += tally[table + b]; }
   var rows = array<u32, 3>(args_in.counts.z, args_in.counts.w & 0xffu, (args_in.counts.w >> 8u) & 0xffu);
-  // Each level's strip in the index buffer (grass.rs lod_indices: 7, 3
+  // Each level's strip in the index buffer (blades.rs lod_indices: 7, 3
   // and 1 rows); a strip's first 3 (2r - 1) indices are a strip of r rows.
   var first = array<u32, 3>(0u, 39u, 54u);
   let first_index = first[d.z];

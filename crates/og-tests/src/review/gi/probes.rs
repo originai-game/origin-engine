@@ -1,13 +1,13 @@
-//! Probe GI alone: the sky's occlusion under a lean-to.
+//! The irradiance field alone: the sky's occlusion under a lean-to.
 
 use crate::registry::GfxScene;
 use crate::stage::kit;
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{Camera, DirectionalLight, RenderScene};
 
-/// The probe GI (`gi_probes.rs`) without the screen-space GI
-/// (`look.post.gi` None), so the probes are read along GTAO's bent
-/// normals (`fs_gtao_bent`): the path a game takes with SSGI off. A
+/// The irradiance field's cascades (`gi_probes.rs`) as the default
+/// quality draws them, without the screen-space GI (the high preset's),
+/// so the probes are read along GTAO's bent normals (`fs_gtao_bent`). A
 /// farm's lean-to with no sun: a plank roof on rafters over a rubble back
 /// wall and an ochre-plastered left wall, open to the yard in front and on
 /// the right, its stores inside (crates and barrels in the back left
@@ -117,13 +117,6 @@ pub(super) fn gi_probes(g: &mut GfxScene) -> Result<(), String> {
         intensity: 0.0,
         ..Default::default()
     };
-    scene.look.post.gi = None;
-    // The bent normals are GTAO's, and the renderer takes them only from
-    // an AO that names it (`AoMethod::Auto`, which draws GTAO, does not).
-    scene.look.post.ao = Some(og_render::AmbientOcclusion {
-        method: og_render::AoMethod::Gtao,
-        ..Default::default()
-    });
     // From the yard, under the roof's edge, into the lean-to.
     scene.frame.camera = Camera {
         position: Vec3::new(1.6, 1.6, 6.2),

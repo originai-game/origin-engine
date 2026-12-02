@@ -64,15 +64,6 @@
 //! rect light is not kept, the probe GI does not run, decals are not
 //! recorded, the shelter layer is not fitted), so a module that carries the
 //! code still skips it at its runtime test.
-//!
-//! The static lights' far field (`OG_STATIC_FAR`, [`Features::STATIC_FAR`])
-//! is outside the full variant: merely carrying its gather cost the lit
-//! pipelines 0.3 ms of Night Shift's frame with the reach at 0, so the
-//! full variant is made without it and a frame that draws it
-//! (`RenderSettings.staticLightReach` above 0 with static lights) draws
-//! with the full variant plus it, made on its first such frame. Until that
-//! is ready a display frame draws without the field; a capture waits for
-//! it, so its bytes stay a function of the world.
 
 // On the web the variants are made at their first use: starting them
 // ahead is native.
@@ -87,7 +78,7 @@ use std::cell::{Cell as Shared, OnceCell};
 pub(crate) struct Features(u32);
 
 /// Each feature's bit and its override's name.
-const NAMES: [(Features, &str); 16] = [
+const NAMES: [(Features, &str); 15] = [
     (Features::WEATHER, "OG_WEATHER"),
     (Features::LOCAL_LIGHTS, "OG_LOCAL_LIGHTS"),
     (Features::DECALS, "OG_DECALS"),
@@ -100,7 +91,6 @@ const NAMES: [(Features, &str); 16] = [
     (Features::AREA, "OG_AREA"),
     (Features::TOON, "OG_TOON"),
     (Features::DISSOLVE, "OG_DISSOLVE"),
-    (Features::STATIC_FAR, "OG_STATIC_FAR"),
     (Features::MATERIAL_WEAR, "OG_MATERIAL_WEAR"),
     (Features::STOCHASTIC, "OG_STOCHASTIC"),
     (Features::EFFECTS, "EFFECTS"),
@@ -132,12 +122,8 @@ impl Features {
     pub(crate) const TOON: Features = Features(8192);
     /// A material's dissolve (`StandardMaterial::dissolve`).
     pub(crate) const DISSOLVE: Features = Features(16384);
-    /// The full variant's: every feature but [`Self::STATIC_FAR`].
+    /// The full variant's: every feature.
     pub(crate) const ALL: Features = Features(32767 | 65536 | 131072 | 262144);
-    /// The static lights' far field (static_far.rs; surface_shade.wgsl
-    /// `OG_STATIC_FAR`). Not in [`Self::ALL`]: a frame that draws it draws
-    /// with its own full variant (see the module's documentation).
-    pub(crate) const STATIC_FAR: Features = Features(32768);
     pub(crate) const MATERIAL_WEAR: Features = Features(65536);
     pub(crate) const STOCHASTIC: Features = Features(131072);
     /// The effect shader (pbr.wgsl `EFFECTS`): the screen's AO and bent
@@ -205,7 +191,12 @@ impl Features {
             )
             .with(Features::LOCAL_LIGHTS, !scene.lighting.lights.is_empty())
             .with(Features::DECALS, !scene.effects.decals.is_empty())
-            .with(Features::GI, scene.look.post.gi_probes.is_some())
+            .with(
+                Features::GI,
+                scene.look.post.gi.is_some()
+                    || !scene.lighting.live_regions.is_empty()
+                    || !scene.lighting.baked.volumes.is_empty(),
+            )
             .with(Features::DEBUG, scene.frame.debug.lit_code() != 0.0)
             .with(
                 Features::SURFACE,
@@ -222,15 +213,6 @@ impl Features {
                     .lights
                     .iter()
                     .any(|l| matches!(l.kind, crate::LightKind::Rect { .. })),
-            )
-            .with(
-                Features::STATIC_FAR,
-                scene.lighting.static_reach > 0.0
-                    && scene
-                        .lighting
-                        .lights
-                        .iter()
-                        .any(|l| l.mobility != crate::LightMobility::Movable),
             )
     }
 
@@ -444,9 +426,6 @@ pub(crate) struct Variants<C> {
     make: MakeCell<C>,
     full: C,
     lean: [OnceCell<Lean<C>>; MAX_LEAN_VARIANTS],
-    /// The full variant with the static lights' far field, once a frame
-    /// draws it.
-    far: OnceCell<C>,
     /// The mask drawn lately that a ready variant covers and none is made
     /// for: (mask, the first and the last frame of its run).
     narrowing: Shared<Option<(Features, u64, u64)>>,
@@ -476,26 +455,9 @@ impl<C: Cell> Variants<C> {
             full: make(Features::ALL),
             make,
             lean: std::array::from_fn(|_| OnceCell::new()),
-            far: OnceCell::new(),
             narrowing: Shared::new(None),
             crowded: Shared::new(false),
         }
-    }
-
-    /// Whether a frame with `features` draws the far field with this
-    /// module.
-    fn wants_far(&self, features: Features) -> bool {
-        features.contains(Features::STATIC_FAR) && self.declared.contains(Features::STATIC_FAR)
-    }
-
-    /// The full variant with the far field, made (not started) on first
-    /// asking.
-    fn far(&self) -> &C {
-        self.far.get_or_init(|| {
-            let far = (self.make)(Features::ALL | Features::STATIC_FAR);
-            far.follow(&self.full);
-            far
-        })
     }
 
     /// `features` with what the module does not declare: their code is
@@ -561,13 +523,6 @@ impl<C: Cell> Variants<C> {
     /// variant if that is what it needs, else the lean variant for
     /// `features` (the full one when every slot is taken).
     pub(crate) fn start(&self, features: Features) {
-        if self.wants_far(features) {
-            let far = self.far();
-            if far.poll().is_some() {
-                return;
-            }
-            far.start_at(Priority::Frame);
-        }
         let wanted = self.wanted(features & Features::ALL);
         if wanted == Features::ALL {
             self.full.start_at(Priority::Frame);
@@ -585,16 +540,6 @@ impl<C: Cell> Variants<C> {
     /// the full variant, and a frame that waits waits for the variant it
     /// asks for.
     pub(crate) fn get(&self, features: Features) -> Option<&C::Value> {
-        if self.wants_far(features) {
-            let far = self.far();
-            if let Some(v) = far.poll() {
-                return Some(v);
-            }
-            if crate::deferred::waits() || self.wanted(features & Features::ALL) == Features::ALL {
-                return far.get();
-            }
-            far.start_at(Priority::Frame);
-        }
         let wanted = self.wanted(features & Features::ALL);
         if wanted == Features::ALL {
             return self.full.get();
@@ -650,14 +595,6 @@ impl<C: Cell> Variants<C> {
     /// Whether what a frame with `features` draws with is made, without
     /// waiting for it ([`Variants::get`] would not wait either).
     pub(crate) fn ready(&self, features: Features) -> bool {
-        if self.wants_far(features) {
-            if self.far.get().is_some_and(|c| c.poll().is_some()) {
-                return true;
-            }
-            if crate::deferred::waits() || self.wanted(features & Features::ALL) == Features::ALL {
-                return false;
-            }
-        }
         let wanted = self.wanted(features & Features::ALL);
         if wanted == Features::ALL {
             return self.full.poll().is_some();
@@ -698,8 +635,6 @@ impl<C: Cell> Variants<C> {
 
     /// Every variant made so far.
     pub(crate) fn each(&self) -> impl Iterator<Item = &C> {
-        std::iter::once(&self.full)
-            .chain(self.leans().map(|l| &l.cell))
-            .chain(self.far.get())
+        std::iter::once(&self.full).chain(self.leans().map(|l| &l.cell))
     }
 }

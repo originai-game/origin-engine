@@ -5,11 +5,10 @@ export default file.particles({
     -10,
     10
   ],
-  "blend": "alpha",
   "color": [
-    0.949999988079071,
-    1.0800000429153442,
-    1.2000000476837158,
+    0.594,
+    0.675,
+    0.75,
     1
   ],
   "colorOverLife": [

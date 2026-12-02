@@ -5,8 +5,8 @@
 //!
 //! A probe's box is the og.Volume on its entity, as the world's axes bound
 //! it (`og_env::volume::Volume::bounds`); a probe without one reaches
-//! everywhere ([`EVERYWHERE`]). A light volume's box is its og.Volume's
-//! the same way, and without one it has none.
+//! everywhere ([`EVERYWHERE`]). An irradiance region's box is its
+//! og.Volume's the same way, and without one it has none.
 //!
 //! A probe's bake is keyed by what it would capture: its position (to the
 //! millimetre), box and face size, and its room's content
@@ -18,7 +18,7 @@
 //! frame, as a realtime probe does every `intervalTicks` ticks.
 
 use crate::engine::Engine;
-use crate::host::wire::{ReflectionProbeMode, record};
+use crate::host::wire::{ReflectionProbeMode, RegionUpdate, record};
 use crate::present::extract::{Hierarchy, RenderState};
 use og_core::IdMap;
 use og_core::hash::StableHasher;
@@ -115,59 +115,44 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     rs.scene.lighting.reflection_probes = probes;
 }
 
-/// The lazy record that relights a LightVolume at run time: a world that
-/// never names it keeps its type table and hash.
-pub(crate) const REALTIME_LIGHT_VOLUME: &str = "og.RealtimeLightVolume";
-
-/// og.RealtimeLightVolume rows, each with the og.LightVolume of its entity
-/// (its spacing) and the og.Volume there (its box; none: no box, so
-/// nothing), into `rs.scene.light_volumes`, the probe GI's regions: the
-/// nearest the camera first, at most [`og_render::PROBE_VOLUMES`].
-pub(crate) fn extract_light_volumes(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
-    rs.scene.lighting.light_volumes.clear();
-    let (Some(realtime), Some(volume)) = (
-        rs.draw.realtime_volume.clone(),
-        rs.draw.light_volume.clone(),
-    ) else {
+/// og.IrradianceRegion rows that update live, each with the og.Volume of
+/// its entity (its box; none: no box, so nothing), into
+/// `rs.scene.lighting.live_regions`, the probe GI's regions: the nearest
+/// the camera first, at most [`og_render::IRRADIANCE_REGIONS`]. A baked
+/// region's probes come with its scene's bake (`present::baked`).
+pub(crate) fn extract_irradiance_regions(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
+    rs.scene.lighting.live_regions.clear();
+    let Some(layout) = rs.draw.irradiance_region.clone() else {
         return;
     };
-    let live =
-        crate::present::extract::read_rows::<record::RealtimeLightVolume>(world, Some(&realtime));
-    if live.is_empty() {
-        return;
-    }
+    let rows = crate::present::extract::read_rows::<record::IrradianceRegion>(world, Some(&layout));
     let shape_layout = rs.draw.volume.clone();
-    let boxes: BTreeMap<u64, record::LightVolume> =
-        crate::present::extract::read_rows(world, Some(&volume))
-            .into_iter()
-            .collect();
-    let mut volumes = Vec::new();
-    for (e, v) in live {
-        let Some(b) = boxes.get(&e) else {
+    let mut regions = Vec::new();
+    for (e, r) in rows {
+        if r.update != RegionUpdate::Live {
             continue;
-        };
+        }
         let (at, Some(shape)) = region(world, shape_layout.as_ref(), h, e) else {
             continue;
         };
         let (min, max) = shape.bounds(&at);
-        volumes.push((
+        regions.push((
             e,
-            og_render::RealtimeLightVolume {
+            og_render::IrradianceRegion {
                 min,
                 max,
-                spacing: b.spacing.max(0.1),
-                intensity: v.intensity.max(0.0),
+                spacing: r.spacing.max(0.1),
+                intensity: r.intensity.max(0.0),
             },
         ));
     }
     let eye = rs.scene.frame.camera.position;
-    let distance =
-        |v: &og_render::RealtimeLightVolume| eye.clamp(v.min, v.max).distance_squared(eye);
-    og_core::sort::sort_by(&mut volumes, |(a, va), (b, vb)| {
+    let distance = |v: &og_render::IrradianceRegion| eye.clamp(v.min, v.max).distance_squared(eye);
+    og_core::sort::sort_by(&mut regions, |(a, va), (b, vb)| {
         distance(va).total_cmp(&distance(vb)).then(a.cmp(b))
     });
-    volumes.truncate(og_render::PROBE_VOLUMES);
-    rs.scene.lighting.light_volumes = volumes.into_iter().map(|(_, v)| v).collect();
+    regions.truncate(og_render::IRRADIANCE_REGIONS);
+    rs.scene.lighting.live_regions = regions.into_iter().map(|(_, v)| v).collect();
 }
 
 /// After extraction (the room complete): each baked probe's key, from its

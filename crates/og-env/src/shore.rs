@@ -2,14 +2,16 @@
 //! lies from the waterline, sampled on a grid over a rectangle of the
 //! surface's xz, so the waves of [`crate::ocean::Ocean`] feel the depth:
 //! each is shoaled by `tanh(k d)` and the whole sea capped at the depth's
-//! breaking height (`H_s ≤ 0.78 d`, the surf zone's saturation, McCowan
-//! 1894), and shore trains ([`ShoreTrains`]) arrive parallel to the beach,
-//! their phase the distance to the waterline (after Crest's shoreline
-//! waves and the Assassin's Creed IV distance-field shore waves). Where
-//! they reach the waterline their swash runs up the beach and back: the
-//! water's level rises by their run-up, Hunt's (1959) `R = ξ H` (ξ the
-//! Iribarren number of the beach's slope and their steepness), each
-//! period ([`ShoreTrains::run_up`], [`ShoreTrains::swash`]).
+//! breaking height (a height of [`BREAKING`] times the depth, the surf
+//! zone's saturation, McCowan 1894), and shore trains ([`ShoreTrains`])
+//! arrive parallel to the beach, their phase the distance to the waterline
+//! (after Crest's shoreline waves and the Assassin's Creed IV
+//! distance-field shore waves), growing, pitching forward and breaking as
+//! it shallows. Where they reach the waterline their swash runs up the
+//! beach and back: the water's level rises by their run-up, Hunt's (1959)
+//! `R = ξ H` (ξ the Iribarren number of the beach's slope and their
+//! steepness), each period ([`ShoreTrains::run_up`],
+//! [`ShoreTrains::swash`]).
 //!
 //! The distance is Felzenszwalb and Huttenlocher's exact Euclidean distance
 //! transform of sampled functions (2012), run twice (to the nearest dry and
@@ -52,6 +54,9 @@ pub struct ShorePoint {
     /// How far inside the grid (1 from eight cells in; 0 at its edge, where
     /// the seabed is unknown and the sea is the open sea).
     pub inside: f32,
+    /// The point relative to the grid's sample (0, 0) (m): where the
+    /// trains' crests wander along the shore ([`ShoreTrains::wander`]).
+    pub at: Vec2,
 }
 
 /// The squared distance of a sample with no target: far past any grid's,
@@ -128,7 +133,7 @@ fn edt(target: &[bool], columns: usize, rows: usize) -> Vec<f64> {
     g
 }
 
-fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+pub(crate) fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -205,14 +210,22 @@ impl Shore {
             inshore: if len > 1e-6 { -grad / len } else { Vec2::ZERO },
             coherence: smoothstep(0.5, 0.9, len),
             inside: smoothstep(0.0, 8.0, edge),
+            at: p - self.origin,
         })
     }
 }
 
 /// The waves that roll in on a shore ([`crate::ocean::Ocean::surface_near`]):
 /// one Gerstner train whose crests are the lines of equal distance to the
-/// waterline, travelling inshore, rising where the water is shallower than
-/// half its length and leaning over as it nears its breaking depth.
+/// waterline, travelling inshore. Where the water is shallower than half
+/// its length it rises, grows by Green's law as the depth falls and breaks
+/// where it reaches the breaking height; its orbits flatten into the
+/// shallow water's long horizontal sweeps, and its crest pitches forward
+/// (the front face steepening, the back easing: the shoaling waves'
+/// asymmetry, Elgar and Guza 1985) until the front stands near upright
+/// where it breaks. Along the shore its crests wander and its height swells
+/// and fades in groups ([`ShoreTrains::wander`]), so the bores reach the
+/// beach unevenly.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShoreTrains {
     /// Its wavenumber (rad/m) and angular frequency (rad/s, the deep
@@ -249,19 +262,69 @@ impl ShoreTrains {
         }
     }
 
+    /// Half their length (m): the depth they start to feel the bed at.
+    fn half(&self) -> f32 {
+        std::f32::consts::PI / self.k
+    }
+
     /// How much of the trains a point of `depth` holds: none deeper than
     /// half their length, all from a quarter of it inshore.
     pub fn rise(&self, depth: f32) -> f32 {
-        let half = std::f32::consts::PI / self.k;
+        let half = self.half();
         1.0 - smoothstep(0.5 * half, half, depth)
     }
 
-    /// How far they lean at `depth` (Gerstner's Q, before the open sea's
-    /// share is taken out): rising to 0.9 as the water shallows to a
-    /// twentieth of their length.
+    /// How much they have grown at `depth` (m): Green's law, the height
+    /// going as the depth's -1/4 power inshore of a quarter of their length
+    /// (their energy flux kept as the waves slow), at most [`GREEN_MAX`]
+    /// (the breaking height caps them well before).
+    pub fn growth(&self, depth: f32) -> f32 {
+        let start = 0.5 * self.half();
+        let d = depth.max(start / (GREEN_MAX * GREEN_MAX * GREEN_MAX * GREEN_MAX));
+        if d >= start {
+            1.0
+        } else {
+            (start / d).sqrt().sqrt()
+        }
+    }
+
+    /// How steep they may stand at `depth` (Gerstner's Q for their whole
+    /// horizontal sweep, before the open sea's share is taken out): rising
+    /// to 0.9 as the water shallows to a twentieth of their length.
     pub fn steepness(&self, depth: f32) -> f32 {
-        let half = std::f32::consts::PI / self.k;
+        let half = self.half();
         0.9 * (1.0 - smoothstep(0.1 * half, half, depth))
+    }
+
+    /// How far their crests have pitched forward at `depth`: the forward
+    /// sweep at the crest over the orbit's own (0 a symmetric trochoid),
+    /// growing from a quarter of their length's depth to [`PITCH`] where
+    /// they break and on as bores.
+    pub fn pitch(&self, depth: f32) -> f32 {
+        let half = self.half();
+        PITCH * (1.0 - smoothstep(0.1 * half, 0.5 * half, depth))
+    }
+
+    /// How much of their steepness they use at `depth` (0: their orbits'
+    /// own, the shallow water's `a / tanh(k d)`; 1: all of
+    /// [`ShoreTrains::steepness`], the front upright): rising as they near
+    /// the depth they break at.
+    pub fn standing(&self, depth: f32) -> f32 {
+        let half = self.half();
+        1.0 - smoothstep(0.05 * half, 0.3 * half, depth)
+    }
+
+    /// Where their crests wander along the shore at `at` (m, from the
+    /// seabed grid's first sample): the phase they run ahead or behind by
+    /// (rad; a few tenths of a radian a wavelength across, so the crests
+    /// bend gently) and the factor their height swells and fades by in
+    /// groups some 120 m along the shore. Two and one fixed sines: the same
+    /// on every host and in the renderer (water_waves.wgsl `train_wander`).
+    pub fn wander(&self, at: Vec2) -> (f32, f32) {
+        let (s1, _) = og_core::math::sin_cos(0.031 * at.x + 0.018 * at.y + 1.3);
+        let (s2, _) = og_core::math::sin_cos(-0.022 * at.x + 0.047 * at.y + 4.1);
+        let (s3, _) = og_core::math::sin_cos(0.052 * at.x - 0.013 * at.y + 2.2);
+        (0.7 * s1 + 0.5 * s2, 1.0 + (GROUP_MAX - 1.0) * s3)
     }
 
     /// How high (m) their swash runs up a beach of `slope` (rise over run)
@@ -322,12 +385,27 @@ impl ShoreTrains {
     }
 
     /// The most they raise the water over its rest level (m): their
-    /// amplitude and their highest swash.
+    /// amplitude grown to the most and their highest swash, both in their
+    /// highest group.
     pub fn reach(&self) -> f32 {
-        self.amplitude * (1.0 + 2.0 * SURGING)
+        self.amplitude * GROUP_MAX * (GREEN_MAX + 2.0 * SURGING)
     }
 }
 
 /// The largest Iribarren number Hunt's run-up follows: past it the waves
 /// surge up the shore unbroken.
 pub const SURGING: f32 = 2.3;
+
+/// The most Green's law grows the trains ([`ShoreTrains::growth`]).
+const GREEN_MAX: f32 = 2.5;
+
+/// The most the trains' groups swell their height by ([`ShoreTrains::wander`]).
+const GROUP_MAX: f32 = 1.3;
+
+/// How far a breaking crest pitches forward ([`ShoreTrains::pitch`]): its
+/// forward sweep over its orbit's.
+const PITCH: f32 = 1.2;
+
+/// The breaking height over the depth (McCowan 1894): what the shoaled sea
+/// is capped at ([`crate::ocean::Ocean::shoaling`]).
+pub const BREAKING: f32 = 0.78;

@@ -8,7 +8,7 @@
 //! | 1 | `water_waves`: its wave field's cascades (filterable array, mipped) | V+F |
 //! | 2 | `water_foam`: the foam field's levels and micro-structure (filterable array) | F |
 //! | 3 | `scene_color`: the frame drawn so far (filterable) | F |
-//! | 4 | `under_depth`: the view depth under the surfaces (rg32float) | F |
+//! | 4 | `under_depth`: the view depth under the surfaces (r: rg32float, r32float without a prepass) | F |
 //! | 5 | `reflection_tex`: the planar reflection (filterable) | F |
 //! | 6 | `form_map`: a seabed or a river's flow (read with textureLoad) | V+F |
 //! | 7 | `disturbance`: (height, slopes, foam) about the camera (filterable) | V+F |

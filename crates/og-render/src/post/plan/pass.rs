@@ -10,7 +10,7 @@ pub(crate) enum FramePass {
     /// the GPU culling's counts copied for their readback, the wind
     /// field's and the trample map's steps, the water's fields (the sea's
     /// spectrum, foam and caustics, the wakes, the ripples), the trails'
-    /// histories, the aurora's footprint, the visual bodies' and fluids'
+    /// histories, the physical Sky-View LUT, the visual bodies' and fluids'
     /// steps, the deforming surfaces' and garments' vertices, the terrain
     /// levels' corners, the grass blades, and the scattered copies placed
     /// and culled. Into their own buffers, not graph targets.
@@ -19,7 +19,7 @@ pub(crate) enum FramePass {
     Wind,
     WaterFields,
     Trails,
-    Aurora,
+    SkyLut,
     CloudShadow,
     Visual,
     Surfaces,
@@ -29,6 +29,10 @@ pub(crate) enum FramePass {
     Scatter,
     /// Directional light cascade `i`.
     Cascade(u32),
+    /// The directional light's far static view past the cascades
+    /// (shadow_fit.rs `fit_far`): in the frames it is drawn again, not
+    /// every frame.
+    FarShadow,
     /// Local light shadow layer (6 per point light, 1 per spot).
     LocalFace(u32),
     /// The weather occlusion map, the cascade array's last layer (weather.rs
@@ -79,7 +83,7 @@ pub(crate) enum FramePass {
     /// `clouds` (pass_clouds.rs): the main pass's sky draws them from there.
     Clouds,
     /// The probe GI's trace and blend this frame (`gi_probes.rs`): into the
-    /// light volumes' buffer, which every lit pass after it reads.
+    /// irradiance field, which every lit pass after it reads.
     GiProbes,
     /// The reflection probes' captures due this frame (`probes.rs`).
     Probes,
@@ -128,9 +132,6 @@ pub(crate) enum FramePass {
     /// over the lit image, after motion blur and the screen blur, before
     /// exposure and bloom.
     CustomPost(u32),
-    GodRaysMask,
-    GodRaysBlur,
-    GodRaysResolve,
     Meter,
     /// Metering level `i` into `i + 1`.
     Reduce(u32),
@@ -279,7 +280,7 @@ impl FramePass {
                 | FramePass::Wind
                 | FramePass::WaterFields
                 | FramePass::Trails
-                | FramePass::Aurora
+                | FramePass::SkyLut
                 | FramePass::CloudShadow
                 | FramePass::Visual
                 | FramePass::Surfaces
@@ -288,6 +289,7 @@ impl FramePass {
                 | FramePass::Grass
                 | FramePass::Scatter
                 | FramePass::Cascade(_)
+                | FramePass::FarShadow
                 | FramePass::LocalFace(_)
                 | FramePass::Shelter
                 | FramePass::GroundHeights
@@ -310,9 +312,6 @@ impl FramePass {
                 | FramePass::MotionBlur
                 | FramePass::ScreenBlur
                 | FramePass::CustomPost(_)
-                | FramePass::GodRaysMask
-                | FramePass::GodRaysBlur
-                | FramePass::GodRaysResolve
                 | FramePass::Meter
                 | FramePass::Reduce(_)
                 | FramePass::Adapt
@@ -347,7 +346,7 @@ impl FramePass {
             FramePass::Wind => "wind".into(),
             FramePass::WaterFields => "water fields".into(),
             FramePass::Trails => "trails".into(),
-            FramePass::Aurora => "aurora".into(),
+            FramePass::SkyLut => "sky view lut".into(),
             FramePass::CloudShadow => "cloud shadow".into(),
             FramePass::Visual => "visual simulation".into(),
             FramePass::Surfaces => "surfaces".into(),
@@ -356,6 +355,7 @@ impl FramePass {
             FramePass::Grass => "grass".into(),
             FramePass::Scatter => "scatter".into(),
             FramePass::Cascade(i) => format!("cascade.{i}"),
+            FramePass::FarShadow => "far-shadow".into(),
             FramePass::LocalFace(i) => format!("local-shadow.{i}"),
             FramePass::Shelter => "shelter".into(),
             FramePass::GroundHeights => "ground-heights".into(),
@@ -394,9 +394,6 @@ impl FramePass {
             FramePass::MotionBlur => "motion-blur".into(),
             FramePass::ScreenBlur => "screen-blur".into(),
             FramePass::CustomPost(i) => format!("custom-post.{i}"),
-            FramePass::GodRaysMask => "god-rays-mask".into(),
-            FramePass::GodRaysBlur => "god-rays-blur".into(),
-            FramePass::GodRaysResolve => "god-rays-resolve".into(),
             FramePass::Meter => "meter".into(),
             FramePass::Reduce(i) => format!("meter-reduce.{i}"),
             FramePass::Adapt => "exposure-adapt".into(),

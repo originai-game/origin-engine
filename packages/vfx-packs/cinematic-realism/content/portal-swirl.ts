@@ -2,7 +2,9 @@ import { file, ref } from '@origingame/engine/author';
 
 export default file.effect({
   "alpha": 0.8999999761581421,
-  "blend": "additive",
+  "look": {
+    "kind": "emissive"
+  },
   "doubleSided": true,
   "erosion": 0.3499999940395355,
   "noise": {

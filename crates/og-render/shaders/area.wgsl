@@ -113,13 +113,7 @@ fn area_shade(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: ve
   let hh = light.cone.xyz;
   let to_p = p - center;
   let d2 = max(dot(to_p, to_p), 1e-4);
-  // A static light past its reach (static_far.rs): its diffuse light is
-  // the far field's (`kept` of it shaded here), and on a rough surface its
-  // highlight, spread as wide as that light and a few percent of it, is
-  // not drawn either, so the window closes. A glossy surface (the wet
-  // street) keeps its highlight. Not static: kept 1, the window as is.
-  let kept = static_near(light, d2);
-  let window = range_window(light, d2) * select(1.0, 0.0, kept <= 0.0 && s.roughness >= 0.5);
+  let window = range_window(light, d2);
   if (window <= 0.0) { return o; }
   // Emits along -(hw × hh); the back face too when two-sided (reversed
   // winding).
@@ -138,10 +132,10 @@ fn area_shade(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: ve
   // shadow_terminator) towards the rectangle's centre.
   let front = radiance * shadow_terminator(n, geo, normalize(center - p));
   o.specular = front * fresnel * ltc_evaluate(n, v, p, m_inv, rect);
-  o.diffuse = front * kept * s.albedo * (1.0 - s.metallic) * ltc_evaluate(n, v, p, identity, rect);
+  o.diffuse = front * s.albedo * (1.0 - s.metallic) * ltc_evaluate(n, v, p, identity, rect);
   if (s.translucency > 0.0) {
     // Integrate the thin leaf's rear diffuse hemisphere over the rectangle.
-    o.diffuse += radiance * kept * s.albedo * (1.0 - s.metallic) * s.translucency * ltc_evaluate(-n, -v, p, identity, rect);
+    o.diffuse += radiance * s.albedo * (1.0 - s.metallic) * s.translucency * ltc_evaluate(-n, -v, p, identity, rect);
   }
   return o;
 }
@@ -208,8 +202,6 @@ struct LocalReach {
   l: vec3<f32>,
   radiance: vec3<f32>,
   lit: bool,
-  // The share of its diffuse light shaded here (frame.wgsl static_near).
-  diffuse: f32,
 };
 
 fn local_reach(light: LocalLight, translucency: f32, p: vec3<f32>, n: vec3<f32>) -> LocalReach {
@@ -219,7 +211,6 @@ fn local_reach(light: LocalLight, translucency: f32, p: vec3<f32>, n: vec3<f32>)
   let to_light = light.position_range.xyz - p;
   let d2 = max(dot(to_light, to_light), 1e-4);
   var atten = local_falloff(light, d2);
-  o.diffuse = static_near(light, d2);
   o.l = to_light * inverseSqrt(d2);
   if (light.color_kind.w > 0.5) { atten *= spot_cone(light, o.l); }
   if (atten <= 0.0 || (dot(n, o.l) <= 0.0 && translucency <= 0.0)) { return o; }
@@ -242,8 +233,8 @@ fn surface_local_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>
   let r = local_reach(light, s.translucency, p, n);
   if (!r.lit) { return vec3<f32>(0.0); }
   let shadow = local_shadow(light, p, leaf_shadow_normal(s, geo, r.l));
-  if (styled) { return style_local(s, n, geo, v, r.l, shadow, ms) * r.radiance * r.diffuse; }
-  return source_brdf_kept(s, n, geo, v, r.l, light.position_range.xyz - p, light.source.x, r.diffuse, ms) * r.radiance * shadow;
+  if (styled) { return style_local(s, n, geo, v, r.l, shadow, ms) * r.radiance; }
+  return source_brdf_ms(s, n, geo, v, r.l, light.position_range.xyz - p, light.source.x, ms) * r.radiance * shadow;
 }
 
 // Every point, spot and rect light on a surface for those shaders: the

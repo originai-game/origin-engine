@@ -130,5 +130,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-tktk01/textures/rainnmidori"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

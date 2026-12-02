@@ -53,11 +53,12 @@ impl Renderer {
         let mut mat_bound: Option<(usize, bool)> = None;
         let mut mesh_bound: Option<usize> = None;
         // The shadow layouts put the palette at 2: shadows draw an
-        // array-map material with its standard group, and only casters.
+        // array-map material with its standard group, and every caster,
+        // a blended or transmissive one alpha-hashed (`Batch::shadow_cut`).
         let shadow = palette_at == 2;
         for (k, (batch, pipeline)) in list.iter().zip(pipelines).enumerate() {
-            if batch.transparent != transparent
-                || (shadow && !batch.cast)
+            if (shadow && !batch.cast)
+                || (!shadow && batch.transparent != transparent)
                 || blended.is_some_and(|b| b != batch.blend)
             {
                 continue;

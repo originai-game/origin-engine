@@ -37,16 +37,16 @@ pub(crate) const MIN_SIZE: u32 = 32;
 pub(crate) const MAX_SIZE: u32 = 1024;
 
 /// Where the sky's harmonics sit in the probe buffer's header
-/// (sky_sh.wgsl `SKY_SH_AT`): nine rows after the static lights' far
-/// field's.
-pub(crate) const SKY_SH_AT: usize = crate::static_far::HEADER_AT + crate::static_far::HEADER_ROWS;
+/// (sky_sh.wgsl `SKY_SH_AT`): nine rows after the irradiance field's
+/// (field.rs).
+pub(crate) const SKY_SH_AT: usize = crate::field::HEADER_ROWS;
 pub(crate) const SKY_SH_ROWS: usize = 9;
-const _: () = assert!(SKY_SH_AT == 52, "SKY_SH_AT in sky_sh.wgsl");
+const _: () = assert!(SKY_SH_AT == 38, "SKY_SH_AT in sky_sh.wgsl");
 /// Where the probe table sits (reflect.wgsl `REFLECT_AT`): two rows of
 /// the probes' reach, then three a probe.
 pub(crate) const REFLECT_AT: usize = SKY_SH_AT + SKY_SH_ROWS;
 pub(crate) const REFLECT_ROWS: usize = 2 + 3 * crate::MAX_REFLECTION_PROBES;
-const _: () = assert!(REFLECT_AT == 61, "REFLECT_AT in reflect.wgsl");
+const _: () = assert!(REFLECT_AT == 47, "REFLECT_AT in reflect.wgsl");
 
 /// The most probe layers a tier draws: 16 on a full device, 8 in WebGPU's
 /// compatibility mode and the mini-game tier, 4 on GL.

@@ -235,7 +235,7 @@ pub enum Transparency {
 pub enum LitFeature {
     /// The weather on lit surfaces: og.WeatherState's wet ground, rain streaks, puddles, snow and dust, and the shore a sea's surf wets (og.Sea). Left out, surfaces stay dry; og.Weather's particles, fog and light still draw.
     surfaceWeather,
-    /// The probes of GlobalIllumination (method probes or both): left out, they are not traced and lit surfaces do not gather them, so those methods bounce no light from probes (both keeps its screen-space rays). The screen-space method and LightVolume are not this feature.
+    /// The irradiance probes: GlobalIllumination's and IrradianceRegion's. Left out, none is traced or gathered, baked or live, and surfaces take the sky's light occluded by ambient occlusion alone; lightmaps still draw.
     gi,
     /// Rect lights (og.RectLight): left out, a rect light is not drawn, lights nothing and casts no shadow.
     areaLights,
@@ -683,11 +683,11 @@ pub struct Mesh {
     pub layers: u32,
 }
 
-/// How a light may change while the game runs, as Unreal's light mobility: which of its light og bake lightmaps bakes into its scene's lightmaps and light volumes, and which the renderer draws every frame.
+/// How a light may change while the game runs, as Unreal's light mobility: which of its light og bake lightmaps bakes into its scene's lightmaps and irradiance regions, and which the renderer draws every frame.
 pub enum LightMobility {
     /// Moves or changes in any way: drawn whole every frame, and none of its light is baked.
     movable,
-    /// Stays where it is; its colour and intensity may change. Drawn every frame, the light it bounces baked; past RenderSettings.staticLightReach its diffuse light may come from probes. The default.
+    /// Stays where it is; its colour and intensity may change. Drawn every frame, the light it bounces baked. The default.
     stationary,
     /// Never moves or changes: its direct light is baked too, and while its scene's bake is drawn the renderer leaves it out. Unbaked, it draws as stationary. Under a running og.DayNight a DirectionalLight is movable.
     r#static,
@@ -697,16 +697,16 @@ pub enum LightMobility {
 #[og::column(array = Uint32Array, stride = 1, value = LightMobility)]
 pub struct LightMobility;
 
-/// The sun, as three.js DirectionalLight: parallel light along the entity's local -Z (aim it with transform.lookAt, as a camera). One is drawn, the brightest, with RenderSettings.shadowCascades shadow cascades (3 by default); the sky's sun, clouds and weather follow it. Two within 1.5x of each other hand over smoothly, so a sun can rise as a moon fades.
-/// Without one, the renderer's default sun (40 degrees above the horizon and to the side, intensity 3) lights the scene.
+/// The sun: parallel light along the entity's local -Z (aim it with transform.lookAt, as a camera). One is drawn, the brightest, with RenderSettings.shadowCascades shadow cascades (3 by default). Where the 3D world draws its sky (RenderSettings.sky) it is og.Sky's sun: its direction places the sun in the sky (og.DayNight moves it with the clock), and its colour and strength on the land are the sun's after crossing the air (white and bright overhead, reddened and dimmer low down, gone once it has set, when og.Sky's moon takes the light over); intensity and color only scale and tint that light, and the sky drawn and the air in front of the scene follow them. Without the sky (a 2D world, or RenderSettings.sky off) it is a plain light of color times intensity suns. Two within 1.5x of each other hand over smoothly.
+/// Without one, the renderer's default sun (40 degrees above the horizon and to the side, intensity 1) lights the scene.
 #[og::aliases("sun, directional light, Godot DirectionalLight3D")]
 #[og::component]
 pub struct DirectionalLight {
-    /// The light's linear colour.
+    /// A tint on the sun's light above the air (white: the sun's own 5800 K).
     #[og::default(1, 1, 1)]
     pub color: Color,
-    /// The radiance multiplier, as three.js DirectionalLight.intensity.
-    #[og::default(3)]
+    /// How bright, in suns: 1 is the real sun's light above the air (og_render SUN_ILLUMINANCE), so a clear noon is lit as one. Not three.js's intensity: a three.js scene's 3 is a sun three times too bright here.
+    #[og::default(1)]
     #[og::min(0)]
     #[og::tunable]
     pub intensity: f32,
@@ -828,7 +828,7 @@ pub struct ToneMapping;
 pub enum GraphicsQuality {
     /// The full frame: every quality field at its default.
     medium,
-    /// The cheapest frame: no rect-light shadows, two shadowed lights, half-size shadow maps, plain fog, hard particles at half emission, half as many og.Vfx, no HDR bloom, SSR, ambient occlusion or GI, FXAA for MSAA, the terrain's low shading, the water's low row (waterQuality); if re-enabled, half-resolution AO and half the reflection and fog steps.
+    /// The cheapest frame: no rect-light shadows, two shadowed lights, half-size shadow maps, no far shadow (farShadows), fog lit in closed form, hard particles at half emission, half as many og.Vfx, no HDR bloom, SSR, ambient occlusion or GI, FXAA for MSAA, the terrain's low shading, the water's low row (waterQuality); if re-enabled, half-resolution AO and half the reflection and fog steps.
     low,
     /// The full frame refined: FSR 3.1 at every render scale, shadow maps at twice their side, ambient occlusion at full resolution whatever PostEffects.aoResolution asks, twice PostEffects.ssrSteps, twice the volumetric fog's slices (or raymarch steps), twice the og.Vfx drawn at once and the water's high row (waterQuality).
     high,
@@ -954,6 +954,13 @@ pub struct RenderSettings {
     #[og::unit(ratio)]
     #[og::tunable]
     pub autoExposureCentre: f32,
+    /// How much of what auto exposure meters is the light arriving at the camera rather than the frame's own luminance, 0 to 1: the sun through its shadows and the clouds', the light the scene bounces and the sky's, as a world of middle grey (18 %) would show it, the way an incident light meter reads the light and not the subject. The light alone keeps a white world white and a dark one dark (a snowfield under an overcast sky is a bright white, not a grey; coal stays black; a stormy night stays night), the frame's own share follows what the light at the camera does not hold (a lamp-lit room). The default, 0.7, meters mostly by the light; 0 meters the frame alone.
+    #[og::default(0.7)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub autoExposureIncident: f32,
     /// How fast auto exposure rises when the view gets darker, in EV per second of game time: each drawn frame moves it by at most the speed times the ticks since the last drawn frame, never by the wall clock, easing in over the last 1.5 EV (exponentially, so it settles without a visible stop); 0 is instant. Snapshots and probe sweeps carry the adapted exposure.
     #[og::default(1)]
     #[og::min(0)]
@@ -987,15 +994,9 @@ pub struct RenderSettings {
     #[og::max(16)]
     #[og::tunable]
     pub lodBias: f32,
-    /// Draw the baked lighting of the scenes that have it (og bake lightmaps): static models with their lightmaps, everything else inside a LightVolume with its probes. False draws every scene as if unbaked, its ambient light from the sky or the environment map.
+    /// Draw the baked lighting of the scenes that have it (og bake lightmaps): static models with their lightmaps, everything else inside an IrradianceRegion with its probes. False draws every scene as if unbaked, its ambient light from the sky or the environment map.
     #[og::default(true)]
     pub bakedLighting: bool,
-    /// How far from itself a stationary or static light (LightMobility) has its diffuse light shaded per pixel; past it, that light comes from a grid of probes round the camera and such a rect light skips rough surfaces. Glossy surfaces keep the highlights. 0 shades every light whole.
-    #[og::default(0)]
-    #[og::min(0)]
-    #[og::unit(m)]
-    #[og::tunable]
-    pub staticLightReach: f32,
     #[og::group(
         "Quality",
         "The fields og.render.applyQuality writes from a graphics preset."
@@ -1023,12 +1024,15 @@ pub struct RenderSettings {
     #[og::min(0.125)]
     #[og::max(4)]
     pub shadowMapScale: f32,
-    /// A volumetric og.Fog (Fog.volumetric) is drawn lit, with its light shafts, and so is the sun's light under an og.Water (its shafts, where it has caustics); false draws the fog as plain distance and height fog and the water's light even.
+    /// The sun's shadow past shadowDistance: the static meshes within about a kilometre of the camera cast into a square half the shadow atlas's side (1024 texels at the default shadowMapScale), drawn again only when the camera crosses a seventy-metre cell or a static mesh in it changes; the terrain shades itself there by its horizon. Medium and high draw it, low does not. Changing it remakes the atlas next frame.
+    #[og::default(true)]
+    pub farShadows: bool,
+    /// og.Fog and og.FogVolume are drawn by the volume, with light shafts and the local lights in them, and so is the sun's light under an og.Water (its shafts, where it has caustics); false lights og.Fog in closed form (the sun unshadowed and the sky), draws no og.FogVolume and the water's light even.
     #[og::default(true)]
     pub volumetricFog: bool,
     /// Spread live sky capture and filtering over 13 rendered frames instead of completing each frame. Low sets true; medium, high and the default keep false so terrain ambient and reflections follow the current sky. Slicing lowers peak GPU cost but retains older lighting during fast sky changes.
     pub skyCaptureSliced: bool,
-    /// Particles with a softDistance fade against the scene behind them; false draws them hard-edged and asks no depth prepass for them.
+    /// Particles fade against the scene behind them (their emitter's softDistance, else half of each billboard's radius); false draws them hard-edged and asks no depth prepass for them.
     #[og::default(true)]
     pub softParticles: bool,
     /// Every particle system's emission times this (0 to 1); an emitter left with fewer than 8 particles alive at once keeps more, so a flash or a ring stays whole. The low preset draws 0.5. Drawing only: particle events and collisions are the full emitter's.
@@ -1063,15 +1067,14 @@ pub struct RenderSettings {
     /// PostEffects.ao darkens creases; false draws none. PostEffects keeps its settings either way.
     #[og::default(true)]
     pub ambientOcclusion: bool,
-    /// og.GlobalIllumination's screen-space part (its near-field bounce under method both or screen) draws; false keeps its probes alone, which still shade every surface. The low preset turns it off.
-    #[og::default(true)]
+    /// og.GlobalIllumination's near-field bounce from screen-space rays over its probes (the detail they are too coarse for, within one probe spacing), at aoResolution: a full-screen pass and a denoiser. The high preset draws it; low and medium keep the probes alone, which shade every surface.
     pub screenSpaceGi: bool,
-    /// The most cascades og.GlobalIllumination's probes take (its own count when fewer), each doubling their reach round the camera; past them the sky lights surfaces unshadowed but for ambient occlusion. Low 1, medium 3, high 4.
+    /// og.GlobalIllumination's cascades of probes, each doubling their reach ahead of the camera; past them the sky lights surfaces occluded by ambient occlusion alone. Low 1, medium 3, high 4.
     #[og::default(3)]
     #[og::min(1)]
     #[og::max(4)]
     pub giCascades: u32,
-    /// The most rays a probe casts each time it is relit (its own count when fewer): fewer cost less and settle noisier over more frames. Low 32, medium 64, high 96.
+    /// The rays a probe casts each time it is relit, og.GlobalIllumination's and a live IrradianceRegion's: fewer cost less and settle noisier over more frames. Low 32, medium 64, high 96.
     #[og::default(64)]
     #[og::min(32)]
     #[og::max(256)]
@@ -1083,7 +1086,7 @@ pub struct RenderSettings {
     #[og::min(0)]
     #[og::max(32)]
     pub ssrStepScale: f32,
-    /// Fog.volumetric's samples along each view ray times this: the froxel grid's 64 slices deep (8 to 256), its froxels across and down finer by the scale's square root (12 frame pixels a froxel at 1, 17 at 0.5, 10 from 2; the grid follows the frame's size), or the raymarch's 24 steps per pixel (4 to 96) where the renderer draws one (RenderCapabilities.volumetricFog). Changing it makes the grid again at the next frame.
+    /// The volumetric fog's samples along each view ray times this: the froxel grid's 64 slices deep (8 to 256), its froxels across and down finer by the scale's square root (12 frame pixels a froxel at 1, 17 at 0.5, 10 from 2; the grid follows the frame's size), or the raymarch's 24 steps per pixel (4 to 96) where the renderer draws one (RenderCapabilities.volumetricFog). Changing it makes the grid again at the next frame.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(4)]
@@ -1114,7 +1117,12 @@ pub struct RenderSettings {
     /// og.Clouds' fine work: the detail in the light near the eye, more of it towards a low sun, the cloud map read smoothly near the eye, the cirrus' finest fibres. Low disables it.
     #[og::default(true)]
     pub cloudDetail: bool,
-    /// og.PhysicalSky's air between the camera and the scene (its aerial perspective) times this: the volume it is drawn from 32 slices deep at 1 (8 to 128), and where no volume is drawn (planar reflections, reflection probes, views, and devices without compute or the depth prepass, RenderCapabilities) the most samples along each pixel's ray, 6 at 1 (2 to 16). Low sets 0.5, high 2. More draws the air's light finer in depth and towards the sun at a higher GPU time; fewer may band it on far slopes.
+    /// The frame's pixels each texel of og.Clouds' march spans each way (2 to 4): the clouds are marched at the frame's size over this, a quarter of the texels each frame with the rest carried from the frames before, and drawn up from there. Low sets 4 (a quarter of 2's texels, softer cloud edges); medium, high and the default 2.
+    #[og::default(2)]
+    #[og::min(2)]
+    #[og::max(4)]
+    pub cloudTexel: u32,
+    /// og.Sky's air between the camera and the scene (its aerial perspective) times this: the volume it is drawn from 32 slices deep at 1 (8 to 128), and where no volume is drawn (planar reflections, reflection probes, views, and devices without compute or the depth prepass, RenderCapabilities) the most samples along each pixel's ray, 6 at 1 (2 to 16). Low sets 0.5, high 2. More draws the air's light finer in depth and towards the sun at a higher GPU time; fewer may band it on far slopes.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(4)]
@@ -1126,6 +1134,10 @@ pub struct RenderSettings {
     pub waterQuality: GraphicsQuality,
     /// What the ground cover spends (og.GroundCover): where blades are drawn one by one, where strips and then the ground's colour take over, how small on screen a copy shrinks before the ground's colour takes it, and which shadows it casts. Every row draws the same cover to the horizon, a lower one coarser and nearer. medium (the default and the medium preset): blades at full density to 90 m with seven segments, strips from 45 m, copies down to 3 px, blades and small copies in the first cascade, trees in all and their impostors with parallax. low (the low preset): blades at a quarter density to 40 m with three segments, strips from 20 m, copies down to 6 px, no blade or small-copy shadows, trees in two cascades, flat impostors. high (the high preset): blades to 160 m, strips from 80 m, copies down to 2 px, blades in two cascades and small copies in one, impostors marched from below, trees in planar reflections.
     pub vegetationQuality: GraphicsQuality,
+    /// What the sky spends (og.Sky and what is drawn in it). Every row draws the same sky, a lower one more coarsely. medium (the default and the medium preset): og.Aurora's curtains followed by 384 points each and their sheets read at 4 samples where a view ray crosses them. low (the low preset): 192 points, 2 samples, the curtains moved every other frame. high (the high preset): 768 points, 8 samples.
+    pub skyQuality: GraphicsQuality,
+    /// What particles, trails and effect meshes spend, which is the pixels they cover. medium (the default and the medium preset): large glowing billboards at half resolution, a medium (smoke, dust) lit through two shadow lookups across each puff with the probe GI, distortion drawn. low (the low preset): every large billboard at half resolution (composited after the other blended surfaces), a medium lit through one shadow lookup and the sky's light without the GI, no distortion. high (the high preset): fewer billboards at half resolution (only those spanning a larger share of the view).
+    pub effectsQuality: GraphicsQuality,
     #[og::group("Interpolation")]
     /// Draw what moves between the last two ticks: a frame between ticks blends entities, og.Camera and skinned joints from the tick before the last to the last, showing the world up to one tick late. Frames on a tick boundary, screenshots and captures draw the last tick. Presentation only.
     #[og::default(true)]

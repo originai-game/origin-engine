@@ -1,4 +1,4 @@
-//! Light volumes: a grid of probes over a box, each the light arriving from
+//! An irradiance region's probes: a grid over a box, each the light arriving from
 //! the scene in every direction (bounced light, the sky, emissive surfaces,
 //! static lights' direct light; not a stationary light's direct term, which
 //! the renderer draws) projected onto first-order spherical harmonics,

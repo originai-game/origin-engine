@@ -31,7 +31,7 @@ export default file.particles({
     0.4677
   ],
   "size": [
-    -1.125,
+    0,
     3.375
   ],
   "sizeOverLife": [
@@ -95,5 +95,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-pierre02/textures/Star"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

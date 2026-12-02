@@ -167,7 +167,7 @@ fn scatter_copy_tint(base: vec3<f32>) -> vec3<f32> {
 // How large the copy standing at `at` draws over the distance fade, 0..1:
 // each copy shrinks to nothing over its own half of the fade, its place's
 // hash choosing which, so the field thins out evenly while every copy
-// shrinks smoothly (grass.wgsl's blades thin and shrink the same way). No
+// shrinks smoothly (cover_blades.wgsl's blades thin and shrink the same way). No
 // pixel is dithered, so TAA sees no grain.
 fn scatter_scale(at: vec3<f32>) -> f32 {
   let f = scatter_fade(at);

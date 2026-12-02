@@ -18,7 +18,7 @@ pub(super) struct PrepassPlan<'f> {
     pub(super) scatter_batches: &'f scatter::ScatterBatches,
     /// Where the crowds' cards come from in this pass.
     pub(super) cards: scatter::CardSource<'f>,
-    pub(super) grass_frame: &'f grass::GrassFrame,
+    pub(super) grass_frame: &'f blades::GrassFrame,
 }
 
 impl Renderer {
@@ -305,7 +305,7 @@ impl Renderer {
         if let Some(x) = self.world.grass.get() {
             stats.prepass_draws += bundled!("prepass: grass", |p| x.draw(
                 p,
-                grass::GrassPass::Prepass,
+                blades::GrassPass::Prepass,
                 grass_frame,
                 Some(fx_group),
                 f32::INFINITY,

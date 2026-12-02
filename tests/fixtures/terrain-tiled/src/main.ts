@@ -41,7 +41,7 @@ export default og.game({
     const entity = must(world.spawn({ name: "terrain", position: { x: 0, y: 0, z: 0 } }));
     world.insert(entity, og.Terrain, { data: info.data });
     const sun = must(world.spawn({ name: "sun", quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0.45, y: -0.6, z: 0.65 }) }));
-    must(world.insert(sun, og.DirectionalLight, { intensity: 2.6, castShadow: true }));
+    must(world.insert(sun, og.DirectionalLight, { intensity: 0.87, castShadow: true }));
     const settings = must(world.resource(og.RenderSettings));
     settings.sky = true;
     settings.autoExposure = false;

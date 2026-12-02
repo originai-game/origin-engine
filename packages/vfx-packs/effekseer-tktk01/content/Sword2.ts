@@ -86,7 +86,7 @@ export default file.vfx({
           7.5,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.1,
       "offset": [
@@ -147,7 +147,7 @@ export default file.vfx({
           7.5,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.1017,
       "offset": [
@@ -208,7 +208,7 @@ export default file.vfx({
           7.5,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.1033,
       "offset": [
@@ -269,7 +269,7 @@ export default file.vfx({
           7.5,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.105,
       "offset": [

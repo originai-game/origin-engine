@@ -84,6 +84,7 @@ use post::color_vision;
 use shader::blue_noise;
 use shading::area;
 use shading::bindless;
+use shading::brdf_table;
 use shading::clusters;
 use shading::decal_atlas;
 use shading::decals;
@@ -109,15 +110,18 @@ pub(crate) use og_gpu::buffer_init;
 use particles::effect;
 use scene::effects;
 use shading::environment;
+use shading::field;
+use shading::field_moments;
 use systems::fluids::fluid3d;
 mod frame;
 use debug::id_pass;
+pub use field::IrradianceRegion;
 use frame::fx;
 pub use frame::graph;
 use frame::origin;
 pub use frame::origin::OriginMemo;
 use frame::quality;
-pub use gi_probes::{ProbeGlobalIllumination, RealtimeLightVolume};
+pub use gi_probes::GlobalIllumination;
 use gpu::mips;
 use media::sky_capture;
 use mesh::lines;
@@ -149,9 +153,7 @@ use shading::reflection_atlas;
 use shading::sky_sh;
 use shading::ssgi;
 use shading::ssr;
-use shading::static_far;
 use sprites::light2d;
-pub use ssgi::ScreenSpaceGlobalIllumination;
 pub use ssr::ScreenSpaceReflections;
 use systems::fluids::metaballs;
 use systems::ui::overlay;
@@ -237,17 +239,17 @@ fn source_upload_bytes(source: &TextureSource) -> u64 {
 }
 use mesh::points;
 use shading::physical;
-use systems::vegetation::grass;
-use systems::vegetation::impostor;
+use systems::cover::blades;
+use systems::cover::impostor;
 mod post;
 use particles::ribbons;
 use particles::ribbons_gpu;
 use post::post_custom;
 pub use post::sight::{FogOfWar, SightPlane};
 use systems::cover::place as cover_place;
-use systems::vegetation::scatter;
-use systems::vegetation::scatter_cull;
-pub use systems::vegetation::scatter_cull::{ScatterCounts, ScatterDrawn};
+use systems::cover::scatter;
+use systems::cover::scatter_cull;
+pub use systems::cover::scatter_cull::{ScatterCounts, ScatterDrawn};
 mod scene;
 pub use caps::{Caps, Tier};
 use fields::ground;
@@ -263,7 +265,10 @@ use gpu::texture;
 use gpu::texture_array;
 pub use gpu::traffic;
 use gpu::video;
+use media::froxel_light;
 use media::sky::{sky_ground_source, sky_source};
+use media::sky_clear;
+use media::sky_model;
 use media::sky_physical;
 use media::volumetric;
 use media::weather;
@@ -290,6 +295,7 @@ use sprites::sprite_normals;
 use sprites::sprite_skin;
 use sprites::tiles_gpu;
 pub use surface::SimulationSurface;
+use systems::cover::scatter::{scatter_lit_source, scatter_shadow_source};
 use systems::crowd::crowd_impostor::crowd_bake_source;
 use systems::fluids::visual_fluid;
 use systems::softbody::garment;
@@ -299,7 +305,6 @@ use systems::softbody::visual_sim;
 use systems::stylise;
 use systems::stylise::stylise_object;
 use systems::terrain;
-use systems::vegetation::scatter::{scatter_lit_source, scatter_shadow_source};
 use systems::water;
 use visibility::upload;
 pub use visual_fluid::{VisualFluid, at_rest as visual_fluid_at_rest};
@@ -313,11 +318,10 @@ pub use gpu::shared_frames;
 pub use mesh::gltf;
 
 pub use area::{CookieLayers, LightCookie, MAX_COOKIE_LAYERS, RECT_SHADOW_FOV, cookie_layers};
-pub use atmosphere::{
-    BodyLight, DayNightLook, Fog, SkyLook, day_night, day_night_under, moon_phase_light,
-};
+pub use atmosphere::Fog;
 pub use aurora::Aurora;
 pub use auto_quality::{AutoQuality, AutoQualityBounds, FrameSample, Rung, step_preset};
+pub use blades::{DistanceLod, Grass, GrassDraw, GrassType};
 pub use capture::{
     BACKLOG_TIMEOUT, CAPTURE_TIMEOUT, CaptureRequest, capture_timeouts, png, png_best,
 };
@@ -343,7 +347,6 @@ pub use environment::{
 };
 pub use fluid3d::Fluid3d;
 pub use graph::{GraphError, GraphPlan, RenderGraph, TargetDesc};
-pub use grass::{DistanceLod, Grass, GrassDraw, GrassType};
 #[cfg(not(target_arch = "wasm32"))]
 pub use headless::render_to_rgba;
 pub use hooks::{
@@ -356,19 +359,20 @@ pub use id_pass::{
 };
 pub use impostor::{CardTrim, Impostor, ImpostorDraw, MAX_IMPOSTOR_GRID};
 pub use lightmap::{
-    BakedLighting, BakedMesh, LightmapPage, LightmapPages, LightmapUvs, PROBE_VOLUMES, Probe,
+    BakedLighting, BakedMesh, IRRADIANCE_REGIONS, LightmapPage, LightmapPages, LightmapUvs,
     ProbeVolume,
 };
 pub use lines::{LineLayer, LineMode, Lines, wire_edges};
 pub use material::{PhysicalExtensions, Side, StandardMaterial, UvTransform};
 pub use metaballs::{FIELDS, MAX_FLUIDS, Metaballs};
+pub use og_render_data::{FxBlend, FxLook};
 pub use particles::{
     Attractor, MAX_ATTRACTORS, MAX_FIELD_CELLS, MAX_SPLINE_POINTS, VectorField, shape_points,
     spline_points,
 };
 pub use particles::{
     Burst, ChildParticles, CollisionTarget, ColorCurve, CpuParticles, Curve, EmitterHandle,
-    EmitterShape, MAX_CURVE_KEYS, MAX_SUB_EMITTERS, ParticleAlign, ParticleBlend, ParticleClock,
+    EmitterShape, MAX_CURVE_KEYS, MAX_SUB_EMITTERS, ParticleAlign, ParticleClock,
     ParticleCollision, ParticleEmitter, ParticleEvent, ParticleEventKind, ParticleHistory,
     ParticleNoise, ParticleRender, ParticleSimulation, ParticleState, ParticleSystem, ParticleTick,
     ParticleTrail, SceneCollider, SheetMode, SimulationSpace, SpriteSheet, SubEmitter, SubTrigger,
@@ -402,7 +406,11 @@ pub use skin::{
     BakedClip, BakedPose, DeformedVertices, JointPalette, MAX_JOINTS, MAX_MORPH_TARGETS,
     MorphTargets, SkinData, SkinnedInstance,
 };
-pub use sky_physical::PhysicalAtmosphere;
+pub use sky_model::{
+    BodyLight, MOON_SIZE, ProceduralSky, SUN_SIZE, SUN_WHITE, Sky, SkyBodies, moon_phase_light,
+    sun_at_hour,
+};
+pub use sky_physical::{PhysicalAtmosphere, SUN_ILLUMINANCE};
 pub use sprite_mesh::{SpriteInfluence, SpriteMesh, SpriteMeshVertex, SpriteSkin};
 pub use stylise::{
     DEFAULT_CANVAS_WORLD_SCALE, DEFAULT_CHARACTER_DETAIL, DEFAULT_PAINT_DETAIL,
@@ -425,16 +433,15 @@ pub use video::{FrameTexture, StreamPlanes};
 pub use views::{MirrorQuad, View, ViewTarget};
 pub use volumetric::{
     FOG_VOLUMES, FROXEL_SLICES, FROXEL_TILE, FogVolume, RAYMARCH_LIGHTS, RAYMARCH_STEPS,
-    VolumetricFog, VolumetricMethod,
+    VolumetricMethod,
 };
 pub use water::{
     LakeForm, LakeOutline, RiverForm, SeaForm, WAKE_TICKS, Water2d, WaterBody, WaterCut, WaterForm,
     WaterHeights, WaterMedium, WaterOptics, WaterReflection, WaterShore, WaterWakes,
 };
 pub use weather::{
-    BOLT_CORE, SurfaceWeather, WEATHER_DUST, WEATHER_MIST, WEATHER_NONE, WEATHER_RAIN,
-    WEATHER_SNOW, WeatherLook, add_lightning, lightning_bolt, lightning_branches, lightning_flash,
-    weather,
+    BOLT_CORE, DrawnWeather, Precipitation, SurfaceWeather, WeatherFacts, WeatherKind, WeatherLook,
+    add_lightning, lightning_bolt, lightning_branches, lightning_flash, weather,
 };
 /// The wgpu this crate is built on, for hosts that create surfaces or pass views.
 pub use wgpu;
@@ -545,7 +552,7 @@ pub struct Renderer {
     sky: renderer::SkyState,
     material_layout: wgpu::BindGroupLayout,
     /// The frame's lighting every lit pass binds: the frame uniform, the light
-    /// tables and clusters, the light volumes, the IBL and environment, the
+    /// tables and clusters, the irradiance field, the IBL and environment, the
     /// decals, and the effect buffer and groups.
     lights: renderer::Lights,
     /// Volumetric fog (made on first use).

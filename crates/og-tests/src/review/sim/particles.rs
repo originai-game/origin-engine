@@ -17,7 +17,7 @@ const SPARK_TICKS: u32 = 90;
 /// nearly black): the sparks and their glow light it.
 pub(super) fn sim_particles(g: &mut GfxScene) -> Result<(), String> {
     use og_render::{
-        CollisionTarget, ColorCurve, Curve, EmitterShape, LightDesc, ParticleAlign, ParticleBlend,
+        CollisionTarget, ColorCurve, Curve, EmitterShape, FxLook, LightDesc, ParticleAlign,
         ParticleCollision, ParticleEmitter, ParticleSystem,
     };
     let mut scene = RenderScene::new();
@@ -156,7 +156,7 @@ pub(super) fn sim_particles(g: &mut GfxScene) -> Result<(), String> {
         gravity: Vec3::new(0.0, -9.8, 0.0),
         drag: 0.35,
         texture: Some(spark),
-        blend: Some(ParticleBlend::Additive),
+        look: Some(FxLook::EMISSIVE),
         align: ParticleAlign::Velocity { stretch: 0.035 },
         collision: Some(ParticleCollision {
             bounce: 0.45,

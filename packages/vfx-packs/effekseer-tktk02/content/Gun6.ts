@@ -179,7 +179,7 @@ export default file.vfx({
           3.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.1917,
       "life": 0.25

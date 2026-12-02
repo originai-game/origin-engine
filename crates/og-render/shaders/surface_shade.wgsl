@@ -1,6 +1,6 @@
 // The light every lit surface takes after its own sun term: one gather of
-// the light around it (the environment, the reflection probes, the light
-// volumes, the probe GI, the screen's reflections and occlusion) and one
+// the light around it (the irradiance field, the reflection probes, the
+// sky, the screen's reflections and occlusion) and one
 // sum of it with the caustics and the local lights. A surface fills a
 // `Surface` (lighting.wgsl) and a `ShadeAt`, lights itself by the sun as it
 // must (its own shadow lookup, its own lobes), and hands both here; none
@@ -10,8 +10,8 @@
 // around it before the sum: a mesh's toon ambient and coat), surface_shade
 // (everything else); surface_matte for a body that reflects nothing;
 // surface_irradiance, surface_reflection and local_lights_on for a
-// surface with a reflection model of its own (the water). After lighting.wgsl, area.wgsl, the light
-// volumes' hook (lightmap.rs `probe_wgsl`) and screen_ao.wgsl or its stub.
+// surface with a reflection model of its own (the water). After lighting.wgsl, area.wgsl, the
+// lightmap's hook (lightmap.rs `ambient_wgsl`) and screen_ao.wgsl or its stub.
 
 // Where and how a surface is shaded.
 struct ShadeAt {
@@ -44,41 +44,31 @@ struct Gathered {
   lut: vec2<f32>,
   // The screen's occlusion at the pixel.
   occlusion: ScreenOcclusion,
-  // The probe GI's gather at the point (gi_sample_at): its weight `w` is
+  // The field's gather at the point (gi_sample_at): its weight `w` is
   // its share of the diffuse light (0 without it), which traced what
   // stands around the point. A coat over the surface reads its
-  // reflections' occlusion from it too, along its own ray (the harmonics
-  // are linear in the direction).
+  // reflections' stand-in for the sky from it too, along its own ray (the
+  // harmonics are linear in the direction).
   gi: GiSample,
 };
 
-// The static lights' far field (static_far.wgsl) is in a pipeline only
-// while a frame draws it (pipeline_features.rs `STATIC_FAR`): a lit
-// pipeline that merely carries its gather costs registers, so with the
-// reach at 0 none does.
-override OG_STATIC_FAR: bool = true;
-
 // The diffuse light arriving at a surface along `ambient_n`, with the
-// probe GI's gather `gi` there.
+// field's gather `gi` there: its baked lightmap where it has one, else the
+// field's light (frame.wgsl `ambient_light_from`).
 fn surface_irradiance(at: ShadeAt, ambient_n: vec3<f32>, gi: GiSample) -> vec3<f32> {
-  // The baked lightmap or the light volumes where there are; sky env is
-  // already scaled by frame.params.x inside ambient_light_from.
-  var irradiance = ambient_irradiance(ambient_light_from(ambient_n, gi), at.p, at.n);
-  // The static lights' far field, here alone, so the lit shaders carry
-  // one copy of its gather.
-  if (OG_STATIC_FAR) { irradiance += static_far_irradiance(at.p, at.n); }
+  let irradiance = ambient_irradiance(ambient_light_from(ambient_n, gi), at.n);
   if (at.styled) { return style_irradiance(irradiance, at.p, gi); }
   return irradiance;
 }
 
 // The light a surface of `roughness` at `at` reflects along `r`, prefiltered
-// to its roughness: the reflection probes' (reflect.wgsl), then the sky's
-// occluded by what the probe GI's gather `gi` sees along r (gi_probes.wgsl
-// `gi_sky_seen`); the screen-space reflections go over it (frame.wgsl
-// `ssr_reflected`).
+// to its roughness: the reflection probes' (reflect.wgsl), then where they
+// leave it to the sky, the field's light along r from its gather `gi`
+// there (gi_probes.wgsl `gi_reflected_sky`); the screen-space reflections
+// go over it (frame.wgsl `ssr_reflected`).
 fn surface_reflection(at: ShadeAt, r: vec3<f32>, roughness: f32, gi: GiSample) -> vec3<f32> {
   let o = reflection_at(r, at.p, prefilter_lod(roughness));
-  return o.probes + o.sky * gi_sky_seen(r, gi);
+  return o.probes + gi_reflected_sky(o.sky, o.left, r, gi);
 }
 
 // The gather for a surface of `roughness` that reflects around `around`
@@ -95,8 +85,8 @@ fn surface_gather(at: ShadeAt, around: vec3<f32>, facet: vec3<f32>, roughness: f
     // screen's rays found: it keeps the screen's occlusion, not its bounce.
     if (baked_lightmap.a > 0.5) { o.occlusion.bounce = vec3<f32>(0.0); }
   }
-  // The probe GI's one gather, for the diffuse light along the ambient
-  // normal and the reflections' occlusion.
+  // The field's one gather, for the diffuse light along the ambient
+  // normal and the reflections' stand-in for the sky.
   let gi = gi_sample_at(at.p, ambient_n);
   o.gi = gi;
   o.irradiance = surface_irradiance(at, ambient_n, gi);
@@ -108,7 +98,7 @@ fn surface_gather(at: ShadeAt, around: vec3<f32>, facet: vec3<f32>, roughness: f
   o.prefiltered = surface_reflection(at, r, roughness, gi);
   // The screen-space reflections over it, for the surface they were traced for.
   if (at.opaque) { o.prefiltered = ssr_reflected(o.prefiltered, at.p, at.frag); }
-  o.lut = textureSampleLevel(brdf_lut, ibl_sampler, vec2<f32>(clamp(dot(facet, at.v), 1e-4, 1.0), roughness), 0.0).rg;
+  o.lut = brdf_table(clamp(dot(facet, at.v), 1e-4, 1.0), roughness).xy;
   return o;
 }
 

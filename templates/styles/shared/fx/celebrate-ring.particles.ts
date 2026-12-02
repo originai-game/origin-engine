@@ -7,4 +7,5 @@ export default file.particles({
   size: [620, 620], sizeOverLife: [[0, 0.18], [0.5, 0.75], [1, 1]],
   colorOverLife: [[0, [1, 1, 1, 1]], [0.3, [1, 1, 1, 0.9]], [1, [1, 1, 1, 0]]],
   texture: ref('@styles/shared/fx/ring.png'),
+  look: { kind: 'emissive' },
 });

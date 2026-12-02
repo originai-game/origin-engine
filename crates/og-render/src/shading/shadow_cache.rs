@@ -34,8 +34,10 @@
 //! that sway (a still cover's chunks are static parts, as the terrain's),
 //! og.CoverBlades's shadow (the first cascade) and the clustered casters (the meshlet path's foliage sway among them) draw over
 //! every layer they reach, every frame; an instance batch is dynamic while
-//! [`deforms`] says so (foliage in a wind, a material shader). A new kind
-//! of vertex deformation joins one of the two.
+//! [`deforms`] says so (foliage in a wind, a material shader), and a
+//! blended or transmissive one always (its alpha-hashed texels turn every
+//! frame for TAA to average). A new kind of vertex deformation joins one
+//! of the two.
 
 use glam::Vec3;
 
@@ -143,9 +145,6 @@ impl Plan {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Split {
     pub dynamic: Vec<bool>,
-    /// The static casters' spheres that changed (where they were and where
-    /// they are): a layer they reach draws its static casters again.
-    pub dirty: Vec<(Vec3, f32)>,
     /// The dynamic casters' spheres (all of them while at most
     /// [`MAX_TESTED_DYNAMIC`], else `None`: every layer takes an overlay).
     pub moving: Option<Vec<(Vec3, f32)>>,
@@ -222,7 +221,13 @@ pub(crate) struct ShadowCache {
     /// The frame counter: a layer not drawn the frame before missed that
     /// frame's invalidations and is drawn afresh.
     frame: u64,
+    /// The static casters' spheres that changed this frame (where they
+    /// were and where they are): a layer they reach draws its static
+    /// casters again.
     dirty: Vec<(Vec3, f32)>,
+    /// Those of the terrains' parts and the still covers' chunks
+    /// ([`ShadowCache::terrain`]): only a layer that draws them takes them.
+    parts_dirty: Vec<(Vec3, f32)>,
     /// Whether the frame's split draws any static caster.
     any_static: bool,
     /// A frame was planned and not submitted ([`ShadowCache::submitted`]):
@@ -400,6 +405,7 @@ impl ShadowCache {
     ) -> Split {
         self.frame += 1;
         self.dirty.clear();
+        self.parts_dirty.clear();
         if std::mem::replace(&mut self.pending, true) {
             self.layers.clear();
         }
@@ -486,7 +492,6 @@ impl ShadowCache {
                 self.dirty.push(s);
             }
         }
-        split.dirty = self.dirty.clone();
         self.any_static = split.any_static;
         if settled {
             self.settled = Some(Settled {
@@ -495,10 +500,7 @@ impl ShadowCache {
                 submission: submission.to_vec(),
                 hashes: hashes.to_vec(),
                 spheres: spheres.to_vec(),
-                split: Split {
-                    dirty: Vec::new(),
-                    ..split.clone()
-                },
+                split: split.clone(),
             });
         }
         split
@@ -519,11 +521,11 @@ impl ShadowCache {
                     b += 1;
                 }
                 (Some(o), n) if n.is_none_or(|n| o.0 < n.0) => {
-                    self.dirty.push((o.1, o.2));
+                    self.parts_dirty.push((o.1, o.2));
                     a += 1;
                 }
                 (_, Some(n)) => {
-                    self.dirty.push((n.1, n.2));
+                    self.parts_dirty.push((n.1, n.2));
                     b += 1;
                 }
                 (_, None) => unreachable!("one list is left"),
@@ -581,15 +583,19 @@ impl ShadowCache {
 
     /// What shadow `slot` does this frame: drawn from view `key` over
     /// `frustum` into `texels` texels, with dynamic casters to draw over
-    /// it (`overlay`) or not. `extra_static_triangles` accounts for static
-    /// terrain and clustered meshlet casters cached alongside static batches.
-    /// Call [`ShadowCache::split`] first.
+    /// it (`overlay`) or not, and the terrains' parts and the still covers'
+    /// chunks among its static casters (`parts`) or not (the far static
+    /// view). `extra_static_triangles` accounts for static terrain and
+    /// clustered meshlet casters cached alongside static batches. Call
+    /// [`ShadowCache::split`] and [`ShadowCache::terrain`] first.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn plan(
         &mut self,
         slot: usize,
         key: u64,
         frustum: &Frustum,
         overlay: bool,
+        parts: bool,
         texels: u64,
         extra_static_triangles: u64,
     ) -> Plan {
@@ -604,7 +610,9 @@ impl ShadowCache {
         let holds = same_key || s.still;
         s.still = same_key;
         let reached = |&(c, r): &(Vec3, f32)| frustum.intersects_sphere(c, r);
-        let clean = same_key && !self.dirty.iter().any(reached);
+        let clean = same_key
+            && !self.dirty.iter().any(reached)
+            && !(parts && self.parts_dirty.iter().any(reached));
         let kept = clean && (s.live_pure || s.cached);
         s.key = Some(key);
         s.frame = frame;

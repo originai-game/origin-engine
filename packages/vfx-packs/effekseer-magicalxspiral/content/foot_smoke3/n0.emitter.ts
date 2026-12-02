@@ -161,5 +161,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-magicalxspiral/textures/star"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

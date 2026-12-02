@@ -16,7 +16,7 @@
 //!
 //! Their shape is a dimensional profile eroded by noise, after Schneider's
 //! "Nubis, Evolved" and "Nubis³" (`third_party/nubis-clouds.md`): a baked
-//! map of two layers (`clouds_noise.wgsl`) says how far inside a cloud each
+//! map of three layers (`clouds_noise.wgsl`) says how far inside a cloud each
 //! column of a layer stands, how tall the cloud is there, its kinds' share,
 //! where its heap is in its life and where rain falls from it; the kind's
 //! numbers stand it on a flat base and round its top into a crowd of
@@ -35,13 +35,14 @@
 //! [`CloudLayer::shear`] (towers lean, an anvil streams out downwind); the
 //! billows' noise is never sheared.
 //!
-//! The sky pass marches them per pixel at half the frame's size, one texel
-//! of each two by two a frame, the history reprojected by each layer's own
+//! The sky pass marches them per pixel at half or a quarter of the frame's
+//! size (by the quality), one texel of each two by two a frame, the history reprojected by each layer's own
 //! wind (`CloudsTemporal`): along a view ray the rain shafts, the layers'
 //! shells and the high sheet in the order the ray meets them, front to back
 //! until what is in front hides the rest, then drawn back to front, each
 //! through the air in front of it (sky.wgsl `clouds_march`). A sample of a
-//! layer costs a map read (two layers; four reads near the eye) and one or
+//! layer costs a map read (two layers, three in a layer of storms; four
+//! reads near the eye) and one or
 //! two noise reads, and where it is in a cloud its light: the cloud towards
 //! the key marched over a few samples out to some kilometre and a half (the
 //! first with the detail near the eye; how many by the quality), its Beer
@@ -78,14 +79,16 @@
 //! Here: the layers (clouds/layers.rs) and their kinds' numbers
 //! (clouds/kinds.rs), the frame uniform's block (clouds/block.rs), what the
 //! cover does to the scene's light (clouds/cover.rs), the baked fields
-//! (clouds/noise.rs), the shadows and skies (clouds/shadow.rs), the cloud
+//! (clouds/noise.rs), the shadows and skies (clouds/shadow.rs), the bounds
+//! the march strides over empty air by (clouds/bounds.rs), the cloud
 //! pass's targets and pipelines (clouds/low.rs) and its history
 //! (clouds/temporal.rs). The shaders: clouds_noise.wgsl (the fields),
 //! clouds_shape.wgsl and clouds_cirrus.wgsl (the density), clouds_light.wgsl,
 //! clouds_march.wgsl, clouds_rain.wgsl, clouds_temporal.wgsl (the cloud
-//! pass) and cloud_shadow_bake.wgsl.
+//! pass), cloud_shadow_bake.wgsl and cloud_bounds.wgsl.
 
 mod block;
+mod bounds;
 mod cover;
 mod kinds;
 mod layers;
@@ -97,9 +100,10 @@ pub(crate) use block::{
     CLEAR_SKY_ROW, CLOUD_VEC4S, CloudQuality, MARCH_ROW, SHADOW_ROW, for_capture, on, set_captured,
     shift_viewer_xz, still,
 };
+pub(crate) use bounds::BOUNDS_WGSL;
 pub use kinds::{CirrusKind, CloudKind};
 pub use layers::{CirrusLayer, CloudLayer, Clouds};
-pub(crate) use low::{CloudsDraw, CloudsLow, cloud_depth_format, low_size, quarter_size};
+pub(crate) use low::{CloudsDraw, CloudsLow, cloud_depth_format, low_size, quarter_size, texel_of};
 pub(crate) use noise::{CloudNoise, NOISE_WGSL};
 pub(crate) use shadow::{CloudShadow, bake_source};
 pub(crate) use temporal::{CloudsSave, CloudsTemporal};

@@ -3,10 +3,10 @@
 //! sun's is; and a fair day's clouds lit by it.
 
 use crate::registry::GfxScene;
-use crate::stage::light::physical_look;
+use crate::stage::light::sky_lit;
 use crate::stage::sky::clouded;
 use glam::Vec3;
-use og_render::{Camera, Clouds, PhysicalAtmosphere, RenderScene};
+use og_render::{Camera, Clouds, RenderScene, Sky};
 
 /// `sky-moon`: a first-quarter moon (its right half lit) 28° up, a little
 /// right of the view: the moonlight by its phase (`moon_phase_light`) the
@@ -58,10 +58,16 @@ fn moon_sky_scene(size: f32, phase: f32) -> RenderScene {
         elevation.sin(),
         -bearing.cos() * elevation.cos(),
     );
-    let look = og_render::day_night_under(-moon)
-        .with_moon(size, phase)
-        .with_atmosphere(&PhysicalAtmosphere::EARTH);
-    physical_look(&mut scene, look);
+    sky_lit(
+        &mut scene,
+        Sky {
+            moon_size: size,
+            moon_phase: phase,
+            moon_direction: moon,
+            ..Sky::default()
+        },
+        -moon,
+    );
     let eye = Vec3::new(0.0, 1.7, 0.0);
     scene.frame.camera = Camera {
         position: eye,

@@ -1,6 +1,6 @@
-//! Baked lighting (depth wave S7): the lightmaps and light volumes
-//! `og bake lightmaps` wrote for a scene, applied to the scene's static
-//! models and to everything inside its light volumes; and og.RectLight.
+//! Baked lighting (depth wave S7): the lightmaps and irradiance regions'
+//! probes `og bake lightmaps` wrote for a scene, applied to the scene's
+//! static models and to everything inside its regions; and og.RectLight.
 //!
 //! When a scene is instantiated (`assets::spawn_scene`) its manifest-associated
 //! native `og.Lightmap` blob is read, if the bundle has one, and checked
@@ -40,7 +40,7 @@ pub(crate) struct SceneBake {
 }
 
 /// A drawn bake: the static model entities it lightmaps, their meshes with
-/// the scene's pages, and the scene's light volumes.
+/// the scene's pages, and the scene's baked irradiance regions.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct DrawnBake {
     pub entities: Vec<u64>,
@@ -50,7 +50,7 @@ pub(crate) struct DrawnBake {
     /// in the bake), by entity bits.
     pub lights: Vec<u64>,
     /// Whether one of its static models is alive (a bake without static
-    /// models, only light volumes, always is).
+    /// models, only irradiance regions, always is).
     pub live: bool,
 }
 
@@ -155,11 +155,11 @@ fn static_lights(scene: &SceneDesc) -> Vec<usize> {
 }
 
 /// Whether a scene has something to bake: a Model row with `static` set,
-/// or a LightVolume.
+/// or an IrradianceRegion.
 fn bakeable(scene: &SceneDesc) -> bool {
     scene.components.iter().any(|t| {
         let name = t.name.trim_start_matches("og.");
-        if name == "LightVolume" {
+        if name == "IrradianceRegion" {
             return !t.rows.is_empty();
         }
         if name != "Model" {
@@ -326,7 +326,6 @@ pub(crate) fn scene_spawned(
         .map(|v| ProbeVolume {
             min: Vec3::from(v.min),
             max: Vec3::from(v.max),
-            fade: v.fade,
             counts: v.counts,
             probes: Arc::new(v.probes.clone()),
         })

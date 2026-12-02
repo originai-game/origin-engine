@@ -34,6 +34,6 @@ export default file.effect({
       ]
     ]
   },
-  "blend": "subtractive",
+  "look": {"kind": "subtract"},
   "doubleSided": true
 });

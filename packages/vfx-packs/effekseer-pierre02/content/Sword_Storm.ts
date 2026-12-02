@@ -109,7 +109,7 @@ export default file.vfx({
           0.586,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.0,
       "offset": [
@@ -143,7 +143,7 @@ export default file.vfx({
           0.0582,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.0,
       "offset": [
@@ -282,7 +282,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.3,
       "offset": [
@@ -365,7 +365,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.3667,
       "offset": [
@@ -1308,7 +1308,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 5.6333,
       "offset": [
@@ -1391,7 +1391,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 5.7,
       "offset": [
@@ -1608,7 +1608,7 @@ export default file.vfx({
           1.0,
           0.4252
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 6.0833,
       "offset": [
@@ -1685,7 +1685,7 @@ export default file.vfx({
           1.0,
           0.4252
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 6.1333,
       "offset": [
@@ -1762,7 +1762,7 @@ export default file.vfx({
           1.0,
           0.4252
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 6.1833,
       "offset": [
@@ -1839,7 +1839,7 @@ export default file.vfx({
           1.0,
           0.4252
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 6.2333,
       "offset": [

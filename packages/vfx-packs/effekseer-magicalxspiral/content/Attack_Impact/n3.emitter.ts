@@ -83,5 +83,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-magicalxspiral/textures/ShockWave3"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

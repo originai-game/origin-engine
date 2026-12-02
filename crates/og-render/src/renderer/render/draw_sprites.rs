@@ -56,9 +56,9 @@ impl Renderer {
                 current = None;
                 continue;
             }
-            if let RunSource::Strip(blend, texture, points, effect, hook) = source {
+            if let RunSource::Strip(look, texture, points, effect, hook) = source {
                 self.draw_strip_run(
-                    pass, None, blend, texture, points, run.first, run.count, effect, hook, marked,
+                    pass, None, look, texture, points, run.first, run.count, effect, hook, marked,
                 );
                 draws += 1;
                 // The sprite pipeline and its groups again.

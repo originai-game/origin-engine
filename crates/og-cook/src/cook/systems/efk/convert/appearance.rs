@@ -117,6 +117,18 @@ pub(super) fn blend(cx: &mut Ctx<'_>, node: &Node, strip: bool) -> &'static str 
     }
 }
 
+/// The `look` line of a node drawn with Effekseer's `blend` (`blend`'s
+/// word): Effekseer draws unlit, so its alpha blend is an emissive look
+/// that hides what lies behind (opacity 1) and its additive one a glow.
+pub(super) fn look_of(blend: &str) -> Value {
+    match blend {
+        "additive" => json!({"kind": "emissive"}),
+        "subtractive" => json!({"kind": "subtract"}),
+        "multiply" => json!({"kind": "multiply"}),
+        _ => json!({"kind": "emissive", "opacity": 1}),
+    }
+}
+
 /// The main-texture UV lines of an effect material for the node's UV
 /// (a region, a scroll), and whether a flipbook took it instead.
 fn uv_block(cx: &mut Ctx<'_>, node: &Node, size: Option<[f32; 2]>) -> Option<Value> {
@@ -325,7 +337,7 @@ pub(super) fn effect_file(
             s["alpha"] = json!({"kind": "curve", "keys": line});
         }
     }
-    s["blend"] = json!(blend);
+    s["look"] = look_of(blend);
     if mesh {
         s["doubleSided"] = json!(true);
     }

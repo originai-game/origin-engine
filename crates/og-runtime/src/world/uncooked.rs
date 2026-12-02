@@ -1,7 +1,9 @@
-//! Uncooked loads at run time (IDL `load`: `imageData`, `gltfData`,
-//! `environmentData`, `imageInfo`, `environmentInfo`, `completions`,
-//! `replayCompletions`): content a player or a
-//! generator made, from bytes, without `og cook`.
+//! Uncooked loads at run time (IDL `load`: `imageData`, `imagePixels`,
+//! `gltfData`, `environmentData`, `imageInfo`, `environmentInfo`,
+//! `completions`, `replayCompletions`): content a player or a
+//! generator made, from bytes, without `og cook`. `imagePixels` is the one
+//! that needs no decode: its texels are put in place at the call, so it is
+//! not host input and journals nothing.
 //!
 //! The source is untrusted, so the budget (`LoadBudget`) is checked from its
 //! headers before anything is decoded. Decoding never runs on the engine's
@@ -287,29 +289,12 @@ fn apply(eng: &Engine, job: Job, recorded_failure: bool) -> bool {
                 pixel,
                 linear,
             } => take_image(image, &name).map(|d| {
-                let mut rs = eng.render.borrow_mut();
-                let handle = rs.scene.add_texture(og_render::TextureData {
-                    width: d.width,
-                    height: d.height,
-                    rgba: d.rgba,
-                    color_space: if linear {
-                        og_render::ColorSpace::Linear
-                    } else {
-                        og_render::ColorSpace::Srgb
-                    },
-                    mips: og_render::Mips::Generate,
-                });
-                if pixel {
-                    rs.scene
-                        .set_texture_filter(handle, og_render::TextureFilter::Nearest);
-                }
-                rs.textures.push(handle);
-                let texture = rs.textures.len() - 1;
-                drop(rs);
+                let (width, height) = (d.width, d.height);
+                let texture = add_image(eng, d, pixel, linear);
                 eng.assets.borrow_mut().entries[job.entry].payload = Payload::Image {
                     texture,
-                    width: d.width,
-                    height: d.height,
+                    width,
+                    height,
                 };
             }),
             Work::Gltf(g) => put_gltf(eng, &name, job.entry, *g),

@@ -187,6 +187,13 @@ pub struct MeshFoliage {
     /// in the model's units.
     pub crown: Vec3,
     pub extinction: f32,
+    /// Its leaves' mean linear albedo, for what stands in for the crown
+    /// from afar (a ground cover's canopy colour): over the area their
+    /// materials cover, vertex colour (the crown's shade baked in it) ×
+    /// base colour factor × base colour texture where they read it. Zero
+    /// for a model without leaf cards (a trunk's foliage, a sway-only
+    /// mesh): read it as "no leaves", not as black leaves.
+    pub albedo: Vec3,
     /// Per level of the mesh (its [`MeshClusters`] levels, in order), how
     /// much larger that level draws each leaf about its anchor: a thinned
     /// level of leaf cards keeps fewer leaves, each larger, over the full
@@ -254,8 +261,9 @@ impl MeshFoliage {
         }
         if !(self.crown.is_finite() && self.crown.min_element() >= 0.0)
             || !(self.extinction.is_finite() && self.extinction >= 0.0)
+            || !(self.albedo.is_finite() && self.albedo.min_element() >= 0.0)
         {
-            return Err("its crown must be finite and not negative".into());
+            return Err("its crown and albedo must be finite and not negative".into());
         }
         if self.level_scales.len() > FOLIAGE_LEVEL_SCALES
             || !self.level_scales.iter().all(|s| s.is_finite() && *s >= 1.0)

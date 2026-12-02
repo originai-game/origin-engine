@@ -27,6 +27,8 @@ struct GiParams {
   // x: the frame, y: the slice's first ray, z: its first estimator word,
   // w: local lights in the frame.
   misc: vec4<u32>,
+  // x: the entry's first visibility tile (gi_blend.wgsl).
+  tiles: vec4<u32>,
 };
 
 @group(1) @binding(0) var<storage, read> gi_bvh: array<vec4<f32>>;
@@ -305,7 +307,7 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) ->
   // The bounces before: the probes' light where the hit is, slightly less
   // than all of it so the feedback converges (Wicked's 0.95); past the
   // probes, the environment's.
-  let bounce = gi_gather(p, n, -d, true);
+  let bounce = gi_gather(p, n, -d, true, -1.0);
   let env = sky_irradiance(n) * frame.params.x;
   let indirect = mix(env, gi_eval(bounce, n) * 0.95, bounce.w);
   let reflected = albedo * (direct / PI + indirect) * gp.trace.z;
@@ -327,7 +329,7 @@ fn cs_trace(@builtin(global_invocation_id) id: vec3<u32>) {
   // The world cell the slot holds: the one of the grid's cells there.
   let start = vec3<i32>(gp.grid0.xyz);
   let w = start + (((slot - gi_slot(start, counts)) % counts) + counts) % counts;
-  let at = u32(gp.grid1.w) + flat * GI_STRIDE;
+  let at = u32(gp.grid1.w) + flat * GI_RECORD;
   let state = probe_data.v[at];
   let fresh = abs(state.w) != gi_key(w, counts) || gp.blend.w > 0.5;
   let offset = select(state.xyz, vec3<f32>(0.0), fresh);

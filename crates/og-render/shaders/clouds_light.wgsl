@@ -92,13 +92,15 @@ fn cloud_sunlit(od: f32, near: f32, deep: f32, phase: vec4<f32>, inner: f32, cos
 // optical depth of the cloud along it, y that of its first tens of metres,
 // z that of its envelope (cloud_sunlit). Marched over the light's samples
 // (CLOUD_LIGHT: the first a few tens of metres long, each the next's growth
-// longer, the last ending some 1.5 km out at the default scale), the first
+// longer, the last ending some 1.5 km out at the default scale; at most
+// `samples` of them, cloud_light_samples), the first
 // two with the detail where `fine`, so the billows a few tens of metres
 // across shade each other; past the last, the layer's Beer shadow map
-// (cloud_beer_past), whose texels are wider than a billow. (Read past the first
+// (cloud_beer_past), whose texels are wider than a billow; a sample where
+// the layer's bounds hold no cloud reads none. (Read past the first
 // tens of metres alone, the map drew a heap's dome as one smooth shade and
 // no billow shadowed the next.)
-fn cloud_key_depth(layer: u32, ray: CloudRay, p: vec3<f32>, h: f32, to_light: vec3<f32>, fine: bool) -> vec3<f32> {
+fn cloud_key_depth(layer: u32, ray: CloudRay, p: vec3<f32>, h: f32, to_light: vec3<f32>, fine: bool, samples: u32) -> vec3<f32> {
   let c = frame.clouds;
   let radius = cloud_radius();
   let top_h = cloud_row(layer, 3u).x;
@@ -108,19 +110,23 @@ fn cloud_key_depth(layer: u32, ray: CloudRay, p: vec3<f32>, h: f32, to_light: ve
   var deep = 0.0;
   var span = light.y;
   var along = 0.0;
-  for (var k = 0u; k < u32(light.x); k++) {
+  let bounded = c[CLOUD_MARCH].x > 0.5;
+  for (var k = 0u; k < min(u32(light.x), samples); k++) {
     let delta = to_light * (along + span * (0.25 + 0.5 * ray.light_jitter));
     let q = p + delta;
     let q_h = cloud_height_offset(p, h, delta, q, radius);
     if (q_h > top_h) { break; }
-    let sample = cloud_density_in(layer, cloud_field_at(layer, ray, q, q_h), span, fine && k < 2u) * span;
-    od += sample.x;
-    deep += sample.y;
+    let at = cloud_field_at(layer, ray, q, q_h);
+    if (!bounded || cloud_bounded(layer, at)) {
+      let sample = cloud_density_in(layer, at, span, fine && k < 2u) * span;
+      od += sample.x;
+      deep += sample.y;
+    }
     along += span;
     span *= light.z;
     if (k == 1u) { near = od; }
   }
-  if (light.x < 2.0) { near = od; }
+  if (min(light.x, f32(samples)) < 2.0) { near = od; }
   if (c[CLOUD_MARCH].x > 0.5) {
     let base = cloud_row(layer, 0u).z;
     let delta = to_light * along;
@@ -137,6 +143,20 @@ fn cloud_key_depth(layer: u32, ray: CloudRay, p: vec3<f32>, h: f32, to_light: ve
     }
   }
   return vec3<f32>(od, near, deep);
+}
+
+// How many of the key's samples (CLOUD_LIGHT.x) a point of cloud `t`
+// metres out takes whose light reaches the eye through `through` of the
+// cloud in front of it: all while it shows through half or more and is
+// nearer than 8 km, down to two where a fifteenth shows or past 30 km (the
+// Beer map past them, its texels some 70 m and its heights an eighth of
+// the layer's, takes the rest of the way): what is deep in a cloud adds
+// little and its fine self-shadow less, and far off a billow's self-shadow
+// is under a pixel.
+fn cloud_light_samples(through: f32, t: f32) -> u32 {
+  let n = frame.clouds[CLOUD_LIGHT].x;
+  let keep = smoothstep(0.066, 0.5, through) * (1.0 - smoothstep(8000.0, 30000.0, t));
+  return u32(round(mix(min(n, 2.0), n, keep)));
 }
 
 // The sky's and the ground's light on a point of cloud, as the light it
@@ -273,12 +293,12 @@ struct CloudKey {
 // (DayNightLook::keyed): the winner dimmed to nothing where the two are
 // equal, over a fifth of their sum either side, so the clouds' light
 // passes from the setting sun to the moon without a jump. Each above the
-// air at 3 times the look's colour (the day-night noon). The clouds keep
+// air at the sun's illuminance (sky_scatter[3].w) times its light. The clouds keep
 // one light column: at night the sun's added nothing.
 fn cloud_key() -> CloudKey {
   let sun = normalize(frame.sky_sun_dir.xyz);
-  let sun_light = 3.0 * frame.sky_glow.yzw;
-  let moon_light = 3.0 * sky_moon_light();
+  let sun_light = frame.sky_scatter[3].w * frame.sky_sun.rgb;
+  let moon_light = frame.sky_scatter[3].w * sky_moon_light();
   if (frame.sky_moon.w <= 0.0) { return CloudKey(sun, sun_light); }
   let moon = normalize(frame.sky_moon.xyz);
   let base = frame.sky_scatter[3].x + (cloud_low_base() + cloud_sea()) * 0.001;
@@ -344,13 +364,13 @@ fn cloud_air(color: vec4<f32>, scattered: vec3<f32>, transmittance: f32, at: f32
   let lit_base = (mix(view_side, sun_side, 0.5) * 0.21 + above * 0.02) * frame.clouds[CLOUD_LOOK].rgb * 2.0;
   let base = mix(lit_base, vec3<f32>(dot(lit_base, LUMA)), 0.35 * smoothstep(0.65, 1.0, cloud_cover()));
   let cover = cloud_deck(vec3<f32>(0.0, 1.0, 0.0)).a;
-  let scale = frame.sky_glow.yzw * frame.sky_horizon.w;
+  let scale = frame.sky_sun.rgb;
   let under = 0.5 * base * (vec3<f32>(1.0) - air.through);
   // The moonlit air and the night's floor (sky_physical_look's
   // sky_scatter[5], in the share this path holds of it) as its sky light:
   // the clouds hide the moon as they hide that sky, and a closed deck
   // replaces both with its own.
-  let night = (air.moon + frame.sky_scatter[5].rgb * (vec3<f32>(1.0) - air.through)) * frame.sky_horizon.w;
+  let night = air.moon + frame.sky_scatter[5].rgb * (vec3<f32>(1.0) - air.through);
   // Smoothly transition air illumination from dimmed under-deck light to open
   // sunlight as the viewer rises above the cloud base.
   // The sun reaches the air under a closing deck as it reaches the ground

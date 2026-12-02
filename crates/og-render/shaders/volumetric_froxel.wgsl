@@ -1,8 +1,14 @@
-// The froxel grid of volumetric.wgsl (VolumetricMethod::Froxel): inject, integrate, apply.
+// The froxel grid of volumetric.wgsl (VolumetricMethod::Froxel): inject, integrate, apply; and the light grid
+// (froxel_light.rs) the effects read (froxel_light.wgsl).
 
 @group(1) @binding(1) var froxel_out: texture_storage_3d<rgba16float, write>;
 @group(1) @binding(7) var froxel_history: texture_3d<f32>;
 @group(1) @binding(8) var froxel_hist_sampler: sampler;
+// The light grid (froxel_light.rs `LightGrid`): what a medium of unit albedo takes at each froxel, rgb the mean
+// radiance of the light from every side and the local lights, a the sun's visibility. Written by `inject_lit`
+// (with the fog) or `inject_light` (without it) into `light_out`, blended with `light_history` (last frame's grid).
+@group(2) @binding(0) var light_out: texture_storage_3d<rgba16float, write>;
+@group(2) @binding(1) var light_history: texture_3d<f32>;
 
 // Temporal froxel injection (Wronski 2014 / Hillaire 2015): 2 stratified
 // jittered depth samples per froxel blended via 90% temporal reprojection EMA
@@ -16,8 +22,163 @@ fn froxel_noise(id: vec3<u32>) -> f32 {
   return ign(p);
 }
 
-var<workgroup> inject_tile: array<vec4<f32>, 64>;
+// The current frame's samples of the workgroup's 8x8 froxels ([0] the fog's, [1] the light grid's), shared so
+// each froxel's history is variance-clamped against its 3x3 neighbourhood (no shadow or light ghosting trails,
+// without an extra pass).
+var<workgroup> inject_tile: array<array<vec4<f32>, 2>, 64>;
 
+// The light at p (frag: its pixel) for the light grid and, for a medium scattering `scatter` per metre, what that
+// medium scatters of it towards the eye along `dir` (`medium_in` of the fog but for the light from every side).
+// `even`: rgb the local lights' mean radiance at p (every light of the cluster, spots too, through its shadow and
+// cookie: its irradiance over 4π), a the sun's visibility (its cascades × the clouds' shadow).
+struct TapLight {
+  fog: vec3<f32>,
+  even: vec4<f32>,
+};
+
+fn tap_light(p: vec3<f32>, dir: vec3<f32>, frag: vec2<f32>, scatter: vec3<f32>) -> TapLight {
+  let l = normalize(frame.light_dir.xyz);
+  var sun = cloud_shadow(p);
+  if (frame.light_dir.w > 0.5) { sun *= cascade_occlusion(p, l, 1.0, false); }
+  let foggy = scatter.x + scatter.y + scatter.z > 0.0;
+  var fog = vec3<f32>(0.0);
+  if (foggy) { fog = scatter * sun_radiance_at(p) * sun * hg_phase(dot(dir, l), vol.scatter.w); }
+  var even = vec3<f32>(0.0);
+  if (frame.params.z >= 0.5) {
+    let word = cluster_word(cluster_at(frag, p));
+    let first = word & 0xffffffu;
+    for (var k = 0u; k < (word >> 24u); k++) {
+      let light = light_at(cluster_ref(first + k));
+      let arriving = local_light(light, p);
+      if (max(arriving.r, max(arriving.g, arriving.b)) <= 0.0) { continue; }
+      even += arriving;
+      // The fog takes the spots on the pixel ray (`spots_in`).
+      if (foggy && light.color_kind.w <= 0.5) {
+        let to_light = light.position_range.xyz - p;
+        let toward = to_light * inverseSqrt(max(dot(to_light, to_light), 1e-4));
+        fog += scatter * arriving * hg_phase(dot(dir, toward), vol.scatter.w);
+      }
+    }
+  }
+  return TapLight(fog, vec4<f32>(even * (0.25 / PI), sun));
+}
+
+// A froxel's samples (`inject_at`): the fog's (rgb in-scattered light, a extinction), the light grid's
+// (TapLight's `even` with the light from every side added) and the froxel's middle, which reprojects them.
+struct Injected {
+  fog: vec4<f32>,
+  light: vec4<f32>,
+  middle: vec3<f32>,
+};
+
+// The fog at froxel `id`, and with `light` the light grid there, from the same samples.
+fn inject_at(id: vec3<u32>, light: bool) -> Injected {
+  let uv = (vec2<f32>(id.xy) + 0.5) / vol.grid.xy;
+  let dir = view_ray(uv);
+  let stretch = 1.0 / max(dot(dir, frame.view_forward.xyz), 1e-3);
+  let jitter = froxel_noise(id);
+  // Lateral froxel width for caustic focus filtering (never clamped by ray-axis
+  // slice thickness `deep`, which previously blurred underwater light shafts away).
+  let across = length(view_ray(uv + vec2<f32>(1.0 / vol.grid.x, 0.0)) - dir);
+  let deep = (slice_depth(f32(id.z + 1u) / vol.grid.z) - slice_depth(f32(id.z) / vol.grid.z)) * stretch / f32(INJECT_TAPS);
+  var sigma_sum = 0.0;
+  var light_sum = vec3<f32>(0.0);
+  var own_sum = vec3<f32>(0.0);
+  // The fog volumes' share of what the slice scatters, for the environment's light: that changes slowly, so the
+  // froxel takes it once, at its middle.
+  var local_sum = vec3<f32>(0.0);
+  var even_sum = vec4<f32>(0.0);
+  for (var t = 0u; t < INJECT_TAPS; t++) {
+    let f = (f32(id.z) + (f32(t) + jitter) / f32(INJECT_TAPS)) / vol.grid.z;
+    let along = slice_depth(f) * stretch;
+    let p = frame.view_pos.xyz + dir * along;
+    let edges = (vec2<f32>(f32(id.z)) + vec2<f32>(f32(t), f32(t + 1u)) / f32(INJECT_TAPS)) / vol.grid.z;
+    let span = vec2<f32>(slice_depth(edges.x), slice_depth(edges.y)) * stretch;
+    let m = vol_medium(p, dir, vec3<f32>(span, deep));
+    sigma_sum += m.sigma;
+    if (light) {
+      let lit = tap_light(p, dir, uv * vol.extent.zw, select(vec3<f32>(0.0), m.scatter, m.sigma > 0.0));
+      even_sum += lit.even;
+      light_sum += lit.fog;
+    } else if (m.sigma > 0.0) {
+      light_sum += medium_in(p, dir, uv * vol.extent.zw, 0xffffffffu, along * across, m, vec3<f32>(0.0), false);
+    }
+    if (m.sigma > 0.0) {
+      local_sum += m.local;
+      own_sum += m.own;
+    }
+  }
+  let mid_depth = slice_depth((f32(id.z) + 0.5) / vol.grid.z);
+  let middle = frame.view_pos.xyz + dir * (mid_depth * stretch);
+  // Both global and local media scatter actual environment/probe light.
+  // Fog colour is albedo, never an independent source of white radiance.
+  let even_albedo = own_sum + local_sum;
+  var ambient = vec3<f32>(0.0);
+  if (light || even_albedo.x + even_albedo.y + even_albedo.z > 0.0) {
+    ambient = ambient_in(middle, env_in(middle));
+  }
+  light_sum += even_albedo * ambient;
+  let n = f32(INJECT_TAPS);
+  var fog = vec4<f32>(light_sum / n, sigma_sum / n);
+  if (vol.local.w > vol.local.z) {
+    // A finite-distance clear ramp has unbounded extinction at its end.
+    // Store the finite column, not extinction per metre, in the half-float grid.
+    fog *= deep * n;
+  }
+  return Injected(fog, vec4<f32>(even_sum.rgb / n + ambient, even_sum.a / n), middle);
+}
+
+// Where the froxel's middle was in last frame's grid: xyz its coordinates there, w 1 inside it (else 0).
+fn froxel_prev(middle: vec3<f32>) -> vec4<f32> {
+  let prev_clip = vol.prev_view_proj * vec4<f32>(middle, 1.0);
+  if (prev_clip.w <= 1e-4) { return vec4<f32>(0.0); }
+  let prev_ndc = prev_clip.xy / prev_clip.w;
+  let prev_uv = vec2<f32>(0.5 + 0.5 * prev_ndc.x, 0.5 - 0.5 * prev_ndc.y);
+  let prev_z = sqrt(clamp(prev_clip.w / max(vol.temporal.y, 1e-3), 0.0, 1.0));
+  let inside = all(prev_uv >= vec2<f32>(0.0)) && all(prev_uv <= vec2<f32>(1.0)) && prev_z > 0.0 && prev_z < 1.0;
+  return vec4<f32>(prev_uv, prev_z, select(0.0, 1.0, inside));
+}
+
+// Temporal reprojection EMA with neighbourhood variance-box clamping: `sample` (row `row` of the workgroup's tile)
+// blended by `weight` with `history` (last frame's grid) at `prev` (froxel_prev), clamped to the box of the 3x3
+// froxels about it.
+fn froxel_blend(sample: vec4<f32>, weight: f32, prev: vec4<f32>, history: texture_3d<f32>, row: u32, id: vec3<u32>, lid: vec3<u32>) -> vec4<f32> {
+  if (weight <= 0.0 || prev.w < 0.5) { return sample; }
+  let grid = vec3<u32>(vol.grid.xyz);
+  var m1 = vec4<f32>(0.0);
+  var m2 = vec4<f32>(0.0);
+  var nb_min = sample;
+  var nb_max = sample;
+  var count = 0.0;
+  let lx = i32(lid.x);
+  let ly = i32(lid.y);
+  for (var dy = -1; dy <= 1; dy++) {
+    let ny = clamp(ly + dy, 0, 7);
+    let gy = i32(id.y) + (ny - ly);
+    if (gy < 0 || gy >= i32(grid.y)) { continue; }
+    for (var dx = -1; dx <= 1; dx++) {
+      let nx = clamp(lx + dx, 0, 7);
+      let gx = i32(id.x) + (nx - lx);
+      if (gx < 0 || gx >= i32(grid.x)) { continue; }
+      let s_nb = inject_tile[u32(ny) * 8u + u32(nx)][row];
+      m1 += s_nb;
+      m2 += s_nb * s_nb;
+      nb_min = min(nb_min, s_nb);
+      nb_max = max(nb_max, s_nb);
+      count += 1.0;
+    }
+  }
+  let inv_c = 1.0 / max(count, 1.0);
+  let mean = m1 * inv_c;
+  let sigma = sqrt(max(m2 * inv_c - mean * mean, vec4<f32>(0.0)));
+  let pad = vec4<f32>(0.015) + sigma * 1.75;
+  let lo = max(vec4<f32>(0.0), min(nb_min, mean - pad));
+  let hi = max(nb_max, mean + pad);
+  let hist = clamp(textureSampleLevel(history, froxel_hist_sampler, prev.xyz, 0.0), lo, hi);
+  return mix(sample, hist, weight);
+}
+
+// The fog's grid (the water's under it).
 @compute @workgroup_size(8, 8, 1)
 fn inject(
   @builtin(global_invocation_id) id: vec3<u32>,
@@ -25,110 +186,55 @@ fn inject(
 ) {
   let grid = vec3<u32>(vol.grid.xyz);
   let inside = id.x < grid.x && id.y < grid.y && id.z < grid.z;
-  let tid = lid.y * 8u + lid.x;
-  var sample = vec4<f32>(0.0);
+  var s = Injected(vec4<f32>(0.0), vec4<f32>(0.0), vec3<f32>(0.0));
+  if (inside) { s = inject_at(id, false); }
+  inject_tile[lid.y * 8u + lid.x][0] = s.fog;
+  workgroupBarrier();
+  if (!inside) { return; }
+  textureStore(froxel_out, id, froxel_blend(s.fog, vol.temporal.x, froxel_prev(s.middle), froxel_history, 0u, id, lid));
+}
+
+// The fog's grid and the light grid, from the same samples.
+@compute @workgroup_size(8, 8, 1)
+fn inject_lit(
+  @builtin(global_invocation_id) id: vec3<u32>,
+  @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+  let grid = vec3<u32>(vol.grid.xyz);
+  let inside = id.x < grid.x && id.y < grid.y && id.z < grid.z;
+  var s = Injected(vec4<f32>(0.0), vec4<f32>(0.0), vec3<f32>(0.0));
+  if (inside) { s = inject_at(id, true); }
+  inject_tile[lid.y * 8u + lid.x] = array<vec4<f32>, 2>(s.fog, s.light);
+  workgroupBarrier();
+  if (!inside) { return; }
+  let prev = froxel_prev(s.middle);
+  textureStore(froxel_out, id, froxel_blend(s.fog, vol.temporal.x, prev, froxel_history, 0u, id, lid));
+  textureStore(light_out, id, froxel_blend(s.light, vol.temporal.w, prev, light_history, 1u, id, lid));
+}
+
+// The light grid alone (no fog drawn): one sample a froxel, jittered in depth, its history doing the rest.
+@compute @workgroup_size(8, 8, 1)
+fn inject_light(
+  @builtin(global_invocation_id) id: vec3<u32>,
+  @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+  let grid = vec3<u32>(vol.grid.xyz);
+  let inside = id.x < grid.x && id.y < grid.y && id.z < grid.z;
+  var light = vec4<f32>(0.0);
   var middle = vec3<f32>(0.0);
   if (inside) {
     let uv = (vec2<f32>(id.xy) + 0.5) / vol.grid.xy;
     let dir = view_ray(uv);
     let stretch = 1.0 / max(dot(dir, frame.view_forward.xyz), 1e-3);
-    let jitter = froxel_noise(id);
-    // Lateral froxel width for caustic focus filtering (never clamped by ray-axis
-    // slice thickness `deep`, which previously blurred underwater light shafts away).
-    let across = length(view_ray(uv + vec2<f32>(1.0 / vol.grid.x, 0.0)) - dir);
-    let deep = (slice_depth(f32(id.z + 1u) / vol.grid.z) - slice_depth(f32(id.z) / vol.grid.z)) * stretch / f32(INJECT_TAPS);
-    var sigma_sum = 0.0;
-    var light_sum = vec3<f32>(0.0);
-    var own_sum = vec3<f32>(0.0);
-    // The fog volumes' share of what the slice scatters, for the environment's light: that changes slowly, so the
-    // froxel takes it once, at its middle.
-    var local_sum = vec3<f32>(0.0);
-    for (var t = 0u; t < INJECT_TAPS; t++) {
-      let f = (f32(id.z) + (f32(t) + jitter) / f32(INJECT_TAPS)) / vol.grid.z;
-      let along = slice_depth(f) * stretch;
-      let p = frame.view_pos.xyz + dir * along;
-      let edges = (vec2<f32>(f32(id.z)) + vec2<f32>(f32(t), f32(t + 1u)) / f32(INJECT_TAPS)) / vol.grid.z;
-      let span = vec2<f32>(slice_depth(edges.x), slice_depth(edges.y)) * stretch;
-      let m = vol_medium(p, dir, vec3<f32>(span, deep));
-      sigma_sum += m.sigma;
-      if (m.sigma > 0.0) {
-        local_sum += m.local;
-        own_sum += m.own;
-        light_sum += medium_in(p, dir, uv * vol.extent.zw, 0xffffffffu, along * across, m, vec3<f32>(0.0), false);
-      }
-    }
-    let mid_depth = slice_depth((f32(id.z) + 0.5) / vol.grid.z);
-    middle = frame.view_pos.xyz + dir * (mid_depth * stretch);
-    // Both global and local media scatter actual environment/probe light.
-    // Fog colour is albedo, never an independent source of white radiance.
-    if (own_sum.x + own_sum.y + own_sum.z > 0.0) {
-      light_sum += own_sum * ambient_in(middle, env_in(middle));
-    }
-    if (local_sum.x + local_sum.y + local_sum.z > 0.0) {
-      light_sum += local_sum * ambient_in(middle, env_in(middle));
-    }
-    let n = f32(INJECT_TAPS);
-    sample = vec4<f32>(light_sum / n, sigma_sum / n);
-    if (vol.local.w > vol.local.z) {
-      // A finite-distance clear ramp has unbounded extinction at its end.
-      // Store the finite column, not extinction per metre, in the half-float grid.
-      sample *= deep * n;
-    }
+    let p = frame.view_pos.xyz + dir * (slice_depth((f32(id.z) + froxel_noise(id)) / vol.grid.z) * stretch);
+    middle = frame.view_pos.xyz + dir * (slice_depth((f32(id.z) + 0.5) / vol.grid.z) * stretch);
+    let lit = tap_light(p, dir, uv * vol.extent.zw, vec3<f32>(0.0));
+    light = vec4<f32>(lit.even.rgb + ambient_in(middle, env_in(middle)), lit.even.a);
   }
-  // Share current-frame samples across the 8x8 tile so temporal history can be
-  // variance-clamped against the local 3x3 neighborhood (eliminates 10-20 frame
-  // shadow/light ghosting trails without an extra pass).
-  inject_tile[tid] = sample;
+  inject_tile[lid.y * 8u + lid.x][1] = light;
   workgroupBarrier();
   if (!inside) { return; }
-
-  // Temporal reprojection EMA with neighborhood variance-box clamping.
-  if (vol.temporal.x > 0.0) {
-    let prev_clip = vol.prev_view_proj * vec4<f32>(middle, 1.0);
-    if (prev_clip.w > 1e-4) {
-      let prev_ndc = prev_clip.xy / prev_clip.w;
-      let prev_uv = vec2<f32>(0.5 + 0.5 * prev_ndc.x, 0.5 - 0.5 * prev_ndc.y);
-      let prev_z = sqrt(clamp(prev_clip.w / max(vol.temporal.y, 1e-3), 0.0, 1.0));
-      if (all(prev_uv >= vec2<f32>(0.0)) && all(prev_uv <= vec2<f32>(1.0)) && prev_z > 0.0 && prev_z < 1.0) {
-        var m1 = vec4<f32>(0.0);
-        var m2 = vec4<f32>(0.0);
-        var nb_min = sample;
-        var nb_max = sample;
-        var count = 0.0;
-        let lx = i32(lid.x);
-        let ly = i32(lid.y);
-        for (var dy = -1; dy <= 1; dy++) {
-          let ny = clamp(ly + dy, 0, 7);
-          let gy = i32(id.y) + (ny - ly);
-          if (gy < 0 || gy >= i32(grid.y)) { continue; }
-          for (var dx = -1; dx <= 1; dx++) {
-            let nx = clamp(lx + dx, 0, 7);
-            let gx = i32(id.x) + (nx - lx);
-            if (gx < 0 || gx >= i32(grid.x)) { continue; }
-            let s_nb = inject_tile[u32(ny) * 8u + u32(nx)];
-            m1 += s_nb;
-            m2 += s_nb * s_nb;
-            nb_min = min(nb_min, s_nb);
-            nb_max = max(nb_max, s_nb);
-            count += 1.0;
-          }
-        }
-        let inv_c = 1.0 / max(count, 1.0);
-        let mean = m1 * inv_c;
-        let sigma = sqrt(max(m2 * inv_c - mean * mean, vec4<f32>(0.0)));
-        let pad = vec4<f32>(0.015) + sigma * 1.75;
-        let lo = max(vec4<f32>(0.0), min(nb_min, mean - pad));
-        let hi = max(nb_max, mean + pad);
-        let hist = clamp(
-          textureSampleLevel(froxel_history, froxel_hist_sampler, vec3<f32>(prev_uv, prev_z), 0.0),
-          lo,
-          hi,
-        );
-        sample = mix(sample, hist, vol.temporal.x);
-      }
-    }
-  }
-  textureStore(froxel_out, id, sample);
+  textureStore(light_out, id, froxel_blend(light, vol.temporal.w, froxel_prev(middle), light_history, 1u, id, lid));
 }
 
 @group(1) @binding(2) var froxel_in: texture_3d<f32>;

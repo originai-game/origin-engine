@@ -104,5 +104,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-nextsoft01/textures/Fog3001"
   },
-  "blend": "subtractive"
+  "look": {"kind": "subtract"}
 });

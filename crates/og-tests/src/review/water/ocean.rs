@@ -128,9 +128,8 @@ pub fn low(g: &mut GfxScene) -> Result<(), String> {
 /// coast's islet in silhouette off the path against the glow.
 pub fn sunset(g: &mut GfxScene) -> Result<(), String> {
     let scene = &mut g.scene;
-    let look = physical_light(scene, 17.85, PhysicalAtmosphere::EARTH);
+    let s = physical_light(scene, 17.85, PhysicalAtmosphere::EARTH);
     scene.world.water[0] = sea(Vec2::new(4.0, -4.5));
-    let s = look.sun_direction;
     let bearing = Vec3::new(s.x, 0.0, s.z).normalize_or(Vec3::NEG_Z);
     let side = Vec3::new(-bearing.z, 0.0, bearing.x);
     let rock = bearing * 520.0 + side * 150.0;
@@ -167,7 +166,7 @@ pub fn storm(g: &mut GfxScene) -> Result<(), String> {
     };
     crate::stage::sky::add_weather(
         scene,
-        og_render::WEATHER_RAIN,
+        og_render::WeatherKind::Rain,
         1.5,
         Vec3::new(GALE.x, 0.0, GALE.y),
         40.0,
@@ -179,11 +178,13 @@ pub fn storm(g: &mut GfxScene) -> Result<(), String> {
 
 /// `water-shore`: og.Sea.seabed (og_env's seabed field and shore trains:
 /// the waves shoaling and breaking where it shallows, the swash running up
-/// the beach, the foam of the surf) over a terrain beach. An onshore
-/// breeze's sea rolls in on a 1:20 sandy beach, seen from the water 160 m
-/// out: the waves steepening in the shallows, the trains breaking parallel
-/// to the beach into surf, palms along the strand, a watchtower behind it
-/// and the coast's islet off the cove.
+/// the beach, the foam of the surf, the wet sand it leaves) over a terrain
+/// beach. An onshore breeze's sea rolls in on a 1:20 sandy beach, seen
+/// from the surf some 30 m out, 4 m up, looking obliquely in along the
+/// strand: the waves steepening and pitching forward in the shallows, the
+/// trains breaking parallel to the beach into surf, the swash running up
+/// the sand and back over the dark wet band, palms along the strand, a
+/// watchtower behind it and the coast's islet off the cove.
 pub fn shore(g: &mut GfxScene) -> Result<(), String> {
     let scene = &mut g.scene;
     clock(scene);
@@ -192,8 +193,8 @@ pub fn shore(g: &mut GfxScene) -> Result<(), String> {
     strand(scene);
     islet(scene, Vec2::new(62.0, -52.0), 40.0);
     scene.frame.camera = Camera {
-        position: Vec3::new(0.0, 6.0, 60.0),
-        target: Vec3::new(0.0, 0.0, -100.0),
+        position: Vec3::new(-15.0, 4.0, -55.0),
+        target: Vec3::new(20.0, 0.0, -95.0),
         far: 5000.0,
         ..Default::default()
     };

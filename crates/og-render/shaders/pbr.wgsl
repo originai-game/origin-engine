@@ -514,7 +514,7 @@ fn local_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: v
   var shadow = 1.0;
   if (receives) { shadow = local_shadow(light, p, leaf_shadow_normal(s, geo, r.l)) * contact_shadow(light, frag); }
   if (EFFECTS && OG_TOON && material.toon.x > 0.5) {
-    return toon_light(s, n, v, r.l, shadow) * r.radiance * r.diffuse;
+    return toon_light(s, n, v, r.l, shadow) * r.radiance;
   }
-  return source_brdf_kept(s, n, geo, v, r.l, light.position_range.xyz - p, light.source.x, r.diffuse, ms) * r.radiance * shadow * micro_shadow(ao, dot(n, r.l));
+  return source_brdf_ms(s, n, geo, v, r.l, light.position_range.xyz - p, light.source.x, ms) * r.radiance * shadow * micro_shadow(ao, dot(n, r.l));
 }

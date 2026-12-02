@@ -21,7 +21,7 @@ pub(super) struct PrepareWorldOutputs {
     pub terrain_draws: Vec<terrain::TerrainDraw>,
     pub terrain_casters: bool,
     pub scatter_batches: scatter::ScatterBatches,
-    pub grass_frame: grass::GrassFrame,
+    pub grass_frame: blades::GrassFrame,
     pub cover_frame: crate::systems::cover::field::CoverFieldFrame,
 }
 
@@ -143,7 +143,7 @@ impl Renderer {
                 &crown,
             )
         };
-        // Grass: this frame's fields planned over the drawn terrains (grass.rs).
+        // Grass: this frame's fields planned over the drawn terrains (blades.rs).
         let grass_frame = match (self.world.grass.get_mut(), self.world.terrain.get()) {
             (Some(grass), Some(terrain)) => grass.prepare(
                 &self.device,
@@ -151,7 +151,7 @@ impl Renderer {
                 scene,
                 terrain,
                 &terrain_draws,
-                grass::GrassView {
+                blades::GrassView {
                     camera: camera.position,
                     frame: cam,
                     prev_view_proj,
@@ -162,7 +162,7 @@ impl Renderer {
                 view_frustum,
                 &|h| textures.get(h.index()).map(|t| &t.view),
             ),
-            _ => grass::GrassFrame::default(),
+            _ => blades::GrassFrame::default(),
         };
         Ok(PrepareWorldOutputs {
             prev_view_proj,

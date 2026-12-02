@@ -1,6 +1,6 @@
 //! A lightning strike drawn: its flash, its bolt and branches, its light.
 
-use crate::ParticleBlend;
+use crate::FxLook;
 use glam::Vec3;
 
 /// How bright a strike is `t` seconds after it: a sharp first stroke, a
@@ -98,17 +98,21 @@ fn lightning_branches_from(
 }
 
 /// A lightning strike `seconds` after it struck `at`, from a cloud base at
-/// height `top`, added to `scene` (nothing from 0.6 s): the double flash
-/// brightens the sky's light and turns the scene's directional light to
-/// the bolt's channel while it outshines it, the clouds (when the scene
-/// has them) glow from inside 150 m over the cloud base above the strike
-/// ([`crate::Clouds::flash`]), a bright blue-white light hangs 100 m over
-/// the strike, lighting the ground with a falloff from it, and for 0.35 s
-/// the bolt of strike number `strike` ([`lightning_bolt`], with its
-/// [`lightning_branches`]) is drawn as additive strips: a white core at
-/// least [`BOLT_CORE`] of the view's height across wherever it is, so it
-/// never thins to an aliased line, inside a violet-white halo four times as
-/// wide that the bloom spreads; the branches dimmer.
+/// height `top`, added to `scene` (nothing from 0.6 s). It is a light, not
+/// a brightening of the scene's: the clouds (when the scene has them) glow
+/// from inside 40 m over the cloud base above the strike
+/// ([`crate::Clouds::flash`]), and that glowing underside lights the land
+/// for kilometres round ([`GLOW`], from a patch of cloud [`GLOW_RADIUS`]
+/// across, no shadows); the channel lights the ground near it from 100 m
+/// up, casting hard shadows away from it ([`CHANNEL`]); and for 0.35 s the
+/// bolt of strike number `strike` ([`lightning_bolt`], with its
+/// [`lightning_branches`]) is drawn as glowing strips
+/// ([`FxLook::EMISSIVE`]): a white core of the channel's radiance spread
+/// over its glow's width ([`CORE_POWER`]), never narrower than
+/// [`BOLT_CORE`] of the view's height (its radiance thinned as it is
+/// widened, so a far bolt is a thin line as bright as it is), inside a
+/// violet-white halo four times as wide that the bloom spreads; the
+/// branches dimmer. The scene's fog dims all of it by the air between.
 pub fn add_lightning(
     scene: &mut crate::RenderScene,
     at: Vec3,
@@ -120,46 +124,40 @@ pub fn add_lightning(
     if flash <= 0.0 {
         return;
     }
-    scene.lighting.environment.intensity *= 1.0 + 6.0 * flash;
-    // The bolt lights the land like a low sun for the flash's length, with
-    // hard shadows away from it: the scene's directional light turns to the
-    // channel's middle (half the bolt's height up; the whole channel shines)
-    // while the flash outshines it.
-    let height = (top - at.y).max(1.0);
-    let channel = at + Vec3::Y * (0.5 * height).max(50.0);
-    let toward = (channel - scene.frame.camera.position).normalize_or(Vec3::Y);
-    let bolt_light = 2.0 * flash;
-    // The cloud over the root glows from inside (the clouds' own flash).
+    // In the cloud's underside over the bolt's top, a little towards the
+    // camera, so the glow lights the base from inside where the channel
+    // enters it rather than a ball in the deck's middle.
+    let toward_eye = Vec3::new(
+        scene.frame.camera.position.x - at.x,
+        0.0,
+        scene.frame.camera.position.z - at.z,
+    )
+    .normalize_or(Vec3::ZERO);
+    let glow = Vec3::new(at.x, top, at.z) + Vec3::Y * 40.0 + toward_eye * 60.0;
     if let Some(c) = scene.atmosphere.clouds.as_mut() {
-        // In the cloud's underside over the bolt's top, a little towards the
-        // camera, so the glow lights the base from inside where the channel
-        // enters it rather than a ball in the deck's middle.
-        let toward_eye = Vec3::new(
-            scene.frame.camera.position.x - at.x,
-            0.0,
-            scene.frame.camera.position.z - at.z,
-        )
-        .normalize_or(Vec3::ZERO);
-        let root = Vec3::new(at.x, top, at.z);
-        c.flash = (root + Vec3::Y * 40.0 + toward_eye * 60.0).extend(12.0 * flash);
+        c.flash = glow.extend(12.0 * flash);
     }
-    let own = scene.lighting.light.intensity * scene.lighting.light.color.max_element();
-    if bolt_light > own {
-        let k = own / bolt_light;
-        scene.lighting.light.direction_to_light = toward
-            .lerp(scene.lighting.light.direction_to_light, k)
-            .normalize_or(toward);
-        scene.lighting.light.color = Vec3::new(0.78, 0.85, 1.0).lerp(scene.lighting.light.color, k);
-        scene.lighting.light.intensity = bolt_light + own * k;
-    }
+    let blue_white = Vec3::new(0.75, 0.82, 1.0);
+    // The lit underside of the deck: a broad source over the strike.
+    scene.lighting.lights.push(crate::LightDesc {
+        kind: crate::LightKind::Point,
+        position: glow,
+        color: blue_white,
+        intensity: GLOW * flash,
+        range: GLOW_RANGE,
+        radius: GLOW_RADIUS,
+        cast_shadows: false,
+        mobility: crate::LightMobility::Movable,
+    });
+    // The channel: a light 100 m up it, falling off with distance.
     scene.lighting.lights.push(crate::LightDesc {
         kind: crate::LightKind::Point,
         position: at + Vec3::Y * 100.0,
-        color: Vec3::new(0.75, 0.82, 1.0),
-        intensity: 2.0e4 * flash,
+        color: blue_white,
+        intensity: CHANNEL * flash,
         range: 600.0,
         radius: 0.0,
-        cast_shadows: false,
+        cast_shadows: true,
         mobility: crate::LightMobility::Movable,
     });
     if seconds < 0.35 {
@@ -174,25 +172,15 @@ pub fn add_lightning(
         };
         let eye = scene.frame.camera.position;
         let span = 2.0 * (fov * 0.5).tan() * BOLT_CORE;
-        // Bright enough to bloom, not so bright the bloom and its
-        // reflection burn a white column across the frame.
-        let core = [
-            0.9 + 2.2 * flash,
-            0.95 + 2.4 * flash,
-            1.2 + 2.8 * flash,
-            1.0,
-        ];
-        let halo = [
-            0.3 + 0.5 * flash,
-            0.28 + 0.5 * flash,
-            0.5 + 0.9 * flash,
-            1.0,
-        ];
+        // The channel keeps glowing between its strokes, brightest at them.
+        let power = CORE_POWER * (0.3 + 0.7 * flash);
+        let core = Vec3::new(0.9, 0.95, 1.2) * power;
+        let halo = Vec3::new(0.6, 0.56, 1.0) * (HALO_SHARE * power);
         // The halo widens and brightens towards the deck, where the channel
         // enters the lit cloud (twice as wide and half again as bright at the
         // base as at the ground), so the bloom spreads it into the glow.
         let height = (top - at.y).max(1.0);
-        let mut strip = |pts: &[(Vec3, f32)], gain: f32, halo: bool, c: [f32; 4]| {
+        let mut strip = |pts: &[(Vec3, f32)], gain: f32, halo: bool, c: Vec3| {
             let points: Vec<crate::RibbonPoint> = pts
                 .iter()
                 .map(|&(position, width)| {
@@ -202,11 +190,13 @@ pub fn add_lightning(
                     } else {
                         (1.0, 1.0)
                     };
-                    let g = gain * lift;
+                    // Its power a metre spread over the width drawn.
+                    let drawn = width.max(span * position.distance(eye)) * scale;
+                    let g = gain * lift / drawn;
                     crate::RibbonPoint {
                         position,
-                        width: width.max(span * position.distance(eye)) * scale,
-                        color: [c[0] * g, c[1] * g, c[2] * g, 1.0],
+                        width: drawn,
+                        color: [c.x * g, c.y * g, c.z * g, 1.0],
                     }
                 })
                 .collect();
@@ -224,7 +214,7 @@ pub fn add_lightning(
                 points,
                 texture: None,
                 uv: crate::RibbonUv::Stretch,
-                blend: ParticleBlend::Additive,
+                look: FxLook::EMISSIVE,
                 effect: None,
             });
         };
@@ -301,3 +291,28 @@ const STROKE_STEP: f32 = 2.5;
 /// The least width of a bolt's white core, as a share of the view's height
 /// (3 pixels of 720): [`add_lightning`].
 pub const BOLT_CORE: f32 = 3.0 / 720.0;
+
+/// A bolt's core's light a metre of its length: its radiance times its
+/// width, in the renderer's radiance (the sun's disc is some 5·10⁴: its
+/// illuminance over its solid angle). A return stroke's channel is a few
+/// centimetres of plasma some 10⁷ cd/m² bright, a hundred-and-sixtieth of
+/// the sun's disc: about 300 a few centimetres wide, 4 over a 900 m bolt's
+/// glow of some 4 m.
+pub const CORE_POWER: f32 = 15.0;
+
+/// The halo's light against the core's.
+const HALO_SHARE: f32 = 0.5;
+
+/// The channel's light at its peak (the renderer's luminous intensity:
+/// the illuminance at 1 m): from 100 m up it, a fifth of a sun at 300 m,
+/// a fiftieth at a kilometre: a nearby strike lights the land as a dim
+/// day for a moment.
+const CHANNEL: f32 = 2.0e4;
+
+/// The glowing underside of the deck at the flash's peak: a broad source
+/// over the strike, a tenth of a sun a kilometre off, a few thousandths
+/// at five.
+const GLOW: f32 = 1.0e5;
+/// How far it lights, and how wide a patch of cloud glows.
+const GLOW_RANGE: f32 = 8000.0;
+const GLOW_RADIUS: f32 = 200.0;

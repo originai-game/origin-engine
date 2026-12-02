@@ -39,6 +39,7 @@ pub mod effect;
 pub mod effects;
 pub mod environment;
 pub mod foliage;
+pub mod fx_look;
 pub mod geometry;
 #[cfg(feature = "gltf")]
 pub mod gltf;
@@ -85,12 +86,13 @@ pub use environment::{
     EnvironmentEquirect, EnvironmentMapData, EnvironmentSun, EquirectIrradiance, face_direction,
     rgb9e5, rgb9e5_decode, sh9,
 };
+pub use fx_look::{FxBlend, FxLook};
 pub use hooks::{
     MAX_SHADER_PARAMS, MaterialShader, ParamKind, SHADER_HOOKS, ShaderMode, ShaderParam,
     lit_module_source, physical_module_source, shadow_module_source, sprite_module_source,
 };
 pub use impostor::{CardTrim, Impostor, ImpostorDraw, MAX_IMPOSTOR_GRID};
-pub use lightmap::PROBE_VOLUMES;
+pub use lightmap::IRRADIANCE_REGIONS;
 pub use material::{PhysicalExtensions, Side, StandardMaterial, UvTransform};
 pub use particles::*;
 pub use post_custom::{MAX_CUSTOM_POSTS, PostShader, example_crt, post_module_source};

@@ -18,11 +18,13 @@ export default file.effect({
       ]
     ]
   },
-  "blend": "alpha",
+  "look": {
+    "kind": "medium"
+  },
   "color": [
-    0.8500000238418579,
-    0.9200000166893005,
-    1,
+    0.638,
+    0.69,
+    0.75,
     1
   ],
   "doubleSided": true,

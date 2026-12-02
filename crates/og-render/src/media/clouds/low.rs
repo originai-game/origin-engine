@@ -1,5 +1,5 @@
 //! The cloud pass's wiring (render/pass_clouds.rs): its targets' sizes and
-//! formats and its pipelines, the march at half the frame's size and the
+//! formats and its pipelines, the march at half or a quarter of the frame's size and the
 //! resolve of its history (clouds/temporal.rs).
 
 use super::temporal::CloudsTemporal;
@@ -16,8 +16,9 @@ pub(crate) fn cloud_depth_format(caps: crate::Caps) -> wgpu::TextureFormat {
     }
 }
 
-/// The main camera's clouds marched at half the frame's size (render/pass_clouds.rs, sky.wgsl `fs_clouds_low`): a
-/// march is the sky's whole cost and a cloud has no edge a pixel wide. A frame that has the frame before's clouds
+/// The main camera's clouds marched at the frame's size over [`crate::RenderQuality::cloud_texel`] (half or a quarter;
+/// render/pass_clouds.rs, sky.wgsl `fs_clouds_low`): a march is the sky's whole cost and a cloud has no edge a pixel
+/// wide. A frame that has the frame before's clouds
 /// marches one texel of each two by two and reprojects the rest ([`CloudsTemporal`]).
 pub(crate) struct CloudsLow {
     /// The cloud target's group in the sky's draw (group 2).
@@ -71,9 +72,16 @@ impl crate::deferred::Warm for CloudsDraw {
     }
 }
 
-/// The cloud target's size for a frame of `width` x `height`: half each way.
-pub(crate) fn low_size(width: u32, height: u32) -> (u32, u32) {
-    ((width / 2).max(1), (height / 2).max(1))
+/// The cloud target's size for a frame of `width` x `height` whose cloud
+/// texel spans `texel` pixels each way.
+pub(crate) fn low_size(width: u32, height: u32, texel: u32) -> (u32, u32) {
+    ((width / texel).max(1), (height / texel).max(1))
+}
+
+/// The frame's pixels a cloud texel spans each way at `quality`
+/// ([`crate::RenderQuality::cloud_texel`]).
+pub(crate) fn texel_of(quality: &crate::RenderQuality) -> u32 {
+    quality.cloud_texel.clamp(2, 4)
 }
 
 /// The quarter march's target for a cloud target of `size`: one texel of each two by two.

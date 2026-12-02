@@ -4,7 +4,7 @@
 // (Sony Pictures Imageworks, 2017): the "Charlie" distribution and its
 // fitted shadowing term with the terminator softened, which glTF's sheen
 // extension and Filament use. Its directional albedo, integrated by
-// ibl.wgsl `fs_brdf_lut` into the BRDF table's blue channel, scales the
+// brdf_table.rs into the BRDF table, scales the
 // layers under the sheen so that what the fibres reflect is taken from
 // them (energy conservation, as Filament and Imageworks), and lights the
 // sheen under the image-based light. Shared by ibl.wgsl and physical.wgsl.

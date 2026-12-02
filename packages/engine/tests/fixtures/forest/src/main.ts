@@ -43,20 +43,13 @@ export default og.game({
     }
     const sun = world.spawn({ name: "sun" });
     if (sun.ok) {
-      world.insert(sun.value, og.DirectionalLight, { intensity: 3 });
+      world.insert(sun.value, og.DirectionalLight, { intensity: 1 });
       world.set(sun.value, og.Transform, { quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: -0.4, y: -1.5, z: -0.6 }) });
     }
-    // A pale sky behind the far rows, so a card's halo or square edge shows.
+    // A pale, hazy sky behind the far rows, so a card's halo or square edge
+    // shows.
     const sky = world.resource(og.Sky);
-    if (sky.ok) {
-      Object.assign(sky.value, {
-        enabled: true,
-        zenith: { r: 0.25, g: 0.45, b: 0.75 },
-        horizon: { r: 0.7, g: 0.78, b: 0.85 },
-        ground: { r: 0.3, g: 0.28, b: 0.24 },
-        sunDirection: { x: 0.4, y: 1.5, z: 0.6 },
-      });
-    }
+    if (sky.ok) sky.value.haze = 4;
   },
   commands: {
     /** `bias:<v>`: RenderSettings.lodBias (0 draws every palm as its full mesh). */

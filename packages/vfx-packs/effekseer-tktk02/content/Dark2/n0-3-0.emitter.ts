@@ -136,6 +136,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-tktk02/textures/Distortion"
   },
-  "blend": "additive",
-  "distortion": 0.1
+  "look": {"kind": "distortion", "strength": 0.1}
 });

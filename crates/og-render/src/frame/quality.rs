@@ -65,12 +65,22 @@ pub struct RenderQuality {
     /// light's tile is a quarter of it), within 64 texels, the device's and
     /// 4096. Changing it makes the atlas again at the next frame.
     pub shadow_map_scale: f32,
-    /// Volumetric fog is drawn lit (`RenderScene::volumetric_fog`); false
-    /// draws the same medium as the plain distance and height fog
-    /// (`RenderScene::fog`).
+    /// The sun's far static shadow: past the cascades, out to
+    /// [`crate::shadow_fit::FAR_REACH`] round the camera, the static
+    /// casters (not the terrain, which its horizon map shades) in a square
+    /// half the atlas's side (1024 texels at the default scale, 2048 at
+    /// the high preset's), drawn again only when the camera crosses one of
+    /// its cells or a static caster in it changes. Changing it makes the
+    /// atlas again at the next frame.
+    pub far_shadows: bool,
+    /// The fog (`RenderScene::fog`) and the fog volumes are drawn by the
+    /// volume (`volumetric.rs`: shafts, the local lights); false lights the
+    /// same medium in closed form (the sun unshadowed and the sky) and
+    /// draws no fog volumes.
     pub volumetric_fog: bool,
-    /// Particles with a `soft_distance` fade against the scene behind them;
-    /// false draws them hard-edged (and asks no depth prepass for them).
+    /// Particles fade against the scene behind them (their emitter's
+    /// `soft_distance`, else half of each billboard's radius); false draws
+    /// them hard-edged (and asks no depth prepass for them).
     pub soft_particles: bool,
     /// Every particle system's emission times this (0..1), each emitter
     /// kept above it where it would otherwise have only a few particles
@@ -105,15 +115,15 @@ pub struct RenderQuality {
     pub ssr_resolution: Option<AoResolution>,
     /// `PostEffects::ao` darkens creases; false draws none.
     pub ambient_occlusion: bool,
-    /// `PostEffects::gi` bounces light; false draws none.
+    /// The irradiance field's probes are traced (`PostEffects::gi` and the
+    /// live regions, field.rs); false draws the baked regions alone.
     pub global_illumination: bool,
-    /// The screen-space part of `PostEffects::gi` (its near-field bounce)
-    /// draws; false keeps the probes alone.
+    /// The screen's near-field bounce over the field (ssgi.rs) draws.
     pub ssgi: bool,
-    /// The most cascades the probe GI takes (its own count when fewer).
+    /// The probe GI's cascades (1 to 4), each doubling the reach of the
+    /// one before.
     pub gi_cascades: u32,
-    /// The most rays a probe casts each time it is relit (its own count
-    /// when fewer).
+    /// The rays a probe casts each time it is relit (32 to 256).
     pub gi_rays: u32,
     /// The resolution `PostEffects::ao` (and `PostEffects::gi`) is searched at: `None` (the
     /// default) is the scene's [`crate::AmbientOcclusion::resolution`];
@@ -164,6 +174,11 @@ pub struct RenderQuality {
     /// samples towards a low sun, the map read between its texels near the
     /// eye, the cirrus' finest fibres. False draws them without.
     pub cloud_detail: bool,
+    /// The frame's pixels a texel of the clouds' march spans each way (2
+    /// to 4): the main camera's clouds are marched at the frame's size
+    /// over this, one texel of each two by two a frame, and drawn up from
+    /// there. 4 marches a quarter of 2's texels.
+    pub cloud_texel: u32,
     /// The physical sky's air between the eye and the scene (aerial.rs):
     /// the volume's slices deep (32 at 1, within 8 to 128) and the most
     /// samples a surface's own march takes where the volume is not drawn
@@ -185,6 +200,16 @@ pub struct RenderQuality {
     /// it casts into, the cover field's size and the impostors' parallax.
     /// Medium by default.
     pub vegetation: QualityPreset,
+    /// What the sky spends, a preset's row of its subsystems' own tables:
+    /// the aurora's curves and the samples across each curtain a ray
+    /// crosses, made again every frame or every other
+    /// (`media/aurora.rs` `AuroraBudget`). Medium by default.
+    pub sky: QualityPreset,
+    /// What particles, strips and effect meshes spend, where their cost is:
+    /// the pixels they cover (`particles/budget.rs` `FxBudget`): which
+    /// large billboards draw at half resolution, how a medium is lit,
+    /// whether distortion draws. Medium by default.
+    pub effects: QualityPreset,
 }
 
 /// What the terrain's shading may cost (`RenderQuality::terrain`, the
@@ -228,6 +253,7 @@ impl Default for RenderQuality {
             shadowed_lights: DEFAULT_SHADOWED_LIGHTS as u32,
             shadow_cascades: 3,
             shadow_map_scale: 1.0,
+            far_shadows: true,
             volumetric_fog: true,
             soft_particles: true,
             particle_emission: 1.0,
@@ -240,7 +266,7 @@ impl Default for RenderQuality {
             ssr_resolution: None,
             ambient_occlusion: true,
             global_illumination: true,
-            ssgi: true,
+            ssgi: false,
             gi_cascades: 3,
             gi_rays: 64,
             ao_resolution: None,
@@ -252,10 +278,13 @@ impl Default for RenderQuality {
             cloud_step_scale: 1.0,
             cloud_layers: 2,
             cloud_detail: true,
+            cloud_texel: 2,
             air_step_scale: 1.0,
             terrain: TerrainQuality::High,
             water: QualityPreset::Medium,
             vegetation: QualityPreset::Medium,
+            effects: QualityPreset::Medium,
+            sky: QualityPreset::Medium,
         }
     }
 }
@@ -266,13 +295,14 @@ impl Default for RenderQuality {
 pub enum QualityPreset {
     /// The cheapest frame: hard shadow edges, the probe GI in one cascade
     /// of 32 rays without its screen-space part, four reflection probes at
-    /// 128 texels, two shadowed lights,
-    /// two cascades, half-size shadow maps, plain fog, hard particles at
+    /// 128 texels, two shadowed lights, two cascades, half-size shadow
+    /// maps and no far shadow, plain fog, hard particles at
     /// half their emission, half the composed effects, no HDR bloom,
     /// screen-space reflections or ambient occlusion, one sample per pixel,
     /// 4× anisotropic filtering, the clouds at half their steps with one
-    /// volumetric layer and none of their fine work, the air in half its
-    /// slices and samples, the terrain's and the water's low shading; and, for a
+    /// volumetric layer and none of their fine work, marched at a quarter
+    /// of the frame's size each way, the air in half its
+    /// slices and samples, the terrain's and the water's low shading, the sky's low row; and, for a
     /// game that turns one of those back on, ambient occlusion at half
     /// resolution and half the reflection and fog steps.
     Low,
@@ -281,12 +311,12 @@ pub enum QualityPreset {
     /// The full frame refined: contact-hardening shadows, the probe GI in
     /// four cascades of 96 rays, sixteen reflection probes at 256 texels,
     /// four cascades, every shadowed light the
-    /// renderer allows ([`MAX_SHADOWED_LIGHTS`]), the shadow maps at twice
-    /// their side, FSR 3.1 for the temporal resolve,
+    /// renderer allows ([`MAX_SHADOWED_LIGHTS`]), the shadow maps (and so
+    /// the far shadow) at twice their side, FSR 3.1 for the temporal resolve,
     /// ambient occlusion at full resolution whatever the scene asks,
     /// twice the screen-space reflection steps, twice the volumetric
     /// fog's slices, twice the composed effects, half again the clouds'
-    /// steps, twice the air's slices and samples and the water's high row.
+    /// steps, twice the air's slices and samples and the water's and the sky's high rows.
     High,
 }
 
@@ -301,6 +331,7 @@ impl RenderQuality {
                 shadowed_lights: 2,
                 shadow_cascades: 2,
                 shadow_map_scale: 0.5,
+                far_shadows: false,
                 volumetric_fog: false,
                 soft_particles: false,
                 particle_emission: 0.5,
@@ -325,14 +356,18 @@ impl RenderQuality {
                 cloud_step_scale: 0.5,
                 cloud_layers: 1,
                 cloud_detail: false,
+                cloud_texel: 4,
                 air_step_scale: 0.5,
                 terrain: TerrainQuality::Low,
                 water: QualityPreset::Low,
                 vegetation: QualityPreset::Low,
+                effects: QualityPreset::Low,
+                sky: QualityPreset::Low,
             },
             QualityPreset::Medium => RenderQuality::default(),
             QualityPreset::High => RenderQuality {
                 shadow_filter: ShadowFilter::Contact,
+                ssgi: true,
                 gi_cascades: 4,
                 gi_rays: 96,
                 shadowed_lights: MAX_SHADOWED_LIGHTS as u32,
@@ -351,6 +386,8 @@ impl RenderQuality {
                 air_step_scale: 2.0,
                 water: QualityPreset::High,
                 vegetation: QualityPreset::High,
+                effects: QualityPreset::High,
+                sky: QualityPreset::High,
                 ..RenderQuality::default()
             },
         }
@@ -374,6 +411,7 @@ impl RenderQuality {
             shadowed_lights: self.shadowed_lights.min(row.shadowed_lights),
             shadow_cascades: self.shadow_cascades.min(row.shadow_cascades),
             shadow_map_scale: self.shadow_map_scale.min(row.shadow_map_scale),
+            far_shadows: self.far_shadows && row.far_shadows,
             volumetric_fog: self.volumetric_fog && row.volumetric_fog,
             soft_particles: self.soft_particles && row.soft_particles,
             particle_emission: self.particle_emission.min(row.particle_emission),
@@ -406,10 +444,13 @@ impl RenderQuality {
             cloud_step_scale: self.cloud_step_scale.min(row.cloud_step_scale),
             cloud_layers: self.cloud_layers.min(row.cloud_layers),
             cloud_detail: self.cloud_detail && row.cloud_detail,
+            cloud_texel: self.cloud_texel.max(row.cloud_texel),
             air_step_scale: self.air_step_scale.min(row.air_step_scale),
             terrain: self.terrain.min(row.terrain),
             water: self.water.min(row.water),
             vegetation: self.vegetation.min(row.vegetation),
+            effects: self.effects.min(row.effects),
+            sky: self.sky.min(row.sky),
         }
     }
 

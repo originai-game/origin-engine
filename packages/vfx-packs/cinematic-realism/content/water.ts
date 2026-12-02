@@ -22,7 +22,9 @@ export default file.effect({
       ]
     ]
   },
-  "blend": "alpha",
+  "look": {
+    "kind": "medium"
+  },
   "doubleSided": true,
   "softDepth": 0.019999999552965164
 });

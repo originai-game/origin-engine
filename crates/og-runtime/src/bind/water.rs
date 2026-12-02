@@ -28,8 +28,10 @@ pub(crate) struct WaterLayouts {
     pub lake: Option<Layout>,
     pub river: Option<Layout>,
     pub terrain_water: Option<Layout>,
-    /// og.Wind: what raises a sea that names no wind.
+    /// og.Wind and og.Weather (its drawn wind added): what raises a sea
+    /// that names no wind.
     pub wind: Option<Layout>,
+    pub weather: Option<Layout>,
 }
 
 impl WaterLayouts {
@@ -41,6 +43,7 @@ impl WaterLayouts {
             river: get("og.River"),
             terrain_water: get("og.TerrainWater"),
             wind: get("og.Wind"),
+            weather: get("og.Weather"),
         }
     }
 }
@@ -148,14 +151,15 @@ pub(crate) fn rows(r: &Reader<'_>, l: &WaterLayouts) -> Result<Vec<WaterRow>, St
     Ok(out)
 }
 
-/// og.Wind over the ground: its horizontal velocity in xz (m/s; still
-/// without one). In a system, an error when og.Wind exists and the system
-/// did not declare it.
-pub(crate) fn world_wind(r: &Reader<'_>, layout: Option<&Layout>) -> Result<Vec2, String> {
-    Ok(r.declared_resource::<record::Wind>(layout)?
-        .map_or(Vec2::ZERO, |w| {
-            Vec2::new(w.direction.x, w.direction.z).normalize_or_zero() * w.speed.max(0.0)
-        }))
+/// The world's wind over the ground (og.Wind with og.Weather's drawn wind,
+/// `crate::bind::wind::WorldWind::of`): its horizontal velocity in xz (m/s;
+/// still without either). In a system, an error when og.Wind or og.Weather
+/// exists and the system did not declare it.
+pub(crate) fn world_wind(r: &Reader<'_>, l: &WaterLayouts) -> Result<Vec2, String> {
+    let wind = r.declared_resource::<record::Wind>(l.wind.as_ref())?;
+    let weather = r.declared_resource::<record::Weather>(l.weather.as_ref())?;
+    let v = crate::bind::wind::WorldWind::of(wind.as_ref(), weather.as_ref()).velocity;
+    Ok(Vec2::new(v.x, v.z))
 }
 
 /// A finite vector, else zero.
@@ -168,7 +172,7 @@ fn finite_or(v: f32, or: f32) -> f32 {
     if v.is_finite() { v } else { or }
 }
 
-/// The sea an og.Sea raises: its own wind, or `world_wind` (og.Wind's,
+/// The sea an og.Sea raises: its own wind, or `world_wind` (the world's,
 /// [`world_wind`]) where it names none; its swell travelling its own way or
 /// with the wind. The one resolution the tick's waves and the frame's are
 /// made from.

@@ -273,7 +273,7 @@ pub(crate) fn background_clear(background: &Background) -> wgpu::Color {
             b: c.z as f64,
             a: 1.0,
         },
-        Background::Sky | Background::Procedural { .. } => wgpu::Color::BLACK,
+        Background::Sky | Background::Procedural => wgpu::Color::BLACK,
     }
 }
 

@@ -18,7 +18,9 @@ export default file.effect({
       ]
     ]
   },
-  "blend": "additive",
+  "look": {
+    "kind": "emissive"
+  },
   "main": {
     "texture": ref("base/vfx/cinematic-realism/textures/streak"),
     "channel": "rgba",

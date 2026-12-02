@@ -84,7 +84,7 @@ fn energies() -> impl Iterator<Item = (f64, f64)> {
 }
 
 /// The volume emission rates (per km, per unit energy flux into the
-/// column) at `n` heights for characteristic energy `e0`, of a Maxwellian
+/// column) at `n` heights for characteristic energy `e0`, of the
 /// spectrum's deposition: the prompt nitrogen bands (427.8 nm and the
 /// first positive band), OI 557.7 nm and OI 630.0 nm, before their
 /// efficiencies. `deposits[z][k]`: Lazarev's deposition at height z of
@@ -100,22 +100,27 @@ pub(super) fn emission_rows_of(e0: f64, heights: &[f64], deposits: &[Vec<f64>]) 
     // green into a faint red even when its primaries are hard.
     //
     // A discrete arc's primaries have fallen through a field-aligned
-    // potential (the inverted V: Evans 1974): an accelerated Maxwellian,
-    // nothing below the potential V and a source temperature kT above it
-    // (Strickland, Meier, Hecht & Christensen, J. Geophys. Res. 94, 1989).
-    // At keV energies V = 1.6 e0 and kT = 0.2 e0, whose mean energy is a
-    // Maxwellian of e0's (2 e0), so `energy` keeps its meaning; lacking
-    // the Maxwellian's high tail, the primaries stop within a few
-    // kilometres of one depth, the sharp, bright lower edge of an arc, the
-    // light fading upward. Soft precipitation (diffuse aurora, the cusp)
-    // is not accelerated: below 1.5 keV the potential fades out, the mean
-    // energy kept, to a plain Maxwellian at 0.5 keV.
+    // potential (the inverted V: Evans 1974): nothing below the potential
+    // V, above it the source's distribution shifted up by V. The source is
+    // a kappa distribution (Vasyliunas 1968), as the spectra measured over
+    // arcs are, of a kappa of a few: a Maxwellian's core of temperature kT
+    // and a power law's tail of index kappa + 1. At keV energies V = 1.6 e0
+    // and kT = 0.2 e0, scaled so the mean energy stays a Maxwellian of
+    // e0's (2 e0) and `energy` keeps its meaning: the core stops within a
+    // few kilometres of one depth, an arc's bright lower edge, and the
+    // tail carries its light on down, fading by a few kilometres each
+    // e-fold, where a plain Maxwellian's would cut off. Soft precipitation
+    // (diffuse aurora, the cusp) is not accelerated: below 1.5 keV the
+    // potential fades out to the bare source at 0.5 keV.
     let maxwellian = |e: f64, k: f64| e * (-e / k).exp();
     let a = smooth(0.5, 1.5, e0);
-    let (v, kt) = (ACCELERATION * a * e0, (1.0 - ACCELERATION * a / 2.0) * e0);
+    let (v, kt) = (
+        ACCELERATION * a * e0,
+        KAPPA_TEMPERATURE * (1.0 - ACCELERATION * a / 2.0) * e0,
+    );
     let accelerated = |e: f64| {
         if e >= v {
-            e * (-(e - v) / kt).exp()
+            e * (1.0 + (e - v) / (KAPPA * kt)).powf(-KAPPA - 1.0)
         } else {
             0.0
         }
@@ -186,12 +191,36 @@ pub(crate) fn table(n: usize) -> Vec<[f32; 4]> {
         .collect()
 }
 
+/// The table summed up each column from its bottom, at the texel centres
+/// (km times the table's units): the emission a ray passing through many
+/// heights within one sample meets is the difference of two reads
+/// (`sky_aurora.wgsl` `aurora_lines`).
+pub(crate) fn cumulative(table: &[[f32; 4]], n: usize) -> Vec<[f32; 4]> {
+    let dz = ((TABLE_TOP - TABLE_BOTTOM) / n as f64) as f32;
+    table
+        .chunks(n)
+        .flat_map(|row| {
+            let mut sum = [0.0f32; 3];
+            row.iter()
+                .map(|t| {
+                    let mut out = [0.0; 4];
+                    for k in 0..3 {
+                        out[k] = sum[k] + t[k] * dz * 0.5;
+                        sum[k] += t[k] * dz;
+                    }
+                    out
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// What a column of the aurora sends down, per row of [`table`] (`n`
 /// heights): rows 0 to `TABLE_ROWS` hold each line's column, its emission
 /// summed up the column per unit energy flux (km, as the sky's march sums
 /// it along a vertical ray); the rows after them the heights its light
-/// comes from (km, the column's mean). The footprint pass lights the
-/// clouds from them (`aurora_footprint.wgsl` `light`).
+/// comes from (km, the column's mean). The clouds are lit from them
+/// (`light.rs`).
 pub(crate) fn columns(table: &[[f32; 4]], n: usize) -> [[f32; 4]; 2 * TABLE_ROWS as usize] {
     let dz = (TABLE_TOP - TABLE_BOTTOM) / n as f64;
     let mut out = [[0.0; 4]; 2 * TABLE_ROWS as usize];

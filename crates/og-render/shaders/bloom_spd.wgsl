@@ -15,7 +15,6 @@ struct Post {
   vignette: vec4<f32>,
   grain: vec4<f32>,
   flash: vec4<f32>,
-  extra: vec4<f32>,
   unreal: vec4<f32>,
   hdr: vec4<f32>,
   flare: vec4<f32>,
@@ -36,11 +35,11 @@ fn bloom_source_size() -> vec2<f32> {
 }
 
 // One tap of the 13-tap filters (bloom_chain.wgsl): with untonemapped
-// sprites (extra.y) the lit image's colour weighted by its alpha, the
+// sprites (mode.y) the lit image's colour weighted by its alpha, the
 // tone-mapped fraction (the levels below hold alpha 1).
 fn bloom_tap(uv: vec2<f32>) -> vec3<f32> {
   let s = textureSampleLevel(source, linear_sampler, uv, 0.0);
-  if (post.extra.y > 0.5) { return s.rgb * clamp(s.a, 0.0, 1.0); }
+  if (post.mode.y > 0.5) { return s.rgb * clamp(s.a, 0.0, 1.0); }
   return s.rgb;
 }
 
@@ -78,5 +77,5 @@ fn cs_bloom_down(@builtin(global_invocation_id) id: vec3<u32>) {
 fn cs_bloom_up(@builtin(global_invocation_id) id: vec3<u32>) {
   if (any(id.xy >= textureDimensions(level))) { return; }
   let base = textureLoad(aux_tex, vec2<i32>(id.xy), 0).rgb;
-  textureStore(level, id.xy, vec4<f32>(base + bloom_tent(level_uv(id.xy), post.mode.y), 1.0));
+  textureStore(level, id.xy, vec4<f32>(base + bloom_tent(level_uv(id.xy), 1.0), 1.0));
 }

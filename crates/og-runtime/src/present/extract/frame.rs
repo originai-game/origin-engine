@@ -56,6 +56,10 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
     let mut keys: Vec<(u64, u32)> = Vec::new();
     models(world, rs, &mut h, &b, &mut keys);
     meshes(world, rs, &mut h, &mut keys);
+    // The authored environment before the lights (a map drawn as the sky
+    // keeps the light its own sun) and the atmosphere (whose clouds, weather
+    // and lightning modulate its intensity rather than being overwritten).
+    super::environment::extract(world, rs);
     lights(world, rs, &mut h);
     let (vp, tick) = effects(world, rs, &mut h, &mut keys);
     texts(rs, b.fresh, vp);
@@ -229,7 +233,6 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
     // RenderSettings.exposure scales every camera's, as three.js
     // toneMappingExposure does the whole frame's.
     exposure *= s.exposure.max(0.0);
-    scene.lighting.static_reach = s.static_light_reach.max(0.0);
     if s.sky {
         scene.lighting.environment.background = og_render::Background::Sky;
     }
@@ -255,6 +258,7 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
         low: s.auto_exposure_low,
         high: s.auto_exposure_high,
         centre: s.auto_exposure_centre,
+        incident: s.auto_exposure_incident.clamp(0.0, 1.0),
     };
     scene.frame.camera.exposure = if s.auto_exposure {
         og_render::Exposure::Auto {
@@ -280,6 +284,7 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
         shadowed_lights: s.shadowed_lights as f32 as u32,
         shadow_cascades: (s.shadow_cascades as f32).max(1.0) as u32,
         shadow_map_scale: s.shadow_map_scale,
+        far_shadows: s.far_shadows,
         volumetric_fog: s.volumetric_fog,
         sky_capture_sliced: s.sky_capture_sliced,
         soft_particles: s.soft_particles,
@@ -325,6 +330,7 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
         cloud_step_scale: s.cloud_step_scale,
         cloud_layers: s.cloud_layers.clamp(1, 2),
         cloud_detail: s.cloud_detail,
+        cloud_texel: s.cloud_texel.clamp(2, 4),
         air_step_scale: s.air_step_scale,
         terrain: match s.terrain_quality {
             crate::host::wire::TerrainQualitySetting::Low => og_render::TerrainQuality::Low,
@@ -337,6 +343,16 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
             crate::host::wire::GraphicsQuality::High => og_render::QualityPreset::High,
         },
         vegetation: match s.vegetation_quality {
+            crate::host::wire::GraphicsQuality::Low => og_render::QualityPreset::Low,
+            crate::host::wire::GraphicsQuality::Medium => og_render::QualityPreset::Medium,
+            crate::host::wire::GraphicsQuality::High => og_render::QualityPreset::High,
+        },
+        sky: match s.sky_quality {
+            crate::host::wire::GraphicsQuality::Low => og_render::QualityPreset::Low,
+            crate::host::wire::GraphicsQuality::Medium => og_render::QualityPreset::Medium,
+            crate::host::wire::GraphicsQuality::High => og_render::QualityPreset::High,
+        },
+        effects: match s.effects_quality {
             crate::host::wire::GraphicsQuality::Low => og_render::QualityPreset::Low,
             crate::host::wire::GraphicsQuality::Medium => og_render::QualityPreset::Medium,
             crate::host::wire::GraphicsQuality::High => og_render::QualityPreset::High,
@@ -376,16 +392,13 @@ fn effects(
     crate::present::vfx::extract(world, rs, h, tick, true);
     rs.fx.reclaim_trail_styles();
     rs.scene.effects.particle_history = rs.particle_history.clone();
-    // Extract authored Environment before atmosphere so Clouds/Weather/lightning
-    // dimming modulates environment.intensity rather than being overwritten.
-    super::environment::extract(world, rs);
     // Cloth meshes are instances too: keyed for per-object motion.
     keys.extend(super::atmosphere::extract(world, rs, h));
     // The fog of war, as this tick's start cast it.
     rs.scene.look.fog_of_war =
         crate::bind::sight::extract(world, rs.draw.engine, rs.draw.sight.as_ref());
     super::probes::extract(world, rs, h);
-    super::probes::extract_light_volumes(world, rs, h);
+    super::probes::extract_irradiance_regions(world, rs, h);
     // Scattered copies are instances too, keyed by their terrain cell. A
     // world that has loaded no terrain and has no og.Terrain extracts none:
     // terrain is the 3D world's engine module (docs/web-export.md §Modules).

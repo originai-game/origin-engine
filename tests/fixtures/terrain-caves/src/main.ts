@@ -87,7 +87,7 @@ function build(world: World): void {
 
   // The sun, and a lamp in the chamber so its walls read in the dark.
   const sun = must(world.spawn({ name: "sun", quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: -0.4, y: -0.75, z: 0.5 }) }));
-  must(world.insert(sun, og.DirectionalLight, { intensity: 2.6, castShadow: true }));
+  must(world.insert(sun, og.DirectionalLight, { intensity: 0.87, castShadow: true }));
   const lamp = must(world.spawn({ name: "lamp", position: { x: CHAMBER.x, y: CHAMBER.y + 2.5, z: CHAMBER.z } }));
   must(world.insert(lamp, og.PointLight, { intensity: 120, distance: 24, color: { r: 1, g: 0.8, b: 0.55 } }));
   must(world.resource(og.RenderSettings)).sky = true;

@@ -6,7 +6,7 @@ struct MaterialFactors {
   base_color: vec4<f32>,  // rgb: colour, a: opacity
   mr: vec4<f32>,          // x: metalness, y: roughness, zw: normal scale
   emissive: vec4<f32>,    // rgb: emissive x intensity, w: alpha cutoff (<0 = none)
-  flags: vec4<f32>,       // x: normal map (0 none, 1 rgb, 2 two-channel), y: ao intensity (<0 no map), z: env intensity, w: mode bits (1 flat, 2 unlit, 4 blended)
+  flags: vec4<f32>,       // x: normal map (0 none, 1 rgb, 2 two-channel), y: ao intensity (<0 no map), z: env intensity, w: mode bits (1 flat, 2 unlit, 4 blended, 2048 an alpha-hashed shadow, 4096 a solid transmissive body)
   toon: vec4<f32>,        // x: toon (0 off, 1 gradient map, 2 built-in bands), y: rim intensity, z: rim power, w: flash amount
   rim: vec4<f32>,         // rgb: rim colour, w: dissolve amount
   flash: vec4<f32>,       // rgb: flash colour, w: dissolve edge width
@@ -14,7 +14,7 @@ struct MaterialFactors {
   outline: vec4<f32>,     // rgb: outline colour, w: outline width (px)
   coat: vec4<f32>,        // x: clearcoat (0 none), y: clearcoat roughness, zw: leaf translucency/dome normals
   grime: vec4<f32>,       // rgb: dirt colour, w: cover
-  variation: vec4<f32>,   // x: grime fade height (m), y: dry stains, z: stochastic tiling
+  variation: vec4<f32>,   // x: grime fade height (m), y: dry stains, z: stochastic tiling, w: the light its shadow lets through (transmission)
   uv: array<vec4<f32>, 10>,  // per slot (UV_MAP and on): [a, b, c, d], [tx, ty, 0, 0]; uv[1].zw holds base/normal array layers, uv[3].z paintDetail, uv[3].w weathering
   custom: array<vec4<f32>, 8>,  // a material shader's parameters (hooks.rs)
   previous_custom: array<vec4<f32>, 8>,  // the parameters the frame before `stamp.x` drew, not the last simulation tick
@@ -22,6 +22,22 @@ struct MaterialFactors {
 };
 
 @group(1) @binding(0) var<uniform> material: MaterialFactors;
+
+// How much of the light a blended or transmissive caster (mode 2048, its
+// shadow alpha-hashed: shadow_pass.wgsl `shadow_hashed`) keeps out where
+// its alpha is `alpha` and the light meets its surface at `facing` (the
+// cosine): its alpha less what its transmission lets through two faces at
+// that angle (Schlick, F0 0.04), and through a solid body (mode 4096: a
+// thickness) only as much as its curved face does not bend out of its
+// shadow (the cosine again: a glass ball's shadow dark at its rim, light
+// at its middle).
+fn material_shadow_coverage(alpha: f32, facing: f32) -> f32 {
+  let mode = u32(material.flags.w);
+  let c = clamp(facing, 0.0, 1.0);
+  var kept = 1.0 - (0.04 + 0.96 * pow(1.0 - c, 5.0));
+  if ((mode & 4096u) != 0u) { kept *= c; }
+  return alpha * (1.0 - material.variation.w * kept * kept);
+}
 
 // Only a double-sided material reverses its shading normal on the back
 // of a triangle. A smooth normal can point past the silhouette without

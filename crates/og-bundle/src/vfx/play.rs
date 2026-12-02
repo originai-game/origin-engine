@@ -10,7 +10,7 @@
 use super::{MAX_PARAMS, Vfx, VfxEventKey, VfxKind};
 use glam::{Mat4, Quat, Vec3};
 use og_core::hash::splitmix64 as splitmix;
-use og_render_data::ParticleBlend;
+use og_render_data::FxLook;
 
 /// An element's random value, 0 to 1, fixed per instance.
 pub fn random(seed: u32, element: usize) -> f32 {
@@ -108,7 +108,7 @@ pub enum VfxDrawKind {
         life: f32,
         seed: u64,
         color: [f32; 4],
-        blend: ParticleBlend,
+        look: FxLook,
         /// Turned to face the camera (`face camera`): `transform`'s
         /// rotation and scale are in the camera's frame
         /// (`og_render_data::EffectMesh::billboard`).
@@ -414,7 +414,7 @@ impl Vfx {
                     scale: size,
                     spin,
                     color,
-                    blend,
+                    look,
                     face_camera,
                     ..
                 } if alive => {
@@ -438,7 +438,7 @@ impl Vfx {
                         life: x,
                         seed: u64::from(seed) ^ i as u64,
                         color: tinted(*color, tint),
-                        blend: *blend,
+                        look: *look,
                         billboard: *face_camera,
                     }
                 }
@@ -450,7 +450,7 @@ impl Vfx {
                     life: x,
                     seed: u64::from(seed) ^ i as u64,
                     color: tinted(*color, tint),
-                    blend: ParticleBlend::Additive,
+                    look: FxLook::EMISSIVE,
                     billboard: false,
                 },
                 VfxKind::Trail {

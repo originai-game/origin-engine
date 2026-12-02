@@ -138,6 +138,9 @@ pub(super) fn emitter_draw_gpu(
     soft: f32,
     crop: [f32; 4],
     world_override: bool,
+    fx: og_render_data::FxLook,
+    cheap_light: bool,
+    thinning: f32,
 ) -> EmitterDrawGpu {
     let (size_t, size_v, size_n) = curve_gpu(Some(&e.size_over_life));
     let (height_t, height_v, height_n) = curve_gpu(e.height_over_life.as_ref());
@@ -194,30 +197,17 @@ pub(super) fn emitter_draw_gpu(
             e.sheet.blend as u32 as f32,
             local as u32 as f32,
         ],
-        render: [
-            align,
-            stretch,
-            soft,
-            match e.blend() {
-                ParticleBlend::Additive => 0.0,
-                ParticleBlend::Alpha => 1.0,
-                ParticleBlend::Subtractive => 2.0,
-                ParticleBlend::Multiply => 3.0,
-            },
-        ],
+        render: [align, stretch, soft, f32::from(u8::from(cheap_light))],
         counts: [
             size_n,
             e.color_over_life.keys.len().min(MAX_CURVE_KEYS) as f32,
             height_n,
             color2_n,
         ],
-        counts2: [spin_n, hue, 0.0, e.translucency],
-        look: [
-            e.lit as u32 as f32,
-            e.distortion,
-            matches!(e.render, ParticleRender::Mesh { .. }) as u32 as f32,
-            e.roughness,
-        ],
+        // A quality that thins the particles to a share k draws each 1/√k
+        // larger: as much of the view covered, with fewer of them.
+        counts2: [spin_n, hue, 0.0, 1.0 / thinning.clamp(1e-3, 1.0).sqrt()],
+        look: fx.gpu(),
         axis: axis.extend(0.0).to_array(),
         trail: e
             .trail

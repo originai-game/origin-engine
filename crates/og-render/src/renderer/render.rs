@@ -82,8 +82,10 @@ use pass_fluid_3d::Fluid3dPass;
 mod pass_particles;
 pub(crate) use pass_particles::Particles;
 use pass_particles::{ParticlesPass, ParticlesPlan};
+mod pass_far_shadow;
 mod pass_shadows;
 mod pre_graph;
+use pass_far_shadow::{FarIn, FarShadowPass};
 use pass_shadows::{
     CascadeIn, CascadePass, Casters, GroundHeightsPass, LocalFacePass, ShelterPass,
 };

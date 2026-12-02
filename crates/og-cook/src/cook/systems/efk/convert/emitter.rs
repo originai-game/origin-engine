@@ -220,11 +220,21 @@ fn emitter_file(
         let (w, wk, hk) = width_height_keys(node, lc);
         (peak, size_keys, height_keys) = (w, wk, Some(hk));
     }
+    // The start scale's random range on its mean, as magnitudes: a negative
+    // scale mirrors the sprite and draws its magnitude (as `scale_keys`
+    // reads it), so a range across zero draws sizes from 0 up.
     let start_scale = node.scale[0].start();
     let rel = if start_scale.c().abs() > 1e-4 {
+        let (a, b) = (start_scale.min.abs(), start_scale.max.abs());
+        let lo = if start_scale.min * start_scale.max <= 0.0 {
+            0.0
+        } else {
+            a.min(b)
+        };
+        let c = start_scale.c().abs();
         Rng {
-            min: start_scale.min / start_scale.c(),
-            max: start_scale.max / start_scale.c(),
+            min: lo / c,
+            max: a.max(b) / c,
         }
     } else {
         Rng::fixed(1.0)
@@ -472,12 +482,12 @@ fn emitter_file(
                 e["sheet"] = sheet;
             }
         }
-        e["blend"] = json!(blend);
+        e["look"] = match node.render.distortion {
+            Some(d) => json!({"kind": "distortion", "strength": q((d * 0.02).clamp(0.002, 0.1))}),
+            None => look_of(blend),
+        };
         if let Some(d) = node.render.soft_distance {
             e["softDistance"] = json!(q(d.max(0.0)));
-        }
-        if let Some(d) = node.render.distortion {
-            e["distortion"] = json!(q((d * 0.02).clamp(0.002, 0.1)));
         }
         if let Some(fx) = effect_file(
             cx,

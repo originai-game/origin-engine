@@ -7,4 +7,5 @@ export default file.particles({
   size: [460, 460], sizeOverLife: [[0, 0.6], [1, 1.2]],
   colorOverLife: [[0, [1, 1, 1, 1]], [1, [1, 1, 1, 0]]],
   texture: ref('@styles/shared/fx/sparkle.png'),
+  look: { kind: 'emissive' },
 });

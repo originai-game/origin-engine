@@ -11,14 +11,9 @@ export default file.scene({
       bloomThreshold: 1.0,
       bloomIntensity: 0.22,
     },
+    // Night under a high moon.
+    "og.DayNight": { enabled: true, start: 0, speed: 0 },
     "og.Sky": {
-      enabled: true,
-      zenith: [0.014, 0.028, 0.06],
-      horizon: [0.09, 0.14, 0.21],
-      ground: [0.016, 0.024, 0.036],
-      sunSize: 0,
-      sunIntensity: 0,
-      glow: 0.12,
       stars: 0.55,
       moonSize: 1.6,
       moonDirection: [-0.25, 0.65, 0.72],
@@ -35,7 +30,9 @@ export default file.scene({
       name: "escape-moon",
       components: {
         "og.Transform": { position: [-2.5, 5.5, 4.5], quaternion: [-0.4, -0.2, 0, 0.89] },
-        "og.DirectionalLight": { color: [0.62, 0.8, 1], intensity: 1.8, angularRadius: 2.29 },
+        // The sky's sun, under the ground at night: its intensity scales the
+        // moonlight too (4: the moon as bright as this key was).
+        "og.DirectionalLight": { intensity: 4, angularRadius: 2.29 },
       },
     },
     {

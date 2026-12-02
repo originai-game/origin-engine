@@ -46,16 +46,24 @@ pub(crate) struct FrameUniform {
     /// xyz: the point the cascades are nested round (`shadow_fit.rs`), w
     /// unused.
     pub cascade_anchor: [f32; 4],
+    /// The sun's far static view past the cascades (`shadow_fit.rs`
+    /// `fit_far`; shadow_sun.wgsl `far_shadow`).
+    pub far_view_proj: [[f32; 4]; 4],
+    /// x: its texel in metres, y: in its normalized depth, z: its square's
+    /// side in the atlas's uv (0: none), w: its layer.
+    pub far_shadow: [f32; 4],
     /// The light clusters' screen and depth mapping (`clusters.rs`).
     pub cluster: [f32; 4],
     /// Fog, the drawn sky's look and the clock (`atmosphere.rs`).
     pub atmosphere: crate::atmosphere::AtmosphereGpu,
     /// The water's caustics: (height, strength, scale, fade), then the
     /// surface's xz rectangle, then the frame's origin in a lake's ripple
-    /// tile (a sea: its curvature grid, 1 in the next row's w); then the
-    /// shore a sea's surf wets (its level, the band's height, how wet) and
-    /// its seabed's xz rectangle (`water.rs`).
-    pub caustics: [[f32; 4]; 6],
+    /// tile (a sea: its curvature grid, 1 in the next row's w)
+    /// (`water::caustics`).
+    pub caustics: [[f32; 4]; 4],
+    /// The shores the water wets (`water::shores`, weather_surface.wgsl
+    /// `shore_wetness`): two rows each, for the bodies nearest the eye.
+    pub shores: [[f32; 4]; 2 * crate::systems::water::SHORES],
     /// x: the tangent of the sun's angular radius (0: a point), y: the lit
     /// surfaces' shadow filter (`ShadowFilter`: 0 hard, 1 soft, 2 contact),
     /// z: how much of the sun's shadow a cover scattered away, w: 1 + the
@@ -119,9 +127,10 @@ pub(crate) struct FrameUniform {
     /// Main camera's integrated 3D volumetric froxel volume params:
     /// x: max distance (0: inactive), y: slice count, z: 1/width, w: 1/height.
     pub vol_froxel: [f32; 4],
-    /// Ocean-connected coastal horizontal proximity mask (64x64 4-bit texels,
-    /// `water::shore_wet_mask`), preventing inland depressions below sea level
-    /// from picking up coastal surf wetness.
+    /// The seabed sea's wet shore over its seabed (64 × 64 4-bit texels,
+    /// `water::shore_wet_mask`): the share of the shore's wet height each
+    /// reaches, none inland of the sea-connected water (basins below sea
+    /// level stay dry).
     pub shore_mask: [[u32; 4]; 128],
     /// The material maps' level of detail (frame.wgsl `texture_grad_scale`,
     /// `texture_lod_bias`): x the scale on their sampling gradients, y its
@@ -134,6 +143,10 @@ pub(crate) struct FrameUniform {
     /// air's volume pass takes it for the main camera's opaque surfaces; y
     /// the most samples a surface's own march takes; zw unused.
     pub aerial: [f32; 4],
+    /// The main camera's froxel light grid (`froxel_light.rs`,
+    /// froxel_light.wgsl): x its reach in view depth (0: none this frame),
+    /// y unused, z 1/width, w 1/height.
+    pub vol_light: [f32; 4],
 }
 
 /// The frame uniform's `view_rays` for `view_proj`: the world direction of
@@ -482,7 +495,7 @@ pub(crate) struct LocalShadowBudget<'a> {
 
 /// A secondary view's light records, for `view_kept` (its own selection,
 /// scene indices): a light the main view kept takes the main record
-/// (`main_kept`, `main_records`), with its shadow, cookie and far reach; a
+/// (`main_kept`, `main_records`), with its shadow and cookie; a
 /// light only the view sees is unshadowed and without its cookie, as the
 /// frame's shadow and cookie layers are the main view's.
 pub(crate) fn view_records(
@@ -491,10 +504,8 @@ pub(crate) fn view_records(
     main_records: &[LightGpu],
     view_kept: &[usize],
     eye: Vec3,
-    skip_rects: bool,
 ) -> Vec<LightGpu> {
     let lights = &scene.lighting.lights;
-    let far = crate::static_far::far_lights(scene, skip_rects);
     let unshadowed = LocalShadowBudget {
         max_shadowed: 0,
         tile_side: 1,
@@ -504,13 +515,7 @@ pub(crate) fn view_records(
         .iter()
         .map(|&i| match main_kept.iter().position(|&m| m == i) {
             Some(k) if k < main_records.len() => main_records[k],
-            _ => {
-                let mut record = local_lights(lights, &[i], eye, unshadowed).0[0];
-                if far.binary_search(&i).is_ok() {
-                    record.source[1] = scene.lighting.static_reach;
-                }
-                record
-            }
+            _ => local_lights(lights, &[i], eye, unshadowed).0[0],
         })
         .collect()
 }

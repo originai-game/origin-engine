@@ -29,22 +29,22 @@ function configure(world: World): void {
   const target = scene === "materials" ? v(x, 1.4, 0) : v(x, 1.1, -1);
   const camera = take(world.resource(og.Camera));
   Object.assign(camera, { position: eye, quaternion: og.transform.lookAt(eye, target), fov: scene === "materials" ? 49 : 52, near: 0.1, far: 70 });
+  // Night and the interior: the sky's sun set (og.DayNight at midnight), the
+  // moon's light alone; by day the sun this light places.
   take(world.set(sun, og.DirectionalLight, {
-    intensity: night ? 0.025 : interior ? 0.15 : 3,
-    color: night ? rgb(0.45, 0.6, 1) : rgb(1, 0.96, 0.9),
+    intensity: interior ? 0.05 : 1,
     castShadow: true,
     shadowDistance: 55,
     angularRadius: feature === "hard" ? 0 : 0.27,
   }));
-  Object.assign(take(world.resource(og.Sky)), night || interior ? {
-    enabled: true, zenith: rgb(0.002, 0.004, 0.012), horizon: rgb(0.008, 0.012, 0.025),
-    ground: rgb(0.001), sunIntensity: 0, glow: 0, stars: night ? 0.6 : 0,
-  } : { enabled: false });
+  Object.assign(take(world.resource(og.DayNight)), { enabled: night || interior, start: 0, speed: 0 });
+  Object.assign(take(world.resource(og.Sky)), { stars: night ? 0.6 : 0, moonSize: night ? 0.26 : 0 });
   Object.assign(take(world.resource(og.Fog)), {
     enabled: feature === "fog" || feature === "plain-fog",
     density: 0.008, color: rgb(0.8, 0.86, 0.95), scattering: 0.8, anisotropy: 0.35,
-    ...(feature === "plain-fog" ? { volumetric: false } : {}),
   });
+  // The same fog lit in closed form, as the tiers without the volume draw it.
+  if (feature === "plain-fog") take(world.resource(og.RenderSettings)).volumetricFog = false;
   // Each route starts a fresh process. The all route leaves PostEffects
   // and lazy GI untouched, exercising the engine's unauthored defaults.
   if (feature !== "all" && feature !== "no-bloom" && feature !== "no-ssr" && feature !== "no-gi" && feature !== "no-shadows") {
@@ -160,7 +160,6 @@ export default og.game({
     tier(world, args) { take(og.render.applyQuality(world, (args[0] ?? "high") as "high" | "medium" | "low")); configure(world); },
     feature(world, args) { take(world.resource(Review)).feature = args[0] ?? "all"; configure(world); },
     motion(world) { const r = take(world.resource(Review)); r.moving = true; r.began = world.tick; },
-    physical(world) { take(world.resource(og.PhysicalSky)).enabled = true; },
     fixed(world, args) {
       take(world.resource(og.RenderSettings)).autoExposure = false;
       take(world.resource(og.Camera)).exposure = Number(args[0] ?? 1);

@@ -1,6 +1,6 @@
 import { file } from '@origingame/engine/author';
 // Effekseer node 0.1 "Track1"
 export default file.effect({
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "doubleSided": true
 });

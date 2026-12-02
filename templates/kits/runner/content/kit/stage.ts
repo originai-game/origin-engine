@@ -8,7 +8,7 @@ export default file.scene({
       name: "key-light",
       components: {
         "og.Transform": { quaternion: [-0.382683, -0.239118, -0.099046, 0.886399] },
-        "og.DirectionalLight": { color: [0.98, 0.98, 1.0], intensity: 1.55 },
+        "og.DirectionalLight": { color: [0.98, 0.98, 1.0], intensity: 0.52 },
       },
     },
     // Starter runway deck behind/under the starting line; course chunks stream dynamically ahead.

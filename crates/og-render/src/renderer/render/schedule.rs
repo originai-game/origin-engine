@@ -34,7 +34,7 @@ pub(crate) const PASSES: &[PassDesc] = &[
     pre_graph::WIND,
     pre_graph::WATER_FIELDS,
     pre_graph::TRAILS,
-    pre_graph::AURORA,
+    pre_graph::SKY_LUT,
     pre_graph::CLOUD_SHADOW,
     pre_graph::VISUAL,
     pre_graph::SURFACES,
@@ -48,6 +48,7 @@ pub(crate) const PASSES: &[PassDesc] = &[
     Fluid3dPass::DESC,
     GiProbesPass::DESC,
     CascadePass::DESC,
+    FarShadowPass::DESC,
     ShelterPass::DESC,
     GroundHeightsPass::DESC,
     LocalFacePass::DESC,
@@ -117,7 +118,7 @@ impl FramePass {
                 | FramePass::Wind
                 | FramePass::WaterFields
                 | FramePass::Trails
-                | FramePass::Aurora
+                | FramePass::SkyLut
                 | FramePass::CloudShadow
                 | FramePass::Visual
                 | FramePass::Surfaces
@@ -195,6 +196,8 @@ pub(crate) struct PassDecisions<'a> {
     pub live_sky: bool,
     pub gi_probes: bool,
     pub cascades: u32,
+    /// The sun's far static view is drawn again (pass_far_shadow.rs).
+    pub far_shadow: bool,
     pub shelter: bool,
     /// The grounded ground's height map is drawn again (ground_heights.rs).
     pub ground_heights: bool,
@@ -239,7 +242,6 @@ pub(crate) struct PassDecisions<'a> {
     pub motion_blur: bool,
     pub screen_blur: bool,
     pub custom_posts: u32,
-    pub god_rays: bool,
     pub auto_exposure: bool,
     pub bloom: bool,
     /// The bloom chain in compute (`bloom_spd.rs`, when Caps::COMPUTE & !unreal).
@@ -283,7 +285,7 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
         FramePass::Wind,
         FramePass::WaterFields,
         FramePass::Trails,
-        FramePass::Aurora,
+        FramePass::SkyLut,
         FramePass::CloudShadow,
         FramePass::Visual,
         FramePass::Surfaces,
@@ -301,6 +303,9 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
     }
     for i in 0..d.cascades {
         push(FramePass::Cascade(i));
+    }
+    if d.far_shadow {
+        push(FramePass::FarShadow);
     }
     if d.gi_probes {
         push(FramePass::GiProbes);
@@ -415,11 +420,6 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
     }
     for i in 0..d.custom_posts {
         push(FramePass::CustomPost(i));
-    }
-    if d.god_rays {
-        push(FramePass::GodRaysMask);
-        push(FramePass::GodRaysBlur);
-        push(FramePass::GodRaysResolve);
     }
     if d.auto_exposure {
         push(FramePass::Meter);

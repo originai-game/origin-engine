@@ -93,3 +93,58 @@ fn a_600_tick_gpu_particle_run_is_deterministic() {
 fn a_600_tick_cpu_particle_run_is_deterministic() {
     particles_are_deterministic(ParticleSimulation::Cpu);
 }
+
+/// The two simulation paths are one description (decision: the CPU path
+/// is the second implementation, for hosted systems and devices without
+/// compute): the same scene stepped 120 ticks on each leaves every system
+/// with the same particles alive, in the same slots, near the same places.
+#[test]
+#[ignore = "requires GPU"]
+fn the_cpu_and_gpu_paths_simulate_alike() {
+    let read = |path: ParticleSimulation| {
+        let desc = RenderDesc {
+            particles: path,
+            ..small()
+        };
+        let mut scene = particles_scene();
+        let (_, _, renderer) = run(&desc, &mut scene, 121, |s, f| tick_all(s, f as u64));
+        scene
+            .effects
+            .particles
+            .iter()
+            .map(|p| {
+                (
+                    p.id,
+                    renderer.read_particles(p.id).expect("a system's slots"),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let gpu = read(ParticleSimulation::Auto);
+    let cpu = read(ParticleSimulation::Cpu);
+    for ((id, g), (_, c)) in gpu.iter().zip(&cpu) {
+        assert_eq!(g.len(), c.len(), "system {id}: its ring");
+        let alive = |s: &[og_render::ParticleState]| s.iter().filter(|p| p.alive()).count();
+        assert!(alive(g) > 0, "system {id}: nothing alive");
+        let mut far = 0;
+        let mut both = 0;
+        for (a, b) in g.iter().zip(c) {
+            assert_eq!(
+                a.alive(),
+                b.alive(),
+                "system {id}: a slot alive on one path only"
+            );
+            if a.alive() {
+                both += 1;
+                let d = glam::Vec3::from_slice(&a.pos_age[..3])
+                    .distance(glam::Vec3::from_slice(&b.pos_age[..3]));
+                far += usize::from(d > 0.05);
+            }
+        }
+        // Noise and collisions amplify the last bits apart: most, not all.
+        assert!(
+            far * 10 <= both,
+            "system {id}: {far} of {both} particles apart"
+        );
+    }
+}

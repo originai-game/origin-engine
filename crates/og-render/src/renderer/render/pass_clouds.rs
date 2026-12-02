@@ -1,5 +1,5 @@
-//! The cloud pass: the main camera's clouds, marched at half the frame's
-//! size each way into `clouds` (sky.wgsl `fs_clouds_low`). A frame that has
+//! The cloud pass: the main camera's clouds, marched at half or a quarter
+//! of the frame's size each way (RenderQuality::cloud_texel) into `clouds` (sky.wgsl `fs_clouds_low`). A frame that has
 //! the frame before's marches one texel of each two by two into
 //! `clouds.quarter` and resolves the history reprojected round it into
 //! `clouds` (`fs_clouds_resolve`, clouds.rs `CloudsTemporal`), then copies

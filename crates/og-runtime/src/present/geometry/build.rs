@@ -71,6 +71,89 @@ pub fn og_render_update_geometry(
     })()
 }
 
+pub fn og_render_set_geometry_foliage(
+    world: u32,
+    geometry: f64,
+    desc: &[u8],
+) -> Result<(), String> {
+    (|| {
+        let eng = engine(world)?;
+        let d: Option<wire::GeometryFoliageDesc> = crate::host::wire::decode(Some(desc), "desc")?;
+        let index = index_of(geometry).ok_or_else(|| format!("{geometry} is not a geometry"))?;
+        let mut rs = eng.render.borrow_mut();
+        let handle = *rs
+            .geometries
+            .get(index)
+            .ok_or_else(|| format!("geometry {geometry} is not alive"))?;
+        let vertices = rs
+            .scene
+            .mesh(handle)
+            .ok_or_else(|| format!("geometry {geometry} is not alive"))?
+            .vertices
+            .len();
+        let foliage = d.map(|d| foliage_of(d, vertices)).transpose()?;
+        if !rs.scene.set_mesh_foliage(handle, foliage) {
+            return Err(format!(
+                "geometry {geometry} takes no foliage: it is skinned, morphed or a simulation's surface"
+            ));
+        }
+        Ok(())
+    })()
+}
+
+/// og-render's foliage for a geometry of `vertices` vertices from `d`
+/// (og.render.setGeometryFoliage): its crown an ellipsoid of the given half
+/// size, its leaves' extinction half their one-sided area per unit of its
+/// volume, as a cooked model's (og-bundle `CookedModel::mesh_foliage`).
+fn foliage_of(
+    d: wire::GeometryFoliageDesc,
+    vertices: usize,
+) -> Result<og_render::meshlet::MeshFoliage, String> {
+    for (k, a) in [("pivots", &d.pivots), ("anchors", &d.anchors)] {
+        if a.len() != vertices * 4 {
+            return Err(format!(
+                "{k} has {} numbers for {vertices} vertices (4 a vertex)",
+                a.len()
+            ));
+        }
+    }
+    let row = |a: &[f32], i: usize| [a[4 * i], a[4 * i + 1], a[4 * i + 2], a[4 * i + 3]];
+    let crown = d.crown_half_extent.max(glam::Vec3::ZERO);
+    let volume = 4.0 / 3.0 * std::f32::consts::PI * crown.x * crown.y * crown.z;
+    let colour = |c: &wire::Color| [c.r, c.g, c.b];
+    let f = og_render::meshlet::MeshFoliage {
+        vertices: (0..vertices)
+            .map(|i| og_render::foliage::FoliageVertex {
+                branch: row(&d.pivots, i),
+                leaf: row(&d.anchors, i),
+            })
+            .collect(),
+        top: d.top,
+        canopy_center: d.crown_centre,
+        leaves: d.leaves,
+        season: og_render::foliage::LeafSeason {
+            season: d.season.season,
+            autumn_color: colour(&d.season.autumn_color),
+            autumn_color2: colour(&d.season.autumn_color2),
+            shift: d.season.season_shift,
+        },
+        crown: if volume > 0.0 {
+            crown
+        } else {
+            glam::Vec3::ZERO
+        },
+        extinction: if volume > 0.0 {
+            0.5 * d.leaf_area / volume
+        } else {
+            0.0
+        },
+        albedo: glam::Vec3::new(d.albedo.r, d.albedo.g, d.albedo.b),
+        level_scales: Vec::new(),
+    };
+    f.validate(vertices)?;
+    Ok(f)
+}
+
 pub fn og_render_geometry_info(
     world: u32,
     geometry: f64,

@@ -1,12 +1,13 @@
 // The shadow pass's slot (group 0) and what a caster does with it, shared
 // by every caster's shader (shadow.wgsl, custom_shadow.wgsl,
 // terrain_shadow.wgsl, scatter_shadow.wgsl, impostor_shadow.wgsl,
-// crowd_card_shadow.wgsl, meshlet_shadow.wgsl, grass_shadow.wgsl). A
+// crowd_card_shadow.wgsl, meshlet_shadow.wgsl, cover_blades_shadow.wgsl). A
 // shadow pass writes depth alone into the shadow atlas (shading/
 // shadow_atlas.rs): a caster projects with `shadow_clip` (or its own
 // `mul_point` of the slot's view and projection), and only a caster that
-// cuts texels (alpha-tested, dissolving, a card standing for a surface
-// off its plane) has a fragment stage, which discards with `shadow_cut`
+// cuts texels (alpha-tested, dissolving, blended or transmissive and so
+// alpha-hashed by `shadow_hashed`, a card standing for a surface off its
+// plane) has a fragment stage, which discards with `shadow_cut`
 // and, for a card, writes the depth of the surface it stands for
 // (`shadow_card_depth`). The slot is a cascade's view, the weather
 // occlusion map's, a spot light's, a cube face's or a rect light's.
@@ -45,6 +46,45 @@ fn shadow_clip(world: vec4<f32>) -> vec4<f32> {
 // fragment stage.
 fn shadow_cut(cut: bool) {
   if (cut) { discard; }
+}
+
+// The direction from a caster's point `world` towards the pass's light: a
+// local light's position, else (the sun, the maps) against its view's
+// depth.
+fn shadow_toward_light(world: vec3<f32>) -> vec3<f32> {
+  if (shadow_pass.light.w > 0.0) { return normalize(shadow_pass.light.xyz - world); }
+  let m = shadow_pass.view_proj;
+  return -normalize(vec3<f32>(m[0].z, m[1].z, m[2].z));
+}
+
+// A blended or transmissive caster's texel the shadow leaves out where it
+// keeps only `coverage` of the light (Wyman and McGuire, "Hashed Alpha
+// Testing", 2017): kept where `coverage` reaches a threshold hashed from
+// its object-space position `local` on a lattice of about a texel's
+// pitch, so the threshold sticks to the caster as the view moves, the two
+// octaves round that pitch blended with the CDF of their sum kept
+// uniform. The threshold turns by the golden ratio with the frame's
+// dither turn, so under TAA the receivers' history averages the texels
+// into a shadow of that density, with no texture of its own. Derivatives
+// first: call it in uniform control flow.
+fn shadow_hashed(local: vec3<f32>, coverage: f32) -> bool {
+  let pitch = max(length(dpdx(local)), length(dpdy(local)));
+  let scale = log2(1.0 / max(pitch, 1e-9));
+  let lo = floor(exp2(floor(scale)) * local);
+  let hi = floor(exp2(ceil(scale)) * local);
+  let a = lattice3(vec3<i32>(lo), 0x5eedu);
+  let b = lattice3(vec3<i32>(hi), 0x5eedu);
+  let t = fract(scale);
+  let x = mix(a, b, t);
+  let m = clamp(min(t, 1.0 - t), 1e-6, 0.5);
+  var h = (x - 0.5 * m) / (1.0 - m);
+  if (x < m) {
+    h = x * x / (2.0 * m * (1.0 - m));
+  } else if (x > 1.0 - m) {
+    h = 1.0 - (1.0 - x) * (1.0 - x) / (2.0 * m * (1.0 - m));
+  }
+  let threshold = fract(clamp(h, 1e-6, 1.0) + 0.618034 * f32(shadow_dither_turn()));
+  return coverage < max(threshold, 1e-6);
 }
 
 // The depth a card's fragment writes for the surface it stands for, `flat`

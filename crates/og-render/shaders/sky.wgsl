@@ -11,7 +11,7 @@ struct SkyParams {
   look: vec4<f32>,  // x: 1 when an environment map is drawn from map_cube, y: with a map the blurriness's prefiltered level of its cube, without one the blurriness itself (0: sharp), z: the map's scale, w: the blended map's weight
   turn: vec4<f32>,  // xy: (cos, sin) of the map's turn about +y
   authored: vec4<f32>, // xy: box-mip blur biases, zw: authored flags, for map and blend
-  lut: vec4<f32>, // x: baked altitude (km), y: frame tick; older captures march their own snapshot
+  lut: vec4<f32>, // x: baked altitude (km), y: the frame tick it holds (the main view's; a cube face of the frame reads it too)
 };
 @group(1) @binding(3) var<uniform> sky_params: SkyParams;
 // An environment map behind the scene, drawn from its own cube at its full
@@ -19,8 +19,8 @@ struct SkyParams {
 // it blends towards; the sky cube again without a map.
 @group(1) @binding(4) var map_cube: texture_cube<f32>;
 @group(1) @binding(5) var blend_cube: texture_cube<f32>;
-// The aurora's footprint and deposition table (aurora.rs): a 1×1
-// placeholder until a frame has an aurora.
+// The aurora's curtains, deposition table and strip (aurora/map.rs): a
+// 1×1 placeholder until a frame has an aurora.
 @group(1) @binding(6) var aurora_map: texture_2d<f32>;
 // Hillaire 2020 192x108 Sky-View LUT (media/sky_lut.rs), read with ibl_sampler.
 @group(1) @binding(10) var sky_view_lut: texture_2d<f32>;
@@ -144,61 +144,111 @@ fn sky_air_under(d: vec3<f32>) -> f32 {
   let rise = max(cloud_low_base() - cloud_viewer(), 0.0);
   return 1.0 - exp(-rise / (max(d.y, 1e-4) * 50000.0));
 }
-// The light on the physical sky's ground (sky_scatter.wgsl physical_sky_lit `ground`) where unit `d` meets it, as the
-// world's own ground takes it under the clouds: the sun as the cover dims it (CLOUD_ON.z, Clouds::light) and as the
-// clouds over that point let it through where they cast shadows: their beam and what their depth diffuses onto it,
+// The light on the physical sky's ground (sky_scatter.wgsl physical_sky_lit `ground`) where unit `d` meets it `t` km
+// out, as the world's own ground takes it, times what the land there does to its albedo (`sky_land`): the drawn sky's
+// light from overhead, clouds and all (sky_sh.wgsl, the image-based light's harmonics; in the sky's units before its
+// brightness), and the sun's share: under clouds as the cover dims it (CLOUD_ON.z, Clouds::light) and as the clouds over
+// that point let it through where they cast shadows: their beam and what their depth diffuses onto it,
 // 1 / (1 + CLOUD_DIFFUSION τ) as a cloud's base takes the light from over it (a heap's shadow keeps a fifth of the
 // sun, in the sun's hue), their mean (cloud_under) past some tens of kilometres, where the field's period would
-// repeat them; and the clear sky's light from overhead as much of it as the cover lets under it, as cloud_ground
-// lights it. The sun's share is over the air's (sky_air_light), by which the sun and the moon passed in are dimmed.
-// Without clouds, the open sun alone. (With the mean shade everywhere, the land under a broken sky seen from over the
-// clouds was one flat grey; with the beam alone, a shadow kept the blue sky's light only and drew as a lake.)
-fn sky_ground_light(air: f32, d: vec3<f32>) -> vec4<f32> {
+// repeat them. The sun's share is over the air's (sky_air_light), by which the sun and the moon passed in are dimmed.
+// (With the sun alone, the land below the horizon was a flat wall of one colour, lit as no ground under a sky is.)
+fn sky_ground_light(air: f32, d: vec3<f32>, t: f32) -> vec4<f32> {
+  let sky = sky_irradiance(vec3<f32>(0.0, 1.0, 0.0));
+  let land = sky_land(d, t);
+  if (!clouds_on()) { return vec4<f32>(sky, 1.0) * land; }
   let c = frame.clouds;
-  if (!clouds_on()) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
-  let under = cloud_under();
   var shade = 1.0;
   if (c[CLOUD_SHADOW].z > 0.0) {
     let strength = c[CLOUD_SHADOW].w;
-    let mean = 1.0 - strength * (1.0 - under);
-    let t = cloud_sphere_h(cloud_viewer(), d, -cloud_sea(), cloud_radius()).x;
-    let p = vec3<f32>(frame.view_pos.x + d.x * t, -cloud_sea() - frame.origin.y, frame.view_pos.z + d.z * t);
+    let mean = 1.0 - strength * (1.0 - cloud_under());
+    let m = cloud_sphere_h(cloud_viewer(), d, -cloud_sea(), cloud_radius()).x;
+    let p = vec3<f32>(frame.view_pos.x + d.x * m, -cloud_sea() - frame.origin.y, frame.view_pos.z + d.z * m);
     let beam = 1.0 - (1.0 - cloud_shadow(p)) / max(strength, 1e-4);
     let lit = 1.0 - strength * (1.0 - 1.0 / (1.0 + CLOUD_DIFFUSION * -log(max(beam, 1e-6))));
-    shade = mix(lit, mean, smoothstep(30000.0, 90000.0, t));
+    shade = mix(lit, mean, smoothstep(30000.0, 90000.0, m));
   }
-  let sky = clear_sky_light(vec3<f32>(0.0, 1.0, 0.0)) * under / max(frame.sky_horizon.w, 1e-4);
-  return vec4<f32>(sky, c[CLOUD_ON].z * shade / max(air, 1e-4));
+  return vec4<f32>(sky, c[CLOUD_ON].z * shade / max(air, 1e-4)) * land;
+}
+// The light the sky's ground sends along unit `d` (under the horizon) to an eye `h0` km up, through the air between:
+// its albedo (sky_scatter row 4, `sky_land`'s patches) of the sun's and the moon's light through the air to it, the
+// cover's share of them (`sky_ground_light`), and of the sky's light over it, times what the air lets through to the
+// eye, which is the ratio of the two points' transmittances to space back along the ray (sky_scatter.wgsl's closed
+// form, as the sun's light through the air is taken). Physical_sky_lit's ground term, per pixel without its march.
+fn sky_ground(air: f32, d: vec3<f32>, h0: f32, sun: vec3<f32>, light: vec3<f32>, moon: vec3<f32>, moon_light: vec3<f32>) -> vec3<f32> {
+  let bottom = scatter_row(3).x;
+  let t = scatter_sphere(h0, d, bottom).x;
+  let p = vec3<f32>(0.0, bottom + max(h0, 0.001), 0.0) + d * t;
+  let up = p / length(p);
+  let through = scatter_sun_transmittance(bottom, dot(up, -d))
+    / max(scatter_sun_transmittance(bottom + max(h0, 0.001), -d.y), vec3<f32>(1e-6));
+  let ground = sky_ground_light(air, d, t);
+  let mu = dot(up, sun);
+  var lit = scatter_sun_transmittance(bottom, mu) * max(mu, 0.0) * light;
+  let mu_moon = dot(up, moon);
+  lit += scatter_sun_transmittance(bottom, mu_moon) * max(mu_moon, 0.0) * moon_light;
+  return min(through, vec3<f32>(1.0)) * scatter_row(4).rgb * (lit * air * (ground.w * scatter_row(3).w / PI) + ground.rgb);
+}
+// What the land the sky's ground stands for does to its albedo where unit `d` meets it `t` km out: patches of field,
+// wood and bare ground some kilometres across (three octaves of gradient noise, 8, 2 and 0.5 km), each faded to its
+// mean where a pixel spans it (about a milliradian of view, stretched along the ground by the grazing angle), so the far
+// land is the ground albedo's mean and nothing shimmers. 1 on average.
+fn sky_land(d: vec3<f32>, t: f32) -> f32 {
+  let p = (frame.view_pos.xz + frame.origin.xz) * 0.001 + d.xz * t;
+  let foot = t * 0.0015 / max(-d.y, 0.02);
+  var v = 0.0;
+  var wave = 8.0;
+  var amp = 0.35;
+  for (var i = 0u; i < 3u; i++) {
+    v += amp * grad_noise2(p / wave, 17u + i) * (1.0 - smoothstep(0.25, 1.0, foot / wave));
+    wave *= 0.25;
+    amp *= 0.8;
+  }
+  return max(1.0 + v, 0.2);
 }
 // The look drawn by the physical sky (sky_scatter.wgsl): the scattered
 // sunlight and moonlight, the disc reddened by the air it crosses, the
 // night's floor, then the stars and the moon as sky_look draws them.
 // `pixel_angle` is computed in uniform control flow by the fragment entry point
 // so this helper takes no screen derivatives and may be skipped under opaque clouds.
-fn sky_physical_look(d: vec3<f32>, pixel_angle: f32) -> vec3<f32> {
+// Over the horizon the clouds' shafts through the air under them (aerial.wgsl
+// `air_shafts`) are added at `pixel`, the fragment's position.
+fn sky_physical_look(d: vec3<f32>, pixel: vec2<f32>, pixel_angle: f32) -> vec3<f32> {
   let sun = normalize(frame.sky_sun_dir.xyz);
   let h0 = sky_viewer_km();
   let up = clamp(d.y, -1.0, 1.0);
-  let light = frame.sky_glow.yzw;
+  let light = frame.sky_sun.rgb;
   let moon_light = sky_moon_light();
   let moon_dir = select(sun, normalize(frame.sky_moon.xyz), frame.sky_moon.w > 0.0);
-  // Under the horizon the ray crosses the air under the clouds to the sky's ground, both lit as the world's own air
-  // and ground are (sky_air_light, sky_ground_light), so it is marched here: the view LUT bakes the clear sky's,
-  // lit by the open sun, which under a closing deck drew a plain beyond the land brighter than the sky over it.
+  // The view LUT holds the air's light along every direction, the ground left out; under the horizon that air is lit
+  // as the world's own air under the clouds is (sky_air_light) and the ground beyond it is lit per pixel
+  // (`sky_ground`), as the world's ground is: a lookup and a few reads, no march. The LUT holds the frame's sky: the
+  // main view's tick, or a cube face of the frame (the live sky's capture, a probe). Without it the air is marched.
   let bottom = frame.sky_scatter[3].x;
   let below = asin(up) < -atan2(sqrt(h0 * (2.0 * bottom + h0)), bottom);
+  let lut_on = sky_params.lut.x >= 0.0 && (frame.time.y == sky_params.lut.y || frame.drawn.z == 1u)
+    && abs(h0 - sky_params.lut.x) < 0.05 && textureDimensions(sky_view_lut).x > 1u;
   let open_air = mix(1.0, sky_air_light(), sky_air_under(d));
   var raw_sky: vec3<f32>;
-  if (!below && sky_params.lut.x >= 0.0 && frame.time.y == sky_params.lut.y && abs(h0 - sky_params.lut.x) < 0.05 && textureDimensions(sky_view_lut).x > 1u) {
-    raw_sky = sky_view_lut_sample(d, h0) * open_air;
-  } else if (!below) {
-    raw_sky = physical_sky_lit(d, sun, light, moon_dir, moon_light, vec4<f32>(0.0, 0.0, 0.0, 1.0), h0, 24u) * open_air;
-  } else {
+  if (below) {
     let air = sky_air_light();
-    let ground = sky_ground_light(air, d);
-    raw_sky = physical_sky_lit(d, sun, light * air, moon_dir, moon_light * air, ground, h0, 24u);
+    var inscatter: vec3<f32>;
+    if (lut_on) {
+      inscatter = sky_view_lut_sample(d, h0);
+    } else {
+      inscatter = physical_sky_lit(d, sun, light, moon_dir, moon_light, vec4<f32>(0.0), h0, 24u);
+    }
+    raw_sky = inscatter * air + sky_ground(air, d, h0, sun, light, moon_dir, moon_light);
+  } else {
+    var inscatter: vec3<f32>;
+    if (lut_on) {
+      inscatter = sky_view_lut_sample(d, h0);
+    } else {
+      inscatter = physical_sky_lit(d, sun, light, moon_dir, moon_light, vec4<f32>(0.0), h0, 24u);
+    }
+    raw_sky = max(inscatter * open_air + air_shafts(d, pixel, sky_air_light()), vec3<f32>(0.0));
   }
-  let sky = sky_rolloff((raw_sky + frame.sky_scatter[5].rgb) * frame.sky_horizon.w, 0.6, 0.8);
+  let sky = sky_rolloff(raw_sky + frame.sky_scatter[5].rgb, 0.6, 0.8);
   // Composite the solar radiance after atmospheric scattering, as in
   // Hillaire 2020 / UE SkyAtmosphere (third_party/hillaire-sky.md).
   // sun_intensity is radiance in the engine's scene-linear units, not a
@@ -210,8 +260,7 @@ fn sky_physical_look(d: vec3<f32>, pixel_angle: f32) -> vec3<f32> {
   // the authored radius. The aureole is scattering plus bloom, not a
   // radius-relative feather. Ray derivatives stay well behaved at centre.
   let angle = atan2(length(cross(d, sun)), cos_d);
-  // The legacy SkyLook uniforms bracket the authored radius at 0.8/1.2.
-  let radius = 0.5 * (acos(clamp(frame.sky_sun.x, -1.0, 1.0)) + acos(clamp(frame.sky_sun.y, -1.0, 1.0)));
+  let radius = frame.sky_sun.w;
   // A disc narrower than a pixel (the real sun's, 0.27°, on a capture
   // face's texels or in a wide view) is drawn a pixel wide with its light
   // spread over it: its light, and the glow bloom draws from it, stay.
@@ -223,9 +272,9 @@ fn sky_physical_look(d: vec3<f32>, pixel_angle: f32) -> vec3<f32> {
   // How far from the centre to the physical limb, 0 to 1.
   let edge = clamp(angle / drawn, 0.0, 1.0);
   let limb = 0.75 + 0.25 * sqrt(max(1.0 - edge * edge, 0.0));
-  var color = sky + light * through * max(frame.sky_sun.z, 0.0) * limb * disc;
+  var color = sky + light * through * frame.sky_bodies.x * limb * disc;
   let moon = moon_at(d, up, 0.0);
-  if (frame.sky_ground.w > 0.0 && up > 0.0) {
+  if (frame.sky_bodies.w > 0.0 && up > 0.0) {
     let g = d * 220.0;
     let cell = floor(g);
     let h = lattice3(vec3<i32>(cell), 0u);
@@ -236,126 +285,19 @@ fn sky_physical_look(d: vec3<f32>, pixel_angle: f32) -> vec3<f32> {
     // fixed and the eye's threshold rises with the background (Blackwell
     // 1946, "Contrast thresholds of the human eye"). Under a moonless sky
     // all of them show, under a full moon's only the brighter, fewer still
-    // near the moon, and none by day. `bright` is the star's magnitude.
-    let seen = smoothstep(24.0, 96.0, 3.0 * bright / max(luma(sky), 1e-6));
-    color += vec3<f32>(star * frame.sky_ground.w * seen * 3.0) * smoothstep(0.0, 0.15, up) * (1.0 - moon.a) * star_veil();
+    // near the moon, none by day and none in the early twilight: the brightest
+    // come out some 250 times brighter than the sky round them (the sun 6° to
+    // 8° under the horizon), all of them at a thousand. `bright` is the star's
+    // magnitude.
+    let seen = smoothstep(250.0, 1000.0, 3.0 * bright / max(luma(sky), 1e-6));
+    color += vec3<f32>(star * frame.sky_bodies.w * seen * 3.0) * smoothstep(0.0, 0.15, up) * (1.0 - moon.a) * star_veil();
   }
   return color + moon.rgb;
-}
-// ── the aurora (aurora.rs) ──────────────────────────────────────────
-// A port of Lawlor & Genetti, "Interactive Volume Rendering Aurora on the
-// GPU" (J. WSCG 19, 2011): emission only, marched through the shell of
-// the upper atmosphere, the step read from the footprint's distance field
-// (section 3.2), each sample the footprint's flux times the deposition
-// table at the sample's height and the flux's characteristic energy
-// (section 2.1). Line heights and colours after Whiter et al., Ann.
-// Geophys. 41, 2023 (CC BY 4.0). frame.aurora: [0] on (y), the planet's
-// radius and the footprint's radius (km); [1] the shell's bottom and top
-// (km), the footprint's side and the texture's rows; [2..4] the prompt
-// nitrogen bands', the green and the red line's colours, w: the least
-// step (km), the largest, the margin per texel.
-// The aurora's light along `d` over `background`, dimmed by the air below it.
-fn aurora_over(background: vec3<f32>, d: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
-  let a = frame.aurora;
-  if (a[0].y < 0.5) { return background; }
-  let radius = a[0].z;
-  let reach = a[0].w;
-  let viewer = max(cloud_viewer(), 0.0) * 0.001;
-  let o = vec3<f32>(0.0, radius + viewer, 0.0);
-  // The ground hides it (the eye is always under the shell here).
-  if (cloud_sphere_h(viewer, d, 0.0, radius).x > 0.0) { return background; }
-  let bottom = cloud_sphere_h(viewer, d, a[1].x, radius);
-  let top = cloud_sphere_h(viewer, d, a[1].y, radius);
-  if (top.y <= 0.0) { return background; }
-  var start = max(bottom.y, 0.0);
-  if (viewer > a[1].x) { start = 0.0; }
-  let end = min(top.y, start + 3000.0);
-  let side = a[1].z;
-  let rows = a[1].w;
-  let least = a[2].w;
-  let most = a[3].w;
-  // Interleaved gradient noise offsets the first step per pixel (as the
-  // clouds' march does), so TAA resolves the steps into a smooth integral.
-  var jitter = ign(pixel + f32(i32(frame.time.y) & 15) * 5.588238);
-  if (pixel.x < 0.0) { jitter = 0.5; }
-  var t = start + jitter * max(least, start * 0.004);
-  var light = vec3<f32>(0.0);
-  for (var i = 0; i < 128; i++) {
-    if (t >= end) { break; }
-    let p = o + d * t;
-    let h = cloud_height_at(viewer, d, t, p, radius);
-    // The footprint's place: the ground distance from the viewer's foot
-    // (azimuthal equidistant), square-root warped.
-    let flat = vec2<f32>(p.x, p.z);
-    let fl = length(flat);
-    let ground = radius * atan2(fl, p.y);
-    let q = flat / max(fl, 1e-6) * sqrt(ground / reach);
-    // The step: as far as the nearest curtain (less a texel, which the
-    // filtering may hide it in), at least a cone's width, at most `most`.
-    let cone = max(least, t * 0.004);
-    if (max(abs(q.x), abs(q.y)) >= 1.0) {
-      t += most;
-      continue;
-    }
-    let uv = vec2<f32>(q.x * 0.5 + 0.5, (q.y * 0.5 + 0.5) * side / rows);
-    let f = textureSampleLevel(aurora_map, ibl_sampler, uv, 0.0);
-    let texel = a[4].w * sqrt(ground * reach) + 0.1;
-    let step = clamp(f.g - texel, cone, most);
-    if (f.r + f.a > 0.0) {
-      // The table's row by the characteristic energy (0.5 keV, then every
-      // 0.67 octave), its column by height; rows interpolate.
-      let row = clamp(log2(max(f.b, 0.01) / 0.5) / 0.67, 0.0, 7.0);
-      let x = clamp((h - a[1].x) / (a[1].y - a[1].x), 0.0, 1.0);
-      let tuv = vec2<f32>((x * (side - 1.0) + 0.5) / side, (side + row + 0.5) / rows);
-      let e = textureSampleLevel(aurora_map, ibl_sampler, tuv, 0.0);
-      light += (f.r * (e.r * a[2].rgb + e.g * a[3].rgb) + f.a * e.b * a[4].rgb) * step;
-    }
-    t += step;
-  }
-  if (max(max(light.r, light.g), light.b) <= 0.0) { return background; }
-  return background + light * aurora_air(d, viewer);
-}
-// The aurora's light on the clouds, as clear_sky_light holds the sky's: k 0 on a surface facing up, 1 on one facing
-// the horizon (the mean round it). The footprint pass sums it from the whole display each frame (aurora_footprint.wgsl
-// `light`), per line into the texture's last row, so a cloud under a bright display is lit green from above and by
-// the red of its tops: a night cloud is the aurora's grey-green, never a black cut-out against it.
-fn aurora_cloud_light(k: i32) -> vec3<f32> {
-  let a = frame.aurora;
-  let row = i32(a[1].w) - 1;
-  if (a[0].y < 0.5 || i32(textureDimensions(aurora_map).y) <= row) { return vec3<f32>(0.0); }
-  let l = textureLoad(aurora_map, vec2<i32>(k, row), 0).xyz;
-  return max(l.x * a[2].rgb + l.y * a[3].rgb + l.z * a[4].rgb, vec3<f32>(0.0));
-}
-// How much of the aurora's light the lower air lets through along `d`
-// from a viewer `viewer` km up: under the physical sky its transmittance
-// to space; else the paper's airmass (appendix A) of an exponential
-// atmosphere of 8 km scale height, integrated in 12 widening steps, through
-// Rayleigh extinction at sea level and a little haze.
-fn aurora_air(d: vec3<f32>, viewer: f32) -> vec3<f32> {
-  if (scatter_on()) {
-    return scatter_sun_transmittance(frame.sky_scatter[3].x + sky_viewer_km(), d.y);
-  }
-  let radius = frame.aurora[0].z;
-  let o = vec3<f32>(0.0, radius + viewer, 0.0);
-  var mass = 0.0;
-  var t = 0.0;
-  var dt = 0.25;
-  for (var i = 0; i < 12; i++) {
-    let mid_t = t + dt * 0.5;
-    let h = cloud_height_at(viewer, d, mid_t, o + d * mid_t, radius);
-    mass += exp(-h / 8.0) * dt;
-    t += dt;
-    dt *= 1.9;
-  }
-  let extinction = vec3<f32>(5.8, 13.5, 33.1) * 1e-3 + vec3<f32>(4e-3);
-  return exp(-extinction * mass);
 }
 // Procedural sky + aurora behind clouds: takes no screen derivatives or
 // implicit-level texture samples, so it can safely be skipped under opaque clouds.
 fn sky_procedural_behind(dir: vec3<f32>, pixel: vec2<f32>, pixel_angle: f32) -> vec3<f32> {
-  var sky = sky_look(dir);
-  if (scatter_on()) { sky = sky_physical_look(dir, pixel_angle); }
-  sky = aurora_over(sky, dir, pixel);
+  let sky = aurora_over(sky_physical_look(dir, pixel, pixel_angle), dir, pixel_angle);
   // Fog.sky applies to the distant background alone; clouds integrate
   // their own view fog at each scattering sample, never a second time here.
   return sky_fog(sky * (1.0 - frame.view_up.w), dir);
@@ -374,7 +316,7 @@ fn sky_stored(color: vec3<f32>) -> vec4<f32> {
 // cloud scattering uses the HDR share, like the scene's other light.
 fn sky_clouds_stored(clouds: vec4<f32>, background: vec3<f32>, dir: vec3<f32>) -> vec4<f32> {
   let color = cloud_layer_over(clouds, background);
-  if (frame.sky_zenith.w > 0.5) { return sky_stored(land_fog(color, dir)); }
+  if (frame.sky_sun_dir.w > 0.5) { return sky_stored(land_fog(color, dir)); }
   var stored = sky_stored(color);
   stored.a = mix(1.0, sky_tone_fraction(), clouds.a);
   return stored;
@@ -387,7 +329,7 @@ fn fs_sky_look(in: SkyOut) -> @location(0) vec4<f32> {
   let pixel_angle = max(max(length(dpdxFine(dir)), length(dpdyFine(dir))), 1e-7);
   let clouds = clouds_over(dir, in.pos.xy, in.ndc, false, 1e9).layer;
   var bg = vec3<f32>(0.0);
-  if (frame.sky_zenith.w < 0.5) {
+  if (frame.sky_sun_dir.w < 0.5) {
     bg = sky_background_behind(dir);
   } else if (clouds.a > 1e-4) {
     bg = sky_procedural_behind(dir, in.pos.xy, pixel_angle);
@@ -402,7 +344,7 @@ fn fs_sky_look_low(in: SkyOut) -> @location(0) vec4<f32> {
   let pixel_angle = max(max(length(dpdxFine(dir)), length(dpdyFine(dir))), 1e-7);
   let clouds = clouds_low_layer(dir, in.ndc);
   var bg = vec3<f32>(0.0);
-  if (frame.sky_zenith.w < 0.5) {
+  if (frame.sky_sun_dir.w < 0.5) {
     bg = sky_background_behind(dir);
   } else if (clouds.a > 1e-4) {
     bg = sky_procedural_behind(dir, in.pos.xy, pixel_angle);

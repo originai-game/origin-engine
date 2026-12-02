@@ -34,6 +34,6 @@ export default file.effect({
       ]
     ]
   },
-  "blend": "alpha",
+  "look": {"kind": "emissive", "opacity": 1},
   "doubleSided": true
 });

@@ -29,7 +29,7 @@ function build(world: World): void {
   solid({ x: -4.5, y: 0.6, z: -2.5 }, { x: 1.2, y: 1.2, z: 1.2 }, { r: 0.3, g: 0.28, b: 0.3 });
 
   const moon = must(world.spawn({ quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: -0.3, y: -0.6, z: -0.6 }) }));
-  must(world.insert(moon, og.DirectionalLight, { color: { r: 0.55, g: 0.6, b: 0.9 }, intensity: 0.25, castShadow: true }));
+  must(world.insert(moon, og.DirectionalLight, { color: { r: 0.55, g: 0.6, b: 0.9 }, intensity: 0.08, castShadow: true }));
   const rs = must(world.resource(og.RenderSettings));
   rs.bloom = true;
   must(world.resource(og.Environment)).intensity = 0.15;

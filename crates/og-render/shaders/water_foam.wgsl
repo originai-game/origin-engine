@@ -12,8 +12,12 @@
 // The foam's look is a micro-structure laid over the world and carried with the foam (two tiles of water_foam's last
 // layers, water_foam_micro.wgsl): the foam's mass stands where its relief rises over the cover's cut, round clumps where
 // it is young, drawn out along its drift as it ages and the windrows gather it, opened by its bubbles as they burst;
-// the thin film it leaves is a web of cell walls that breaks up as it thins. Where a pixel spans the structure the foam
-// is its cover alone, so a distant patch is as white as the share of the pixel it covers.
+// the thin film it leaves is a web of cell walls that breaks up as it thins. White water laid moments ago (a plunge
+// pool, a rapid, a hull's churn, a crest breaking) churns instead: domes of aerated water boiling up a metre or so
+// across, thick and bright on their crowns, thin in the hollows between them where the water shows, carried and drawn
+// out along the current and rising and bursting as they go; as it ages it settles into the clumps, which open into
+// drifting patches. Where a pixel spans the structure the foam is its cover alone, so a distant patch is as white as
+// the share of the pixel it covers.
 //
 // Reads `water.waves`, `water.foam`, `water_foam` and `water_repeat` only, so the field's step includes it too.
 
@@ -36,12 +40,11 @@ struct FoamBlock {
 };
 
 // What lays foam down at a pixel now, as the surface shader knows it: the surface's Jacobian (1 flat, under 1 where
-// it bunches; a crest folds at 0), the seabed's depth under the point (m; 1e4 without one), the shore trains'
-// breaking crest there (0..1, times their strength), a river's whiteness (0..1) and its current's speed (m/s), the
-// disturbance's foam (0..1), and the band where the water meets what stands in it (0..1).
+// it bunches; a crest folds at 0), the shore trains' white water there (0..1, times their strength), a river's
+// whiteness (0..1) and its current's speed (m/s), the disturbance's foam (0..1), and the band where the water meets
+// what stands in it (0..1).
 struct FoamSources {
   jacobian: f32,
-  shore_depth: f32,
   surf: f32,
   white: f32,
   speed: f32,
@@ -81,8 +84,6 @@ const FOAM_GAIN_MAX: f32 = 16.0;
 // The cover white water lays at its whitest (a river's rapids, a fall's plunge, a hull's churn): its bubbles rise and
 // burst as fast as they come, so even the heart of a plunge pool shows the water between its foam's clumps.
 const FOAM_WHITE_COVER: f32 = 0.7;
-// A crest breaks where its height is this share of the depth (McCowan 1894's limit, the shoaling's own cap).
-const FOAM_BREAKING: f32 = 0.78;
 // The age the moment's foam is taken to have (s), and how long a foam stays fresh (s): its clumps round and dense.
 const FOAM_NOW_AGE: f32 = 2.0;
 const FOAM_FRESH_AGE: f32 = 1.5;
@@ -92,6 +93,13 @@ const FOAM_FLOW_PERIOD: f32 = 2.0;
 // The relief's height over the clumps' unit (m), and how opaque the film's web is at most.
 const FOAM_RELIEF: f32 = 0.1;
 const FOAM_LACE_OPACITY: f32 = 0.6;
+// The churn's domes: the clumps' relief read this many times coarser (domes some metre across), how high they stand
+// (m), how fast its two layers drift through each other (m/s: the domes rise, merge and burst), and how much longer
+// than wide a current of a metre a second draws them.
+const FOAM_BOIL_SCALE: f32 = 1.4;
+const FOAM_BOIL_HEIGHT: f32 = 0.18;
+const FOAM_BOIL_DRIFT: f32 = 0.3;
+const FOAM_BOIL_DRAWN: f32 = 0.35;
 
 // ---- The sources ----------------------------------------------------------------------------------------------------
 
@@ -115,15 +123,6 @@ fn foam_crest(j: f32, sigma: f32, share: f32) -> f32 {
   let under = min(1.0 + sigma * z, FOAM_BUNCHED);
   let gain = clamp(1.0 / (sigma * (z - foam_probit(0.5 * share))), 1.0, FOAM_GAIN_MAX);
   return min(clamp((under - j) * gain, 0.0, 1.0), clamp((1.0 - j) * 2.0, 0.0, 1.0));
-}
-
-// How far inside the shore trains' surf zone a seabed `depth` (m) deep lies: 1 inshore of where their crests break,
-// fading over the fifth of that depth offshore of it; 0 without trains.
-fn foam_breaking(depth: f32) -> f32 {
-  let h = 2.0 * water.waves.trains.z;
-  if (h <= 0.0) { return 0.0; }
-  let db = h / FOAM_BREAKING;
-  return 1.0 - smoothstep(db, 1.2 * db, depth);
 }
 
 // ---- The foam at a point --------------------------------------------------------------------------------------------
@@ -161,7 +160,7 @@ fn foam_at(p: vec2<f32>, footprint: f32, src: FoamSources) -> FoamSample {
   let w = foam_whitecaps(water.waves.stats.z);
   let f = foam_field(p, footprint);
   let caps = foam_crest(src.jacobian, sigma, w * FOAM_NOW_SHARE);
-  let now = max(max(src.white, src.stir) * FOAM_WHITE_COVER, max(src.surf * foam_breaking(src.shore_depth), caps));
+  let now = max(max(src.white, src.stir) * FOAM_WHITE_COVER, max(src.surf, caps));
   let out = 1.0 - f.held;
   var cover = f.v.r + out * now;
   var lace = f.v.b + out * now;
@@ -199,6 +198,39 @@ fn foam_micro(layer: u32, uv: vec2<f32>, tile: f32, flow: vec2<f32>, footprint: 
   let shift = flow * (FOAM_FLOW_PERIOD / tile);
   let a = textureSampleLevel(water_foam, water_repeat, uv - shift * phase, layer, lod);
   let b = textureSampleLevel(water_foam, water_repeat, uv - shift * fract(phase + 0.5) + vec2<f32>(0.5), layer, lod);
+  return a * w + b * (1.0 - w);
+}
+
+// The churn's domes at `q` (frame xz, carried back along the current) at time `t` (s), from the clumps' relief
+// (`layer`, tiles `tile` metres long, at mip `lod`) read twice, the two reads drifting through each other, drawn out
+// along `d` (unit) `stretch` times: x the relief (0 the hollow between domes .. 1 a dome's crown), yz its slope over
+// the frame's xz (per m).
+fn foam_boil_at(q: vec2<f32>, t: f32, d: vec2<f32>, stretch: f32, layer: u32, tile: f32, lod: f32) -> vec3<f32> {
+  let e = vec2<f32>(-d.y, d.x);
+  let u = vec2<f32>(dot(q, d) / stretch, dot(q, e)) / tile;
+  let drift = t * FOAM_BOIL_DRIFT / tile;
+  let a = textureSampleLevel(water_foam, water_repeat, u + vec2<f32>(0.6, 0.8) * drift, layer, lod);
+  let b = textureSampleLevel(water_foam, water_repeat, u * 1.37 + vec2<f32>(-0.8, 0.6) * drift + vec2<f32>(0.5), layer, lod);
+  // The mean of two even spreads is narrower: widened back about its middle.
+  let g = 1.2 * (a.gb + 1.37 * b.gb);
+  return vec3<f32>(clamp(0.5 + 1.2 * (a.r + b.r - 1.0), 0.0, 1.0), (d * (g.x / stretch) + e * g.y) / tile);
+}
+
+// The churn at frame point `p` for a pixel `footprint` metres across, on water flowing at `flow` (m/s): two phases of a
+// flow map (as foam_micro's) over the domes, crossfaded: x the relief (0 the hollow between domes .. 1 a dome's crown),
+// yz its slope over the frame's xz (per m of relief).
+fn foam_boil(p: vec2<f32>, flow: vec2<f32>, footprint: f32) -> vec3<f32> {
+  let layer = u32(water.foam.head.y);
+  let tile = water.foam.tiles.x * FOAM_BOIL_SCALE;
+  let lod = foam_lod(tile, footprint);
+  let t = water.waves.clock.x;
+  let speed = length(flow);
+  let d = select(vec2<f32>(1.0, 0.0), flow / max(speed, 1e-4), speed > 0.05);
+  let stretch = 1.0 + FOAM_BOIL_DRAWN * min(speed, 3.0);
+  let phase = fract(t / FOAM_FLOW_PERIOD);
+  let w = 1.0 - abs(2.0 * phase - 1.0);
+  let a = foam_boil_at(p - flow * (FOAM_FLOW_PERIOD * phase), t, d, stretch, layer, tile, lod);
+  let b = foam_boil_at(p - flow * (FOAM_FLOW_PERIOD * fract(phase + 0.5)) + vec2<f32>(17.3, 9.1), t, d, stretch, layer, tile, lod);
   return a * w + b * (1.0 - w);
 }
 
@@ -249,10 +281,26 @@ fn foam_look(p: vec2<f32>, flow: vec2<f32>, footprint: f32, s: FoamSample) -> Fo
     web = mix(web, film * 0.45, spans_web) * FOAM_LACE_OPACITY;
   }
 
+  var thick = mass * min(cover, 1.0) * (0.3 + 0.7 * fresh) * mix(density, 1.0, spans_mass);
+  var bump = m.gb * (FOAM_RELIEF / tiles.x) * mass * (1.0 - spans_mass);
+  var hollow = 0.0;
+
+  // The churn of white water laid moments ago: whole and thick over the domes' crowns, the clumps' broken foam thinly
+  // over the hollows between them where the water under it shows, the clumps' bubbles over both; the share of it a
+  // pixel holds (the domes are some metre across).
+  let churn = smoothstep(0.3, 0.8, cover) * smoothstep(0.15, 0.6, fresh) * (1.0 - smoothstep(0.3, 1.2, footprint));
+  if (churn > 0.01) {
+    let b = foam_boil(p, flow, footprint);
+    let crown = smoothstep(0.3, 0.8, b.x);
+    let churned = mix(mass, 1.0, crown) * min(1.3 * cover, 1.0);
+    mass = mix(mass, churned, churn);
+    thick = mix(thick, churned * mix(0.35, 1.0, crown), churn);
+    bump = mix(bump, bump + b.yz * FOAM_BOIL_HEIGHT, churn);
+    hollow = churn * (1.0 - crown);
+  }
+
   let opacity = 1.0 - (1.0 - mass) * (1.0 - web);
-  let thick = mass * min(cover, 1.0) * (0.3 + 0.7 * fresh) * mix(density, 1.0, spans_mass);
   let thickness = clamp((thick + web * 0.08) / max(opacity, 1e-3), 0.0, 1.0);
-  let wet = clamp((1.0 - thickness) * smoothstep(0.5, 4.0, s.age), 0.0, 1.0);
-  let bump = m.gb * (FOAM_RELIEF / tiles.x) * thickness * mass * (1.0 - spans_mass);
-  return FoamLook(clamp(opacity, 0.0, 1.0), thickness, wet, bump);
+  let wet = clamp(max((1.0 - thickness) * smoothstep(0.5, 4.0, s.age), 0.6 * hollow), 0.0, 1.0);
+  return FoamLook(clamp(opacity, 0.0, 1.0), thickness, wet, bump * thickness);
 }

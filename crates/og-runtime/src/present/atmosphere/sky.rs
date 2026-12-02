@@ -1,6 +1,8 @@
-//! The sky as the world declares it: og.PhysicalSky, og.Sky, og.DayNight
-//! (the clock, the light and the sky it makes), og.Clouds and og.Aurora
-//! into the scene's light, environment and background.
+//! The sky as the world declares it: og.Sky (its air, moon and stars),
+//! og.DayNight (the clock that moves its sun), og.Clouds and og.Aurora into
+//! the scene's sky, environment and background. The sun's light itself is
+//! the key light's (`crate::present::key_light`), which the sky's sun
+//! stands for.
 
 use super::{AtmoLayouts, rgb};
 use crate::bind::season::Now as SeasonNow;
@@ -13,7 +15,7 @@ use glam::Vec3;
 #[cfg(not(feature = "publish"))]
 use og_ecs::Entity;
 use og_ecs::World;
-use og_render::{Background, ProceduralSky, SkyLook};
+use og_render::Background;
 #[cfg(not(feature = "publish"))]
 use serde_json::{Value, json};
 #[cfg(not(feature = "publish"))]
@@ -24,57 +26,56 @@ fn hours(d: &record::DayNight, time: &og_core::Time) -> f64 {
     og_env::day::hours(d.start, d.speed, d.enabled, time.elapsed())
 }
 
-/// An enabled og.DayNight at the world's tick: its row, the clock, the
-/// look, and lightIntensity, the multiplier on its sun and moon.
-struct DayNightNow {
-    d: record::DayNight,
-    hours: f64,
-    look: og_render::DayNightLook,
-    intensity: f32,
-}
-
-/// What og.DayNight makes of the frame at the world's tick, or `None` when it
-/// is absent or disabled. A pure function of the world: extraction draws
-/// it, and the probe's `get` answers it ([`derive`]), so what is read is
-/// what is drawn.
+/// An enabled og.DayNight at the world's tick: the clock and towards the
+/// sun it puts in the sky. `None` while it is absent or off. A pure
+/// function of the world: extraction draws it, and the probe's `get`
+/// answers it ([`derive`]), so what is read is what is drawn.
 fn day_night_now(
     world: &World,
     layout: Option<&Layout>,
-    physical: Option<&Layout>,
     season: Option<&Layout>,
-) -> Option<DayNightNow> {
+) -> Option<(f64, Vec3)> {
     let d = read_resource::<record::DayNight>(world, layout)?;
     if !d.enabled {
         return None;
     }
     let time = world.time();
     let now = hours(&d, &time);
-    let air = physical_air(world, physical);
-    let season = season_sun(world, season);
-    let look = look_at(&d, season.as_ref(), now);
-    let look = match &air {
-        Some(a) => look.with_atmosphere(a),
-        None => look,
-    };
-    let intensity = d.light_intensity.max(0.0);
-    Some(DayNightNow {
-        d,
-        hours: now,
-        look,
-        intensity,
-    })
+    Some((now, sun_at(&d, season_sun(world, season).as_ref(), now)))
 }
 
-/// og.DayNight's look at the world's tick and the multiplier on its sun
-/// and moon (lightIntensity): the key light's candidates
-/// (`crate::present::key_light`). `None` while it is absent or off.
-pub(crate) fn day_night_look(
+/// Towards og.DayNight's sun at the world's tick, while it runs: the key
+/// light's direction (`crate::present::key_light`).
+pub(crate) fn day_night_sun(
     world: &World,
     layout: Option<&Layout>,
-    physical: Option<&Layout>,
     season: Option<&Layout>,
-) -> Option<(og_render::DayNightLook, f32)> {
-    day_night_now(world, layout, physical, season).map(|n| (n.look, n.intensity))
+) -> Option<Vec3> {
+    day_night_now(world, layout, season).map(|(_, sun)| sun)
+}
+
+/// og.Sky as the renderer's: its defaults in a world that never names it.
+pub(crate) fn sky_of(world: &World, layout: Option<&Layout>) -> og_render::Sky {
+    let Some(s) = read_resource::<record::Sky>(world, layout) else {
+        return og_render::Sky::default();
+    };
+    let earth = og_render::PhysicalAtmosphere::EARTH;
+    og_render::Sky {
+        air: og_render::PhysicalAtmosphere {
+            rayleigh: earth.rayleigh * rgb(&s.air_color).max(Vec3::ZERO) * s.air_density.max(0.0),
+            mie: earth.mie * s.haze.max(0.0),
+            mie_absorption: earth.mie_absorption * s.haze.max(0.0),
+            ozone: earth.ozone * s.ozone.max(0.0),
+            ground_albedo: rgb(&s.ground_albedo),
+            altitude: s.altitude.max(0.0),
+            ..earth
+        },
+        moon_size: s.moon_size.max(0.0),
+        moon_phase: s.moon_phase,
+        moon_direction: s.moon_direction,
+        stars: s.stars.max(0.0),
+        ..og_render::Sky::default()
+    }
 }
 
 /// An enabled og.Season that sets the sun's path (Season.sun), at the
@@ -103,159 +104,36 @@ fn leaf_calendar(
     })
 }
 
-/// The cycle's look at `hours`, with its moon: under the date's sun at the latitude when
-/// an og.Season sets the path, else along og.DayNight's own. Either way
-/// DayNight.azimuth is the heading of due east, and the noon sun of the
-/// north stands a quarter turn on from it (the heading azimuth + 90, the
-/// way `tilt` leans the path).
-fn look_at(
-    d: &record::DayNight,
-    season: Option<&SeasonNow>,
-    hours: f64,
-) -> og_render::DayNightLook {
+/// Towards the cycle's sun at `hours`: under the date's sun at the
+/// latitude when an og.Season sets the path, else along og.DayNight's own.
+/// Either way DayNight.azimuth is the heading of due east, and the noon sun
+/// of the north stands a quarter turn on from it (the heading azimuth + 90,
+/// the way `tilt` leans the path).
+fn sun_at(d: &record::DayNight, season: Option<&SeasonNow>, hours: f64) -> Vec3 {
     // The sun's geometry is f32 arithmetic: the clock is rounded once here.
     let hours = hours as f32;
-    let look = match season {
+    match season {
         Some(s) => {
             let [east, up, south] = s.sun(hours);
             let turn = glam::Quat::from_rotation_y((d.azimuth - 90.0).to_radians());
-            og_render::day_night_under(turn * Vec3::new(east, up, -south))
+            (turn * Vec3::new(east, up, -south)).normalize_or(Vec3::Y)
         }
-        None => og_render::day_night(hours, d.tilt, d.azimuth),
-    };
-    // The moon opposite the sun (moon_direction zero).
-    look.with_moon(d.moon_size, d.moon_phase)
-}
-
-/// An enabled og.PhysicalSky as the renderer's atmosphere.
-fn physical_air(world: &World, layout: Option<&Layout>) -> Option<og_render::PhysicalAtmosphere> {
-    let p = read_resource::<record::PhysicalSky>(world, layout)?;
-    if !p.enabled {
-        return None;
+        None => og_render::sun_at_hour(hours, d.tilt, d.azimuth),
     }
-    let earth = og_render::PhysicalAtmosphere::EARTH;
-    Some(og_render::PhysicalAtmosphere {
-        rayleigh: earth.rayleigh * p.air_density.max(0.0),
-        mie: earth.mie * p.haze.max(0.0),
-        mie_absorption: earth.mie_absorption * p.haze.max(0.0),
-        ozone: earth.ozone * p.ozone.max(0.0),
-        ground_albedo: rgb(&p.ground_albedo),
-        altitude: p.altitude.max(0.0),
-        night: rgb(&p.night),
-        ..earth
-    })
 }
 
-/// The fog's tint from the day-night cycle (its colour, and its sun's
-/// when the cycle gives one), for the fog drawn after the sky.
-pub(super) type FogTint = Option<(Vec3, Option<Vec3>)>;
-
-/// The sky, its light and its clouds into `scene`.
+/// The sky's clouds and aurora into `scene` (`crate::present::extract::
+/// frame::lights` put the sky and its sun in place with the key light).
 pub(super) fn extract(
     world: &World,
     scene: &mut og_render::RenderScene,
     layouts: &AtmoLayouts,
     world_wind: WorldWind,
-) -> FogTint {
-    // No twilight adaptation unless the day-night cycle sets one below.
-    scene.atmosphere.adaptation = 1.0;
+) {
     scene.atmosphere.leaves = leaf_calendar(world, layouts.season.as_ref());
-    // The physical sky: alone, towards the directional light drawn.
-    let air = physical_air(world, layouts.physical_sky.as_ref());
-    if let Some(air) = air {
-        let dir = scene
-            .lighting
-            .light
-            .direction_to_light
-            .normalize_or(Vec3::Y);
-        let sun = Vec3::new(1.0, 0.97, 0.93);
-        let look = SkyLook {
-            physical: Some(air),
-            sun_size: SkyLook::PHYSICAL_SUN_SIZE,
-            sun_intensity: SkyLook::PHYSICAL_SUN_INTENSITY,
-            ..SkyLook::DEFAULT
-        };
-        scene.lighting.environment.sky = ProceduralSky {
-            sun_direction: dir,
-            sun_color: sun,
-            look: Some(look),
-        };
-        scene.lighting.environment.background = Background::Procedural {
-            sun_direction: dir,
-            sun_color: sun,
-        };
-    }
 
-    // The sky: a chosen look, drawn per pixel and lit by.
-    if let Some(s) = read_resource::<record::Sky>(world, layouts.sky.as_ref())
-        && s.enabled
-    {
-        let look = SkyLook {
-            zenith: rgb(&s.zenith),
-            horizon: rgb(&s.horizon),
-            ground: rgb(&s.ground),
-            sun_size: s.sun_size,
-            sun_intensity: s.sun_intensity,
-            glow: s.glow,
-            glow_power: s.glow_power,
-            stars: s.stars,
-            brightness: s.brightness,
-            moon_size: s.moon_size,
-            moon_phase: s.moon_phase,
-            moon_intensity: s.moon_intensity,
-            moon_color: rgb(&s.moon_color),
-            moon_direction: s.moon_direction,
-            physical: air,
-        };
-        // A zero sunDirection follows the light the frame is lit by (the
-        // directional light `lights` drew, og_render::key_light; the
-        // built-in sun with none): the sun stands where the light comes from.
-        let dir = s
-            .sun_direction
-            .try_normalize()
-            .or_else(|| scene.lighting.light.direction_to_light.try_normalize())
-            .unwrap_or(Vec3::Y);
-        let sun = rgb(&s.sun_color);
-        scene.lighting.environment.sky = ProceduralSky {
-            sun_direction: dir,
-            sun_color: sun,
-            look: Some(look),
-        };
-        scene.lighting.environment.background = Background::Procedural {
-            sun_direction: dir,
-            sun_color: sun,
-        };
-    }
-
-    // The day-night cycle: light, sky and ambient from the clock.
-    let mut fog_tint = None;
-    if let Some(DayNightNow { d, look, .. }) = day_night_now(
-        world,
-        layouts.day_night.as_ref(),
-        layouts.physical_sky.as_ref(),
-        layouts.season.as_ref(),
-    ) {
-        // Background, Sky-View LUT and environment use the same clock as
-        // the key light. A separately stepped sky left daylight in the
-        // terrain's ambient while the background was already in twilight.
-        scene.lighting.environment.intensity *= look.ambient;
-        scene.atmosphere.adaptation = look.adaptation;
-        scene.lighting.environment.sky = ProceduralSky {
-            sun_direction: look.sun_direction,
-            sun_color: look.sun_color,
-            look: Some(look.sky),
-        };
-        scene.lighting.environment.background = Background::Procedural {
-            sun_direction: look.sun_direction,
-            sun_color: look.sun_color,
-        };
-        if d.tint_fog {
-            fog_tint = Some((look.fog_color, look.fog_sun));
-        }
-    }
-
-    // Clouds over the procedural sky (they bring the built-in one when no
-    // sky resource drew it), dimming the light by their cover.
+    // The clouds in the sky (or over an environment map), dimming the light
+    // by their cover.
     scene.atmosphere.clouds = read_resource::<record::Clouds>(world, layouts.clouds.as_ref())
         .filter(|c| c.enabled)
         .map(|c| {
@@ -324,34 +202,13 @@ pub(super) fn extract(
             red: rgb(&a.red_color),
             nitrogen: rgb(&a.nitrogen_color),
         });
-    if scene.atmosphere.aurora.is_some()
-        && scene.atmosphere.clouds.is_none()
-        && !matches!(scene.lighting.background(), Background::Procedural { .. })
+    // Clouds and the aurora over a plain colour bring the sky with them; an
+    // environment map keeps its picture, the clouds drawn over it.
+    if (scene.atmosphere.aurora.is_some() || scene.atmosphere.clouds.is_some())
+        && matches!(scene.lighting.background(), Background::Color(_))
     {
-        let dir = scene
-            .lighting
-            .light
-            .direction_to_light
-            .normalize_or(Vec3::Y);
-        scene.lighting.environment.background = Background::Procedural {
-            sun_direction: dir,
-            sun_color: scene.lighting.environment.sky.sun_color,
-        };
+        scene.lighting.environment.background = Background::Procedural;
     }
-    if scene.atmosphere.clouds.is_some()
-        && !matches!(scene.lighting.background(), Background::Procedural { .. })
-    {
-        let dir = scene
-            .lighting
-            .light
-            .direction_to_light
-            .normalize_or(Vec3::Y);
-        scene.lighting.environment.background = Background::Procedural {
-            sun_direction: dir,
-            sun_color: scene.lighting.environment.sky.sun_color,
-        };
-    }
-    fog_tint
 }
 
 #[cfg(not(feature = "publish"))]
@@ -359,15 +216,14 @@ fn xyz(v: Vec3) -> Value {
     json!([v.x, v.y, v.z])
 }
 
-/// What the probe's `get` answers for records og.DayNight drives (the
+/// What the probe's `get` answers for records the sky drives (the
 /// `og_probe::DeriveFn` the runtime installs): og.DayNight gains the clock
 /// (`hours`, `toSun`) and the light drawn (`toLight`, `lightColor`,
 /// `lightIntensity`: the key light, `crate::present::key_light`, of which
-/// the cycle's sun and moon are candidates); the og.DirectionalLight it
-/// drives (the one the key light would draw without it) is answered with
-/// the colour and intensity it is drawn with, `toLight` (the unit vector
-/// towards the light drawn, which replaces the entity's -Z) and
-/// `drivenBy`; every og.DirectionalLight gains `keyShare`, its share of
+/// the sky's sun and moon are candidates); the og.DirectionalLight the
+/// sky's sun stands for is answered with the colour and intensity it is
+/// drawn with (after the air), `toLight` (the unit vector towards the light
+/// drawn, which replaces the entity's -Z) and `drivenBy`; every og.DirectionalLight gains `keyShare`, its share of
 /// the light drawn (1 drawn alone, between 0 and 1 while two hand over, 0
 /// left out); og.Season is answered with og.atmosphere.season's fields,
 /// its `day` the date drawn and the air's temperature now as
@@ -404,7 +260,6 @@ pub(crate) fn derive(
     let now = day_night_now(
         world,
         layouts.get("og.DayNight"),
-        layouts.get("og.PhysicalSky"),
         layouts.get(crate::bind::season::STATE),
     );
     if now.is_none() && entity.is_none() {
@@ -413,9 +268,13 @@ pub(crate) fn derive(
     let stage = crate::present::key_light::Layouts {
         directional: layouts.get("og.DirectionalLight"),
         day_night: layouts.get("og.DayNight"),
-        physical_sky: layouts.get("og.PhysicalSky"),
+        sky: layouts.get("og.Sky"),
         season: layouts.get(crate::bind::season::STATE),
     };
+    // Whether the world draws its sky (RenderSettings.sky; a world that
+    // never sets it, the 3D default).
+    let sky = read_resource::<record::RenderSettings>(world, layouts.get("og.RenderSettings"))
+        .is_none_or(|r| r.sky);
     let mut h = crate::present::extract::Hierarchy::of(world);
     let Some(key) = crate::present::key_light::key(
         world,
@@ -423,6 +282,7 @@ pub(crate) fn derive(
         &mut |e| h.world_of(e),
         og_render::DirectionalLight::default(),
         baked,
+        sky,
     ) else {
         return;
     };
@@ -446,12 +306,12 @@ pub(crate) fn derive(
             fields.insert("color".into(), color);
             fields.insert("intensity".into(), json!(light.intensity));
             fields.insert("toLight".into(), xyz(to_light));
-            fields.insert("drivenBy".into(), json!("og.DayNight"));
+            fields.insert("drivenBy".into(), json!("og.Sky"));
         }
         None => {
-            let Some(now) = now else { return };
-            fields.insert("hours".into(), json!(now.hours));
-            fields.insert("toSun".into(), xyz(now.look.sun_direction));
+            let Some((hours, sun)) = now else { return };
+            fields.insert("hours".into(), json!(hours));
+            fields.insert("toSun".into(), xyz(sun));
             fields.insert("toLight".into(), xyz(to_light));
             fields.insert("lightColor".into(), xyz(light.color));
             fields.insert("lightIntensity".into(), json!(light.intensity));

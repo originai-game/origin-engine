@@ -132,11 +132,12 @@ fn apply_decals(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, albedo: vec3<f32>, 
     let emissive = bitcast<vec4<f32>>(decal_data[b + 7u]);
     let normal_rect = bitcast<vec4<f32>>(decal_data[b + 8u]);
     let t = vec2<f32>(local.x + 0.5, 0.5 - local.y);
-    var texel = vec4<f32>(1.0);
+    // A record without an image has a region below 0: a soft round mark
+    // of its colour, fading over the outer two fifths of its radius. The
+    // atlas is sRGB: its colour is read, filtered, as light.
+    var texel = vec4<f32>(1.0, 1.0, 1.0, 1.0 - smoothstep(0.3, 0.5, length(t - vec2<f32>(0.5))));
     let gx = (inv * vec4<f32>(dpx, 0.0)).xy * vec2<f32>(1.0, -1.0);
     let gy = (inv * vec4<f32>(dpy, 0.0)).xy * vec2<f32>(1.0, -1.0);
-    // A record without an image has a region below 0. The atlas is sRGB:
-    // its colour is read, filtered, as light.
     if (fx.decal_info.y > 0.5 && uv_rect.x >= 0.0) {
       texel = decal_sample(uv_rect, t, gx, gy);
     }

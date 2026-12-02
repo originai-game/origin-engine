@@ -1,7 +1,7 @@
 //! The frame's encoder, and the compute nodes the graph begins with
 //! (pre_graph.rs): the crowds' cull, GPU culling's counts' copy, the wind
-//! and trample steps, the water's fields, the trails, the aurora's
-//! footprint, the visual meshes, the surfaces, the terrain levels'
+//! and trample steps, the water's fields, the trails, the Sky-View
+//! LUT, the visual meshes, the surfaces, the terrain levels'
 //! corners, the grass blades and the scattered copies, each encoded when
 //! execute.rs reaches it.
 
@@ -23,7 +23,7 @@ pub(super) struct PreGraphInputs<'a> {
     pub joint_matrices: &'a [[[f32; 4]; 4]],
     pub prev_joint_matrices: &'a [[[f32; 4]; 4]],
     pub terrain_draws: &'a [terrain::TerrainDraw],
-    pub grass_frame: &'a grass::GrassFrame,
+    pub grass_frame: &'a blades::GrassFrame,
     pub cover_frame: &'a crate::systems::cover::field::CoverFieldFrame,
     /// The frame's batches: which simulated surfaces it draws.
     pub batches: &'a [Batch],
@@ -125,9 +125,8 @@ impl Renderer {
                 }
                 Vec::new()
             }
-            // The aurora's footprint and physical Sky-View LUT, before any pass reads the sky.
-            FramePass::Aurora => {
-                self.sky.aurora_map.encode(encoder);
+            // The physical Sky-View LUT, before any pass reads the sky.
+            FramePass::SkyLut => {
                 self.sky.sky_lut.encode(encoder);
                 Vec::new()
             }

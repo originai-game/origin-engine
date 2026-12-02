@@ -111,5 +111,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-nextsoft01/textures/SaintArrow"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

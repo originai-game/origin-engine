@@ -150,17 +150,24 @@ fn foam_cells(level: u32, local: vec2<i32>, ts: f32) -> vec3<f32> {
   return out;
 }
 
-// The shore trains' foam at a point of the seabed `sh`: their crests where they break (water_foam.wgsl
-// foam_breaking), rolling on to the beach as bores, and their swash's front where its run-up's water meets the
-// beach, with the thin, churned film behind it.
-fn foam_shore(sh: Shoal) -> f32 {
+// The shore trains' foam at a point of the seabed `sh` (`world` its absolute xz): the white water of their breaking
+// crests (shore_surf), uneven along each crest (the roller breaks harder in places), so the foam they leave behind as
+// they roll on to the beach lies in patches and streaks; and, where their swash runs over the beach, a thin line along
+// its front (the water there a few centimetres deep) with the churned film of the uprush behind it.
+fn foam_shore(sh: Shoal, world: vec2<f32>) -> f32 {
   let t = water.waves.trains;
   if (sh.inside <= 0.0 || t.z <= 0.0) { return 0.0; }
-  let surf = foam_breaking(sh.depth) * smoothstep(0.2, 0.9, sin(sh.phase)) * step(0.0, sh.depth);
+  let uneven = grad_noise2(world * 0.15, 41u) * 0.7 + grad_noise2(world * 0.6, 43u) * 0.3;
+  let surf = shore_surf(sh) * smoothstep(-0.35, 0.35, uneven);
   var swash = 0.0;
   if (sh.run_up > 0.0) {
-    let film = sh.run_up * swash_level(t.w) + sh.depth;
-    swash = max(0.9 * (1.0 - smoothstep(0.0, 0.12, abs(film))), 0.35 * smoothstep(0.0, 0.05, film) * (1.0 - smoothstep(0.1, 0.4, film)));
+    let phase = t.w + sh.wander;
+    let film = sh.run_up * swash_level(phase) - sh.bed;
+    // The uprush: the third of a period after the bore arrives (swash_level's).
+    let uprush = select(0.0, 1.0, fract((0.5 * PI - phase) / (2.0 * PI)) < 0.35);
+    let front = smoothstep(0.0, 0.01, film) * (1.0 - smoothstep(0.02, 0.06, film));
+    let churn = 0.25 * uprush * smoothstep(0.0, 0.02, film) * (1.0 - smoothstep(0.08, 0.25, film));
+    swash = max(0.7 * front, churn);
   }
   return clamp(max(surf, swash) * sh.inside, 0.0, 1.0);
 }
@@ -213,8 +220,8 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
     var zone = 0.0;
     if (water.step.wind.w > 0.5) {
       let sh = shoaling(p);
-      inject = max(inject, foam_shore(sh) * open);
-      zone = foam_breaking(sh.depth) * sh.inside;
+      inject = max(inject, foam_shore(sh, (vec2<f32>(g) + 0.5) * ts) * open);
+      zone = sh.breaking;
     }
     if (water.step.wind.z > 0.5) {
       // The whitecaps, the seabed's surf zone left to the surf (the shoaled crests all bunch there).

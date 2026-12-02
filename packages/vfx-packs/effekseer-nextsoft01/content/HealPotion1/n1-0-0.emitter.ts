@@ -66,5 +66,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-nextsoft01/textures/t0002"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

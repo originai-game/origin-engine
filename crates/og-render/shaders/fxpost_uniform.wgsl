@@ -14,12 +14,6 @@ struct FxPost {
   dof: vec4<f32>,             // x: focus distance, y: focus range, z: max blur (full-res px), w: falloff
   dof2: vec4<f32>,            // x: taps, y: tilt-shift band (0 by depth), z: 1 when the lit image's alpha is the tone-mapped fraction (drawn-as-given pixels stay sharp)
   mb: vec4<f32>,              // x: shutter, y: samples, z: max px, w: as dof2.z
-  god: vec4<f32>,             // xy: sun uv, z: decay, w: density
-  god2: vec4<f32>,            // x: samples, y: 1 when the sun is in front, z: intensity, w: sky threshold
-  god_tint: vec4<f32>,
-  // The god rays' sun (sun_and_post.rs god_sun): [0] its radiance at its middle (rgb, unexposed) and the drawn
-  // disc's luminance there (w, 0: not read off the frame); [1] x its radius, y the drawn disc's (height units; 0: none), z the sun's own radiance (luminance).
-  god_sun: array<vec4<f32>, 2>,
   bands: vec4<f32>,           // x: depth bands (0: none), y: near, z: far, w: flatten
   bands_near: vec4<f32>,      // the nearest band's colour (linear)
   bands_far: vec4<f32>,       // the farthest band's colour (linear)
@@ -27,7 +21,7 @@ struct FxPost {
   blur2: vec4<f32>,           // x: taps, yz: directional's offset (uv) at t = 1
   gi0: vec4<f32>,             // screen-space GI (ssgi.wgsl): x max distance, y thickness, z intensity (0: off), w steps
   gi1: vec4<f32>,             // x: rays, y: the noise's frame (ssgi.rs noise_offset), z: 1 with last frame's lit image (tex_a), w: the occlusion from 0 the rays, 1 GTAO, 2 SSAO
-  gi2: vec4<f32>,             // x: hit occlusion, yz: current raster -> previous lit UV offset (apart from velocity), w: 1 when the denoiser's history is last frame's (gi_denoise.wgsl)
+  gi2: vec4<f32>,             // x: unused, yz: current raster -> previous lit UV offset (apart from velocity), w: 1 when the denoiser's history is last frame's (gi_denoise.wgsl)
   // Fog of war (post/sight.rs): row 0 the map's min corner in its plane
   // (from the frame's origin) and 1 over its extent, row 1 the unseen's
   // colour and how much of the scene shows where it is only explored, row

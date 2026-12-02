@@ -23,7 +23,7 @@ pub(crate) struct BodyGpu {
     /// waves' exposure (1 for a sea).
     pub wind: [f32; 4],
     /// x 1 with the planar reflection, y 1 in the prepass (the screen's
-    /// reflections traced for it), z one over the twilight's adaptation, w
+    /// reflections traced for it), z unused, w
     /// the mips of the scene's copy past its first the refraction blurs by.
     pub look: [f32; 4],
     /// x how agitated (0..1), y the waves' significant height (m), z a
@@ -36,8 +36,6 @@ pub(crate) struct BodyGpu {
     pub screen: [f32; 4],
     /// The camera's unjittered view projection now and a frame earlier.
     pub motion: [[[f32; 4]; 4]; 2],
-    /// rgb the fog under the surface's colour, w its density (1/m).
-    pub under: [f32; 4],
 }
 
 /// `FormBlock` in water_surface.wgsl.
@@ -94,8 +92,6 @@ pub(crate) struct BodyLook {
     pub screen: (u32, u32),
     /// The world's wind (og.Wind): a lake's and a river's.
     pub wind: Option<crate::Wind>,
-    /// One over the twilight's adaptation (`RenderScene::adaptation`).
-    pub unadapted: f32,
     /// The camera's unjittered view projection now and a frame earlier.
     pub motion: [glam::Mat4; 2],
     /// The water's clock (s, the tick's) and the frame's step (s).
@@ -103,8 +99,6 @@ pub(crate) struct BodyLook {
     pub dt: f32,
     /// The scene's copy's mips past its first the refraction blurs by.
     pub blur_mips: u32,
-    /// The directional light (the fog under the surface is lit by it).
-    pub light: crate::DirectionalLight,
 }
 
 /// Body `body`'s own block with its `waves` (its block of the composer):
@@ -175,7 +169,6 @@ pub(crate) fn body_gpu(
         WaterForm::River(_) => glam::Mat4::IDENTITY,
         _ => body.transform,
     };
-    let (fog, density) = super::underwater::fog_colour(body, &look.light);
     BodyGpu {
         model: model.to_cols_array_2d(),
         inverse: model.inverse().to_cols_array_2d(),
@@ -187,13 +180,12 @@ pub(crate) fn body_gpu(
         look: [
             f32::from(u8::from(planar)),
             f32::from(u8::from(traced)),
-            look.unadapted,
+            0.0,
             look.blur_mips as f32,
         ],
         agitation,
         clock: [clock(look.seconds), look.dt, level, 0.0],
         screen: [w, h, 1.0 / w.max(1.0), 1.0 / h.max(1.0)],
         motion: look.motion.map(|m| m.to_cols_array_2d()),
-        under: fog.extend(density).to_array(),
     }
 }

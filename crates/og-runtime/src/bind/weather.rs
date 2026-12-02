@@ -1,28 +1,34 @@
 //! og.weather (the R4 round): og.Weather drawn and og.WeatherState
 //! simulated in the tick. The weather drawn (og.Weather's readonly fields,
-//! `og_env::weather::Falling`) follows the game's kind and intensity over
-//! og.Weather.change, so a switch builds the new weather as the old one
-//! thins out; the ground (wetness, puddles, lying snow and dust) follows
-//! the weather drawn, and lightning strikes at random ticks from a stream
-//! forked from og.Rng and kept in the state, so a replay, a restore and
-//! every host strike alike. og.WeatherState and og.LightningStrike are lazy
+//! `og_env::weather::DrawnWeather`) follows the game's kind, intensity and
+//! overrides over og.Weather.change, so a switch builds the new weather as
+//! the old one thins out and each physical fact (cover, visibility,
+//! precipitation, wind, gusts, lightning) moves on its own; the ground
+//! (wetness, puddles, lying snow and dust) follows the weather drawn, and
+//! its lightning strikes at random ticks from a stream forked from og.Rng
+//! and kept in the state, so a replay, a restore and every host strike
+//! alike, each strike telling how far from og.Camera it landed and how late
+//! its thunder comes. og.WeatherState and og.LightningStrike are lazy
 //! (crate::engine::lazy): until a game names one, this system draws the
-//! weather alone and the world keeps its type table. Plain f32 arithmetic
-//! only (no transcendental functions), so every host computes the same
+//! weather alone and the world keeps its type table. The records are
+//! written field by field in their packed bytes. Plain f32 arithmetic and
+//! og-core's deterministic functions only, so every host computes the same
 //! bits.
 
-use crate::host::codec::Layout;
-use crate::host::wire::record;
+use crate::host::codec::{Kind, Layout};
+use crate::host::wire::{self, record};
 use glam::Vec3;
 use og_ecs::{SchemaId, SystemContext, SystemDesc, World};
-use og_env::weather::{Falling, Ground, Rates, disc, step};
-use serde_json::json;
+use og_env::weather::{
+    DrawnWeather, Ground, Rates, WeatherFacts, WeatherKind, disc, step, thunder_delay,
+};
 use std::collections::BTreeMap;
 
 pub(crate) const STATE: &str = "og.WeatherState";
 pub(crate) const STRIKE: &str = "og.LightningStrike";
 pub(crate) const SYSTEM: &str = "og.weather";
 const WEATHER: &str = "og.Weather";
+const CAMERA: &str = "og.Camera";
 /// og.WeatherState and its event, registered together (crate::engine::lazy).
 pub(crate) const RECORDS: [&str; 2] = [STATE, STRIKE];
 
@@ -41,11 +47,194 @@ fn rates(state: &record::WeatherState) -> Rates {
     }
 }
 
+/// og.Weather.kind as the weather's.
+pub(crate) fn kind(k: wire::WeatherKind) -> WeatherKind {
+    match k {
+        wire::WeatherKind::Clear => WeatherKind::Clear,
+        wire::WeatherKind::Fair => WeatherKind::Fair,
+        wire::WeatherKind::Cloudy => WeatherKind::Cloudy,
+        wire::WeatherKind::Overcast => WeatherKind::Overcast,
+        wire::WeatherKind::Fog => WeatherKind::Fog,
+        wire::WeatherKind::Drizzle => WeatherKind::Drizzle,
+        wire::WeatherKind::Rain => WeatherKind::Rain,
+        wire::WeatherKind::Storm => WeatherKind::Storm,
+        wire::WeatherKind::Snow => WeatherKind::Snow,
+        wire::WeatherKind::Blizzard => WeatherKind::Blizzard,
+        wire::WeatherKind::Dust => WeatherKind::Dust,
+        wire::WeatherKind::Sandstorm => WeatherKind::Sandstorm,
+    }
+}
+
+/// og.Weather's overrides (0: the kind's).
+fn overrides(w: &record::Weather) -> WeatherFacts {
+    WeatherFacts {
+        cover: w.cover,
+        visibility: w.visibility,
+        precipitation: w.precipitation,
+        wind: w.wind,
+        gust: w.gust,
+        lightning: w.lightning,
+    }
+}
+
+/// The weather og.Weather draws: its readonly fields, or before the first
+/// tick wrote them, the game's weather as it is.
+pub(crate) fn drawn(w: &record::Weather) -> DrawnWeather {
+    if w.drawn_intensity < 0.0 {
+        return DrawnWeather::now(kind(w.kind), w.intensity, &overrides(w));
+    }
+    DrawnWeather {
+        kind: kind(w.drawn_kind),
+        intensity: w.drawn_intensity,
+        fading_kind: kind(w.fading_kind),
+        fading_intensity: w.fading_intensity,
+        settling: w.settling,
+        facts: WeatherFacts {
+            cover: w.drawn_cover,
+            visibility: w.drawn_visibility,
+            precipitation: w.drawn_precipitation,
+            wind: w.drawn_wind,
+            gust: w.drawn_gust,
+            lightning: w.drawn_lightning,
+        },
+    }
+}
+
+/// Where a field of `kind` lies in a record's packed bytes.
+fn offset(layout: &Layout, key: &str, kind: Kind) -> Result<usize, String> {
+    match layout.slot(key) {
+        Some((f, at)) if f.kind == kind => Ok(at),
+        Some((f, _)) => Err(format!(
+            "'{}.{key}' is a {:?}, not a {kind:?}",
+            layout.schema, f.kind
+        )),
+        None => Err(format!("'{}' has no field '{key}'", layout.schema)),
+    }
+}
+
+/// `words` written little-endian at `at` in `bytes`.
+fn put(bytes: &mut [u8], at: usize, words: &[u32]) {
+    for (i, w) in words.iter().enumerate() {
+        bytes[at + 4 * i..at + 4 * i + 4].copy_from_slice(&w.to_le_bytes());
+    }
+}
+
+fn vec3(v: Vec3) -> [u32; 3] {
+    [v.x.to_bits(), v.y.to_bits(), v.z.to_bits()]
+}
+
+/// og.Weather's drawn fields' offsets.
+struct WeatherSlots {
+    drawn_kind: usize,
+    drawn_intensity: usize,
+    fading_kind: usize,
+    fading_intensity: usize,
+    settling: usize,
+    cover: usize,
+    visibility: usize,
+    precipitation: usize,
+    wind: usize,
+    gust: usize,
+    lightning: usize,
+}
+
+impl WeatherSlots {
+    fn of(l: &Layout) -> Result<WeatherSlots, String> {
+        Ok(WeatherSlots {
+            drawn_kind: offset(l, "drawnKind", Kind::Enum)?,
+            drawn_intensity: offset(l, "drawnIntensity", Kind::F32)?,
+            fading_kind: offset(l, "fadingKind", Kind::Enum)?,
+            fading_intensity: offset(l, "fadingIntensity", Kind::F32)?,
+            settling: offset(l, "settling", Kind::F32)?,
+            cover: offset(l, "drawnCover", Kind::F32)?,
+            visibility: offset(l, "drawnVisibility", Kind::F32)?,
+            precipitation: offset(l, "drawnPrecipitation", Kind::F32)?,
+            wind: offset(l, "drawnWind", Kind::F32)?,
+            gust: offset(l, "drawnGust", Kind::F32)?,
+            lightning: offset(l, "drawnLightning", Kind::F32)?,
+        })
+    }
+
+    fn write(&self, bytes: &mut [u8], d: &DrawnWeather) {
+        let f = |x: f32| [x.to_bits()];
+        put(bytes, self.drawn_kind, &[d.kind.index()]);
+        put(bytes, self.drawn_intensity, &f(d.intensity));
+        put(bytes, self.fading_kind, &[d.fading_kind.index()]);
+        put(bytes, self.fading_intensity, &f(d.fading_intensity));
+        put(bytes, self.settling, &f(d.settling));
+        put(bytes, self.cover, &f(d.facts.cover));
+        put(bytes, self.visibility, &f(d.facts.visibility));
+        put(bytes, self.precipitation, &f(d.facts.precipitation));
+        put(bytes, self.wind, &f(d.facts.wind));
+        put(bytes, self.gust, &f(d.facts.gust));
+        put(bytes, self.lightning, &f(d.facts.lightning));
+    }
+}
+
+/// og.WeatherState's written fields' offsets.
+struct StateSlots {
+    wetness: usize,
+    puddles: usize,
+    snow_depth: usize,
+    dust: usize,
+    strikes: usize,
+    last_strike: usize,
+    strike_position: usize,
+    stream: usize,
+}
+
+impl StateSlots {
+    fn of(l: &Layout) -> Result<StateSlots, String> {
+        Ok(StateSlots {
+            wetness: offset(l, "wetness", Kind::F32)?,
+            puddles: offset(l, "puddles", Kind::F32)?,
+            snow_depth: offset(l, "snowDepth", Kind::F32)?,
+            dust: offset(l, "dust", Kind::F32)?,
+            strikes: offset(l, "strikes", Kind::U32)?,
+            last_strike: offset(l, "lastStrike", Kind::U32)?,
+            strike_position: offset(l, "strikePosition", Kind::Vector3)?,
+            stream: offset(l, "stream", Kind::U32)?,
+        })
+    }
+}
+
+/// og.LightningStrike's fields' offsets, and its bytes with every field at
+/// its default.
+struct StrikeSlots {
+    blank: Vec<u8>,
+    position: usize,
+    strike: usize,
+    distance: usize,
+    thunder_delay: usize,
+}
+
+impl StrikeSlots {
+    fn of(l: &Layout) -> Result<StrikeSlots, String> {
+        Ok(StrikeSlots {
+            blank: l.encode(None, None)?,
+            position: offset(l, "position", Kind::Vector3)?,
+            strike: offset(l, "strike", Kind::U32)?,
+            distance: offset(l, "distance", Kind::F32)?,
+            thunder_delay: offset(l, "thunderDelay", Kind::F32)?,
+        })
+    }
+}
+
+/// What og.weather reads and writes: the layouts and their fields' offsets,
+/// resolved once.
+struct Records {
+    weather: (SchemaId, Layout, WeatherSlots),
+    state: (Layout, StateSlots),
+    strike: StrikeSlots,
+    camera: Option<Layout>,
+}
+
 /// Schedules og.weather, after the game's systems (it is added after
 /// them): the weather they set this tick is drawn from it, the first tick
 /// taking it as it is, and they read the state and strikes it left. It
-/// writes og.Weather's drawn fields, and is granted og.WeatherState and
-/// og.LightningStrike when a game names them ([`enable`]).
+/// writes og.Weather's drawn fields, reads og.Camera where a strike is
+/// heard, and is granted og.WeatherState and og.LightningStrike when a
+/// game names them ([`enable`]).
 pub(crate) fn install(world: &mut World, layouts: &BTreeMap<String, Layout>) -> Result<(), String> {
     let (Some(state), Some(strike), Some(weather)) = (
         layouts.get(STATE).cloned(),
@@ -58,10 +247,23 @@ pub(crate) fn install(world: &mut World, layouts: &BTreeMap<String, Layout>) -> 
     let Ok(weather_id) = world.id_by_name(WEATHER) else {
         return Ok(());
     };
-    let rng = <og_core::Rng as og_core::Reflect>::NAME;
-    let reads = world
-        .id_by_name(rng)
-        .map_or(vec![], |_| vec![rng.to_string()]);
+    let mut reads = vec![];
+    for name in [<og_core::Rng as og_core::Reflect>::NAME, CAMERA] {
+        if world.id_by_name(name).is_ok() {
+            reads.push(name.to_string());
+        }
+    }
+    let camera = reads
+        .iter()
+        .any(|r| r == CAMERA)
+        .then(|| layouts.get(CAMERA).cloned())
+        .flatten();
+    let records = Records {
+        weather: (weather_id, weather.clone(), WeatherSlots::of(&weather)?),
+        state: (state.clone(), StateSlots::of(&state)?),
+        strike: StrikeSlots::of(&strike)?,
+        camera,
+    };
     world
         .add_system(
             SystemDesc {
@@ -70,7 +272,7 @@ pub(crate) fn install(world: &mut World, layouts: &BTreeMap<String, Layout>) -> 
                 writes: vec![WEATHER.into()],
                 ..Default::default()
             },
-            move |ctx| run(ctx, &state, &strike, (weather_id, &weather)),
+            move |ctx| run(ctx, &records),
         )
         .map_err(|e| e.reason().to_string())
 }
@@ -80,67 +282,52 @@ pub(crate) fn enable(world: &mut World, name: &str) -> og_core::Result<()> {
     world.grant(SYSTEM, &[name])
 }
 
-/// The weather og.Weather draws: its readonly fields, or before the first
-/// tick wrote them, the game's weather as it is.
-pub(crate) fn drawn(w: &record::Weather) -> Falling {
-    if w.drawn_intensity < 0.0 {
-        return Falling::now(w.kind, w.intensity);
-    }
-    Falling {
-        kind: w.drawn_kind,
-        intensity: w.drawn_intensity,
-        fading_kind: w.fading_kind,
-        fading_intensity: w.fading_intensity,
-        settling: w.settling,
-    }
-}
-
 /// One tick of og.Weather's drawn weather towards the game's: written back
 /// only when it moved.
-fn draw(
-    ctx: &mut SystemContext<'_>,
-    (id, layout): (SchemaId, &Layout),
-    dt: f32,
-) -> Result<Falling, String> {
-    let bytes = ctx.resource_bytes(id).map_err(|e| e.to_string())?;
+fn draw(ctx: &mut SystemContext<'_>, records: &Records, dt: f32) -> Result<DrawnWeather, String> {
+    let (id, layout, slots) = &records.weather;
+    let mut bytes = ctx.resource_bytes(*id).map_err(|e| e.to_string())?;
     let w: record::Weather = layout.read(&bytes)?;
+    let was = drawn(&w);
     let next = if w.drawn_intensity < 0.0 {
-        drawn(&w)
+        was
     } else {
-        drawn(&w).follow(w.kind, w.intensity, w.change, dt)
+        was.follow(kind(w.kind), w.intensity, &overrides(&w), w.change, dt)
     };
-    if w.drawn_intensity >= 0.0 && next == drawn(&w) {
+    if w.drawn_intensity >= 0.0 && next == was {
         return Ok(next);
     }
-    let mut s = layout.decode(&bytes);
-    s["drawnKind"] = json!(next.kind);
-    s["drawnIntensity"] = json!(next.intensity);
-    s["fadingKind"] = json!(next.fading_kind);
-    s["fadingIntensity"] = json!(next.fading_intensity);
-    s["settling"] = json!(next.settling);
-    let out = layout.encode(Some(&bytes), Some(&s))?;
-    ctx.set_resource_bytes(id, &out)
+    slots.write(&mut bytes, &next);
+    ctx.set_resource_bytes(*id, &bytes)
         .map_err(|e| e.to_string())?;
     Ok(next)
 }
 
-fn run(
-    ctx: &mut SystemContext<'_>,
-    state: &Layout,
-    strike: &Layout,
-    weather: (SchemaId, &Layout),
-) -> og_core::Result<()> {
+/// Where og.Camera stands, the listener a strike is heard from (the world's
+/// origin without one).
+fn listener(ctx: &SystemContext<'_>, camera: Option<&Layout>) -> Vec3 {
+    camera
+        .and_then(|l| {
+            let id = ctx.id_by_name(CAMERA).ok()?;
+            let bytes = ctx.resource_bytes(id).ok()?;
+            l.read::<record::Camera>(&bytes).ok()
+        })
+        .map_or(Vec3::ZERO, |c| c.position)
+}
+
+fn run(ctx: &mut SystemContext<'_>, records: &Records) -> og_core::Result<()> {
     let invalid = |e: String| og_core::Error::new(og_core::ErrorKind::Invalid, e);
     let time = ctx.time();
-    let falling = draw(ctx, weather, time.dt()).map_err(invalid)?;
+    let drawn = draw(ctx, records, time.dt()).map_err(invalid)?;
     let Ok(id) = ctx.id_by_name(STATE) else {
         return Ok(());
     };
-    let bytes = ctx.resource_bytes(id)?;
-    let mut s = state.decode(&bytes);
+    let (state, slots) = &records.state;
+    let mut bytes = ctx.resource_bytes(id)?;
     let row = state
         .read::<record::WeatherState>(&bytes)
         .map_err(invalid)?;
+    let was = bytes.clone();
     let next = step(
         Ground {
             wetness: row.wetness,
@@ -149,14 +336,14 @@ fn run(
             dust: row.dust,
         },
         &rates(&row),
-        &falling,
+        &drawn,
         time.dt(),
     );
-    s["wetness"] = json!(next.wetness);
-    s["puddles"] = json!(next.puddles);
-    s["snowDepth"] = json!(next.snow_depth);
-    s["dust"] = json!(next.dust);
-    let rate = row.lightning.max(0.0);
+    put(&mut bytes, slots.wetness, &[next.wetness.to_bits()]);
+    put(&mut bytes, slots.puddles, &[next.puddles.to_bits()]);
+    put(&mut bytes, slots.snow_depth, &[next.snow_depth.to_bits()]);
+    put(&mut bytes, slots.dust, &[next.dust.to_bits()]);
+    let rate = drawn.facts.lightning.max(0.0);
     if rate > 0.0 {
         let mut rng = og_core::Rng::default();
         match row.stream {
@@ -171,20 +358,28 @@ fn run(
             let r = row.lightning_radius.max(0.0);
             let at = row.lightning_center + Vec3::new(x * r, 0.0, z * r);
             let n = row.strikes + 1;
-            s["strikes"] = json!(n);
-            s["lastStrike"] = json!(time.tick as u32);
-            s["strikePosition"] = json!({ "x": at.x, "y": at.y, "z": at.z });
+            put(&mut bytes, slots.strikes, &[n]);
+            put(&mut bytes, slots.last_strike, &[time.tick as u32]);
+            put(&mut bytes, slots.strike_position, &vec3(at));
             if let Ok(event) = ctx.id_by_name(STRIKE) {
-                let e = json!({ "position": { "x": at.x, "y": at.y, "z": at.z }, "strike": n });
-                let b = strike.encode(None, Some(&e)).map_err(invalid)?;
-                ctx.send_bytes(event, &b)?;
+                let s = &records.strike;
+                let distance = at.distance(listener(ctx, records.camera.as_ref()));
+                let mut e = s.blank.clone();
+                put(&mut e, s.position, &vec3(at));
+                put(&mut e, s.strike, &[n]);
+                put(&mut e, s.distance, &[distance.to_bits()]);
+                put(
+                    &mut e,
+                    s.thunder_delay,
+                    &[thunder_delay(distance).to_bits()],
+                );
+                ctx.send_bytes(event, &e)?;
             }
         }
-        s["stream"] = json!(rng.save());
+        put(&mut bytes, slots.stream, &[rng.save()]);
     }
-    let out = state.encode(Some(&bytes), Some(&s)).map_err(invalid)?;
-    if out != bytes {
-        ctx.set_resource_bytes(id, &out)?;
+    if bytes != was {
+        ctx.set_resource_bytes(id, &bytes)?;
     }
     Ok(())
 }

@@ -1,167 +1,15 @@
-//! Plants the cook grows (a checked `file.model` plant item, og-shape's
-//! `plant`): og-tests' assets/plants, the plant kinds (each asset a `kind`
-//! and nothing else, two with a colour of their own), cooked in a project
-//! of their own, the oak, the pine and the shrub with their impostors; the
-//! glade they are shown in; and every kind in one garden
-//! (`vegetation-plants`).
+//! The plants the cook grows ([`crate::stage::plants`]) in the glade they
+//! are shown in, and every kind in one garden (`vegetation-plants`).
 
 use crate::registry::GfxScene;
+use crate::stage::plants::{bundle, plant};
 use crate::stage::textures::hash01;
 use glam::{Mat4, Vec2, Vec3};
-use og_cook::runtime::Bundle;
 use og_render::{
-    Camera, Grass, GrassDraw, Impostor, MaterialHandle, MeshHandle, Projection, RenderScene,
-    StandardMaterial, Terrain, TerrainControl, TerrainData, TerrainLayer, TextureSource,
+    Camera, Grass, GrassDraw, Projection, RenderScene, Terrain, TerrainControl, TerrainData,
+    TerrainLayer,
 };
-use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
-
-/// The plants cooked once per process; each source owns its mesh options.
-const PLANTS: [&str; 14] = [
-    "oak",
-    "pine",
-    "bush",
-    "daisy",
-    "palm",
-    "birch",
-    "willow",
-    "bamboo",
-    "cactus",
-    "fern",
-    "reed",
-    "tulip",
-    "tulip-yellow",
-    "birch-autumn",
-];
-
-/// The plants' project, cooked once per process.
-fn cooked() -> Result<&'static PathBuf, String> {
-    static ROOT: OnceLock<Result<PathBuf, String>> = OnceLock::new();
-    ROOT.get_or_init(|| {
-        let mut files = Vec::new();
-        for name in PLANTS {
-            let file = format!("{name}.ts");
-            let text = crate::stage::assets::asset(&format!("plants/{file}"))?;
-            files.push((format!("content/plants/{file}"), text.into_owned()));
-        }
-        crate::stage::assets::cook("plants", files)
-    })
-    .as_ref()
-    .map_err(Clone::clone)
-}
-
-/// The cooked plants' bundle.
-pub(super) fn bundle() -> Result<Bundle, String> {
-    Bundle::open(&cooked()?.join("cooked")).map_err(|e| e.to_string())
-}
-
-/// A cooked plant in a scene: its parts (the wood first) and its impostor
-/// when it was cooked with one.
-pub(super) struct Plant {
-    pub(super) parts: Vec<(MeshHandle, MaterialHandle, Mat4)>,
-    /// Per part, its mesh's coarser levels ([`ScatterDraw::lods`]): the
-    /// cook's thinned leaves and simplified wood.
-    pub(super) levels: Vec<Levels>,
-    pub(super) level_materials: Vec<[Option<MaterialHandle>; 2]>,
-    pub(super) impostor: Option<Impostor>,
-}
-
-pub(super) type Levels = [Option<(MeshHandle, f32)>; 2];
-
-/// The cooked plant `name` added to `scene` as og-runtime adds a model.
-pub(super) fn plant(scene: &mut RenderScene, bundle: &Bundle, name: &str) -> Result<Plant, String> {
-    let id = format!("base/plants/{name}");
-    let model = bundle.load_model(&id).map_err(|e| format!("{id}: {e}"))?;
-    let texture = |t: &str| {
-        bundle
-            .load_texture(t)
-            .and_then(|t| t.to_texture_data())
-            .map_err(|e| format!("{t}: {e}"))
-    };
-    let textures: Vec<_> = model
-        .textures
-        .iter()
-        .map(|t| texture(&t.id))
-        .collect::<Result<_, _>>()?;
-    let sources: Vec<_> = textures.into_iter().map(TextureSource::Rgba).collect();
-    let (added, meshes) = model.add_to_shared(scene, &sources, None);
-    let parts = added.parts;
-    let level_materials = parts
-        .iter()
-        .map(|&(mesh, ..)| {
-            let mut materials = [None; 2];
-            if let Some(p) = meshes.iter().position(|&m| m == mesh) {
-                for (to, level) in materials
-                    .iter_mut()
-                    .zip(model.primitives[p].lods.iter().skip(1))
-                {
-                    *to = level.material.map(|m| added.materials[m]);
-                }
-            }
-            materials
-        })
-        .collect();
-    // Each part's own levels, as og-runtime gives a scattered model whose
-    // parts stand as made (terrain.rs `extract`).
-    let coarser = model.add_lod_levels(scene);
-    let levels = parts
-        .iter()
-        .map(|&(mesh, ..)| {
-            let mut levels = [None; 2];
-            let own = meshes.iter().position(|&m| m == mesh);
-            for (to, &level) in levels.iter_mut().zip(own.iter().flat_map(|&p| &coarser[p])) {
-                *to = Some(level);
-            }
-            levels
-        })
-        .collect();
-    // The card, as og-runtime makes it (assets.rs `insert_model`).
-    let impostor = match &model.impostor {
-        Some(i) => {
-            let albedo = scene.add_texture(texture(&i.albedo)?);
-            let normal = scene.add_texture(texture(&i.normal)?);
-            let atlas = match &i.material {
-                Some(m) => Some(scene.add_texture(texture(m)?)),
-                None => None,
-            };
-            let material = scene.add_standard_material(StandardMaterial {
-                map: albedo.slot(),
-                normalMap: normal.slot(),
-                roughnessMap: atlas.map_or(0, |a| a.slot()),
-                alphaTest: 0.5,
-                side: 2,
-                roughness: 0.85,
-                ..Default::default()
-            });
-            Some(Impostor {
-                material,
-                grid: i.grid.clamp(2, og_render::MAX_IMPOSTOR_GRID),
-                center: i.center,
-                radius: i.radius,
-                material_atlas: atlas.is_some(),
-                below: i.below,
-                trim: i.trim,
-                error: i.error,
-            })
-        }
-        None => None,
-    };
-    Ok(Plant {
-        parts,
-        levels,
-        level_materials,
-        impostor,
-    })
-}
-
-/// Where a card's texel covers one pixel of the capture (720 rows, 50
-/// degrees of them, the cook's 128 texel frame across the sphere): the
-/// nearest a card is as sharp as its mesh, 12 radii here.
-pub(super) fn card_distance(impostor: Impostor) -> f32 {
-    const ROWS: f32 = 720.0;
-    const FRAME: f32 = 128.0;
-    impostor.radius * ROWS / (FRAME * 25f32.to_radians().tan())
-}
+use std::sync::Arc;
 
 /// A glade's ground: a terrain 384 m square of the kit's grass, level
 /// within 60 m of the middle and easing down 2.5 m by its edge to meet the
@@ -301,9 +149,7 @@ pub fn plants(g: &mut GfxScene) -> Result<(), String> {
         let at = Mat4::from_translation(Vec3::new(d * a.cos(), -0.1, d * a.sin()))
             * Mat4::from_rotation_y(6.3 * hash01(k, 13))
             * Mat4::from_scale(Vec3::splat(0.8 + 0.5 * hash01(k, 14)));
-        for &(mesh, material, local) in &wood[(hash01(k, 15) < 0.5) as usize].parts {
-            scene.add_instance(mesh, material, at * local);
-        }
+        wood[(hash01(k, 15) < 0.5) as usize].place(&mut scene, at, 0.0);
     }
     let stand: [(&str, Vec3); 18] = [
         ("oak", Vec3::new(-17.0, 0.0, -6.0)),
@@ -326,11 +172,8 @@ pub fn plants(g: &mut GfxScene) -> Result<(), String> {
         ("birch-autumn", Vec3::new(5.0, 0.0, -9.0)),
     ];
     for (k, (name, at)) in stand.into_iter().enumerate() {
-        let p = plant(&mut scene, &bundle, name)?;
         let at = Mat4::from_translation(at) * Mat4::from_rotation_y(1.3 * k as f32);
-        for (mesh, material, local) in p.parts {
-            scene.add_instance(mesh, material, at * local);
-        }
+        plant(&mut scene, &bundle, name)?.place(&mut scene, at, 0.0);
     }
     // A patch of daisies left of the path, a bed of red and yellow tulips
     // right of it.
@@ -340,9 +183,7 @@ pub fn plants(g: &mut GfxScene) -> Result<(), String> {
         let at = Mat4::from_translation(Vec3::new(-9.0 + d * a.cos(), 0.0, 12.5 + d * a.sin()))
             * Mat4::from_rotation_y(6.3 * hash01(k, 3))
             * Mat4::from_scale(Vec3::splat(1.2 + 0.5 * hash01(k, 4)));
-        for &(mesh, material, local) in &daisy.parts {
-            scene.add_instance(mesh, material, at * local);
-        }
+        daisy.place(&mut scene, at, 0.0);
     }
     let tulips = [
         plant(&mut scene, &bundle, "tulip")?,
@@ -354,9 +195,7 @@ pub fn plants(g: &mut GfxScene) -> Result<(), String> {
             0.0,
             12.5 + 4.5 * hash01(k, 22),
         )) * Mat4::from_rotation_y(6.3 * hash01(k, 23));
-        for &(mesh, material, local) in &tulips[(hash01(k, 24) < 0.4) as usize].parts {
-            scene.add_instance(mesh, material, at * local);
-        }
+        tulips[(hash01(k, 24) < 0.4) as usize].place(&mut scene, at, 0.0);
     }
     scene.frame.camera = Camera {
         position: Vec3::new(0.0, 2.2, 21.0),

@@ -137,9 +137,9 @@ pub use present::geometry::{
     og_render_icosahedron_geometry, og_render_lathe_geometry, og_render_lines,
     og_render_merge_geometries, og_render_octahedron_geometry, og_render_points,
     og_render_polyhedron_geometry, og_render_raycast, og_render_ring_geometry,
-    og_render_rock_geometry, og_render_shape_geometry, og_render_sweep_geometry,
-    og_render_tetrahedron_geometry, og_render_torus_geometry, og_render_tube_geometry,
-    og_render_update_geometry,
+    og_render_rock_geometry, og_render_set_geometry_foliage, og_render_shape_geometry,
+    og_render_sweep_geometry, og_render_tetrahedron_geometry, og_render_torus_geometry,
+    og_render_tube_geometry, og_render_update_geometry,
 };
 pub use present::light2d_at::og_render_light2d_at;
 pub use present::loading::{

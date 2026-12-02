@@ -1,4 +1,4 @@
-// The disturbance (systems/water/disturbance.rs): a camera-centred square of dynamic waves over a body of water, stepped
+// The disturbance (systems/water/disturbance.rs): a square of dynamic waves over a body of water, stepped
 // once per tick of what cuts it and drawn on top of the body's own waves (water_surface.wgsl `stir_at`): a clipmap's
 // vertices are displaced by it, every surface's normal and foam take its slopes and foam. Picture only: the tick floats
 // bodies on its own waves.
@@ -12,8 +12,8 @@
 // and its stern's trough. The grid's edge soaks the waves up in real space, so the transform's wrap never shows.
 // Foam is laid where a crest grows steep enough to break and along a moving hull's sides, then spreads and thins.
 //
-// A step is four passes: `press` moves the grid with the camera and writes the hulls' dent and their side foam (state
-// A into B); `rows` transforms (h + p, v) along x; `columns` along z, turns each mode, and transforms back along z;
+// A step is four passes: `press` moves the grid with the view and writes the hulls' dent and their side foam (state
+// A into B; on the first step from calm water the surface starts resting in the dents); `rows` transforms (h + p, v) along x; `columns` along z, turns each mode, and transforms back along z;
 // `unrows` back along x into the new state (B and the spectrum into A). `compose` writes what the surfaces draw.
 //
 // Prepended by the grid's side (N points, LOGN = log2 N, HALF = N / 2: a workgroup's threads), the library and
@@ -25,7 +25,8 @@ struct Params {
   size: vec4<f32>,
   // xy: the cells the grid moved since the last step (`press` reads from i + shift), z: the tick's first cut, w: its cuts
   shift: vec4<f32>,
-  // xy: the grid's centre (frame xz), z: the foam kept a step, w: unused
+  // xy: the grid's centre (frame xz), z: the foam kept a step, w: 1 on the first step from calm water (its hulls
+  // settle into their dents: a floating hull's equilibrium, h = -p, so starting raises no waves)
   centre: vec4<f32>,
   // x: the foam laid a step at full steepness, y: the edge's fade (a fraction of the side), z: the hulls' side foam a
   // step, w: the highest crest (m; a trough twice as deep)
@@ -110,11 +111,12 @@ fn press(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = cuts[first + k];
     let soft = max(1.5 * cell, 0.3 * min(c.extra.x, c.extra.y));
     dent = max(dent, c.extra.z * hull_cover(p, c, 0.0, soft));
-    // Contact foam: a band some two cells wide along the hull's sides, as it moves.
-    let band = hull_cover(p, c, 2.5 * cell, cell) - hull_cover(p, c, 0.0, cell);
+    // Contact foam: a band some cell wide along the hull's sides, as it moves.
+    let band = hull_cover(p, c, 1.5 * cell, cell) - hull_cover(p, c, 0.0, cell);
     side_foam = max(side_foam, max(band, 0.0) * smoothstep(0.5, 3.0, c.extra.w));
   }
-  let s = load(i + vec2<i32>(params.shift.xy));
+  var s = load(i + vec2<i32>(params.shift.xy));
+  if (params.centre.w > 0.5) { s = vec4<f32>(-dent, 0.0, s.zw); }
   textureStore(state_out, i, vec4<f32>(s.xy, min(s.z + side_foam * params.foam.z, 1.0), dent));
 }
 
@@ -189,16 +191,17 @@ fn unrows(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index)
     let edge = inside(i);
     let h = clamp(wa[e].x * norm - s.w, -2.0 * cap, cap) * mix(0.96, 1.0, edge);
     let v = wa[e].z * norm * mix(0.9, 1.0, edge);
-    // Foam where a crest grows steep enough to break (slopes past some 0.2, as a Stokes wave's limit nears; the step's
-    // start), spread to its neighbours a little and thinning.
+    // Foam where a crest grows steep enough to break (slopes past some 0.3, a steepness ak that breaks in a group of
+    // waves, towards Stokes' limit of 0.44; the step's start), spread to its neighbours a little and thinning: the
+    // wake's arms stay waves, white only at the bow's cusps.
     let ea = load(i + vec2<i32>(1, 0));
     let we = load(i + vec2<i32>(-1, 0));
     let so = load(i + vec2<i32>(0, 1));
     let no = load(i + vec2<i32>(0, -1));
     let slope = length(vec2<f32>(ea.x - we.x, so.x - no.x)) / (2.0 * params.size.y);
-    let breaking = smoothstep(0.18, 0.4, slope) * step(0.0, s.x) * (1.0 - smoothstep(0.02, 0.2, s.w));
+    let breaking = smoothstep(0.3, 0.5, slope) * step(0.0, s.x) * (1.0 - smoothstep(0.02, 0.2, s.w));
     let spread = (ea.z + we.z + so.z + no.z) * 0.25;
-    let foam = clamp(mix(s.z, spread, 0.1) * params.centre.z + breaking * params.foam.x, 0.0, 1.0) * edge;
+    let foam = clamp(mix(s.z, spread, 0.02) * params.centre.z + breaking * params.foam.x, 0.0, 1.0) * edge;
     textureStore(state_out, i, vec4<f32>(h, v, foam, s.w));
   }
 }

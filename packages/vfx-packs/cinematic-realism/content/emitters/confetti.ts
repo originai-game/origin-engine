@@ -5,7 +5,6 @@ export default file.particles({
     -240,
     240
   ],
-  "blend": "alpha",
   "bursts": [
     {
       "count": 72,
@@ -70,7 +69,6 @@ export default file.particles({
     1.7999999523162842,
     2.799999952316284
   ],
-  "lit": true,
   "looping": false,
   "maxParticles": 80,
   "noise": {

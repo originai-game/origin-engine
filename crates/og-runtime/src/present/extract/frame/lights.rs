@@ -15,27 +15,42 @@ pub(super) fn lights(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
             .normalize_or_zero()
     };
     let layouts = &rs.draw;
-    // The environment's sky is the built-in one each frame until the
-    // directional light (its sun) and og.Sky or og.DayNight (atmosphere.rs)
-    // set it: kept from the last frame, a Sky turned off went on lighting
-    // the scene and filling its background.
+    // The environment's sky is the default one each frame until the key
+    // light (the sky's sun) sets it: kept from the last frame, a sky turned
+    // off went on lighting the scene and filling its background.
     scene.lighting.environment.sky = og_render::ProceduralSky::default();
     let stage = crate::present::key_light::Layouts {
         directional: layouts.directional.as_ref(),
         day_night: layouts.atmo.day_night(),
-        physical_sky: layouts.atmo.physical_sky(),
+        sky: layouts.atmo.sky(),
         season: layouts.atmo.season(),
     };
+    // The world draws its sky (RenderSettings.sky, no environment map drawn
+    // in its place; both extracted before the lights): the key light is
+    // its sun.
+    let sky = scene.lighting.background() == og_render::Background::Procedural;
+    // Without a key the renderer's default sun, drawn afresh each frame (the
+    // cover dims it once).
+    scene.lighting.light = og_render::DirectionalLight::default();
     if let Some(key) = crate::present::key_light::key(
         world,
         stage,
         &mut |e| h.world_of(e),
-        scene.lighting.light,
+        og_render::DirectionalLight::default(),
         &rs.baked,
+        sky,
     ) {
         scene.lighting.light = key.light;
-        scene.lighting.environment.sky.sun_direction =
-            key.light.direction_to_light.normalize_or_zero();
+        if let Some(sun) = key.sky {
+            scene.lighting.environment.sky = og_render::ProceduralSky {
+                sun_direction: sun.direction,
+                sun_light: sun.light,
+                sky: og_render::Sky {
+                    sun_size: sun.size,
+                    ..sun.sky
+                },
+            };
+        }
         // One directional light is drawn: the log names the lights
         // whose light is lost (a development build's warning).
         #[cfg(not(feature = "publish"))]

@@ -48,7 +48,7 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             | FramePass::Wind
             | FramePass::WaterFields
             | FramePass::Trails
-            | FramePass::Aurora
+            | FramePass::SkyLut
             | FramePass::CloudShadow
             | FramePass::Visual
             | FramePass::Surfaces
@@ -57,6 +57,7 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             | FramePass::Grass
             | FramePass::Scatter
             | FramePass::Cascade(_)
+            | FramePass::FarShadow
             | FramePass::LocalFace(_)
             | FramePass::Shelter
             | FramePass::GroundHeights
@@ -101,10 +102,7 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             | FramePass::DofComposite
             | FramePass::MotionBlur
             | FramePass::ScreenBlur
-            | FramePass::CustomPost(_)
-            | FramePass::GodRaysMask
-            | FramePass::GodRaysBlur
-            | FramePass::GodRaysResolve => screen::declare,
+            | FramePass::CustomPost(_) => screen::declare,
             FramePass::Meter | FramePass::Reduce(_) | FramePass::Adapt => exposure::declare,
             FramePass::BloomPrefilter
             | FramePass::BloomDown(_)

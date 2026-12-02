@@ -97,6 +97,7 @@ impl Renderer {
                     post: self.history_size(),
                     chain_format: self.post.chain_format(),
                     cloud_depth_format: crate::clouds::cloud_depth_format(self.info.caps),
+                    cloud_texel: crate::clouds::texel_of(&scene.frame.quality),
                     rgb_hdr_format: self.post.rgb_hdr_format,
                     samples: self.samples,
                     taa,
@@ -107,6 +108,7 @@ impl Renderer {
                     ssr: ssr.is_some(),
                     bent,
                     water: !scene_water.is_empty() || fluids_3d || distortion,
+                    water_bodies: !scene_water.is_empty(),
                     transmission,
                     motion_tile: effects.motion_blur.map_or(1, |m| {
                         (m.max_pixels * 0.5)
@@ -136,7 +138,7 @@ impl Renderer {
                 },
                 &self.post,
                 &self.persistent,
-                &self.lights.lightmaps.probe_buffer,
+                (&self.lights.field.buffer, &self.lights.field.moments.view),
                 (lut_key, lut_view),
                 (palette_view, canvas_view, &self.conformed.1, stylise_key),
             )

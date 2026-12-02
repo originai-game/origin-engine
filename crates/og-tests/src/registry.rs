@@ -198,7 +198,6 @@ pub fn scenes() -> impl Iterator<Item = &'static SceneDef> {
         .iter()
         .chain(crate::review::NATIVE)
         .chain(std::iter::once(&crate::perf::SCENES))
-        .chain(std::iter::once(&crate::dev_lighting::SCENES))
         .flat_map(|list| list.iter())
 }
 

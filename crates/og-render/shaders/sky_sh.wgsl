@@ -5,7 +5,7 @@
 // the sky on the GPU or turned from the map's own, and copied there each
 // frame. Before the environment's intensity (frame.params.x). Every lit
 // pipeline binds probe_data already: the sky's light takes no texture.
-const SKY_SH_AT: u32 = 52u;
+const SKY_SH_AT: u32 = 38u;
 
 fn sky_sh(k: u32) -> vec3<f32> {
   return probe_data.v[SKY_SH_AT + k].rgb;

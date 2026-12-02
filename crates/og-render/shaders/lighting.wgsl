@@ -44,9 +44,9 @@ fn specular_aa(roughness: f32, dnx: vec3<f32>, dny: vec3<f32>) -> f32 {
 // the energy single-scattering GGX loses, restored as 1 + f0 (1 / E - 1),
 // E the BRDF table's directional albedo at n·v and the roughness. It
 // depends on the surface and the view alone: taken once per fragment
-// and handed to every light's [`source_brdf_kept`].
+// and handed to every light's [`source_brdf_ms`].
 fn multiscatter(f0: vec3<f32>, n_dot_v: f32, roughness: f32) -> vec3<f32> {
-  let dfg = textureSampleLevel(brdf_lut, ibl_sampler, vec2<f32>(n_dot_v, roughness), 0.0).rg;
+  let dfg = brdf_table(n_dot_v, roughness).xy;
   let ess = max(dfg.x + dfg.y, 1e-4);
   return vec3<f32>(1.0) + f0 * (1.0 / ess - 1.0);
 }
@@ -119,15 +119,13 @@ fn micro_shadow(ao: f32, n_dot_l: f32) -> f32 {
 // representative point with Karis's normalization, a point light's at
 // radius 0.
 fn source_brdf(s: Surface, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_light: vec3<f32>, radius: f32) -> vec3<f32> {
-  return source_brdf_kept(s, n, geo, v, l, to_light, radius, 1.0, surface_multiscatter(s, n, v));
+  return source_brdf_ms(s, n, geo, v, l, to_light, radius, surface_multiscatter(s, n, v));
 }
 
-// source_brdf with `kept` of its diffuse light (and what passes through a
-// leaf): a static light's past its reach is the far field's
-// (static_far.wgsl). `ms`: the surface's [`multiscatter`] along `n`. What
-// the surface reflects takes the terminator; what a leaf lets through
-// from behind does not.
-fn source_brdf_kept(s: Surface, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_light: vec3<f32>, radius: f32, kept: f32, ms: vec3<f32>) -> vec3<f32> {
+// source_brdf with `ms`, the surface's [`multiscatter`] along `n`, taken
+// once per fragment. What the surface reflects takes the terminator; what
+// a leaf lets through from behind does not.
+fn source_brdf_ms(s: Surface, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_light: vec3<f32>, radius: f32, ms: vec3<f32>) -> vec3<f32> {
   var ls = l;
   var energy = 1.0;
   if (radius > 0.0) {
@@ -147,10 +145,10 @@ fn source_brdf_kept(s: Surface, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: v
   let kd = (vec3<f32>(1.0) - f) * (1.0 - s.metallic);
   let terminator = shadow_terminator(n, geo, l);
   // What a leaf lets through from behind (foliage_bsdf.wgsl).
-  let through = foliage_transmission(s.albedo, kd, s.translucency, n, v, l) * kept;
-  var base = (kd * s.albedo / PI * kept + spec) * n_dot_l * terminator + through;
+  let through = foliage_transmission(s.albedo, kd, s.translucency, n, v, l);
+  var base = (kd * s.albedo / PI + spec) * n_dot_l * terminator + through;
   if (radius > 0.0) {
-    base = (kd * s.albedo / PI * n_dot_l * kept + spec * n_dot_ls) * terminator + through;
+    base = (kd * s.albedo / PI * n_dot_l + spec * n_dot_ls) * terminator + through;
   }
   if (s.coat <= 0.0) { return base; }
   // The coat: GGX with 4% dielectric reflectance and height-correlated
@@ -321,5 +319,5 @@ fn style_local(s: Surface, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, l: vec3<f
   if (style_toon()) {
     return mix(s.albedo, s.f0, s.metallic) / PI * style_bands(max(dot(n, l), 0.0) * shadow, 0.0);
   }
-  return source_brdf_kept(s, n, geo, v, l, l, 0.0, 1.0, ms) * shadow;
+  return source_brdf_ms(s, n, geo, v, l, l, 0.0, ms) * shadow;
 }

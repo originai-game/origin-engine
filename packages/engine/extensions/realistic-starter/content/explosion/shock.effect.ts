@@ -14,7 +14,9 @@ export default file.effect({
       ]
     ]
   },
-  "blend": "additive",
+  "look": {
+    "kind": "emissive"
+  },
   "color": [
     1,
     0.8500000238418579,

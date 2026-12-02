@@ -1,7 +1,6 @@
 import { file, ref } from '@origingame/engine/author';
 
 export default file.particles({
-  "blend": "alpha",
   "bursts": [
     {
       "count": 40,
@@ -33,7 +32,6 @@ export default file.particles({
     0.800000011920929,
     1.399999976158142
   ],
-  "lit": true,
   "looping": false,
   "maxParticles": 64,
   "rate": 0,

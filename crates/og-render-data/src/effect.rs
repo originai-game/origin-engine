@@ -1,4 +1,4 @@
-use crate::particles::{ColorCurve, Curve, MAX_CURVE_KEYS, ParticleBlend};
+use crate::particles::{ColorCurve, Curve, MAX_CURVE_KEYS};
 use crate::scene::{MeshHandle, ShaderHandle, TextureHandle};
 use glam::{Mat4, Vec2};
 
@@ -187,8 +187,9 @@ pub struct EffectMaterial {
     pub offset: [EffectValue; 2],
     /// Custom data for the hook (`effect_custom1()`, `effect_custom2()`).
     pub custom: [[EffectValue; 4]; 2],
-    /// Overrides the surface's blend.
-    pub blend: Option<ParticleBlend>,
+    /// Overrides the surface's look (emissive, medium, multiply or
+    /// subtract); None keeps the surface's own.
+    pub look: Option<crate::FxLook>,
     /// Mesh particles and effect meshes draw both faces (slash arcs,
     /// open cylinders, domes seen from inside).
     pub double_sided: bool,
@@ -214,7 +215,7 @@ impl Default for EffectMaterial {
             alpha: EffectValue::Constant(1.0),
             offset: [zero(), zero()],
             custom: std::array::from_fn(|_| std::array::from_fn(|_| zero())),
-            blend: None,
+            look: None,
             double_sided: false,
             shader: None,
             params: [[0.0; 4]; EFFECT_PARAMS],
@@ -242,13 +243,24 @@ impl EffectMaterial {
                 (1.0, 0.0),
             ])),
             soft_depth: 0.4,
-            blend: Some(ParticleBlend::Additive),
+            look: Some(crate::FxLook::EMISSIVE),
             ..Default::default()
         }
     }
 
     /// Refuses a material the renderer cannot draw, naming why.
     pub fn validate(&self) -> Result<(), String> {
+        if let Some(look) = self.look {
+            look.validate()?;
+            if matches!(
+                look,
+                crate::FxLook::Surface { .. } | crate::FxLook::Distortion { .. }
+            ) {
+                return Err(
+                    "an effect material's look is emissive, medium, multiply or subtract".into(),
+                );
+            }
+        }
         self.intensity.check("intensity")?;
         self.alpha.check("alpha")?;
         for (v, name) in self.offset.iter().zip(["offset u", "offset v"]) {
@@ -356,8 +368,8 @@ pub struct EffectMesh {
     pub seed: u64,
     /// A linear tint times the material's (vertex colours too).
     pub color: [f32; 4],
-    /// Its blend when the material names none.
-    pub blend: ParticleBlend,
+    /// Its look when the material names none.
+    pub look: crate::FxLook,
     /// Three.js layers, as [`crate::RenderScene::particle_layers`].
     pub layers: u32,
     /// Radians it turns the hue of what it draws (as

@@ -1,9 +1,8 @@
 // Screen-space effects over the depth-normal prepass: ambient occlusion
 // (GTAO and SSAO, then a depth-aware blur), outlines, bokeh depth of field
 // (circle of confusion, a half-resolution gather and its post-filter, the
-// composite), motion
-// blur along the prepass velocity, and god rays (a sky mask around the sun
-// blurred radially). Prepended by fullscreen.wgsl. Every pass binds the same
+// composite) and motion blur along the prepass velocity. Prepended by
+// fullscreen.wgsl. Every pass binds the same
 // layout; slots a pass does not use hold placeholders.
 
 @group(0) @binding(0) var<uniform> fxp: FxPost;
@@ -1040,108 +1039,4 @@ fn fs_screen_blur(in: VsOut) -> @location(0) vec4<f32> {
     total += w;
   }
   return vec4<f32>(sum / max(total, 1e-6), textureLoad(tex_a, vec2<i32>(in.pos.xy), 0).a);
-}
-
-// How much of the sun the clouds let through: what the frame shows of the
-// drawn disc over what it is drawn as (fxp.god_sun[0].w; 0: no clouds,
-// all of it), at its centre and four points half its radius out, where the
-// limb has not darkened it (a disc under two pixels across: its centre
-// only), those the geometry hides not counted (it masks the rays itself),
-// as the lens flare reads it (lens_flare.wgsl fs_flare_occlusion).
-fn god_sun_through() -> f32 {
-  let disc = fxp.god_sun[0].w;
-  if (disc <= 0.0) { return 1.0; }
-  let full = fxp.screen.xy;
-  let half_radius = 0.5 * fxp.god_sun[1].y;
-  let r = select(0.0, half_radius, half_radius * full.y >= 1.0);
-  let offsets = array<vec2<f32>, 5>(
-    vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(-1.0, 0.0),
-    vec2<f32>(0.0, 1.0), vec2<f32>(0.0, -1.0));
-  var seen = 0.0;
-  var samples = 0.0;
-  for (var k = 0; k < 5; k++) {
-    let uv = fxp.god.xy + offsets[k] * r / vec2<f32>(full.x / full.y, 1.0);
-    if (any(uv < vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) { continue; }
-    if (!is_sky(depth_at(vec2<i32>(uv * full)))) { continue; }
-    let c = textureLoad(tex_a, vec2<i32>(uv * vec2<f32>(textureDimensions(tex_a))), 0).rgb;
-    seen += clamp(dot(c, LUMA) / disc, 0.0, 1.0);
-    samples += 1.0;
-  }
-  return select(seen / samples, 1.0, samples == 0.0);
-}
-
-// Half resolution: the light around the sun that carries rays, geometry
-// masked out. The sky brighter than the threshold carries its own, capped
-// a texel; the sun carries its light (fxp.god_sun), as a source of a fixed
-// angular size whatever size its disc is drawn: read off the frame, a disc
-// the sun's own size (0.27°) is a few pixels across and under the cap cast
-// almost no rays, and one 1.8° across cast them from the width of its
-// disc, not from its light. Inside the drawn disc the sky is read just
-// past its rim, so the disc is not counted twice.
-@fragment
-fn fs_godrays_mask(in: VsOut) -> @location(0) vec4<f32> {
-  let full = vec2<i32>(in.pos.xy) * 2;
-  if (!is_sky(depth_at(full))) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
-  let aspect = vec2<f32>(fxp.screen.x * fxp.screen.w, 1.0);
-  let to_sun = (in.uv - fxp.god.xy) * aspect;
-  let dist = length(to_sun);
-  let fall = clamp(1.0 - dist / 0.5, 0.0, 1.0);
-  let disc = fxp.god_sun[1].y;
-  var uv = in.uv;
-  let rim = disc + 1.5 * fxp.screen.w;
-  if (disc > 0.0 && dist < rim) {
-    let away = select(to_sun / dist, vec2<f32>(1.0, 0.0), dist < 1e-6);
-    uv = fxp.god.xy + away * rim / aspect;
-  }
-  // Only light brighter than the threshold carries rays: the sun and its glow.
-  let c = sample_exact(tex_a, fx_linear, uv).rgb;
-  let lum = dot(c, LUMA);
-  var rays = min(c * max(lum - fxp.god2.w, 0.0) / max(lum, 1e-4), vec3<f32>(32.0));
-  // The threshold judges the sun whole, by its own radiance
-  // (fxp.god_sun[1].z): it shapes the sky around the sun, not the sun.
-  let radius = fxp.god_sun[1].x;
-  if (disc > 0.0 && dist < radius) {
-    let x = dist / radius;
-    let own = fxp.god_sun[1].z;
-    let kept = max(own - fxp.god2.w, 0.0) / max(own, 1e-4);
-    rays += fxp.god_sun[0].rgb * kept * (1.0 - x * x) * (1.0 - x * x) * god_sun_through();
-  }
-  return vec4<f32>(rays * pow(fall, 3.0), 1.0);
-}
-
-// Half resolution: the mask (tex_b) blurred radially towards the sun.
-@fragment
-fn fs_godrays_blur(in: VsOut) -> @location(0) vec4<f32> {
-  if (fxp.god2.y < 0.5) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
-  let n = u32(fxp.god2.x);
-  let step = (in.uv - fxp.god.xy) * fxp.god.w / f32(max(n, 1u));
-  // Interleave the ray's phase across the same 4x4 pattern as the AO.
-  // This runs after TAA: keep it stable and resolve the pattern spatially,
-  // rather than introducing frame noise that no history will integrate.
-  var uv = in.uv - step * (ao_noise(in.pos.xy) - 0.5);
-  var decay = 1.0;
-  var sum = vec3<f32>(0.0);
-  for (var i = 0u; i < n; i++) {
-    sum += textureSampleLevel(tex_b, fx_linear, uv, 0.0).rgb * decay;
-    decay *= fxp.god.z;
-    uv -= step;
-  }
-  // Normalized to 48 taps: the brightness does not depend on the tap count.
-  return vec4<f32>(sum * (4.0 / f32(max(n, 1u))) * fxp.god_tint.rgb * fxp.god2.z, 1.0);
-}
-
-// Each centred 3x3 window contains all nine ray phases (ao_noise), replacing
-// coherent radial tap rings with their integral even with AA off (GPU Gems 3 §13.8).
-@fragment
-fn fs_godrays_resolve(in: VsOut) -> @location(0) vec4<f32> {
-  let size = vec2<i32>(textureDimensions(tex_b));
-  let px = vec2<i32>(in.pos.xy);
-  var sum = vec3<f32>(0.0);
-  for (var y = -1; y <= 1; y++) {
-    for (var x = -1; x <= 1; x++) {
-      let q = clamp(px + vec2<i32>(x, y), vec2<i32>(0), size - 1);
-      sum += textureLoad(tex_b, q, 0).rgb;
-    }
-  }
-  return vec4<f32>(sum / 9.0, 1.0);
 }

@@ -654,10 +654,10 @@ pub struct LightMask2D {
     pub layers: u32,
 }
 
-/// A projected decal (scorch marks, blood, posters, bullet holes): the entity's unit box (-0.5 to 0.5 on each axis, scaled by its Transform) projected along its local -Z onto every lit opaque surface inside it, shaded with the surface. Its image is the uvMin to uvMax region of its texture (a solid colour without one); the same region of normalMap is a tangent-space normal map. Later decals blend over earlier ones; at most 255 overlap at one place (the newest are kept).
+/// A projected decal (scorch marks, blood, posters, bullet holes): the entity's unit box (-0.5 to 0.5 on each axis, scaled by its Transform) projected along its local -Z onto every lit opaque surface inside it, shaded with the surface. Its image is the uvMin to uvMax region of its texture (without one, a soft round mark of its colour); the same region of normalMap is a tangent-space normal map. Later decals blend over earlier ones; at most 255 overlap at one place (the newest are kept).
 #[og::component]
 pub struct Decal {
-    /// The image (og.load.texture): its colour times color, its alpha the coverage. A sheet of several marks is one texture, each decal a uvMin to uvMax region of it. 0 is a solid colour.
+    /// The image (og.load.texture): its colour times color, its alpha the coverage. A sheet of several marks is one texture, each decal a uvMin to uvMax region of it. 0 is a soft round mark of its colour.
     pub texture: Texture,
     /// A tangent-space normal map over the same region (og.load.texture; glTF's convention: +X along u, +Y up the image) that bends the surface under the decal: a crack, a bullet hole's rim, embossed lettering. 0 is none.
     pub normalMap: Texture,
@@ -712,7 +712,7 @@ pub struct Decal {
 /// ParticleSystem.startTick's default: never written. A looping emitter emits as if started at tick 0; a one-shot (`looping false`) emits nothing until its startTick is written, so a burst spawned in `start` waits for its first use. Write it back to re-arm a one-shot without firing it.
 pub const PARTICLES_ARMED: u32 = 4294967295;
 
-/// Emits particles from an og.load.emitter asset at the entity's MatrixWorld. The renderer simulates them from (seed, startTick, the tick), so they are deterministic and replay, and they never feed back into the simulation; with og.TimeGroup they run at the group's scale, read as the frame is drawn. An emitter's `collision` line bounces them off the drawn depth or the scene's colliders. An emitter with an `events` line is simulated in the tick once the game names og.ParticleEvent, so gameplay reads the particles shown, and snapshots carry them. Colours are light in the scene's linear units, exposed and tone mapped as every lit surface is (auto exposure included): an unlit emitter's are the light its particles give off (fire, sparks, magic), so a medium that only blocks and scatters light (smoke, dust, steam) is drawn lit, and a dark unlit colour reads as dark only where the frame's exposure keeps it so.
+/// Emits particles from an og.load.emitter asset at the entity's MatrixWorld. The renderer simulates them from (seed, startTick, the tick), so they are deterministic and replay, and they never feed back into the simulation; with og.TimeGroup they run at the group's scale, read as the frame is drawn. An emitter's `collision` line bounces them off the drawn depth or the scene's colliders. An emitter with an `events` line is simulated in the tick once the game names og.ParticleEvent, so gameplay reads the particles shown, and snapshots carry them. The emitter's `look` says what its colours are: a medium's (smoke, dust, steam: the default) and a mesh's surface are lit by the scene, an emissive look's are the light it gives off (fire, sparks, magic); every look but multiply and subtract is composited in depth order with the other blended surfaces.
 #[og::component]
 pub struct ParticleSystem {
     /// The emitter asset; 0 draws nothing.
@@ -750,7 +750,7 @@ pub enum ParticleEventKind {
     birth,
     /// It reached the end of its lifetime (a particle the emitter's ring reuses before then sends none).
     death,
-    /// It hit a collider faster than 0.5 m/s into it (one settling on the ground sends none): an og.Collider box or sphere in the tick (the emitter's `collision` line, world space).
+    /// It hit a collider faster than 0.5 m/s into it (one settling on the ground sends none): an og.Collider box, sphere, capsule or cylinder in the tick (the emitter's `collision` line, world space).
     collision,
 }
 
@@ -819,9 +819,9 @@ pub struct Trail {
     #[og::min(0)]
     #[og::unit(m)]
     pub uvTile: f32,
-    /// Additive (the default: a glowing streak) or alpha blended (smoke, tyre marks).
-    #[og::default(additive)]
-    pub blend: Blend,
+    /// How it draws: a glowing streak (emissive, the default), a lit medium (smoke, tyre marks), its colour solid, a multiply or a subtraction.
+    #[og::default(emissive)]
+    pub look: FxLook,
     /// Draw it in the 2D sprite order at `layer` (a sprite's trail over a tile background) instead of with the 3D scene.
     pub layered: bool,
     /// With layered: the sprite layer it is drawn in, before that layer's sprites.
@@ -852,9 +852,9 @@ pub struct EffectMesh {
     pub opacity: f32,
     /// Its random value's seed (the material's `random` and noise offset).
     pub seed: u32,
-    /// Its blend when the material names none: additive (the default, a glow) or alpha.
-    #[og::default(additive)]
-    pub blend: Blend,
+    /// Its look when the material names none: a glow (emissive, the default), solid, a lit medium, a multiply or a subtraction.
+    #[og::default(emissive)]
+    pub look: FxLook,
     /// Turned to face the camera: its rotation and scale are taken in the camera's frame (x right, y up, z towards the eye), so a ring in its xy plane faces the eye from any side.
     pub billboard: bool,
 }
@@ -906,9 +906,9 @@ pub struct Beam {
     pub jitter: f32,
     /// The jitter's seed.
     pub seed: u32,
-    /// Additive (the default: a glowing streak) or alpha blended (smoke, tyre marks).
-    #[og::default(additive)]
-    pub blend: Blend,
+    /// How it draws: a glow (emissive, the default), solid, a lit medium, a multiply or a subtraction.
+    #[og::default(emissive)]
+    pub look: FxLook,
 }
 
 /// One point of a ribbon.
@@ -943,9 +943,9 @@ pub struct RibbonDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub uvTile: f32,
-    /// Additive (the default: a glowing streak) or alpha blended (smoke, tyre marks).
-    #[og::default(additive)]
-    pub blend: Blend,
+    /// How it draws: a glow (emissive, the default), solid, a lit medium, a multiply or a subtraction.
+    #[og::default(emissive)]
+    pub look: FxLook,
 }
 
 /// Draw a ribbon this frame. Systems and commands may call it; the list is cleared at every tick.
@@ -1525,9 +1525,9 @@ pub struct RenderCapabilities {
     #[og::group("Post and fog")]
     /// The most custom post passes a frame runs: 8 on every tier, PostEffects.custom's capacity.
     pub maxCustomPosts: u32,
-    /// How Fog.volumetric is drawn on this device: a froxel grid or a raymarch along each pixel's view ray, each lit by the sun through its shadows and by the point, spot and rect lights around each sample (up to volumetricLights of them) through their shadows and cookies.
+    /// How the volumetric fog (og.Fog and og.FogVolume where RenderSettings.volumetricFog draws it) is drawn on this device: a froxel grid or a raymarch along each pixel's view ray, each lit by the sun through its shadows and by the point, spot and rect lights around each sample (up to volumetricLights of them) through their shadows and cookies.
     pub volumetricFog: VolumetricFog,
-    /// The most point, spot and rect lights that light one sample of Fog.volumetric: those of its screen cluster, MAX_CLUSTER_LIGHTS (64) in the froxel grid, 8 in the raymarch, the brightest at the camera first.
+    /// The most point, spot and rect lights that light one sample of the volumetric fog: those of its screen cluster, MAX_CLUSTER_LIGHTS (64) in the froxel grid, 8 in the raymarch, the brightest at the camera first.
     pub volumetricLights: u32,
     #[og::group("Cookies")]
     /// The most light cookie layers one frame draws (24 on every tier): a SpotLight.cookie takes one, a PointLight.cookie six, and a texture lights of one kind share takes its layers once. Cookies past it, in the order of their lights' entities, are not drawn, and the log warns.

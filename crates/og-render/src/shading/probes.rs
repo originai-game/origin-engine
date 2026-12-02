@@ -400,7 +400,10 @@ impl Probes {
     /// probe's atlas layer, the captures due at `tick`, a baked map copied
     /// into its probe's layer (`baked`: a loaded map's cube), and the probe
     /// table written into `probe_buffer` (reflection_atlas.rs
-    /// `probe_table`).
+    /// `probe_table`): the probes whose layer holds their light (a baked
+    /// map, or a capture), so one not captured yet (or never, on a device
+    /// without the probes' pass) leaves its box to the sky and the
+    /// irradiance field rather than reflecting a black layer.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare<'m>(
         &mut self,
@@ -458,6 +461,7 @@ impl Probes {
             })
         });
         let dims = (atlas.layers.size, atlas.layers.levels());
+        let mut table: Vec<(ReflectionProbe, u32)> = Vec::with_capacity(active.len());
         for (i, p) in active.iter().enumerate() {
             let layer = frame.layers[i];
             if let Some((h, view)) = map(p) {
@@ -469,6 +473,7 @@ impl Probes {
                     *held = Some((p.id, h.index()));
                 }
                 frame.active.push((*p, None));
+                table.push((*p, layer));
                 continue;
             }
             self.maps[layer as usize - 1] = None;
@@ -486,6 +491,9 @@ impl Probes {
                 }
             };
             let s = &mut self.slots[slot];
+            if s.captured.is_some() && s.layer == Some(layer) {
+                table.push((*p, layer));
+            }
             let due = s.layer != Some(layer)
                 || match (p.mode, s.captured) {
                     (_, None) => true,
@@ -500,11 +508,6 @@ impl Probes {
             }
             frame.active.push((*p, Some(slot)));
         }
-        let table: Vec<(ReflectionProbe, u32)> = active
-            .iter()
-            .copied()
-            .zip(frame.layers.iter().copied())
-            .collect();
         crate::traffic::write_buffer(
             queue,
             probe_buffer,
@@ -682,10 +685,11 @@ pub(crate) fn face_uniform(
     // point, which the fog 5 km out does not hide (sky.wgsl `land_fog`).
     u.drawn[2] = 1;
     u.cluster = [0.0; 4];
-    u.caustics = [[0.0; 4]; 6];
+    u.caustics = [[0.0; 4]; 4];
     u.stylise = [0.0; 4];
     u.ssr = [0.0; 4];
     u.vol_froxel = [0.0; 4];
+    u.vol_light = [0.0; 4];
     u
 }
 
@@ -702,8 +706,8 @@ pub(crate) use og_core::half::f16_to_f32;
 /// is: its face size (at least [`crate::ENVIRONMENT_MAP_MIN_SIZE`]) and its
 /// [`crate::ENVIRONMENT_MAP_LEVELS`] levels, each six faces of linear RGB
 /// floats in `environment::bake::PrefilteredCube`'s layout (what `og bake
-/// probes` turns into an environment map). `None` for a light volume's
-/// probe, which keeps no radiance.
+/// probes` turns into an environment map). `None` for a slot that keeps no
+/// radiance.
 pub(crate) fn read_back(
     device: &wgpu::Device,
     queue: &wgpu::Queue,

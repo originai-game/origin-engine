@@ -31,7 +31,7 @@ export function pile(world: World, bodies: number, drawn = false): void {
     camera.fov = 50;
     camera.far = 200;
     const sun = must(world.spawn({ name: "sun", quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: -0.45, y: -0.75, z: -0.5 }) }));
-    world.insert(sun, og.DirectionalLight, { intensity: 2.6 });
+    world.insert(sun, og.DirectionalLight, { intensity: 0.87 });
     const geometry = must(og.render.boxGeometry(world, { width: 0.5, height: 0.5, depth: 0.5 }));
     const material = must(og.render.standardMaterial(world, { color: { r: 0.85, g: 0.55, b: 0.25 }, roughness: 0.6 }));
     draw = (e) => world.insert(e, og.Mesh, { geometry, material, castShadow: false, receiveShadow: true });

@@ -24,7 +24,7 @@ export default file.vfx({
           1.0,
           0.502
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.25,
       "life": 2.6667
@@ -48,7 +48,7 @@ export default file.vfx({
           1.0,
           0.8784
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.0,
       "life": 0.25
@@ -72,7 +72,7 @@ export default file.vfx({
           1.0,
           0.8784
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.0167,
       "life": 0.25
@@ -96,7 +96,7 @@ export default file.vfx({
           1.0,
           0.8784
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.0333,
       "life": 0.25
@@ -120,7 +120,7 @@ export default file.vfx({
           1.0,
           0.8784
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.05,
       "life": 0.25
@@ -144,7 +144,7 @@ export default file.vfx({
           1.0,
           0.8784
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.0,
       "life": 0.25
@@ -168,7 +168,7 @@ export default file.vfx({
           1.0,
           0.8784
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.0167,
       "life": 0.25
@@ -192,7 +192,7 @@ export default file.vfx({
           1.0,
           0.8784
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.0333,
       "life": 0.25
@@ -216,7 +216,7 @@ export default file.vfx({
           1.0,
           0.8784
         ],
-        "blend": "alpha"
+        "look": {"kind": "emissive", "opacity": 1}
       },
       "at": 0.05,
       "life": 0.25

@@ -371,7 +371,7 @@ pub fn rain(g: &mut GfxScene) -> Result<(), String> {
     let camera = &mut scene.frame.camera;
     camera.position = Vec3::new(0.3, displaced_height(-9.6) + 1.6, -9.6);
     camera.target = Vec3::new(-0.2, displaced_height(-12.6) - 0.5, -12.6);
-    crate::stage::sky::add_weather(scene, og_render::WEATHER_RAIN, 1.0, Vec3::ZERO, 18.0);
+    crate::stage::sky::add_weather(scene, og_render::WeatherKind::Rain, 1.0, Vec3::ZERO, 18.0);
     g.frames = crate::stage::sky::WEATHER_FRAMES;
     g.update = Some(crate::stage::clock::tick_update);
     Ok(())

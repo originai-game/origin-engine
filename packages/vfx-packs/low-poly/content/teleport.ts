@@ -55,7 +55,10 @@ export default file.vfx({
           1.3,
           1
         ],
-        "blend": "alpha"
+        "look": {
+          "kind": "emissive",
+          "opacity": 1
+        }
       }
     },
     {

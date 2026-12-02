@@ -48,6 +48,9 @@ export default file.particles({
     0.23999999463558197,
     0.23999999463558197
   ],
+  "look": {
+    "kind": "emissive"
+  },
   "looping": false,
   "maxParticles": 32,
   "rate": 0,

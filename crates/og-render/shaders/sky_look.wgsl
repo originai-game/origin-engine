@@ -1,7 +1,6 @@
-// The sky of a chosen look, as the sky pass draws it and the image-based
-// light captures it: the gradient, the sun, the stars and the moon, with
-// the clear sky's light and the far cloud deck the clouds and the water
-// read. Part of the frame group's text (shader_source.rs FRAME_WGSL),
+// The sky's moon disc, the clear sky's light and the far cloud deck the
+// clouds and the water read, and the stars' veil under a deck: what the
+// sky pass (sky.wgsl) and the lit passes share of the sky. Part of the frame group's text (shader_source.rs FRAME_WGSL),
 // after frame.wgsl, whose `frame` uniform it reads.
 
 // A darker patch of the moon (a mare) at `c` of radius `r` on the disc.
@@ -57,7 +56,7 @@ fn clear_sky_light(n: vec3<f32>) -> vec3<f32> {
   // A map's light is its rotated, blended harmonics (sky_sh.wgsl). Unlike
   // the live procedural capture it contains no clouds to feed back.
   // Undo the cover's dimming of ambient, just as the march undims the sun.
-  if (frame.sky_zenith.w < 0.5) {
+  if (frame.sky_sun_dir.w < 0.5) {
     return sky_irradiance(n) * frame.params.x / max(c[CLOUD_ON].w, 1e-4);
   }
   let s = normalize(vec3<f32>(frame.sky_sun_dir.x, 0.0, frame.sky_sun_dir.z) + vec3<f32>(0.0, 0.0, 1e-5));
@@ -83,7 +82,7 @@ fn low_sky_light(n: vec3<f32>) -> vec3<f32> {
   let c = frame.clouds;
   let side = clear_sky_light(n);
   var under = vec3<f32>(c[CLOUD_CLEAR + 1u].w, c[CLOUD_CLEAR + 2u].w, c[CLOUD_CLEAR + 3u].w);
-  if (frame.sky_zenith.w < 0.5) { under = clear_sky_light(vec3<f32>(0.0, -1.0, 0.0)); }
+  if (frame.sky_sun_dir.w < 0.5) { under = clear_sky_light(vec3<f32>(0.0, -1.0, 0.0)); }
   return max(2.0 * side - under, 0.25 * side);
 }
 
@@ -101,13 +100,13 @@ fn cloud_deck(d: vec3<f32>) -> vec4<f32> {
   if (below_w <= 0.0) { return vec4<f32>(0.0); }
   var to_light = normalize(frame.light_dir.xyz);
   var key_light = frame.light_color.rgb / max(c[CLOUD_ON].z, 9.1e-4);
-  if (frame.sky_scatter[0].w > 0.5) {
+  if (frame.sky_sun_dir.w > 0.5) {
     let sun = normalize(frame.sky_sun_dir.xyz);
-    let sun_above = 3.0 * frame.sky_glow.yzw * smoothstep(-0.04, 0.22, sun.y);
+    let sun_above = frame.sky_scatter[3].w * frame.sky_sun.rgb * smoothstep(-0.04, 0.22, sun.y);
     var moon_above = vec3<f32>(0.0);
     if (frame.sky_moon.w > 0.0) {
       let moon = normalize(frame.sky_moon.xyz);
-      moon_above = 3.0 * frame.sky_moon_look.rgb * frame.sky_sun_dir.w * smoothstep(-0.04, 0.22, moon.y);
+      moon_above = frame.sky_scatter[3].w * sky_moon_light() * smoothstep(-0.04, 0.22, moon.y);
       if (dot(moon_above, LUMA) > dot(sun_above, LUMA)) {
         to_light = moon;
         key_light = moon_above;
@@ -134,30 +133,4 @@ fn star_veil() -> f32 {
   if (!cloud_layer_active()) { return 1.0; }
   let cover_veil = 1.0 - smoothstep(0.5, 0.9, cloud_cover());
   return mix(cover_veil, 1.0, cloud_over_top_factor(cloud_viewer()));
-}
-
-// The procedural sky of a chosen look in direction `d` (sky_* fields): a
-// zenith to horizon gradient, dark ground, the sun disc with its glow,
-// stars where the sky is dark, and the moon over them.
-fn sky_look(d: vec3<f32>) -> vec3<f32> {
-  let sun = normalize(frame.sky_sun_dir.xyz);
-  let up = clamp(d.y, -1.0, 1.0);
-  var sky = mix(frame.sky_horizon.rgb, frame.sky_zenith.rgb, pow(max(up, 0.0), 0.55));
-  sky = mix(frame.sky_ground.rgb, sky, smoothstep(-0.08, 0.02, up));
-  let cos_sun = dot(d, sun);
-  let glow = pow(max(cos_sun, 0.0), max(frame.sky_glow.x, 1.0)) * frame.sky_sun.w;
-  let disc = smoothstep(frame.sky_sun.x, frame.sky_sun.y, cos_sun) * frame.sky_sun.z;
-  var color = sky * frame.sky_horizon.w + frame.sky_glow.yzw * (glow + disc);
-  let moon = moon_at(d, up, 1.0);
-  if (frame.sky_ground.w > 0.0 && up > 0.0) {
-    // Stars: a hashed grid of points on the sky, dimmed by the sky's brightness.
-    let g = d * 220.0;
-    let cell = floor(g);
-    let h = lattice3(vec3<i32>(cell), 0u);
-    let f = fract(g) - 0.5;
-    let star = smoothstep(0.985, 1.0, h) * smoothstep(0.32, 0.0, length(f));
-    let dark = 1.0 - clamp(luma(sky) * 4.0, 0.0, 1.0);
-    color += vec3<f32>(star * frame.sky_ground.w * dark * 3.0) * smoothstep(0.0, 0.15, up) * (1.0 - moon.a) * star_veil();
-  }
-  return color + moon.rgb;
 }

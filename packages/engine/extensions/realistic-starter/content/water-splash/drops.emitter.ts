@@ -5,7 +5,6 @@ export default file.particles({
     "kind": "velocity",
     "stretch": 0.029999999329447746
   },
-  "blend": "alpha",
   "bursts": [
     {
       "count": 48,
@@ -57,11 +56,9 @@ export default file.particles({
     0.5,
     0.949999988079071
   ],
-  "lit": true,
   "looping": false,
   "maxParticles": 64,
   "rate": 0,
-  "roughness": 0.15000000596046448,
   "round": true,
   "shape": {
     "kind": "cone",

@@ -135,5 +135,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-tktk02/textures/FireFog"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

@@ -202,7 +202,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     if !rows.is_empty() {
         let ctx = Ctx {
             engine,
-            wind: water::world_wind(&reader, layouts.water.wind.as_ref()).unwrap_or_default(),
+            wind: water::world_wind(&reader, &layouts.water).unwrap_or_default(),
             reader,
             terrain_layout: draw.terrain.as_ref(),
         };

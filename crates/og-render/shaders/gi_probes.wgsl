@@ -1,44 +1,62 @@
-// The light volumes' buffer (lightmap.rs): the baked and realtime light
-// volumes' header and probes, then the probe GI's header rows and probes
-// (gi_common.wgsl). Read by every lit fragment through ambient_light and
-// the probe GI's sampling (gi_sample.wgsl).
+// The irradiance field's buffer and its live probes' visibility (field.rs,
+// field_moments.rs): its header and probes, the sky's harmonics and the
+// reflection probes' table in one buffer, the moments in one texture.
+// Read by every lit fragment through ambient_light and the field's
+// sampling (gi_sample.wgsl).
 @group(0) @binding(8) var<storage, read> probe_data: ProbeWords;
+@group(0) @binding(4) var gi_moments: texture_2d_array<f32>;
 
-// The probe GI's harmonics at a lit fragment's `p` for normal `n`: one
-// gather, which the diffuse light (gi_ambient_from) and the reflections'
-// occlusion (gi_sky_seen) both read.
-// Whether a pipeline has the probe GI's gather (pipeline_features.rs).
+// One bilinear read of the moments atlas (gi_sample.wgsl
+// `gi_moments_along`).
+fn gi_moment_read(uv: vec2<f32>, layer: u32) -> vec2<f32> {
+  return textureSampleLevel(gi_moments, ibl_sampler, uv, layer, 0.0).rg;
+}
+
+// Whether a pipeline has the field's gather (pipeline_features.rs).
 override OG_GI: bool = true;
 
+// The noise that picks one of two entries for a point in a fade band
+// (gi_gather's `dither`): a fixed value per centimetre of the world, turned
+// every frame under TAA (frame.shadow.w), which averages the frames; -1,
+// a blend, without TAA.
+fn gi_dither(p: vec3<f32>) -> f32 {
+  if (frame.shadow.w <= 0.5) { return -1.0; }
+  return lattice3(vec3<i32>(floor(p * 64.0)), u32(frame.shadow.w));
+}
+
+// The field's harmonics at a lit fragment's `p` for normal `n`: one
+// gather, which the diffuse light (gi_ambient_from) and the reflections'
+// stand-in for the sky (gi_reflected_sky) both read.
 fn gi_sample_at(p: vec3<f32>, n: vec3<f32>) -> GiSample {
   if (!OG_GI) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
   if (probe_data.v[GI_HEADER_AT].x < 0.5) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
-  let v = toward_eye(p);
-  return gi_gather(p, n, v, true);
+  return gi_gather(p, n, toward_eye(p), true, gi_dither(p));
 }
 
-// `env` (already scaled by frame.params.x) with the probe GI's `s` over
-// it where the probes reach, along `n`: the light the scene sends the
+// `env` (already scaled by frame.params.x) with the field's `s` over it
+// where the field reaches, along `n`: the light the scene sends the
 // point, its sky occluded by what stands around it.
 fn gi_ambient_from(env: vec3<f32>, s: GiSample, n: vec3<f32>) -> vec3<f32> {
   if (s.w <= 0.0) { return env; }
   return mix(env, gi_eval(s, n), s.w);
 }
 
-// gi_ambient_from with its own gather at `p`.
-fn gi_ambient(env: vec3<f32>, n: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
-  return gi_ambient_from(env, gi_sample_at(p, n), n);
-}
-
-// How much of the sky the probe GI's `s` sees along r: the probes'
-// irradiance along r over the sky's, by luminance (1 where they see sky,
-// towards 0 in a closed room), so a mirror under a roof stops reflecting
-// the sky's full light. 1 where the probes do not reach. A reflection
-// probe's capture already holds what stands around it: this occludes the
-// sky's share alone (reflect.wgsl `Reflection`).
-fn gi_sky_seen(r: vec3<f32>, s: GiSample) -> f32 {
-  if (s.w <= 0.0) { return 1.0; }
-  let seen = dot(gi_eval(s, r), LUMA);
-  let sky = max(dot(sky_irradiance(r) * frame.params.x, LUMA), 1e-4);
-  return mix(1.0, clamp(seen / sky, 0.0, 1.0), s.w);
+// What a surface reflects along r of the light the reflection probes leave
+// to the sky (`sky`, prefiltered to its roughness, at the environment's
+// intensity, `left` of it), where the field's `s` reaches: the field's own light along r
+// (its irradiance over π, the scene and the sky it sees there, as blurred
+// as a cosine lobe), sharpened by the sky's own detail at this roughness
+// (the prefiltered sky over the sky's light along r, per channel; 1 where
+// the sky is dark beside the field). So a mirror in the open reflects the
+// sky, one under a roof the dim underside, and one in a lamp-lit room the
+// room's light, not the black of the night outside. A reflection probe's
+// capture already holds what stands around it: this replaces the sky's
+// share alone (reflect.wgsl `Reflection`).
+fn gi_reflected_sky(sky: vec3<f32>, left: f32, r: vec3<f32>, s: GiSample) -> vec3<f32> {
+  if (s.w <= 0.0 || left <= 0.0) { return sky; }
+  let field = gi_eval(s, r);
+  let sky_e = sky_irradiance(r) * frame.params.x;
+  let floor = vec3<f32>(0.05 * dot(field, LUMA) + 1e-5);
+  let detail = min((sky / left + floor) / (max(sky_e, vec3<f32>(0.0)) + floor), vec3<f32>(4.0));
+  return mix(sky, field * detail * left, s.w);
 }

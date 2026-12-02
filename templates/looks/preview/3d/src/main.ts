@@ -44,7 +44,7 @@ export default og.game({
     model(world, "hero", -0.5, 0.9, 0.35);
 
     const sun = must(world.spawn({ name: "sun", quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0.55, y: -0.6, z: -0.5 }) }));
-    world.insert(sun, og.DirectionalLight, { intensity: 3, castShadow: true });
+    world.insert(sun, og.DirectionalLight, { intensity: 1, castShadow: true });
     const glow = must(world.spawn({ name: "lantern-light", position: { x: 3.32, y: 2.3, z: -1.4 } }));
     world.insert(glow, og.PointLight, { color: { r: 1, g: 0.62, b: 0.3 }, intensity: 6, distance: 6 });
 

@@ -473,6 +473,20 @@ fn clip_rect(body: &WaterBody) -> Option<Option<Rect>> {
     }
 }
 
+/// The significant height (m) of `body`'s waves under the world's `wind`:
+/// a sea's for its state, a lake's the inland field's as far as it is open
+/// to the wind; none for a river (its surface is its current's).
+pub(crate) fn significant_height(body: &WaterBody, wind: Option<&crate::Wind>) -> f32 {
+    match &body.form {
+        WaterForm::Sea(s) => og_env::ocean::SeaSpectrum::of(&s.state).significant_height(),
+        WaterForm::Lake(l) => {
+            og_env::ocean::SeaSpectrum::of(&FieldKey::inland(wind).state()).significant_height()
+                * l.exposure.clamp(0.0, 1.0)
+        }
+        WaterForm::River(_) => 0.0,
+    }
+}
+
 /// The composer's own modules for [`crate::shader_sources`]: its compute
 /// passes (its parts of the surface's module are in `super::pipelines`).
 pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {

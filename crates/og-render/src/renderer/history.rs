@@ -163,7 +163,7 @@ impl Renderer {
                 gi_probes: self
                     .gi_probes
                     .as_ref()
-                    .and_then(|g| g.save(device, e, &self.lights.lightmaps.probe_buffer)),
+                    .and_then(|g| g.save(device, e, &self.lights.field)),
                 ssr: self.ssr.save(device, e),
                 clouds: self.sky.clouds_low.temporal.save(device, e),
                 fsr: self.post.fsr.save(device, e),
@@ -300,9 +300,7 @@ impl Renderer {
                 .gi_denoise
                 .restore(e, g.gi_denoise.as_ref(), self.frame_index);
             whole &= match &mut self.gi_probes {
-                Some(probes) => {
-                    probes.restore(e, &self.lights.lightmaps.probe_buffer, g.gi_probes.as_ref())
-                }
+                Some(probes) => probes.restore(e, &self.lights.field, g.gi_probes.as_ref()),
                 None => g.gi_probes.is_none(),
             };
             whole &= self.ssr.restore(e, g.ssr.as_ref());

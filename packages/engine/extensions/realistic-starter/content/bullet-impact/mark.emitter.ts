@@ -9,7 +9,6 @@ export default file.particles({
       0
     ]
   },
-  "blend": "alpha",
   "bursts": [
     {
       "count": 1,
@@ -19,9 +18,9 @@ export default file.particles({
     }
   ],
   "color": [
-    0.05000000074505806,
-    0.04500000178813934,
-    0.03999999910593033,
+    0.12,
+    0.108,
+    0.096,
     1
   ],
   "colorOverLife": [

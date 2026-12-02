@@ -71,7 +71,7 @@ impl RenderScene {
     /// clouds are then in that light already ([`crate::Clouds::light_scene`]).
     pub fn sky_captured(&self) -> bool {
         self.lighting.environment_map.is_none()
-            && matches!(self.lighting.background(), Background::Procedural { .. })
+            && matches!(self.lighting.background(), Background::Procedural)
     }
 
     pub fn new() -> Self {
@@ -143,9 +143,8 @@ impl RenderScene {
                 light: DirectionalLight::default(),
                 lights: Vec::new(),
                 light_cookies: Vec::new(),
-                static_reach: 0.0,
                 baked: crate::BakedLighting::default(),
-                light_volumes: Vec::new(),
+                live_regions: Vec::new(),
                 reflection_probes: Vec::new(),
                 environment: Environment::default(),
                 environment_map: None,
@@ -239,11 +238,9 @@ impl RenderScene {
             },
             atmosphere: SceneAtmosphere {
                 fog: None,
-                volumetric_fog: None,
                 fog_volumes: Vec::new(),
                 clouds: None,
                 aurora: None,
-                adaptation: 1.0,
                 surface_weather: None,
                 wind: None,
                 leaves: None,

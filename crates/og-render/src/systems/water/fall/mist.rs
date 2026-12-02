@@ -7,8 +7,9 @@
 //! density is broken by noise rising through it.
 //!
 //! The mist is made where the jet shatters ([`Jet::shatter`]): at the
-//! impact a drizzle cloud of some 5 g/m³ in 30 µm drops, whose extinction
-//! `3 LWC / (2 ρ r)` is 0.25 per metre, none from a riffle's step. It is as
+//! impact of a tall fall a drizzle cloud of some 5 g/m³ in 30 µm drops,
+//! whose extinction `3 LWC / (2 ρ r)` is 0.25 per metre, a lower fall's
+//! thinner as its drop ([`TALL`]), none from a riffle's step. It is as
 //! wide as the spray falls, about the pool's boil and a third of the drop
 //! beyond it; a wide fall stands in a row of clouds along its landing, a
 //! tall one in a plume up its curtain, and the air the plunge drives out
@@ -42,15 +43,20 @@ pub(crate) const MIST_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBu
     attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
 };
 
-/// The extinction at a cloud's centre where the jet shatters wholly (1/m).
+/// The extinction at a cloud's centre where the jet shatters wholly (1/m),
+/// from a fall of [`TALL`] metres or more.
 const DENSITY: f32 = 0.25;
+/// The drop from which a fall's spray hangs as a full drizzle cloud (m): a
+/// lower fall's drops fly no higher than a share of its drop and most fall
+/// back into the pool before they hang, its cloud thinner in proportion.
+const TALL: f32 = 20.0;
 /// The most clouds along a fall's landing.
 const ACROSS: usize = 5;
 
 /// The clouds of a fall's mist, `amount` its river's mist (1 as nature
 /// makes it).
 pub(super) fn blobs(jet: &Jet, amount: f32) -> Vec<MistBlob> {
-    let density = DENSITY * jet.shatter() * amount;
+    let density = DENSITY * jet.shatter() * (jet.drop() / TALL).min(1.0) * amount;
     if density <= 1e-4 {
         return Vec::new();
     }

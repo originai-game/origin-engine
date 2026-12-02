@@ -2,7 +2,6 @@
 //! ([`Clouds::light`]), and how a scene is lit under them.
 
 use super::layers::Clouds;
-use glam::Vec3;
 
 /// The sun's direct beam through a closed deck of full thickness (an
 /// optical depth of 7): [`Clouds::light`]'s least, never 0, so the clouds'
@@ -84,36 +83,14 @@ impl Clouds {
     /// [`crate::DirectionalLight::cover`]); the image-based
     /// light by its second only where that light is not the live sky's
     /// capture ([`RenderScene::sky_captured`]), which holds the clouds
-    /// already (dimmed twice, an overcast noon drew as night).
-    /// Tint existing plain fog under the same cover. Lit fog scatters the
-    /// dimmed lights directly; its albedo does not change with the weather.
-    /// Call once after constructing
-    /// the scene's light and fog, before adding weather's own atmosphere.
+    /// already (dimmed twice, an overcast noon drew as night). The fog is
+    /// lit by those same lights, so it dims with them. Call once after
+    /// constructing the scene's light.
     pub fn light_scene(&self, scene: &mut crate::RenderScene) {
         let (sun, sky) = self.light();
         scene.lighting.light.cover(sun);
         if !scene.sky_captured() {
             scene.lighting.environment.intensity *= sky;
         }
-        if let Some(fog) = &mut scene.atmosphere.fog {
-            (fog.color, fog.sun_color) = self.fog_under(fog.color, fog.sun_color);
-        }
-    }
-
-    /// A fog's colour and its colour looking into the sun under this cover:
-    /// the air under an overcast is lit by the deck, grey and as dim as the
-    /// sky light [`Clouds::light`] leaves, with no glow towards the hidden
-    /// sun (a clear sky's bright horizon haze under a storm read as a clear
-    /// band at the horizon).
-    pub fn fog_under(&self, color: Vec3, sun_color: Vec3) -> (Vec3, Vec3) {
-        let (sun, sky) = self.light();
-        let k = ((1.0 - sky) / 0.6).min(1.0);
-        let grey = |c: Vec3| {
-            c.lerp(
-                Vec3::splat(c.dot(Vec3::new(0.2126, 0.7152, 0.0722))),
-                (1.1 * k).min(1.0),
-            )
-        };
-        (grey(color) * sky, grey(sun_color) * sky * sun)
     }
 }

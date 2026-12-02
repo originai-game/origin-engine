@@ -5,7 +5,10 @@ export default file.particles({
     -540,
     540
   ],
-  "blend": "alpha",
+  "look": {
+    "kind": "surface",
+    "roughness": 0.8999999761581421
+  },
   "bursts": [
     {
       "count": 26,
@@ -66,7 +69,6 @@ export default file.particles({
     1,
     1.7999999523162842
   ],
-  "lit": true,
   "looping": false,
   "maxParticles": 32,
   "rate": 0,
@@ -78,7 +80,6 @@ export default file.particles({
     0,
     360
   ],
-  "roughness": 0.8999999761581421,
   "shape": {
     "kind": "cone",
     "angleDegrees": 55,

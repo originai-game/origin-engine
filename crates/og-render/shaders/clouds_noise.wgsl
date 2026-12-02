@@ -18,7 +18,7 @@
 //        where two cells meet: a cloud's base eroded by a hard F1 web
 //        drew its cell walls as dark veins)
 //     a: fine ridged streaks for wispy high edges
-//   map, 512² rgba16float, two layers with their mips (the whole cloud
+//   map, 512² rgba16float, three layers with their mips (the whole cloud
 //   field, four tiles of the scale; clouds_shape.wgsl `cloud_place`):
 //     layer 0: r the broad field (curl-warped C2 gradient and cellular
 //       banks, equalised: the sheets and decks), g the heaps (round cells
@@ -30,6 +30,9 @@
 //     layer 1: r the clouds' phase in their life (a smooth field), g the rolls (closed and
 //       open cells of stratocumulus), b the great heaps (some 6 km:
 //       towers), a the rain's field (where under a cloud it falls)
+//     layer 2: r the storm cells (three to the field's period, some 12 km
+//       apart, each up to some 10 km across: where storm towers stand, so
+//       a storm is one wide tower with clear sky round it); g, b, a nothing
 //
 // and the box-averaged mips of all three. Prepended by `wgsl_library!`
 // (hash.wgsl, common.wgsl, color.wgsl, noise.wgsl).
@@ -368,6 +371,12 @@ fn map(@builtin(global_invocation_id) id: vec3<u32>) {
   // a full-grown ridge along the seam of two dying ones).
   let phase = smooth_cdf(0.6 * perlin2(pw, 4, 160u) + 0.4 * perlin2(pw, 8, 161u), 2.0);
   textureStore(map_out, vec2<i32>(id.xy), 1, vec4<f32>(phase, rolls, towers, rain));
+  // The storm cells: heaps three to the period, gathered by the broad
+  // regions as the great heaps are and spread over (0, 1) by the same curve.
+  let cells = heaps(fract(p + warp_lo * 0.03), 3.0, vec2<f32>(0.55, 0.9), 170u);
+  let storms = equalise(clamp(cells.x * (0.35 + gather), 0.0, 1.0),
+    array<f32, 11>(0.0, 0.152, 0.253, 0.396, 0.566, 0.683, 0.777, 0.854, 0.913, 0.956, 1.0));
+  textureStore(map_out, vec2<i32>(id.xy), 2, vec4<f32>(storms, 0.0, 0.0, 0.0));
 }
 
 // A level of the map from the level above it (`map_src`, that level alone).
@@ -376,7 +385,7 @@ fn map_mips(@builtin(global_invocation_id) id: vec3<u32>) {
   let n = textureDimensions(map_out);
   if (any(id.xy >= n)) { return; }
   let base = vec2<i32>(id.xy) * 2;
-  for (var layer = 0; layer < 2; layer++) {
+  for (var layer = 0; layer < 3; layer++) {
     var sum = vec4<f32>(0.0);
     for (var y = 0; y < 2; y++) {
       for (var x = 0; x < 2; x++) {

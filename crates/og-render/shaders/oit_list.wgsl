@@ -62,16 +62,17 @@ fn oit_exact(p: vec2<i32>, sample: u32) -> vec4<f32> {
     sorted[j] = node;
     used += 1u;
   }
+  // Premultiplied, front to back: what each adds is dimmed by what lies
+  // before it, an effect's light (alpha 0) included.
   var result = vec4<f32>(0.0);
   for (var i = 0u; i < used; i++) {
     let c = sorted[i].color;
-    let share = c.a * (1.0 - result.a);
-    result += vec4<f32>(c.rgb * share, share);
+    result += c * (1.0 - result.a);
   }
   // Smoothly cross-fade overflow pixels (`limit < count < limit + 4`) into the
   // hybrid weighted tail to prevent abrupt color pops at the budget boundary.
   if (count > limit) {
-    let weighted = oit_hybrid_color(oit_accum_at(p, sample), oit_reveal_at(p, sample), oit_front_at(p, sample));
+    let weighted = oit_hybrid_color(oit_accum_at(p, sample), oit_reveal_at(p, sample), oit_front_at(p, sample), oit_emit_at(p, sample));
     let blend = clamp(f32(count - limit) * 0.25, 0.0, 1.0);
     return mix(result, weighted, blend);
   }

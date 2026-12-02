@@ -36,7 +36,7 @@ export default og.game({
     }
     const sun = world.spawn({ name: "sun" });
     if (sun.ok) {
-      world.insert(sun.value, og.DirectionalLight, { intensity: 3 });
+      world.insert(sun.value, og.DirectionalLight, { intensity: 1 });
       world.set(sun.value, og.Transform, { quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: -0.3, y: -2, z: -0.4 }) });
     }
   },

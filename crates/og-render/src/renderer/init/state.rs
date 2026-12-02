@@ -127,7 +127,6 @@ impl SpriteState {
         sprite_shader: deferred::Module,
     ) -> SpriteState {
         let SpritePipelinesOutputs {
-            additive: _,
             sprite_pipeline,
             sprite_additive_pipeline,
             sprite_untonemapped_pipeline,
@@ -206,14 +205,14 @@ impl SkyState {
 impl Lights {
     /// The frame's lighting: the frame uniform and the light tables, the
     /// LTC table and the caustics grid (init/uniforms.rs), the lightmaps
-    /// (init/shaders.rs), the IBL (init/sky.rs) and the reflection atlas,
+    /// (init/shaders.rs) and the irradiance field, the IBL (init/sky.rs) and the reflection atlas,
     /// and the effect uniform
     /// and decal buffers; the clusters skip the rect lights the renderer
     /// was made without (`off`).
     pub(super) fn new(
         (frame_buffer, light_tables): (wgpu::Buffer, wgpu::Buffer),
         (ltc, caustic_grid): (wgpu::Buffer, wgpu::Buffer),
-        lightmaps: lightmap::Lightmaps,
+        (lightmaps, field): (lightmap::Lightmaps, field::Field),
         (ibl, reflections): (ibl::IblGenerator, reflection_atlas::ReflectionAtlas),
         (fx_buffer, decal_buffers): (wgpu::Buffer, crate::decals::DecalBuffers),
         off: pipeline_features::Features,
@@ -227,8 +226,8 @@ impl Lights {
                 c.skip_rects = off.contains(crate::pipeline_features::Features::AREA);
                 c
             },
-            static_far: Default::default(),
             lightmaps,
+            field,
             ltc,
             caustic_grid,
             ibl,
@@ -364,7 +363,6 @@ impl StripState {
     pub(super) fn new(
         pipelines: StripPipelinesOutputs,
         ribbon_pl: wgpu::PipelineLayout,
-        additive: wgpu::BlendState,
         ribbon_buffer: wgpu::Buffer,
         ribbon_sampler: wgpu::Sampler,
         ribbon_shader: deferred::Module,
@@ -378,7 +376,6 @@ impl StripState {
             ribbon_pipelines,
             ribbon_pl,
             strip_pl,
-            additive,
             hook_modules: HashMap::new(),
             hook_pipelines: HashMap::new(),
             reactive: Default::default(),
@@ -427,13 +424,12 @@ impl StripState {
                 continue;
             };
             let points = run.points && self.gpu_trails.is_some();
-            let blend = if diagnostic {
-                ParticleBlend::Alpha
+            let look = if diagnostic {
+                ribbons::StripLook::Medium
             } else {
-                run.blend
+                run.look
             };
-            let alpha_idx = usize::from(blend != ParticleBlend::Additive);
-            let key = (points, alpha_idx, samples, hook);
+            let key = (points, look, samples, hook);
             if self.hook_pipelines.contains_key(&key) {
                 continue;
             }
@@ -446,11 +442,7 @@ impl StripState {
                 self.ribbon_pl.clone()
             };
             let module = self.hook_module(device, hook, shaders);
-            let blend_state = if alpha_idx == 0 {
-                self.additive
-            } else {
-                crate::particles::ALPHA_OVER
-            };
+            let blend_state = crate::particles::blend::blend_state(look.blend());
             let device = device.clone();
             let p = Deferred::anywhere(move || {
                 hdr_pipeline(
@@ -465,7 +457,7 @@ impl StripState {
                         layout: &layout,
                         module: &module,
                         vs: if points { "vs_strip" } else { "vs" },
-                        fs: if alpha_idx == 0 { "fs" } else { "fs_alpha" },
+                        fs: look.fs(),
                         buffers: if points { &[] } else { RIBBON_BUFFERS },
                         cull: None,
                         depth_write: false,

@@ -70,8 +70,7 @@ export default og.game({
     must(world.instantiate(must(og.load.scene(world, "base/scatter/path")), { position: { x: 3000, y: 0, z: 0 } }));
     // The sky by scattering: below the horizon, past the valley's edge, it
     // draws hazy green land through the air instead of a flat backdrop.
-    const sky = must(world.resource(og.PhysicalSky));
-    sky.enabled = true;
+    const sky = must(world.resource(og.Sky));
     sky.haze = 1;
     sky.groundAlbedo = { r: 0.12, g: 0.16, b: 0.08 };
     aim(world, must(world.resource(og.Camera)), info.data, 0);

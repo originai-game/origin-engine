@@ -1,9 +1,9 @@
 //! Game effects a scene declares as data: the post stack additions (ambient
-//! occlusion, outlines, depth of field, motion blur, god rays, 2D glow,
-//! colour grading by LUT, vignette, chromatic aberration, film grain, screen
-//! flash), camera shake, decals, 2D lights with soft shadows from sprite
-//! occluders, and per-sprite effects. Every one is off by default; a field
-//! left at its default costs nothing (no pass is recorded).
+//! occlusion, outlines, depth of field, motion blur, 2D glow, colour grading
+//! by LUT, vignette, chromatic aberration, film grain, screen flash), camera
+//! shake, decals, 2D lights with soft shadows from sprite occluders, and
+//! per-sprite effects. Every one is off by default; a field left at its
+//! default costs nothing (no pass is recorded).
 
 use crate::scene::Sprite;
 use glam::{Mat4, Vec2, Vec3};
@@ -176,38 +176,6 @@ impl Default for MotionBlur {
             shutter: 0.5,
             samples: 12,
             max_pixels: 40.0,
-        }
-    }
-}
-
-/// Screen-space light shafts from the directional light: the sky around the
-/// sun blurred radially towards the sun's screen position, masked by
-/// geometry. Off while the sun is behind the camera. Needs the prepass.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct GodRays {
-    pub intensity: f32,
-    /// How fast the rays fade along their length (0.9..0.99).
-    pub decay: f32,
-    /// How far towards the sun each ray samples (fraction of the distance).
-    pub density: f32,
-    /// Linear tint multiplied with the sky colour the rays carry.
-    pub tint: Vec3,
-    /// Taps per ray (16 to 96).
-    pub samples: u32,
-    /// Sky brightness (linear, before exposure) below which the sky carries
-    /// no rays: only the sun and its glow cast them.
-    pub threshold: f32,
-}
-
-impl Default for GodRays {
-    fn default() -> Self {
-        GodRays {
-            intensity: 0.5,
-            decay: 0.965,
-            density: 1.0,
-            tint: Vec3::ONE,
-            samples: 48,
-            threshold: 2.0,
         }
     }
 }

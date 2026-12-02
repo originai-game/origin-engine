@@ -54,7 +54,6 @@ pub struct BakedVolume {
     pub entity: String,
     pub min: [f32; 3],
     pub max: [f32; 3],
-    pub fade: f32,
     pub counts: [u32; 3],
     /// Per probe, RGB coefficients [c1.x, c1.y, c1.z, c0], x fastest.
     pub probes: Vec<[[f32; 4]; 3]>,

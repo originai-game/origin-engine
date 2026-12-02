@@ -105,5 +105,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-effekseer01/textures/Particle04_clear_soft"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

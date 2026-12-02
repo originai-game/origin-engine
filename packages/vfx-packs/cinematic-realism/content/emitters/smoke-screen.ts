@@ -5,7 +5,6 @@ export default file.particles({
     -8,
     8
   ],
-  "blend": "alpha",
   "color": [
     0.8500000238418579,
     0.8600000143051147,
@@ -61,7 +60,6 @@ export default file.particles({
     7,
     10
   ],
-  "lit": true,
   "looping": false,
   "maxParticles": 160,
   "noise": {

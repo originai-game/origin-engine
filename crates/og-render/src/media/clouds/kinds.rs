@@ -55,7 +55,8 @@ pub(super) struct KindShape {
     /// anvil under the layer's top.
     pub dome: [f32; 4],
     /// The weights of the fields that place it (clouds_noise.wgsl): the
-    /// broad decks, the heaps, the rolls, the great heaps.
+    /// broad decks, the heaps, the rolls, the great heaps (for a kind that
+    /// spreads an anvil, the storm cells, some 12 km apart).
     pub place: [f32; 4],
     /// How much of the field its side takes from its edge to its core, how
     /// deep the billows erode it, its density (of the layer's), the
@@ -133,11 +134,12 @@ impl CloudKind {
             // (A tower's crown rounds over its top third and its billows
             // bulge its sides by up to a kilometre: by a power of 5 and an
             // edge of a quarter, it stood as an upright prism the billows
-            // only roughened.)
+            // only roughened. It stands on the storm cells alone: on the
+            // broad decks as well, a stormy sky was one mass of towers.)
             CloudKind::Cumulonimbus => KindShape {
                 shape: [0.0, 11000.0, 0.25, 0.04],
                 dome: [3.0, 0.1, 0.5, 1.4],
-                place: [0.4, 0.0, 0.0, 0.6],
+                place: [0.0, 0.0, 0.0, 1.0],
                 erode: [0.4, 1.0, 1.4, 0.5],
                 more: [0.2, 0.0, 0.0, 0.3],
             },

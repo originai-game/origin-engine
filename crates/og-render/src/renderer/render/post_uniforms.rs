@@ -1,7 +1,7 @@
 //! Post uniforms stage.
 
 use super::*;
-use crate::ssgi::GiOcclusion;
+use crate::ssgi::{GiOcclusion, ScreenSpaceGlobalIllumination};
 
 pub(super) struct WriteFramePostUniformsInputs<'a> {
     pub(super) cam: &'a frame::CameraFrame,
@@ -23,11 +23,6 @@ pub(super) struct WriteFramePostUniformsInputs<'a> {
     pub(super) prepass: bool,
     pub(super) dof: Option<DepthOfField>,
     pub(super) motion_blur: Option<MotionBlur>,
-    pub(super) god_rays: Option<GodRays>,
-    pub(super) sun_ndc: Vec2,
-    pub(super) god_visible: bool,
-    pub(super) sun_fade: f32,
-    pub(super) god_sun: [[f32; 4]; 2],
     pub(super) depth_bands: Option<DepthBands>,
     pub(super) screen_blur: Option<ScreenBlur>,
     /// Contact shadows' rows (`FxPostUniform::contact`).
@@ -57,11 +52,6 @@ impl Renderer {
             gi,
             dof,
             motion_blur,
-            god_rays,
-            sun_ndc,
-            god_visible,
-            sun_fade,
-            god_sun,
             depth_bands,
             screen_blur,
             contact,
@@ -219,23 +209,6 @@ impl Renderer {
                     untonemapped as u32 as f32,
                 ]
             }),
-            god: [
-                sun_ndc.x * 0.5 + 0.5,
-                0.5 - sun_ndc.y * 0.5,
-                god_rays.map_or(0.96, |g| g.decay),
-                god_rays.map_or(0.8, |g| g.density),
-            ],
-            god2: [
-                god_rays.map_or(48.0, |g| g.samples.clamp(8, 128) as f32),
-                god_visible as u32 as f32,
-                god_rays.map_or(0.0, |g| g.intensity * sun_fade),
-                god_rays.map_or(2.0, |g| g.threshold.max(0.0)),
-            ],
-            god_tint: god_rays
-                .map_or(Vec3::ONE, |g| g.tint)
-                .extend(1.0)
-                .to_array(),
-            god_sun,
             bands: depth_bands.map_or([0.0; 4], |b| {
                 [
                     b.count.clamp(2, 8) as f32,

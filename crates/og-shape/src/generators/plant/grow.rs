@@ -21,7 +21,7 @@
 //! ez-tree rules rather than a replacement of them).
 
 use super::crown::{Envelope, Space};
-use super::desc::{Growth, LEVELS, MAX_BRANCHES, MAX_LEAVES, Plant, UNIT};
+use super::desc::{CrownShape, Growth, LEVELS, MAX_BRANCHES, MAX_LEAVES, Plant, UNIT};
 use super::skeleton::{Topology, inside};
 
 use glam::{DQuat, DVec3};
@@ -212,8 +212,10 @@ pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
     }
     let free = run(p, topo, None);
     // The crown: where the limbs past the trunk and the leaves reached,
-    // from the foot of the lowest limb that leaves the trunk, round their
-    // mean (a crown combed by the wind leans as it grew).
+    // from the foot of the lowest limb that leaves the trunk, round the
+    // trunk's top (a trunk the wind bent carries its crown with it; the
+    // limbs' own mean would lean the crown wherever a few of them happened
+    // to grow, and competing for that crown would lean it further).
     let base = free
         .limbs
         .iter()
@@ -227,10 +229,14 @@ pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
         .flat_map(|l| l.sections.iter().map(|s| s.origin))
         .chain(free.leaves.iter().map(|l| l.origin))
         .collect();
-    let mid = points.iter().sum::<DVec3>() / points.len().max(1) as f64;
+    let top = free
+        .limbs
+        .first()
+        .and_then(|t| t.sections.last())
+        .map_or(DVec3::ZERO, |s| s.origin);
     let envelope = base
         .is_finite()
-        .then(|| Envelope::fit(p.crown_shape(), &points, [mid.x, mid.z], base));
+        .then(|| Envelope::fit(p.crown_shape(), &points, [top.x, top.z], base));
     let Some(Some(env)) = envelope else {
         return Ok(free);
     };
@@ -250,6 +256,10 @@ pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
 
 /// Turns a child of `parent_q` tried round its parent when it competes.
 const TRIES: u32 = 5;
+
+/// About how far (m) a weeping crown's hanging limb arches before it
+/// hangs straight down.
+const HANG: f64 = 1.4;
 
 /// One growth of `p`: as its levels say, or inside `env` competing for
 /// space ([`grow`]).
@@ -309,6 +319,13 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
         let last_level = bud
             .authored
             .map_or(bud.level == levels, |i| topo.children[i].is_empty());
+        // A weeping crown's last limbs hang: they arch out of their parent,
+        // fall to hang straight down and are the crown's curtain, so the
+        // crown neither stops them nor bends them back in.
+        let hanging = last_level
+            && bud.level > 0
+            && authored.is_none()
+            && p.crown_shape() == CrownShape::Weeping;
         let step = bud.length / bud.sections as f64;
         let mut sections = Vec::with_capacity(bud.sections as usize + 1);
         let (mut origin, mut q) = (bud.origin, bud.q);
@@ -336,6 +353,7 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
             }
             if let Some(env) = env
                 && bud.level > 0
+                && !hanging
                 && env.depth(origin) > 1.3
             {
                 outside = true;
@@ -357,10 +375,15 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
                 let by = (p.force_strength / units).clamp(-(std::f64::consts::PI - full), full);
                 q = turn(axis / sin_full, by) * q;
             }
-            // Back into the crown where the next section would leave it.
-            if let Some(env) = env
+            if hanging {
+                // Down, a share of the way each section: hanging within
+                // about `HANG` metres of where it leaves its parent.
+                let to = arc(q * DVec3::Y, DVec3::NEG_Y);
+                q = between(DQuat::IDENTITY, to, (step / HANG).min(1.0)) * q;
+            } else if let Some(env) = env
                 && bud.level > 0
             {
+                // Back into the crown where the next section would leave it.
                 let next = origin + q * DVec3::Y * step;
                 let over = env.depth(next) - 1.0;
                 if over > 0.0 {

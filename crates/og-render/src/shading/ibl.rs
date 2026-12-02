@@ -1,13 +1,12 @@
 //! Image-based lighting generated on the GPU with render passes: a
 //! procedural sky cubemap with mips, its light's harmonics (sky_sh.rs), its
 //! GGX-prefiltered levels in the reflection atlas's environment layer
-//! (reflection_atlas.rs) and the split-sum BRDF LUT.
+//! (reflection_atlas.rs).
 //!
 //! The generator is made once per renderer and keeps its pipelines, its
 //! textures and their bind groups: a new sky (a day-night cycle moving the
 //! sun) rewrites one uniform buffer and re-records the passes into the same
-//! textures, and the BRDF LUT, which does not depend on the sky, is drawn
-//! once. Every regeneration draws the same passes as the first.
+//! textures. Every regeneration draws the same passes as the first.
 //!
 //! A cooked environment map ([`IblGenerator::generate_map`]) takes the sky's
 //! place: its level 0 is copied, turned and scaled, into the sky cube (its
@@ -16,10 +15,8 @@
 //! sky's.
 
 use crate::HDR_FORMAT;
-use crate::atmosphere::SkyLook;
 use crate::deferred::Deferred;
 use crate::reflection_atlas::{AtlasLayers, CONTENT, level_roughness, level_samples};
-use glam::Vec3;
 pub use og_render_data::ibl::*;
 
 mod bake;
@@ -28,7 +25,6 @@ mod probe_filter;
 pub(crate) use probe_filter::ProbeFilter;
 
 pub const SKY_SIZE: u32 = 256;
-const LUT_SIZE: u32 = 256;
 /// Uniform slots: one per pass, a multiple of the 256-byte dynamic offset
 /// alignment that holds [`Params`].
 const SLOT: u64 = 1024;
@@ -39,13 +35,12 @@ const MAX_LEVELS: usize = 8;
 const SKY: usize = 0;
 const DOWN: usize = 1;
 const PREFILTER: usize = 2;
-const LUT: usize = 3;
-const ENV_COPY: usize = 4;
-const PROBE_COPY: usize = 5;
-const EQUIRECT: usize = 6;
-const SKY_SH: usize = 7;
-const OCT_PREFILTER: usize = 8;
-const OCT_ENV_COPY: usize = 9;
+const ENV_COPY: usize = 3;
+const PROBE_COPY: usize = 4;
+const EQUIRECT: usize = 5;
+const SKY_SH: usize = 6;
+const OCT_PREFILTER: usize = 7;
+const OCT_ENV_COPY: usize = 8;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -56,18 +51,18 @@ struct Params {
     source_size: f32,
     /// An atlas level drawn: its side and the map's share of it.
     oct: [f32; 4],
+    /// Towards the sun (w: the disc's outer cosine), its light above the
+    /// air (rgb, `ProceduralSky::sun_light`; w: the disc's radiance per
+    /// unit of it).
     sun_dir: [f32; 4],
-    sun_color: [f32; 4],
-    /// The look (`SkyLook::gpu`); zenith.w 0 is the built-in sky.
-    look: [[f32; 4]; 5],
+    sun_light: [f32; 4],
     /// A cooked map's turn (cos, sin), scale and blended map's weight;
     /// unused by the sky's passes.
     env: [f32; 4],
-    /// The physical sky's block (`PhysicalAtmosphere::gpu`; zero: the
-    /// gradient or the built-in sky).
+    /// The sky's air (`PhysicalAtmosphere::gpu`).
     scatter: [[f32; 4]; crate::sky_physical::SCATTER_VEC4S],
-    /// The moon the physical sky scatters: towards it, then its light
-    /// (`SkyLook::moon_light`; zero: none).
+    /// The moon the sky scatters: towards it, then its light above the air
+    /// (`ProceduralSky::moon_light`; zero: none).
     moon: [[f32; 4]; 2],
 }
 
@@ -84,8 +79,7 @@ impl Params {
             source_size: source_size as f32,
             oct: [0.0; 4],
             sun_dir: [0.0; 4],
-            sun_color: [0.0; 4],
-            look: [[0.0; 4]; 5],
+            sun_light: [0.0; 4],
             env: [0.0; 4],
             scatter: [[0.0; 4]; crate::sky_physical::SCATTER_VEC4S],
             moon: [[0.0; 4]; 2],
@@ -105,11 +99,11 @@ impl Params {
     }
 }
 
-/// The generator's module: its passes, the visibility and the sheen its
-/// BRDF table integrates, and the physical sky's functions.
+/// The generator's module: its passes, the GGX lobe they prefilter with,
+/// and the physical sky's functions.
 pub(crate) fn ibl_source() -> String {
     format!(
-        "{}{}{IBL_WGSL}{SHEEN_WGSL}{}",
+        "{}{}{IBL_WGSL}{}",
         crate::LIBRARY_WGSL,
         crate::GGX_WGSL,
         crate::sky_physical::sky_scatter_wgsl("params.scatter")
@@ -120,7 +114,6 @@ pub(crate) fn ibl_source() -> String {
 pub struct Ibl {
     /// The sky itself (full mip chain): the background the sky pass draws.
     pub sky: wgpu::TextureView,
-    pub brdf_lut: wgpu::TextureView,
     pub sampler: wgpu::Sampler,
 }
 
@@ -207,8 +200,6 @@ pub struct IblGenerator {
     passes: Vec<Pass>,
     /// What reads the whole sky cube: its harmonics and its prefilter.
     sky_group: wgpu::BindGroup,
-    lut_pass: Pass,
-    lut_drawn: bool,
     /// The environment's harmonics (sky_sh.rs), which each frame copies
     /// into the probe buffer.
     pub sh: crate::sky_sh::SkySh,
@@ -384,7 +375,6 @@ impl IblGenerator {
             make_pipeline("fs_sky", HDR_FORMAT),
             make_pipeline("fs_downsample", HDR_FORMAT),
             make_pipeline("fs_prefilter", HDR_FORMAT),
-            make_pipeline("fs_brdf_lut", HDR_FORMAT),
             make_pipeline("fs_env_copy", HDR_FORMAT),
             make_pipeline("fs_probe_copy", HDR_FORMAT),
             make_pipeline("fs_equirect", HDR_FORMAT),
@@ -393,32 +383,17 @@ impl IblGenerator {
             make_pipeline("fs_oct_env_copy", HDR_FORMAT),
         ];
         // The environment's first bake's (the sky, its harmonics and
-        // prefilter, the LUT) compile side by side on the compile workers
+        // prefilter) compile side by side on the compile workers
         // (deferred.rs) while the renderer sets up; the rest are made when
         // first used.
         #[cfg(not(target_arch = "wasm32"))]
-        for p in [SKY, DOWN, LUT, SKY_SH, OCT_PREFILTER] {
+        for p in [SKY, DOWN, SKY_SH, OCT_PREFILTER] {
             crate::deferred::Start::start(&pipelines[p]);
         }
 
         let sky_mips = SKY_SIZE.ilog2() + 1;
         let sky = cube_texture(device, "sky", SKY_SIZE, sky_mips);
-        let lut = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("brdf lut"),
-            size: wgpu::Extent3d {
-                width: LUT_SIZE,
-                height: LUT_SIZE,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: HDR_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        let count = 6 * sky_mips as usize + 1 + MAX_LEVELS + 1;
+        let count = 6 * sky_mips as usize + 1 + MAX_LEVELS;
         let params = crate::traffic::create_buffer(
             device,
             &wgpu::BufferDescriptor {
@@ -428,8 +403,7 @@ impl IblGenerator {
                 mapped_at_creation: false,
             },
         );
-        // binding 4's placeholder: never a pass's target (the LUT's own
-        // pass would read and write it at once).
+        // binding 4's placeholder: never a pass's target.
         let placeholder = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ibl equirect placeholder"),
             size: wgpu::Extent3d {
@@ -471,10 +445,8 @@ impl IblGenerator {
             }
         }
         let sky_group = group(&cube_view(&sky, "sky"));
-        let lut_pass = pass(lut.create_view(&Default::default()), LUT, group(&dummy), 0);
         let views = Ibl {
             sky: cube_view(&sky, "sky"),
-            brdf_lut: lut.create_view(&Default::default()),
             sampler,
         };
         IblGenerator {
@@ -484,10 +456,8 @@ impl IblGenerator {
             params,
             passes,
             sky_group,
-            lut_pass,
-            lut_drawn: false,
             sh: crate::sky_sh::SkySh::new(device, "sky harmonics"),
-            _textures: vec![sky, lut, placeholder, empty],
+            _textures: vec![sky, placeholder, empty],
             views,
             flat,
         }
@@ -551,39 +521,32 @@ impl IblGenerator {
         crate::traffic::write_buffer(queue, &self.params, 0, &bytes);
     }
 
-    /// Draws the sky of `sun_dir`, `sun_color` and `look` (`None`: the
-    /// built-in sky), its harmonics and its prefiltered levels into the
-    /// atlas's environment layer.
+    /// Draws `sky` (without its stars, which would only add noise to the
+    /// light), its harmonics and its prefiltered levels into the atlas's
+    /// environment layer.
     pub fn generate(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         atlas: &AtlasLayers,
-        sun_dir: Vec3,
-        sun_color: Vec3,
-        look: Option<&SkyLook>,
+        sky: &crate::ProceduralSky,
     ) {
-        let scatter = look
-            .and_then(|l| l.physical.as_ref())
-            .map_or([[0.0; 4]; crate::sky_physical::SCATTER_VEC4S], |p| p.gpu());
-        let moon = look.map_or([[0.0; 4]; 2], |l| {
-            [
-                l.moon_toward(sun_dir).extend(0.0).to_array(),
-                l.moon_light().extend(0.0).to_array(),
-            ]
-        });
-        let look = look.map_or([[0.0; 4]; 5], |l| l.gpu(true, sun_color));
+        let [sun, light, bodies, ..] = sky.gpu();
         let base = Params {
-            sun_dir: [sun_dir.x, sun_dir.y, sun_dir.z, 0.0],
-            sun_color: [sun_color.x, sun_color.y, sun_color.z, 0.0],
-            look,
-            scatter,
-            moon,
+            sun_dir: [sun[0], sun[1], sun[2], light[3].cos()],
+            sun_light: [light[0], light[1], light[2], bodies[0]],
+            scatter: sky.sky.air.gpu(),
+            moon: [
+                sky.sky
+                    .moon_toward(sky.sun_direction)
+                    .extend(0.0)
+                    .to_array(),
+                sky.moon_light().extend(0.0).to_array(),
+            ],
             ..Params::of(SKY_SIZE)
         };
         let levels = atlas.levels();
-        let lut = (!self.lut_drawn).then_some(&self.lut_pass);
-        // The sky's faces and mips, its harmonics, its levels, the LUT.
+        // The sky's faces and mips, its harmonics, its levels.
         let mut params: Vec<Params> = self
             .passes
             .iter()
@@ -594,7 +557,6 @@ impl IblGenerator {
             .collect();
         params.push(base);
         params.extend((0..levels).map(|level| base.level(level, levels, atlas.size, 128)));
-        params.extend(lut.map(|_| base));
         self.write_params(queue, &params);
         let layer = atlas.layer(0);
         let draws = self
@@ -603,14 +565,12 @@ impl IblGenerator {
             .map(|p| (&p.target, p.pipeline, &p.group))
             .chain([(&self.sh.target, SKY_SH, &self.sky_group)])
             .chain(layer.iter().map(|t| (t, OCT_PREFILTER, &self.sky_group)))
-            .chain(lut.map(|p| (&p.target, p.pipeline, &p.group)))
             .enumerate()
             .map(|(i, (t, p, g))| (t, p, g, (i as u64 * SLOT) as u32));
         let mut encoder =
             device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ibl") });
         record(&mut encoder, &self.pipelines, draws);
         queue.submit(Some(encoder.finish()));
-        self.lut_drawn = true;
     }
 
     /// Fills the environment from a cooked environment map instead of the
@@ -651,7 +611,6 @@ impl IblGenerator {
         // atlas's levels from the map's.
         let down = 6 * (self.sky_mips as usize - 1);
         let levels = atlas.levels();
-        let lut = (!self.lut_drawn).then_some(&self.lut_pass);
         let mut params: Vec<Params> = (0..6)
             .map(|face| Params {
                 face,
@@ -669,7 +628,6 @@ impl IblGenerator {
             env: turn(1.0),
             ..base
         }));
-        params.extend(lut.map(|_| base));
         self.write_params(queue, &params);
         let layer = atlas.layer(0);
         let draws = self.passes[..6]
@@ -681,7 +639,6 @@ impl IblGenerator {
                     .map(|p| (&p.target, p.pipeline, &p.group)),
             )
             .chain(layer.iter().map(|t| (t, OCT_ENV_COPY, &group)))
-            .chain(lut.map(|p| (&p.target, p.pipeline, &p.group)))
             .enumerate()
             .map(|(i, (t, p, g))| (t, p, g, (i as u64 * SLOT) as u32));
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -691,7 +648,6 @@ impl IblGenerator {
         queue.submit(Some(encoder.finish()));
         self.sh
             .write(queue, &crate::sky_sh::turned(irradiance, rotation));
-        self.lut_drawn = true;
     }
 
     /// Copies cooked environment map `map` (unturned, unscaled) into atlas

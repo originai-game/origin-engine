@@ -9,7 +9,7 @@ export default file.particles({
       1
     ]
   },
-  "blend": "additive",
+  "look": {"kind": "distortion", "strength": 0.10000000149011612},
   "colorOverLife": [
     [
       0,
@@ -39,7 +39,6 @@ export default file.particles({
       ]
     ]
   ],
-  "distortion": 0.10000000149011612,
   "duration": 0.16670000553131104,
   "lifetime": [
     0.33329999446868896,

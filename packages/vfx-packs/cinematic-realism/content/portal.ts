@@ -31,7 +31,10 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "alpha",
+        "look": {
+          "kind": "emissive",
+          "opacity": 1
+        },
         "color": [
           0.029999999329447746,
           0.03999999910593033,
@@ -107,7 +110,9 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "additive",
+        "look": {
+          "kind": "emissive"
+        },
         "color": [
           1.100000023841858,
           0.800000011920929,

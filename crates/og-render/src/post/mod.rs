@@ -1,5 +1,5 @@
 //! After the main pass: outlines, TAA (and its sharpening), depth of field,
-//! motion blur, god rays, auto-exposure metering, bloom (and the 2D glow),
+//! motion blur, auto-exposure metering, bloom (and the 2D glow),
 //! the tonemap with grading, vignette, chromatic aberration, grain and
 //! flash, and FXAA after it; the lens flare after bloom (`flare.rs`); before it, the ambient occlusion over the
 //! depth-normal prepass. Also the size-dependent targets they and the main
@@ -16,6 +16,7 @@ pub(crate) mod fsr;
 pub(crate) mod gi_denoise;
 pub(crate) mod glass;
 mod graph;
+pub(crate) mod incident;
 mod passes;
 mod plan;
 pub(crate) mod post_custom;
@@ -136,7 +137,6 @@ struct PostUniform {
     vignette: [f32; 4],
     grain: [f32; 4],
     flash: [f32; 4],
-    extra: [f32; 4],
     unreal: [f32; 4],
     hdr: [f32; 4],
     /// The lens flare (`flare.rs`): x its intensity (0: off), y 1 with the
@@ -150,6 +150,9 @@ struct PostUniform {
 struct AdaptUniform {
     speed: [f32; 4],
     meter: [f32; 4],
+    /// x: the incident meter's share of the metered luminance
+    /// (`incident::weight`; 0: the frame's own alone).
+    incident: [f32; 4],
 }
 
 /// What [`PostPasses::save_exposure`] kept: the adapted exposure's texel in
@@ -173,6 +176,17 @@ pub(crate) struct ExposureState {
     /// The tick the latest adapted exposure belongs to, the texture it is
     /// in, and whether the other one holds it too (after a restore).
     last: Option<(u64, usize, bool)>,
+    /// The light at the eye, metered before the main pass.
+    pub incident: incident::IncidentMeter,
+}
+
+impl ExposureState {
+    /// While a frame draws (after [`PostPasses::advance_exposure`]): the
+    /// texture holding the frame before's adapted exposure, which TAA
+    /// reads as its pre-exposure; None before any frame adapted.
+    pub(crate) fn previous(&self) -> Option<&wgpu::Texture> {
+        self.last.map(|(_, slot, _)| &self.textures[1 - slot])
+    }
 }
 
 /// `struct FxPost` in fxpost.wgsl.
@@ -192,11 +206,6 @@ pub(crate) struct FxPostUniform {
     pub dof: [f32; 4],
     pub dof2: [f32; 4],
     pub mb: [f32; 4],
-    pub god: [f32; 4],
-    pub god2: [f32; 4],
-    pub god_tint: [f32; 4],
-    /// The god rays' sun (`sun_and_post.rs` `god_sun`).
-    pub god_sun: [[f32; 4]; 2],
     /// Depth bands (`stylise.rs`): x: count (0: none), y: near, z: far,
     /// w: flatten.
     pub bands: [f32; 4],
@@ -609,7 +618,7 @@ pub(crate) struct PostPasses {
     /// The chain's targets under an exact look: [`LDR_FORMAT`], or
     /// [`HDR_FORMAT`] at an extended range.
     exact_chain_format: wgpu::TextureFormat,
-    /// Format for alpha-free HDR post targets (bloom chain, god rays):
+    /// Format for alpha-free HDR post targets (the bloom chain):
     /// `Rg11b10Ufloat` when `Caps::RG11B10_RENDERABLE`, else `HDR_FORMAT`.
     pub rgb_hdr_format: wgpu::TextureFormat,
     /// `struct Stylise` (stylise.wgsl), written per frame.
@@ -790,9 +799,6 @@ const FX_PASSES: &[(&str, wgpu::TextureFormat)] = &[
     ("fs_zoom_fine", HDR_FORMAT),
     ("fs_zoom_middle", HDR_FORMAT),
     ("fs_zoom_coarse", HDR_FORMAT),
-    ("fs_godrays_mask", HDR_FORMAT),
-    ("fs_godrays_blur", HDR_FORMAT),
-    ("fs_godrays_resolve", HDR_FORMAT),
     ("fs_depth_bands", HDR_FORMAT),
     ("fs_depth_range", HDR_FORMAT),
     ("fs_depth_range_reduce", HDR_FORMAT),

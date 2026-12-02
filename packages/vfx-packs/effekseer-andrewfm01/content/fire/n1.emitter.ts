@@ -186,5 +186,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-andrewfm01/textures/fire_tex"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

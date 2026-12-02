@@ -51,6 +51,7 @@ impl Exposure {
                         tex(cx.metered()),
                         tex(&passes.exposure.views[1 - slot]),
                         passes.adapt_buffer.as_entire_binding(),
+                        tex(&passes.exposure.incident.view),
                     ],
                 )
             })

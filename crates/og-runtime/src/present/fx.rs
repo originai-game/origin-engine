@@ -13,11 +13,11 @@ use og_core::IdMap;
 use og_ecs::{Entity, World};
 use og_render::{
     AmbientOcclusion, AoMethod, AoResolution, Beam, CameraShake, ChromaticAberration, ColorAdjust,
-    ColorCurve, ColorGrading, Curve, Decal, DepthOfField, DofQuality, FilmGrain, Glow, GodRays,
+    ColorCurve, ColorGrading, Curve, Decal, DepthOfField, DofQuality, FilmGrain, Glow,
     JointPalette, LensDistortion, LensFlare, Light2d, Light2dKind, Lighting2d, MeshHandle,
-    MorphTargets, MotionBlur, Occluder2d, Outline, ParticleBlend, ParticleSystem, RibbonUv,
-    ScreenBlur, ScreenBlurKind, ScreenFlash, SkinData, SkinnedInstance, Trail, TrailStyle,
-    TrailStyleHandle, Vignette,
+    MorphTargets, MotionBlur, Occluder2d, Outline, ParticleSystem, RibbonUv, ScreenBlur,
+    ScreenBlurKind, ScreenFlash, SkinData, SkinnedInstance, Trail, TrailStyle, TrailStyleHandle,
+    Vignette,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -371,8 +371,9 @@ pub(crate) fn light_masks(world: &World, layouts: &FxLayouts) -> IdMap<u64, u32>
         .collect()
 }
 
-/// Whether the quality lets global illumination draw (screen-space GI and
-/// realtime light volumes): og.GlobalIllumination's `allowed`, where the
+/// Whether the quality lets global illumination draw (the irradiance
+/// field's probes, og.GlobalIllumination's and live og.IrradianceRegion's,
+/// and the screen's bounce over them): og.GlobalIllumination's `allowed`, where the
 /// presets write it, and the switch of a preset applied before the world
 /// had the resource (`FxState::gi_preset`).
 pub(crate) fn gi_allowed(gi: Option<&record::GlobalIllumination>, preset: Option<bool>) -> bool {
@@ -469,15 +470,31 @@ fn col_vec3(v: &ColRow<'_>, s: &Slot, d: Vec3) -> Vec3 {
 }
 
 #[inline]
-fn col_blend_additive(v: &ColRow<'_>, s: &Slot, default_additive: bool) -> bool {
-    match v.text(s).as_deref() {
-        Some("additive") => true,
-        Some("alpha") => false,
-        _ => match v.uint(s) {
-            Some(1) => true,
-            Some(0) => false,
-            _ => default_additive,
+fn col_look(v: &ColRow<'_>, s: &Slot) -> og_render::FxLook {
+    let i = match v.text(s).as_deref() {
+        Some("solid") => 1,
+        Some("medium") => 2,
+        Some("multiply") => 3,
+        Some("subtract") => 4,
+        Some(_) => 0,
+        None => v.uint(s).unwrap_or(0),
+    };
+    fx_look(i)
+}
+
+/// The renderer's look of an og.FxLook column value (its variant's index:
+/// emissive, solid, medium, multiply, subtract).
+pub(crate) fn fx_look(index: u64) -> og_render::FxLook {
+    use og_render::FxLook;
+    match index {
+        1 => FxLook::Emissive {
+            opacity: 1.0,
+            exposure_weight: 1.0,
         },
+        2 => FxLook::MEDIUM,
+        3 => FxLook::Multiply,
+        4 => FxLook::Subtract,
+        _ => FxLook::EMISSIVE,
     }
 }
 
@@ -835,14 +852,14 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
             let texture_s = Slot::of(layout, "texture");
             let effect_s = Slot::of(layout, "effect");
             let uv_tile_s = Slot::of(layout, "uvTile");
-            let blend_s = Slot::of(layout, "blend");
+            let look_s = Slot::of(layout, "look");
             let layered_s = Slot::of(layout, "layered");
             let layer_s = Slot::of(layout, "layer");
             for (e, v) in sorted_column_rows(&rows) {
                 let c0 = col_rgb(&v, &color_s, Vec3::ONE);
                 let c1 = col_rgb(&v, &color_end_s, Vec3::ONE);
                 let tile = v.num(&uv_tile_s).map_or(0.0, |x| x as f32);
-                let additive = col_blend_additive(&v, &blend_s, true);
+                let look = col_look(&v, &look_s);
                 let style = TrailStyle {
                     lifetime: v.num(&lifetime_s).map_or(0.4, |x| x as f32),
                     min_distance: v.num(&min_dist_s).map_or(0.05, |x| x as f32),
@@ -876,11 +893,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                     } else {
                         RibbonUv::Stretch
                     },
-                    blend: if additive {
-                        ParticleBlend::Additive
-                    } else {
-                        ParticleBlend::Alpha
-                    },
+                    look,
                     effect: effect(v.uint(&effect_s).unwrap_or(0)),
                 };
                 let handle = fx.trail_style(scene, e, style);
@@ -924,7 +937,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
             let segments_s = Slot::of(layout, "segments");
             let jitter_s = Slot::of(layout, "jitter");
             let seed_s = Slot::of(layout, "seed");
-            let blend_s = Slot::of(layout, "blend");
+            let look_s = Slot::of(layout, "look");
             for (e, v) in sorted_column_rows(&rows) {
                 let target = v.uint(&target_s).unwrap_or(0);
                 // Its far end at its target's place, or `end`; a target gone draws no beam.
@@ -935,7 +948,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                 };
                 let c = col_rgb(&v, &color_s, Vec3::ONE);
                 let tile = v.num(&uv_tile_s).map_or(1.0, |x| x as f32);
-                let additive = col_blend_additive(&v, &blend_s, true);
+                let look = col_look(&v, &look_s);
                 scene.effects.beams.push(Beam {
                     start: h.world_of(e).w_axis.truncate(),
                     end,
@@ -951,11 +964,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                     segments: v.uint(&segments_s).map_or(1, |x| x as u32).max(1),
                     jitter: v.num(&jitter_s).map_or(0.0, |x| x as f32),
                     seed: u64::from(v.uint(&seed_s).map_or(0, |x| x as u32)),
-                    blend: if additive {
-                        ParticleBlend::Additive
-                    } else {
-                        ParticleBlend::Alpha
-                    },
+                    look,
                     effect: effect(v.uint(&effect_s).unwrap_or(0)),
                 });
             }
@@ -972,7 +981,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
             let color_s = Slot::of(layout, "color");
             let opacity_s = Slot::of(layout, "opacity");
             let seed_s = Slot::of(layout, "seed");
-            let blend_s = Slot::of(layout, "blend");
+            let look_s = Slot::of(layout, "look");
             let billboard_s = Slot::of(layout, "billboard");
             for (e, v) in sorted_column_rows(&rows) {
                 let geom_bits = v.uint(&geom_s).unwrap_or(0);
@@ -983,7 +992,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                     continue;
                 };
                 let c = col_rgb(&v, &color_s, Vec3::ONE);
-                let additive = col_blend_additive(&v, &blend_s, true);
+                let look = col_look(&v, &look_s);
                 scene.effects.effect_meshes.push(og_render::EffectMesh {
                     id: e,
                     mesh,
@@ -992,11 +1001,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                     life: v.num(&life_s).map_or(0.0, |x| x as f32).clamp(0.0, 1.0),
                     seed: u64::from(v.uint(&seed_s).map_or(0, |x| x as u32)),
                     color: [c.x, c.y, c.z, v.num(&opacity_s).map_or(1.0, |x| x as f32)],
-                    blend: if additive {
-                        ParticleBlend::Additive
-                    } else {
-                        ParticleBlend::Alpha
-                    },
+                    look,
                     layers: 1,
                     hue: 0.0,
                     billboard: v.flag(&billboard_s).unwrap_or(false),

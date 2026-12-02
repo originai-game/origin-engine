@@ -917,6 +917,46 @@ pub fn imageData(
 ) -> Result<Asset> {
 }
 
+/// What og.load.imagePixels makes a texture of.
+#[og::desc]
+pub struct ImagePixelsDesc {
+    /// Its width in texels.
+    #[og::default(1)]
+    #[og::min(1)]
+    pub width: u32,
+    /// Its height in texels.
+    #[og::default(1)]
+    #[og::min(1)]
+    pub height: u32,
+    /// width × height texels, r g b a each, rows from the top (as og.procgen.plant's PlantImage holds them).
+    pub rgba: Uint8Array,
+    /// How its texels are read: color (sRGB colour: a map, a leaf atlas), linear (data: a normal map, a mask) or pixel (sRGB, sampled nearest).
+    pub kind: ImageKind,
+}
+
+/// What og.load.imagePixels made.
+pub struct ImagePixelsInfo {
+    /// The uncooked image: og.load.imageInfo describes it, og.load.release frees its texture.
+    pub asset: Asset,
+    /// Its texture: og.render.sprite, a document's `<img>` and material maps draw it like a cooked one.
+    pub texture: Texture,
+}
+
+/// Make a texture of RGBA8 texels the game holds (og.procgen.plant's textures, a generator's or a painting's), at once: no file, no decode, no wait, so it is ready (and deterministic) at the call. It is an uncooked image like og.load.imageData's: its mips are made when it is uploaded (a box filter, colour in linear light, alpha as stored), one of kind pixel is sampled nearest, and og.load.release frees it.
+#[og::aliases("DataTexture, texture from pixels, texture from bytes, RGBA texture, raw image, Texture2D.SetPixels, ImageTexture.create_from_image")]
+#[og::returns(
+    "Refused for rgba that is not width × height × 4 bytes, or a side past the device's largest texture (RenderCapabilities.maxRenderTargetSize)."
+)]
+pub fn imagePixels(
+    /// The world that owns the asset.
+    world: World,
+    /// A name for it in errors and dumps, such as `plants/oak-bark`.
+    name: String,
+    /// Its size, texels and how they are read.
+    desc: ImagePixelsDesc,
+) -> Result<ImagePixelsInfo> {
+}
+
 /// Load a glTF 2.0 model from bytes, uncooked, at run time: a .glb, or a .gltf whose buffers and images are data: URIs. Its size, triangles and image headers are checked against the budget at the call; then its images decode off the engine's thread and its primitives convert at tick boundaries. The handle is pending until the model is in place, then ready (world.instantiate spawns it, og.load.gltfInfo describes it) or failed (og.load.error says why).
 /// It reads materials, nodes and scenes, without skins, animations or levels of detail.
 /// Completion is host input, journaled as og.load.imageData's is.
@@ -1026,14 +1066,14 @@ pub fn release(
 ) -> Result<Void> {
 }
 
-/// A ready uncooked image's texture and size.
+/// A ready uncooked image's texture and size (og.load.imageData's, og.load.imagePixels').
 #[og::returns(
     "Refused while it is pending (say so), when it failed (with its reason) or for another kind of asset."
 )]
 pub fn imageInfo(
     /// The world that owns the asset.
     world: World,
-    /// A handle og.load.imageData answered.
+    /// A handle og.load.imageData (or og.load.imagePixels) answered.
     asset: Asset,
 ) -> Result<ImageInfo> {
 }

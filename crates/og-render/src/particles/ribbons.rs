@@ -13,9 +13,10 @@
 //! - A [`Beam`] joins two points (lasers, lightning, tethers): its texture
 //!   scrolls along it with the scene's clock and it can jitter.
 
-use crate::particles::{ColorCurve, Curve, ParticleBlend, hash_seed, noise1};
+use crate::particles::{ColorCurve, Curve, hash_seed, noise1};
 use crate::scene::TextureHandle;
 use glam::{Vec3, Vec4};
+use og_render_data::{FxBlend, FxLook};
 use std::collections::{HashMap, VecDeque};
 
 /// How a strip's texture runs along it.
@@ -40,7 +41,10 @@ pub struct TrailStyle {
     pub color: ColorCurve,
     pub texture: Option<TextureHandle>,
     pub uv: RibbonUv,
-    pub blend: ParticleBlend,
+    /// How it draws (a glow by default; a lit medium for smoke trails and
+    /// tyre marks; an emissive look that hides what lies behind draws its
+    /// colour solid).
+    pub look: FxLook,
     /// An effect material drawing the strip ([`crate::EffectMaterial`]):
     /// its life runs from the head (0) to the tail (1).
     pub effect: Option<crate::EffectMaterialHandle>,
@@ -55,7 +59,7 @@ impl Default for TrailStyle {
             color: ColorCurve::new(&[(0.0, [1.0; 4]), (1.0, [1.0, 1.0, 1.0, 0.0])]),
             texture: None,
             uv: RibbonUv::Stretch,
-            blend: ParticleBlend::Additive,
+            look: FxLook::EMISSIVE,
             effect: None,
         }
     }
@@ -103,7 +107,9 @@ pub struct Ribbon {
     pub points: Vec<RibbonPoint>,
     pub texture: Option<TextureHandle>,
     pub uv: RibbonUv,
-    pub blend: ParticleBlend,
+    /// How it draws (a glow, solid, a lit medium, a multiply or a
+    /// subtraction: `StripLook::of`).
+    pub look: FxLook,
     /// An effect material drawing it: its life runs from the first point
     /// (0) to the last (1).
     pub effect: Option<crate::EffectMaterialHandle>,
@@ -128,7 +134,7 @@ pub struct Beam {
     /// Sideways jitter in world units (lightning), changing every tick.
     pub jitter: f32,
     pub seed: u64,
-    pub blend: ParticleBlend,
+    pub look: FxLook,
     /// An effect material drawing it: its life runs from `start` (0) to
     /// `end` (1), its random value from `seed`.
     pub effect: Option<crate::EffectMaterialHandle>,
@@ -147,7 +153,7 @@ impl Default for Beam {
             segments: 1,
             jitter: 0.0,
             seed: 0,
-            blend: ParticleBlend::Additive,
+            look: FxLook::EMISSIVE,
             effect: None,
         }
     }
@@ -189,11 +195,11 @@ pub(crate) const RIBBON_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::Vertex
     attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4],
 };
 
-/// A run of strips drawn with one texture and blend.
+/// A run of strips drawn with one texture and look.
 #[derive(Clone, Copy)]
 pub(crate) struct RibbonRun {
     pub texture: Option<TextureHandle>,
-    pub blend: ParticleBlend,
+    pub look: StripLook,
     /// Drawn in the sprite order at this layer (a 2D trail), not with the 3D scene.
     pub layer: Option<i32>,
     /// `first`/`count` are [`StripPoint`]s of the strip point buffer, each
@@ -212,12 +218,75 @@ pub(crate) struct RibbonRun {
 /// drops its oldest points early.
 pub(crate) const MAX_TRAIL_POINTS: u32 = 1024;
 
-/// The blend a strip draws with: additive or alpha (a subtractive or
-/// multiply one blends as alpha; strips have those two pipelines).
-pub(crate) fn strip_blend(b: ParticleBlend) -> ParticleBlend {
-    match b {
-        ParticleBlend::Additive => ParticleBlend::Additive,
-        _ => ParticleBlend::Alpha,
+/// What a strip draws as (og_render_data's `FxLook`, as a strip takes it:
+/// a lit medium, its colour solid (an emissive look that hides what lies
+/// behind), a glow that hides nothing, a multiply or a subtraction): its
+/// pipelines and its fragment entry (ribbon.wgsl) differ by it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum StripLook {
+    Medium,
+    Solid,
+    Emissive,
+    Multiply,
+    Subtract,
+}
+
+impl StripLook {
+    pub(crate) const ALL: [StripLook; 5] = [
+        StripLook::Medium,
+        StripLook::Solid,
+        StripLook::Emissive,
+        StripLook::Multiply,
+        StripLook::Subtract,
+    ];
+
+    /// The strip look of `fx` (an emissive look hiding at least half of
+    /// what lies behind draws solid; a surface draws as a medium and a
+    /// distortion as a glow: strips have neither).
+    pub(crate) fn of(fx: FxLook) -> StripLook {
+        match fx {
+            FxLook::Emissive { opacity, .. } if opacity >= 0.5 => StripLook::Solid,
+            FxLook::Emissive { .. } | FxLook::Distortion { .. } => StripLook::Emissive,
+            FxLook::Medium { .. } | FxLook::Surface { .. } => StripLook::Medium,
+            FxLook::Multiply => StripLook::Multiply,
+            FxLook::Subtract => StripLook::Subtract,
+        }
+    }
+
+    /// The look of a strip of look `own` drawn with effect material
+    /// `effect`: the material's, else its own.
+    pub(crate) fn of_strip(
+        own: FxLook,
+        effect: Option<crate::EffectMaterialHandle>,
+        materials: &[crate::EffectMaterial],
+    ) -> StripLook {
+        let material = effect.and_then(|h| materials.get(h.index()));
+        StripLook::of(material.and_then(|m| m.look).unwrap_or(own))
+    }
+
+    pub(crate) fn blend(self) -> FxBlend {
+        match self {
+            StripLook::Medium | StripLook::Solid | StripLook::Emissive => FxBlend::Ordered,
+            StripLook::Multiply => FxBlend::Multiply,
+            StripLook::Subtract => FxBlend::Subtract,
+        }
+    }
+
+    /// Whether it composites in depth order (the OIT pass on the main camera).
+    pub(crate) fn ordered(self) -> bool {
+        self.blend() == FxBlend::Ordered
+    }
+
+    /// Its fragment entry in ribbon.wgsl (the OIT and reactive entries add
+    /// to it).
+    pub(crate) fn fs(self) -> &'static str {
+        match self {
+            StripLook::Medium => "fs_medium",
+            StripLook::Solid => "fs_solid",
+            StripLook::Emissive => "fs",
+            StripLook::Multiply => "fs_multiply",
+            StripLook::Subtract => "fs_subtract",
+        }
     }
 }
 
@@ -324,7 +393,7 @@ pub(crate) struct Trails {
 pub(crate) struct Strip {
     pub layer: Option<i32>,
     pub texture: Option<TextureHandle>,
-    pub blend: ParticleBlend,
+    pub look: StripLook,
     pub uv: RibbonUv,
     pub points: Vec<RibbonPoint>,
     /// Added to u (beam scroll).
@@ -362,41 +431,36 @@ pub(crate) fn strip_depth(points: &[RibbonPoint], eye: Vec3, forward: Vec3) -> f
 }
 
 /// Draw sort order shared by CPU and GPU strip builders: 3D before 2D (2D by
-/// layer); within 3D, non-OIT alpha strips sort back-to-front by depth while
-/// order-independent strips (Additive and OIT alpha) group by draw state.
+/// layer); within 3D, the ordered looks first (without OIT back to front
+/// by depth, a medium before a glow at the same depth; with it grouped by
+/// draw state), then the multiplies and subtractions grouped by draw state.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cmp_strip_order(
     a_layer: Option<i32>,
-    a_blend: ParticleBlend,
+    a_look: StripLook,
     a_tex: Option<TextureHandle>,
     a_effect: Option<crate::EffectMaterialHandle>,
     a_hook: Option<usize>,
     a_depth: f32,
     b_layer: Option<i32>,
-    b_blend: ParticleBlend,
+    b_look: StripLook,
     b_tex: Option<TextureHandle>,
     b_effect: Option<crate::EffectMaterialHandle>,
     b_hook: Option<usize>,
     b_depth: f32,
     oit_order_free: bool,
 ) -> std::cmp::Ordering {
-    let a_sb = strip_blend(a_blend);
-    let b_sb = strip_blend(b_blend);
     a_layer.cmp(&b_layer).then_with(|| {
+        let state = (a_look, a_tex, a_effect, a_hook).cmp(&(b_look, b_tex, b_effect, b_hook));
         if a_layer.is_some() {
-            return (a_tex, a_sb as u8, a_effect, a_hook)
-                .cmp(&(b_tex, b_sb as u8, b_effect, b_hook));
+            return state;
         }
-        let a_alpha = a_sb == ParticleBlend::Alpha;
-        let b_alpha = b_sb == ParticleBlend::Alpha;
-        // Alpha strips before additive strips so additive glows sit over smoke.
-        b_alpha.cmp(&a_alpha).then_with(|| {
-            if a_alpha && !oit_order_free {
-                b_depth
-                    .total_cmp(&a_depth)
-                    .then_with(|| (a_tex, a_effect, a_hook).cmp(&(b_tex, b_effect, b_hook)))
+        let (a_ordered, b_ordered) = (a_look.ordered(), b_look.ordered());
+        b_ordered.cmp(&a_ordered).then_with(|| {
+            if a_ordered && !oit_order_free {
+                b_depth.total_cmp(&a_depth).then(state)
             } else {
-                (a_tex, a_effect, a_hook).cmp(&(b_tex, b_effect, b_hook))
+                state
             }
         })
     })
@@ -517,7 +581,7 @@ impl Trails {
             strips.push(Strip {
                 layer: trail_layer(trail_layers, t.id),
                 texture: style.texture,
-                blend: style.blend,
+                look: StripLook::of_strip(style.look, style.effect, effect_materials),
                 uv: style.uv,
                 points,
                 u_offset: 0.0,
@@ -543,13 +607,13 @@ impl Trails {
         og_core::sort::sort_by(&mut keyed, |a, b| {
             cmp_strip_order(
                 a.1.layer,
-                a.1.blend,
+                a.1.look,
                 a.1.texture,
                 a.1.effect,
                 a.1.hook,
                 a.0,
                 b.1.layer,
-                b.1.blend,
+                b.1.look,
                 b.1.texture,
                 b.1.effect,
                 b.1.hook,
@@ -578,7 +642,7 @@ impl Trails {
             match out.runs.last_mut() {
                 Some(r)
                     if r.texture == s.texture
-                        && r.blend == strip_blend(s.blend)
+                        && r.look == s.look
                         && r.layer == s.layer
                         && r.effect == s.effect
                         && r.hook == s.hook =>
@@ -587,7 +651,7 @@ impl Trails {
                 }
                 _ => out.runs.push(RibbonRun {
                     texture: s.texture,
-                    blend: strip_blend(s.blend),
+                    look: s.look,
                     layer: s.layer,
                     points: false,
                     first,
@@ -615,7 +679,7 @@ pub(crate) fn fixed_strips(
         strips.push(Strip {
             layer: None,
             texture: r.texture,
-            blend: r.blend,
+            look: StripLook::of_strip(r.look, r.effect, effect_materials),
             uv: r.uv,
             points: r.points.clone(),
             u_offset: 0.0,
@@ -655,7 +719,7 @@ pub(crate) fn fixed_strips(
         strips.push(Strip {
             layer: None,
             texture: b.texture,
-            blend: b.blend,
+            look: StripLook::of_strip(b.look, b.effect, effect_materials),
             uv: b.uv,
             points,
             u_offset: -time * b.scroll,

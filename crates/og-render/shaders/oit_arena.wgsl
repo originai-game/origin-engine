@@ -8,7 +8,8 @@
 // One arena of words: a header (the pass's width, height and nodes per
 // pixel, then the count of pixels that overflowed), one fragment count per
 // pixel, then each pixel's own nodes, five words each (20 bytes): the window
-// depth, packed RGBA16F colour (2 words via pack2x16float), and the fragment's
+// depth, packed RGBA16F premultiplied colour and alpha (2 words via
+// pack2x16float), and the fragment's
 // key (oit.wgsl `oit_key`) with its raster sample mask in the high four bits
 // of the second key word. A pixel's nodes are its own, so the order the GPU
 // runs fragments in never decides which pixel keeps a fragment: a pixel keeps
@@ -19,10 +20,23 @@
 const OIT_HEADER_WORDS: u32 = 4u;
 const OIT_NODE_WORDS: u32 = 5u;
 
+// A straight-coloured fragment into its pixel's nodes.
 fn oit_store(position: vec4<f32>, color: vec4<f32>, mask: u32, key: vec2<u32>) {
   let alpha = clamp(color.a, 0.0, 1.0);
+  oit_store_premultiplied(position, vec4<f32>(color.rgb * alpha, alpha), mask, key);
+}
+
+// An effect's fragment (`oit_weighted_fx`'s) into its pixel's nodes.
+fn oit_store_fx(position: vec4<f32>, over: vec4<f32>, emit: vec3<f32>, mask: u32, key: vec2<u32>) {
+  let alpha = clamp(over.a, 0.0, 1.0);
+  oit_store_premultiplied(position, vec4<f32>(over.rgb * alpha + emit, alpha), mask, key);
+}
+
+// A premultiplied fragment `p` into its pixel's nodes.
+fn oit_store_premultiplied(position: vec4<f32>, light: vec4<f32>, mask: u32, key: vec2<u32>) {
+  let alpha = clamp(light.a, 0.0, 1.0);
   // What the weighted targets add nothing for is no fragment here either.
-  if (!(alpha > 0.0) || mask == 0u) { return; }
+  if (!(alpha > 0.0 || any(light.rgb > vec3<f32>(0.0))) || mask == 0u) { return; }
   let width = atomicLoad(&oit_arena[0]);
   let height = atomicLoad(&oit_arena[1]);
   let budget = atomicLoad(&oit_arena[2]);
@@ -35,7 +49,7 @@ fn oit_store(position: vec4<f32>, color: vec4<f32>, mask: u32, key: vec2<u32>) {
     return;
   }
   let node = OIT_HEADER_WORDS + width * height + (p * budget + slot) * OIT_NODE_WORDS;
-  let rgb = clamp(color.rgb, vec3<f32>(0.0), vec3<f32>(65504.0));
+  let rgb = clamp(light.rgb, vec3<f32>(0.0), vec3<f32>(65504.0));
   atomicStore(&oit_arena[node], bitcast<u32>(position.z));
   atomicStore(&oit_arena[node + 1u], pack_f16x2(rgb.rg));
   atomicStore(&oit_arena[node + 2u], pack_f16x2(vec2<f32>(rgb.b, alpha)));
@@ -82,11 +96,16 @@ fn oit_front_mark(position: vec4<f32>, alpha: f32) {
   atomicMax(&oit_arena[w], bitcast<u32>(max(position.z, 0.0)));
 }
 
+// The pixel's marked front depth (inverted bits, 0 none).
+fn oit_front_marked(position: vec4<f32>) -> u32 {
+  let w = oit_front_word(position);
+  if (w == 0xffffffffu) { return 0u; }
+  return atomicLoad(&oit_arena[w]);
+}
+
 fn oit_front_of(position: vec4<f32>, alpha: f32) -> bool {
   if (!(clamp(alpha, 0.0, 1.0) >= OIT_FRONT_ALPHA)) { return false; }
-  let w = oit_front_word(position);
-  if (w == 0xffffffffu) { return false; }
-  let marked = atomicLoad(&oit_arena[w]);
+  let marked = oit_front_marked(position);
   if (marked == 0u) { return false; }
   return bitcast<u32>(max(position.z, 0.0)) + OIT_FRONT_ULPS >= marked;
 }
@@ -97,4 +116,24 @@ fn oit_hybrid(color: vec4<f32>, position: vec4<f32>) -> OitOutput {
     return oit_front(color);
   }
   return oit_weighted(color, position.z);
+}
+
+// An effect's fragment (`oit_weighted_fx`'s) of the weighted mode with the
+// front layer: the front itself exactly, its light with it; else its
+// cover in the tail and its light in front of the front layer (added to
+// the front target uncovered) or behind it (`emit`).
+fn oit_hybrid_fx(over: vec4<f32>, emit: vec3<f32>, position: vec4<f32>) -> OitOutput {
+  if (oit_front_of(position, over.a)) {
+    let alpha = clamp(over.a, 0.0, 1.0);
+    return oit_front_premultiplied(vec4<f32>(over.rgb * alpha + emit, alpha));
+  }
+  var o = oit_weighted(over, position.z);
+  let light = clamp(emit, vec3<f32>(0.0), vec3<f32>(64.0));
+  let marked = oit_front_marked(position);
+  if (marked != 0u && bitcast<u32>(max(position.z, 0.0)) > marked + OIT_FRONT_ULPS) {
+    o.front = vec4<f32>(light, 0.0);
+  } else {
+    o.emit = vec4<f32>(light, 0.0);
+  }
+  return o;
 }

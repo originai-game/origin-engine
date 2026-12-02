@@ -36,7 +36,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "additive",
+        "look": {"kind": "emissive"},
         "color": [
           2.796799898147583,
           0.08330000191926956,
@@ -117,7 +117,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "additive",
+        "look": {"kind": "emissive"},
         "color": [
           2.796799898147583,
           0.08330000191926956,
@@ -198,7 +198,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "additive",
+        "look": {"kind": "emissive"},
         "color": [
           2.796799898147583,
           0.08330000191926956,
@@ -279,7 +279,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "additive",
+        "look": {"kind": "emissive"},
         "color": [
           2.796799898147583,
           0.08330000191926956,
@@ -360,7 +360,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "additive",
+        "look": {"kind": "emissive"},
         "color": [
           5,
           5,
@@ -468,7 +468,7 @@ export default file.vfx({
       ],
       "node": {
         "kind": "mesh",
-        "blend": "additive",
+        "look": {"kind": "emissive"},
         "color": [
           5,
           5,

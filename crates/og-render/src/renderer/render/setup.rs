@@ -47,7 +47,7 @@ impl Renderer {
         self.warn_without(scene);
         self.fit_shadow_atlas(scene);
         self.sky.ground.fit(&self.device, scene);
-        self.prepare_gi_probes(scene);
+        self.prepare_field(scene);
         // The reflections' targets (ssr.rs), before the frame groups that
         // bind them: new ones make the groups again.
         if let Some(s) = self.frame_ssr(scene)
@@ -95,30 +95,16 @@ impl Renderer {
         &mut self,
         scene: &RenderScene,
     ) -> (probes::ProbeFrame, Vec<ReflectionProbe>) {
-        // The baked light volumes' probes, but those the probe GI relights
-        // as its regions (gi_probes.rs); then the probe GI's header rows
-        // after the volumes', again when the volumes' were written over
-        // them.
-        let relit = self
-            .frame_gi_probes(scene)
-            .map_or(&[][..], |(_, regions)| regions);
-        let written =
-            self.lights
-                .lightmaps
-                .prepare(&self.device, &self.queue, &scene.lighting.baked, relit);
-        if let Some(g) = &mut self.gi_probes {
-            g.write_header(&self.queue, &self.lights.lightmaps.probe_buffer, written);
-        }
+        self.lights
+            .lightmaps
+            .prepare(&self.device, &self.queue, &scene.lighting.baked);
         // Reflection probes: their layers of the reflection atlas, their due
         // captures and the probe table (probes.rs).
         let probe_frame = self.probes.prepare(
             &self.device,
             &self.queue,
             &self.lights.ibl,
-            (
-                &self.lights.reflections,
-                &self.lights.lightmaps.probe_buffer,
-            ),
+            (&self.lights.reflections, &self.lights.field.buffer),
             &scene.lighting.reflection_probes,
             scene.frame.tick,
             self.samples,

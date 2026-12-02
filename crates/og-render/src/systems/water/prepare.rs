@@ -46,8 +46,7 @@ pub(crate) struct WaterFrame<'a> {
     /// transmission's mip-chained copy).
     pub scene_color: &'a wgpu::TextureView,
     pub blur_mips: u32,
-    /// The view depth of what lies under the surfaces (`under-depth`; the
-    /// far depth without a prepass).
+    /// The view depth of what lies under the surfaces (`under-depth`).
     pub under_depth: &'a wgpu::TextureView,
     /// The bodies drawn with this frame's planar reflections and their
     /// textures.
@@ -100,6 +99,8 @@ pub(crate) struct WaterRenderer {
     pub(super) foam_view: Option<wgpu::TextureView>,
     /// The foam field's steps taken this frame (`FrameStats::foam_steps`).
     pub(crate) foam_steps: u32,
+    /// The view depth under the surfaces in a frame without a prepass.
+    pub(crate) under_depth: super::under_depth::UnderDepth,
 }
 
 impl WaterRenderer {
@@ -135,6 +136,7 @@ impl WaterRenderer {
             prepared: Vec::new(),
             foam_view: None,
             foam_steps: 0,
+            under_depth: super::under_depth::UnderDepth::new(device, frame_layout),
         }
     }
 
@@ -247,7 +249,7 @@ impl WaterRenderer {
             &DisturbFrame {
                 bodies,
                 side: quality.disturbance,
-                eye,
+                camera,
                 origin,
             },
         );
@@ -258,12 +260,10 @@ impl WaterRenderer {
         let look = BodyLook {
             screen: frame.screen,
             wind: scene.atmosphere.wind,
-            unadapted: 1.0 / scene.atmosphere.adaptation.max(1e-3),
             motion: frame.motion,
             seconds: frame.seconds,
             dt,
             blur_mips: frame.blur_mips,
-            light: scene.lighting.light,
         };
         let line = super::underwater::waterline(bodies, camera, frame.seconds, origin);
         let sea = nearest_sea(bodies, eye);

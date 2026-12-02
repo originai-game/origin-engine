@@ -10,7 +10,7 @@
 // the level read.
 fn off_sun(r: vec3<f32>, mip: f32) -> vec3<f32> {
   let l = normalize(frame.light_dir.xyz);
-  let outer = select(0.99929, frame.sky_sun.x, frame.sky_zenith.w > 0.5 && frame.sky_sun.z > 0.0);
+  let outer = select(0.99929, cos(1.2 * frame.sky_sun.w), frame.sky_sun_dir.w > 0.5 && frame.sky_sun.w > 0.0);
   let rough = 1.0 - sqrt(1.0 - clamp(mip / max(frame.params.y, 1.0), 0.0, 1.0));
   let edge = min(acos(clamp(outer, -1.0, 1.0)) + radians(0.7) + 2.0 * rough * rough, 1.0);
   let c = dot(r, l);
@@ -22,14 +22,13 @@ fn off_sun(r: vec3<f32>, mip: f32) -> vec3<f32> {
 }
 
 // The environment along `r` from `p` for a surface of `rough`, as bright as the sky is drawn (the reflection atlas:
-// the probes holding `p` and the sky, without the twilight's adaptation, which lifts surfaces' light but not the sky
-// they mirror: body.look.z). Not occluded by the probe GI's harmonics as the lit surfaces' reflections are
+// the probes holding `p` and the sky). Not occluded by the probe GI's harmonics as the lit surfaces' reflections are
 // (surface_shade.wgsl `surface_reflection`): their second order cannot tell the horizon from the water under it,
 // where nothing they trace stands, and the water mirrors mostly the low sky; a body under a roof mirrors the probes.
 fn water_environment(r: vec3<f32>, p: vec3<f32>, rough: f32) -> vec3<f32> {
   let mip = prefilter_lod(rough);
   let o = reflection_at(off_sun(r, mip), p, mip);
-  return (o.probes + o.sky) * water.body.look.z;
+  return o.probes + o.sky;
 }
 
 // The scene mirrored in this surface by the planar reflection pass (its frame flipped left to right), read where the

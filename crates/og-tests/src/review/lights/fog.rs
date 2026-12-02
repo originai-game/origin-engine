@@ -7,7 +7,7 @@ use crate::stage::light::physical_light_under;
 use crate::stage::mesh::{glow, put};
 use crate::stage::textures::hash2;
 use glam::{Mat4, Quat, Vec3};
-use og_render::{Camera, LightDesc, LightKind, RenderScene, VolumetricFog, shapes};
+use og_render::{Camera, LightDesc, LightKind, RenderScene, shapes};
 
 /// `lights-volumetric-fog`: fog lit as a medium in the default froxel
 /// grid: a pine wood at sunrise, the sun low behind the trees ahead
@@ -66,17 +66,13 @@ pub(super) fn volumetric_fog(g: &mut GfxScene) -> Result<(), String> {
             Vec3::new(8.6, 4.1, -13.6),
         ),
     );
-    scene.atmosphere.volumetric_fog = Some(VolumetricFog {
-        color: Vec3::new(0.9, 0.92, 0.96),
+    scene.atmosphere.fog = Some(og_render::Fog {
         // Morning mist in the wood: the fog shows the sun's and the
         // lantern's light, with ambient scatter from the scene's sky.
         density: 0.035,
         height: 0.0,
         height_density: 0.03,
         falloff: 0.15,
-        scattering: 0.9,
-        anisotropy: 0.6,
-        distance: 60.0,
         ..Default::default()
     });
     scene.frame.camera = Camera {

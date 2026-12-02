@@ -159,7 +159,7 @@ impl Renderer {
                 self.particles.sprite_sources[k as usize],
                 RunSource::Sprite(SpriteBlend::Additive, _)
             ),
-            RunSource::Strip(blend, ..) => blend == ParticleBlend::Additive as u8,
+            RunSource::Strip(look, ..) => !look.ordered() || look == ribbons::StripLook::Emissive,
             _ => false,
         });
         stats.draw_calls +=
@@ -184,15 +184,14 @@ impl Renderer {
                 source => (source, &self.sprite.sprite_buffer),
             };
             match source {
-                RunSource::Strip(blend, texture, points, effect, hook) => {
-                    let Some(pipeline) = self.strip_reactive(ParticleBlend::Additive, points, hook)
-                    else {
+                RunSource::Strip(look, texture, points, effect, hook) => {
+                    let Some(pipeline) = self.strip_reactive(look, points, hook) else {
                         continue;
                     };
                     self.draw_strip_run(
                         pass,
                         Some(&pipeline),
-                        blend,
+                        look,
                         texture,
                         points,
                         run.first,

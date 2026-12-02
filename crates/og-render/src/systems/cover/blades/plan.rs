@@ -56,7 +56,7 @@ impl DistanceLod {
         }
     }
 
-    /// The share of blades drawn at `d` (grass_blade.wgsl `grass_falloff`).
+    /// The share of blades drawn at `d` (cover_blades_vertex.wgsl `grass_falloff`).
     pub fn falloff(&self, d: f32) -> f32 {
         let into = ((d - (self.lod_start[0] - self.band * 0.5)) / self.band).clamp(0.0, 1.0);
         self.thinning(d) * (1.0 + (self.mid_range - 1.0) * into)
@@ -79,7 +79,7 @@ impl DistanceLod {
     }
 
     /// The level of a blade at `d` with dither `dither` in [0, 1)
-    /// (grass_blade.wgsl `grass_lod`).
+    /// (cover_blades_vertex.wgsl `grass_lod`).
     pub fn lod(&self, d: f32, dither: f32) -> u32 {
         self.lod_start
             .iter()

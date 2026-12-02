@@ -52,5 +52,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-tktk01/textures/ezziglow"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

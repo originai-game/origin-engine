@@ -32,7 +32,7 @@ pub(super) struct DrawCtx<'f> {
     pub terrain_indices: Option<&'f wgpu::Buffer>,
     pub terrain_draws: &'f [terrain::TerrainDraw],
     pub scatter_batches: &'f scatter::ScatterBatches,
-    pub grass_frame: &'f grass::GrassFrame,
+    pub grass_frame: &'f blades::GrassFrame,
     pub shadow_skinned: &'f [Option<&'f wgpu::RenderPipeline>],
     pub skinned_batches: &'f [Batch],
     pub terrain_casters: bool,

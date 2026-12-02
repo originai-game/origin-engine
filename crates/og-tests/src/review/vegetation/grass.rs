@@ -1,12 +1,13 @@
-//! og.Grass (og-render's `grass.rs`: blades generated on the GPU over a
+//! og.Grass (og-render's `blades.rs`: blades generated on the GPU over a
 //! terrain's grass layer) on the island's meadow: `vegetation-grass`, with
 //! `@mid`, `@far` and `@backlit`.
 
 use crate::registry::GfxScene;
-use crate::review::terrain::island::{MEADOW_EYE, View, camera_at, island_view};
+use crate::review::terrain::island::camera_at;
+use crate::review::terrain::meadow::{MEADOW_EYE, View, island_view};
 use crate::stage::island::island_height;
 use glam::Vec3;
-use og_render::{Background, DirectionalLight, Grass, GrassDraw};
+use og_render::{DirectionalLight, Grass, GrassDraw};
 
 /// The ground's height on the island under `(x, z)`.
 fn ground(x: f32, z: f32) -> f32 {
@@ -19,7 +20,7 @@ fn ground(x: f32, z: f32) -> f32 {
 /// roots, bright and some dry at their tips, the boulders' and the blades'
 /// own shadows on them, the full-detail blades of the nearest ring.
 pub fn grass(g: &mut GfxScene) -> Result<(), String> {
-    let mut scene = island_view(View::Near);
+    let mut scene = island_view(View::Near)?;
     scene.world.grass.push(GrassDraw {
         terrain: 0,
         grass: Grass {
@@ -60,18 +61,14 @@ pub fn far(g: &mut GfxScene) -> Result<(), String> {
 /// shines through them, their edges brightest.
 pub fn backlit(g: &mut GfxScene) -> Result<(), String> {
     let scene = &mut g.scene;
+    // The sun 12° up: the air reddens it.
     let sun = Vec3::new(-0.978, 0.208, 0.0).normalize();
-    let warm = Vec3::new(1.0, 0.82, 0.58);
+    let shadows = scene.lighting.light;
+    crate::stage::light::physical_light_under(scene, sun);
     scene.lighting.light = DirectionalLight {
-        direction_to_light: sun,
-        color: warm,
+        max_shadow_distance: shadows.max_shadow_distance,
+        cast_shadows: shadows.cast_shadows,
         ..scene.lighting.light
-    };
-    scene.lighting.environment.sky.sun_direction = sun;
-    scene.lighting.environment.sky.sun_color = warm;
-    scene.lighting.environment.background = Background::Procedural {
-        sun_direction: sun,
-        sun_color: warm,
     };
     let (x, z) = (MEADOW_EYE.x, MEADOW_EYE.y);
     scene.frame.camera = camera_at(

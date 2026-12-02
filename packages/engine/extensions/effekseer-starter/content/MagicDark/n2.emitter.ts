@@ -1,7 +1,7 @@
 import { file, ref } from '@origingame/engine/author';
 
 export default file.particles({
-  "blend": "subtractive",
+  "look": {"kind": "subtract"},
   "bursts": [
     {
       "count": 1,

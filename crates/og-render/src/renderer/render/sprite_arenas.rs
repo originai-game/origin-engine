@@ -150,7 +150,7 @@ impl Renderer {
             .filter_map(|r| {
                 Some(sprites::LayeredStrip {
                     layer: r.layer?,
-                    source: RunSource::Strip(r.blend as u8, r.texture, r.points, r.effect, r.hook),
+                    source: RunSource::Strip(r.look, r.texture, r.points, r.effect, r.hook),
                     first: r.first,
                     count: r.count,
                 })
@@ -240,13 +240,7 @@ impl Renderer {
                 .filter_map(|r| {
                     Some(sprites::LayeredStrip {
                         layer: r.layer?,
-                        source: RunSource::Strip(
-                            r.blend as u8,
-                            r.texture,
-                            r.points,
-                            r.effect,
-                            r.hook,
-                        ),
+                        source: RunSource::Strip(r.look, r.texture, r.points, r.effect, r.hook),
                         first: r.first,
                         count: r.count,
                     })

@@ -35,7 +35,7 @@ fn typed_lightmaps_preserve_bindings_and_capture_page_dependencies() {
         {vertices:2,xref:[1],uv:[0.25,0.5,0]}]},
         {entity:'',asset:{hlodProxy:7},hash:'123456789abcdef0',parts:[]},
         {entity:'',asset:{hlodProxy:2},hash:'76543210',parts:[]}],
-      volumes:[{entity:'red',min:[-2,0,-1],max:[3,4,2],fade:0.625,counts:[2,1,1],probes:new Float32Array([1,2,3,ambient,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24])},
+      volumes:[{entity:'red',min:[-2,0,-1],max:[3,4,2],counts:[2,1,1],probes:new Float32Array([1,2,3,ambient,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24])},
         {entity:'blue',min:[0,1,2],max:[0,2,3],counts:[1,1,1],probes:[25,26,27,28,29,30,31,32,33,34,35,36]}]});";
     write("modules/north/content/lighting.ts", declaration);
     let options = CookOptions::default();

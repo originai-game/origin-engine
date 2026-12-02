@@ -56,9 +56,10 @@ export default file.particles({
     "kind": "mesh",
     "mesh": ref("base/vfx/low-poly/models/drop")
   },
-  "lit": true,
-  "roughness": 0.12,
-  "blend": "alpha",
+  "look": {
+    "kind": "surface",
+    "roughness": 0.12
+  },
   "colorOverLife": [
     [
       0,

@@ -1,8 +1,25 @@
-//! How one shadow view is encoded: a cascade's, the weather shelter
-//! map's, the ground's height map's or a local light's tile, each drawing
-//! its casters as its cache plan says.
+//! How one shadow view is encoded: a cascade's, the far static view's,
+//! the weather shelter map's, the ground's height map's or a local light's
+//! tile, each drawing its casters as its cache plan says.
 
 use super::*;
+
+/// Which casters a shadow view draws besides its lists' batches.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Casting {
+    /// Every caster: a cascade's or a local light's view.
+    Every,
+    /// What stands still for its map's key (weather::shelter_key,
+    /// ground_heights::ground_key): no skinned casters, no scattered copies
+    /// (grass must not keep the ground under it dry). The weather
+    /// occlusion map and the ground's height map.
+    Still,
+    /// The static casters past the cascades (shadow_fit.rs `fit_far`): the
+    /// clustered ones beside the lists', not the terrain (its horizon map
+    /// shades it there) nor the scattered copies (listed only within the
+    /// cascades' reach).
+    Far,
+}
 
 /// Where a shadow pass draws: a layer's view (an atlas layer, the ground's
 /// height map) and, for a local light's tile, its square in it; a pass
@@ -15,10 +32,8 @@ pub(super) struct ShadowView<'a> {
 impl DrawCtx<'_> {
     /// One shadow view: its static casters, their save into the view's kept
     /// texture (shadow_keep.rs), then that put back with its dynamic
-    /// casters over it, as its plan (shadow_cache.rs) says. `all_casters`:
-    /// false for the weather occlusion map, which takes only what stands
-    /// still for its key (weather::shelter_key): no skinned casters, no
-    /// scattered copies (grass must not keep the ground under it dry).
+    /// casters over it, as its plan (shadow_cache.rs) says, of the casters
+    /// `casting` names.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn shadow_pass(
         &self,
@@ -30,7 +45,7 @@ impl DrawCtx<'_> {
         frustum: &Frustum,
         view: u32,
         stats: &mut FrameStats,
-        all_casters: bool,
+        casting: Casting,
         // How far from the camera the pass's receivers lie (a cascade's
         // `reach`): grass farther than its shadow reaches stays out.
         reach: f32,
@@ -65,7 +80,7 @@ impl DrawCtx<'_> {
                 });
             }
             // The still covers' copies: static casters, kept with the terrain.
-            if all_casters {
+            if casting == Casting::Every {
                 let (n, _) = r.world.scatter.get().map_or(Default::default(), |x| {
                     x.draw_shadow(
                         pass,
@@ -81,6 +96,7 @@ impl DrawCtx<'_> {
             }
             if let Some(indices) = terrain_indices
                 && terrain_casters
+                && casting != Casting::Far
             {
                 let (n, _) = terrain::draw_levels(
                     pass,
@@ -97,7 +113,7 @@ impl DrawCtx<'_> {
         // single uncached pass): skinned characters, scattered foliage/props,
         // and grass blades.
         let draw_dynamic_rest = |pass: &mut crate::gpu::bundle::Draws, stats: &mut FrameStats| {
-            if !all_casters {
+            if casting != Casting::Every {
                 return;
             }
             let g = lists[0].indirect.or(lists[1].indirect);
@@ -106,7 +122,7 @@ impl DrawCtx<'_> {
             if !(skinned_gpu && g.is_some()) {
                 stats.shadow_casters += skinned_batches
                     .iter()
-                    .filter(|b| !b.transparent && b.cast)
+                    .filter(|b| b.cast)
                     .map(|b| b.count)
                     .sum::<u32>();
             }
@@ -124,7 +140,7 @@ impl DrawCtx<'_> {
             stats.draw_calls += n;
             if slot < grass_frame.cascades() {
                 stats.draw_calls += r.world.grass.get().map_or(Default::default(), |x| {
-                    x.draw(pass, grass::GrassPass::Shadow, grass_frame, None, reach)
+                    x.draw(pass, blades::GrassPass::Shadow, grass_frame, None, reach)
                 });
             }
         };
@@ -149,10 +165,10 @@ impl DrawCtx<'_> {
                 pass.set_scissor_rect(x, y, w, h);
             }
             let part = (
-                if all_casters {
-                    "shadow"
-                } else {
-                    "shadow (shelter)"
+                match casting {
+                    Casting::Every => "shadow",
+                    Casting::Still => "shadow (shelter)",
+                    Casting::Far => "shadow (far)",
                 },
                 (slot as u32) << 3
                     | (over_kept as u32) << 2

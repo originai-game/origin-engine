@@ -1,9 +1,10 @@
 //! Instances fading in and out by one dither (common.wgsl `dither_cut`):
 //! `vegetation-fade`.
 
-use super::plants::{Plant, bundle, card_distance, glade, plant};
+use super::plants::glade;
 use crate::registry::GfxScene;
 use crate::stage::kit;
+use crate::stage::plants::{Plant, bundle, card_distance, plant};
 use glam::{Mat4, Vec3};
 use og_render::{
     Camera, ImpostorDraw, InstanceFx, MaterialHandle, MeshHandle, Projection, RenderScene,

@@ -1,5 +1,5 @@
 use super::*;
-use crate::particles::{ALPHA_OVER, KEEP_ALPHA};
+use crate::particles::blend::{HALF_RES_BLEND, blend_state};
 
 impl ParticleRenderer {
     /// Makes one compute pipeline not yet made; false when all are
@@ -21,9 +21,10 @@ impl ParticleRenderer {
     /// Whether a loaded emitter draws in the order-independent pass
     /// ([`in_oit`]'s systems): its OIT pipeline is warmed too.
     pub(crate) fn loaded_oit(&self) -> bool {
-        self.reachable.2.iter().any(|&(b, k, l)| {
-            k == DrawKind::Billboard && b == ParticleBlend::Alpha && l.hook.is_none()
-        })
+        self.reachable
+            .2
+            .iter()
+            .any(|&(b, k, l)| k == DrawKind::Billboard && b == FxBlend::Ordered && l.hook.is_none())
     }
 
     /// Makes one draw pipeline a loaded emitter or effect material can
@@ -296,7 +297,7 @@ impl ParticleRenderer {
             hook_modules: HashMap::new(),
             frame_wgsl: frame_wgsl.to_string(),
             draw_pl,
-            half_draw: HashMap::new(),
+            half_draw: None,
             reactive: Default::default(),
             device: device.clone(),
             half_res: crate::particles::half_res::HalfResFx::new(device, samples),
@@ -619,14 +620,14 @@ impl ParticleRenderer {
     ) {
         let mut any_half = false;
         for s in frame.systems.iter().filter(|s| s.kind != DrawKind::Sprite) {
-            let key = (s.blend, samples, s.kind, s.look);
+            let key = (s.fx.blend(), samples, s.kind, s.look);
             if !self.draw.contains_key(&key) {
                 self.make_draw(device, key, shaders);
             }
             if s.half_res {
                 any_half = true;
-                if !self.half_draw.contains_key(&s.blend) {
-                    self.make_half_draw(device, s.blend);
+                if self.half_draw.is_none() {
+                    self.make_half_draw(device);
                 }
             }
         }
@@ -642,32 +643,10 @@ impl ParticleRenderer {
         );
     }
 
-    /// Makes a half-resolution soft-particle pipeline for `blend` (sample_count
-    /// 1, no depth attachment — occlusion and soft fade read `fx.half_depth`).
-    fn make_half_draw(&mut self, device: &wgpu::Device, blend_of: ParticleBlend) {
-        let blend = match blend_of {
-            ParticleBlend::Additive => wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::SrcAlpha,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
-                },
-                alpha: KEEP_ALPHA,
-            },
-            // Premultiplied radiance in .rgb + remaining background transmittance in .a.
-            _ => wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::SrcAlpha,
-                    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                    operation: wgpu::BlendOperation::Add,
-                },
-                alpha: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::Zero,
-                    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                    operation: wgpu::BlendOperation::Add,
-                },
-            },
-        };
+    /// Makes the half-resolution soft-particle pipeline (sample_count 1, no
+    /// depth attachment: occlusion and the soft fade read `fx.half_depth`),
+    /// premultiplied into `fx.half` ([`HALF_RES_BLEND`]).
+    fn make_half_draw(&mut self, device: &wgpu::Device) {
         let module = self.draw_module.get().clone();
         let (device, layout) = (device.clone(), self.draw_pl.clone());
         let p = crate::deferred::Deferred::anywhere(move || {
@@ -691,7 +670,7 @@ impl ParticleRenderer {
                         compilation_options: Default::default(),
                         targets: &[Some(wgpu::ColorTargetState {
                             format: HDR_FORMAT,
-                            blend: Some(blend),
+                            blend: Some(HALF_RES_BLEND),
                             write_mask: wgpu::ColorWrites::ALL,
                         })],
                     }),
@@ -701,7 +680,7 @@ impl ParticleRenderer {
             )
         });
         crate::deferred::Start::start(&p);
-        self.half_draw.insert(blend_of, p);
+        self.half_draw = Some(p);
     }
 
     /// Returns (and caches) the particle draw shader module compiled with effect
@@ -732,41 +711,15 @@ impl ParticleRenderer {
     fn make_draw(
         &mut self,
         device: &wgpu::Device,
-        key: (ParticleBlend, u32, DrawKind, Look),
+        key: (FxBlend, u32, DrawKind, Look),
         shaders: &[crate::MaterialShader],
     ) {
         let (blend_of, samples, kind_of, look) = key;
-        let blend = match blend_of {
-            _ if kind_of == DrawKind::Distort => ALPHA_OVER,
-            ParticleBlend::Additive => wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::SrcAlpha,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::Add,
-                },
-                alpha: KEEP_ALPHA,
-            },
-            ParticleBlend::Alpha => ALPHA_OVER,
-            ParticleBlend::Subtractive => wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::SrcAlpha,
-                    dst_factor: wgpu::BlendFactor::One,
-                    operation: wgpu::BlendOperation::ReverseSubtract,
-                },
-                alpha: KEEP_ALPHA,
-            },
-            ParticleBlend::Multiply => wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::Dst,
-                    dst_factor: wgpu::BlendFactor::Zero,
-                    operation: wgpu::BlendOperation::Add,
-                },
-                alpha: KEEP_ALPHA,
-            },
-        };
+        let blend = blend_state(blend_of);
         let mesh = kind_of == DrawKind::Mesh;
         let trail = kind_of == DrawKind::Trail;
-        let solid = mesh && !look.effect_mesh && blend_of == ParticleBlend::Alpha;
+        // Debris (a surface look without an effect material) writes depth.
+        let solid = look.solid;
         let module = match look.hook {
             Some(h) => self.hook_module(device, h, shaders),
             None => self.draw_module.get().clone(),
@@ -892,14 +845,14 @@ impl ParticleRenderer {
             let reactive;
             let Some(pipeline) = (match part {
                 ParticlePart::Oit => oit_source_of(s).and_then(&oit_lookup),
-                ParticlePart::Half => self.half_draw.get(&s.blend).and_then(|p| p.get()),
+                ParticlePart::Half => self.half_draw.as_ref().and_then(|p| p.get()),
                 ParticlePart::Reactive { .. } => {
                     reactive = self.reactive_pipeline(s.kind, s.look);
                     reactive.as_ref()
                 }
                 _ => self
                     .draw
-                    .get(&(s.blend, samples, s.kind, s.look))
+                    .get(&(s.fx.blend(), samples, s.kind, s.look))
                     .and_then(|p| p.get()),
             }) else {
                 continue;

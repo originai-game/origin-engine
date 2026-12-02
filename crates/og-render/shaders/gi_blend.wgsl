@@ -1,11 +1,13 @@
 // The probe GI's blend (gi_probes.rs), after gi_common.wgsl: one workgroup
 // a probe of this frame's slice, gathering its rays (gi_trace.wgsl) into
-// its record in the light volumes' buffer. After Wicked Engine's
-// ddgi_updateCS.hlsl (MIT, third_party/wicked-ddgi):
+// its record in the field's buffer and its tile of the moments atlas.
+// After Wicked Engine's ddgi_updateCS.hlsl (MIT, third_party/wicked-ddgi):
 // - its radiance on a GI_RADIANCE² octahedral map, each texel filtered in
 //   time by the multiscale mean estimator (below), then projected onto the
 //   first-order harmonics the lit passes read, as irradiance over π;
-// - its distance moments on a GI_DEPTH² map, blended in time;
+// - its distance moments on a GI_MOMENTS² map, blended in time in the
+//   moments' history (this pass's alone) and written to its tile with
+//   the tile's folded border;
 // - its relocation off the surfaces nearest it, and whether it lies inside
 //   geometry (most rays hit back faces: then the lit passes leave it out).
 
@@ -17,17 +19,24 @@ struct GiParams {
   trace: vec4<f32>,
   blend: vec4<f32>,
   misc: vec4<u32>,
+  // x: the entry's first visibility tile (its first probe's; field.rs).
+  tiles: vec4<u32>,
 };
 
 @group(0) @binding(0) var<storage, read> gi_rays: array<vec4<f32>>;
 @group(0) @binding(1) var<storage, read_write> probes: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> estimator: array<vec4<f32>>;
 @group(0) @binding(3) var<uniform> gp: GiParams;
+// The moments in time, GI_MOMENTS² a probe by tile, and the atlas the lit
+// passes read them from (field_moments.rs).
+@group(0) @binding(4) var<storage, read_write> moments_history: array<vec2<f32>>;
+@group(0) @binding(5) var moments_out: texture_storage_2d_array<rgba16float, write>;
 
-// Half the 12x12 distance texels: each thread blends two, `t` and
-// `t + THREADS` (144 threads would pass compatibility mode's 128).
-const THREADS: u32 = 72u;
-const DEPTH_TEXELS: u32 = 144u;
+// A thread a distance texel.
+const THREADS: u32 = 64u;
+const DEPTH_TEXELS: u32 = 64u;
+// The tile's border texels.
+const BORDER: u32 = 36u;
 const TEXELS: u32 = 36u;
 // The estimator's vec4 a radiance texel.
 const WORDS: u32 = 3u;
@@ -116,14 +125,42 @@ fn estimate(y_in: vec3<f32>, s_in: Estimate, short_blend: f32) -> Estimate {
   return s;
 }
 
-// Distance texel `t` of the probe at `at`: its rays' normalized moments
-// blended into what it held (4 packed texels a vec4).
+// Distance texel `t` of the probe whose history starts at `at`: its
+// rays' normalized moments blended into what it held.
 fn blend_depth(at: u32, t: u32, moments: vec2<f32>, weight: f32, restart: bool) -> vec2<f32> {
-  let old_word = probes[at + GI_DEPTH_AT + (t >> 2u)][t & 3u];
-  let old = gi_unpack_moments(old_word);
+  let old = moments_history[at + t];
   var m = select(old, moments / max(weight, 1e-6), weight > 1e-4);
   if (!restart) { m = mix(old, m, gp.blend.z); }
+  moments_history[at + t] = m;
   return m;
+}
+
+// Writes the moments of texel `t` (0..GI_MOMENTS², or one of the border's
+// BORDER past them) of tile `tile`: the border texel repeats the one the
+// octahedron's fold puts there (gi_oct_wrap).
+fn write_moments(tile: u32, t: u32) {
+  let o = gi_tile_origin(tile);
+  let n = i32(GI_MOMENTS);
+  var at: vec2<i32>;
+  if (t < DEPTH_TEXELS) {
+    at = vec2<i32>(i32(t % GI_MOMENTS), i32(t / GI_MOMENTS));
+  } else {
+    // The ring of the tile's 10 × 10 texels round the map, as -1..8.
+    let b = t - DEPTH_TEXELS;
+    let side = n + 2;
+    if (b < u32(side)) {
+      at = vec2<i32>(i32(b) - 1, -1);
+    } else if (b < 2u * u32(side)) {
+      at = vec2<i32>(i32(b) - side - 1, n);
+    } else if (b < 2u * u32(side) + u32(n)) {
+      at = vec2<i32>(-1, i32(b) - 2 * side);
+    } else {
+      at = vec2<i32>(n, i32(b) - 2 * side - n);
+    }
+  }
+  let src = gi_oct_wrap(at, n);
+  let m = depth[u32(src.y) * GI_MOMENTS + u32(src.x)];
+  textureStore(moments_out, vec2<i32>(o.xy) + at + vec2<i32>(1), i32(o.z), vec4<f32>(m, 0.0, 0.0));
 }
 
 @compute @workgroup_size(THREADS)
@@ -136,7 +173,8 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
   let start = vec3<i32>(gp.grid0.xyz);
   let w = start + (((slot - gi_slot(start, counts)) % counts) + counts) % counts;
   let key = gi_key(w, counts);
-  let at = u32(gp.grid1.w) + flat * GI_STRIDE;
+  let at = u32(gp.grid1.w) + flat * GI_RECORD;
+  let tile = gp.tiles.x + flat;
   let state = probes[at];
   let fresh = abs(state.w) != key || gp.blend.w > 0.5;
   // Its last update found it inside geometry (and moved it out): what it
@@ -150,13 +188,10 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
   let keep = range * KEEP;
   let first_ray = gp.misc.y + k * rays;
 
-  // This thread's two distance texels, and its radiance texel for the
-  // first 36.
-  let dt = vec2<f32>(f32(t % GI_DEPTH), f32(t / GI_DEPTH));
-  let depth_dir = oct_decode((dt + 0.5) / f32(GI_DEPTH) * 2.0 - 1.0);
-  let t2 = t + THREADS;
-  let dt2 = vec2<f32>(f32(t2 % GI_DEPTH), f32(t2 / GI_DEPTH));
-  let depth_dir2 = oct_decode((dt2 + 0.5) / f32(GI_DEPTH) * 2.0 - 1.0);
+  // This thread's distance texel, and its radiance texel for the first
+  // 36.
+  let dt = vec2<f32>(f32(t % GI_MOMENTS), f32(t / GI_MOMENTS));
+  let depth_dir = oct_decode((dt + 0.5) / f32(GI_MOMENTS) * 2.0 - 1.0);
   var radiance_dir = vec3<f32>(0.0);
   if (t < TEXELS) {
     let rt = vec2<f32>(f32(t % GI_RADIANCE), f32(t / GI_RADIANCE));
@@ -164,8 +199,6 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
   }
   var moments = vec2<f32>(0.0);
   var moment_weight = 0.0;
-  var moments2 = vec2<f32>(0.0);
-  var moment_weight2 = 0.0;
   var light = vec3<f32>(0.0);
   var light_weight = 0.0;
   // Per-thread relocation accumulation while loading rays into shared cache,
@@ -198,11 +231,6 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
       if (wd > 1e-4) {
         moments += vec2<f32>(dist, dist * dist) * wd;
         moment_weight += wd;
-      }
-      let wd2 = gi_pow50(dot(depth_dir2, dir));
-      if (wd2 > 1e-4) {
-        moments2 += vec2<f32>(dist, dist * dist) * wd2;
-        moment_weight2 += wd2;
       }
       if (t < TEXELS) {
         let cr = max(dot(radiance_dir, dir), 0.0);
@@ -239,19 +267,11 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
     radiance[t] = s.mean;
   }
 
-  // Distances: blended in time, 4 packed texels a vec4.
-  depth[t] = blend_depth(at, t, moments, moment_weight, restart);
-  depth[t2] = blend_depth(at, t2, moments2, moment_weight2, restart);
+  // Distances: blended in time, then the tile with its border.
+  depth[t] = blend_depth(tile * DEPTH_TEXELS, t, moments, moment_weight, restart);
   workgroupBarrier();
-  if (t < DEPTH_TEXELS / 4u) {
-    let b = 4u * t;
-    probes[at + GI_DEPTH_AT + t] = vec4<f32>(
-      gi_pack_moments(depth[b]),
-      gi_pack_moments(depth[b + 1u]),
-      gi_pack_moments(depth[b + 2u]),
-      gi_pack_moments(depth[b + 3u]),
-    );
-  }
+  write_moments(tile, t);
+  if (t < BORDER) { write_moments(tile, DEPTH_TEXELS + t); }
 
   if (t == 0u) {
     // The harmonics: weight each octahedral texel by its spherical solid-angle

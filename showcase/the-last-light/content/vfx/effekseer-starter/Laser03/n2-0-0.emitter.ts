@@ -1,7 +1,7 @@
 import { file, ref } from '@origingame/engine/author';
 
 export default file.particles({
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "colorOverLife": [
     [
       0,
@@ -32,7 +32,7 @@ export default file.particles({
     "kind": "point"
   },
   "size": [
-    -0.4000000059604645,
+    0,
     0.6000000238418579
   ],
   "speed": [

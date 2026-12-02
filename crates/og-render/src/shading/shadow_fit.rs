@@ -1,5 +1,6 @@
 //! The directional light's shadow views (`docs/design.md` 2.6): cascades
-//! nested round the camera.
+//! nested round the camera, and past them the far static view
+//! ([`fit_far`]).
 //!
 //! A cascade is a square of the light's space round the *anchor* (the
 //! camera's position; an orthographic view's centre) that shades every
@@ -259,4 +260,73 @@ pub(crate) fn fit_cascades(
         });
     }
     (anchor, cascades)
+}
+
+/// How far from the anchor the far static view shades (m): the square it
+/// covers is twice that across.
+pub(crate) const FAR_REACH: f32 = 1024.0;
+
+/// The sun's far static view: past the cascades, its static casters drawn
+/// into a square of the shadow atlas (shadow_atlas.rs `far_rect`), read
+/// where the cascades end (shadow_sun.wgsl `far_shadow`).
+pub(crate) struct FarView {
+    pub view_proj: Mat4,
+    pub frustum: Frustum,
+    /// A texel in metres (the receivers' normal offset) and in the view's
+    /// normalized depth (their depth bias).
+    pub normal_offset: f32,
+    pub depth_bias: f32,
+}
+
+/// Fits the far static view round `anchor` (the cascades', shadow_fit.rs
+/// `fit_cascades`) on a map of `side` texels: a square of the light's
+/// space [`FAR_REACH`] each way, snapped as a cascade is to a grid of
+/// [`GRID`] cells across, so it is drawn again only when the anchor
+/// crosses a cell (about 70 m), its depth reaching towards the light over
+/// `bounds` (center, radius) in whole cells. None where the cascades
+/// (shading out to `near`) already reach the far side of `bounds`, or past
+/// [`FAR_REACH`].
+pub(crate) fn fit_far(
+    anchor: Vec3,
+    to_light: Vec3,
+    bounds: (Vec3, f32),
+    side: u32,
+    near: f32,
+    origin: Vec3,
+) -> Option<FarView> {
+    if near >= FAR_REACH || (bounds.0 - anchor).length() + bounds.1 <= near {
+        return None;
+    }
+    let up = if to_light.y.abs() > 0.99 {
+        Vec3::Z
+    } else {
+        Vec3::Y
+    };
+    let rotation = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, -to_light, up);
+    let cell_texels = (side / GRID).max(1);
+    let spare = (cell_texels + 2 * EDGE).min(side / 2);
+    let radius = FAR_REACH / (1.0 - spare as f32 / side as f32);
+    let texel = 2.0 * radius / side as f32;
+    let cell = cell_texels as f32 * texel;
+    let c_ls = snap_cell(rotation.transform_point3(anchor), cell, rotation, origin);
+    let bounds_top = rotation.transform_point3(bounds.0).z + bounds.1;
+    let above = (bounds_top - c_ls.z).max(radius);
+    let top = c_ls.z + (above / cell).ceil() * cell + texel;
+    let depth_range = top - (c_ls.z - radius);
+    let view = Mat4::from_translation(Vec3::new(-c_ls.x, -c_ls.y, -top)) * rotation;
+    let proj = glam::camera::rh::proj::directx::orthographic(
+        -radius,
+        radius,
+        -radius,
+        radius,
+        0.0,
+        depth_range,
+    );
+    let view_proj = proj * view;
+    Some(FarView {
+        view_proj,
+        frustum: Frustum(frustum_planes(view_proj).to_vec()),
+        normal_offset: texel,
+        depth_bias: texel / depth_range,
+    })
 }

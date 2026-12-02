@@ -1,5 +1,6 @@
 // Draw-only emitter uniform (`EmitterDrawGpu` in particles_gpu/emitter.rs)
-// and appearance helpers shared by particles.wgsl and particle_sprites.wgsl.
+// and appearance helpers shared by the draw (particle_draw.wgsl and the
+// stages after it) and particle_sprites.wgsl.
 // Prepended after particle_common.wgsl.
 
 struct EmitterDraw {
@@ -17,10 +18,10 @@ struct EmitterDraw {
   color2_v: array<vec4<f32>, 8>,
   sheet: vec4<f32>,              // columns, rows, frames, mode (0 off, 1 over life, 2 fps, 3 random)
   sheet2: vec4<f32>,             // x: cycles or fps, y: textured, z: blend frames, w: local space (1 local, 0 world)
-  render: vec4<f32>,             // x: align, y: stretch, z: soft distance, w: blend (0 add, 1 alpha, 2 sub, 3 mul)
+  render: vec4<f32>,             // x: align, y: stretch, z: soft distance (below 0: half of each particle's radius), w: 1 to light a medium cheaply (FxBudget::cheap_medium)
   counts: vec4<f32>,             // x: size keys, y: colour keys, z: height keys, w: second colour keys
-  counts2: vec4<f32>,            // x: spin keys, y: hue turn (rad), z: trail newest sample age (s), w: lit mesh translucency
-  look: vec4<f32>,               // x: lit, y: distortion, z: mesh mode (0 quad, 1 mesh, 2 effect mesh), w: roughness
+  counts2: vec4<f32>,            // x: spin keys, y: hue turn (rad), z: trail newest sample age (s), w: size scale (1/sqrt of the quality's thinning)
+  look: vec4<f32>,               // its FxLook (fx_look.wgsl: x kind, yzw parameters)
   axis: vec4<f32>,               // xyz: upright/facing axis in emitter space; w: 1 effect mesh billboard
   trail: vec4<f32>,              // x: lifetime, y: width share, z: sample interval, w: newest sample index
   crop: vec4<f32>,               // tight opaque UV cutout [u0, v0, u1, v1] for billboards
@@ -55,10 +56,11 @@ fn size_curve(t: f32) -> f32 {
 // A particle's width and height at life `t` from its start size `s`
 // (appearance in particles/cpu.rs).
 fn particle_size(s: f32, t: f32) -> vec2<f32> {
-  let w = s * size_curve(t);
+  let k = s * emitter.counts2.w;
+  let w = k * size_curve(t);
   let n = u32(emitter.counts.z);
   if (n == 0u) { return vec2<f32>(w, w); }
-  return vec2<f32>(w, s * curve_at(emitter.height_t, emitter.height_v, n, t));
+  return vec2<f32>(w, k * curve_at(emitter.height_t, emitter.height_v, n, t));
 }
 
 // A particle's colour at life `t` with random value `r`: the colour curve,

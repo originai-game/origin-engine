@@ -17,7 +17,10 @@ pub(crate) struct MaterialUniform {
     /// coverage, 32 single-sided: a closed surface, whose sun shadows
     /// compare past its own depth, lighting.wgsl `shadow_closed`; 64, 128,
     /// 256, 512 a base colour, metalness, roughness, emissive map; 1024
-    /// metalness and roughness from one texture, read once).
+    /// metalness and roughness from one texture, read once; 2048 an
+    /// alpha-hashed shadow, [`casts_hashed`]; 4096 a solid transmissive
+    /// body, whose curved faces bend the light out of its shadow,
+    /// material.wgsl `material_shadow_coverage`).
     pub flags: [f32; 4],
     /// x: toon (0 off, 1 gradient map, 2 built-in bands), y: rim intensity,
     /// z: rim power, w: flash amount.
@@ -34,7 +37,10 @@ pub(crate) struct MaterialUniform {
     pub coat: [f32; 4],
     /// rgb: ground dirt colour; w: ground dirt amount.
     pub grime: [f32; 4],
-    /// x: grime fade height (m), y: dry stains, z: stochastic tiling, w unused.
+    /// x: grime fade height (m), y: dry stains, z: stochastic tiling, w:
+    /// the share of the light a transmissive material's shadow lets
+    /// through past its faces' reflection (its transmission; 0 for any
+    /// other).
     pub variation: [f32; 4],
     /// Each slot's uv transform ([`StandardMaterial::uv_transforms`]'s
     /// order) as two rows: `[a, b, c, d]` (`u' = a u + b v`, `v' = c u +
@@ -153,6 +159,16 @@ impl NormalEncoding {
     }
 }
 
+/// Whether `m`'s shadow is alpha-hashed (shadow_pass.wgsl `shadow_hashed`):
+/// a blended or transmissive material keeps out only its alpha's share of
+/// the light (less what its transmission lets through), which its casters
+/// draw as that share of their texels, turning each frame for TAA to
+/// average. Its casters cut texels in every shadow path, with a fragment
+/// stage.
+pub(crate) fn casts_hashed(m: &StandardMaterial) -> bool {
+    m.is_transparent() || m.is_transmissive()
+}
+
 /// The uniform for `m`.
 pub(crate) fn uniform(m: &StandardMaterial, normal_encoding: NormalEncoding) -> MaterialUniform {
     let has_normal = m.normalMap != 0;
@@ -171,7 +187,9 @@ pub(crate) fn uniform(m: &StandardMaterial, normal_encoding: NormalEncoding) -> 
         | (has_metalness as u32) << 7
         | (has_roughness as u32) << 8
         | (has_emissive as u32) << 9
-        | ((has_metalness && m.metalnessMap == m.roughnessMap) as u32) << 10;
+        | ((has_metalness && m.metalnessMap == m.roughnessMap) as u32) << 10
+        | (casts_hashed(m) as u32) << 11
+        | ((m.is_transmissive() && m.thickness > 0.0) as u32) << 12;
     let scale = if has_normal { m.normalScale } else { Vec2::ONE };
     MaterialUniform {
         base_color: [m.color.x, m.color.y, m.color.z, m.opacity],
@@ -246,7 +264,11 @@ pub(crate) fn uniform(m: &StandardMaterial, normal_encoding: NormalEncoding) -> 
             } else {
                 m.stochastic.clamp(0.0, 1.0)
             },
-            0.0,
+            if m.is_transmissive() {
+                m.transmission.clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
         ],
         uv: {
             let mut uv = uv_rows(&m.uv_transforms());
@@ -480,7 +502,7 @@ pub(crate) fn instance_layer_bits(layer: Option<u32>) -> f32 {
 /// whose base colour and normal map are 2D arrays, the variant modules,
 /// and the pipelines by the standard keys, made at first use. One lit and
 /// one prepass pipeline for a typical scene, one shadow pipeline per
-/// (side, dissolve).
+/// (side, cutting texels).
 pub(crate) struct ArrayMaps {
     /// Group 1: the standard material group with bindings 1 (base colour)
     /// and 4 (normal map) as `D2Array`.
@@ -497,7 +519,8 @@ pub(crate) struct ArrayMaps {
         (crate::Faces, bool, bool),
         crate::deferred::Deferred<wgpu::RenderPipeline>,
     >,
-    /// Unskinned casters by (side, dissolve) (skinned instances carry no
+    /// Unskinned casters by (side, cutting texels: `Batch::shadow_cut`)
+    /// (skinned instances carry no
     /// layer: the standard shadow pipelines draw them).
     pub shadow: std::collections::HashMap<
         (crate::Faces, bool),

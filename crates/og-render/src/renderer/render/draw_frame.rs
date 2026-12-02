@@ -34,12 +34,10 @@ impl Renderer {
         // What this frame waits for compiles (FrameStats::compile_wait_us).
         crate::deferred::take_waited_us();
         self.surface_wait_ms.set(0.0);
-        // A capture draws with the full variants (pipeline_features.rs),
-        // the static lights' far field's where the scene draws it: what a
-        // display frame draws with depends on what has compiled.
+        // A capture draws with the full variants (pipeline_features.rs):
+        // what a display frame draws with depends on what has compiled.
         self.frame_features = if self.capturing {
-            use crate::pipeline_features::Features;
-            Features::ALL | (super::setup::scene_features(scene) & Features::STATIC_FAR)
+            crate::pipeline_features::Features::ALL
         } else {
             super::setup::scene_features(scene)
         };
@@ -375,7 +373,7 @@ impl Renderer {
                 }
                 _ if CloudsPass::runs(scene) => self.sky.clouds_low.sky.start(),
                 Background::Sky => self.sky.sky_pipeline.start(),
-                Background::Procedural { .. } => self.sky.sky_look_pipeline.start(),
+                Background::Procedural => self.sky.sky_look_pipeline.start(),
                 Background::Color(_) => {}
             }
             if scene.frame.plate.is_some_and(|p| p.active()) {
@@ -777,6 +775,7 @@ impl Renderer {
             self,
             (
                 volumetric_fog.as_ref(),
+                effects.froxel_light && underwater.is_none(),
                 scene,
                 world_frame.prev_view_proj,
                 perspective,
@@ -832,6 +831,17 @@ impl Renderer {
                 to_light,
                 shadow_size,
                 aspect,
+            },
+        );
+        frames.far_shadow = FarShadowPass::plan(
+            self,
+            FarIn {
+                cull: &mut frame_cull,
+                casters: &casters,
+                scene,
+                cascades: &frames.cascade,
+                orthographic: cam.orthographic,
+                to_light,
             },
         );
         frames.shelter =
@@ -948,6 +958,7 @@ impl Renderer {
             lights_gpu: &lights_frame.lights_gpu,
             cascades: &frames.cascade.cascades,
             cascade_anchor: frames.cascade.anchor,
+            far: frames.far_shadow.view.as_ref(),
             local_shadows: &lights_frame.local_shadows,
             shelter: &shadow_inputs.shelter,
             ground: &shadow_inputs.ground,
@@ -959,8 +970,8 @@ impl Renderer {
             volumetric_froxels: plans.volumetric.is_some(),
             aerial_volume: plans.aerial.is_some(),
         });
-        // The sun on screen, the flare's and the post chain's uniforms (sun_and_post.rs).
-        let sun = self.write_sun_and_post(WriteSunAndPostInputs {
+        // The flare's and the post chain's uniforms (sun_and_post.rs).
+        self.write_sun_and_post(WriteSunAndPostInputs {
             scene,
             camera: &camera,
             cam: &cam,
@@ -969,7 +980,6 @@ impl Renderer {
             to_light,
             uniform: &frame_uniforms.uniform,
             post_fx,
-            god_rays: effects.god_rays,
             lens_flare: effects.lens_flare,
             flare_sources_on: effects.flare_sources_on,
             glow,
@@ -1023,11 +1033,6 @@ impl Renderer {
                 gi: effects.gi,
                 dof: effects.dof,
                 motion_blur: effects.motion_blur,
-                god_rays: effects.god_rays,
-                sun_ndc: sun.sun_ndc,
-                god_visible: sun.god_visible,
-                sun_fade: sun.sun_fade,
-                god_sun: sun.god_sun,
                 depth_bands: effects.depth_bands,
                 screen_blur: effects.screen_blur,
                 contact: lights_frame.contact_rows,
@@ -1047,6 +1052,7 @@ impl Renderer {
                 &self.device,
                 &self.queue,
                 (self.width, self.height),
+                crate::clouds::texel_of(&scene.frame.quality),
                 phase,
                 cam.view_proj,
                 scene.frame.origin,
@@ -1092,6 +1098,7 @@ impl Renderer {
             froxels: plans.volumetric.is_some(),
             aerial: plans.aerial.is_some(),
             cascades: frames.cascade.cascades.len() as u32,
+            far_shadow: frames.far_shadow.drawn(),
             shelter_redraw: shadow_inputs.shelter_redraw,
             ground_redraw: shadow_inputs.ground_redraw,
             local_shadows: &lights_frame.local_shadows,
@@ -1273,7 +1280,7 @@ impl Renderer {
         self.lights
             .ibl
             .sh
-            .publish(&mut encoder, &self.lights.lightmaps.probe_buffer);
+            .publish(&mut encoder, &self.lights.field.buffer);
         let mut pass_queries: Vec<(String, std::ops::Range<u32>)> = Vec::new();
         let pre_graph = PreGraphInputs {
             scene,
@@ -1537,6 +1544,7 @@ impl Renderer {
         let mut pass_ms: Vec<PassTiming> = Vec::new();
         // The bind steps of the other passes, in frame order.
         plans.cascade = CascadePass::bind(self, &mut frames.cascade, ());
+        plans.far_shadow = FarShadowPass::bind(self, &mut frames.far_shadow, ());
         plans.shelter = ShelterPass::bind(self, &mut frames.shelter, &shadow_inputs.shelter);
         plans.ground_heights =
             GroundHeightsPass::bind(self, &mut frames.ground_heights, &shadow_inputs.ground);
@@ -1705,8 +1713,12 @@ impl Renderer {
         });
         stages.end("graph encode");
         encoder.expect(self.info.caps, self.info.caps);
-        for &(slot, _) in &probe_frame.due {
-            self.probes.slots[slot].captured = Some(scene.frame.tick);
+        // A device without the probes' pass captures none: their layers
+        // stay unlit and out of the probe table (probes.rs `prepare`).
+        if self.runs(FramePass::Probes) {
+            for &(slot, _) in &probe_frame.due {
+                self.probes.slots[slot].captured = Some(scene.frame.tick);
+            }
         }
         // Submit, present, and the history the next frame reads (submit_frame.rs).
         self.submit_frame(SubmitFrameInputs {

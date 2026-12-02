@@ -68,5 +68,5 @@ export default file.particles({
       "cycles": 0.3125
     }
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

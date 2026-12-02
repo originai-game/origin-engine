@@ -11,7 +11,7 @@
 //! | [`air`] | [`air::Air`], the world's wind and the local pushes on it, as one function of a point |
 //! | [`volume`] | [`volume::Volume`], the one shape of a region: a box or a sphere on its entity, with a fade |
 //! | [`force`] | [`force::Forces`], the world's force fields: an acceleration inside a region, as one function of a point |
-//! | [`weather`] | the kinds of weather and what they leave on the ground: wetness, puddles, snow and dust |
+//! | [`weather`] | the kinds of weather as physical facts (cover, visibility, precipitation, wind, lightning), the weather drawn following the game's, and what it leaves on the ground: wetness, puddles, snow and dust |
 //! | [`day`] | the time of day at a tick |
 //! | [`season`] | the time of year at a tick, and what a date, a latitude and a climate make of it: the sun's place, the day's length, the temperature, the leaves' year |
 //! | [`sight`] | [`sight::SightMap`], fog of war: the cells of the ground each team sees and has seen |

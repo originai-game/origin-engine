@@ -1,7 +1,6 @@
 //! The effects over the lit image, each reading what the one before left:
 //! the depth bands and the outlines, TAA and its sharpening, the depth of
-//! field, the motion blur, the screen blur, the custom passes, and the god
-//! rays the tonemap adds.
+//! field, the motion blur, the screen blur and the custom passes.
 
 use super::*;
 
@@ -9,7 +8,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     let cfg = cx.cfg;
     let names = &cx.names;
     let prepass = cx.prepass;
-    let (aa, after_dof, lit) = (cx.aa, cx.after_dof, cx.lit);
+    let (aa, after_dof) = (cx.aa, cx.after_dof);
     // After TAA its resolve of the view depth too (`depth.resolved`,
     // `BindCx::after_depth`), which the passes after it bind.
     let after = |reads: &[&'static str]| {
@@ -144,19 +143,6 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 &[CUSTOM_POST_NAMES[i as usize]],
             )
         }
-        FramePass::GodRaysMask => {
-            g.pass(name, &after(&[lit, "lindepth", "gbuffer"]), &["god.mask"])
-        }
-        FramePass::GodRaysBlur => g.pass(
-            name,
-            &after(&["god.mask", "lindepth", "gbuffer"]),
-            &["god.blur"],
-        ),
-        FramePass::GodRaysResolve => g.pass(
-            name,
-            &after(&["god.blur", "lindepth", "gbuffer"]),
-            &["god.resolve"],
-        ),
         _ => unreachable!("{p:?} is not a screen effect"),
     };
 }

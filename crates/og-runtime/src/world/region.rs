@@ -1,5 +1,5 @@
 //! The og.Volume on an entity, read in one place: the forces, the fog
-//! volumes, the stream cells, the reflection probes and the light volumes
+//! volumes, the stream cells, the reflection probes and the irradiance regions
 //! take their region's shape from here, so none decodes it its own way.
 
 use crate::host::codec::Layout;

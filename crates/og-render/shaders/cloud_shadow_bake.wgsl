@@ -20,6 +20,9 @@
 //         depth of the cloud's envelope from its base, the cloud without
 //         its billows, which the light scattered many times crosses
 //         (sky.wgsl `cloud_sunlit`);
+//   - the bounds' first level (clouds/bounds.rs, cloud_bounds.wgsl): the
+//     lowest base and highest top of the cloud's envelope in the column
+//     straight up, read at each step of it and between;
 //   - the column straight up through the layer, as moments of its depth
 //     (the depth, its first and second moments about the layer's middle,
 //     the envelope's depth), into light_out's layers two and three: its
@@ -38,17 +41,21 @@
 // The high layer's sheet has no depth to march: its shadow_out is the beam
 // through its optical depth along the slanted ray.
 // Baked again only when the sun or the clouds' life move a step, never
-// every frame. After frame.wgsl and clouds_shape.wgsl.
+// every frame, and then a band of rows a frame (shadow.rs BAKE_BANDS). After frame.wgsl and clouds_shape.wgsl.
 
 struct CloudShadowBake {
   // x, z: the ray's run per metre it rises; y: the clouds' life phase; w:
   // the steps (a whole number of eighths). Each is rounded (shadow.rs `Bake::of`): the maps are baked
   // again when one moves a step, never every frame.
   ray: vec4<f32>,
+  // x: the first of the rows this dispatch bakes (shadow.rs: a bake after
+  // the first is spread over frames in bands of rows).
+  rows: vec4<f32>,
 };
 @group(1) @binding(0) var<uniform> bake: CloudShadowBake;
 @group(1) @binding(3) var shadow_out: texture_storage_2d_array<r32float, write>;
 @group(1) @binding(4) var light_out: texture_storage_2d_array<rgba16float, write>;
+@group(1) @binding(5) var bounds_out: texture_storage_2d_array<rgba16float, write>;
 
 const CLOUD_SHADOW_STEPS: u32 = 64u;
 // The steps of the column straight up.
@@ -91,25 +98,50 @@ fn cloud_step(layer: u32, below: vec3<f32>, above: vec3<f32>, ds: f32) -> vec2<f
   return vec2<f32>(edge_cover(below.x, above.x), edge_cover(below.y, above.y)) * thin;
 }
 
-// The moments of layer `layer`'s cloud straight up from its base at the
-// field's point `base`, in `steps`: its depth, that depth's first and
-// second moments about the layer's middle (of its height) and its
-// envelope's depth.
-fn cloud_moments(layer: u32, base: vec2<f32>, steps: u32, texel: f32) -> vec4<f32> {
+// Layer `layer`'s cloud straight up from its base at the field's point
+// `base`, in `steps`: the moments of its depth (its depth, that depth's
+// first and second moments about the layer's middle, of its height, and
+// its envelope's depth), and the heights its envelope stands between
+// (cloud_column_span), read at each step and between.
+struct CloudUp {
+  moments: vec4<f32>,
+  span: vec2<f32>,
+};
+
+fn cloud_up_column(layer: u32, base: vec2<f32>, steps: u32, texel: f32) -> CloudUp {
   let l0 = cloud_row(layer, 0u);
   let height = max(cloud_row(layer, 3u).x - l0.z, 1.0);
   let ds = height / f32(steps);
   let read = max(texel, ds);
   var m = vec4<f32>(0.0);
-  var below = cloud_edge_in(layer, vec3<f32>(base.x, l0.z, base.y), read);
+  let at0 = vec3<f32>(base.x, l0.z, base.y);
+  let col0 = cloud_column(layer, at0, false);
+  var span = cloud_column_span(col0);
+  var below = cloud_edge_of(layer, col0, at0, read);
   for (var i = 0u; i < steps; i++) {
     let hf = (f32(i) + 0.5) / f32(steps);
-    let above = cloud_edge_in(layer, vec3<f32>(base.x, l0.z + (f32(i) + 1.0) * ds, base.y), read);
+    let between = cloud_column_span(cloud_column(layer, vec3<f32>(base.x, l0.z + hf * height, base.y), false));
+    let at = vec3<f32>(base.x, l0.z + (f32(i) + 1.0) * ds, base.y);
+    let col = cloud_column(layer, at, false);
+    let here = cloud_column_span(col);
+    span = vec2<f32>(min(span.x, min(between.x, here.x)), max(span.y, max(between.y, here.y)));
+    let above = cloud_edge_of(layer, col, at, read);
     let d = cloud_step(layer, below, above, ds);
     below = above;
     m += vec4<f32>(d.x, d.x * (hf - 0.5), d.x * (hf - 0.5) * (hf - 0.5), d.y);
   }
-  return m;
+  return CloudUp(m, span);
+}
+
+// The bounds' margin over and under a column's envelope (m): the clouds'
+// life between two bakes, a half float's rounding.
+const CLOUD_BOUNDS_MARGIN: f32 = 60.0;
+
+// A column's span as the bounds hold it (cloud_bounds.wgsl): widened by the
+// margin; none, lo over hi.
+fn cloud_bounds_of(span: vec2<f32>) -> vec4<f32> {
+  if (span.x > span.y) { return vec4<f32>(60000.0, -60000.0, 0.0, 0.0); }
+  return vec4<f32>(span.x - CLOUD_BOUNDS_MARGIN, span.y + CLOUD_BOUNDS_MARGIN, 0.0, 0.0);
 }
 
 // The Beer map of layer `layer` along the ray from its base at the field's
@@ -155,8 +187,9 @@ fn cloud_kept(m: vec4<f32>) -> vec4<f32> {
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+fn main(@builtin(global_invocation_id) dispatched: vec3<u32>) {
   let side = textureDimensions(shadow_out);
+  let id = dispatched + vec3<u32>(0u, u32(bake.rows.x), 0u);
   if (any(id.xy >= side)) { return; }
   let layer = id.z;
   let texel = cloud_period() / f32(side.x);
@@ -174,12 +207,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(light_out, at, layer, vec4<f32>(0.0));
     textureStore(light_out, at, layer + 2u, vec4<f32>(0.0));
     textureStore(light_out, at, layer + 4u, vec4<f32>(0.0));
+    textureStore(bounds_out, at, layer, cloud_bounds_of(vec2<f32>(1.0, 0.0)));
     return;
   }
   let sun = cloud_beer(layer, base, run, min(u32(bake.ray.w), CLOUD_SHADOW_STEPS), texel);
-  let sky = cloud_moments(layer, base, CLOUD_SKY_STEPS, texel);
+  let up = cloud_up_column(layer, base, CLOUD_SKY_STEPS, texel);
   textureStore(shadow_out, at, layer, vec4<f32>(exp(-sun.a.r), 0.0, 0.0, 1.0));
   textureStore(light_out, at, layer, sun.a);
   textureStore(light_out, at, layer + 4u, sun.b);
-  textureStore(light_out, at, layer + 2u, cloud_kept(sky));
+  textureStore(light_out, at, layer + 2u, cloud_kept(up.moments));
+  textureStore(bounds_out, at, layer, cloud_bounds_of(up.span));
 }

@@ -167,5 +167,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-andrewfm01/textures/actionlines"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

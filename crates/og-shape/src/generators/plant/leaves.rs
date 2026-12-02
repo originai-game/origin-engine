@@ -1,6 +1,6 @@
 //! Leaves and flowers as geometry: blades, needle tufts, needle-cluster
-//! cards and custom pieces, each turned towards the sky as its `facing`
-//! says, its normal bent towards the crown's dome (out from its heart
+//! cards and custom pieces, each turned towards the light it sees (the sky,
+//! out of its side of the crown) as its `facing` says, its normal bent towards the crown's dome (out from its heart
 //! through the leaf and up, so the crown lights as one volume rather than
 //! as scattered cards) and its colour darkened by the crown's shade.
 
@@ -54,10 +54,13 @@ pub(super) fn grow_leaves(out: &mut PlantMesh, p: &Plant, sk: &Skeleton) -> Vec<
                 std::array::from_fn(|k| (lv.color[k] + (lv.color2[k] - lv.color[k]) * u) * shade);
             let wind = wind_of(leaf.sway, leaf.origin, 1.0);
             let (len, width) = (leaf.size, leaf.size * lv.width);
+            // A leaf turns to the light it sees: the sky, and in a crown
+            // the side of it that it grows on.
+            let light = env.map_or(DVec3::Y, |e| e.outward(leaf.origin));
             let f = frame(
                 env,
                 leaf,
-                skyward(leaf.q, lv.facing, rolling.range(-0.5, 0.5)),
+                towards(leaf.q, light, lv.facing, rolling.range(-0.5, 0.5)),
             );
             let (v0, i0) = (out.leaves.positions.len() as u32, out.leaves.indices.len());
             if let Some(mesh) = &p.leaf_mesh {
@@ -133,11 +136,11 @@ fn frame(env: Option<&Envelope>, leaf: &Leaf, q: DQuat) -> Frame {
 }
 
 /// `q` rolled about its own length so its face turns `facing` (0..1) of
-/// the way to the sky, and `jitter` radians past that.
-pub(super) fn skyward(q: DQuat, facing: f64, jitter: f64) -> DQuat {
+/// the way to the unit `light`, and `jitter` radians past that.
+fn towards(q: DQuat, light: DVec3, facing: f64, jitter: f64) -> DQuat {
     let (y, z) = (q * DVec3::Y, q * DVec3::Z);
-    // The sky's direction in the plane the face can turn in.
-    let flat = DVec3::Y - y * y.y;
+    // The light's direction in the plane the face can turn in.
+    let flat = light - y * y.dot(light);
     let facing = facing.clamp(0.0, 1.0);
     if flat.length_squared() < 1e-8 || facing == 0.0 {
         return q;

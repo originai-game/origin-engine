@@ -9,7 +9,9 @@ export default file.particles({
       0
     ]
   },
-  "blend": "additive",
+  "look": {
+    "kind": "emissive"
+  },
   "colorOverLife": [
     [
       0,

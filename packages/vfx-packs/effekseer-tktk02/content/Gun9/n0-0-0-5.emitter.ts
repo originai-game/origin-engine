@@ -142,5 +142,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-tktk02/textures/GlowRGB2"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

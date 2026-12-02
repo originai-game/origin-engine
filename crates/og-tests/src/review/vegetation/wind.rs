@@ -1,22 +1,21 @@
-//! Wind on placed models and grass (a trunk's foliage with
-//! `Instance.sway`, as og-runtime's `og.Model.sway` sways a model made
-//! without foliage; og.Grass in og.Wind): `vegetation-wind`.
+//! Wind on placed models and grass (the cook's trees as og.Model with
+//! `og.Model.sway`, their trunks, branches and leaves swinging about the
+//! pivots the cook gave them; og.Grass in og.Wind): `vegetation-wind`.
 
 use crate::registry::GfxScene;
 use crate::stage::kit;
 use crate::stage::light::fair_sky;
+use crate::stage::plants::{bundle, plant};
 use glam::{Mat4, Vec3};
 use og_render::{
-    Camera, DirectionalLight, Grass, GrassDraw, MaterialHandle, MeshHandle, Projection,
-    RenderScene, Terrain, TerrainData, TerrainLayer, Wind,
+    Camera, DirectionalLight, Grass, GrassDraw, Projection, Terrain, TerrainData, TerrainLayer,
+    Wind,
 };
 
-/// Where the first swaying pine and the still column stand (their roots),
-/// and the pine's height.
+/// Where the first swaying pine and the still column stand (their roots).
 const SWAYING_AT: Vec3 = Vec3::new(-5.0, 0.0, 0.0);
 const STILL_AT: Vec3 = Vec3::new(6.5, 0.0, 2.0);
-const PINE: f32 = 12.0;
-/// The pines' `og.Model.sway`: how much of og.Wind's lean they take.
+/// The trees' `og.Model.sway`: how much of og.Wind's lean they take.
 const SWAY: f32 = 1.0;
 /// The wind's tick (60 Hz): 1.5 s in.
 const TICK: u64 = 90;
@@ -39,27 +38,14 @@ fn hill(x: f32, z: f32) -> f32 {
     0.5 * (x * 0.06 + 0.4).sin() * (z * 0.05).cos() + 3.0 * rise
 }
 
-/// The kit's pine `height` metres tall with its root at its origin, the
-/// size in its vertices, given a trunk's foliage (`MeshFoliage::trunk`):
-/// it bends about its root by its height over its top.
-fn swaying_pine(scene: &mut RenderScene, height: f32) -> (MeshHandle, MaterialHandle) {
-    let pine = kit::prop(scene, "pine");
-    let (mesh, material) = pine.rooted(scene, height);
-    let vertices = scene.mesh(mesh).map_or(0, |m| m.vertices.len());
-    scene.set_mesh_foliage(
-        mesh,
-        Some(og_render::meshlet::MeshFoliage::trunk(vertices, height)),
-    );
-    (mesh, material)
-}
-
 /// `vegetation-wind`: og.Wind bending placed models (their instances'
 /// sway, `og.Model.sway`) and og.Grass with them.
-/// A hilltop meadow in a gale along +x 1.5 s in: pines leaning downwind (to
-/// the right), their tops about two metres over, the grass leaning with
-/// them, a ruin's column, arch and stones upright among them; the pines'
-/// shadows lean with them.
+/// A hilltop meadow in a gale along +x 1.5 s in: the cook's pines and an
+/// oak leaning downwind (to the right), their branches and leaves swinging
+/// at their own frequencies, the grass leaning with them, a ruin's column,
+/// arch and stones upright among them; the trees' shadows lean with them.
 pub fn wind(g: &mut GfxScene) -> Result<(), String> {
+    let bundle = bundle()?;
     let scene = &mut g.scene;
     scene.lighting.light = DirectionalLight {
         direction_to_light: Vec3::new(-0.45, 0.5, 0.62).normalize(),
@@ -106,24 +92,22 @@ pub fn wind(g: &mut GfxScene) -> Result<(), String> {
 
     let column = kit::prop(scene, "column");
     column.place(scene, ground(STILL_AT), 0.4, 6.0);
-    let (tall, tall_bark) = swaying_pine(scene, PINE);
-    scene.add_instance(tall, tall_bark, Mat4::from_translation(ground(SWAYING_AT)));
-    scene.objects.instances.last_mut().expect("added").sway = SWAY;
-    let (short, short_bark) = swaying_pine(scene, 8.5);
-    for (at, yaw, mesh, bark) in [
-        (Vec3::new(-11.5, 0.0, -6.0), 2.1f32, short, short_bark),
-        (Vec3::new(1.5, 0.0, -11.0), 4.0, tall, tall_bark),
-        (Vec3::new(-19.0, 0.0, -16.0), 0.9, tall, tall_bark),
-        (Vec3::new(15.0, 0.0, -21.0), 5.2, short, short_bark),
-        (Vec3::new(-28.0, 0.0, -30.0), 3.0, short, short_bark),
-        (Vec3::new(26.0, 0.0, -34.0), 1.4, tall, tall_bark),
+    let pine = plant(scene, &bundle, "pine")?;
+    let oak = plant(scene, &bundle, "oak")?;
+    pine.place(scene, Mat4::from_translation(ground(SWAYING_AT)), SWAY);
+    // (where, turn, the tree, its scale: young pines at 0.65 of the grown)
+    for (at, yaw, tree, size) in [
+        (Vec3::new(-11.5, 0.0, -6.0), 2.1f32, &pine, 0.65f32),
+        (Vec3::new(1.5, 0.0, -11.0), 4.0, &pine, 1.0),
+        (Vec3::new(-19.0, 0.0, -16.0), 0.9, &pine, 1.0),
+        (Vec3::new(15.0, 0.0, -21.0), 5.2, &oak, 1.0),
+        (Vec3::new(-28.0, 0.0, -30.0), 3.0, &pine, 0.65),
+        (Vec3::new(26.0, 0.0, -34.0), 1.4, &pine, 1.0),
     ] {
-        scene.add_instance(
-            mesh,
-            bark,
-            Mat4::from_translation(ground(at)) * Mat4::from_rotation_y(yaw),
-        );
-        scene.objects.instances.last_mut().expect("added").sway = SWAY;
+        let m = Mat4::from_translation(ground(at))
+            * Mat4::from_rotation_y(yaw)
+            * Mat4::from_scale(Vec3::splat(size));
+        tree.place(scene, m, SWAY);
     }
     // What is left of the ruin: stones the wind does not move.
     let arch = kit::prop(scene, "arch");

@@ -13,13 +13,15 @@ pub(super) struct WriteFrameUniformsInputs<'a> {
     pub to_light: Vec3,
     pub taa: bool,
     pub frame_fog: &'a Option<atmosphere::Fog>,
-    /// The underwater view's light, if the camera is under a surface ([`water::underwater_light`]).
-    pub underwater: Option<[f32; 3]>,
+    /// The underwater view, if the camera is under a surface.
+    pub underwater: Option<water::Underwater>,
     pub scene_water: &'a [crate::WaterBody],
     pub lights_gpu: &'a [frame::LightGpu],
     pub cascades: &'a [Cascade],
     /// The point the cascades are nested round (`shadow_fit.rs`).
     pub cascade_anchor: Vec3,
+    /// The sun's far static view past them (pass_far_shadow.rs).
+    pub far: Option<&'a shadow_fit::FarView>,
     pub local_shadows: &'a [frame::LocalShadow],
     pub shelter: &'a Option<(Mat4, Frustum, u64, bool)>,
     /// The grounded ground's height map (ground_heights.rs).
@@ -59,6 +61,7 @@ impl Renderer {
             lights_gpu,
             cascades,
             cascade_anchor,
+            far,
             local_shadows,
             shelter,
             ground,
@@ -103,26 +106,13 @@ impl Renderer {
             cascade_view_proj: [[[0.0; 4]; 4]; CASCADES],
             cascade_bias: [[0.0; 4]; CASCADES],
             cascade_anchor: [0.0; 4],
+            far_view_proj: [[0.0; 4]; 4],
+            far_shadow: [0.0; 4],
             cluster: self.lights.clusters.params,
             atmosphere: atmosphere::AtmosphereGpu::new(
                 frame_fog.as_ref(),
-                match scene.lighting.background() {
-                    Background::Procedural {
-                        sun_direction,
-                        sun_color,
-                    } => Some((
-                        scene
-                            .lighting
-                            .environment
-                            .sky
-                            .look
-                            .as_ref()
-                            .unwrap_or(&SkyLook::DEFAULT),
-                        sun_direction,
-                        sun_color,
-                    )),
-                    _ => None,
-                },
+                (scene.lighting.background() == Background::Procedural)
+                    .then_some(&scene.lighting.environment.sky),
                 scene
                     .atmosphere
                     .clouds
@@ -143,6 +133,11 @@ impl Renderer {
                 scene.frame.origin,
                 scene.frame.camera.position,
                 caustic_grid,
+            ),
+            shores: water::shores(
+                scene_water,
+                scene.atmosphere.wind.as_ref(),
+                scene.frame.camera.position,
             ),
             shadow: {
                 let (softness, fill) = light.shadow_penumbra_and_fill();
@@ -219,9 +214,18 @@ impl Renderer {
             shore_mask: water::shore_wet_mask(scene_water),
             texture_lod: [1.0, 0.0, 0.0, 0.0],
             aerial: crate::aerial::frame_row(crate::aerial::wanted(scene), &scene.frame.quality),
+            vol_light: match self.volumetric.light_reach() {
+                Some(reach) if volumetric_froxels => [
+                    reach,
+                    0.0,
+                    1.0 / self.width.max(1) as f32,
+                    1.0 / self.height.max(1) as f32,
+                ],
+                _ => [0.0; 4],
+            },
         };
-        if let Some(light) = underwater {
-            uniform.atmosphere.underwater(light);
+        if let Some(water) = &underwater {
+            uniform.atmosphere.underwater(water);
         }
         uniform.atmosphere.time[3] = self
             .history
@@ -244,6 +248,24 @@ impl Renderer {
             uniform.cascade_bias[i] = [c.normal_offset, c.depth_bias, c.split_far, c.blend_start];
             shadow_slots[i] = ShadowPassUniform {
                 view_proj: c.view_proj.to_cols_array_2d(),
+                light: [0.0; 4],
+                time: shadow_time,
+                params: pass_params,
+                foliage_wind: uniform.foliage_wind[0],
+            };
+        }
+        // The far static view: its view, its texel and its square of the
+        // atlas (shadow_atlas.rs `far_square`), and its pass's slot.
+        if let Some((f, (layer, side))) = far.zip(self.shadows.atlas.far_square()) {
+            uniform.far_view_proj = f.view_proj.to_cols_array_2d();
+            uniform.far_shadow = [
+                f.normal_offset,
+                f.depth_bias,
+                side as f32 / self.shadows.atlas.side as f32,
+                layer as f32,
+            ];
+            shadow_slots[FAR_SLOT] = ShadowPassUniform {
+                view_proj: f.view_proj.to_cols_array_2d(),
                 light: [0.0; 4],
                 time: shadow_time,
                 params: pass_params,
@@ -322,7 +344,7 @@ impl Renderer {
         let main = frame::FrameUniform {
             texture_lod: texture_lod((self.width, self.height), self.history_size(), taa),
             aerial: if aerial_volume {
-                [2.0, uniform.aerial[1], 0.0, 0.0]
+                [2.0, uniform.aerial[1], uniform.aerial[2], 0.0]
             } else {
                 uniform.aerial
             },
@@ -385,9 +407,9 @@ impl Renderer {
             );
             u.drawn[2] = 2;
             u.origin[3] = 0.5 * (camera.position.y + mirrored.position.y) + scene.frame.origin.y;
-            u.caustics = [[0.0; 4]; 6];
+            u.caustics = [[0.0; 4]; 4];
             // The lit volume (volumetric.rs) is the main view's alone: a
-            // mirror keeps the scene's plain fog, the same medium unlit,
+            // mirror draws the scene's fog in closed form, the same medium,
             // so what stands in mist is in mist in the water too.
             if frame_fog.is_none()
                 && let Some(fog) = &scene.atmosphere.fog
@@ -397,6 +419,7 @@ impl Renderer {
             u.cluster = self.reflections.reflection_clusters[k].params;
             u.ssr = [0.0; 4];
             u.vol_froxel = [0.0; 4];
+            u.vol_light = [0.0; 4];
             crate::traffic::write_buffer(
                 &self.queue,
                 &self.reflections.reflection_buffer[k],

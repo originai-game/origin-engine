@@ -72,5 +72,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-hato01/textures/particle2"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

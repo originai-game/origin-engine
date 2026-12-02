@@ -8,10 +8,10 @@ use crate::registry::GfxScene;
 use crate::stage::sprites::{crate_normals, crate_texture};
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{
-    Background, Camera, ColorCurve, Curve, EmitterShape, Glow, Light2d, Light2dKind, Lighting2d,
-    Occluder2d, ParticleEmitter, ParticleNoise, ParticleRender, ParticleSystem, RenderScene,
-    SheetMode, Sprite, SpriteFx, SpriteSheet, Text, TextureFilter, TextureHandle, TileChunk,
-    TileLayer, TileQuad,
+    Background, Camera, ColorCurve, Curve, EmitterShape, FxLook, Glow, Light2d, Light2dKind,
+    Lighting2d, Occluder2d, ParticleEmitter, ParticleNoise, ParticleRender, ParticleSystem,
+    RenderScene, SheetMode, Sprite, SpriteFx, SpriteSheet, Text, TextureFilter, TextureHandle,
+    TileChunk, TileLayer, TileQuad,
 };
 use std::sync::Arc;
 
@@ -250,7 +250,7 @@ pub(super) fn lights(g: &mut GfxScene) -> Result<(), String> {
             blend: false,
         },
         render: ParticleRender::Sprite { layer: -15 },
-        glow: 0.8,
+        look: Some(FxLook::EMISSIVE),
         ..Default::default()
     });
     scene.effects.particles.push(ParticleSystem::new(
@@ -275,7 +275,7 @@ pub(super) fn lights(g: &mut GfxScene) -> Result<(), String> {
         color: [0.6, 0.9, 1.6, 1.0],
         gravity: Vec3::new(0.0, 0.2, 0.0),
         render: ParticleRender::Sprite { layer: -15 },
-        glow: 1.0,
+        look: Some(FxLook::EMISSIVE),
         ..Default::default()
     });
     scene.effects.particles.push(ParticleSystem::new(

@@ -25,14 +25,11 @@ pub(crate) const MS_ENTRIES: usize = 16;
 pub(crate) const MS_HEIGHTS: [f32; 2] = [0.0, 8.0];
 /// The vec4s the GPU block holds: six of parameters, then the table.
 pub(crate) const SCATTER_VEC4S: usize = 6 + 2 * MS_ENTRIES;
-/// Radiance per unit of the sun's illuminance times this is the engine's
-/// sky brightness: the sun's illuminance above the air in the day-night
-/// light's units (3 at noon through the air, about 3.5 above it).
-/// No extra camera multiplier: AgX and automatic exposure now handle the
-/// display response. The former scale of 8 included a second camera
-/// allowance, also multiplied IBL, and washed out the sun/sky contrast in
-/// the no-look L4 daylight and textured-cottage review (Stream U round 2).
-const SKY_SCALE: f32 = 3.5;
+/// The sun's illuminance above the air in the engine's light units: the
+/// light the sky scatters (radiance per unit of illuminance times this) and
+/// the key light's at the sun's own strength (`Sky::sunlight`: about 3 at
+/// noon through the air), so the land and the sky are lit by one sun.
+pub const SUN_ILLUMINANCE: f32 = 3.5;
 /// The ozone layer: a tent from 10 to 40 km peaking at 25 km (15 km of
 /// column at peak density).
 const OZONE_CENTER: f32 = 25.0;
@@ -89,7 +86,8 @@ impl PhysicalAtmosphere {
         mie_height: 1.2,
         mie_anisotropy: 0.8,
         ozone: Vec3::new(0.650, 1.881, 0.085),
-        ground_albedo: Vec3::splat(0.3),
+        // Land far off: fields, woods and bare ground.
+        ground_albedo: Vec3::new(0.2, 0.2, 0.17),
         planet_radius: 6360.0,
         thickness: 100.0,
         altitude: 0.0,
@@ -131,7 +129,7 @@ impl PhysicalAtmosphere {
 
     /// The sky's radiance along unit `dir` from a viewer `altitude` metres
     /// up, the sun along unit `sun` with illuminance 1, in the engine's
-    /// units (before `SkyLook::brightness`): single and multiple scattering
+    /// units: single and multiple scattering
     /// and the lit ground, without the sun's disc or the night floor. The
     /// CPU twin of `sky_scatter.wgsl`'s `physical_sky_lit` for one light, at `steps` samples.
     pub fn radiance(&self, altitude: f32, dir: Vec3, sun: Vec3, steps: u32) -> Vec3 {
@@ -145,7 +143,7 @@ impl PhysicalAtmosphere {
             steps.max(1),
             Some(&ms),
         )
-        .0 * SKY_SCALE
+        .0 * SUN_ILLUMINANCE
     }
 
     /// The block `atmosphere.wgsl` reads ([`SCATTER_VEC4S`] vec4s): the
@@ -157,7 +155,12 @@ impl PhysicalAtmosphere {
         out[0] = m.rayleigh.extend(1.0).to_array();
         out[1] = [m.mie, m.mie_ext, 1.0 / m.hr, 1.0 / m.hm];
         out[2] = m.ozone.extend(m.g).to_array();
-        out[3] = [m.bottom, m.top, self.altitude.max(0.0) * 1e-3, SKY_SCALE];
+        out[3] = [
+            m.bottom,
+            m.top,
+            self.altitude.max(0.0) * 1e-3,
+            SUN_ILLUMINANCE,
+        ];
         out[4] = m.albedo.extend(0.0).to_array();
         out[5] = self.night.max(Vec3::ZERO).extend(0.0).to_array();
         for (i, v) in self.ms_cached().0.iter().enumerate() {

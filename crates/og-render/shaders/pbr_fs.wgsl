@@ -496,7 +496,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   if (EFFECTS && OG_TOON && material.toon.x > 0.5) {
     color = toon_light(s, n, v, l, shadow) * sun_color;
   } else {
-    color = source_brdf_kept(s, n, geo_n, v, l, l, SUN_RADIUS, 1.0, multi) * sun_color * shadow * micro_shadow(ao, n_dot_l);
+    color = source_brdf_ms(s, n, geo_n, v, l, l, SUN_RADIUS, multi) * sun_color * shadow * micro_shadow(ao, n_dot_l);
   }
   if (wrap > 0.0) {
     // Light wrapped past the terminator, as through a soft body or a
@@ -567,7 +567,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   // light, not the open sky's, tinted by its colour.
   if (material.coat.z > 0.0) {
     let back = -n;
-    let behind = ambient_irradiance(ambient_light_from(back, around.gi), in.world_pos, back);
+    let behind = ambient_irradiance(ambient_light_from(back, around.gi), back);
     around.diffuse += behind * s.albedo * s.translucency;
   }
   around = crown_ambient(around, s, clamp(dot(facet, v), 1e-4, 1.0), in.crown.x);
@@ -584,7 +584,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     var flat_sum = vec3<f32>(0.0);
     for (var j = 0u; j < 2u; j++) {
       let d = select(-up, up, j == 0u);
-      flat_sum += ambient_irradiance(ambient_light_from(d, around.gi), in.world_pos, d);
+      flat_sum += ambient_irradiance(ambient_light_from(d, around.gi), d);
     }
     let flat_irradiance = 0.5 * flat_sum;
     let flat_diffuse = flat_irradiance * s.albedo;
@@ -610,7 +610,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     let coat_gi = around.gi;
     var coat_env = surface_reflection(at, rc, s.coat_roughness, coat_gi);
     if (at.opaque) { coat_env = ssr_reflected(coat_env, in.world_pos, in.clip.xy); }
-    let coat_lut = textureSampleLevel(brdf_lut, ibl_sampler, vec2<f32>(c_dot_v, s.coat_roughness), 0.0).rg;
+    let coat_lut = brdf_table(c_dot_v, s.coat_roughness).xy;
     let coat_f = (0.04 * coat_lut.x + coat_lut.y) * s.coat;
     let coat_spec_ao = specular_occlusion(c_dot_v, around.occlusion.ambient, s.coat_roughness);
     let coat_horizon = specular_horizon_occlusion(rc, geo_n);

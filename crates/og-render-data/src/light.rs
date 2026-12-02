@@ -32,9 +32,7 @@ pub enum LightMobility {
     /// Moves or changes in any way: drawn whole every frame, never baked.
     Movable,
     /// Stays where it is (its colour and intensity may change): drawn every
-    /// frame, the light it bounces baked; past the frame's static reach
-    /// (`og_render::SceneLighting::static_reach`) its diffuse light may
-    /// come from a probe field (`static_far.rs`).
+    /// frame, the light it bounces baked.
     #[default]
     Stationary,
     /// Never moves or changes: its direct light is baked with its bounce,
@@ -84,8 +82,8 @@ pub struct DirectionalLight {
 
 impl DirectionalLight {
     /// Dims the light under a cover that passes `beam` (0..1) of it, as
-    /// clouds and the weather do (`og_render::Clouds::light_scene`,
-    /// `og_render::WeatherLook::light`): its intensity times `beam`, and the
+    /// clouds and the weather's air do (`og_render::Clouds::light_scene`,
+    /// `og_render::WeatherLook::beam`): its intensity times `beam`, and the
     /// rest counted as scattered ([`DirectionalLight::diffusion`]), from
     /// none while the cover takes less than 15 % to all of it past 85 %
     /// (smoothly between). Two covers keep the greater diffusion.

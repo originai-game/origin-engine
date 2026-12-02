@@ -1,0 +1,128 @@
+// A particle's quad (particle_draw.wgsl): camera-facing, upright on or
+// lying across the emitter's axis, or stretched along the velocity; sized
+// and coloured by the emitter's curves, animated through a sprite sheet,
+// no larger than SCREEN_CAP of the view.
+
+fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
+  var o: ParticleOut;
+  let d = drawn_particle(p.pos_age, p.vel_life);
+  if (!d.alive) {
+    o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    return o;
+  }
+  let q = quad_corner(vi);
+  let c = vec2<f32>(
+    mix(emitter.crop.x, emitter.crop.z, q.x) - 0.5,
+    0.5 - mix(emitter.crop.w, emitter.crop.y, q.y),
+  );
+  let corner = c - emitter.pivot.xy;
+  o.oit_key = oit_key4(p.pos_age, vec3<f32>(f32(vi / 3u), p.misc.x, 0.0));
+  let age = d.age;
+  let t = clamp(age / max(p.vel_life.w, 1e-6), 0.0, 1.0);
+  var size = particle_size(p.misc.x, t);
+  var center = d.pos;
+  var vel = p.vel_life.xyz;
+  if (emitter.sheet2.w > 0.5) {
+    center = (emitter.transform * vec4<f32>(center, 1.0)).xyz;
+    vel = (emitter.transform * vec4<f32>(vel, 0.0)).xyz;
+  }
+  var right = view.cam_right.xyz;
+  var up = view.cam_up.xyz;
+  // The view's height in world units at the particle (orthographic: the
+  // same everywhere): the cap on its size.
+  let at = view.view_proj * vec4<f32>(center, 1.0);
+  let per_unit = abs((view.view_proj * vec4<f32>(up, 0.0)).y);
+  let view_height = 2.0 * max(at.w, 1e-4) / max(per_unit, 1e-6);
+  size *= min(1.0, SCREEN_CAP * view_height / max(max(size.x, size.y), 1e-6));
+  var offset: vec3<f32>;
+  let v2 = vec2<f32>(dot(vel, right), dot(vel, up));
+  let speed = length(v2);
+  let align = particle_align();
+  // What of a pixel's width a streak covers: 1 for one a pixel wide or
+  // more (below).
+  var coverage = 1.0;
+  var centered_offset = vec3<f32>(0.0);
+  if (align == 1u && speed > 1e-4) {
+    let axis = v2 / speed;
+    let len = size.y + speed * emitter.render.y;
+    let along = right * axis.x + up * axis.y;
+    let across = right * -axis.y + up * axis.x;
+    // A streak narrower than a pixel (a raindrop, a far spark) is drawn a
+    // pixel wide at the share of it it covers (Persson's phone-wire
+    // anti-aliasing, 2011): thinner than that it would fall between the
+    // pixel centres and flicker in and out along its length.
+    let pixel = view_height / (view.screen.y / res_scale);
+    let width = max(size.x, pixel);
+    coverage = size.x / width;
+    offset = along * (corner.y * len) + across * (corner.x * width);
+    centered_offset = along * (c.y * len) + across * (c.x * width);
+  } else {
+    if (align >= 2u) {
+      let b = particle_basis(align, center);
+      right = b[0];
+      up = b[1];
+    }
+    let rot = particle_rotation(p.misc, age, p.vel_life.w, t);
+    let cs = cos(rot);
+    let sn = sin(rot);
+    // The height as a share of the width: exactly 1 for a square one.
+    let aspect = size.y / max(size.x, 1e-6);
+    let cy = corner.y * aspect;
+    offset = (right * (corner.x * cs - cy * sn) + up * (corner.x * sn + cy * cs)) * size.x;
+    let ccy = c.y * aspect;
+    centered_offset = (right * (c.x * cs - ccy * sn) + up * (c.x * sn + ccy * cs)) * size.x;
+  }
+  let world = center + offset;
+  o.clip = frame.view_proj * vec4<f32>(world, 1.0);
+  // Centred on the quad whatever its pivot or rotation.
+  o.facing = vec2<f32>(dot(centered_offset, view.cam_right.xyz), dot(centered_offset, view.cam_up.xyz)) / max(max(size.x, size.y), 1e-6);
+  // The sprite sheet frame.
+  let columns = max(emitter.sheet.x, 1.0);
+  let rows = max(emitter.sheet.y, 1.0);
+  let frames = max(emitter.sheet.z, 1.0);
+  let mode = u32(emitter.sheet.w);
+  // Where it is in the frames played so far (a blended sheet fades by
+  // its fraction into the next; one playing once holds its last frame).
+  var played = 0.0;
+  var total = frames;
+  if (mode == 1u) {
+    let cycles = max(emitter.sheet2.x, 0.0);
+    total = max(cycles * frames, 1.0);
+    played = clamp(t * cycles * frames, 0.0, max(total - 1e-4, 0.0));
+  }
+  if (mode == 2u) { played = age * max(emitter.sheet2.x, 0.0); }
+  var f = floor(played) % frames;
+  if (mode == 3u) { f = min(floor(p.misc.w * frames), frames - 1.0); }
+  o.uv = sheet_uv(f, c, columns, rows);
+  var fade = 0.0;
+  if (emitter.sheet2.z > 0.5 && (mode == 1u || mode == 2u)) {
+    fade = fract(played);
+    if (mode == 1u && played >= total - 1.0) { fade = 0.0; }
+  }
+  o.uv_next = vec4<f32>(sheet_uv((f + 1.0) % frames, c, columns, rows), fade, select(-1.0, f, frames > 1.0));
+  // A streak drawn wider than it is keeps its own width's place across
+  // it (its round fall-off across a pixel-wide quad left it dashed), and
+  // along it: a drop crossing the exposure at its speed is as bright all
+  // along its streak, its ends rounded over its own width, which is under
+  // a pixel (the dot's fall-off along it drew a short dash).
+  o.local = c * coverage;
+  o.shape_uv = vec2<f32>(c.x + 0.5, 0.5 - c.y);
+  particle_effect(&o, t, p.misc.w);
+  o.color = color_curve(t, p.misc.w) * emitter.color;
+  o.color.a *= coverage;
+  let r = 0.5 * max(size.x, size.y);
+  o.depth = vec4<f32>(dot(world - view.cam_pos.xyz, view.cam_forward.xyz), r, particle_fades(r));
+  o.world = world;
+  o.normal = -view.cam_forward.xyz;
+  return o;
+}
+
+@vertex
+fn vs(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
+  return vs_billboard(vi, p, 1.0);
+}
+
+@vertex
+fn vs_half(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
+  return vs_billboard(vi, p, 2.0);
+}

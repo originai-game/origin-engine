@@ -18,12 +18,15 @@ impl PostPasses {
     /// the adaptation uniform. `exposure` is auto (at once in a direction
     /// whose speed is 0, [`Exposure::adaptation`]); `slot` is the texture
     /// this frame writes. Returns nothing: the frame's adapt pass does the
-    /// rest. A frame without auto exposure calls
+    /// rest. `incident` is the incident meter's share of the metered
+    /// luminance (`incident::weight`). A frame without auto exposure calls
     /// [`PostPasses::forget_exposure`] instead.
+    #[allow(clippy::too_many_arguments)]
     pub fn advance_exposure(
         &mut self,
         queue: &wgpu::Queue,
         exposure: Exposure,
+        incident: f32,
         tick: u64,
         tick_rate: f32,
         frame_dt_s: f32,
@@ -69,6 +72,7 @@ impl PostPasses {
                 max_ev.max(min_ev),
                 crate::scene::ADAPT_EASE_EV,
             ],
+            incident: [incident, 0.0, 0.0, 0.0],
         };
         crate::traffic::write_buffer(queue, &self.adapt_buffer, 0, bytemuck::bytes_of(&u));
     }

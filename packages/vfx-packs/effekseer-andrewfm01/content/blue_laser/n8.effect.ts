@@ -13,6 +13,6 @@ export default file.effect({
       ]
     }
   },
-  "blend": "additive",
+  "look": {"kind": "emissive"},
   "doubleSided": true
 });

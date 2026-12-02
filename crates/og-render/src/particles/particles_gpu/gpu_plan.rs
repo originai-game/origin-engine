@@ -200,7 +200,7 @@ pub(super) struct GpuSystemCtx<'a> {
     pub force_fields_peak: f32,
     pub sprite: Option<(i32, Option<(crate::TextureArrayHandle, u32)>)>,
     pub kind: DrawKind,
-    pub blend: ParticleBlend,
+    pub fx: FxLook,
     pub look: Look,
     pub soft: f32,
     pub effect: Option<crate::EffectMaterialHandle>,
@@ -572,6 +572,9 @@ pub(super) fn plan_gpu_system(
                 cx.soft,
                 FULL_UV,
                 false,
+                cx.fx,
+                crate::particles::budget::FxBudget::of(cx.scene.frame.quality.effects).cheap_medium,
+                cx.quality_thinning,
             );
             newest_sample(&mut draw, cx.interval, next_time);
             draw_entries.push(draw);
@@ -581,11 +584,8 @@ pub(super) fn plan_gpu_system(
                 slots,
                 layer,
                 layers: cx.layers,
-                blend: match e.blend() {
-                    ParticleBlend::Additive => crate::SpriteBlend::Additive,
-                    _ => crate::SpriteBlend::Alpha,
-                },
-                glow: e.glow,
+                blend: super::cpu_plan::sprite_blend(e),
+                glow: super::cpu_plan::sprite_glow(e),
                 soft: e.round || (e.texture.is_none() && array.is_none()),
                 texture: if array.is_some() { None } else { e.texture },
                 array: array.map(|(a, _)| a),
@@ -609,6 +609,9 @@ pub(super) fn plan_gpu_system(
             cx.soft,
             billboard_crop(e, texture_bounds),
             false,
+            cx.fx,
+            crate::particles::budget::FxBudget::of(cx.scene.frame.quality.effects).cheap_medium,
+            cx.quality_thinning,
         );
         newest_sample(&mut draw, cx.interval, next_time);
         draw_entries.push(draw);
@@ -648,12 +651,7 @@ pub(super) fn plan_gpu_system(
         };
         let (head_effect, head_look, head_mesh) = if actual_kind == DrawKind::Trail {
             let (ef, mat) = effect_of(cx.scene, e, DrawKind::Trail, cx.key)?;
-            let lk = look_of(
-                DrawKind::Trail,
-                mat,
-                mat.and_then(|m| m.shader).map(|h| h.index()),
-            );
-            (ef, lk, None)
+            (ef, look_of(DrawKind::Trail, mat, cx.fx), None)
         } else {
             (cx.effect, cx.look, cx.mesh)
         };
@@ -661,7 +659,7 @@ pub(super) fn plan_gpu_system(
         let head_half = qualifies_half_res(
             cx.scene,
             actual_kind,
-            cx.blend,
+            cx.fx,
             head_look,
             e.align,
             cover(cx.scene, e, sys.transform, cx.depth, live_count),
@@ -671,7 +669,7 @@ pub(super) fn plan_gpu_system(
         out.systems.push(FrameSystem {
             id: sys.id,
             draw_entry,
-            blend: cx.blend,
+            fx: cx.fx,
             texture: e.texture,
             depth: cx.depth,
             layers: cx.layers,
@@ -687,15 +685,11 @@ pub(super) fn plan_gpu_system(
         });
         if let Some(tsrc) = trail_source {
             let (ef, mat) = effect_of(cx.scene, e, DrawKind::Trail, cx.key)?;
-            let lk = look_of(
-                DrawKind::Trail,
-                mat,
-                mat.and_then(|m| m.shader).map(|h| h.index()),
-            );
+            let lk = look_of(DrawKind::Trail, mat, cx.fx);
             out.systems.push(FrameSystem {
                 id: sys.id,
                 draw_entry,
-                blend: cx.blend,
+                fx: cx.fx,
                 texture: e.texture,
                 depth: cx.depth,
                 layers: cx.layers,

@@ -5,7 +5,7 @@
 //
 // Ported from bevy_grass v0.20.3 (src/shaders/common.wesl, wind.wesl;
 // third_party/bevy-grass). MIT License, Copyright (c) 2026 Gediminas
-// Mikelenas: the full notice is in grass_common.wgsl and
+// Mikelenas: the full notice is in cover_blades_common.wgsl and
 // third_party/bevy-grass/LICENSE.
 
 // Seconds after which the wind's clock starts again (wind.rs TIME_PERIOD).

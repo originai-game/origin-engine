@@ -4,13 +4,14 @@
 use crate::stage::textures::{flame_sheet, smoke_texture, spark_texture};
 use glam::{Mat4, Vec3};
 use og_render::{
-    Burst, ColorCurve, Curve, EmitterHandle, EmitterShape, Material, ParticleAlign, ParticleBlend,
+    Burst, ColorCurve, Curve, EmitterHandle, EmitterShape, FxLook, Material, ParticleAlign,
     ParticleCollision, ParticleEmitter, ParticleNoise, ParticleSystem, RenderScene, SheetMode,
     SpriteSheet, shapes,
 };
 
-/// A campfire's emitters: flames (a sprite sheet), smoke (alpha, soft) and
-/// embers (velocity-stretched, bouncing off the depth buffer).
+/// A campfire's emitters: flames (a sprite sheet, a glow with a core),
+/// smoke (a lit medium, the default look) and embers (velocity-stretched,
+/// bouncing off the depth buffer).
 pub struct Campfire {
     pub flames: EmitterHandle,
     pub smoke: EmitterHandle,
@@ -56,8 +57,11 @@ pub fn campfire(scene: &mut RenderScene) -> Campfire {
             mode: SheetMode::OverLife { cycles: 1.0 },
             blend: false,
         },
-        blend: Some(ParticleBlend::Additive),
-        soft_distance: 0.3,
+        // A flame's dense core hides the flames behind it.
+        look: Some(FxLook::Emissive {
+            opacity: 0.35,
+            exposure_weight: 1.0,
+        }),
         ..Default::default()
     });
     let smoke = scene.add_emitter(ParticleEmitter {
@@ -71,10 +75,11 @@ pub fn campfire(scene: &mut RenderScene) -> Campfire {
         speed: [0.6, 0.9],
         size: [0.5, 0.8],
         size_over_life: Curve::new(&[(0.0, 0.5), (1.0, 2.6)]),
+        // Wood smoke's albedo: a sooty grey, paler as it thins.
         color_over_life: ColorCurve::new(&[
-            (0.0, [0.06, 0.05, 0.05, 0.0]),
-            (0.15, [0.07, 0.06, 0.06, 0.55]),
-            (1.0, [0.12, 0.12, 0.13, 0.0]),
+            (0.0, [0.22, 0.2, 0.19, 0.0]),
+            (0.15, [0.26, 0.24, 0.23, 0.55]),
+            (1.0, [0.42, 0.42, 0.44, 0.0]),
         ]),
         color: [1.0; 4],
         rotation_degrees: [0.0, 360.0],
@@ -87,8 +92,6 @@ pub fn campfire(scene: &mut RenderScene) -> Campfire {
             scroll: 0.3,
         },
         texture: Some(smoke_tex),
-        blend: Some(ParticleBlend::Alpha),
-        soft_distance: 0.6,
         ..Default::default()
     });
     let embers = scene.add_emitter(ParticleEmitter {
@@ -123,7 +126,7 @@ pub fn campfire(scene: &mut RenderScene) -> Campfire {
             scroll: 1.0,
         },
         texture: Some(spark),
-        blend: Some(ParticleBlend::Additive),
+        look: Some(FxLook::EMISSIVE),
         align: ParticleAlign::Velocity { stretch: 0.04 },
         collision: Some(ParticleCollision {
             bounce: 0.35,

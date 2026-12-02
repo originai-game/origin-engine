@@ -23,14 +23,13 @@
 use crate::deferred::{Deferred, Sampled};
 use crate::gpu::data_texture::DataTexture;
 use crate::oit::{ARENA_WGSL, OIT_WGSL};
-use crate::particles::{MAX_CURVE_KEYS, ParticleBlend};
+use crate::particles::MAX_CURVE_KEYS;
 use crate::ribbons::{
     Beam, MAX_TRAIL_POINTS, Ribbon, RibbonFrame, RibbonRun, StripPoint, Trail, TrailStyle,
     fixed_strips, life_ticks, strip_points, strip_seed, trail_layer,
 };
 use crate::scene::TextureHandle;
 use glam::Vec3;
-use og_render_data::shader_source::FRAME_WGSL;
 use std::collections::HashMap;
 
 const POINT_BYTES: u64 = std::mem::size_of::<StripPoint>() as u64;
@@ -173,8 +172,8 @@ pub(crate) struct GpuTrails {
     pub(crate) draw_layout: wgpu::BindGroupLayout,
     /// The strip points for `vs_strip` (group 2).
     pub(crate) draw_group: wgpu::BindGroup,
-    /// The strip pipelines: additive, alpha.
-    pub(crate) pipelines: [Sampled<wgpu::RenderPipeline>; 2],
+    /// The strip pipelines, one a look (`StripLook::ALL`'s order).
+    pub(crate) pipelines: [Sampled<wgpu::RenderPipeline>; 5],
     scene_id: u64,
     frame: u64,
     /// Origin moves since the last frame, added to every remembered point.
@@ -252,7 +251,7 @@ impl GpuTrails {
     pub(crate) fn new(
         device: &wgpu::Device,
         draw_layout: wgpu::BindGroupLayout,
-        pipelines: [Sampled<wgpu::RenderPipeline>; 2],
+        pipelines: [Sampled<wgpu::RenderPipeline>; 5],
     ) -> GpuTrails {
         let compute = wgpu::ShaderStages::COMPUTE;
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -423,7 +422,7 @@ impl GpuTrails {
         struct Entry {
             layer: Option<i32>,
             texture: Option<TextureHandle>,
-            blend: ParticleBlend,
+            look: crate::ribbons::StripLook,
             effect: Option<crate::EffectMaterialHandle>,
             hook: Option<usize>,
             depth: f32,
@@ -469,7 +468,11 @@ impl GpuTrails {
             entries.push(Entry {
                 layer: trail_layer(trail_layers, t.id),
                 texture: style.texture,
-                blend: style.blend,
+                look: crate::ribbons::StripLook::of_strip(
+                    style.look,
+                    style.effect,
+                    effect_materials,
+                ),
                 effect: style.effect,
                 hook: crate::ribbons::effect_hook(style.effect, effect_materials),
                 depth: (t.position - eye).dot(forward),
@@ -503,7 +506,7 @@ impl GpuTrails {
             entries.push(Entry {
                 layer: s.layer,
                 texture: s.texture,
-                blend: s.blend,
+                look: s.look,
                 effect: s.effect,
                 hook: s.hook,
                 depth,
@@ -513,13 +516,13 @@ impl GpuTrails {
         og_core::sort::sort_by(&mut entries, |a, b| {
             crate::ribbons::cmp_strip_order(
                 a.layer,
-                a.blend,
+                a.look,
                 a.texture,
                 a.effect,
                 a.hook,
                 a.depth,
                 b.layer,
-                b.blend,
+                b.look,
                 b.texture,
                 b.effect,
                 b.hook,
@@ -545,7 +548,7 @@ impl GpuTrails {
             match out.runs.last_mut() {
                 Some(r)
                     if r.texture == e.texture
-                        && r.blend == crate::ribbons::strip_blend(e.blend)
+                        && r.look == e.look
                         && r.layer == e.layer
                         && r.effect == e.effect
                         && r.hook == e.hook =>
@@ -554,7 +557,7 @@ impl GpuTrails {
                 }
                 _ => out.runs.push(RibbonRun {
                     texture: e.texture,
-                    blend: crate::ribbons::strip_blend(e.blend),
+                    look: e.look,
                     layer: e.layer,
                     points: true,
                     first,
@@ -709,10 +712,18 @@ pub(crate) const RIBBON_WGSL: &str = wgsl!("ribbon.wgsl");
 /// The strips' module with an optional effect shader hook (alpha strips join
 /// the order-independent passes).
 pub(crate) fn ribbon_source_with(hook: Option<&crate::MaterialShader>) -> String {
-    format!(
-        "{FRAME_WGSL}{OIT_WGSL}{ARENA_WGSL}{}{}{RIBBON_WGSL}",
-        crate::effect::EFFECT_WGSL,
-        crate::effect::hooks_source(hook)
+    crate::assemble(
+        &[
+            &crate::fluid_shared_source(),
+            OIT_WGSL,
+            ARENA_WGSL,
+            crate::effect::EFFECT_WGSL,
+            &crate::effect::hooks_source(hook),
+            crate::particles::blend::FX_LOOK_WGSL,
+            crate::particles::blend::FX_LIGHT_WGSL,
+            RIBBON_WGSL,
+        ],
+        &[crate::Capability::ScreenAo],
     )
 }
 

@@ -131,5 +131,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-tktk01/textures/star"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

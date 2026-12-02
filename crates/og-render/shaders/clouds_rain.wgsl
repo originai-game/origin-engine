@@ -23,10 +23,11 @@ const CLOUD_RAIN_NEAR: f32 = 1500.0;
 
 const CLOUD_RAIN_FAR: f32 = 40000.0;
 
-// The rain's extinction per metre at its heaviest, in a shaft's core: some
-// six kilometres of it hide what is behind. (Twice that, a deck's rain hid
-// the horizon behind it in one even veil, its shafts lost in each other.)
-const CLOUD_RAIN_EXTINCTION: f32 = 6e-4;
+// The rain's extinction per metre at its heaviest, in a shaft's core: a
+// kilometre and a half of a heavy shower hides what is behind, so a storm's
+// shaft stands as a curtain. (A deck's rain is not one even veil over the
+// horizon: it falls only from the rain field's cores, cloud_rain.)
+const CLOUD_RAIN_EXTINCTION: f32 = 1.2e-3;
 
 // The rain falling from the lowest layer along `ray` from `start` to `end`
 // metres: shafts under its thickest clouds where the map's rain field is

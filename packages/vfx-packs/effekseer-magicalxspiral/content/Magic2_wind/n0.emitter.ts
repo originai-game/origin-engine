@@ -142,5 +142,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-magicalxspiral/textures/circle1"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

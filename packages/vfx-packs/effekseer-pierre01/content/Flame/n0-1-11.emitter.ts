@@ -87,6 +87,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-pierre01/textures/ExperimentalNoise"
   },
-  "blend": "alpha",
-  "distortion": 0.01
+  "look": {"kind": "distortion", "strength": 0.01}
 });

@@ -1,5 +1,5 @@
 // Hillaire (EGSR 2020 §5.3) Sky-View LUT compute shader (`media/sky_lut.rs`):
-// precomputes the 32-step spherical physical atmosphere scattering (sun + moon)
+// precomputes the 32-step spherical physical atmosphere scattering (sun + moon) of the air alone (no ground term)
 // into a 192x108 rgba16float lookup texture with non-linear horizon-focused
 // elevation mapping continuous through the ground/sky horizon, including the
 // bilinear footprint straddling it (Hillaire's Sky-View parameterization).
@@ -48,7 +48,9 @@ fn cs_sky_lut(@builtin(global_invocation_id) id: vec3<u32>) {
   let moon = select(sun, normalize(lut.moon_dir.xyz), lut.moon_dir.w > 0.5);
   let moon_light = select(vec3<f32>(0.0), lut.moon_light.rgb, lut.moon_dir.w > 0.5);
 
-  let rad = physical_sky_lit(d, sun, lut.sun_light.rgb, moon, moon_light, vec4<f32>(0.0, 0.0, 0.0, 1.0), h0, 32u);
+  // The air alone, its ground left out: under the horizon the sky pass lights the ground per pixel
+  // (sky.wgsl `sky_ground`), as the world's ground is lit under the clouds.
+  let rad = physical_sky_lit(d, sun, lut.sun_light.rgb, moon, moon_light, vec4<f32>(0.0), h0, 32u);
   textureStore(
     sky_lut_out,
     vec2<i32>(id.xy),

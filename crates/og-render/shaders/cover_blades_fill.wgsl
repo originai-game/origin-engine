@@ -1,7 +1,7 @@
-// Grass chunks' fill (grass.rs): the compute passes that place a field's
+// Grass chunks' fill (blades.rs): the compute passes that place a field's
 // blades over a chunk once, for the draws of every frame after to take a
 // share of. Prepended by terrain.wgsl (group 1: the terrain's uniform,
-// tile arrays and table, a compute group of its own), grass_common.wgsl
+// tile arrays and table, a compute group of its own), cover_blades_common.wgsl
 // and the placement kernel's rules (og-cover; its job at binding 6) over
 // cover_ground.wgsl.
 //
@@ -13,7 +13,7 @@
 // A chunk filled at a level keeps the candidates of the first `points`
 // points whose rank is below the share its spot keeps (the kernel's
 // chance there and the density map); the draws keep a
-// prefix of those by distance (grass_blade.wgsl). For each fill:
+// prefix of those by distance (cover_blades_vertex.wgsl). For each fill:
 //
 // 1. `evaluate`: one workgroup per slice: each candidate placed and
 //    packed at its own slot, the slice's blades counted.
@@ -29,7 +29,7 @@
 //
 // Ported from bevy_grass v0.20.3 (src/shaders/generate.wesl;
 // third_party/bevy-grass). MIT License, Copyright (c) 2026 Gediminas
-// Mikelenas: the full notice is in grass_common.wgsl and
+// Mikelenas: the full notice is in cover_blades_common.wgsl and
 // third_party/bevy-grass/LICENSE.
 
 const GRASS_SLICE: u32 = 512u;
@@ -39,14 +39,14 @@ const GRASS_BUCKETS: u32 = 64u;
 // A packed blade's mark (grass_pack leaves w's top bits clear).
 const GRASS_STORED: u32 = 0x80000000u;
 
-// grass.rs FillGpu.
+// blades.rs FillGpu.
 struct GrassFill {
   counts: vec4<u32>,    // x: jobs, y: the slices' first word in `work`, z: slices, w: the slices' counts' first word in `tally`
   field: vec4<f32>,     // x: candidates per square metre (the terrain's space), y: blades per square metre there, z: a tile's side, w: tiles per chunk side
   chunk: vec4<f32>,     // x: a chunk's side (the terrain's space), y: the layers it grows on (a bit each, 0: every one), z: the seed (24 bits), w: the widest root (m)
   shape: vec4<f32>,     // x: the tallest blade (m), y: height variation, z: lean, w: clump lean
   clump: vec4<f32>,     // x: clump size (the terrain's space), y: tufts, z: the lowest root height stored (the terrain's space), w: the range above it
-  // Per kind of blade, the field's own first (grass.rs Grass::kinds): x its
+  // Per kind of blade, the field's own first (blades.rs Grass::kinds): x its
   // tallest (m), y its root width (m), z where its share ends in [0, 1]
   // (shares summed in order), w 1 when the field has it.
   kinds: array<vec4<f32>, 4>,
@@ -54,7 +54,7 @@ struct GrassFill {
 };
 
 @group(0) @binding(0) var<uniform> fill: GrassFill;
-// The blue-noise tile (grass.rs blue_noise_tile): two points to a vector.
+// The blue-noise tile (blades.rs blue_noise_tile): two points to a vector.
 @group(0) @binding(1) var<uniform> tile: array<vec4<f32>, 512>;
 // Per job two words: x, y its chunk, z its first blade in the pool, w how
 // many it may hold; x its rank table, y its first slice, z its slices, w

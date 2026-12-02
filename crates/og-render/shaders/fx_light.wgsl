@@ -1,0 +1,130 @@
+// The scene's light on effects (fx_look.wgsl's lit looks), after the lit
+// prelude (lit_prelude.rs) and fx_look.wgsl: particles, strips and effect
+// meshes drawn as a medium, mesh particles drawn as a surface.
+
+// How much of a matte ball's face lit from `l` the eye at `v` sees: all of
+// it with the light behind the eye, little with the light behind the ball
+// (its rim, which the forward scattering lights).
+fn lit_face(v: vec3<f32>, l: vec3<f32>) -> f32 {
+  return 0.15 + 0.85 * (0.5 + 0.5 * dot(v, l));
+}
+
+// The light a medium of unit albedo at `p` sends to the eye along `v`
+// (unit, towards the eye) at pixel `frag`, `thin` its transmittance there
+// (one minus its coverage); a puff (a billboard standing for a ball of
+// medium) gives `toward` (-1 to 1), how far towards the sun the point lies
+// across it, `chord`, the depth of the ball along the view there, and
+// `radius`, the ball's (each 0 where it has no shape of its own):
+// - the sun through the cascades, at two points along the chord (one
+//   bilinear comparison each), so a shadow's edge across a column of puffs
+//   falls through their depth instead of slicing every puff at one line,
+//   and the clouds; scattered forwards by Henyey-Greenstein's `g` where
+//   the medium is thin (single scattering), and where it is dense as a
+//   matte ball (1/π: the light it scattered many times) whose lit face
+//   turns away as the light goes behind it (`lit_face`), more on the
+//   side towards the sun;
+// - the diffuse light around it from every side evenly: the mean of what
+//   arrives from above and from below (one gather of the probe GI);
+// `cheap` (a low effects budget: particles/budget.rs) takes one shadow
+// lookup at the point and the sky's light around it without the GI.
+// - the local lights of the pixel's cluster through their shadows,
+//   scattered as the sun is, each light's falloff taken over the ball (its
+//   distance squared plus the radius squared), so a puff drifting through
+//   a fire's light is lit as a volume round it, never as the light's
+//   singular point.
+fn medium_light(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, g: f32, thin: f32, toward: f32, chord: f32, radius: f32, cheap: bool) -> vec3<f32> {
+  let t = clamp(thin, 0.0, 1.0);
+  let dense = (1.0 - t) / PI;
+  let l = normalize(frame.light_dir.xyz);
+  var shadow = 1.0;
+  if (frame.light_dir.w > 0.5) {
+    if (chord > 0.0 && !cheap) {
+      let d = v * (0.25 * chord);
+      shadow = 0.5 * (cascade_shadow_lookup(p + d, l, 1.0, false) + cascade_shadow_lookup(p - d, l, 1.0, false));
+    } else {
+      shadow = cascade_shadow_lookup(p, l, 1.0, false);
+    }
+  }
+  let sun_phase = dense * lit_face(v, l) * (1.0 + 0.7 * clamp(toward, -1.0, 1.0)) + t * hg_phase(dot(-v, l), g);
+  var light = sun_radiance_at(p) * shadow * sun_phase;
+  if (cheap) {
+    light += sky_mean() * frame.params.x;
+  } else {
+    let up = vec3<f32>(0.0, 1.0, 0.0);
+    let gi = gi_sample_at(p, up);
+    let above = surface_irradiance(ShadeAt(p, up, up, v, frag, false, false, false), up, gi);
+    let below = surface_irradiance(ShadeAt(p, -up, -up, v, frag, false, false, false), -up, gi);
+    light += 0.5 * (above + below);
+  }
+  if (OG_LOCAL_LIGHTS) {
+    let lights = frame_lights(frag, p);
+    for (var k = 0u; k < lights.y; k++) {
+      let one = frame_light(lights, k);
+      let r = local_reach(one, 1.0, p, v);
+      if (!r.lit) { continue; }
+      let phase = dense * lit_face(v, r.l) + t * hg_phase(dot(-v, r.l), g);
+      let to = one.position_range.xyz - p;
+      let d2 = dot(to, to) + one.source.x * one.source.x;
+      let spread = d2 / (d2 + radius * radius);
+      light += r.radiance * spread * local_shadow(one, p, r.l) * phase;
+    }
+  }
+  return light;
+}
+
+// A matte surface of albedo 1 at `n`: what a surface look's light falls on.
+fn fx_surface_of(albedo: vec3<f32>, n: vec3<f32>, roughness: f32) -> Surface {
+  var s: Surface;
+  s.albedo = albedo;
+  s.metallic = 0.0;
+  s.roughness = clamp(roughness, 0.02, 1.0);
+  s.f0 = vec3<f32>(0.04);
+  s.coat = 0.0;
+  s.coat_roughness = 1.0;
+  s.coat_normal = n;
+  return s;
+}
+
+// The light a matte piece at `p` facing `n` sends along `v`: the sun with
+// its cascades (one bilinear comparison), the caustics, the local lights
+// and the diffuse light around it, per unit albedo.
+fn surface_light(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
+  let s = fx_surface_of(vec3<f32>(1.0), n, 1.0);
+  let l = normalize(frame.light_dir.xyz);
+  let n_dot_l = max(dot(n, l), 0.0);
+  var shadow = 1.0;
+  if (frame.light_dir.w > 0.5) { shadow = cascade_shadow_lookup(p, n, n_dot_l, false); }
+  let at = ShadeAt(p, n, n, v, frag, false, false, false);
+  return surface_matte(s, at, brdf(s, n, v, l) * frame.light_color.rgb * shadow, n_dot_l * shadow);
+}
+
+// A surface look's piece of colour `c` (c.a its coverage) at `p` facing
+// `n`, `look` its numbers (y roughness, z translucency): matte, lit as
+// `surface_light`; smooth (roughness below 1), its diffuse light under its
+// coverage and its reflection (the sun's highlight, the lights', the
+// sky's) at full strength, so a clear shard glints where it faces the
+// light; translucent, the light on its far side through its colour.
+fn surface_look(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, c: vec4<f32>, look: vec4<f32>) -> FxOut {
+  let v = toward_eye(p);
+  var o: FxOut;
+  if (look.y < 1.0) {
+    let s = fx_surface_of(c.rgb * c.a, n, look.y);
+    let l = normalize(frame.light_dir.xyz);
+    let n_dot_l = max(dot(n, l), 0.0);
+    var shadow = 1.0;
+    if (frame.light_dir.w > 0.5) { shadow = cascade_shadow_lookup(p, n, n_dot_l, false); }
+    let at = ShadeAt(p, n, n, v, frag, false, false, false);
+    let lit = surface_shade(s, at, StyleSun(brdf(s, n, v, l) * frame.light_color.rgb * shadow, 1.0), n_dot_l * shadow, vec3<f32>(0.0), 1.0, 1.0);
+    var spec_s = s;
+    spec_s.albedo = vec3<f32>(0.0);
+    let spec = lit.specular + brdf(spec_s, n, v, l) * sun_radiance_at(p) * shadow;
+    let a = clamp(c.a + max(spec.r, max(spec.g, spec.b)), 0.0, 1.0);
+    o = fx_covering((lit.direct + lit.diffuse + lit.specular) / max(a, 1e-4), a);
+  } else {
+    o = fx_covering(c.rgb * surface_light(frag, p, n, v), c.a);
+  }
+  if (look.z > 0.0) {
+    o.over = vec4<f32>(o.over.rgb + c.rgb * look.z * surface_light(frag, p, -n, v), o.over.a);
+  }
+  return o;
+}

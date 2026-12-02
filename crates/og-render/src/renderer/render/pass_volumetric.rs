@@ -1,5 +1,6 @@
 //! The volumetric fog's froxel pass (volumetric.rs): the fog's in-scattered
-//! light, in compute, into the frustum's grid the main pass applies.
+//! light, in compute, into the frustum's grid the main pass applies, and
+//! the light grid the effects' lit media read (froxel_light.rs).
 
 use super::*;
 
@@ -14,9 +15,12 @@ impl Pass for VolumetricPass {
     type State = crate::volumetric::Volumetric;
     /// Whether the froxel pass runs.
     type Frame = bool;
-    /// The frame's medium, scene, previous view-projection, and perspective flag.
+    /// The frame's medium, whether its effects read the light grid (above
+    /// water: `FrameEffects::froxel_light`), the scene, the previous
+    /// view-projection, and perspective flag.
     type PlanIn<'a> = (
         Option<&'a crate::volumetric::Medium>,
+        bool,
         &'a RenderScene,
         Mat4,
         bool,
@@ -30,14 +34,20 @@ impl Pass for VolumetricPass {
     }
 
     /// The frame's medium (both methods: the main pass applies the
-    /// raymarched one itself), and whether the froxel pass runs.
+    /// raymarched one itself) and the light grid (the froxel grid's alone,
+    /// for a perspective view, where the effects' quality is above low),
+    /// and whether the froxel pass runs.
     fn plan(
         r: &mut Renderer,
-        (medium, scene, prev_view_proj, perspective): Self::PlanIn<'_>,
+        (medium, light, scene, prev_view_proj, perspective): Self::PlanIn<'_>,
     ) -> bool {
-        let Some(medium) = medium else {
+        let light = light
+            && perspective
+            && scene.frame.quality.effects > crate::QualityPreset::Low
+            && r.volumetric.method == VolumetricMethod::Froxel;
+        if medium.is_none() && !light {
             return false;
-        };
+        }
         let spot_list: Vec<u8> = r
             .lights
             .clusters
@@ -56,9 +66,8 @@ impl Pass for VolumetricPass {
             &r.device,
             &r.queue,
             &r.frame_layout,
-            medium,
+            (medium, light),
             (&scene.atmosphere.fog_volumes, scene.frame.camera.position),
-            scene.atmosphere.fog.map_or(1.0, |f| f.sky),
             (r.width, r.height),
             r.marking.samples(r.samples),
             r.frame_index,
@@ -88,7 +97,8 @@ impl Pass for VolumetricPass {
             &r.lights.light_tables,
             &crate::volumetric::FroxelAmbient {
                 sampler: &r.lights.ibl.views().sampler,
-                probes: &r.lights.lightmaps.probe_buffer,
+                probes: &r.lights.field.buffer,
+                moments: &r.lights.field.moments.view,
             },
             (&r.lights.caustic_grid, &r.sky.cloud_shadow.view),
         );

@@ -7,7 +7,7 @@ use crate::registry::GfxScene;
 use crate::stage::textures::texture;
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{
-    Background, Burst, Camera, ColorSpace, EmitterShape, Glow, Mips, Overlay, ParticleBlend,
+    Background, Burst, Camera, ColorSpace, EmitterShape, FxLook, Glow, Mips, Overlay,
     ParticleEmitter, ParticleRender, ParticleSystem, RenderScene, SheetMode, Sprite, SpriteArray,
     SpriteBlend, SpriteFx, SpriteSheet, TextureArrayData, TextureArrayHandle, TextureData,
     TextureFilter, TextureSource,
@@ -288,9 +288,8 @@ pub(super) fn array(g: &mut GfxScene) -> Result<(), String> {
             mode: SheetMode::Random,
             ..Default::default()
         },
-        blend: Some(ParticleBlend::Additive),
+        look: Some(FxLook::EMISSIVE),
         render: ParticleRender::Sprite { layer: 2 },
-        glow: 0.6,
         ..Default::default()
     });
     scene.effects.particles.push(ParticleSystem::new(
@@ -318,7 +317,6 @@ pub(super) fn array(g: &mut GfxScene) -> Result<(), String> {
             mode: SheetMode::OverLife { cycles: 1.0 },
             ..Default::default()
         },
-        blend: Some(ParticleBlend::Alpha),
         render: ParticleRender::Sprite { layer: 2 },
         ..Default::default()
     });

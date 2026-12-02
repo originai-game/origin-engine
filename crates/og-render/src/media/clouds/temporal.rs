@@ -193,7 +193,8 @@ impl CloudsTemporal {
         }
     }
 
-    /// Writes the step of the frame of `phase` at `frame_size`, using the
+    /// Writes the step of the frame of `phase` at `frame_size` (its cloud
+    /// texel `texel` pixels each way), using the
     /// unjittered `view_proj` so TAA jitter never swims into cloud history,
     /// plus `origin`, `seconds`, `clouds`, and `sun_dir` to account for camera
     /// translation, world-origin shifts, wind drift, and discontinuous jumps.
@@ -206,6 +207,7 @@ impl CloudsTemporal {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         frame_size: (u32, u32),
+        texel: u32,
         phase: u64,
         view_proj: glam::Mat4,
         origin: Vec3,
@@ -214,7 +216,7 @@ impl CloudsTemporal {
         sun_dir: Vec3,
         cut: bool,
     ) {
-        let (w, h) = low_size(frame_size.0, frame_size.1);
+        let (w, h) = low_size(frame_size.0, frame_size.1, texel);
         if self
             .history
             .as_ref()

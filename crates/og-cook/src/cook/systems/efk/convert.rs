@@ -22,7 +22,9 @@ mod appearance;
 mod emitter;
 mod mesh;
 mod trail;
-use appearance::{blend, color_keys, effect_file, scale_keys, sheet_line, width_height_keys};
+use appearance::{
+    blend, color_keys, effect_file, look_of, scale_keys, sheet_line, width_height_keys,
+};
 use emitter::{emitter, nested_finding};
 use mesh::mesh;
 use trail::trail;

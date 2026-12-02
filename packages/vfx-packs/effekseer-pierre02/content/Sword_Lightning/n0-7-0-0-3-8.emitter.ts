@@ -76,5 +76,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-pierre02/textures/Halo"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

@@ -140,7 +140,7 @@ fn binds_nothing(pass: FramePass) -> bool {
             | FramePass::Wind
             | FramePass::WaterFields
             | FramePass::Trails
-            | FramePass::Aurora
+            | FramePass::SkyLut
             | FramePass::CloudShadow
             | FramePass::Visual
             | FramePass::Surfaces
@@ -148,6 +148,7 @@ fn binds_nothing(pass: FramePass) -> bool {
             | FramePass::Grass
             | FramePass::Scatter
             | FramePass::Cascade(_)
+            | FramePass::FarShadow
             | FramePass::LocalFace(_)
             | FramePass::Shelter
             | FramePass::GroundHeights
@@ -347,7 +348,7 @@ impl FrameGraph {
         cfg: &GraphConfig,
         post: &PostPasses,
         persistent: &Persistent,
-        probes: &wgpu::Buffer,
+        field: (&wgpu::Buffer, &wgpu::TextureView),
         lut: (Option<(u64, usize)>, &wgpu::TextureView),
         stylise: (
             &wgpu::TextureView,
@@ -516,7 +517,7 @@ impl FrameGraph {
             graph: self,
             passes: post,
             persistent,
-            probes,
+            field,
             frame: &passes,
             cfg,
             lut: lut.1,

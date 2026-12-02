@@ -588,13 +588,11 @@ impl Renderer {
             samples,
         });
         // The strips' pipelines (init/strips.rs).
-        let additive_blend = sprite_pipelines.additive;
         let strip_pipelines = Self::strip_pipelines(StripPipelinesInputs {
             device: &device,
             ribbon_pl: &ribbon_pl,
             ribbon_shader: &ribbon_shader,
             samples,
-            additive: additive_blend,
             flags,
             frame_layout: &frame_layout,
             sprite_layout: &sprite_layout,
@@ -771,6 +769,7 @@ impl Renderer {
                 reflection_atlas::ReflectionAtlas::fit(&crate::RenderQuality::default(), &info);
             reflection_atlas::ReflectionAtlas::new(&device, probes, size)
         };
+        let field = field::Field::new(&device, &queue, info.caps.contains(Caps::COMPUTE));
         Ok(Renderer {
             adapter: adapter.clone(),
             device,
@@ -840,7 +839,7 @@ impl Renderer {
             lights: Lights::new(
                 (frame_buffer, light_tables),
                 (ltc, caustic_grid),
-                lightmaps,
+                (lightmaps, field),
                 (ibl, reflections),
                 (fx_buffer, decal_buffers),
                 off,
@@ -865,7 +864,6 @@ impl Renderer {
             strips: StripState::new(
                 strip_pipelines,
                 ribbon_pl,
-                additive_blend,
                 ribbon_buffer,
                 ribbon_sampler,
                 ribbon_shader,

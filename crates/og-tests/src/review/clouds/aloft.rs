@@ -1,5 +1,5 @@
-//! Clouds from up in the air: over a low layer, and inside a field of
-//! towering cumulus.
+//! Clouds from up in the air: over a low layer, inside a field of towering
+//! cumulus, and over storms' anvils.
 
 use super::view::sky_view;
 use crate::registry::GfxScene;
@@ -45,6 +45,25 @@ pub(super) fn inside(g: &mut GfxScene) -> Result<(), String> {
         ),
         2300.0,
         4.0,
+    );
+    Ok(())
+}
+
+/// `clouds-aloft@anvil`: 16 km over the storm towers of
+/// `clouds-fair@storm` at 12:30 (no middle layer or cirrus), looking down
+/// 60°: their anvils spread downwind from their tops in wedges, their
+/// shadows on the land.
+pub(super) fn anvil(g: &mut GfxScene) -> Result<(), String> {
+    let mut clouds = super::fair::storm_clouds();
+    clouds.middle.coverage = 0.0;
+    clouds.high.coverage = 0.0;
+    g.scene = sky_view(
+        clouded(
+            physical_sky_scene(12.5, PhysicalAtmosphere::EARTH, false),
+            clouds,
+        ),
+        16000.0,
+        -60.0,
     );
     Ok(())
 }

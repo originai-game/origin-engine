@@ -2,7 +2,7 @@
 //! light at each vertex past the first, the sky where a path leaves, the
 //! emission of whatever it meets.
 //!
-//! What a lightmap texel or a light volume probe stores is the light that
+//! What a lightmap texel or an irradiance region's probe stores is the light that
 //! arrives from the scene (bounced light, the sky, emissive surfaces); the
 //! direct light of a stationary light is the renderer's, every frame, with
 //! its shadows. So [`Tracer::radiance`] never adds a light's direct term at

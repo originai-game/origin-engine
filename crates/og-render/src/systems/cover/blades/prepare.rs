@@ -539,7 +539,7 @@ impl GrassRenderer {
                     if cast { budget.blade_cascades } else { 0 },
                 ],
                 // The canopy the sun crosses to reach a blade's lower part
-                // (grass.wgsl grass_canopy), and how far blades lean out of
+                // (cover_blades.wgsl grass_canopy), and how far blades lean out of
                 // their clump.
                 canopy: [
                     extinction,

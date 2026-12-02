@@ -7,7 +7,7 @@ use glam::Vec3;
 use og_render::{PhysicalAtmosphere, RenderScene, SurfaceWeather};
 
 /// `weather-snow`: snowfall as og.Weather and og.WeatherState compose it
-/// (`atmo_scenes::add_weather`), on the colonnade at 11:00 under a grey
+/// (`crate::stage::sky::add_weather`), on the colonnade at 11:00 under a grey
 /// deck, the camera low along the road. Snow lies on what faces up (the
 /// road, the column stumps' tops, the stall's roof, the crates' lids) and
 /// thins where faces steepen, absent from walls; under the market stall in
@@ -43,6 +43,12 @@ fn snowing(clustered: bool) -> RenderScene {
     scene.frame.camera.position = Vec3::new(1.5, 1.6, 4.0);
     scene.frame.camera.target = Vec3::new(-1.0, 0.2, -30.0);
     crate::stage::square::canopy(&mut scene, clustered);
-    crate::stage::sky::add_weather(&mut scene, og_render::WEATHER_SNOW, 1.0, Vec3::ZERO, 18.0);
+    crate::stage::sky::add_weather(
+        &mut scene,
+        og_render::WeatherKind::Snow,
+        1.0,
+        Vec3::ZERO,
+        18.0,
+    );
     scene
 }

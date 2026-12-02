@@ -1,65 +1,81 @@
 import { file, ref } from "@origingame/engine/author";
 
+// A strike landing: a white-hot pinpoint inside a tinted flash, a light that
+// catches the surroundings for a few frames, a ring snapping outwards and
+// streaking sparks with a few falling embers. `shake` (0 by default) adds
+// camera trauma: kits already shake on real hits, and this effect also
+// marks jumps, landings, drift and muzzles, which must not shake.
 export default file.vfx({
-  duration: 0.38,
+  duration: 0.65,
   looping: false,
   events: [{ name: "impact", time: 0 }],
-  params: [],
+  params: [{ name: "shake", default: 0 }],
   elements: [
     {
       at: 0,
-      life: 0,
-      offset: [0, 0, 0],
-      rotate: [0, 0, 0],
-      velocity: [0, 0, 0],
-      acceleration: [0, 0, 0],
-      node: {
-        kind: "emitter",
-        seed: 0,
-        asset: ref("base/kit/vfx/emitters/sparks"),
-      },
-    },
-    {
-      at: 0,
-      life: 0.12,
-      offset: [0, 0, 0],
-      rotate: [0, 0, 0],
-      velocity: [0, 0, 0],
-      acceleration: [0, 0, 0],
+      life: 0.05,
       node: {
         kind: "glow",
-        color: [1, 0.96, 0.88, 1],
-        size: { kind: "curve", keys: [[0, 0.36], [1, 0]] },
+        color: [10, 10, 10, 1],
+        size: { kind: "curve", keys: [[0, 0.28], [1, 0.18]] },
       },
     },
     {
       at: 0,
-      life: 0.22,
-      offset: [0, 0, 0],
-      rotate: [0, 0, 0],
-      velocity: [0, 0, 0],
-      acceleration: [0, 0, 0],
+      life: 0.1,
+      node: {
+        kind: "glow",
+        color: [4, 3.8, 3.5, 1],
+        size: { kind: "curve", keys: [[0, 0.55], [1, 0.95]] },
+      },
+    },
+    {
+      at: 0,
+      life: 0.09,
+      node: {
+        kind: "light",
+        color: [1, 0.9, 0.8],
+        distance: 3.5,
+        intensity: { kind: "curve", keys: [[0, 16], [0.3, 6], [1, 0]] },
+      },
+    },
+    {
+      at: 0,
+      life: 0.18,
       node: {
         kind: "mesh",
-        blend: "alpha",
-        color: [1, 1, 1, 0.92],
-        effect: ref("base/kit/vfx/flat"),
+        color: [3.5, 3.5, 3.5, 1],
+        effect: ref("base/kit/vfx/shock"),
         faceCamera: true,
-        scale: { kind: "curve", keys: [[0, 0.14], [0.45, 0.56], [1, 0.78]] },
+        scale: { kind: "curve", keys: [[0, 0.12], [0.3, 0.55], [1, 0.8]] },
         shape: {
           kind: "ring",
           ring: {
-            band: 0.5,
-            colors: [[1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 0]],
-            height: [0, 0],
-            inner: 0.74,
-            length: 360,
-            segments: 6,
-            start: 0,
+            band: 0.45,
+            colors: [[1, 1, 1, 0], [1, 1, 1, 1], [1, 1, 1, 0]],
+            inner: 0.82,
+            segments: 32,
           },
         },
         spin: [0, 0, 90],
       },
+    },
+    {
+      at: 0,
+      life: 0,
+      node: { kind: "emitter", seed: 0, asset: ref("base/kit/vfx/emitters/sparks") },
+    },
+    {
+      at: 0,
+      life: 0,
+      node: { kind: "emitter", seed: 0, asset: ref("base/kit/vfx/emitters/embers") },
+    },
+    {
+      at: 0,
+      life: 0,
+      when: "shake",
+      amount: "shake",
+      node: { kind: "shake", trauma: 0.16 },
     },
   ],
 });

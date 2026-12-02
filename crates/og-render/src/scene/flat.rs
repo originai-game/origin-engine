@@ -33,7 +33,6 @@ impl RenderScene {
         post.ao = None;
         post.ssr = None;
         post.gi = None;
-        post.gi_probes = None;
         self.frame.camera.exposure = Exposure::Manual { ev: 0.0 };
         self.lighting.environment.background = Background::BLANK;
     }

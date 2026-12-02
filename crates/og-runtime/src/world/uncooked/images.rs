@@ -67,6 +67,88 @@ pub(crate) fn image_data(
     }))
 }
 
+/// An image's texels as a texture of the world's renderer, mips made on
+/// upload, a `pixel` one sampled nearest: its index in `RenderState::textures`.
+pub(super) fn add_image(eng: &Engine, d: Decoded, pixel: bool, linear: bool) -> usize {
+    let mut rs = eng.render.borrow_mut();
+    let handle = rs.scene.add_texture(og_render::TextureData {
+        width: d.width,
+        height: d.height,
+        rgba: d.rgba,
+        color_space: if linear {
+            og_render::ColorSpace::Linear
+        } else {
+            og_render::ColorSpace::Srgb
+        },
+        mips: og_render::Mips::Generate,
+    });
+    if pixel {
+        rs.scene
+            .set_texture_filter(handle, og_render::TextureFilter::Nearest);
+    }
+    rs.textures.push(handle);
+    rs.textures.len() - 1
+}
+
+/// `og.load.imagePixels`: the game's texels as an uncooked image, ready at
+/// the call (nothing to decode, nothing journaled).
+pub(crate) fn image_pixels(
+    eng: &Engine,
+    name: &str,
+    desc: wire::ImagePixelsDesc,
+) -> Result<(usize, usize), String> {
+    let (width, height) = (desc.width, desc.height);
+    let texels = u64::from(width) * u64::from(height);
+    if width == 0 || height == 0 || desc.rgba.len() as u64 != texels * 4 {
+        return Err(format!(
+            "{name}: {} bytes of rgba for {width}×{height} texels (it takes width × height × 4)",
+            desc.rgba.len()
+        ));
+    }
+    let max = eng
+        .render
+        .borrow()
+        .backend
+        .as_ref()
+        .and_then(|b| b.info())
+        .map_or(8192, |i| i.max_texture_size);
+    if width > max || height > max {
+        return Err(format!(
+            "{name}: {width}×{height} is past this device's largest texture side, {max} (RenderCapabilities.maxRenderTargetSize)"
+        ));
+    }
+    let (pixel, linear) = match desc.kind {
+        wire::ImageKind::Color => (false, false),
+        wire::ImageKind::Linear => (false, true),
+        wire::ImageKind::Pixel => (true, false),
+    };
+    let texture = add_image(
+        eng,
+        Decoded {
+            width,
+            height,
+            rgba: desc.rgba,
+        },
+        pixel,
+        linear,
+    );
+    let mut assets = eng.assets.borrow_mut();
+    let entry = assets.entries.len();
+    assets.entries.push(Entry {
+        path: name.to_string(),
+        bundle: None,
+        status: Status::Ready,
+        payload: Payload::Image {
+            texture,
+            width,
+            height,
+        },
+    });
+    // Released as a loaded image is (og.load.release).
+    assets.uncooked.owned.insert(entry, Vec::new());
+    Ok((entry, texture))
+}
+
 pub(super) fn start(u: &mut Uncooked, bytes: Vec<u8>, header: ImageHeader) -> Image {
     let key = u.next_key;
     u.next_key += 1;

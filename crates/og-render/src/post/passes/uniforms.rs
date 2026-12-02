@@ -46,9 +46,9 @@ impl PostPasses {
     }
 
     /// Writes the post uniform. `glow`: the glow buffer feeds the bloom
-    /// chain; `god_rays`: their texture is added; `untonemapped`: the lit
-    /// image's alpha is the fraction of each pixel to tone map (sprites
-    /// drawn untonemapped lowered it); `tick` seeds the grain; `flare`:
+    /// chain; `untonemapped`: the lit image's alpha is the fraction of each
+    /// pixel to tone map (sprites drawn untonemapped lowered it); `tick`
+    /// seeds the grain; `flare`:
     /// the lens flare's passes run, with the starburst's turn with the
     /// camera; `hdr`: the tone curves' HDR settings this frame
     /// (`display::Output::curve`).
@@ -59,7 +59,6 @@ impl PostPasses {
         exposure: Exposure,
         post: &PostEffects,
         glow: bool,
-        god_rays: bool,
         untonemapped: bool,
         taa: bool,
         tick: u64,
@@ -122,10 +121,6 @@ impl PostPasses {
         let ca = post
             .chromatic_aberration
             .map_or(0.0, |c| (c.intensity.max(0.0) * 2.0 / 720.0).min(0.1));
-        let grain = post.film_grain.map_or([0.0; 4], |g| {
-            let seed = crate::particles::hash_unit(tick as u32 ^ (tick >> 32) as u32);
-            [g.intensity.max(0.0), g.size.max(1.0), seed, 0.0]
-        });
         let flash = post.flash.map_or([0.0; 4], |f| {
             f.color.extend(f.amount.clamp(0.0, 1.0)).to_array()
         });
@@ -140,11 +135,21 @@ impl PostPasses {
         // contrast-adaptive sharpening, as PostEffects::sharpen is.
         let taa_sharpen = if taa { self.taa_sharpen } else { 0.0 };
         let sharpen = post.sharpen.unwrap_or(0.0).clamp(0.0, 1.0).max(taa_sharpen);
+        // The pixel's finish: the grain, then the sharpening's strength (0: off).
+        let [grain, grain_size, seed] = post.film_grain.map_or([0.0; 3], |g| {
+            let seed = crate::particles::hash_unit(tick as u32 ^ (tick >> 32) as u32);
+            [g.intensity.max(0.0), g.size.max(1.0), seed]
+        });
         let uniform = PostUniform {
             hdr,
             exposure,
             bloom,
-            mode: [tonemap, 1.0, lit_feeds as u32 as f32, glow_scale],
+            mode: [
+                tonemap,
+                untonemapped as u32 as f32,
+                lit_feeds as u32 as f32,
+                glow_scale,
+            ],
             grade: [
                 // The adjusted table carries the grading at its intensity.
                 if post.adjust().is_some() {
@@ -158,14 +163,8 @@ impl PostPasses {
                 v.smoothness,
             ],
             vignette: v.color.extend(ca).to_array(),
-            grain,
+            grain: [grain, grain_size, seed, sharpen],
             flash,
-            extra: [
-                god_rays as u32 as f32,
-                untonemapped as u32 as f32,
-                (sharpen > 0.0) as u32 as f32,
-                sharpen,
-            ],
             unreal: match (lit_bloom, post.bloom_unreal) {
                 (Some(_), Some(r)) => [
                     1.0,

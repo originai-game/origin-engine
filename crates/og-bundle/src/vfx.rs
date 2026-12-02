@@ -5,7 +5,7 @@ mod play;
 
 pub use play::{VfxCue, VfxDraw, VfxDrawKind, VfxInstance, element_id, hue_rotated, random};
 
-use og_render_data::{EffectValue, ParticleBlend};
+use og_render_data::{EffectValue, FxLook};
 
 /// The event an `impact` line sends.
 pub const IMPACT: &str = "impact";
@@ -117,7 +117,8 @@ pub enum VfxKind {
         /// Degrees per second about x, y, z.
         spin: glam::Vec3,
         color: [f32; 4],
-        blend: ParticleBlend,
+        /// Its look where its effect material names none.
+        look: FxLook,
         /// `face camera`: turned to face the eye, its spin and scale kept.
         face_camera: bool,
     },
@@ -183,7 +184,9 @@ pub enum VfxKind {
         /// Metres tall; the width follows the frame.
         size: f32,
         color: [f32; 4],
-        blend: ParticleBlend,
+        /// A glow adds (an additive sprite); every other look is alpha
+        /// blended.
+        look: FxLook,
     },
 }
 

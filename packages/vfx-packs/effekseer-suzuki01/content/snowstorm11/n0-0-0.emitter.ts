@@ -31,7 +31,7 @@ export default file.particles({
     1.1432
   ],
   "size": [
-    -0.165,
+    0,
     0.275
   ],
   "colorOverLife": [
@@ -57,5 +57,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-suzuki01/textures/Particle01"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

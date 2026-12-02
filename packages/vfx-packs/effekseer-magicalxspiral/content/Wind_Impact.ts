@@ -56,7 +56,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "subtractive"
+        "look": {"kind": "subtract"}
       },
       "at": 0.05,
       "life": 0.25
@@ -114,7 +114,7 @@ export default file.vfx({
           1.0,
           1.0
         ],
-        "blend": "additive"
+        "look": {"kind": "emissive"}
       },
       "at": 0.0,
       "life": 0.1667

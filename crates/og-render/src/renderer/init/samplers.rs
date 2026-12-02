@@ -71,14 +71,15 @@ impl Renderer {
             mipmap_filter: wgpu::MipmapFilterMode::Nearest,
             ..Default::default()
         });
-        // The default quality's cascades and room for two point lights'
-        // views; a frame that asks for more makes it again
-        // (`fit_shadow_atlas`).
+        // The default quality's cascades and far static view and room for
+        // two point lights' views; a frame that asks for more makes it
+        // again (`fit_shadow_atlas`).
         let shadow_atlas = ShadowAtlas::new(
             device,
             shadow_size,
             cascades.min(crate::RenderQuality::default().shadow_cascades),
             false,
+            crate::RenderQuality::default().far_shadows,
             12,
         );
         SamplersAndShadowMapsOutputs {

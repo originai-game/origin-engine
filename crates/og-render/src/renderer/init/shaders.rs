@@ -81,7 +81,7 @@ impl Renderer {
             })
         };
         let pbr_layout = pipeline_layout("pbr", &[frame_layout, material_layout, fx_layout]);
-        let lightmaps = lightmap::Lightmaps::new(device, queue, frame_layout);
+        let lightmaps = lightmap::Lightmaps::new(device, frame_layout);
         let pbr_skinned_layout = pipeline_layout(
             "pbr skinned",
             &[frame_layout, material_layout, fx_layout, palette_layout],

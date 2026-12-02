@@ -1,6 +1,7 @@
-//! og.Wind, the world's wind: read from the world in one place, and what
-//! each thing that moves in the air takes from it, so vegetation, clouds,
-//! weather and the soft bodies cannot disagree about where the air goes.
+//! og.Wind, the world's wind: read from the world in one place, og.Weather's
+//! drawn wind added to it ([`WorldWind::of`]), and what each thing that
+//! moves in the air takes from it, so vegetation, clouds, weather, the sea
+//! and the soft bodies cannot disagree about where the air goes.
 //!
 //! The tick reads it, and the og.WindMotors pushing on it, once as it
 //! starts ([`before_tick`]): the air ropes, cloths, garments and bodies
@@ -35,7 +36,7 @@ impl ModuleState {
 /// How much faster the air carries the clouds than it blows at the ground.
 const ALOFT: f32 = 2.0;
 
-/// The world's wind this tick: still without an og.Wind.
+/// The world's wind this tick: still without an og.Wind or a windy og.Weather.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct WorldWind {
     /// Where the air moves over the ground and how fast (m/s, horizontal).
@@ -46,17 +47,40 @@ pub(crate) struct WorldWind {
 }
 
 impl WorldWind {
-    /// og.Wind as the world holds it.
-    pub(crate) fn read(world: &World, layout: Option<&Layout>) -> WorldWind {
-        Reader::World(world)
-            .typed_resource::<record::Wind>(layout)
-            .map_or_else(WorldWind::default, |w| WorldWind {
-                velocity: Vec3::new(w.direction.x, 0.0, w.direction.z).normalize_or_zero()
-                    * w.speed.max(0.0),
-                gust: w.gust,
-                turbulence: w.turbulence,
-                gust_size: w.gust_size,
-            })
+    /// og.Wind with og.Weather's drawn wind added: its speed along
+    /// og.Wind's direction (+x, with og.Wind's defaults, without one), its
+    /// gust raising og.Wind's. Still without either.
+    pub(crate) fn of(wind: Option<&record::Wind>, weather: Option<&record::Weather>) -> WorldWind {
+        let added = weather.map(|w| crate::bind::weather::drawn(w).facts);
+        let blows = added.is_some_and(|f| f.wind > 0.0);
+        let base = match wind {
+            Some(w) => w.clone(),
+            None if blows => record::Wind::default(),
+            None => return WorldWind::default(),
+        };
+        let (speed, gust) = added.map_or((0.0, 0.0), |f| (f.wind, f.gust));
+        let direction = Vec3::new(base.direction.x, 0.0, base.direction.z)
+            .try_normalize()
+            .unwrap_or(Vec3::X);
+        WorldWind {
+            velocity: direction * (base.speed.max(0.0) + speed.max(0.0)),
+            gust: base.gust.max(gust),
+            turbulence: base.turbulence,
+            gust_size: base.gust_size,
+        }
+    }
+
+    /// The world's wind as the world holds it ([`WorldWind::of`]).
+    pub(crate) fn read(
+        world: &World,
+        wind: Option<&Layout>,
+        weather: Option<&Layout>,
+    ) -> WorldWind {
+        let r = Reader::World(world);
+        WorldWind::of(
+            r.typed_resource::<record::Wind>(wind).as_ref(),
+            r.typed_resource::<record::Weather>(weather).as_ref(),
+        )
     }
 
     /// What vegetation sways in: `None` in still air.
@@ -97,7 +121,7 @@ fn motor(v: &record::WindMotor, position: Vec3, forward: Vec3) -> Motor {
 }
 
 /// Runs right before `og.physics` (`og.physics.env`): reads the world's air
-/// (og.Wind and every og.WindMotor at its entity's world pose, in entity order),
+/// (og.Wind with og.Weather's, and every og.WindMotor at its entity's world pose, in entity order),
 /// keeps it for particle systems and gives it to physics so changes made by
 /// game systems, scenes or streamed cells act in the same tick.
 pub(crate) fn sync_env(
@@ -105,18 +129,20 @@ pub(crate) fn sync_env(
     physics: Option<&og_physics::PhysicsSystem>,
     r: &crate::bind::physics_ext::Reader<'_>,
 ) {
-    let (wind, motors) = {
+    let (wind, weather, motors) = {
         let st = eng.state.borrow();
         (
             st.layouts.get("og.Wind").cloned(),
+            st.layouts.get("og.Weather").cloned(),
             st.layouts.get("og.WindMotor").cloned(),
         )
     };
-    let wind_vel = r
-        .typed_resource::<record::Wind>(wind.as_ref())
-        .map_or(Vec3::ZERO, |w| {
-            Vec3::new(w.direction.x, 0.0, w.direction.z).normalize_or_zero() * w.speed.max(0.0)
-        });
+    let wind_vel = WorldWind::of(
+        r.typed_resource::<record::Wind>(wind.as_ref()).as_ref(),
+        r.typed_resource::<record::Weather>(weather.as_ref())
+            .as_ref(),
+    )
+    .velocity;
     let motors = r
         .typed_rows::<record::WindMotor>(motors.as_ref())
         .unwrap_or_default()
@@ -143,15 +169,16 @@ pub(crate) fn sync_env(
     *kept = air;
 }
 
-/// The air a frame draws: og.Wind and every og.WindMotor where the frame's
+/// The air a frame draws: og.Wind with og.Weather's, and every og.WindMotor where the frame's
 /// hierarchy places its entity, in entity order.
 pub(crate) fn frame_air(
     world: &World,
     wind: Option<&Layout>,
+    weather: Option<&Layout>,
     motors: Option<&Layout>,
     h: &mut crate::present::extract::Hierarchy,
 ) -> (WorldWind, Air) {
-    let world_wind = WorldWind::read(world, wind);
+    let world_wind = WorldWind::read(world, wind, weather);
     let motors = Reader::World(world)
         .typed_rows::<record::WindMotor>(motors)
         .unwrap_or_default()
@@ -180,6 +207,7 @@ pub(crate) fn extract(
     world: &World,
     scene: &mut og_render::RenderScene,
     wind: Option<&Layout>,
+    weather: Option<&Layout>,
     motors: Option<&Layout>,
     h: &mut crate::present::extract::Hierarchy,
 ) -> WorldWind {
@@ -187,7 +215,7 @@ pub(crate) fn extract(
     // the visual cloths below add their own to it. og.WindMotor: local
     // pushes on the simulated wind field, placed by their entities
     // (wind_field.rs keeps the nearest).
-    let (world_wind, air) = frame_air(world, wind, motors, h);
+    let (world_wind, air) = frame_air(world, wind, weather, motors, h);
     scene.atmosphere.wind = world_wind.vegetation();
     scene.atmosphere.wind_motors = air.motors;
     world_wind

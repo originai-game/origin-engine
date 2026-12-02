@@ -102,7 +102,7 @@ pub(crate) fn write_tables(
 }
 
 /// The light lists of cube faces drawn without clusters (probes.rs: the
-/// reflection probes' and the light volume probes' captures).
+/// reflection probes' captures).
 pub(crate) struct FaceLights {
     /// Each face's frame uniform `cluster`: -1, its list's first reference
     /// and its count (clusters.rs `frame_lights`); zero, every light, for

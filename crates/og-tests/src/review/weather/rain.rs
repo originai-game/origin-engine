@@ -27,9 +27,10 @@ enum Weather {
 /// (the model's KHR_materials_clearcoat, no pores to fill); the lamps'
 /// bulbs excluded from the weather (`StandardMaterial.weathering` 0). On
 /// the left a market stall stands on the pavement, open to the street:
-/// the rain, slanted 20 degrees by a 4 m/s wind across the street, leaves
-/// the ground under its roof dry in a patch shifted downwind (+x, onto the
-/// setts) of the roof (the weather's shelter map seen along the fall).
+/// the rain (4 mm an hour, its 1.2 mm drops falling 4.7 m/s), slanted some
+/// 23 degrees by its own 2 m/s breeze across the street (+x: no og.Wind),
+/// leaves the ground under its roof dry in a patch shifted downwind (onto
+/// the setts) of the roof (the weather's shelter map seen along the fall).
 /// The rain's streaks fill the view over the frames (`WEATHER_FRAMES`).
 pub(super) fn weather_rain(g: &mut GfxScene) -> Result<(), String> {
     g.scene = street(Weather::Rain);
@@ -102,9 +103,9 @@ fn street(weather: Weather) -> RenderScene {
             });
             crate::stage::sky::add_weather(
                 &mut scene,
-                og_render::WEATHER_RAIN,
+                og_render::WeatherKind::Rain,
                 1.0,
-                Vec3::new(4.0, 0.0, 0.0),
+                Vec3::ZERO,
                 18.0,
             );
         }

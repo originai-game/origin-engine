@@ -100,5 +100,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-pierre01/textures/Burst_2"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

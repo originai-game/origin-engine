@@ -1,6 +1,8 @@
 //! Ground cover: what grows on a terrain by the placement kernel's rules
 //! (og-cover), and the cover field every reader of it shares.
 //!
+//! - [`blades`]: grass blades, and [`scatter`] with [`scatter_cull`] and
+//!   [`impostor`]: the copies of meshes and models and their cards.
 //! - [`budget`]: what the cover may cost (`RenderQuality::vegetation`).
 //! - [`place`]: a cover's copies placed by the kernel, a chunk at a time.
 //! - [`ground`]: a terrain as the kernel reads it (its ground, rasters and
@@ -8,11 +10,15 @@
 //! - [`field`]: the cover field around the camera (cover_field.wgsl), and
 //!   [`field_inputs`], the covers it weighs.
 
+pub(crate) mod blades;
 pub(crate) mod budget;
 pub(crate) mod field;
 pub(crate) mod field_inputs;
 pub(crate) mod ground;
+pub(crate) mod impostor;
 pub(crate) mod place;
+pub(crate) mod scatter;
+pub(crate) mod scatter_cull;
 
 /// The lit features the scene's cover asks for (`pipeline_features.rs`):
 /// the cover field on the ground, with anything growing.
@@ -28,4 +34,39 @@ pub(crate) fn features(scene: &crate::RenderScene) -> crate::pipeline_features::
 pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add("cover field", field::update_source());
     add("cover place", place::source());
+    add("scatter cull", crate::scatter_cull::source());
+    add(
+        "scatter",
+        crate::scatter_lit_source(&crate::hooks::default_hooks(), false),
+    );
+    // Built only with Caps::RG32_STORAGE (wgsl_rules.rs `compat`).
+    add(
+        "scatter (prepass depth)",
+        crate::scatter_lit_source(&crate::hooks::default_hooks(), true),
+    );
+    add("scatter shadow", crate::scatter_shadow_source());
+    add("grass", crate::blades::lit_source(false));
+    add("grass shadow", crate::blades::shadow_source(false));
+    add("grass fill", crate::blades::fill_source(false));
+    add("grass args", crate::blades::args_source());
+}
+
+/// Grass modules compiled only when [`crate::Caps::VERTEX_STORAGE`] is present.
+pub(crate) fn vertex_storage_shader_sources(out: &mut Vec<crate::ShaderSource>) {
+    let caps = crate::Caps::VERTEX_STORAGE;
+    out.push(crate::ShaderSource::with_caps(
+        "grass (vertex storage)",
+        crate::blades::lit_source(true),
+        caps,
+    ));
+    out.push(crate::ShaderSource::with_caps(
+        "grass shadow (vertex storage)",
+        crate::blades::shadow_source(true),
+        caps,
+    ));
+    out.push(crate::ShaderSource::with_caps(
+        "grass fill (vertex storage)",
+        crate::blades::fill_source(true),
+        caps,
+    ));
 }

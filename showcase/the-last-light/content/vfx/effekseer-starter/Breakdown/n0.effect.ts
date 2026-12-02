@@ -18,7 +18,7 @@ export default file.effect({
       ]
     ]
   },
-  "blend": "subtractive",
+  "look": {"kind": "subtract"},
   "doubleSided": true,
   "main": {
     "texture": ref("base/vfx/effekseer-starter/textures/ShockWave5"),

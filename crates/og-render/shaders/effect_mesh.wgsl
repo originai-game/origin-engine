@@ -3,8 +3,10 @@
 // particle emitters or duplicating per-mesh uniforms. Supports full OIT,
 // billboard orientation, soft depth against scene_depth, hue rotation, and
 // EffectMaterial hooks.
-// Prepended by FRAME_WGSL, OIT_WGSL, ARENA_WGSL, COMMON_WGSL, EFFECT_WGSL,
-// and hooks_source(hook).
+// Each instance draws with its look (fx_look.wgsl): emissive, medium,
+// multiply or subtract. Prepended by the lit prelude, OIT_WGSL, ARENA_WGSL,
+// COMMON_WGSL, EFFECT_WGSL, hooks_source(hook), fx_look.wgsl and
+// fx_light.wgsl.
 
 @group(1) @binding(0) var sprite_tex: texture_2d<f32>;
 @group(1) @binding(1) var sprite_sampler: sampler;
@@ -17,9 +19,9 @@ struct EffectMeshInst {
   @location(2) col2: vec4<f32>,
   @location(3) col3: vec4<f32>,
   @location(4) color: vec4<f32>,
-  // x: life (0..1), y: hue turn (rad), z: blend id (0 add, 1 alpha, 2 sub, 3 mul), w: soft enabled (0 or 1)
+  // x: life (0..1), y: hue turn (rad), z: its look's kind (fx_look.wgsl), w: soft enabled (0 or 1)
   @location(9) life_hue: vec4<f32>,
-  // x: hashed seed, y: flags (bit 0: billboard)
+  // x: hashed seed, y: flags (bit 0: billboard), zw: its look's parameters (f32 bits)
   @location(10) seed_flags: vec4<u32>,
 };
 
@@ -42,8 +44,10 @@ struct EffectMeshOut {
   @location(7) @interpolate(flat, either) fx_b: vec4<f32>,
   @location(8) @interpolate(flat, either) fx_c1: vec4<f32>,
   @location(9) @interpolate(flat, either) fx_c2: vec4<f32>,
-  // x: hue, y: blend id, z: soft enabled, w: unused
+  // x: hue, y: its look's kind, z: soft enabled, w: unused
   @location(10) @interpolate(flat, either) fx_meta: vec4<f32>,
+  // Its look (fx_look.wgsl's numbers).
+  @location(11) @interpolate(flat, either) fx_look: vec4<f32>,
 };
 
 @vertex
@@ -86,6 +90,7 @@ fn vs_effect_mesh(inst: EffectMeshInst, m: EffectMeshVert) -> EffectMeshOut {
     o.fx_c2 = d.c2;
   }
   o.fx_meta = vec4<f32>(inst.life_hue.y, inst.life_hue.z, inst.life_hue.w, 0.0);
+  o.fx_look = vec4<f32>(inst.life_hue.z, bitcast<f32>(inst.seed_flags.z), bitcast<f32>(inst.seed_flags.w), 0.0);
   return o;
 }
 
@@ -97,12 +102,8 @@ fn em_soft(in: EffectMeshOut) -> f32 {
   return clamp((scene - in.depth) / dist, 0.0, 1.0);
 }
 
-fn em_blend_out(c: vec4<f32>, blend_id: f32) -> vec4<f32> {
-  if (blend_id < 2.5) { return c; }
-  return vec4<f32>(mix(vec3<f32>(1.0), c.rgb, clamp(c.a, 0.0, 1.0)), c.a);
-}
-
-fn effect_mesh_fragment(in: EffectMeshOut) -> vec4<f32> {
+// The mesh's fragment as its look draws it.
+fn effect_mesh_fx(in: EffectMeshOut) -> FxOut {
   var c = in.color;
   if (effect_on()) {
     var f: EffectFragment;
@@ -126,47 +127,58 @@ fn effect_mesh_fragment(in: EffectMeshOut) -> vec4<f32> {
     c = vec4<f32>(hue_rotate(c.rgb, in.fx_meta.x), c.a);
   }
   c.a *= em_soft(in);
-  c = fx_fog(c, in.world, in.clip.xy, in.fx_meta.y > 0.5 && in.fx_meta.y < 1.5);
   if (c.a <= 0.0) { discard; }
-  if (frame.light_color.w > 0.5) { return debug_unsupported(in.clip.xy); }
-  return em_blend_out(c, in.fx_meta.y);
+  let kind = fx_kind(in.fx_look);
+  var o = fx_covering(c.rgb, c.a);
+  if (kind == FX_EMISSIVE) {
+    o = fx_emissive(c, in.fx_look);
+  } else if (kind == FX_MEDIUM) {
+    o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, in.fx_look.y, 1.0 - c.a, 0.0, 0.0, 0.0, false), c.a);
+  }
+  o = fx_aired(o, kind, in.world, in.clip.xy);
+  if (frame.light_color.w > 0.5) { return fx_covering(debug_unsupported(in.clip.xy).rgb, 1.0); }
+  return o;
 }
 
 @fragment
 fn fs_effect_mesh(in: EffectMeshOut) -> Marked {
-  return marked(effect_mesh_fragment(in), u32(in.fx_meta.y + 0.5));
+  return fx_marked(effect_mesh_fx(in), fx_kind(in.fx_look));
 }
 
 // Its mark in the reactive pass (post/reactive.rs) on a device without a
 // second colour target, cheaply: its colour, its soft fade; no effect
-// shading, no fog (oit.wgsl `reactive_of`).
+// shading, no light, no fog.
 @fragment
 fn fs_effect_mesh_reactive(in: EffectMeshOut) -> @location(0) vec4<f32> {
   var c = in.color;
   c.a *= em_soft(in);
-  return reactive_of(em_blend_out(c, in.fx_meta.y), u32(in.fx_meta.y + 0.5));
+  let kind = fx_kind(in.fx_look);
+  var o = fx_covering(c.rgb, c.a);
+  if (kind == FX_EMISSIVE) { o = fx_emissive(c, in.fx_look); }
+  return fx_reactive(o, kind);
 }
 
 @fragment
 fn fs_effect_mesh_oit(in: EffectMeshOut) -> OitOutput {
-  return oit_weighted(effect_mesh_fragment(in), in.clip.z);
+  let o = effect_mesh_fx(in);
+  return oit_weighted_fx(o.over, o.emit, in.clip.z);
 }
 
 @fragment
 fn fs_effect_mesh_oit_list(in: EffectMeshOut, @builtin(sample_mask) mask: u32) -> OitOutput {
-  let c = effect_mesh_fragment(in);
-  oit_store(in.clip, c, mask, in.oit_key);
-  return oit_weighted(c, in.clip.z);
+  let o = effect_mesh_fx(in);
+  oit_store_fx(in.clip, o.over, o.emit, mask, in.oit_key);
+  return oit_weighted_fx(o.over, o.emit, in.clip.z);
 }
 
 @fragment
 fn fs_effect_mesh_oit_front(in: EffectMeshOut) -> OitOutput {
-  let c = effect_mesh_fragment(in);
-  return oit_hybrid(c, in.clip);
+  let o = effect_mesh_fx(in);
+  return oit_hybrid_fx(o.over, o.emit, in.clip);
 }
 
 @fragment
 fn fs_effect_mesh_oit_mark(in: EffectMeshOut) {
-  let c = effect_mesh_fragment(in);
-  oit_front_mark(in.clip, c.a);
+  let o = effect_mesh_fx(in);
+  oit_front_mark(in.clip, o.over.a);
 }

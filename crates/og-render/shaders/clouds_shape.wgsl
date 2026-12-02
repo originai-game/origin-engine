@@ -31,7 +31,7 @@
 // up from nothing, stands, and dissolves, at its own time.
 
 // The shape volume and its repeating sampler, the detail volume and the
-// map's two layers (clouds.rs, clouds_noise.wgsl).
+// map's three layers (clouds.rs, clouds_noise.wgsl).
 @group(1) @binding(1) var cloud_noise: texture_3d<f32>;
 @group(1) @binding(2) var cloud_sampler: sampler;
 @group(1) @binding(7) var cloud_detail: texture_3d<f32>;
@@ -151,12 +151,13 @@ fn cloud_cells_small(xz: vec2<f32>, billow: f32) -> f32 {
 }
 
 // A kind's field at a column of map `pl`: its fields by their weights
-// (`place`), broken into cloudlets by the small `cells` as much as its
+// (`place`; `great` its great heaps, the storm cells for a kind that
+// spreads an anvil), broken into cloudlets by the small `cells` as much as its
 // `more.z` says, about their mean, so the cloudlets cover what the cover
 // says. (Taken off the field whole, they left an altocumulus at half cover
 // a few scattered flecks.)
-fn cloud_field(place: vec4<f32>, more: vec4<f32>, pl: CloudPlace, cells: f32) -> f32 {
-  let field = dot(place, vec4<f32>(pl.a.r, pl.a.g, pl.b.g, pl.b.b)) / max(place.x + place.y + place.z + place.w, 1e-3);
+fn cloud_field(place: vec4<f32>, more: vec4<f32>, pl: CloudPlace, cells: f32, great: f32) -> f32 {
+  let field = dot(place, vec4<f32>(pl.a.r, pl.a.g, pl.b.g, great)) / max(place.x + place.y + place.z + place.w, 1e-3);
   return field - more.z * 0.6 * (0.55 - cells);
 }
 
@@ -218,13 +219,24 @@ fn cloud_column(layer: u32, at: vec3<f32>, exact: bool) -> CloudColumn {
   // the kind whose clouds are there (by the share alone, a storm tower's
   // height mixed into a fair cumulus' field drew a wall along the edge, and
   // two kinds' numbers mixed into one place a band neither kind stood in).
-  let share_field = cloud_share(pl.a.b, l2.z);
+  // A kind that spreads an anvil stands on the storm cells in place of the
+  // great heaps, and takes its share of the layer where they are strongest
+  // (by the kinds' patches, a storm's tower was cut along their edges into
+  // narrow columns, a crowd of them standing a few kilometres apart).
+  let anvils = vec2<f32>(cloud_row(layer, 6u).w, cloud_row(layer, 11u).w);
+  var storms = 0.0;
+  var kinds = pl.a.b;
+  if (max(anvils.x, anvils.y) > 0.0) {
+    storms = textureSampleLevel(cloud_map, cloud_sampler, xz / cloud_period(), 2, 0.0).r;
+    kinds = select(storms, 1.0 - storms, anvils.y > 0.0);
+  }
+  let share_field = cloud_share(kinds, l2.z);
   var cells = 1.0;
   if (max(cloud_row(layer, 9u).z, cloud_row(layer, 14u).z) > 0.0) {
     cells = cloud_cells_small(at.xz, mix(cloud_row(layer, 8u).w, cloud_row(layer, 13u).w, share_field));
   }
-  let first = max(cloud_field(cloud_row(layer, 7u), cloud_row(layer, 9u), pl, cells), 0.0);
-  let second = max(cloud_field(cloud_row(layer, 12u), cloud_row(layer, 14u), pl, cells), 0.0);
+  let first = max(cloud_field(cloud_row(layer, 7u), cloud_row(layer, 9u), pl, cells, select(pl.b.b, storms, anvils.x > 0.0)), 0.0);
+  let second = max(cloud_field(cloud_row(layer, 12u), cloud_row(layer, 14u), pl, cells, select(pl.b.b, storms, anvils.y > 0.0)), 0.0);
   let share = share_field * second / max(share_field * second + (1.0 - share_field) * first, 1e-4);
   let field = mix(first, second, share);
   let k = cloud_kind(layer, share);
@@ -244,9 +256,9 @@ fn cloud_column(layer: u32, at: vec3<f32>, exact: bool) -> CloudColumn {
   let towers = k.place.w / max(k.place.y + k.place.w, 1e-3);
   let life = mix(small.x, great.x, towers);
   let shrink = living * heaped * (1.2 * edge * (1.0 - life) - 0.25 * edge);
-  // A storm's towers stand wider than its cover says of the sky round them:
-  // kilometres across where its kind stands.
-  let cover = min(l0.x + 0.2 * min(k.dome.w, 1.0), 1.0);
+  // A storm's tower stands a little wider than its cover says of the sky
+  // round it, a cell's whole core.
+  let cover = min(l0.x + 0.1 * min(k.dome.w, 1.0), 1.0);
   // A tall heap rises as a stack of bubbles: its side swells out and draws
   // in by the shape noise some kilometre round and less tall, so a tower
   // stands as heaped lumps a kilometre across. (By the field's contour
@@ -285,7 +297,7 @@ fn cloud_column(layer: u32, at: vec3<f32>, exact: bool) -> CloudColumn {
   let out = 1.0 - inside;
   let top = girth + (height - girth) * pow(max(1.0 - out * out, 0.0), 1.0 / k.dome.x);
   // A storm's towers reach the layer's top and spread under it into an
-  // anvil streaming downwind: over the column, the great heaps read at four
+  // anvil streaming downwind: over the column, the storm cells read at four
   // points upwind of it (none without a wind), each farther and more
   // blurred than the last and counting for less, so the anvil is a wedge
   // that leaves its tower's top and widens and thins downwind for some
@@ -305,8 +317,8 @@ fn cloud_column(layer: u32, at: vec3<f32>, exact: bool) -> CloudColumn {
     for (var i = 0; i < 4; i++) {
       let f = f32(i);
       let uv = (xz - downwind * reach * f) / cloud_period();
-      let wide = textureSampleLevel(cloud_map, cloud_sampler, uv, 1, 2.0 + 0.7 * f).b * mix(1.0, great.x, living);
-      spread = max(spread, (wide - stand + 0.25 - 0.04 * f) / (0.2 + 0.05 * f));
+      let wide = textureSampleLevel(cloud_map, cloud_sampler, uv, 2, 2.0 + 0.7 * f).r * mix(1.0, great.x, living);
+      spread = max(spread, (wide - stand + 0.1 - 0.04 * f) / (0.2 + 0.05 * f));
     }
     spread = smoothstep(0.0, 1.0, spread);
     anvil = vec3<f32>(spread, room * 0.98, room * (0.05 + 0.15 * spread));
@@ -329,6 +341,17 @@ const CLOUD_SIDE: f32 = 1.0;
 fn cloud_ease(x: f32) -> f32 {
   let t = clamp(x, 0.0, 1.0);
   return t * (2.0 - t);
+}
+
+// The heights (lo, hi) the cloud of `col` stands between in its column, its
+// envelope and its anvil (lo over hi: none): where cloud_profile is not 0.
+fn cloud_column_span(col: CloudColumn) -> vec2<f32> {
+  var span = vec2<f32>(1e9, -1e9);
+  if (col.inside > 0.0) { span = vec2<f32>(col.low, col.low + col.top); }
+  if (col.anvil.x > 0.0) {
+    span = vec2<f32>(min(span.x, col.low + col.anvil.y - col.anvil.z), max(span.y, col.low + col.anvil.y));
+  }
+  return span;
 }
 
 // How far the column's cloud stands over its low, at `y` metres over it.
@@ -563,7 +586,11 @@ fn cloud_density_in(layer: u32, at: vec3<f32>, texel: f32, fine: bool) -> vec2<f
 // the same of the envelope without its billows, z its density (of the
 // layer's) where whole.
 fn cloud_edge_in(layer: u32, at: vec3<f32>, texel: f32) -> vec3<f32> {
-  let col = cloud_column(layer, at, false);
+  return cloud_edge_of(layer, cloud_column(layer, at, false), at, texel);
+}
+
+// cloud_edge_in of the column `col` read at `at`.
+fn cloud_edge_of(layer: u32, col: CloudColumn, at: vec3<f32>, texel: f32) -> vec3<f32> {
   let y = at.y - col.low;
   let profile = cloud_profile(col, y);
   let up = cloud_up(col, y);

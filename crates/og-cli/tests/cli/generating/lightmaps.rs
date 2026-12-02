@@ -24,7 +24,7 @@ fn lightmap_bakes_roundtrip_typed_sources_and_module_ownership() {
     );
     write(
         "content/room.ts",
-        "import {file,ref} from '@origingame/engine/author';export default file.scene({hlod:{size:16,error:0.25,texels:64},entities:[{name:'north',model:ref('base/box'),static:true,components:{'og.Transform':{position:[1,0,1]}}},{name:'south',model:ref('base/box'),static:true,components:{'og.Transform':{position:[3,0,1]}}},{name:'probe',components:{'og.Volume':{size:[2,1,1]},'og.LightVolume':{spacing:1}}}]});",
+        "import {file,ref} from '@origingame/engine/author';export default file.scene({hlod:{size:16,error:0.25,texels:64},entities:[{name:'north',model:ref('base/box'),static:true,components:{'og.Transform':{position:[1,0,1]}}},{name:'south',model:ref('base/box'),static:true,components:{'og.Transform':{position:[3,0,1]}}},{name:'probe',components:{'og.Volume':{size:[2,1,1]},'og.IrradianceRegion':{spacing:1}}}]});",
     );
     let run = |args: &[&str]| {
         og().args(args)

@@ -23,6 +23,7 @@ pub(crate) struct WavesGpu {
     pub stats: [f32; 4],
     pub tail: [f32; 4],
     pub trains: [f32; 4],
+    pub shore: [f32; 4],
     pub clip: [f32; 4],
     pub rect: [f32; 4],
     pub rect_axis: [f32; 4],
@@ -114,6 +115,7 @@ pub(super) fn body_block(
                     t.amplitude,
                     Ocean::train_phase(t, frame.seconds),
                 ];
+                g.shore = [shore.origin.x, shore.origin.y, 0.0, 0.0];
             }
             let sea = field.map_or_else(|| SeaSpectrum::of(&s.state), |f| f.sea);
             (sea, 1.0)

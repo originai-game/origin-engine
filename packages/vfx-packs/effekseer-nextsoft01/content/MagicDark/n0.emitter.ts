@@ -185,5 +185,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-nextsoft01/textures/ShadowEye"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });

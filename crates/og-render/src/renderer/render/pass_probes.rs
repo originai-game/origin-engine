@@ -75,12 +75,12 @@ impl Renderer {
                 b: c.z as f64,
                 a: 1.0,
             },
-            Background::Sky | Background::Procedural { .. } => wgpu::Color::BLACK,
+            Background::Sky | Background::Procedural => wgpu::Color::BLACK,
         };
         let sky = match scene.lighting.background() {
             _ if scene.atmosphere.clouds.is_some() => self.sky.sky_look_pipeline.get(),
             Background::Sky => self.sky.sky_pipeline.get(),
-            Background::Procedural { .. } => self.sky.sky_look_pipeline.get(),
+            Background::Procedural => self.sky.sky_look_pipeline.get(),
             Background::Color(_) => None,
         };
         for (d, &(slot, _)) in probe_frame.due.iter().enumerate() {

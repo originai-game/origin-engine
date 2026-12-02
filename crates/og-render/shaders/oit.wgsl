@@ -7,9 +7,12 @@
 // Every transparent fragment of a frame is accumulated here, in both
 // transparency modes: into `accum` (RGBA16F, added) its premultiplied
 // colour and alpha times its weight, into `reveal` (R16F, multiplied) the
-// share of what lies behind that it lets through. The linked-list mode
-// also keeps the fragment in its pixel's nodes (oit_arena.wgsl) and uses
-// these only where the pixel ran out of nodes (oit_resolve.wgsl).
+// share of what lies behind that it lets through, and into `emit` (added,
+// unweighted) the light an effect gives off (fx_look.wgsl `FxOut.emit`),
+// which the resolve dims by the tail's transmittance in front of it. The
+// linked-list mode also keeps the fragment in its pixel's nodes
+// (oit_arena.wgsl, premultiplied) and uses these only where the pixel ran
+// out of nodes (oit_resolve.wgsl).
 
 // Set by a lit module's OIT entry points before shading: the screen's
 // AO and contact shadows are the opaque surface's behind the fragment,
@@ -25,12 +28,14 @@ override OIT_KEY: bool = false;
 // What a fragment adds to the OIT pass's targets: `accum` the weighted
 // tail's colour and alpha times weight, `reveal` the transmittances the
 // tail (r) and the front layer (g) multiply in, `front` the front layer's
-// premultiplied colour and alpha (oit_arena.wgsl `oit_hybrid`). A fragment
-// adds to the tail or to the front, never both.
+// premultiplied colour and alpha (oit_arena.wgsl `oit_hybrid`) and the
+// light added in front of it, `emit` the light added behind it (rgb). A
+// fragment covers in the tail or in the front, never both.
 struct OitOutput {
   @location(0) accum: vec4<f32>,
   @location(1) reveal: vec2<f32>,
   @location(2) front: vec4<f32>,
+  @location(3) emit: vec4<f32>,
 };
 
 // The weight of a fragment of `alpha` at window depth `depth`
@@ -52,15 +57,32 @@ fn oit_weighted(color: vec4<f32>, depth: f32) -> OitOutput {
   return OitOutput(
     vec4<f32>(premultiplied, alpha) * oit_weight(alpha, depth),
     vec2<f32>(alpha, 0.0),
+    vec4<f32>(0.0),
     vec4<f32>(0.0));
 }
 
-// The same fragment as the pixel's front layer: composited exactly over
-// the weighted tail in the resolve (oit_resolve.wgsl).
+// A premultiplied fragment `p` (its light, its alpha) as the pixel's front
+// layer: composited exactly over the weighted tail in the resolve
+// (oit_resolve.wgsl).
+fn oit_front_premultiplied(p: vec4<f32>) -> OitOutput {
+  let alpha = clamp(p.a, 0.0, 1.0);
+  let light = clamp(p.rgb, vec3<f32>(0.0), vec3<f32>(64.0));
+  return OitOutput(vec4<f32>(0.0), vec2<f32>(0.0, alpha), vec4<f32>(light, alpha), vec4<f32>(0.0));
+}
+
+// A straight-coloured fragment as the pixel's front layer.
 fn oit_front(color: vec4<f32>) -> OitOutput {
-  let alpha = clamp(color.a, 0.0, 1.0);
-  let premultiplied = clamp(color.rgb * alpha, vec3<f32>(0.0), vec3<f32>(64.0));
-  return OitOutput(vec4<f32>(0.0), vec2<f32>(0.0, alpha), vec4<f32>(premultiplied, alpha));
+  return oit_front_premultiplied(vec4<f32>(color.rgb * clamp(color.a, 0.0, 1.0), color.a));
+}
+
+// An effect's fragment (fx_look.wgsl `FxOut`: `over` the straight colour
+// of what it covers, `over.a` its coverage; `emit` the light it adds) in
+// the weighted tail: its cover weighted as any fragment's, its light added
+// whole, which the resolve dims by the tail's transmittance.
+fn oit_weighted_fx(over: vec4<f32>, emit: vec3<f32>, depth: f32) -> OitOutput {
+  var o = oit_weighted(over, depth);
+  o.emit = vec4<f32>(clamp(emit, vec3<f32>(0.0), vec3<f32>(64.0)), 0.0);
+  return o;
 }
 
 // FNV-1a over a word.

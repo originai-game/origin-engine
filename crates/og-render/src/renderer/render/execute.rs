@@ -134,7 +134,10 @@ impl Renderer {
             // caster skipped is drawn again.
             let shadow = matches!(
                 pass,
-                FramePass::Cascade(_) | FramePass::LocalFace(_) | FramePass::Shelter
+                FramePass::Cascade(_)
+                    | FramePass::FarShadow
+                    | FramePass::LocalFace(_)
+                    | FramePass::Shelter
             );
             let _skipping = (pass.redrawn() || shadow).then(crate::deferred::Skipping::open);
             match pass {

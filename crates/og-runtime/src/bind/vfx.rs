@@ -3,7 +3,7 @@
 //! the `og.vfx` system, which runs each playing og.Vfx's gameplay side
 //! (og.VfxEvent, shakes, sounds, flipbook sprites, the despawn at the end).
 //! What an instance cues at a tick is og_bundle::vfx's answer
-//! (`Vfx::cues`); what it draws is extracted by `crate::bind::vfx`.
+//! (`Vfx::cues`); what it draws is extracted by `crate::present::vfx`.
 //!
 //! og.Vfx and og.VfxEvent are lazy (`crate::engine::lazy`): a world that never names
 //! them keeps its type table and hash, and has no og.vfx system.
@@ -14,7 +14,7 @@ use glam::Vec3;
 use og_bundle::vfx::{Vfx, VfxCue, VfxKind, VfxShape};
 use og_core::{Error, ErrorKind, IdMap};
 use og_ecs::{Entity, QueryDesc, SchemaId, SystemContext, SystemDesc, World};
-use og_render::{EffectMaterial, EffectMaterialHandle, EmitterHandle, MeshHandle, ParticleBlend};
+use og_render::{EffectMaterial, EffectMaterialHandle, EmitterHandle, FxLook, MeshHandle};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
@@ -767,7 +767,7 @@ fn system(
                     let el = &fx.elements[element];
                     let (
                         VfxKind::Flipbook {
-                            size, color, blend, ..
+                            size, color, look, ..
                         },
                         Link::Flipbook {
                             sheet,
@@ -793,7 +793,7 @@ fn system(
                         "facing": "camera",
                         "color": { "r": c.x, "g": c.y, "b": c.z },
                         "opacity": color[3],
-                        "blend": if *blend == ParticleBlend::Additive { "additive" } else { "alpha" },
+                        "blend": if matches!(look, FxLook::Emissive { opacity, .. } if *opacity < 0.5) { "additive" } else { "alpha" },
                         "layers": layers,
                     });
                     let at = json!({ "position": { "x": o.x, "y": o.y, "z": o.z } });

@@ -77,5 +77,5 @@ export default file.particles({
   "texture": {
     "$ogRef": "base/vfx/effekseer-tktk01/textures/Shock_wave001"
   },
-  "blend": "additive"
+  "look": {"kind": "emissive"}
 });
