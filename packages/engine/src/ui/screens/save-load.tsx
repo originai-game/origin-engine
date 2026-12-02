@@ -4,7 +4,7 @@ import { Art } from "../controls/art";
 import { Badge } from "../controls/badge";
 import { Button } from "../controls/button";
 import { AdaptiveSplit } from "../layout/adaptive-split";
-import { ScreenHeader } from "../layout/screen-chrome";
+import { ScreenFooter, ScreenHeader } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./save-load.en.strings.ts";
 
@@ -36,11 +36,21 @@ export interface SaveLoadScreenProps {
 /**
  * Saving or loading: the slots with their title, place, time played, date
  * and thumbnail (autosaves marked, empty slots offered for a new save), the
- * selected one's preview, and Save or Load and Delete. The game writes the
- * saves.
+ * selected one's preview, and Save; confirm on the selected filled slot
+ * loads it, and Delete is the footer's hint on `details` while a filled
+ * slot is selected. The game writes the saves.
  */
 export function SaveLoadScreen(props: SaveLoadScreenProps) {
   const selectedFull = () => props.slots.some((s) => s.id === props.selected && !s.empty);
+  const loading = () => props.mode !== "save" && props.onLoad !== undefined;
+  const remove = (e: UiEvent) => {
+    if (selectedFull()) props.onDelete?.(e);
+  };
+  // Confirm on the selected filled slot loads it; on any other slot it selects that one.
+  const press = (e: UiEvent, id: string) => {
+    if (loading() && id === props.selected && selectedFull()) props.onLoad?.(e, id);
+    else props.onSelect?.(e, id);
+  };
   return (
     <ScreenStage
       stageClass="@container/save-load-stage"
@@ -48,13 +58,22 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
       glass
       class={props.class}
       mainClass="@container/save-load-body @Layout.fill"
-      onAction={{ back: (e) => props.onBack?.(e) }}
+      onAction={{ back: (e) => props.onBack?.(e), details: remove }}
       header={() => (
         <ScreenHeader
           title={props.mode === "save" ? t("screen.save-load.saveTitle") : t("screen.save-load.loadTitle")}
           onBack={props.onBack}
           backLabel={t("screen.common.back")}
           divider
+        />
+      )}
+      footer={() => (
+        <ScreenFooter
+          hints={[
+            { action: "confirm", label: loading() && selectedFull() ? t("screen.save-load.load") : t("screen.common.select") },
+            { action: "back", label: t("screen.common.back") },
+            ...(props.onDelete && selectedFull() ? [{ action: "details", label: t("screen.save-load.delete"), onPress: remove }] : []),
+          ]}
         />
       )}
     >
@@ -72,7 +91,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                     role="option"
                     selected={s().id === props.selected}
                     class={`relative flex-row group/slot text-fg transition duration-control items-center gap-x-4 p-2 hover:bg-surface-hover focus-visible:@Focus.ring data-empty-slot:justify-center data-empty-slot:min-h-xxl data-selected:inset-ring-regular data-selected:inset-ring-accent ${s().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
-                    onPress={(e) => props.onSelect?.(e, s().id)}
+                    onPress={(e) => press(e, s().id)}
                     tabIndex={0}
                     data-selected={s().id === props.selected}
                     data-empty-slot={s().empty}
@@ -167,22 +186,8 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
             <Show when={props.preview}>
               <View class="@max-md:hidden">{props.preview?.()}</View>
             </Show>
-            <View class="flex-row flex-wrap justify-end mt-auto pt-3 gap-2 @max-md:pt-0">
-              <Show when={props.onDelete}>
-                <Button variant="danger" class="@Layout.action.intrinsic w-action" disabled={!selectedFull()} onPress={(e) => { if (selectedFull()) props.onDelete?.(e); }} onAction={{ details: (e) => { if (selectedFull()) props.onDelete?.(e); } }}>
-                  <Text>{t("screen.save-load.delete")}</Text>
-                </Button>
-              </Show>
-              <Show
-                when={props.mode === "save"}
-                fallback={
-                  <Show when={props.slots.length > 0 && props.onLoad}>
-                    <Button variant="primary" class="@Layout.action.intrinsic w-action" disabled={!selectedFull()} onPress={(e) => { if (selectedFull()) props.onLoad?.(e); }}>
-                      <Text>{t("screen.save-load.load")}</Text>
-                    </Button>
-                  </Show>
-                }
-              >
+            <Show when={props.mode === "save"}>
+              <View class="flex-row flex-wrap justify-end mt-auto pt-3 gap-2 @max-md:pt-0">
                 <Show when={props.onNewSlot}>
                   <Button class="@Layout.action.intrinsic w-action" onPress={(e) => props.onNewSlot?.(e)}>
                     <Text>{t("screen.save-load.new")}</Text>
@@ -193,8 +198,8 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                     <Text>{t("screen.save-load.save")}</Text>
                   </Button>
                 </Show>
-              </Show>
-            </View>
+              </View>
+            </Show>
           </Scroll>
         )}
       />

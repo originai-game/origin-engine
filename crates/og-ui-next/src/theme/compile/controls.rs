@@ -197,6 +197,66 @@ pub(super) fn controls(look: &Look, set: &mut impl FnMut(&str, String)) {
             "px-2 py-0.5 {c} rounded-control bg-surface-raised text-xs font-bold tabular-nums text-fg shadow-float inset-ring-hairline inset-ring-border"
         ),
     );
+    // The option cycle (`‹ High ›`): its arrows are the theme's small press
+    // targets (a keycap, a lipped button, a lit chevron), its pips its slider's dots.
+    set(
+        "OptionCycle.frame",
+        format!(
+            "gap-1 min-h-control px-0.5 {c} rounded-control text-fg {step_t} hover:bg-hover disabled:text-fg-subtle disabled:opacity-50"
+        ),
+    );
+    let arrow_box = format!("flex items-center justify-center size-control shrink-0 {c}");
+    set(
+        "OptionCycle.arrow",
+        match (look.frame, look.material) {
+            (FrameKind::Lipped, MaterialKind::Flat) => format!(
+                "{arrow_box} rounded-control bg-surface-raised text-fg border-regular border-border-strong shadow-key {step_t} hover:bg-accent-surface active:translate-y-px active:shadow-none group-focus-visible/cycle:border-accent disabled:opacity-40"
+            ),
+            (FrameKind::Lipped, _) => format!(
+                "{arrow_box} rounded-capsule bg-linear-to-b from-surface-raised to-layer-3 surface-lip text-fg inset-ring-hairline inset-ring-border-strong shadow-key {step_t} hover:brightness-110 active:scale-press group-focus-visible/cycle:inset-ring-accent disabled:opacity-40"
+            ),
+            (_, MaterialKind::Pixel) => format!(
+                "{arrow_box} rounded-control bg-key-lo text-key-fg border-regular border-border-strong shadow-key {step_t} hover:bg-accent-surface active:translate-y-px active:shadow-none group-focus-visible/cycle:border-accent disabled:opacity-40"
+            ),
+            (_, MaterialKind::Wood) => format!(
+                "{arrow_box} rounded-control text-gold {step_t} hover:text-gold-hi hover:bg-gold/12 active:bg-gold/20 active:scale-press group-focus-visible/cycle:text-gold-hi disabled:text-fg-subtle disabled:opacity-40"
+            ),
+            (FrameKind::Line, _) => format!(
+                "{arrow_box} rounded-control text-accent-ink {step_t} hover:bg-accent/15 hover:shadow-glow-sm hover:shadow-accent/40 active:bg-accent/25 active:scale-press disabled:text-fg-subtle disabled:opacity-40"
+            ),
+            (FrameKind::Edge, _) => format!(
+                "{arrow_box} rounded-control text-fg-muted {step_t} hover:text-accent-ink hover:bg-accent-hi/12 active:bg-accent-hi/20 active:scale-press group-focus-visible/cycle:text-accent-ink disabled:text-fg-subtle disabled:opacity-40"
+            ),
+            (FrameKind::Gilt, _) => format!(
+                "{arrow_box} rounded-control text-gold {step_t} hover:text-gold-hi hover:bg-gold/15 active:bg-gold/25 active:scale-press group-focus-visible/cycle:text-gold-hi disabled:text-fg-subtle disabled:opacity-40"
+            ),
+            _ => format!(
+                "{arrow_box} rounded-control text-fg-muted {step_t} hover:text-fg hover:bg-hover active:bg-pressed active:scale-press group-focus-visible/cycle:text-accent-ink disabled:text-fg-subtle disabled:opacity-40"
+            ),
+        },
+    );
+    set(
+        "OptionCycle.value",
+        format!("text-base {label_type} text-center leading-tight"),
+    );
+    let pip_shape = if look.is_pixel {
+        "corner-pixel rounded-control"
+    } else {
+        "rounded-capsule"
+    };
+    set(
+        "OptionCycle.pip",
+        format!("size-dot {pip_shape} bg-fg-subtle/45 {step_t}"),
+    );
+    set(
+        "OptionCycle.pip.on",
+        match (look.frame, look.material) {
+            (_, MaterialKind::Wood) | (FrameKind::Gilt, _) => "bg-gold".into(),
+            (FrameKind::Edge, _) => "bg-accent-hi".into(),
+            _ if look.has_glow => "bg-accent shadow-glow-sm shadow-accent".into(),
+            _ => "bg-accent".into(),
+        },
+    );
     set(
         "Tab.item",
         format!(

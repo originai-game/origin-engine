@@ -4,6 +4,7 @@ export default file.strings({
   "direction": "ltr",
   "entries": {
     "screen.common.back": "Back",
+    "screen.common.select": "Select",
     "screen.save-load.Played": "{s_played}",
     "screen.save-load.auto": "Auto",
     "screen.save-load.delete": "Delete",

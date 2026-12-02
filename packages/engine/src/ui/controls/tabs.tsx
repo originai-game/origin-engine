@@ -98,12 +98,14 @@ export interface TabsProps extends TabsOptions, HostProps {
  */
 export function Tabs(props: TabsProps): UiChild {
   const isScrollable = () => (props.orientation ?? "horizontal") === "horizontal" && props.scrollable !== false;
+  // The strip is content-tall (`grow-0`), not a viewport that grows into a
+  // column's free height: its document stretches the tray to its height.
   return (
     <Show
       when={isScrollable()}
       fallback={<TabsPrimitive.Root {...props} />}
     >
-      <Scroll scrollbar={false} class={`max-w-full mask-scroll-x ${props.class ?? ""}`} contentClass="flex-row items-stretch py-xxs">
+      <Scroll scrollbar={false} class={`grow-0 max-w-full mask-scroll-x ${props.class ?? ""}`} contentClass="flex-row items-stretch py-xxs">
         <TabsPrimitive.Root {...props} class="w-fit min-w-full" />
       </Scroll>
     </Show>

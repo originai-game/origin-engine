@@ -10,6 +10,7 @@ pub(super) fn chrome(look: &Look, set: &mut impl FnMut(&str, String)) {
         chip_radius,
         label_type,
         plate_surface,
+        step_t,
         ..
     } = look;
     // The hint bar and the input glyph keycap.
@@ -38,6 +39,37 @@ pub(super) fn chrome(look: &Look, set: &mut impl FnMut(&str, String)) {
     };
     set("Hint.bar", hint_bar.clone());
     set("HintBar.frame", hint_bar);
+
+    // A hint a pointer presses: the plain hint at rest, lit in the bar's own accent.
+    let hint_lit = match (look.frame, look.material) {
+        (FrameKind::Edge, _) => {
+            "hover:bg-accent-hi/12 hover:text-accent-ink active:bg-accent-hi/20 active:scale-press"
+        }
+        (FrameKind::Line, _) => {
+            "hover:bg-accent/15 hover:text-accent-ink hover:shadow-glow-sm hover:shadow-accent/40 active:bg-accent/25 active:scale-press"
+        }
+        (_, MaterialKind::Wood) => {
+            "hover:bg-gold/15 hover:text-gold-hi active:bg-gold/25 active:scale-press"
+        }
+        (_, MaterialKind::Pixel) => {
+            "hover:bg-accent-surface hover:text-accent-ink active:bg-pressed"
+        }
+        (FrameKind::Lipped, _) => {
+            "hover:bg-accent-surface hover:text-accent-ink active:bg-pressed active:scale-press"
+        }
+        (FrameKind::Gilt, _) => {
+            "hover:bg-gold/15 hover:text-gold-hi active:bg-gold/25 active:scale-press"
+        }
+        _ => "hover:bg-hover active:bg-pressed active:scale-press",
+    };
+    let hint_radius = match (look.frame, look.material) {
+        (FrameKind::Lipped, MaterialKind::Plastic) => "rounded-capsule",
+        _ => "rounded-control",
+    };
+    set(
+        "HintBar.action",
+        format!("-mx-2 -my-1 px-2 py-1 {c} {hint_radius} {step_t} {hint_lit}"),
+    );
 
     let keycap = match (look.frame, look.material) {
         (FrameKind::Edge, _) => format!(

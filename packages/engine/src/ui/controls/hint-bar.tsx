@@ -1,33 +1,75 @@
-import { For, Text, View, packClass } from "@origingame/engine/ui";
+import { For, Show, Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 
+/** One hint: an input action's glyph and the words for what it does here. */
+export interface HintEntry {
+  /** The input action whose binding it shows (confirm, back, tabNext, details); left out on a hint only a pointer presses (Revert). */
+  action?: string | undefined;
+  /** What it does here (Select, Apply). */
+  label: string;
+  /** Makes the hint a button a mouse or finger presses, doing what its action does (the screen answers the action itself). */
+  onPress?: ((e: UiEvent) => void) | undefined;
+}
+
 export interface HintBarProps {
-  /** The hints, in order: each an input action (confirm, back, tabNext) and the words for what it does here. */
-  hints: ReadonlyArray<{ action: string; label: string }>;
+  /** The hints, in order. */
+  hints: ReadonlyArray<HintEntry>;
   /** Classes after its own (its placement). */
   class?: string | undefined;
 }
 
 /**
- * The footer of input hints a full-screen built-in shows (A Select · B Back):
- * consumes `HintBar.frame` and `Hint.item` so every theme (Fantasy, Pixel,
- * Cartoon, Neon, Anime, Candy, Default) styles it cohesively. Hidden on touch.
+ * The footer of input hints a full-screen built-in shows (A Select · B
+ * Back), dressed by `HintBar.frame` and `Hint.item`. A hint with `onPress`
+ * is also a button (`HintBar.action`: the same at rest, lit while hovered
+ * or pressed). On touch only those stay, without their glyph; a bar with
+ * none hides.
  */
 export function HintBar(props: HintBarProps) {
+  const pressable = () => props.hints.some((h) => h.onPress);
   return (
-    <View class={`pointer-events-none pointer-coarse:hidden ${packClass("Hint", "bar")} ${packClass("HintBar", "frame")} ${props.class ?? ""}`}>
+    <View class={`pointer-events-none ${pressable() ? "" : "pointer-coarse:hidden"} ${packClass("Hint", "bar")} ${packClass("HintBar", "frame")} ${props.class ?? ""}`}>
       <For each={props.hints}>
         {(h) => (
-          <View class={packClass("Hint", "item")}>
-            <InputGlyph action={h().action} size="lg" />
-            <Text class="whitespace-nowrap">{h().label}</Text>
-          </View>
+          <Show
+            when={h().onPress}
+            fallback={
+              <View class={`pointer-coarse:hidden ${packClass("Hint", "item")}`}>
+                <Show when={h().action}>
+                  <InputGlyph action={h().action} size="lg" />
+                </Show>
+                <Text class="whitespace-nowrap">{h().label}</Text>
+              </View>
+            }
+          >
+            <View
+              role="button"
+              label={h().label}
+              class={`pointer-events-auto ${packClass("Hint", "item")} ${packClass("HintBar", "action")}`}
+              onPress={(e) => h().onPress?.(e)}
+            >
+              <Show when={h().action}>
+                <InputGlyph class="pointer-coarse:hidden" action={h().action} size="lg" />
+              </Show>
+              <Text class="whitespace-nowrap">{h().label}</Text>
+            </View>
+          </Show>
         )}
       </For>
     </View>
   );
 }
 
+const press = () => {};
+
 export const fixtures: Record<string, Partial<HintBarProps>> = {
   default: { hints: [{ action: "confirm", label: "Select" }, { action: "back", label: "Back" }] },
+  pressable: {
+    hints: [
+      { action: "confirm", label: "Select" },
+      { action: "details", label: "Apply", onPress: press },
+      { label: "Revert", onPress: press },
+      { action: "back", label: "Back" },
+    ],
+  },
 };

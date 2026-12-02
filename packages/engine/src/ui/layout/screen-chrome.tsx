@@ -1,7 +1,7 @@
 import { Icon, Show, Text, View, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../controls/button";
 import { Divider } from "../controls/divider";
-import { HintBar } from "../controls/hint-bar";
+import { HintBar, type HintEntry } from "../controls/hint-bar";
 import { IconButton } from "../controls/icon-button";
 
 export interface ScreenHeaderProps {
@@ -90,8 +90,8 @@ export function ScreenHeader(props: ScreenHeaderProps): UiChild {
 }
 
 export interface ScreenFooterProps {
-  /** Input hints rendered via `HintBar` (automatically hidden on coarse touch pointers). */
-  hints?: ReadonlyArray<{ action: string; label: string }> | undefined;
+  /** Input hints rendered via `HintBar` (on coarse touch pointers only the pressable ones show). */
+  hints?: ReadonlyArray<HintEntry> | undefined;
   /** Secondary metadata (version, build tag, count) on the leading/middle side. */
   meta?: UiChild | (() => UiChild) | undefined;
   /** Primary/secondary footer action buttons aligned to the trailing edge. */

@@ -186,6 +186,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "flex-row items-center gap-x-2",
     ),
     (
+        "HintBar.action",
+        "a hint a mouse or a finger can press (Apply, Delete): over Hint.item, the same words at rest, lit while hovered or pressed",
+        "-mx-2 -my-1 px-2 py-1 rounded-control transition duration-instant hover:bg-hover active:bg-pressed active:scale-press",
+    ),
+    (
         "Celebrate.heading",
         "the heading's optional plate and entrance after the level badge",
         "animate-[zoom_320ms_280ms]",

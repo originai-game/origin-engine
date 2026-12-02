@@ -212,6 +212,32 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "px-2 py-0.5 rounded-control bg-surface-raised text-xs font-bold tabular-nums text-fg shadow-float inset-ring-hairline inset-ring-border",
     ),
     (
+        "OptionCycle.frame",
+        "an option cycle (OptionCycle, a console game's `‹ High ›`): the stop around its arrows and value; disabled: greyed",
+        "gap-1 min-h-control px-0.5 rounded-control text-fg transition duration-instant hover:bg-hover disabled:text-fg-subtle disabled:opacity-50",
+    ),
+    (
+        "OptionCycle.arrow",
+        "an option cycle's previous or next arrow, which a pointer presses: muted until hovered, lit while the cycle has the focus",
+        "flex items-center justify-center size-control shrink-0 rounded-control text-fg-muted transition duration-instant hover:text-fg hover:bg-hover active:bg-pressed active:scale-press group-focus-visible/cycle:text-accent-ink disabled:text-fg-subtle disabled:opacity-40",
+    ),
+    (
+        "OptionCycle.value",
+        "an option cycle's chosen option, between its arrows",
+        "text-base font-semibold text-center leading-tight",
+    ),
+    (
+        "OptionCycle.pips",
+        "the row of pips under an option cycle's value, one per option (eight or fewer)",
+        "flex-row items-center justify-center gap-1",
+    ),
+    (
+        "OptionCycle.pip",
+        "one option's pip under an option cycle's value",
+        "size-dot rounded-capsule bg-fg-subtle/45 transition duration-instant",
+    ),
+    ("OptionCycle.pip.on", "the chosen option's pip", "bg-accent"),
+    (
         "NumberInput.frame",
         "a number input's box, around its field and steppers",
         "flex-row items-center rounded-field bg-well inset-ring-hairline inset-ring-well-rim focus-within:inset-ring-regular focus-within:inset-ring-accent disabled:opacity-50",

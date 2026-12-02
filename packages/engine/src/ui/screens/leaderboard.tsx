@@ -129,7 +129,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
     >
       <Tabs
         variant="pills"
-        class={`w-fit max-w-full mx-auto @max-reflow/leaderboard-body:w-full ${packClass("Plate", "frame", "tight")}`}
+        class="w-fit max-w-full mx-auto @max-reflow/leaderboard-body:w-full"
         label={t("screen.leaderboard.title")}
         value={props.tab}
         onValueChange={(v, d) => props.onTab?.(d.event!, v)}

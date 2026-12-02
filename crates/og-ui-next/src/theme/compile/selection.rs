@@ -9,6 +9,7 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
         c,
         btn_radius,
         panel_surface,
+        step_t,
         ..
     } = look;
     match look.selection {
@@ -40,6 +41,11 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
                     "{c} rounded-control bg-linear-to-r from-gold/25 to-gold/5 text-fg border-s-4 border-gold shadow-glow-sm shadow-gold/30"
                 ),
             );
+            set(
+                "Settings.row",
+                format!("{c} rounded-control text-fg-muted data-current:text-fg {step_t}"),
+            );
+            set("Settings.label", "text-start font-display italic font-bold text-lg leading-tight tracking-wide text-shadow-lift text-shadow-bg".into());
         }
         SelectionKind::Sticker => {
             set("MenuList.frame", "flex-col gap-2".into());
@@ -85,6 +91,14 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
                 format!(
                     "{c} rounded-control bg-accent-surface text-fg inset-ring-regular inset-ring-accent shadow-raise"
                 ),
+            );
+            set(
+                "Settings.row",
+                format!("{c} {btn_radius} text-fg-muted data-current:text-fg {step_t}"),
+            );
+            set(
+                "Settings.label",
+                "text-start font-display font-bold text-lg leading-tight".into(),
             );
         }
         SelectionKind::Cursor => {
@@ -134,6 +148,14 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
                     "{c} rounded-control bg-gold-surface text-fg inset-ring-regular inset-ring-gold"
                 ),
             );
+            set(
+                "Settings.row",
+                format!("{c} rounded-control text-fg-muted data-current:text-fg {step_t}"),
+            );
+            set(
+                "Settings.label",
+                "text-start font-display font-bold text-lg leading-tight".into(),
+            );
         }
         SelectionKind::Underline => {
             set(
@@ -179,6 +201,11 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
                     "{c} rounded-control bg-accent-surface text-fg inset-ring-regular inset-ring-accent shadow-glow-sm shadow-accent/40"
                 ),
             );
+            set(
+                "Settings.row",
+                format!("{c} rounded-control text-fg-muted data-current:text-accent-ink {step_t}"),
+            );
+            set("Settings.label", "text-start font-display font-bold uppercase tracking-label text-base leading-tight".into());
         }
         SelectionKind::Bar => {
             set("MenuList.frame", "flex-col gap-0.5".into());
@@ -221,6 +248,13 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
                     "{c} rounded-control bg-accent-surface text-fg border-s-2 border-accent-hi"
                 ),
             );
+            set(
+                "Settings.row",
+                format!(
+                    "{c} rounded-control text-fg-muted hover:text-fg data-current:text-fg {step_t}"
+                ),
+            );
+            set("Settings.label", "text-start font-display font-bold uppercase tracking-label text-base leading-tight".into());
         }
         SelectionKind::Default => {}
     }

@@ -1,8 +1,9 @@
 import { og } from "@origingame/engine";
 import { createEffect, createSignal, For, Icon, onCleanup, Scroll, Show, Text, packClass, type UiEvent, useClock, useWorld, View, t } from "@origingame/engine/ui";
 import { Button } from "../controls/button";
+import type { HintEntry } from "../controls/hint-bar";
 import { InputGlyph } from "../controls/input-glyph";
-import { Select } from "../controls/select";
+import { OptionCycle } from "../controls/option-cycle";
 import { Slider } from "../controls/slider";
 import { Switch } from "../controls/switch";
 import { Tab, Tabs } from "../controls/tabs";
@@ -42,8 +43,10 @@ export interface SettingsScreenProps {
 }
 
 /**
- * Settings: a tab per page and its entries (toggles, ranges, choices and
- * key bindings), Apply and Revert while changes wait, and Defaults. The
+ * Settings: a tab per page and its entries (toggles, ranges, choices
+ * cycled in place and key bindings), each row drawn as the pack's menu
+ * entries are, the current one lit; the footer's hints press Defaults
+ * (`rotate`), and Apply (`details`) and Revert while changes wait. The
  * game owns every value and writes back what the events report.
  */
 export function SettingsScreen(props: SettingsScreenProps) {
@@ -67,7 +70,6 @@ export function SettingsScreen(props: SettingsScreenProps) {
       props.onRebind?.(event, id, capture.control);
     } else if (capture.cancelled) cancelBinding();
   });
-  const openChoice = createSignal("");
   const activeEntryId = createSignal("");
   const stepPage = (e: UiEvent, delta: number) => {
     const pages = props.pages;
@@ -81,6 +83,26 @@ export function SettingsScreen(props: SettingsScreenProps) {
     const list = pageEntries();
     return list.find((e) => e.id === activeEntryId()) ?? list.find((e) => e.description) ?? list[0];
   };
+  const defaults = (e: UiEvent) => {
+    if (!listening()) props.onDefaults?.(e);
+  };
+  const apply = (e: UiEvent) => {
+    if (!listening() && props.pending) props.onApply?.(e);
+  };
+  const revert = (e: UiEvent) => {
+    if (!listening() && props.pending) props.onRevert?.(e);
+  };
+  const hints = (): HintEntry[] => [
+    { action: "confirm", label: t("screen.common.select") },
+    { action: "back", label: t("screen.common.back") },
+    { action: "tabNext", label: t("screen.settings.page") },
+    ...(props.onDefaults ? [{ action: "rotate", label: t("screen.settings.defaults"), onPress: defaults }] : []),
+    ...(props.pending && props.onRevert ? [{ label: t("screen.settings.revert"), onPress: revert }] : []),
+    ...(props.pending && props.onApply ? [{ action: "details", label: t("screen.settings.apply"), onPress: apply }] : []),
+  ];
+  /** A row's two columns: its name, then its control at the trailing edge. */
+  const ROW =
+    "relative group/row @Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-6 min-h-row phone-landscape:min-h-control-sm py-1.5 phone-landscape:py-0.5 px-panel @max-reflow/settings-body:gap-x-3";
   return (
     <ScreenStage
       stageClass="@container/settings-stage"
@@ -94,14 +116,12 @@ export function SettingsScreen(props: SettingsScreenProps) {
             cancelBinding();
             return;
           }
-          if (openChoice()) {
-            openChoice.set("");
-            return;
-          }
           props.onBack?.(e);
         },
         tabPrev: (e) => stepPage(e, -1),
         tabNext: (e) => stepPage(e, 1),
+        rotate: defaults,
+        details: apply,
       }}
       header={() => (
         <ScreenHeader
@@ -111,16 +131,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
           backLabel={t("screen.common.back")}
         />
       )}
-      footer={() => (
-        <ScreenFooter
-          class="max-w-pane-lg mx-auto w-full phone-landscape:hidden"
-          hints={[
-            { action: "confirm", label: t("screen.common.select") },
-            { action: "back", label: t("screen.common.back") },
-            { action: "tabNext", label: t("screen.settings.page") },
-          ]}
-        />
-      )}
+      footer={() => <ScreenFooter class="max-w-pane-lg mx-auto w-full" hints={hints()} />}
     >
       <View class={`@Layout.fill flex-col gap-y-3 phone-landscape:gap-y-1.5 ${packClass("Panel", "frame")}`}>
         <Show when={props.page}>
@@ -148,31 +159,35 @@ export function SettingsScreen(props: SettingsScreenProps) {
             </View>
             <InputGlyph class="@Layout.content pointer-coarse:hidden" action="tabNext" size="md" />
           </View>
-          <Scroll class={`p-0 mask-scroll-y ${packClass("List", "cascade")}`} contentClass="gap-y-1.5 phone-landscape:gap-y-1">
+          <Scroll class={`p-0 mask-scroll-y ${packClass("List", "cascade")}`} contentClass="gap-y-0.5">
             <For each={pageEntries()} key={(entry) => entry.id}>
-              {(entry) => (
-                <View
-                  class={`group/row text-fg transition duration-control data-selected:text-fg disabled:text-fg-subtle ${packClass("Row", "frame", inspected()?.id === entry().id ? "selected" : undefined)} ${packClass("List", "item")}`}
-                  label={entry().description}
-                  data-selected={inspected()?.id === entry().id}
-                  data-listening={listening() === entry().id}
-                  onFocus={() => activeEntryId.set(entry().id)}
-                  onPointerEnter={() => activeEntryId.set(entry().id)}
-                  onPointerDown={() => activeEntryId.set(entry().id)}
-                >
-                  <Show when={entry().kind === "toggle"}>
-                    <Switch
-                      class="min-h-row phone-landscape:min-h-control-sm text-lg py-2 phone-landscape:py-1 px-panel @max-reflow/settings-body:text-base"
-                      checked={entry().value === true}
-                      onCheckedChange={(on, d) => { activeEntryId.set(entry().id); props.onChange?.(d.event!, entry().id, on); }}
-                    >
-                      <Text class="@Layout.viewport font-semibold">{entry().name}</Text>
-                    </Switch>
-                  </Show>
-                  <Show when={entry().kind === "range"}>
-                    <View class="@Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-6 min-h-row phone-landscape:min-h-control-sm py-2 phone-landscape:py-1 px-panel text-lg @max-reflow/settings-body:grid-cols-1 @max-reflow/settings-body:items-stretch @max-reflow/settings-body:gap-y-1 @max-reflow/settings-body:text-base">
-                      <Text class="@Layout.viewport font-semibold">{entry().name}</Text>
-                      <View class="flex-row items-center gap-x-4">
+              {(entry) => {
+                const current = () => inspected()?.id === entry().id;
+                const take = () => activeEntryId.set(entry().id);
+                const change = (e: UiEvent, value: boolean | number | string) => {
+                  take();
+                  props.onChange?.(e, entry().id, value);
+                };
+                return (
+                  <View
+                    class={`${ROW} ${packClass("Settings", "row")} ${packClass("List", "item")}`}
+                    label={entry().description}
+                    data-current={current()}
+                    data-listening={listening() === entry().id}
+                    onFocus={take}
+                    onPointerEnter={take}
+                    onPointerDown={take}
+                    onPress={entry().kind === "toggle" ? (e) => change(e, entry().value !== true) : undefined}
+                  >
+                    <Show when={current()}>
+                      <View class={packClass("MenuList", "indicator")} />
+                    </Show>
+                    <Text class={`relative @Layout.text truncate ${packClass("Settings", "label")}`}>{entry().name}</Text>
+                    <View class="relative @Layout.text flex-row items-center justify-end gap-x-4 @max-reflow/settings-body:gap-x-2">
+                      <Show when={entry().kind === "toggle"}>
+                        <Switch label={entry().name} checked={entry().value === true} onCheckedChange={(on, d) => change(d.event!, on)} />
+                      </Show>
+                      <Show when={entry().kind === "range"}>
                         <Slider
                           class="@Layout.viewport"
                           value={typeof entry().value === "number" ? (entry().value as number) : (entry().min ?? 0)}
@@ -180,52 +195,47 @@ export function SettingsScreen(props: SettingsScreenProps) {
                           max={entry().max}
                           step={entry().step}
                           label={entry().name}
-                          onValueChange={(v, d) => { activeEntryId.set(entry().id); props.onChange?.(d.event!, entry().id, v); }}
+                          onValueChange={(v, d) => change(d.event!, v)}
                         />
-                        <Text class="w-lg text-end tabular-nums font-bold">{String(entry().value)}</Text>
-                      </View>
-                    </View>
-                  </Show>
-                  <Show when={entry().kind === "select"}>
-                    <View class="@Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-6 min-h-row phone-landscape:min-h-control-sm py-2 phone-landscape:py-1 px-panel text-lg @max-reflow/settings-body:grid-cols-1 @max-reflow/settings-body:items-stretch @max-reflow/settings-body:gap-y-1 @max-reflow/settings-body:text-base">
-                      <Text class="@Layout.viewport font-semibold">{entry().name}</Text>
-                      <Select
-                        value={String(entry().value)}
-                        options={(entry().options ?? []).map((o) => ({ value: o, label: o }))}
-                        open={openChoice() === entry().id}
-                        label={entry().name}
-                        onValueChange={(v, d) => { activeEntryId.set(entry().id); props.onChange?.(d.event!, entry().id, v); }}
-                        onOpenChange={(open) => { activeEntryId.set(entry().id); openChoice.set(open ? entry().id : ""); }}
-                      />
-                    </View>
-                  </Show>
-                  <Show when={entry().kind === "binding"}>
-                    <Button
-                      variant="ghost"
-                      class="@Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-xl min-h-row phone-landscape:min-h-control-sm py-sm phone-landscape:py-1 px-panel text-lg @max-reflow/settings-body:grid-cols-1 @max-reflow/settings-body:items-stretch @max-reflow/settings-body:gap-y-xs @max-reflow/settings-body:text-base data-listening:bg-hud-accent data-listening:text-hud-accent-fg"
-                      tabIndex={0}
-                      label={entry().name}
-                      data-listening={listening() === entry().id}
-                      onPress={(e) => {
-                        const row = entry();
-                        activeEntryId.set(row.id);
-                        const was = listening() === row.id;
-                        cancelBinding();
-                        if (was || !row.action) return;
-                        const started = og.input.startCapture(world, { action: row.action });
-                        if (!started.ok) throw new Error(started.reason);
-                        bindingEvent = e;
-                        listening.set(row.id);
-                      }}
-                    >
-                      <Text class="@Layout.viewport font-semibold group-data-listening/row:text-hud-accent-fg">{entry().name}</Text>
-                      <Show when={listening() === entry().id} fallback={<InputGlyph class="justify-self-end" action={entry().action} size="lg" />}>
-                        <Text class="justify-self-end font-semibold text-hud-accent-fg whitespace-nowrap">{t("screen.settings.pressAKey")}</Text>
+                        <Text class="@Layout.content w-lg text-end tabular-nums font-bold @max-reflow/settings-body:w-md">{String(entry().value)}</Text>
                       </Show>
-                    </Button>
-                  </Show>
-                </View>
-              )}
+                      <Show when={entry().kind === "select"}>
+                        <OptionCycle
+                          class="w-full"
+                          label={entry().name}
+                          value={String(entry().value)}
+                          options={(entry().options ?? []).map((o) => ({ value: o, label: o }))}
+                          onValueChange={(v, d) => change(d.event!, v)}
+                        />
+                      </Show>
+                      <Show when={entry().kind === "binding"}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          label={entry().name}
+                          class="data-listening:bg-hud-accent data-listening:text-hud-accent-fg"
+                          data-listening={listening() === entry().id}
+                          onPress={(e) => {
+                            const row = entry();
+                            take();
+                            const was = listening() === row.id;
+                            cancelBinding();
+                            if (was || !row.action) return;
+                            const started = og.input.startCapture(world, { action: row.action });
+                            if (!started.ok) throw new Error(started.reason);
+                            bindingEvent = e;
+                            listening.set(row.id);
+                          }}
+                        >
+                          <Show when={listening() === entry().id} fallback={<InputGlyph action={entry().action} size="lg" />}>
+                            <Text class="font-semibold whitespace-nowrap">{t("screen.settings.pressAKey")}</Text>
+                          </Show>
+                        </Button>
+                      </Show>
+                    </View>
+                  </View>
+                );
+              }}
             </For>
           </Scroll>
           <Show when={inspected()}>
@@ -238,26 +248,9 @@ export function SettingsScreen(props: SettingsScreenProps) {
               </Show>
             )}
           </Show>
-          <View class="@Layout.content flex-row flex-wrap items-center justify-end gap-y-2 gap-x-3 pt-1 border-t border-border-muted @max-reflow/settings-body:@Layout.grid @max-reflow/settings-body:grid-cols-2">
-            <Show when={props.note !== ""}>
-              <Text class="me-auto text-caption text-fg-muted line-clamp-2 @max-reflow/settings-body:col-span-full phone-landscape:hidden">{props.note}</Text>
-            </Show>
-            <Show when={props.onDefaults}>
-              <Button class="@max-reflow/settings-body:w-full" onPress={(e) => props.onDefaults?.(e)}>
-                <Text>{t("screen.settings.defaults")}</Text>
-              </Button>
-            </Show>
-            <Show when={props.onRevert}>
-              <Button class="min-w-3xl @max-reflow/settings-body:min-w-0 @max-reflow/settings-body:w-full" onPress={(e) => props.onRevert?.(e)} disabled={!props.pending}>
-                <Text>{t("screen.settings.revert")}</Text>
-              </Button>
-            </Show>
-            <Show when={props.onApply}>
-              <Button variant="primary" class="min-w-3xl @max-reflow/settings-body:col-span-full @max-reflow/settings-body:w-full" disabled={!props.pending} onPress={(e) => props.onApply?.(e)}>
-                <Text>{t("screen.settings.apply")}</Text>
-              </Button>
-            </Show>
-          </View>
+          <Show when={props.note !== ""}>
+            <Text class="@Layout.content px-panel text-caption text-fg-subtle line-clamp-2 phone-landscape:hidden">{props.note}</Text>
+          </Show>
         </Show>
         {props.tree?.()}
       </View>
@@ -273,7 +266,7 @@ export const fixtures: Record<string, Partial<SettingsScreenProps>> = {
 };
 
 /** The input actions it answers, with the label a hint shows for each. */
-export const actions = {"confirm":"Select","back":"Back","tabNext":"Next page","tabPrev":"Previous page"} as const;
+export const actions = {"confirm":"Select","back":"Back","tabNext":"Next page","tabPrev":"Previous page","rotate":"Defaults","details":"Apply"} as const;
 
 /** How the screen mounts: its layer, first focus, what lies under it, input, pause and back. */
 export const screen = {"name":"settings","layer":"menu","focus":"Tree","under":"dim","input":"menu","pause":false,"capture":true,"remember":true,"back":"back"} as const;

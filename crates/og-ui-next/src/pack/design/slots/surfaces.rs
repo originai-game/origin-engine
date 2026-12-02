@@ -57,6 +57,16 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "relative opacity-0 size-4 transition-opacity duration-control group-data-current/entry:opacity-100 rtl:-scale-x-100 rtl:scale-y-100",
     ),
     (
+        "Settings.row",
+        "a settings screen's row (a name and its control), drawn as the pack's menu entries are: type, not a card, dim until it is the current one (data-current), which the MenuList.indicator stands behind",
+        "rounded-button text-fg-muted transition duration-control data-current:text-fg",
+    ),
+    (
+        "Settings.label",
+        "a settings row's name, in the face and case of the pack's menu entries, a size under the pause menu's",
+        "text-start text-lg leading-tight font-semibold text-shadow-lift text-shadow-bg",
+    ),
+    (
         "Dialog.scrim",
         "the atmospheric translucent backdrop behind a dialog",
         "absolute inset-0 bg-scrim backdrop-blur-thin",
