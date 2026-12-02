@@ -8,7 +8,7 @@ import { buildCoast } from "./coast.ts";
 import { Beam, buildLight } from "./lighthouse.ts";
 import { buildSky } from "./sky.ts";
 import { buildWanderer, Clips } from "./wanderer.ts";
-import { buildPlayer, Player, Walk } from "./player.ts";
+import { buildPlayer, Frame, Player, Walk } from "./player.ts";
 import { buildQuest, mountHud, Play, Quest, questCommands } from "./quest.ts";
 import { CAMERA } from "../lib/layout.ts";
 import { must } from "./must.ts";
@@ -29,4 +29,4 @@ function build(world: World): void {
   cam.far = 6000;
 }
 
-export default og.game({ start: build, resources: [Climate, Player, Quest, Clips, ReelAssets], systems: [Walk, Play, Seasons, Beam, Burn], ui: (world) => { mountHud(world); mountReel(world); }, commands: { ...climateCommands, ...questCommands, ...reelCommands }, commandHelp: climateHelp });
+export default og.game({ start: build, resources: [Climate, Player, Quest, Clips, ReelAssets], systems: [Walk, Play, Seasons, Beam, Burn, Frame], ui: (world) => { mountHud(world); mountReel(world); }, commands: { ...climateCommands, ...questCommands, ...reelCommands }, commandHelp: climateHelp });

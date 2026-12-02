@@ -111,7 +111,7 @@ function carry(world: World, at: Vector3, heading: number): void {
   must(world.set(grip, og.IkChain, { target: put(CARRY.grip), pole: put(CARRY.pole) }));
 }
 
-export const Walk = defineSystem("Walk", { reads: [og.Input, og.Terrain, Clips], writes: [Player, Quest, og.AnimationPlayer, og.CharacterController, og.Transform, og.Camera, og.IkChain] }, (_q, time, world) => {
+export const Walk = defineSystem("Walk", { reads: [og.Input, og.Terrain, Clips], writes: [Player, Quest, og.AnimationPlayer, og.CharacterController, og.Transform, og.IkChain] }, (_q, time, world) => {
   const body = world.find("wanderer");
   if (body === null) return;
   const player = must(world.resource(Player));
@@ -151,5 +151,8 @@ export const Walk = defineSystem("Walk", { reads: [og.Input, og.Terrain, Clips],
   player.z = at.z;
   carry(world, at, player.heading);
   swing(world, player, dt);
-  frame(world, Math.min(1, FOLLOW * dt));
+});
+
+export const Frame = defineSystem("Frame", { phase: "late", reads: [Player, og.Transform], writes: [og.Camera] }, (_q, time, world) => {
+  frame(world, Math.min(1, FOLLOW * time.dt));
 });
