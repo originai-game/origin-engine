@@ -4,7 +4,7 @@ version = "0.9.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Origin Engine tests: the gfx reference harness (scenes rendered headless, compared with committed frames)."
+description = "Origin Engine gfx scenes: the reference harness (scenes rendered headless, compared with committed frames), its perf scenes and og-gfx."
 publish = false
 autotests = false
 
@@ -33,6 +33,15 @@ image = { workspace = true, features = ["hdr"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 og-anim = { path = "../og-anim" }
+# The scenes whose content the cook makes (src/cooked): the browser's wasm
+# build of the scenes does not carry them.
+og-cook = { path = "../og-cook" }
+# ui-rive plays its converted artboards with og-rive's player.
+og-rive = { path = "../og-rive" }
+# og-gfx is an entry point: its build identity keys the cook cache.
+og-build-id = { path = "../og-build-id" }
+# The glTF scenes write their JSON.
+serde_json = "1"
 # light_scenes: the Cornell box baked by og-bake as the scene is built.
 og-bake = { path = "../og-bake" }
 pollster = { workspace = true, optional = true }
@@ -50,6 +59,10 @@ pollster = { workspace = true }
 [[example]]
 name = "surface"
 required-features = ["surface"]
+
+[[bin]]
+name = "og-gfx"
+path = "src/bin/og-gfx.rs"
 
 [[test]]
 name = "tests"

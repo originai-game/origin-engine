@@ -39,8 +39,7 @@ fn vs_mesh(m: MeshIn) -> MeshOut {
 
 // texel * color + offset (DragonBones' colour transform), never below 0,
 // its alpha at most 1.
-@fragment
-fn fs_mesh(in: MeshOut) -> @location(0) vec4<f32> {
+fn mesh_sprite_fragment(in: MeshOut) -> vec4<f32> {
   var c = max(textureSample(sprite_tex, sprite_sampler, in.uv) * in.color + in.offset, vec4<f32>(0.0));
   c.a = min(c.a, 1.0);
   if (c.a <= 0.0) { discard; }
@@ -48,13 +47,17 @@ fn fs_mesh(in: MeshOut) -> @location(0) vec4<f32> {
     let light = light_at(in.clip.xy, in.lit);
     c = vec4<f32>(c.rgb * light, c.a);
   }
-  return vec4<f32>(apply_fog(c.rgb, in.world), c.a);
+  return vec4<f32>(apply_fog_over(c.rgb, in.world), c.a);
+}
+
+@fragment
+fn fs_mesh(in: MeshOut) -> Marked {
+  return marked(mesh_sprite_fragment(in), 0u);
 }
 
 // `fs_mesh` with the texture's normal map (sprite_normals.rs): the tangent
 // frame from the screen derivatives follows the bent mesh.
-@fragment
-fn fs_mesh_normal(in: MeshOut) -> @location(0) vec4<f32> {
+fn mesh_normal_fragment(in: MeshOut) -> vec4<f32> {
   let n = normal_at(in.uv, in.world.xy);
   var c = max(textureSample(sprite_tex, sprite_sampler, in.uv) * in.color + in.offset, vec4<f32>(0.0));
   c.a = min(c.a, 1.0);
@@ -62,5 +65,10 @@ fn fs_mesh_normal(in: MeshOut) -> @location(0) vec4<f32> {
   if (in.lit > 0.5) {
     c = vec4<f32>(c.rgb * normal_light(in.clip.xy, in.lit, n), c.a);
   }
-  return vec4<f32>(apply_fog(c.rgb, in.world), c.a);
+  return vec4<f32>(apply_fog_over(c.rgb, in.world), c.a);
+}
+
+@fragment
+fn fs_mesh_normal(in: MeshOut) -> Marked {
+  return marked(mesh_normal_fragment(in), 0u);
 }

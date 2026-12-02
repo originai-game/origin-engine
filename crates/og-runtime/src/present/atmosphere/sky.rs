@@ -160,17 +160,6 @@ pub(super) fn extract(
     // No twilight adaptation unless the day-night cycle sets one below.
     scene.atmosphere.adaptation = 1.0;
     scene.atmosphere.leaves = leaf_calendar(world, layouts.season.as_ref());
-    // Draw the default atmosphere per pixel too. A 0.27-degree solar disc
-    // is smaller than a cubemap texel; the cube remains the IBL source,
-    // not a low-resolution plate behind the camera. An authored map is
-    // installed later by environment::extract and keeps its own path.
-    if matches!(scene.lighting.environment.background, Background::Sky) {
-        let sky = scene.lighting.environment.sky;
-        scene.lighting.environment.background = Background::Procedural {
-            sun_direction: sky.sun_direction,
-            sun_color: sky.sun_color,
-        };
-    }
     // The physical sky: alone, towards the directional light drawn.
     let air = physical_air(world, layouts.physical_sky.as_ref());
     if let Some(air) = air {
@@ -269,28 +258,54 @@ pub(super) fn extract(
     // sky resource drew it), dimming the light by their cover.
     scene.atmosphere.clouds = read_resource::<record::Clouds>(world, layouts.clouds.as_ref())
         .filter(|c| c.enabled)
-        .map(|c| og_render::Clouds {
-            kind: match c.kind {
-                wire::CloudKind::Cumulus => og_render::CloudKind::Cumulus,
-                wire::CloudKind::Stratus => og_render::CloudKind::Stratus,
-                wire::CloudKind::Stratocumulus => og_render::CloudKind::Stratocumulus,
-                wire::CloudKind::Cumulonimbus => og_render::CloudKind::Cumulonimbus,
-            },
-            coverage: c.coverage,
-            density: c.density,
-            base: c.base,
-            thickness: c.thickness,
-            scale: c.scale,
-            wind: c.wind + world_wind.aloft(),
-            color: rgb(&c.color),
-            detail: c.detail,
-            layer: c.layer,
-            layer_altitude: c.layer_altitude,
-            shadows: c.shadows,
-            steps: c.steps,
-            seed: c.seed,
-            // A strike's flash, set by lightning_and_surfaces.
-            flash: glam::Vec4::ZERO,
+        .map(|c| {
+            // og.Wind carries each layer the faster the higher it stands.
+            let aloft = world_wind.aloft();
+            let carried =
+                |own: glam::Vec2, times: f32| own + glam::Vec2::new(aloft.x, aloft.z) * times;
+            og_render::Clouds {
+                low: og_render::CloudLayer {
+                    kind: cloud_kind(c.low_kind),
+                    mix_kind: cloud_kind(c.low_mix_kind),
+                    mix: c.low_mix,
+                    coverage: c.low_coverage,
+                    density: c.low_density,
+                    base: c.low_base,
+                    thickness: c.low_thickness,
+                    wind: carried(c.low_wind, 1.0),
+                    shear: c.low_shear,
+                    rain: c.low_rain,
+                },
+                middle: og_render::CloudLayer {
+                    kind: cloud_kind(c.middle_kind),
+                    mix_kind: cloud_kind(c.middle_mix_kind),
+                    mix: c.middle_mix,
+                    coverage: c.middle_coverage,
+                    density: c.middle_density,
+                    base: c.middle_base,
+                    thickness: c.middle_thickness,
+                    wind: carried(c.middle_wind, 1.5),
+                    shear: c.middle_shear,
+                    rain: c.middle_rain,
+                },
+                high: og_render::CirrusLayer {
+                    kind: cirrus_kind(c.high_kind),
+                    mix_kind: cirrus_kind(c.high_mix_kind),
+                    mix: c.high_mix,
+                    coverage: c.high_coverage,
+                    opacity: c.high_opacity,
+                    altitude: c.high_altitude,
+                    wind: carried(c.high_wind, 2.5),
+                },
+                scale: c.scale,
+                color: rgb(&c.color),
+                detail: c.detail,
+                shadows: c.shadows,
+                lifetime: c.lifetime,
+                seed: c.seed,
+                // A strike's flash, set by lightning_and_surfaces.
+                flash: glam::Vec4::ZERO,
+            }
         });
     // The aurora, in the same procedural sky.
     scene.atmosphere.aurora = read_resource::<record::Aurora>(world, layouts.aurora.as_ref())
@@ -311,10 +326,7 @@ pub(super) fn extract(
         });
     if scene.atmosphere.aurora.is_some()
         && scene.atmosphere.clouds.is_none()
-        && !matches!(
-            scene.lighting.environment.background,
-            Background::Procedural { .. }
-        )
+        && !matches!(scene.lighting.background(), Background::Procedural { .. })
     {
         let dir = scene
             .lighting
@@ -327,10 +339,7 @@ pub(super) fn extract(
         };
     }
     if scene.atmosphere.clouds.is_some()
-        && !matches!(
-            scene.lighting.environment.background,
-            Background::Procedural { .. }
-        )
+        && !matches!(scene.lighting.background(), Background::Procedural { .. })
     {
         let dir = scene
             .lighting
@@ -488,4 +497,27 @@ pub fn og_atmosphere_time_of_day(world: u32) -> f64 {
     };
     let time = w.time();
     read_resource::<record::DayNight>(w, Some(&layout)).map_or(9.0, |d| hours(&d, &time))
+}
+
+/// og.Clouds' kind of cloud as the renderer's.
+fn cloud_kind(kind: wire::CloudKind) -> og_render::CloudKind {
+    match kind {
+        wire::CloudKind::Cumulus => og_render::CloudKind::Cumulus,
+        wire::CloudKind::Congestus => og_render::CloudKind::Congestus,
+        wire::CloudKind::Stratocumulus => og_render::CloudKind::Stratocumulus,
+        wire::CloudKind::Stratus => og_render::CloudKind::Stratus,
+        wire::CloudKind::Nimbostratus => og_render::CloudKind::Nimbostratus,
+        wire::CloudKind::Cumulonimbus => og_render::CloudKind::Cumulonimbus,
+        wire::CloudKind::Altocumulus => og_render::CloudKind::Altocumulus,
+        wire::CloudKind::Altostratus => og_render::CloudKind::Altostratus,
+    }
+}
+
+/// og.Clouds' kind of high cloud as the renderer's.
+fn cirrus_kind(kind: wire::CirrusKind) -> og_render::CirrusKind {
+    match kind {
+        wire::CirrusKind::Cirrus => og_render::CirrusKind::Cirrus,
+        wire::CirrusKind::Cirrostratus => og_render::CirrusKind::Cirrostratus,
+        wire::CirrusKind::Cirrocumulus => og_render::CirrusKind::Cirrocumulus,
+    }
 }

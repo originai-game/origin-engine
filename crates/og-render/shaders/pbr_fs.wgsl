@@ -45,12 +45,35 @@ fn material_sample(t: texture_2d<f32>, slot: u32, uv: vec2<f32>, histogram: u32)
   return stochastic_texel(t, at, dpdxFine(at), dpdyFine(at), histogram);
 }
 
+// The material's AO map at `uv` (its red channel), 1 without one: read
+// once for both of its uses, the weather's relief (`weather_cavity`) and
+// what the light around the surface keeps.
+fn ao_map(uv: vec2<f32>) -> f32 {
+  if (material.flags.y < 0.0) { return 1.0; }
+  return material_sample(ao_tex, UV_AO, uv, 5u).r;
+}
+
 // How high a point lies in the material's relief for the weather (0 a
-// hollow, 1 a crest): from its AO map, whose occluded texels are its
-// crevices; 0.5 (none known) without one.
-fn weather_cavity(uv: vec2<f32>) -> f32 {
-  if (material.flags.y < 0.0) { return 0.5; }
-  return 0.2 + 0.6 * material_sample(ao_tex, UV_AO, uv, 5u).r;
+// hollow, 1 a crest): from its AO map (`ao`, ao_map's), whose occluded
+// texels are its crevices; 0.5 (none known) without one.
+fn weather_cavity(ao: f32) -> f32 {
+  return select(0.2 + 0.6 * ao, 0.5, material.flags.y < 0.0);
+}
+
+// The geometric normal's change across the pixel, what specular_aa widens
+// the lobe by (lighting.wgsl): the interpolated vertex normal's screen
+// derivatives, or with ANALYTIC the same taken up front
+// (`analytic_dnx`, `_dny`: the visibility buffer's from the triangle, the
+// bindless path's in uniform control flow), so every path takes the same
+// input.
+fn normal_dx(n_vertex: vec3<f32>) -> vec3<f32> {
+  if (ANALYTIC) { return analytic_dnx; }
+  return dpdxFine(n_vertex);
+}
+
+fn normal_dy(n_vertex: vec3<f32>) -> vec3<f32> {
+  if (ANALYTIC) { return analytic_dny; }
+  return dpdyFine(n_vertex);
 }
 
 // A toon metal's reflection as bands: the environment along the reflected
@@ -70,7 +93,7 @@ fn weather_cavity(uv: vec2<f32>) -> f32 {
 fn toon_metal_bands(s: Surface, n: vec3<f32>, v: vec3<f32>, p: vec3<f32>) -> f32 {
   let flat_env = luma(reflected_light(vec3<f32>(0.0, 1.0, 0.0), p, frame.params.y));
   if (flat_env < 1e-3) { return 1.0; }
-  let k = luma(reflected_light(reflect(-v, n), p, s.roughness * frame.params.y)) / flat_env;
+  let k = luma(reflected_light(reflect(-v, n), p, prefilter_lod(s.roughness))) / flat_env;
   return toon_ramp(0.45 * k * k) / max(toon_ramp(1.0), 1e-3);
 }
 
@@ -265,15 +288,22 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     }
     if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { return vec4<f32>(base.rgb, alpha); }
     if (frame.light_color.w > 0.5) { return debug_unsupported(in.clip.xy); }
-    return vec4<f32>(apply_fog(unlit, in.world_pos), alpha);
+    return vec4<f32>(apply_fog_as(unlit, in.world_pos, (mode & 4u) != 0u), alpha);
   }
   var metalness_factor = material.mr.x;
-  if ((mode & 128u) != 0u && metalness_factor > 0.0) {
-    metalness_factor *= material_sample(metalness_tex, UV_METALNESS, uv, 1u).b;
-  }
   var roughness_factor = material.mr.y;
-  if ((mode & 256u) != 0u) {
-    roughness_factor *= material_sample(roughness_tex, UV_METALNESS, uv, 2u).g;
+  if ((mode & 1024u) != 0u) {
+    // One texture in both slots (a packed ORM map): one read for both.
+    let orm = material_sample(metalness_tex, UV_METALNESS, uv, 1u);
+    metalness_factor *= orm.b;
+    roughness_factor *= orm.g;
+  } else {
+    if ((mode & 128u) != 0u && metalness_factor > 0.0) {
+      metalness_factor *= material_sample(metalness_tex, UV_METALNESS, uv, 1u).b;
+    }
+    if ((mode & 256u) != 0u) {
+      roughness_factor *= material_sample(roughness_tex, UV_METALNESS, uv, 2u).g;
+    }
   }
   let dpx = world_dx(in.world_pos);
   let dpy = world_dy(in.world_pos);
@@ -409,41 +439,43 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     }
   }
   let geo_n = normalize(n_vertex * face);
+  // The geometric normal's change across the pixel (specular_aa's input):
+  // none on a flat-shaded face.
+  let flat_face = (mode & 1u) != 0u;
+  let dnx = select(normal_dx(n_vertex), vec3<f32>(0.0), flat_face);
+  let dny = select(normal_dy(n_vertex), vec3<f32>(0.0), flat_face);
   s = material_wear(s, in.uv, geo_n, in.world_pos, length(dpx) + length(dpy));
   // Rain, streaks, puddles, snow and dust (weather_surface.wgsl): the
   // frame's uniforms, the material's weathering (uv[3].w) and its relief
   // from the AO map, whose crevices hold water and dust first.
+  let ao_texel = ao_map(uv);
   var weathered: Weathered;
   if (ANALYTIC) {
     let standing = select(WEATHER_STANDS, WEATHER_MOVES, in.moves != 0u);
     let grad = analytic_weather_grad(dpx, dpy, standing);
-    weathered = weather_surface_grad(s, n, geo_n, in.world_pos, weather_cavity(uv), material.uv[3].w, standing, grad.x, grad.y);
+    weathered = weather_surface_grad(s, n, geo_n, in.world_pos, weather_cavity(ao_texel), material.uv[3].w, standing, grad.x, grad.y);
   } else {
-    weathered = weather_surface_at(s, n, geo_n, in.world_pos, weather_cavity(uv), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, in.moves != 0u));
+    weathered = weather_surface_at(s, n, geo_n, in.world_pos, weather_cavity(ao_texel), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, in.moves != 0u));
   }
   s = weathered.s;
   n = weathered.n;
-  if (ANALYTIC) {
-    s.roughness = specular_aa(n, s.roughness, analytic_dnx, analytic_dny);
-  } else {
-    s.roughness = specular_aa(n, s.roughness, dpdxFine(n), dpdyFine(n));
-  }
+  s.roughness = specular_aa(s.roughness, dnx, dny);
   s.coat = material.coat.x;
   s.coat_normal = geo_n;
-  if (ANALYTIC) {
-    s.coat_roughness = specular_aa(s.coat_normal, clamp(material.coat.y, 0.04, 1.0), analytic_dnx, analytic_dny);
-  } else {
-    s.coat_roughness = specular_aa(s.coat_normal, clamp(material.coat.y, 0.04, 1.0), dpdxFine(s.coat_normal), dpdyFine(s.coat_normal));
-  }
+  s.coat_roughness = specular_aa(clamp(material.coat.y, 0.04, 1.0), dnx, dny);
   s.translucency = material.coat.z;
+  // The multi-scattering compensation (lighting.wgsl `multiscatter`): one
+  // for the sun and every local light.
+  let multi = surface_multiscatter(s, n, v);
 
-  // The directional light.
+  // The directional light; its shadow, as every light's, looked up along
+  // the geometric normal.
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = max(dot(n, l), 0.0);
   let receives = look_receives(in.look);
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5 && (n_dot_l > 0.0 || s.translucency > 0.0) && receives) {
-    shadow = cascade_shadow(in.world_pos, leaf_shadow_normal(s, geo_n, l), abs(dot(n, l)));
+    shadow = cascade_shadow(in.world_pos, leaf_shadow_normal(s, geo_n, l), abs(dot(geo_n, l)));
     if (n_dot_l > 0.0) { shadow *= sun_contact(in.clip.xy); }
   }
   // Inside a tree's crown, what its leaves let through (crown_sun).
@@ -460,7 +492,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   if (EFFECTS && OG_TOON && material.toon.x > 0.5) {
     color = toon_light(s, n, v, l, shadow) * sun_color;
   } else {
-    color = brdf(s, n, v, l) * sun_color * shadow;
+    color = source_brdf_kept(s, n, v, l, l, SUN_RADIUS, 1.0, multi) * sun_color * shadow;
   }
   if (wrap > 0.0) {
     // Light wrapped past the terminator, as through a soft body or a
@@ -503,14 +535,14 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   // which has no clusters. One loop, so local_light is inlined once.
   let lights = frame_lights(in.clip.xy, in.world_pos);
   for (var k = 0u; k < lights.y; k++) {
-    color += local_light(frame_light(lights, k), s, in.world_pos, n, v, in.clip.xy, receives);
+    color += local_light(frame_light(lights, k), s, in.world_pos, n, geo_n, v, in.clip.xy, receives, multi);
   }
 
   // The light around it (surface_shade.wgsl): every lit surface's one
   // gather. Screen-space reflections only in the opaque main pass (a
   // blended surface lies over the one they were traced for).
   let n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
-  let at = ShadeAt(in.world_pos, n, v, in.clip.xy, EFFECTS, !oit_pass && (mode & 4u) == 0u, false);
+  let at = ShadeAt(in.world_pos, n, geo_n, v, in.clip.xy, EFFECTS, !oit_pass && (mode & 4u) == 0u, false);
   // A leaf takes the light around it along its canopy's normal (its
   // material's foliage, coat.w), but its own face mirrors the sky: a
   // crown of leaves, each at its own angle, has no grazing rim, and an
@@ -567,8 +599,9 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     // combined with screen-space reflections like the base layer.
     let c_dot_v = max(dot(s.coat_normal, v), 1e-4);
     let rc = normalize(mix(reflect(-v, s.coat_normal), s.coat_normal, s.coat_roughness * s.coat_roughness));
-    let coat_gi = gi_sample_at(in.world_pos, s.coat_normal);
-    var coat_env = surface_reflected(reflected_light(rc, in.world_pos, s.coat_roughness * frame.params.y) * frame.params.x, at, rc, s.coat_roughness, coat_gi);
+    // The base's gather, evaluated along the coat's ray.
+    let coat_gi = around.gi;
+    var coat_env = surface_reflected(reflected_light(rc, in.world_pos, prefilter_lod(s.coat_roughness)) * frame.params.x, at, rc, s.coat_roughness, coat_gi);
     if (at.opaque) { coat_env = ssr_reflected(coat_env, in.world_pos, in.clip.xy); }
     let coat_lut = textureSampleLevel(brdf_lut, ibl_sampler, vec2<f32>(c_dot_v, s.coat_roughness), 0.0).rg;
     let coat_f = (0.04 * coat_lut.x + coat_lut.y) * s.coat;
@@ -582,7 +615,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   // only that), with the style's shadow darkness.
   var ao = 1.0;
   if (material.flags.y >= 0.0) {
-    ao = mix(1.0, material_sample(ao_tex, UV_AO, uv, 5u).r, material.flags.y);
+    ao = mix(1.0, ao_texel, material.flags.y);
   }
   let kept = keep * clamp(surface_ao(hook, params, ao), 0.0, 1.0);
   var emissive_in = material.emissive.rgb;
@@ -618,5 +651,5 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     // Debug: the cascade covering this pixel.
     return vec4<f32>(cascade_tint(cascade_index(in.world_pos)) * 4.0, 1.0);
   }
-  return vec4<f32>(apply_fog(color, in.world_pos), alpha);
+  return vec4<f32>(apply_fog_as(color, in.world_pos, (mode & 4u) != 0u), alpha);
 }

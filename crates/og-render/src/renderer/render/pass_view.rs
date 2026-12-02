@@ -66,10 +66,7 @@ impl Renderer {
             (cx.ctx, &mut *cx.encoder, &mut *cx.stats, cx.sky_group);
         // A secondary camera (views.rs): the main pass's draws
         // on its layers from its eye, then its resolve.
-        let (i, clear) = (
-            i as usize,
-            background_clear(&scene.lighting.environment.background),
-        );
+        let (i, clear) = (i as usize, background_clear(&scene.lighting.background()));
         let p = &view_plans[i];
         let frustum = Frustum::from_view_proj(p.frame.view_proj);
         // Its 2D light map, as its camera sees the lights.
@@ -152,7 +149,7 @@ impl Renderer {
                 )
                 .0;
             }
-            let sky = match scene.lighting.environment.background {
+            let sky = match scene.lighting.background() {
                 _ if scene.atmosphere.clouds.is_some() => self.sky.sky_look_pipeline.get(),
                 Background::Sky => self.sky.sky_pipeline.get(),
                 Background::Procedural { .. } => self.sky.sky_look_pipeline.get(),
@@ -178,6 +175,7 @@ impl Renderer {
                 None,
                 None,
                 true,
+                false,
             );
             stats.draw_calls += ctx.draw_skinned(
                 &mut pass,
@@ -217,13 +215,14 @@ impl Renderer {
                 );
             }
             // Trails, ribbons and beams facing the view's eye.
-            stats.draw_calls += ctx.draw_strips(&mut pass, &view_ribbons[i]);
+            stats.draw_calls += ctx.draw_strips(&mut pass, &view_ribbons[i], false);
             let n = self.lines.draw_scene_with(
                 &mut pass,
                 line_frame,
                 &view_line_groups[i],
                 p.layers,
                 &|m| &self.cache.materials[m].bind_group,
+                false,
             );
             if n > 0 {
                 stats.draw_calls += n;
@@ -236,6 +235,7 @@ impl Renderer {
                 &view_sprite_fx[i],
                 &view_fields[i],
                 true,
+                false,
             );
         }
         // Its glowing sprites into its glow buffer, the chain

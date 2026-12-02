@@ -2,7 +2,7 @@
 //! PNG output is only an SDR preview, never evidence of HDR luminance.
 
 use og_render::{RenderError, RenderTarget, Renderer};
-use og_tests::scenes::{self, GfxScene};
+use og_tests::registry::{self, GfxScene};
 use std::{path::PathBuf, sync::Arc};
 use winit::{
     application::ApplicationHandler,
@@ -206,7 +206,7 @@ fn main() -> Result<(), String> {
         return Err(USAGE.into());
     }
     let name = args.first().map_or("bloom", String::as_str).to_string();
-    let mut built = scenes::build(if name == "display" { "bloom" } else { &name })?;
+    let mut built = registry::build(if name == "display" { "bloom" } else { &name })?;
     built.desc.output = match args.get(1).map_or("best", String::as_str) {
         "best" => og_render::DisplayOutput::Best,
         "wide" => og_render::DisplayOutput::Wide,

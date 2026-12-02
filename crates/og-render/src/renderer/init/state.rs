@@ -155,6 +155,7 @@ impl SpriteState {
             sprite_fx_layout,
             sprite_fx_buffer,
             sprite_buffer,
+            sprite_upload: Default::default(),
             white_sprite_group,
             sprite_arrays: None,
             sprite_meshes: None,
@@ -164,6 +165,7 @@ impl SpriteState {
             tiles_gpu: None,
             tiles_gpu_supported: tiles_gpu::Tiles::supported(flags),
             sprite_shader,
+            reactive: Default::default(),
         }
     }
 }
@@ -237,6 +239,9 @@ impl Lights {
             decal_copies: None,
             fx_buffer,
             fx_groups: None,
+            // A frame's groups, and those of the frame before while its
+            // probes change.
+            frame_groups: std::cell::RefCell::new(crate::gpu::bind_cache::BindCache::new(2)),
         }
     }
 }
@@ -370,6 +375,7 @@ impl StripState {
             additive,
             hook_modules: HashMap::new(),
             hook_pipelines: HashMap::new(),
+            reactive: Default::default(),
             ribbon_buffer,
             ribbon_sampler,
             ribbon_shader,
@@ -410,10 +416,6 @@ impl StripState {
         diagnostic: bool,
         shaders: &[MaterialShader],
     ) {
-        let alpha_blend = wgpu::BlendState {
-            color: wgpu::BlendComponent::OVER,
-            alpha: self.additive.alpha,
-        };
         for run in runs {
             let Some(hook) = run.hook else {
                 continue;
@@ -441,7 +443,7 @@ impl StripState {
             let blend_state = if alpha_idx == 0 {
                 self.additive
             } else {
-                alpha_blend
+                crate::particles::ALPHA_OVER
             };
             let device = device.clone();
             let p = Deferred::anywhere(move || {

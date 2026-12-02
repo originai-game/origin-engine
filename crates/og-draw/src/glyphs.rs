@@ -10,8 +10,12 @@
 //! distance fields (RGBA). A page is cut into [`PLOT`]-pixel plots and a
 //! plot is packed in shelves. A plot no glyph of which was used for
 //! [`UNUSED_FRAMES`] frames is emptied, in plot order at a fixed cadence
-//! of frames; a glyph used this frame is never moved. A tier adds a page
-//! only when every plot of its pages was used this frame.
+//! of frames; a glyph used this frame or the last is never moved, so text
+//! drawn every other frame never pushes out text drawn on the others. A
+//! tier adds a page only when every plot of its pages was used this frame
+//! or the last. Each plot counts the times it was emptied
+//! ([`Atlas::emptied`]): whoever keeps quads of its glyphs checks only the
+//! plots they read.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -156,6 +160,8 @@ struct Plot {
     used: u64,
     /// Moves when its pixels change.
     revision: u32,
+    /// Moves when it is emptied ([`Atlas::emptied`]).
+    emptied: u32,
     keys: Vec<GlyphKey>,
     /// Oversized glyphs reserve a rectangular set of whole plots. Only
     /// its top-left plot owns the key; the others refer to that plot.
@@ -194,19 +200,21 @@ pub struct AtlasDesc {
     /// A colour page's and a field page's side.
     pub color_side: u32,
     pub field_side: u32,
-    /// The most pages a tier holds.
-    pub max_pages: usize,
+    /// The most pages each tier holds, in [`GlyphTier`] order.
+    pub max_pages: [usize; 3],
 }
 
 impl Default for AtlasDesc {
     /// A 4 MB coverage page and 4 MB colour and field pages, each made
-    /// when its first glyph arrives; two pages a tier at most.
+    /// when the glyphs in use no longer fit the pages there are: two
+    /// coverage and two colour pages at most, and eight field pages (some
+    /// 2000 glyphs, a CJK menu's worth), since one field serves every size.
     fn default() -> Self {
         AtlasDesc {
             coverage_side: 2048,
             color_side: 1024,
             field_side: 1024,
-            max_pages: 2,
+            max_pages: [2, 2, 8],
         }
     }
 }
@@ -252,7 +260,7 @@ fn plot_id(tier: GlyphTier, page: usize, plot: usize) -> u32 {
 
 impl Atlas {
     pub fn new(desc: AtlasDesc) -> Atlas {
-        let tier = |tier, side: u32| {
+        let tier = |tier: GlyphTier, side: u32| {
             assert!(
                 side >= PLOT && side.is_multiple_of(PLOT),
                 "a page is whole plots"
@@ -260,7 +268,7 @@ impl Atlas {
             Tier {
                 tier,
                 side,
-                max_pages: desc.max_pages.max(1),
+                max_pages: desc.max_pages[tier as usize].max(1),
                 pages: Vec::new(),
             }
         };
@@ -323,11 +331,32 @@ impl Atlas {
         }
     }
 
+    /// How many times plot `plot` ([`GlyphSlot::plot`]) was emptied: equal
+    /// to the count seen when a glyph of it was placed, that glyph is
+    /// where it was. 0 for [`NO_PLOT`].
+    pub fn emptied(&self, plot: u32) -> u32 {
+        if plot == NO_PLOT {
+            return 0;
+        }
+        let (tier, page, index) = (plot >> 24, (plot >> 16) & 0xff, plot & 0xffff);
+        self.tiers
+            .get(tier as usize)
+            .and_then(|t| t.pages.get(page as usize))
+            .and_then(|p| p.plots.get(index as usize))
+            .map_or(0, |p| p.emptied)
+    }
+
+    /// The frames ended so far ([`Atlas::advance`]): what a per-frame
+    /// budget counts against.
+    pub fn frame(&self) -> u64 {
+        self.frame
+    }
+
     /// Puts `key`'s raster in: `width` × `height` pixels of its tier's
     /// format, rows from the top, whose top left sits `left` right of the
     /// pen and `top` above the baseline. `None` when it is larger than a
     /// page, or every plot of every page its tier may have was used this
-    /// frame (draw it from the field tier, or next frame).
+    /// frame or the last (draw it from the field tier, or next frame).
     pub fn insert(
         &mut self,
         key: GlyphKey,
@@ -403,8 +432,8 @@ impl Atlas {
     /// Room for `w` × `h` pixels in `tier`: the page, the plot and the
     /// place in the plot. The first plot with room, in page and plot
     /// order; else the plot unused longest (the lowest of equals) is
-    /// emptied, unless every plot was used this frame, when a page is
-    /// added if the tier may have one more.
+    /// emptied, unless every plot was used this frame or the last, when a
+    /// page is added if the tier may have one more.
     fn place(&mut self, tier: GlyphTier, w: u32, h: u32) -> Option<(usize, usize, u32, u32)> {
         let frame = self.frame;
         let t = &mut self.tiers[tier as usize];
@@ -426,7 +455,7 @@ impl Atlas {
                     .filter(|(_, plot)| plot.owner.is_none())
                     .map(move |(ki, plot)| (plot.used, pi, ki))
             })
-            .filter(|&(used, _, _)| used < frame)
+            .filter(|&(used, _, _)| idle(used, frame))
             .min();
         let (pi, ki) = match oldest {
             Some((_, pi, ki)) => {
@@ -468,7 +497,7 @@ impl Atlas {
                             let at = ((y + dy) * per + x + dx) as usize;
                             let root = page.plots[at].owner.unwrap_or(at);
                             let p = &page.plots[root];
-                            p.keys.is_empty() || p.used < self.frame
+                            p.keys.is_empty() || idle(p.used, self.frame)
                         })
                     });
                     if available {
@@ -539,6 +568,7 @@ impl Atlas {
                 held.owner = None;
                 held.span = [0; 2];
                 held.revision = held.revision.wrapping_add(1);
+                held.emptied = held.emptied.wrapping_add(1);
             }
         }
         self.revision += 1;
@@ -595,6 +625,12 @@ impl Atlas {
             refused: self.refused,
         }
     }
+}
+
+/// Whether a plot last used in frame `used` may be emptied in frame
+/// `frame`: it was used neither this frame nor the last.
+fn idle(used: u64, frame: u64) -> bool {
+    used.saturating_add(1) < frame
 }
 
 /// A place for `w` × `h` pixels in `plot`: on the first shelf tall enough

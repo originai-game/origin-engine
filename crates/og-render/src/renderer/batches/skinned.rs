@@ -427,6 +427,13 @@ impl Renderer {
                 },
             });
         }
+        // Each batch's reach: the box of its instances' posed boxes.
+        for b in &mut batches {
+            b.reach = boxes[b.first as usize..(b.first + b.count) as usize]
+                .iter()
+                .copied()
+                .reduce(|(lo, hi), (l, h)| (lo.min(l), hi.max(h)));
+        }
         // Assign GPU-only garment and pre-skin output slots after all CPU
         // matrices/weights so zero bytes are never uploaded from CPU to GPU.
         let mut total_slots = matrices.len();
@@ -464,6 +471,68 @@ impl Renderer {
             previous_slots,
             baked_moved,
         })
+    }
+
+    /// Drops the pre-skinning of the instances no pass of a GPU-culled
+    /// frame may draw (`mesh/pre_skin.rs`): one whose posed box is in none
+    /// of the cull's `passes` (on their layers, inside their tested
+    /// planes) and that no CPU-culled list copied (the views', the
+    /// probes'). Their `records` (`batches` over the first ones, then the
+    /// lists' copies, each naming its original in `morph0[3]`) then skin
+    /// in the vertex stage, as any skinned instance without a job: a pass
+    /// that draws one anyway draws it. Each job skins its current and its
+    /// previous pose from the frame's palettes, so one that resumes gives
+    /// the same motion as if it had never stopped.
+    pub(crate) fn drop_unseen_pre_skin(
+        frame: &mut SkinnedFrame,
+        batches: &[Batch],
+        records: &mut [skin::SkinnedInstanceGpu],
+        passes: &[crate::cull_gpu::CullPass],
+    ) {
+        if frame.pre_skin.is_empty() {
+            return;
+        }
+        let originals = frame.boxes.len();
+        let volumes: Vec<(&[glam::Vec4], u32)> = passes
+            .iter()
+            .map(|p| (crate::cull_gpu::tested(&p.planes), p.layers))
+            .collect();
+        let mut seen = vec![false; originals];
+        for b in batches {
+            let range = b.first as usize..(b.first + b.count) as usize;
+            for (s, pose) in seen
+                .iter_mut()
+                .zip(&frame.boxes)
+                .skip(range.start)
+                .take(range.len())
+            {
+                *s = volumes.iter().any(|&(planes, layers)| {
+                    b.layers & layers != 0 && instances::reaches(Some(*pose), planes)
+                });
+            }
+        }
+        for r in records.iter().skip(originals) {
+            if let Some(s) = seen.get_mut((r.morph0[3] as usize).wrapping_sub(1)) {
+                *s = true;
+            }
+        }
+        // The jobs a seen instance reads (by their output slot).
+        let mut kept: Vec<u32> = records[..originals.min(records.len())]
+            .iter()
+            .zip(&seen)
+            .filter(|&(r, &s)| s && r.morph0[2] > 0.0)
+            .map(|(r, _)| r.morph0[2] as u32 - 1)
+            .collect();
+        og_core::sort::sort(&mut kept);
+        kept.dedup();
+        frame
+            .pre_skin
+            .retain(|j| kept.binary_search(&j.out_slot).is_ok());
+        for r in records.iter_mut() {
+            if r.morph0[2] > 0.0 && kept.binary_search(&(r.morph0[2] as u32 - 1)).is_err() {
+                r.morph0[2] = 0.0;
+            }
+        }
     }
 
     /// The skinned batches the camera sees: instances whose posed box

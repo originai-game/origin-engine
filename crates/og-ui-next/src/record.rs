@@ -634,6 +634,11 @@ pub struct Record {
     /// name nearby shows or just left, it slides from where that one was
     /// on its `transition-layout` (a selection's indicator).
     pub glide: Option<Box<str>>,
+    /// What of the page its classes read (NSH's `tailwind::deps` bits: a
+    /// breakpoint, the pointer, the window's exact size …): a resolver
+    /// that differs from the last in nothing these name resolves it as
+    /// that one did.
+    pub deps: u16,
     /// `invisible` (CSS's `visibility: hidden`): it and its subtree are
     /// laid out but neither drawn nor touched.
     pub hidden: bool,
@@ -808,6 +813,7 @@ impl Default for Record {
             stagger: None,
             count: false,
             glide: None,
+            deps: 0,
         }
     }
 }

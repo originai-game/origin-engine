@@ -29,7 +29,7 @@ pub const SEASON_AUTUMN: u32 = 265;
 /// og.Season.start: the northern winter solstice, about 21 December (the summer solstice south of the equator).
 pub const SEASON_WINTER: u32 = 355;
 
-/// Distance and height fog over the 3D scene and world sprites: distance fog, measured from the camera, thickens exponentially by density per metre past start and, when end > start, also by a linear ramp from start to full fog at end; the two apply together, and density defaults to 0.02, so setting only end still adds exponential fog (set density 0 for the ramp alone). Height fog is densest below height and thins by falloff per metre above it. Plain fog turns towards sunColor looking into the sun; volumetric fog scatters the actual lights with anisotropy's phase. The overlay is never fogged.
+/// Distance and height fog over the 3D scene and world sprites, in front of og.PhysicalSky's air when there is one (the air has its own aerial perspective: fog is for what the sky's air is not, mist, smoke, a storm's murk): distance fog, measured from the camera, thickens exponentially by density per metre past start and, when end > start, also by a linear ramp from start to full fog at end; the two apply together, and density defaults to 0.02, so setting only end still adds exponential fog (set density 0 for the ramp alone). Height fog is densest below height and thins by falloff per metre above it. Plain fog turns towards sunColor looking into the sun; volumetric fog scatters the actual lights with anisotropy's phase. The overlay is never fogged.
 #[og::resource]
 pub struct Fog {
     /// Draw the fog.
@@ -329,7 +329,7 @@ pub struct Season {
     pub day: f32,
 }
 
-/// A physical sky: sunlight, and by night moonlight by its phase, scattered by the air (Rayleigh) and haze (Mie), with ozone, in a spherical atmosphere of Earth's proportions with multiple scattering (Hillaire 2020). It replaces og.Sky's and og.DayNight's gradient, and the image-based light follows it. With og.DayNight it also gives the cycle its sun colour, ambient light and fog colour; with og.Sky, og.Sky's sun, disc, stars, moon and brightness are drawn through the air; alone it draws towards the DirectionalLight drawn. Visual only: drawn from the tick.
+/// A physical sky: sunlight, and by night moonlight by its phase, scattered by the air (Rayleigh) and haze (Mie), with ozone, in a spherical atmosphere of Earth's proportions with multiple scattering (Hillaire 2020). It replaces og.Sky's and og.DayNight's gradient, and the image-based light follows it. The same air lies between a perspective camera and everything it draws (aerial perspective): far land and sea dim and take the sky's light, bluer by day, redder towards a low sun, dark at night, under clouds as grey as the sky under them, so they fade into the horizon behind them; haze and airDensity thicken it. og.Fog, when enabled, is drawn in front of it as a medium of its own. Without og.PhysicalSky (a gradient, a colour or an environment map behind the scene) there is no air: og.Fog is the haze. RenderSettings.airStepScale sets its cost. With og.DayNight it also gives the cycle its sun colour, ambient light and fog colour; with og.Sky, og.Sky's sun, disc, stars, moon and brightness are drawn through the air; alone it draws towards the DirectionalLight drawn. Visual only: drawn from the tick.
 #[og::resource]
 pub struct PhysicalSky {
     /// Draw the sky by scattering.
@@ -366,65 +366,56 @@ pub struct PhysicalSky {
     pub night: Color,
 }
 
-/// What kind of cloud og.Clouds' volumetric layer holds: the shape its clouds take, whatever their cover.
+/// The kind of cloud in one of og.Clouds' volumetric layers (low, middle): the shape its clouds take, whatever their cover. Any kind stands in either layer; the low ones belong low and the alto- kinds in the middle.
 pub enum CloudKind {
-    /// Heaped clouds on a flat base, their tops domes of billows: fair weather at a low cover, towering at a high one.
+    /// Fair-weather heaps on a flat base, their tops domes of billows, standing apart at a low cover; each lives some minutes (og.Clouds.lifetime).
     cumulus,
-    /// A flat, even sheet low in the layer: a grey overcast, or a sea of cloud seen from above.
-    stratus,
-    /// A low sheet of rolls and patches with gaps between them.
+    /// Towering heaps kilometres tall, in turrets that rise and fall.
+    congestus,
+    /// A low sheet of rolls and patches with gaps between them: dark cores and light seams from below.
     stratocumulus,
-    /// Towers through the whole layer, the strongest spreading into an anvil under its top: give the layer 6 to 10 km of thickness.
+    /// A flat, even sheet: a grey overcast, or a sea of cloud seen from above.
+    stratus,
+    /// A thick, dark, ragged deck that rain falls from, kilometres deep.
+    nimbostratus,
+    /// Storm towers through the whole layer, the strongest spreading into an anvil under its top, blown downwind: give the layer 8 to 12 km of thickness.
     cumulonimbus,
+    /// Small cloudlets in rows and waves across the wind (a mackerel sky).
+    altocumulus,
+    /// A grey veil about a kilometre deep, the sun dim through it.
+    altostratus,
 }
 
 /// A CloudKind field: the variant's index.
 #[og::column(array = Uint32Array, stride = 1, value = CloudKind)]
 pub struct CloudKind;
 
-/// Volumetric clouds of one kind (`kind`: cumulus by default) over any background, including an authored LDR or HDR Environment, plus thin high cirrus. The same curved-shell march works above, inside or below the deck: above top, see sunlit tops fading with distance. Lit by the DirectionalLight (aim from og.load.environmentSun for an authored sky) and the environment's SH ambient; procedural skies keep their clear-sky lighting. Wind drifts shapes deterministically. Cover dims scene lighting and the clouds cast shadows. Alone clouds bring the built-in sky. Visual only.
+/// The kind of cloud in og.Clouds' high sheet.
+pub enum CirrusKind {
+    /// Fibres drawn out along the wind.
+    cirrus,
+    /// An even veil, a halo round the sun 22 degrees out.
+    cirrostratus,
+    /// Small grains in rows across the wind.
+    cirrocumulus,
+}
+
+/// A CirrusKind field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = CirrusKind)]
+pub struct CirrusKind;
+
+/// Volumetric clouds in layers over any background, including an authored LDR or HDR Environment: a low layer and a middle layer, each of a kind of cloud with a second kind taking a share of it in patches (cumulus towering here and there, a sheet closing in), and a high sheet of cirrus, cirrostratus (its 22-degree halo) or cirrocumulus. Each layer has its own cover, heights, wind and shear; they shade and shadow one another and the world. Heaps grow, stand and dissolve over lifetime; rain falls from a layer in shafts. The same march works above, inside or below them. Lit by the DirectionalLight (aim from og.load.environmentSun for an authored sky) and the environment's SH ambient; procedural skies keep their clear-sky lighting. og.Wind carries them, faster the higher they are, and og.Weather closes the low layer into nimbostratus and rain. Cover dims scene lighting. RenderSettings.cloudStepScale, cloudLayers and cloudDetail set their cost. Alone clouds bring the built-in sky. Visual only: the clock, the seed and these fields decide them.
 #[og::resource]
 pub struct Clouds {
     /// Draw the clouds.
     pub enabled: bool,
-    /// The kind of cloud in the volumetric layer.
-    pub kind: CloudKind,
-    /// How much of the sky the clouds cover: 0 none, 0.3 fair weather, 0.6 broken, 1 overcast.
-    #[og::default(0.45)]
-    #[og::min(0)]
-    #[og::max(1)]
-    #[og::unit(ratio)]
-    #[og::tunable]
-    pub coverage: f32,
-    /// How thick a cloud's body is per metre, reached some tens of metres inside its surface (0.04: cumulus; 0.01: thin and translucent; 0.08: dense storm cloud).
-    #[og::default(0.04)]
-    #[og::min(0)]
-    #[og::max(0.5)]
-    #[og::tunable]
-    pub density: f32,
-    /// The cloud base's world y, in metres; negative places it below the game's origin. With og.PhysicalSky, its altitude is the sea-level height of world y 0 for the clouds too.
-    #[og::default(1500)]
-    #[og::unit(m)]
-    #[og::tunable]
-    pub base: f32,
-    /// How tall the layer is (0: no cumulus, only the high layer).
-    #[og::default(1800)]
-    #[og::min(0)]
-    #[og::unit(m)]
-    #[og::tunable]
-    pub thickness: f32,
-    /// The size of the largest cloud shapes.
+    /// The size of the largest cloud shapes: the cloud field repeats every four of it, a cumulus is a fifteenth of it to a sixth across and a storm's tower half of it.
     #[og::default(9000)]
     #[og::min(500)]
     #[og::max(200000)]
     #[og::unit(m)]
     #[og::tunable]
     pub scale: f32,
-    /// Their own motion, added to og.Wind's (which carries them twice as fast as it blows at the ground): x and z a drift, y how fast their shapes turn over.
-    #[og::default(0, 0.4, 0)]
-    #[og::unit(mps)]
-    #[og::tunable]
-    pub wind: Vector3,
     /// Their albedo: white for fair-weather clouds, a grey for rain clouds.
     #[og::default(1, 1, 1)]
     pub color: Color,
@@ -435,34 +426,165 @@ pub struct Clouds {
     #[og::unit(ratio)]
     #[og::tunable]
     pub detail: f32,
-    /// The high thin layer's cover (0: none).
-    #[og::default(0.3)]
-    #[og::min(0)]
-    #[og::max(1)]
-    #[og::unit(ratio)]
-    #[og::tunable]
-    pub layer: f32,
-    /// The high layer's height (kept above the cumulus).
-    #[og::default(8000)]
-    #[og::min(0)]
-    #[og::unit(m)]
-    #[og::tunable]
-    pub layerAltitude: f32,
-    /// How dark the cumulus's shadows fall on the world, drifting with the clouds: 1 the shadows they cast, 0 none (the sun a little dimmer everywhere instead). They fall where the sun casts shadows, as dark as the cloud over them is thick, on a sun that dims as the cover closes into an overcast.
+    /// How dark their shadows fall on the world, drifting with the clouds: 1 the shadows they cast, 0 none (the sun a little dimmer everywhere instead). They fall where the sun casts shadows, as dark as the cloud over them is thick, on a sun that dims as the cover closes into an overcast.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
     #[og::tunable]
     pub shadows: f32,
-    /// Samples along each view ray through the cumulus: more is smoother and costs more.
-    #[og::default(48)]
-    #[og::min(8)]
-    #[og::max(256)]
-    pub steps: u32,
-    /// Seed for the procedural cloud weather map, 3D billows and detail noise: changing it generates a distinct deterministic sky layout.
+    /// How long a heap lives, from forming to gone: each grows up, stands and dissolves at its own time, so the sky changes while its cover holds. 0: the clouds never change.
+    #[og::default(900)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub lifetime: f32,
+    /// Seed for the procedural cloud map, 3D billows and detail noise: changing it generates a distinct deterministic sky layout.
     #[og::default(1)]
     pub seed: u32,
+    #[og::group("Low", "The low volumetric layer: cumulus, stratocumulus, stratus, rain and storm clouds.")]
+    /// The low layer's kind of cloud.
+    pub lowKind: CloudKind,
+    /// A second kind that takes lowMix of the layer, in patches some kilometres across.
+    #[og::default(congestus)]
+    pub lowMixKind: CloudKind,
+    /// How much of the layer lowMixKind takes (0: none, 1: all of it).
+    #[og::default(0.15)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub lowMix: f32,
+    /// How much of the sky the low layer covers: 0 none, 0.3 fair weather, 0.6 broken, 1 overcast.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub lowCoverage: f32,
+    /// How thick a cloud's body is per metre, reached some tens of metres inside its surface (0.04: cumulus; 0.01: thin and translucent; 0.08: dense); each kind scales it.
+    #[og::default(0.04)]
+    #[og::min(0)]
+    #[og::max(0.5)]
+    #[og::tunable]
+    pub lowDensity: f32,
+    /// The low layer's base, world y in metres; negative places it below the game's origin. With og.PhysicalSky, its altitude is the sea-level height of world y 0 for the clouds too.
+    #[og::default(1500)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub lowBase: f32,
+    /// How tall the low layer's clouds may grow over its base: each kind stands as tall as it does (cumulus some 1.3 km, congestus 4, cumulonimbus 11), never past this, where a storm's tower spreads into its anvil. 0: no low layer.
+    #[og::default(8000)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub lowThickness: f32,
+    /// The low layer's own drift, x and z, added to og.Wind's (which carries it at twice its speed at the ground).
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub lowWind: Vector2,
+    /// How far its clouds lean downwind per metre they rise: towers tilt and an anvil streams out ahead (0: upright).
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub lowShear: f32,
+    /// How much rain falls from its thickest clouds, in shafts slanted by its wind: a light rain evaporates on its way down (virga), a heavy one reaches the ground. og.Weather's rain and snow raise it.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub lowRain: f32,
+    #[og::group("Middle", "The middle volumetric layer, standing over the low one's tops: altocumulus and altostratus.")]
+    /// The middle layer's kind of cloud.
+    #[og::default(altocumulus)]
+    pub middleKind: CloudKind,
+    /// A second kind that takes middleMix of the layer, in patches.
+    #[og::default(altostratus)]
+    pub middleMixKind: CloudKind,
+    /// How much of the layer middleMixKind takes.
+    #[og::default(0.25)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub middleMix: f32,
+    /// How much of the sky the middle layer covers (0: no middle layer).
+    #[og::default(0.25)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub middleCoverage: f32,
+    /// A cloud's density per metre, as lowDensity.
+    #[og::default(0.03)]
+    #[og::min(0)]
+    #[og::max(0.5)]
+    #[og::tunable]
+    pub middleDensity: f32,
+    /// The middle layer's base, world y in metres (kept over the low layer's tallest tops).
+    #[og::default(4500)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub middleBase: f32,
+    /// How tall the middle layer's clouds may grow over its base.
+    #[og::default(1500)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub middleThickness: f32,
+    /// The middle layer's own drift, x and z, added to og.Wind's (which carries it at three times its speed at the ground).
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub middleWind: Vector2,
+    /// How far its clouds lean downwind per metre they rise.
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub middleShear: f32,
+    /// How much rain falls from it where it is the lowest layer drawn.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub middleRain: f32,
+    #[og::group("High", "The high sheet of ice cloud.")]
+    /// The high sheet's kind of cloud.
+    pub highKind: CirrusKind,
+    /// A second kind that takes highMix of the sheet, in patches.
+    #[og::default(cirrostratus)]
+    pub highMixKind: CirrusKind,
+    /// How much of the sheet highMixKind takes.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub highMix: f32,
+    /// How much of the sky the high sheet covers (0: none).
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub highCoverage: f32,
+    /// How opaque its thickest parts are (0 to 1).
+    #[og::default(0.35)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub highOpacity: f32,
+    /// The high sheet's height, world y in metres (kept over the volumetric layers).
+    #[og::default(9000)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub highAltitude: f32,
+    /// The high sheet's own drift, x and z, added to og.Wind's (which carries it at five times its speed at the ground): its fibres run along it.
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub highWind: Vector2,
 }
 
 /// The aurora: curtains of light in the upper atmosphere raymarched in the procedural sky (after Lawlor and Genetti 2011), each a sheet of falling electrons along the auroral oval, folded by travelling waves and curled by a Kelvin-Helmholtz instability, glowing by height as the electrons' energy deposits (green oxygen near 114 km, a nitrogen border below, red oxygen above 200 km; Whiter et al. 2023). Emission only, under the clouds; invisible against a daylight sky. It follows the tick's clock. Drawn over the procedural sky. Visual only.
@@ -669,7 +791,7 @@ pub struct LightningStrike {
     pub strike: u32,
 }
 
-/// A weather preset around the camera: particles (rain, snow, dust), its fog (unless og.Fog is enabled, which takes precedence), the cloud cover rain and snow fall from (og.Clouds closed to it, or a deck of the weather's own under a procedural sky) and the light under it, dimmed once. Particles are simulated by the renderer from the tick, so they look the same on every run; they never touch the simulation.
+/// A weather preset around the camera: particles (rain, snow, dust), its fog (unless og.Fog is enabled, which takes precedence), the cloud cover rain and snow fall from (og.Clouds' low layer closed to it and turned towards dark nimbostratus with its base lowered and rain shafts under it, the middle layer to altostratus; or a deck of the weather's own under a procedural sky) and the light under it, dimmed once. og.WeatherState.lightning builds cumulonimbus towers into the low layer. Particles are simulated by the renderer from the tick, so they look the same on every run; they never touch the simulation.
 #[og::resource]
 pub struct Weather {
     /// WEATHER_NONE 0, WEATHER_RAIN 1, WEATHER_SNOW 2, WEATHER_DUST 3, WEATHER_MIST 4.

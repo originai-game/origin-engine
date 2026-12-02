@@ -1,6 +1,7 @@
-//! The `og.anim` system: one evaluation per tick of every skeleton, its
-//! player, graph, root motion, blendshapes and IK chains; the joint palettes
-//! it leaves for the renderer; and the state block that saves it all.
+//! The `og.anim` system: every skeleton's player, graph, root motion,
+//! blendshapes and IK chains each tick (its pose every
+//! og.Skeleton.updateEvery ticks, held between); the joint palettes it
+//! leaves for the renderer; and the state block that saves it all.
 
 mod constraints;
 mod playback;
@@ -79,6 +80,12 @@ pub trait PaletteSink {
     /// vertex is drawn at `matrixWorld(entity) · Σ wᵢ · joints[jᵢ] · v`; the
     /// skinned mesh node's own transform is not applied (glTF).
     fn joint_palette(&mut self, entity: Entity, skin: u32, joints: &[Mat4]);
+    /// `entity`'s og.Skeleton.updateEvery and the ticks its pose has been
+    /// held since it was evaluated (0 on the tick it was), told before its
+    /// palette.
+    fn pace(&mut self, entity: Entity, every: u32, held: u32) {
+        let _ = (entity, every, held);
+    }
     /// Posed model matrices in Animation.nodes order, before inverse bind.
     fn node_pose(&mut self, entity: Entity, nodes: &[Mat4]) {
         let _ = (entity, nodes);
@@ -108,6 +115,18 @@ pub struct AnimOutput {
     /// visible, [`SkeletonAsset::drawn`]). The renderer skips a node's
     /// primitives where this is false, so a hidden node costs no draw.
     pub drawn: Vec<bool>,
+    /// The pose holds stepped playback (an og.AnimationPlayer at full
+    /// weight with a `stepFps`, its own or [`StepDefault`]'s): it changes
+    /// in steps on purpose, so presentation draws it as it is rather than
+    /// blending it with the tick before's. False after a restore until the
+    /// next tick.
+    pub stepped: bool,
+    /// The skeleton's og.Skeleton.updateEvery (1 after a restore until
+    /// the next tick), and the ticks this pose has been held since it was
+    /// evaluated (0 on the tick it was): presentation blends a held pose's
+    /// changes over the period, not one tick.
+    pub every: u32,
+    pub held: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -145,6 +164,84 @@ struct EntityState {
     visible: Vec<bool>,
     player: PlayerState,
     graph: GraphState,
+    /// Ticks since the pose was last evaluated (og.Skeleton.updateEvery),
+    /// and their scaled seconds: what spring bones and foot-lock releases
+    /// step by at the next evaluation, with its own tick's.
+    held: u32,
+    skipped: f32,
+}
+
+impl EntityState {
+    /// `self` made `src`, keeping its buffers; without `pose`, the pose
+    /// and visible flags are left as they are (a tick that evaluates the
+    /// pose writes them).
+    fn copy_from(&mut self, src: &EntityState, pose_too: bool) {
+        let EntityState {
+            skeleton,
+            skin,
+            mesh,
+            pose,
+            weights,
+            visible,
+            player,
+            graph,
+            held,
+            skipped,
+        } = src;
+        self.skeleton = *skeleton;
+        self.skin = *skin;
+        self.mesh = *mesh;
+        if pose_too {
+            self.pose.clone_from(pose);
+            self.visible.clone_from(visible);
+        }
+        self.weights = *weights;
+        self.player.clone_from(player);
+        self.graph.asset = graph.asset;
+        self.graph.layers.clone_from(&graph.layers);
+        self.held = *held;
+        self.skipped = *skipped;
+    }
+}
+
+impl AnimOutput {
+    /// `self` made `src`, keeping its buffers.
+    fn copy_from(&mut self, src: &AnimOutput) {
+        let AnimOutput {
+            skin,
+            palette,
+            nodes,
+            mesh,
+            weights,
+            drawn,
+            stepped,
+            every,
+            held,
+        } = src;
+        self.skin = *skin;
+        self.palette.clone_from(palette);
+        self.nodes.clone_from(nodes);
+        self.mesh = *mesh;
+        self.weights = *weights;
+        self.drawn.clone_from(drawn);
+        self.stepped = *stepped;
+        self.every = *every;
+        self.held = *held;
+    }
+
+    fn empty() -> AnimOutput {
+        AnimOutput {
+            skin: 0,
+            palette: Vec::new(),
+            nodes: Vec::new(),
+            mesh: NONE,
+            weights: [0.0; BLENDSHAPES],
+            drawn: Vec::new(),
+            stepped: false,
+            every: 1,
+            held: 0,
+        }
+    }
 }
 
 /// Channel-to-node bindings by (skeleton, clip), derived from the assets.
@@ -172,6 +269,16 @@ type TwistRigs = IdMap<u64, Arc<TwistRig>>;
 /// What a clip does to each twist bone of a skeleton, by (skeleton, clip,
 /// mirrored): [`TWIST_STILL`], [`TWIST_SEGMENT`] or [`TWIST_ANIMATED`].
 type TwistRoles = BTreeMap<(u64, u64, bool), Arc<Vec<u8>>>;
+
+/// Root motion setups by (skeleton, root node, mode).
+type RootMotions = BTreeMap<(u64, u32, u32), Arc<RootMotion>>;
+
+/// Layer masks as node weights by (graph, layer, skeleton); `None` for a
+/// layer without a mask.
+type Masks = BTreeMap<(u64, usize, u64), Option<Arc<Vec<f32>>>>;
+
+/// Additive reference poses by (skeleton, clip, mirrored, mesh).
+type References = BTreeMap<(u64, u64, bool, u32), Arc<Pose>>;
 
 /// The clip turns neither the twist bone nor its segment.
 const TWIST_STILL: u8 = 0;
@@ -252,10 +359,23 @@ pub(crate) struct Shared {
     /// Caches filled as skeletons with clips meet twist distribution.
     twist_rigs: Mutex<TwistRigs>,
     twist_roles: Mutex<TwistRoles>,
+    /// Caches filled as skeletons meet root motion, graph layers' masks
+    /// and additive clips.
+    roots: Mutex<RootMotions>,
+    masks: Mutex<Masks>,
+    references: Mutex<References>,
     states: IdMap<u64, EntityState>,
     locks: IdMap<u64, LockState>,
     springs: IdMap<u64, SpringState>,
     outputs: IdMap<u64, AnimOutput>,
+    /// The states and outputs of the tick before the last, kept for their
+    /// buffers: a tick writes its own into these, so the last tick's stay
+    /// whole until the tick succeeds.
+    spare_states: IdMap<u64, EntityState>,
+    spare_outputs: IdMap<u64, AnimOutput>,
+    /// Bumped whenever the poses or skeleton assets attachment frames
+    /// derive from change ([`og_ecs::transform::ParentFrameSource`]).
+    serial: u64,
 }
 
 fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
@@ -411,6 +531,9 @@ impl Shared {
         lock_bindings(&self.bindings).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
         lock_plants(&self.plants).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
         lock_mirrors(&self.mirrors).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
+        lock_cache(&self.roots).retain(|k, _| Some(k.0) != skeleton);
+        lock_cache(&self.masks).retain(|k, _| Some(k.2) != skeleton);
+        lock_cache(&self.references).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
     }
 
     /// og.WorldOrigin moved the world's zero ([`og_ecs::StateBlock::shift`]).
@@ -447,10 +570,70 @@ impl Shared {
                         mesh: st.mesh,
                         weights: st.weights,
                         drawn: skel.drawn(&st.visible),
+                        stepped: false,
+                        every: 1,
+                        held: st.held,
                     },
                 );
             }
         }
+    }
+
+    /// Skeleton `skeleton`'s root motion setup for root `node` in `mode`,
+    /// made on first use.
+    fn root_motion(
+        &self,
+        skeleton: u64,
+        asset: &SkeletonAsset,
+        node: u32,
+        mode: u32,
+    ) -> Arc<RootMotion> {
+        let key = (skeleton, node, mode);
+        if let Some(r) = lock_cache(&self.roots).get(&key) {
+            return r.clone();
+        }
+        let r = Arc::new(RootMotion::new(asset, node, mode));
+        lock_cache(&self.roots).entry(key).or_insert(r).clone()
+    }
+
+    /// Layer `index` of graph `graph`'s mask as node weights on skeleton
+    /// `skeleton` ([`crate::graph::Layer::node_weights`]), made on first use.
+    fn mask(
+        &self,
+        graph: u64,
+        index: usize,
+        layer: &crate::graph::Layer,
+        skeleton: u64,
+        asset: &SkeletonAsset,
+    ) -> Option<Arc<Vec<f32>>> {
+        let key = (graph, index, skeleton);
+        if let Some(m) = lock_cache(&self.masks).get(&key) {
+            return m.clone();
+        }
+        let m = layer.node_weights(asset).map(Arc::new);
+        lock_cache(&self.masks).entry(key).or_insert(m).clone()
+    }
+
+    /// The additive reference pose of clip `clip` (mirrored or not) on
+    /// skeleton `skeleton` for mesh `mesh`, `make` on first use.
+    fn reference(
+        &self,
+        skeleton: u64,
+        (clip, mirrored): (u64, bool),
+        mesh: u32,
+        make: impl FnOnce() -> Pose,
+    ) -> Arc<Pose> {
+        let key = (skeleton, clip, mirrored, mesh);
+        if let Some(r) = lock_cache(&self.references).get(&key) {
+            return r.clone();
+        }
+        let r = Arc::new(make());
+        lock_cache(&self.references).entry(key).or_insert(r).clone()
+    }
+
+    /// Forgets the masks derived from graph `graph`.
+    fn forget_graph(&self, graph: u64) {
+        lock_cache(&self.masks).retain(|k, _| k.0 != graph);
     }
 }
 
@@ -617,9 +800,13 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
     world.add_system(desc, move |ctx| run(ctx, &s, step))?;
     world.add_state_block(SYSTEM_NAME, Box::new(AnimState(shared.clone())))?;
     let system = AnimationSystem { shared };
-    let frames = system.clone();
-    world.set_parent_frames(move |world| frames.attachment_frames(world));
     use og_ecs::transform::{MatrixWorld, Parent};
+    let reads = vec![
+        world.id::<BoneAttachment>()?,
+        world.id::<Parent>()?,
+        world.id::<Skeleton>()?,
+    ];
+    world.set_parent_frames(reads, Sockets(system.clone()));
     world.add_system(
         SystemDesc::new("og.boneAttachments")
             .read::<Transform>()
@@ -664,6 +851,19 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
         },
     )?;
     Ok(system)
+}
+
+/// The world's parent-frame source: bone attachments' frames.
+struct Sockets(AnimationSystem);
+
+impl og_ecs::transform::ParentFrameSource for Sockets {
+    fn serial(&self) -> u64 {
+        lock(&self.0.shared).serial
+    }
+
+    fn frames(&self, world: &World) -> Result<IdMap<u64, Mat4>> {
+        self.0.attachment_frames(world)
+    }
 }
 
 impl AnimationSystem {
@@ -719,6 +919,7 @@ impl AnimationSystem {
         let mut sh = lock(&self.shared);
         sh.skeletons.insert(handle, Arc::new(asset));
         sh.forget(Some(handle), None);
+        sh.serial += 1;
         Ok(())
     }
 
@@ -751,6 +952,7 @@ impl AnimationSystem {
             )));
         }
         sh.graphs.insert(handle, Arc::new(asset));
+        sh.forget_graph(handle);
         Ok(())
     }
 
@@ -758,6 +960,7 @@ impl AnimationSystem {
         let mut sh = lock(&self.shared);
         sh.skeletons.remove(&handle);
         sh.forget(Some(handle), None);
+        sh.serial += 1;
     }
 
     pub fn remove_clip(&self, handle: u64) {
@@ -767,7 +970,9 @@ impl AnimationSystem {
     }
 
     pub fn remove_graph(&self, handle: u64) {
-        lock(&self.shared).graphs.remove(&handle);
+        let mut sh = lock(&self.shared);
+        sh.graphs.remove(&handle);
+        sh.forget_graph(handle);
     }
 
     pub fn skeleton(&self, handle: u64) -> Option<Arc<SkeletonAsset>> {
@@ -823,12 +1028,22 @@ impl AnimationSystem {
         lock(&self.shared).outputs.get(&entity.to_bits()).cloned()
     }
 
+    /// `entity`'s og.Skeleton.updateEvery and the ticks its last pose has
+    /// been held (`AnimOutput::every`, `held`), without its matrices.
+    pub fn pace(&self, entity: Entity) -> Option<(u32, u32)> {
+        lock(&self.shared)
+            .outputs
+            .get(&entity.to_bits())
+            .map(|o| (o.every, o.held))
+    }
+
     /// Hands every animated entity's palette (and blendshape weights) to
     /// `sink`, in entity order.
     pub fn write_outputs(&self, sink: &mut dyn PaletteSink) {
         let sh = lock(&self.shared);
         for (&e, out) in &sh.outputs {
             let e = Entity::from_bits(e);
+            sink.pace(e, out.every, out.held);
             sink.joint_palette(e, out.skin, &out.palette);
             sink.node_pose(e, &out.nodes);
             if out.mesh != NONE {
@@ -865,11 +1080,29 @@ struct Work {
     /// This tick's scaled length for the entity: the global scaled dt
     /// times its time group's scale (og.TimeGroup).
     dt: f32,
+    /// Whether this tick evaluates the pose (og.Skeleton.updateEvery); if
+    /// not, `pose` is empty and `state.pose` holds the last one.
+    posed: bool,
+    /// What the time-stepped constraints step by: `dt` and the ticks
+    /// skipped since the last evaluation.
+    step: f32,
+    /// The output being written, its buffers reused.
+    output: AnimOutput,
 }
 
 impl Work {
     fn world_matrix(&self) -> Mat4 {
         self.parent_world * self.transform.map_or(Mat4::IDENTITY, Transform::matrix)
+    }
+
+    /// The pose as it stands: this tick's, or the one held from the last
+    /// evaluation.
+    fn shown(&self) -> &[Trs] {
+        if self.posed {
+            &self.pose.nodes
+        } else {
+            &self.state.pose
+        }
     }
 }
 
@@ -881,7 +1114,7 @@ struct Eval {
     /// contract's ArtMotion.stepFps, [`StepDefault`]); 0 none.
     step_default: f32,
     graph_asset: Option<Arc<GraphAsset>>,
-    root: Option<RootMotion>,
+    root: Option<Arc<RootMotion>>,
     mesh: u32,
     /// The lane's result: the root motion delta and the events fired.
     out: Result<(Trs, Vec<Fired>)>,
@@ -903,6 +1136,8 @@ fn missing(entity: Entity, what: &str, handle: u64) -> Error {
 fn gather(
     ctx: &SystemContext<'_>,
     sh: &Shared,
+    spare: (&mut IdMap<u64, EntityState>, &mut IdMap<u64, AnimOutput>),
+    tick: u64,
     e: Entity,
     players: &BTreeSet<u64>,
     graphs: &BTreeSet<u64>,
@@ -917,21 +1152,10 @@ fn gather(
         .get(&skeleton.asset)
         .cloned()
         .ok_or_else(|| missing(e, "og.Skeleton.asset", skeleton.asset))?;
-    let state = sh
+    let last = sh
         .states
         .get(&key)
-        .filter(|s| s.skeleton == skeleton.asset && s.pose.len() == asset.nodes.len())
-        .cloned()
-        .unwrap_or_else(|| EntityState {
-            skeleton: skeleton.asset,
-            skin: skeleton.skin,
-            mesh: NONE,
-            pose: asset.rest_pose(),
-            weights: [0.0; BLENDSHAPES],
-            visible: asset.rest_visibility(),
-            player: PlayerState::default(),
-            graph: GraphState::default(),
-        });
+        .filter(|s| s.skeleton == skeleton.asset && s.pose.len() == asset.nodes.len());
     let player = players
         .contains(&key)
         .then(|| ctx.get::<AnimationPlayer>(e))
@@ -949,11 +1173,55 @@ fn gather(
         .then(|| ctx.get::<Transform>(e))
         .transpose()?;
     let mesh = blend.map_or(NONE, |b| b.mesh);
+    // Posed every `updateEvery` ticks, spread by entity; at once when there
+    // is no pose of this skeleton, skin and mesh to hold.
+    let every = u64::from(skeleton.update_every.max(1));
+    let posed = every == 1
+        || last.is_none_or(|l| l.skin != skeleton.skin || l.mesh != mesh)
+        || !sh.outputs.contains_key(&key)
+        || (tick + u64::from(e.index())).is_multiple_of(every);
+    // The state is written into a spare one's buffers (the last tick's
+    // stays whole until this tick succeeds); a posed tick's pose is
+    // evaluated into the spare's pose buffers.
+    let spared = spare
+        .0
+        .remove(&key)
+        .or_else(|| spare.0.pop_last().map(|s| s.1));
+    let mut state = match (last, spared) {
+        (Some(last), Some(mut state)) => {
+            state.copy_from(last, !posed);
+            state
+        }
+        (Some(last), None) => last.clone(),
+        (None, _) => EntityState {
+            skeleton: skeleton.asset,
+            skin: skeleton.skin,
+            mesh: NONE,
+            pose: asset.rest_pose(),
+            weights: [0.0; BLENDSHAPES],
+            visible: asset.rest_visibility(),
+            player: PlayerState::default(),
+            graph: GraphState::default(),
+            held: 0,
+            skipped: 0.0,
+        },
+    };
+    let mut pose = Pose::empty();
+    if posed {
+        pose.nodes = std::mem::take(&mut state.pose);
+        pose.visible = std::mem::take(&mut state.visible);
+        pose.set_rest(&asset);
+    }
+    let output = spare
+        .1
+        .remove(&key)
+        .or_else(|| spare.1.pop_last().map(|o| o.1))
+        .unwrap_or_else(AnimOutput::empty);
     // Every mode pins the root: `off` holds its travel in place, the others
     // move the Transform by it.
     let root = asset
         .joint_node(skeleton.skin, skeleton.root_joint)
-        .map(|n| RootMotion::new(&asset, n, skeleton.root_motion));
+        .map(|n| sh.root_motion(skeleton.asset, &asset, n, skeleton.root_motion));
     let graph_asset = match &graph {
         Some(g) => Some(
             sh.graphs
@@ -963,10 +1231,12 @@ fn gather(
         ),
         None => None,
     };
-    let pose = Pose::rest(&asset);
     Ok(Eval {
         work: Work {
             dt: 0.0,
+            posed,
+            step: 0.0,
+            output,
             entity: e,
             skeleton,
             asset,
@@ -1020,16 +1290,19 @@ fn evaluate(sh: &Shared, ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
                 ga,
                 g,
                 &mut w.state.graph,
-                ev.root.as_ref(),
+                ev.root.as_deref(),
                 ev.mesh,
                 dt,
+                w.posed,
                 &mut events,
                 &mut w.stance,
             )?;
             for s in &mut w.stance {
                 s.2 *= g.weight.clamp(0.0, 1.0);
             }
-            w.pose.lerp_to(&gp, g.weight.clamp(0.0, 1.0));
+            if let Some(gp) = gp {
+                w.pose.lerp_to(&gp, g.weight.clamp(0.0, 1.0));
+            }
             delta = Trs::IDENTITY.lerp(&gd, g.weight.clamp(0.0, 1.0));
         }
         _ => w.state.graph = GraphState::default(),
@@ -1043,15 +1316,18 @@ fn evaluate(sh: &Shared, ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
                 &w.asset,
                 p,
                 &mut w.state.player,
-                ev.root.as_ref(),
+                ev.root.as_deref(),
                 ev.mesh,
                 dt,
+                w.posed,
                 step_default,
                 &mut events,
                 &mut w.stance,
             )? {
                 let wt = p.weight.clamp(0.0, 1.0);
-                w.pose.lerp_to(&pp, wt);
+                if let Some(pp) = pp {
+                    w.pose.lerp_to(&pp, wt);
+                }
                 delta = delta.lerp(&pd, wt);
             }
         }
@@ -1100,7 +1376,10 @@ fn run(
     let spring_colliders = entities(ctx, 10)?;
     let hangs = entities(ctx, 11)?;
     let frames = ctx.parent_frames()?;
+    let tick = ctx.time().tick;
     let mut sh = lock(shared);
+    let mut spare_states = std::mem::take(&mut sh.spare_states);
+    let mut spare_outputs = std::mem::take(&mut sh.spare_outputs);
     // Read every skeleton entity in entity order, up to the first one that
     // fails; evaluate them in lanes; then take the results in entity order,
     // so the first error and every write are the ones one thread doing
@@ -1111,6 +1390,8 @@ fn run(
         match gather(
             ctx,
             &sh,
+            (&mut spare_states, &mut spare_outputs),
+            tick,
             e,
             &players,
             &graphs,
@@ -1120,7 +1401,12 @@ fn run(
         ) {
             Ok(mut ev) => {
                 ev.step_default = step_default;
-                ev.work.dt = ctx.group_dt(groups.as_ref(), e, dt);
+                let dt = ctx.group_dt(groups.as_ref(), e, dt);
+                ev.work.dt = dt;
+                ev.work.step = match ev.work.state.skipped {
+                    0.0 => dt,
+                    skipped => dt + skipped,
+                };
                 evals.push(ev)
             }
             Err(err) => {
@@ -1166,7 +1452,9 @@ fn run(
                 t.quaternion = unit(t.quaternion * delta.rotation);
             }
         }
-        if let Some(b) = w.blend.as_mut() {
+        if w.posed
+            && let Some(b) = w.blend.as_mut()
+        {
             if b.source == BLENDSHAPES_FROM_CLIPS {
                 b.set_weights(w.pose.weights);
             }
@@ -1229,9 +1517,16 @@ fn run(
             let prev = sh
                 .locks
                 .get(&f.to_bits())
-                .filter(|l| l.skeleton == fl.skeleton)
-                .map_or(Lock::Free, |l| l.lock);
-            let lock = foot_lock(&sh, w, &mut fl, prev, w.dt, &limits)?;
+                .filter(|l| l.skeleton == fl.skeleton);
+            if !w.posed {
+                // Held with the pose: the lock and the component as they are.
+                if let Some(&l) = prev {
+                    locks.insert(f.to_bits(), l);
+                }
+                continue;
+            }
+            let prev = prev.map_or(Lock::Free, |l| l.lock);
+            let lock = foot_lock(&sh, w, &mut fl, prev, w.step, &limits)?;
             if lock != Lock::Free {
                 locks.insert(
                     f.to_bits(),
@@ -1253,9 +1548,13 @@ fn run(
             chain.target = target;
             chain.space = IK_WORLD;
         }
+        let wi = work_index.get(&chain.skeleton).copied();
+        if wi.is_some_and(|wi| !work[wi].posed) {
+            continue;
+        }
         chain.reached = false;
         chain.error = 0.0;
-        if let Some(&wi) = work_index.get(&chain.skeleton) {
+        if let Some(wi) = wi {
             solve(&mut work[wi], &mut chain, &limits)?;
         }
         solved.push((c, chain));
@@ -1264,14 +1563,18 @@ fn run(
     let mut aimed: Vec<(Entity, LookAt)> = Vec::with_capacity(looks.len());
     for &l in &looks {
         let mut look: LookAt = ctx.get(l)?;
+        let wi = work_index.get(&look.skeleton).copied();
+        if wi.is_some_and(|wi| !work[wi].posed) {
+            continue;
+        }
         look.clamped = false;
-        if let Some(&wi) = work_index.get(&look.skeleton) {
+        if let Some(wi) = wi {
             aim(&mut work[wi], &mut look, &limits)?;
         }
         aimed.push((l, look));
     }
     // Twist bones, after the solvers that turn their segments.
-    for w in &mut work {
+    for w in work.iter_mut().filter(|w| w.posed) {
         distribute_twist(&sh, w)?;
     }
     // Spring colliders, in query order, with the node each rides on.
@@ -1288,14 +1591,22 @@ fn run(
     let mut swung: Vec<(Entity, SpringBone)> = Vec::with_capacity(spring_bones.len());
     for &s in &spring_bones {
         let mut sb: SpringBone = ctx.get(s)?;
+        let wi = work_index.get(&sb.skeleton).copied();
+        let prev = sh
+            .springs
+            .get(&s.to_bits())
+            .filter(|p| p.skeleton == sb.skeleton && p.space == sb.space);
+        if wi.is_some_and(|wi| !work[wi].posed) {
+            // Held with the pose: the tails and the component as they are.
+            if let Some(p) = prev {
+                springs.insert(s.to_bits(), p.clone());
+            }
+            continue;
+        }
         sb.lag = 0.0;
-        if let Some(&wi) = work_index.get(&sb.skeleton) {
+        if let Some(wi) = wi {
             let w = &mut work[wi];
-            let prev = sh
-                .springs
-                .get(&s.to_bits())
-                .filter(|p| p.skeleton == sb.skeleton && p.space == sb.space);
-            let dt = w.dt;
+            let dt = w.step;
             springs.insert(
                 s.to_bits(),
                 spring(
@@ -1314,17 +1625,46 @@ fn run(
 
     // The joint palettes, in lanes; then everything is written back in
     // entity order.
-    let palettes = og_lanes::map(og_lanes::Site::Anim, &work, GRAIN, |w| {
-        let nodes = w.asset.model_matrices(&w.pose.nodes);
-        let mut palette = Vec::new();
-        w.asset
-            .palette_from_model(w.skeleton.skin, &nodes, &mut palette);
-        (palette, nodes)
+    og_lanes::for_each_mut(og_lanes::Site::Anim, &mut work, GRAIN, |w| {
+        if w.posed {
+            let Work {
+                asset,
+                pose,
+                output,
+                skeleton,
+                ..
+            } = w;
+            asset.model_matrices_into(&pose.nodes, &mut output.nodes);
+            asset.palette_from_model(skeleton.skin, &output.nodes, &mut output.palette);
+        }
     });
     let mut states = IdMap::new();
     let mut outputs = IdMap::new();
-    for (mut w, (palette, nodes)) in work.into_iter().zip(palettes) {
-        w.skeleton.joint_count = palette.len() as u32;
+    let every = |w: &Work| w.skeleton.update_every.max(1);
+    for mut w in work {
+        let key = w.entity.to_bits();
+        if w.posed {
+            w.output.stepped = w.player.as_ref().is_some_and(|p| {
+                let fps = if p.step_fps > 0.0 {
+                    p.step_fps
+                } else {
+                    step_default
+                };
+                p.clip != 0 && fps > 0.0 && p.weight >= 1.0
+            });
+            w.state.held = 0;
+            w.state.skipped = 0.0;
+        } else {
+            // [`gather`] poses a skeleton without a last output.
+            if let Some(last) = sh.outputs.get(&key) {
+                w.output.copy_from(last);
+            }
+            w.state.held = w.state.held.saturating_add(1);
+            w.state.skipped += w.dt;
+        }
+        w.output.every = every(&w);
+        w.output.held = w.state.held;
+        w.skeleton.joint_count = w.output.palette.len() as u32;
         ctx.set(w.entity, w.skeleton)?;
         if let Some(p) = w.player {
             ctx.set(w.entity, p)?;
@@ -1338,21 +1678,17 @@ fn run(
         if let Some(t) = w.transform {
             ctx.set(w.entity, t)?;
         }
-        w.state.pose = w.pose.nodes;
-        w.state.weights = w.pose.weights;
-        w.state.visible = w.pose.visible;
-        outputs.insert(
-            w.entity.to_bits(),
-            AnimOutput {
-                skin: w.state.skin,
-                palette,
-                nodes,
-                mesh: w.state.mesh,
-                weights: w.state.weights,
-                drawn: w.asset.drawn(&w.state.visible),
-            },
-        );
-        states.insert(w.entity.to_bits(), w.state);
+        if w.posed {
+            w.state.pose = w.pose.nodes;
+            w.state.weights = w.pose.weights;
+            w.state.visible = w.pose.visible;
+            w.output.skin = w.state.skin;
+            w.output.mesh = w.state.mesh;
+            w.output.weights = w.state.weights;
+            w.asset.drawn_into(&w.state.visible, &mut w.output.drawn);
+        }
+        outputs.insert(key, w.output);
+        states.insert(key, w.state);
     }
     for (c, chain) in solved {
         ctx.set(c, chain)?;
@@ -1381,9 +1717,10 @@ fn run(
             dominant: f.dominant,
         })?;
     }
-    sh.states = states;
+    sh.spare_states = std::mem::replace(&mut sh.states, states);
+    sh.spare_outputs = std::mem::replace(&mut sh.outputs, outputs);
     sh.locks = locks;
     sh.springs = springs;
-    sh.outputs = outputs;
+    sh.serial += 1;
     Ok(())
 }

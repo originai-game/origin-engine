@@ -3,21 +3,27 @@
 use super::*;
 
 /// Which of the main camera's strips a draw takes: every one, the alpha
-/// ones into the OIT pass (oit.rs), or the additive ones after its resolve.
+/// ones into the OIT pass (oit.rs), the additive ones after its resolve,
+/// or their marks in the reactive target (post/reactive.rs): every one,
+/// or with `oit` the ones the OIT pass does not mark for itself.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum StripPart {
     All,
     Oit(oit::Oit),
     Additive,
+    Reactive { oit: bool },
 }
 
 impl Renderer {
+    /// Draws the main camera's strips of `part`; `marked`: in the main
+    /// pass's part with the reactive target (post/reactive.rs).
     pub(super) fn frame_draw_strips(
         &self,
         pass: &mut wgpu::RenderPass,
         runs: &[ribbons::RibbonRun],
         diagnostic: bool,
         part: StripPart,
+        marked: bool,
     ) -> u32 {
         let mut draws = 0;
         for run in runs.iter().filter(|r| r.layer.is_none()) {
@@ -27,8 +33,17 @@ impl Renderer {
                 run.blend
             };
             let alpha = blend == ParticleBlend::Alpha;
+            let reactive;
             let pipeline = match part {
                 StripPart::All => None,
+                StripPart::Reactive { oit: true } if alpha => continue,
+                StripPart::Reactive { .. } => {
+                    reactive = self.strip_reactive(blend, run.points, run.hook);
+                    match &reactive {
+                        Some(p) => Some(p),
+                        None => continue,
+                    }
+                }
                 StripPart::Additive if alpha => continue,
                 StripPart::Additive => None,
                 StripPart::Oit(_) if !alpha => continue,
@@ -55,10 +70,55 @@ impl Renderer {
                 run.count,
                 run.effect,
                 run.hook,
+                marked,
             );
             draws += 1;
         }
         draws
+    }
+
+    /// The reactive pipeline of a strip run drawn with `blend`, from its
+    /// points or not, with `hook` (post/reactive.rs): its own pipeline's
+    /// vertex state, its `*_reactive` fragment entry, made on first use.
+    pub(super) fn strip_reactive(
+        &self,
+        blend: ParticleBlend,
+        points: bool,
+        hook: Option<usize>,
+    ) -> Option<wgpu::RenderPipeline> {
+        let strips = &self.strips;
+        let points = points && strips.gpu_trails.is_some();
+        let alpha = usize::from(blend != ParticleBlend::Additive);
+        let module = match hook {
+            Some(h) => strips.hook_modules.get(&h)?.clone(),
+            None => strips.ribbon_shader.get().clone(),
+        };
+        let layout = match points {
+            true => strips.strip_pl.clone()?,
+            false => strips.ribbon_pl.clone(),
+        };
+        strips
+            .reactive
+            .get(&self.device, (points, alpha, hook), move |device| {
+                crate::post::reactive::pipeline(
+                    device,
+                    &[],
+                    HdrPipeline {
+                        alpha_to_coverage: false,
+                        label: if points { "strip" } else { "ribbon" },
+                        layout: &layout,
+                        module: &module,
+                        vs: if points { "vs_strip" } else { "vs" },
+                        fs: if alpha == 0 { "fs" } else { "fs_alpha" },
+                        buffers: if points { &[] } else { RIBBON_BUFFERS },
+                        cull: None,
+                        depth_write: false,
+                        depth_compare: wgpu::CompareFunction::GreaterEqual,
+                        blend: None,
+                        samples: 1,
+                    },
+                )
+            })
     }
 
     /// One run of strips (`RibbonRun`, or a layered 2D trail's
@@ -78,7 +138,11 @@ impl Renderer {
         // The effect material it draws with (effect.rs) and its optional hook.
         effect: Option<crate::EffectMaterialHandle>,
         hook: Option<usize>,
+        // In the main pass's part with the reactive target (post/reactive.rs).
+        marked: bool,
     ) {
+        use crate::post::reactive::{MARKED, pick};
+        let samples = if marked { 1 | MARKED } else { self.samples };
         let (group, offset) = self.particles.gpu.effects.bind(effect);
         pass.set_bind_group(3, group, &[offset]);
         let alpha = usize::from(blend != ParticleBlend::Additive as u8);
@@ -88,10 +152,10 @@ impl Renderer {
             (None, Some(h), _) => self
                 .strips
                 .hook_pipelines
-                .get(&(gpu.is_some(), alpha, self.samples, h))
+                .get(&(gpu.is_some(), alpha, samples, h))
                 .and_then(|p| p.get()),
-            (None, None, Some(g)) => g.pipelines[alpha].get(),
-            (None, None, None) => self.strips.ribbon_pipelines[alpha].get(),
+            (None, None, Some(g)) => pick(&g.pipelines[alpha], marked),
+            (None, None, None) => pick(&self.strips.ribbon_pipelines[alpha], marked),
         }) else {
             return;
         };

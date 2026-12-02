@@ -8,7 +8,9 @@
 //!   the skeleton og.motion generates) or written in
 //!   a checked TS rig declaration ([`RigAsset`]), which can name the scheme and
 //!   override single bones.
-//! - [`retarget`]: a clip of the source rig rewritten for the target rig.
+//! - [`retarget`]: a clip of the source rig rewritten for the target rig;
+//!   [`PreparedRetarget`] does the per-rig work once for clips that share
+//!   their channels.
 //!   Per frame, each mapped bone's model-space rotation change from the
 //!   source's rest pose is applied to the target bone, after a rest
 //!   correction that turns the target's rest bone direction onto the
@@ -28,13 +30,14 @@
 mod motion;
 
 pub use motion::{
-    FootPlants, PLANT_HEIGHT, RetargetOptions, Retargeted, mirror, mirror_name, mirror_pairs,
-    retarget,
+    FootPlants, PLANT_HEIGHT, PreparedRetarget, RetargetOptions, Retargeted, mirror, mirror_name,
+    mirror_pairs, retarget,
 };
 pub(crate) use motion::{TwistBone, share_twist, twist_bones};
 
 use crate::asset::{Channel, ChannelPath, ClipAsset, NONE, SkeletonAsset, bind};
 use crate::pose::{Pose, sample};
+use crate::samples::Samples;
 use crate::xform::{Trs, rotation_arc, unit};
 use og_core::glam::{Quat, Vec3};
 use og_core::{Error, ErrorKind, Result};

@@ -203,43 +203,59 @@ fn place_band(x: f32, lo: f32, hi: f32, fade: f32) -> f32 {
 // TerrainScatter::any_layer: a layer that grows on every layer.
 const ANY_LAYER: u32 = 0xffffffffu;
 
-// sample.rs Terrain::weights_on, then drawn_weights: layer `layer`'s
-// weight at `p`, its control channel times its slope and altitude rules
-// over every layer's (the first layer where none shows), then as the
-// height blend shows it at equal heights: within its window under the
-// strongest.
-fn place_weight(p: vec2<f32>, n: vec3<f32>, altitude: f32, layer: u32) -> f32 {
+// sample.rs Terrain::weights_on, then placement.rs layer_presence: how
+// much layer `layer` holds the ground at `p`, its control channel times
+// its slope and altitude rules over every layer's (the first layer where
+// none shows), by its lead over the strongest other layer: 0 from 0.45
+// behind it, 1 from 0.25 ahead, smooth between.
+fn place_presence(p: vec2<f32>, n: vec3<f32>, altitude: f32, layer: u32) -> f32 {
   if (layer == ANY_LAYER) { return 1.0; }
   let count = min(u32(terrain.origin.w), 16u);
   let angle = degrees(acos(clamp(n.y, -1.0, 1.0)));
-  var w: array<f32, 16>;
+  var mine = 0.0;
+  var other = 0.0;
   var sum = 0.0;
   for (var i = 0u; i < count; i++) {
     let l = terrain.layers[i];
-    w[i] = place_control(p, i) * place_band(angle, l.slope.x, l.slope.y, l.slope.z)
+    let w = place_control(p, i) * place_band(angle, l.slope.x, l.slope.y, l.slope.z)
       * place_band(altitude, l.altitude.x, l.altitude.y, l.altitude.z);
-    sum += w[i];
+    sum += w;
+    if (i == layer) { mine = w; } else { other = max(other, w); }
   }
   if (sum < 1e-4) { return select(0.0, 1.0, layer == 0u); }
   if (layer >= count) { return 0.0; }
-  if (terrain.params.x <= 0.0) { return w[layer] / sum; }
-  var top = 0.0;
-  for (var i = 0u; i < count; i++) {
-    w[i] = w[i] / sum;
-    top = max(top, w[i]);
-  }
-  var drawn = 0.0;
-  var mine = 0.0;
-  for (var i = 0u; i < count; i++) {
-    if (w[i] > 1e-3) {
-      let window = 0.15 * (1.0 - 0.9 * clamp(terrain.layers[i].look.y, 0.0, 1.0));
-      let d = max(w[i] - (top - window), 0.0);
-      drawn += d;
-      if (i == layer) { mine = d; }
-    }
-  }
-  if (drawn < 1e-4) { return w[layer]; }
-  return mine / drawn;
+  return smoothstep(-0.45, 0.25, (mine - other) / sum);
+}
+
+// placement.rs EDGE_REACH, EDGE_PATCH (world metres) and EDGE_SMALLEST.
+const PLACE_EDGE_REACH: f32 = 1.5;
+const PLACE_EDGE_PATCH: f32 = 4.0;
+const PLACE_EDGE_SMALLEST: f32 = 0.45;
+// placement.rs EDGE_SPREAD (world metres).
+const PLACE_EDGE_SPREAD: f32 = 1.25;
+
+// placement.rs edge_spread: a copy's offset (its cell's hash `h0`) to the
+// two points it reads its layer's presence at.
+fn place_edge_spread(h0: u32) -> vec2<f32> {
+  let turn = hash_to_unit(hash_lowbias(h0 ^ 11u)) * 2.0 * PI;
+  let reach = PLACE_EDGE_SPREAD * sqrt(hash_to_unit(hash_lowbias(h0 ^ 12u)));
+  return vec2<f32>(cos(turn), sin(turn)) * reach;
+}
+
+// placement.rs CLUSTER_BAND.
+const PLACE_CLUSTER_BAND: f32 = 0.1;
+
+// placement.rs edge_warp: where a copy at `p` (world metres from the
+// terrain's origin) reads its layer's weights, relative to it.
+fn place_edge_warp(seed: u32, p: vec2<f32>) -> vec2<f32> {
+  let at = p / PLACE_EDGE_PATCH;
+  let n = vec2<f32>(place_cluster_noise(at, seed ^ 0x2545f491u), place_cluster_noise(at, seed ^ 0x7f4a7c15u));
+  return (n - 0.5) * 3.0 * PLACE_EDGE_REACH;
+}
+
+// placement.rs edge_size: `edge` the layer's presence times the cluster's.
+fn place_edge_size(edge: f32) -> f32 {
+  return PLACE_EDGE_SMALLEST + (1.0 - PLACE_EDGE_SMALLEST) * edge;
 }
 
 // scatter.rs `cluster_noise`: value noise of three octaves turned off the
@@ -357,13 +373,28 @@ fn place_copy(li: u32, x: u32, z: u32, transform: bool) -> PlaceCopy {
   if (c.p.x > half.x || c.p.y > half.y) { return o; }
   let n = place_normal(c.p);
   let height = place_height(c.p);
-  if (hash_to_unit(hash_lowbias(c.h0 ^ 2u)) >= place_weight(c.p, n, height, l.grid.w) || place_hole(c.p)) {
+  let along = max(job.ground.x, 1e-6);
+  var presence = 1.0;
+  if (l.grid.w != ANY_LAYER) {
+    // Read on either side of the copy's own spread, about where the warp
+    // moves the edge.
+    let warp = place_edge_warp(l.grid.x, c.p * along) / along;
+    let spread = place_edge_spread(c.h0) / along;
+    presence = 0.0;
+    for (var k = 0u; k < 2u; k++) {
+      let q = clamp(c.p + warp + select(spread, -spread, k == 1u), -half, half);
+      presence += 0.5 * place_presence(q, place_normal(q), place_height(q), l.grid.w);
+    }
+  }
+  if (hash_to_unit(hash_lowbias(c.h0 ^ 2u)) >= presence || place_hole(c.p)) {
     return o;
   }
+  var edge = presence;
   if (l.rules.y > 0.0) {
     let v = place_cluster_noise(c.p * job.ground.x / max(l.rules.x, 1e-3), l.grid.x);
-    let edge = smoothstep(l.rules.y - 0.04, l.rules.y + 0.04, v);
-    if (hash_to_unit(hash_lowbias(c.h0 ^ 5u)) >= edge) { return o; }
+    let cluster = smoothstep(l.rules.y - PLACE_CLUSTER_BAND, l.rules.y + PLACE_CLUSTER_BAND, v);
+    if (hash_to_unit(hash_lowbias(c.h0 ^ 5u)) >= cluster) { return o; }
+    edge *= cluster;
   }
   var at = (job.model * vec4<f32>(c.p.x, height, c.p.y, 1.0)).xyz;
   if (!place_clear(li, c, at)) { return o; }
@@ -374,7 +405,7 @@ fn place_copy(li: u32, x: u32, z: u32, transform: bool) -> PlaceCopy {
   // then the turn about y).
   let t = hash_to_unit(hash_lowbias(c.h0 ^ 3u));
   let skew = bitcast<f32>(l.bits.z);
-  let size = l.shape.y + (l.shape.z - l.shape.y) * select(pow(t, exp2(skew)), t, skew == 0.0);
+  let size = (l.shape.y + (l.shape.z - l.shape.y) * select(pow(t, exp2(skew)), t, skew == 0.0)) * place_edge_size(edge);
   var wn = (job.normal * vec4<f32>(n, 0.0)).xyz;
   wn = select(vec3<f32>(0.0, 1.0, 0.0), normalize(wn), dot(wn, wn) > 1e-12);
   var up = mix(vec3<f32>(0.0, 1.0, 0.0), wn, clamp(l.shape.w, 0.0, 1.0));

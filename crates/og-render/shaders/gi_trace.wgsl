@@ -208,10 +208,14 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, any_hit: bool) -> GiHit {
   return best;
 }
 
-// The sky along `d`: the environment's radiance, a little blurred, at its
-// intensity.
+// The sky along `d`: the environment's radiance, a little blurred (at
+// roughness 0.5), at its intensity, and the hemisphere light's (its sky
+// colour above the horizon, its ground colour below: the radiance whose
+// irradiance frame.wgsl `hemi_irradiance` gives), so the probes occlude
+// it as they do the sky's.
 fn gi_sky(d: vec3<f32>) -> vec3<f32> {
-  return textureSampleLevel(prefiltered_map, ibl_sampler, d, min(2.0, frame.params.y)).rgb * frame.params.x;
+  let hemi = select(frame.hemi_ground.rgb, frame.hemi_sky.rgb, d.y >= 0.0) * frame.hemi_sky.w;
+  return textureSampleLevel(prefiltered_map, ibl_sampler, d, prefilter_lod(0.5)).rgb * frame.params.x + hemi;
 }
 
 // Directional sun visibility at a hit point: samples the directional shadow

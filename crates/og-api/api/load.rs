@@ -851,7 +851,7 @@ pub struct DataDesc {
 /// How og.load.environmentData reads an HDR environment.
 #[og::desc]
 pub struct EnvironmentDataDesc {
-    /// The prefiltered cube's face size at its sharpest level: a power of two from 16 to 2048 (and at most LoadBudget.textureSize), as a cooked environment's `size`.
+    /// The prefiltered cube's face size at its sharpest level: a power of two from 64 to 2048 (and at most LoadBudget.textureSize), as a cooked environment's `size`.
     #[og::default(128)]
     pub size: u32,
     /// Multiplies the image, as a cooked environment's `intensity`.
@@ -938,7 +938,7 @@ pub fn gltfData(
 /// Load an HDR environment from bytes, uncooked, at run time, for Environment.map: an equirectangular Radiance .hdr (or .exr where RenderCapabilities.exrDecode is true), twice as wide as tall. Its size is checked against the budget before it is decoded off the engine's thread; the renderer GGX-prefilters it on the GPU when it first draws with it. The handle is pending until the map is in place, then ready (og.load.environmentInfo) or failed (og.load.error); until then Environment lights by the sky.
 /// Completion is host input, journaled as og.load.imageData's is.
 #[og::returns(
-    "The handle (pending), or why it was refused now: over the budget's bytes or textureSize, not twice as wide as tall, a size that is not a power of two from 16 to 2048, not a .hdr or .exr file, or an .exr where RenderCapabilities.exrDecode is false (the reason names it)."
+    "The handle (pending), or why it was refused now: over the budget's bytes or textureSize, not twice as wide as tall, a size that is not a power of two from 64 to 2048, not a .hdr or .exr file, or an .exr where RenderCapabilities.exrDecode is false (the reason names it)."
 )]
 pub fn environmentData(
     /// The world that owns the asset.

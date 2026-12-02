@@ -44,6 +44,7 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
         .import("output")
         .import("particles")
         .import("froxels")
+        .import("air")
         .transient(
             "hdr",
             desc(
@@ -112,14 +113,30 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
             desc(hw, hh, LINDEPTH_FORMAT, 1, ATTACH_BIND),
         )
         .transient("fx.half", desc(hw, hh, HDR_FORMAT, 1, ATTACH_BIND));
-        if cfg.taa && cfg.oit.is_none() {
-            g.transient(
-                "fx.reactive",
-                desc(w, h, crate::oit::REVEAL_FORMAT, 1, ATTACH_BIND),
-            );
-        }
+    }
+    // What the main pass drew without a history of its own, which the
+    // temporal resolve trusts its history less under (reactive.rs).
+    if cfg.taa {
+        g.transient(
+            "reactive",
+            desc(w, h, crate::post::reactive::FORMAT, 1, ATTACH_BIND),
+        );
     }
     g.transient("depth", desc(w, h, DEPTH_FORMAT, cfg.samples, depth_usage));
+    // TAA's resolve of the view depth at the post chain's size, copied
+    // into its history for the next frame (`Persistent::resolved_depth`).
+    if cx.resolved_depth() {
+        g.transient(
+            "depth.resolved",
+            desc(
+                cfg.post.0,
+                cfg.post.1,
+                LINDEPTH_FORMAT,
+                1,
+                ATTACH_BIND | wgpu::TextureUsages::COPY_SRC,
+            ),
+        );
+    }
     if cfg.taa {
         g.import("history-read")
             .import("history-write")
@@ -196,17 +213,24 @@ fn ao(g: &mut RenderGraph, cx: &PlanCx) {
     } else {
         AO_FORMAT
     };
+    // The GI's denoiser (compute) writes its last iteration into the
+    // blurred half or the final layer.
+    let denoised = if has(FramePass::GiDenoise) {
+        ATTACH_BIND | wgpu::TextureUsages::STORAGE_BINDING
+    } else {
+        ATTACH_BIND
+    };
     if has(FramePass::AoUpsample) {
         // Searched and blurred at half resolution (each texel the depth's
         // at twice its coordinate), then upsampled to `ao`.
         let (hw, hh) = (w.div_ceil(2), h.div_ceil(2));
         g.transient("ao.raw", desc(hw, hh, ao_format, 1, ATTACH_BIND))
-            .transient("ao.blur", desc(hw, hh, ao_format, 1, ATTACH_BIND));
+            .transient("ao.blur", desc(hw, hh, ao_format, 1, denoised));
     } else if has(FramePass::Ao) {
         g.transient("ao.raw", desc(w, h, ao_format, 1, ATTACH_BIND));
     }
     if has(FramePass::Ao) || cx.contact {
-        let mut target = desc(w, h, crate::ssgi::GI_FORMAT, 1, ATTACH_BIND);
+        let mut target = desc(w, h, crate::ssgi::GI_FORMAT, 1, denoised);
         target.layers = 2;
         if cx.contact {
             target.usage |= wgpu::TextureUsages::STORAGE_BINDING;
@@ -305,7 +329,7 @@ fn composed(g: &mut RenderGraph, cx: &PlanCx) {
             desc(
                 cw,
                 ch,
-                crate::clouds::CLOUD_DEPTH_FORMAT,
+                cfg.cloud_depth_format,
                 1,
                 ATTACH_BIND | wgpu::TextureUsages::COPY_SRC,
             ),
@@ -314,7 +338,7 @@ fn composed(g: &mut RenderGraph, cx: &PlanCx) {
         g.transient("clouds.quarter", desc(qw, qh, HDR_FORMAT, 1, ATTACH_BIND))
             .transient(
                 "clouds.quarter_depth",
-                desc(qw, qh, crate::clouds::CLOUD_DEPTH_FORMAT, 1, ATTACH_BIND),
+                desc(qw, qh, cfg.cloud_depth_format, 1, ATTACH_BIND),
             );
     }
 }
@@ -329,6 +353,19 @@ fn effects(g: &mut RenderGraph, cx: &PlanCx) {
     // The frame after TAA (the output's under TAAU) and its half.
     let (pw, ph) = cfg.post;
     let (phw, phh) = ((pw / 2).max(1), (ph / 2).max(1));
+    if cx.taau_moving() {
+        // TAAU's moving tiles over the scene (taa.wgsl `fs_moving_tiles`).
+        let tile = crate::post::TAA_MOVING_TILE;
+        let (tw, th) = (w.div_ceil(tile), h.div_ceil(tile));
+        g.transient(
+            "taa.moving.tiles",
+            desc(tw, th, wgpu::TextureFormat::R16Float, 1, ATTACH_BIND),
+        )
+        .transient(
+            "taa.moving",
+            desc(tw, th, wgpu::TextureFormat::R8Unorm, 1, ATTACH_BIND),
+        );
+    }
     for i in 0..chain.len() {
         g.transient(ldr_name(i), desc(pw, ph, cfg.chain_format, 1, ATTACH_BIND));
     }
@@ -380,6 +417,7 @@ fn effects(g: &mut RenderGraph, cx: &PlanCx) {
     }
     if has(FramePass::DofCoc) {
         g.transient("dof.coc", desc(phw, phh, HDR_FORMAT, 1, ATTACH_BIND))
+            .transient("dof.gather", desc(phw, phh, HDR_FORMAT, 1, ATTACH_BIND))
             .transient("dof.blur", desc(phw, phh, HDR_FORMAT, 1, ATTACH_BIND));
     }
     if has(FramePass::MotionBlur) {
@@ -416,13 +454,11 @@ fn effects(g: &mut RenderGraph, cx: &PlanCx) {
         );
     }
     if has(FramePass::Reduce(0)) {
-        let mut size = METER_SIZE;
-        for i in 0..meter_levels() {
+        for (i, (w, h)) in METER_TARGETS.into_iter().enumerate() {
             g.transient(
-                luminance_name(i),
-                desc(size, size, LUMINANCE_FORMAT, 1, ATTACH_BIND),
+                luminance_name(i as u32),
+                desc(w, h, LUMINANCE_FORMAT, 1, ATTACH_BIND),
             );
-            size /= 8;
         }
     } else if has(FramePass::Meter) {
         g.transient(

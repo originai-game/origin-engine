@@ -24,9 +24,28 @@ struct EmitterDraw {
   axis: vec4<f32>,               // xyz: upright/facing axis in emitter space; w: 1 effect mesh billboard
   trail: vec4<f32>,              // x: lifetime, y: width share, z: sample interval, w: newest sample index
   crop: vec4<f32>,               // tight opaque UV cutout [u0, v0, u1, v1] for billboards
-  pivot: vec4<f32>,              // xy: quad pivot offset in size units (default 0, 0)
+  pivot: vec4<f32>,              // xy: quad pivot offset in size units (default 0, 0); z: the drawn instant against the tick in the system's seconds (0 at the tick, below between ticks)
   info: vec4<u32>,               // x: max particles, y: seed, z: unused, w: unused
 };
+
+// A particle as the frame draws it: its state at the tick, carried back to
+// the drawn instant (emitter.pivot.z seconds, 0 at the tick) along its
+// velocity, its age with it. Unchanged at the tick.
+struct Drawn {
+  pos: vec3<f32>,
+  age: f32,
+  // Living at the tick and born by the drawn instant.
+  alive: bool,
+};
+
+fn drawn_particle(pos_age: vec4<f32>, vel_life: vec4<f32>) -> Drawn {
+  let back = emitter.pivot.z;
+  if (back < 0.0) {
+    let age = pos_age.w + back;
+    return Drawn(pos_age.xyz + vel_life.xyz * back, age, age >= 0.0 && pos_age.w < vel_life.w);
+  }
+  return Drawn(pos_age.xyz, pos_age.w, pos_age.w < vel_life.w);
+}
 
 fn size_curve(t: f32) -> f32 {
   let n = u32(emitter.counts.x);

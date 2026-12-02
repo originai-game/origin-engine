@@ -166,6 +166,9 @@ pub(crate) struct MetaballRenderer {
     ranges: Vec<std::ops::Range<u32>>,
     /// Per surface (what [`layers`] numbers), its field.
     fields_of: Vec<usize>,
+    /// The composite's group per field target ([`MetaballRenderer::group`]),
+    /// kept while the graph realizes the target to the same texture.
+    groups: std::cell::RefCell<crate::gpu::bind_cache::BindCache<wgpu::TextureView>>,
 }
 
 impl MetaballRenderer {
@@ -316,6 +319,7 @@ impl MetaballRenderer {
             params,
             ranges: Vec::new(),
             fields_of: Vec::new(),
+            groups: std::cell::RefCell::new(crate::gpu::bind_cache::BindCache::new(2)),
         }
     }
 
@@ -455,12 +459,25 @@ impl MetaballRenderer {
         self.fields_of.get(surface as usize).copied()
     }
 
-    /// The bind group the composite reads the field through.
+    /// Counts a frame for the groups' eviction: those of field targets no
+    /// frame has read for two frames go.
+    pub(crate) fn begin_frame(&mut self) {
+        self.groups.get_mut().begin_frame();
+    }
+
+    /// The bind group the composite reads the field through, made once per
+    /// field texture.
     pub(crate) fn group(
         &self,
         device: &wgpu::Device,
         field: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
+        let mut groups = self.groups.borrow_mut();
+        let group = groups.get_or_insert_with(field.clone(), || self.make_group(device, field));
+        group.clone()
+    }
+
+    fn make_group(&self, device: &wgpu::Device, field: &wgpu::TextureView) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("metaballs"),
             layout: &self.layout,
@@ -481,9 +498,17 @@ impl MetaballRenderer {
         })
     }
 
-    /// Composites surface `i` (group 0: the frame) from its field's group.
-    pub(crate) fn composite(&self, pass: &mut wgpu::RenderPass, group: &wgpu::BindGroup, i: u8) {
-        let Some(pipeline) = self.composite_pipeline.get() else {
+    /// Composites surface `i` (group 0: the frame) from its field's group,
+    /// in a pass with the reactive target (`marked`, post/reactive.rs) or
+    /// without.
+    pub(crate) fn composite(
+        &self,
+        pass: &mut wgpu::RenderPass,
+        group: &wgpu::BindGroup,
+        i: u8,
+        marked: bool,
+    ) {
+        let Some(pipeline) = crate::post::reactive::pick(&self.composite_pipeline, marked) else {
             return;
         };
         pass.set_pipeline(pipeline);

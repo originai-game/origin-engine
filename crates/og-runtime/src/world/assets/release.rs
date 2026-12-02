@@ -479,7 +479,6 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
                         clips: vec![0.0; slot.clips.len()],
                         has_emitters: false,
                         has_sim_elements: false,
-                        has_visual_elements: false,
                     });
                 }
             }

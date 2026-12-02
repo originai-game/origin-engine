@@ -375,12 +375,12 @@ fn depth_texel(p: vec2<f32>) -> vec2<i32> {
 // `r` moved out of the sun's disc in the environment to its edge (the sky just beside the sun, continuous with the sky
 // outside the disc): the sun at the light's direction, its disc the frame's sky look's (its outer edge) or the
 // built-in sky's (ibl.wgsl fs_sky: 1.8°, its soft edge out to 2.16°), widened by the blur of the mip read: a texel of
-// the 128-texel faces (0.7°) and the GGX lobe that mip was filtered with (its roughness the mip over the last, some
+// the live sky's 128-texel faces (0.7°) and the GGX lobe that mip was filtered with (prefilter_lod's inverse, some
 // two alphas wide).
 fn off_sun(r: vec3<f32>, mip: f32) -> vec3<f32> {
   let l = normalize(frame.light_dir.xyz);
   let outer = select(0.99929, frame.sky_sun.x, frame.sky_zenith.w > 0.5 && frame.sky_sun.z > 0.0);
-  let rough = clamp(mip / max(frame.params.y, 1.0), 0.0, 1.0);
+  let rough = 1.0 - sqrt(1.0 - clamp(mip / max(frame.params.y, 1.0), 0.0, 1.0));
   let edge = min(acos(clamp(outer, -1.0, 1.0)) + radians(0.7) + 2.0 * rough * rough, 1.0);
   let c = dot(r, l);
   if (c <= cos(edge)) { return r; }
@@ -395,8 +395,8 @@ fn off_sun(r: vec3<f32>, mip: f32) -> vec3<f32> {
 // greyed as the clouds' own ambient is (sky.wgsl clouds_over), and under an overcast the deck itself, brighter
 // overhead than at the horizon (a clear horizon mirrored at the sea's grazing rim drew a white line under a storm).
 fn overcast(c: vec3<f32>, r: vec3<f32>) -> vec3<f32> {
-  if (frame.clouds[3].w < 0.5 || frame.clouds[4].w > 0.5) { return c; }
-  let grey = mix(c, vec3<f32>(luma(c)), frame.clouds[0].x * 0.7);
+  if (!clouds_on() || frame.clouds[CLOUD_FIELD].y > 0.5) { return c; }
+  let grey = mix(c, vec3<f32>(luma(c)), cloud_cover() * 0.7);
   let dk = cloud_deck(r);
   return mix(grey, dk.rgb * (1.0 + 0.6 * max(r.y, 0.0)), dk.a);
 }
@@ -607,9 +607,9 @@ if (rippled() && !is_sea()) {
   // The light around the surface is gathered as every lit surface's (surface_shade.wgsl): the sky, and where there
   // are the probe GI, the light volumes and the hemisphere light (a pool under a roof is not lit by the open sky).
   let gi = gi_sample_at(in.world, in.normal);
-  let at_up = ShadeAt(in.world, vec3<f32>(0.0, 1.0, 0.0), v, px, false, false, false);
-  let at_flat = ShadeAt(in.world, in.normal, v, px, false, false, false);
-  let at_n = ShadeAt(in.world, n, v, px, false, false, false);
+  let at_up = ShadeAt(in.world, vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), v, px, false, false, false);
+  let at_flat = ShadeAt(in.world, in.normal, in.normal, v, px, false, false, false);
+  let at_n = ShadeAt(in.world, n, n, v, px, false, false, false);
   let light_in = frame.light_color.rgb * max(l.y, 0.0) + surface_irradiance(at_up, at_up.n, gi);
   // Full from 1.5 (the sun some 25° up on a clear day), then falling with the square of the light: a moonlit body
   // (the moon's light is a fair share of the sun's in the day-night look, so land reads at night) sits under the night
@@ -626,7 +626,7 @@ if (rippled() && !is_sea()) {
   // for every surface at its source (Clouds::light). The foam's light under a live sky is the captured deck that
   // amb_up and amb_n already carry (the analytical deck over it lit the foam twice).
   let deck = cloud_deck(vec3<f32>(0.0, 1.0, 0.0));
-  let deck_up = select(deck, vec4<f32>(0.0), frame.clouds[4].w > 0.5);
+  let deck_up = select(deck, vec4<f32>(0.0), frame.clouds[CLOUD_FIELD].y > 0.5);
   let sun_e = frame.light_color.rgb * sun;
   if (OG_SEA) {
 if (sea) {
@@ -681,7 +681,8 @@ if (sea) { color += (deep - deep_albedo * mix(0.4, 1.0, sun) * daylight) * o.opa
   // The detail's slopes a pixel leaves out (LEAN, wave_slope) blur the mirrored sky as a sea's facets blur it.
   // The surface's roughness, from those slopes' spread.
   var rough = sqrt(sqrt(detail.cov.x + detail.cov.y));
-  var mip = max(rough * frame.params.y, 0.5);
+  // Never the sharpest levels: at least roughness 0.125.
+  var mip = prefilter_lod(max(rough, 0.125));
   var sig_v = 0.0;
   if (OG_SEA) {
 if (sea) {
@@ -699,14 +700,14 @@ if (sea) {
     r = reflect(-v, nv);
     fresnel = (f0 + (1.0 - f0) * sea_fresnel(saturate(dot(n, v)), sig_v)) * water.look.x;
     rough = sqrt(sqrt(sea_cov.x + sea_cov.y));
-    mip = max(rough * frame.params.y, 0.5);
+    mip = prefilter_lod(max(rough, 0.125));
   }
   }
   // The made material changes the interface's lobe, not its wave spectrum.
   // Keep the physical roughness (including the sea's variance) when off.
   if (OG_SURFACE && frame.material_surface.x > 0.5 && frame.material_surface.y > 0.0) {
     rough = made.s.roughness;
-    mip = max(rough * frame.params.y, 0.5);
+    mip = prefilter_lod(max(rough, 0.125));
   }
   // The environment, or the reflection probe holding the surface (probes.rs), as bright as the sky is drawn: without the
   // twilight's adaptation (water.ao.w), which lifts the light on surfaces but not the sky they mirror. Under a cloud
@@ -964,7 +965,7 @@ if (sea) {
   let body = deep_albedo * clamp(absorb * water.deep.w, 0.0, 1.0);
   let lit = Surface(mix(body, foam_albedo, cover), 0.0, clamp(mix(rough, 1.0, cover), 0.09, 1.0),
     vec3<f32>(f0 * water.look.x), 0.0, 0.0, n, 0.0);
-  color += local_lights_on(px, lit, in.world, n, v, false);
+  color += local_lights_on(px, lit, in.world, n, n, v, false);
   // Where the surface meets the ground or a stone the water fades into what lies behind over a pixel and a half of its
   // thickness: the surfaces' intersection was a hard, stair-stepped cut (the water's own reflection and foam ending
   // in one pixel).

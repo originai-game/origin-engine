@@ -1,4 +1,6 @@
-//! Graph and player clip playback.
+//! Graph and player clip playback. On a tick that does not pose the
+//! skeleton (`posed` false, og.Skeleton.updateEvery), times, markers and
+//! root motion advance as they would and no pose is sampled.
 
 use super::*;
 
@@ -47,9 +49,10 @@ pub(super) fn eval_graph(
     root: Option<&RootMotion>,
     mesh: u32,
     dt: f32,
+    posed: bool,
     events: &mut Vec<Fired>,
     stance: &mut Stance,
-) -> Result<(Pose, Trs)> {
+) -> Result<(Option<Pose>, Trs)> {
     if gs.asset != comp.asset || gs.layers.len() != graph.layers.len() {
         gs.asset = comp.asset;
         gs.layers = graph.layers.iter().map(LayerState::entry).collect();
@@ -57,11 +60,13 @@ pub(super) fn eval_graph(
     let params = comp.params();
     let speed = comp.speed.max(0.0);
     let graph_weight = comp.weight.clamp(0.0, 1.0);
-    let mut pose = Pose::rest(skel);
+    let blend = || if posed { Blend::new() } else { Blend::deltas() };
+    let mut pose = posed.then(|| Pose::rest(skel));
     let mut delta = Trs::IDENTITY;
     // Each sync group's phase this tick (before, after, wraps), set by the
     // first layer whose current state is in it.
     let mut leaders: Vec<Option<(Phase, Phase, i32)>> = vec![None; graph.sync_groups.len()];
+    let mut leaves = Vec::new();
     for (li, layer) in graph.layers.iter().enumerate() {
         let ls = &mut gs.layers[li];
         ls.transition(layer, &params);
@@ -70,8 +75,8 @@ pub(super) fn eval_graph(
         let alpha = ls.fade_alpha(dt);
         let base = li == 0;
         let leaf_root = if base { root } else { None };
-        let mut layer_blend = Blend::new();
-        let mut reference = Blend::new();
+        let mut layer_blend = blend();
+        let mut reference = blend();
         let mut dom = Dominance::new(events.len());
         let mut run_state = |state: usize,
                              phase: &mut Phase,
@@ -79,7 +84,7 @@ pub(super) fn eval_graph(
                              follow: Option<(Phase, Phase, i32)>|
          -> Result<(Phase, i32)> {
             let st = &layer.states[state];
-            let mut leaves = Vec::new();
+            leaves.clear();
             graph.leaves(st.motion, &params, 1.0, &mut leaves);
             let mut duration = 0.0f32;
             for &(n, lw) in &leaves {
@@ -156,9 +161,16 @@ pub(super) fn eval_graph(
                 } else {
                     Trs::IDENTITY
                 };
-                layer_blend.push(leaf.pose(skel, leaf_root, mesh), d, lw * w);
+                layer_blend.push_with(d, lw * w, |p| {
+                    leaf.pose_into(skel, leaf_root, mesh, leaf.t1, p)
+                });
                 if layer.mode == LayerMode::Additive {
-                    reference.push(leaf.reference(skel, mesh), Trs::IDENTITY, lw * w);
+                    reference.push_with(Trs::IDENTITY, lw * w, |p| {
+                        let r = sh.reference(skeleton_handle, (clip, mirror), mesh, || {
+                            leaf.reference(skel, mesh)
+                        });
+                        p.clone_from(&r)
+                    });
                 }
             }
             Ok((before, wraps))
@@ -181,16 +193,18 @@ pub(super) fn eval_graph(
         ls.phase = cur_phase;
         ls.time += dt * speed;
         ls.settle(alpha);
-        let layer_pose = layer_blend.pose.unwrap_or_else(|| Pose::rest(skel));
-        let mask = layer.node_weights(skel);
-        match (layer.mode, &mask) {
-            (LayerMode::Override, None) => pose.lerp_to(&layer_pose, layer_weight),
-            (LayerMode::Override, Some(m)) => pose.lerp_to_masked(&layer_pose, layer_weight, m),
-            (LayerMode::Additive, _) => {
-                let r = reference.pose.unwrap_or_else(|| Pose::rest(skel));
-                match &mask {
-                    None => pose.add(&layer_pose, &r, layer_weight),
-                    Some(m) => pose.add_masked(&layer_pose, &r, layer_weight, m),
+        if let Some(pose) = pose.as_mut() {
+            let layer_pose = layer_blend.pose.unwrap_or_else(|| Pose::rest(skel));
+            let mask = sh.mask(comp.asset, li, layer, skeleton_handle, skel);
+            match (layer.mode, &mask) {
+                (LayerMode::Override, None) => pose.lerp_to(&layer_pose, layer_weight),
+                (LayerMode::Override, Some(m)) => pose.lerp_to_masked(&layer_pose, layer_weight, m),
+                (LayerMode::Additive, _) => {
+                    let r = reference.pose.unwrap_or_else(|| Pose::rest(skel));
+                    match &mask {
+                        None => pose.add(&layer_pose, &r, layer_weight),
+                        Some(m) => pose.add_masked(&layer_pose, &r, layer_weight, m),
+                    }
                 }
             }
         }
@@ -234,10 +248,11 @@ pub(super) fn eval_player(
     root: Option<&RootMotion>,
     mesh: u32,
     dt: f32,
+    posed: bool,
     step_default: f32,
     events: &mut Vec<Fired>,
     stance: &mut Stance,
-) -> Result<Option<(Pose, Trs)>> {
+) -> Result<Option<(Option<Pose>, Trs)>> {
     let seek = comp.time != ps.written;
     // The player's own step, else the art contract's (never written back:
     // the component keeps 0, so a look without one plays smooth again).
@@ -288,7 +303,7 @@ pub(super) fn eval_player(
     for s in stance.iter_mut() {
         s.2 *= 1.0 - wt;
     }
-    let mut blend = Blend::new();
+    let mut blend = if posed { Blend::new() } else { Blend::deltas() };
     let mut dom = Dominance::new(events.len());
     if ps.prev_clip != 0 && alpha < 1.0 {
         let pc = sh
@@ -316,11 +331,9 @@ pub(super) fn eval_player(
         dom.leaf(&leaf, 1.0 - alpha, 0, 0, events);
         let held = stepped(t1, step_fps, pc.duration, ps.prev_looping);
         stance.push(((ps.prev_clip, false), held, (1.0 - alpha) * wt));
-        blend.push(
-            leaf.pose_at(skel, root, mesh, held),
-            leaf.delta(skel, root),
-            1.0 - alpha,
-        );
+        blend.push_with(leaf.delta(skel, root), 1.0 - alpha, |p| {
+            leaf.pose_into(skel, root, mesh, held, p)
+        });
         ps.prev_time = t1;
     }
     if alpha >= 1.0 {
@@ -343,15 +356,13 @@ pub(super) fn eval_player(
     dom.mark(events);
     let held = stepped(t1, step_fps, clip.duration, comp.looping);
     stance.push(((ps.clip, false), held, alpha * wt));
-    blend.push(
-        leaf.pose_at(skel, root, mesh, held),
-        leaf.delta(skel, root),
-        alpha,
-    );
+    blend.push_with(leaf.delta(skel, root), alpha, |p| {
+        leaf.pose_into(skel, root, mesh, held, p)
+    });
     ps.time = t1;
     ps.written = t1;
     comp.time = t1;
     comp.finished = !comp.looping
         && ((comp.speed >= 0.0 && t1 >= clip.duration) || (comp.speed < 0.0 && t1 <= 0.0));
-    Ok(blend.pose.map(|p| (p, blend.delta)))
+    Ok(blend.pushed().then_some((blend.pose, blend.delta)))
 }

@@ -12,6 +12,9 @@
 struct Job {
   head: vec4<f32>,     // xyz: the head this frame
   shift: vec4<f32>,    // xyz: added to every remembered point (origin.rs)
+  // xyz: where the frame draws the head, from `head` (Trail::drawn); w: 1
+  // when the frame is drawn between ticks and it is not zero.
+  drawn: vec4<f32>,
   base: u32,
   cap: u32,
   tick: u32,
@@ -175,17 +178,25 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   ring[job.base] = vec4<u32>(head, held, last, 0u);
 
-  // The strip: the live head, then the history newest to oldest, each
-  // point further than 1e-5 from the one before (bounded by job.out_count).
+  // The strip: the head where the frame draws it, then the history newest
+  // to oldest, each point further than 1e-5 from the one before (bounded
+  // by job.out_count). A head drawn between ticks leaves out the points of
+  // the tick: they lie ahead of it.
+  let between = job.drawn.w > 0.5;
+  let drawn = select(now, now + job.drawn.xyz, between);
   let max_out = max(job.out_count, 1u);
   var total = 0.0;
   var kept = 1u;
-  var prev = now;
+  var prev = drawn;
   for (var k = 0u; k < held; k++) {
     if (kept >= max_out) {
       break;
     }
-    let p = ring_pos(ring_at(job, head, k));
+    let i = ring_at(job, head, k);
+    if (between && ring[i].w >= job.tick) {
+      continue;
+    }
+    let p = ring_pos(i);
     let d = distance(p, prev);
     if (d > 1e-5) {
       total += d;
@@ -197,15 +208,19 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
   if (kept >= 2u && job.out_count >= 2u) {
     let tex = select(0u, 4u, s.textured != 0u);
     let span = max(total, 1e-6);
-    write_point(job, s, 0u, now, 0.0, span, tex | 2u);
+    write_point(job, s, 0u, drawn, 0.0, span, tex | 2u);
     o = 1u;
     var along = 0.0;
-    prev = now;
+    prev = drawn;
     for (var k = 0u; k < held; k++) {
       if (o >= kept) {
         break;
       }
-      let p = ring_pos(ring_at(job, head, k));
+      let i = ring_at(job, head, k);
+      if (between && ring[i].w >= job.tick) {
+        continue;
+      }
+      let p = ring_pos(i);
       let d = distance(p, prev);
       if (d > 1e-5) {
         along += d;

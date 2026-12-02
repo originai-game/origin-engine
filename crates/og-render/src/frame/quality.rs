@@ -16,7 +16,7 @@
 
 use crate::AoResolution;
 use crate::shadows::{DEFAULT_SHADOWED_LIGHTS, MAX_SHADOWED_LIGHTS};
-use crate::volumetric::{FROXELS, RAYMARCH_STEPS};
+use crate::volumetric::{FROXEL_SLICES, RAYMARCH_STEPS};
 
 /// The run-time quality of a frame (`RenderScene::quality`; the API's
 /// RenderSettings quality fields). Changing [`Self::shadow_map_scale`],
@@ -92,11 +92,12 @@ pub struct RenderQuality {
     /// contact with thin and distant reflected surfaces.
     pub ssr_step_scale: f32,
     /// Volumetric fog's samples along each view ray times this: the
-    /// froxel grid's [`FROXELS`] slices deep (each sliced more thinly, so
-    /// a shaft's edge in depth and the fog in front of a near surface
+    /// froxel grid's [`FROXEL_SLICES`] slices deep (each sliced more thinly,
+    /// so a shaft's edge in depth and the fog in front of a near surface
     /// resolve more finely), or the raymarch's [`RAYMARCH_STEPS`] steps
     /// ([`crate::VolumetricMethod::Raymarch`]); within 8 to 256 slices and 4 to
-    /// 96 steps.
+    /// 96 steps. The froxels across and down follow its square root
+    /// ([`crate::volumetric::froxel_tile`]: the frame's pixels a froxel spans).
     pub volumetric_step_scale: f32,
     /// Samples per pixel where antialiasing multisamples
     /// ([`crate::Antialias::Msaa4`]):
@@ -113,6 +114,30 @@ pub struct RenderQuality {
     /// alone (low) or FSR 3.1 alone (high), which is sharper and steadier
     /// in motion at more GPU time.
     pub upscaler: crate::Upscaler,
+    /// The most samples a material map's anisotropic filter takes (1 to
+    /// 16; 1: trilinear): fewer blur a surface seen at a grazing angle
+    /// sooner, for less texture bandwidth.
+    /// [`crate::RenderInfo::sprite_anisotropy`] caps it. Changing it makes
+    /// the materials' groups again at the next frame. 16 by default.
+    pub max_anisotropy: u32,
+    /// The clouds' samples along each view ray through a layer times this
+    /// (48 at 1, within 8 to 256; the rain shafts' 12 within 6 to 32), and
+    /// towards the sun from each (5 at 1, within 2 to 6).
+    pub cloud_step_scale: f32,
+    /// At most this many of the clouds' volumetric layers are marched (1
+    /// or 2): the low one kept, else the middle one; the high sheet is
+    /// always drawn.
+    pub cloud_layers: u32,
+    /// The clouds' fine work: the detail in the light's near samples, more
+    /// samples towards a low sun, the map read between its texels near the
+    /// eye, the cirrus' finest fibres. False draws them without.
+    pub cloud_detail: bool,
+    /// The physical sky's air between the eye and the scene (aerial.rs):
+    /// the volume's slices deep (32 at 1, within 8 to 128) and the most
+    /// samples a surface's own march takes where the volume is not drawn
+    /// (6 at 1, within 2 to 16), times this. Changing the slices makes the
+    /// volume again at the next frame.
+    pub air_step_scale: f32,
 }
 
 impl Default for RenderQuality {
@@ -139,6 +164,11 @@ impl Default for RenderQuality {
             volumetric_step_scale: 1.0,
             msaa_samples: crate::MSAA_SAMPLES,
             upscaler: crate::Upscaler::Auto,
+            max_anisotropy: 16,
+            cloud_step_scale: 1.0,
+            cloud_layers: 2,
+            cloud_detail: true,
+            air_step_scale: 1.0,
         }
     }
 }
@@ -150,7 +180,10 @@ pub enum QualityPreset {
     /// The cheapest frame: no rect-light shadows, two shadowed lights,
     /// two cascades, half-size shadow maps, plain fog, hard particles at
     /// half their emission, half the composed effects, no HDR bloom or screen-space
-    /// reflections, ambient occlusion or global illumination, one sample per pixel; and, for a
+    /// reflections, ambient occlusion or global illumination, one sample per pixel,
+    /// 4× anisotropic filtering, the clouds at half their steps with one
+    /// volumetric layer and none of their fine work, the air in half its
+    /// slices and samples; and, for a
     /// game that turns one of those back on, ambient occlusion at half
     /// resolution and half the reflection and fog steps.
     Low,
@@ -161,7 +194,8 @@ pub enum QualityPreset {
     /// their side, FSR 3.1 for the temporal resolve,
     /// ambient occlusion at full resolution whatever the scene asks,
     /// twice the screen-space reflection steps, twice the volumetric
-    /// fog's slices and twice the composed effects.
+    /// fog's slices, twice the composed effects, half again the clouds'
+    /// steps and twice the air's slices and samples.
     High,
 }
 
@@ -191,6 +225,11 @@ impl RenderQuality {
                 volumetric_step_scale: 0.5,
                 msaa_samples: 1,
                 upscaler: crate::Upscaler::Taau,
+                max_anisotropy: 4,
+                cloud_step_scale: 0.5,
+                cloud_layers: 1,
+                cloud_detail: false,
+                air_step_scale: 0.5,
             },
             QualityPreset::Medium => RenderQuality::default(),
             QualityPreset::High => RenderQuality {
@@ -204,6 +243,8 @@ impl RenderQuality {
                 max_vfx: 128,
                 max_vfx_particles: 131_072,
                 upscaler: crate::Upscaler::Fsr3,
+                cloud_step_scale: 1.5,
+                air_step_scale: 2.0,
                 ..RenderQuality::default()
             },
         }
@@ -250,7 +291,20 @@ impl RenderQuality {
             volumetric_step_scale: self.volumetric_step_scale.min(row.volumetric_step_scale),
             msaa_samples: self.msaa_samples.min(row.msaa_samples),
             upscaler: self.upscaler.capped(preset),
+            max_anisotropy: self.max_anisotropy.min(row.max_anisotropy),
+            cloud_step_scale: self.cloud_step_scale.min(row.cloud_step_scale),
+            cloud_layers: self.cloud_layers.min(row.cloud_layers),
+            cloud_detail: self.cloud_detail && row.cloud_detail,
+            air_step_scale: self.air_step_scale.min(row.air_step_scale),
         }
+    }
+
+    /// The material maps' anisotropic filter's clamp: [`Self::max_anisotropy`]
+    /// within 1 to 16, a power of two (a few samplers serve every value),
+    /// and within the device's `cap` ([`crate::RenderInfo::sprite_anisotropy`]).
+    pub(crate) fn anisotropy(&self, cap: u16) -> u16 {
+        let n = self.max_anisotropy.clamp(1, 16) as u16;
+        (1u16 << n.ilog2()).min(cap.max(1))
     }
 
     /// Whether antialiasing that multisamples does (else it is FXAA).
@@ -271,12 +325,22 @@ impl RenderQuality {
 
     /// The froxel grid's slices deep.
     pub(crate) fn froxel_slices(&self) -> u32 {
-        scaled(FROXELS[2], self.volumetric_step_scale, 4.0).clamp(8, 256)
+        scaled(FROXEL_SLICES, self.volumetric_step_scale, 4.0).clamp(8, 256)
     }
 
     /// The raymarch's steps per pixel.
     pub(crate) fn raymarch_steps(&self) -> u32 {
         scaled(RAYMARCH_STEPS, self.volumetric_step_scale, 4.0).clamp(4, 96)
+    }
+
+    /// The air's volume's slices deep (aerial.rs).
+    pub(crate) fn air_slices(&self) -> u32 {
+        scaled(32, self.air_step_scale, 4.0).clamp(8, 128)
+    }
+
+    /// The most samples a surface's own march of the air takes (aerial.wgsl `air_to`).
+    pub(crate) fn air_steps(&self) -> u32 {
+        scaled(6, self.air_step_scale, 4.0).clamp(2, 16)
     }
 }
 

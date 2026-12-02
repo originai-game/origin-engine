@@ -60,9 +60,10 @@ export interface HudEditorScreenProps {
   renderRegion?: ((region: HudRegion) => JSX.Element) | undefined;
 }
 
-function parseBox(value: string): [number, number, number, number] {
-  const parts = value.split(" ").map(Number);
-  return [parts[0] || 0, parts[1] || 0, parts[2] || 0, parts[3] || 0];
+/** A pointer event's box on the surface (the element it fired on), empty when it has none. */
+function eventBox(e: UiEvent): [number, number, number, number] {
+  const b = e.bounds;
+  return b ? [b.x, b.y, b.width, b.height] : [0, 0, 0, 0];
 }
 
 function snapCoord(fraction: number, extent: number, grid: number): number {
@@ -178,7 +179,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
 
   const startDrag = (e: UiEvent, region: HudRegion) => {
     select(e, region.id);
-    const [bx, by, bw, bh] = parseBox(e.value);
+    const [bx, by, bw, bh] = eventBox(e);
     const z = region.zone;
     const hEnd = z === "top-end" || z === "center-end" || z === "bottom-end";
     const hCenter = z === "top-center" || z === "center" || z === "bottom-center";
@@ -196,7 +197,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
     if (!id) return;
     const region = regions().find((r) => r.id === id);
     if (!region) return;
-    const [sx, sy, sw, sh] = parseBox(e.value);
+    const [sx, sy, sw, sh] = eventBox(e);
     position(e, region, (e.x - grabOffsetX - sx) / sw, (e.y - grabOffsetY - sy) / sh, sw, sh);
   };
 

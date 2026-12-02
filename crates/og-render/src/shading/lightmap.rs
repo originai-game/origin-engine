@@ -682,22 +682,22 @@ impl Lightmaps {
     }
 
     /// The order-independent variant (oit.rs) of `family`'s blended
-    /// pipeline for (`side`, `effects`), over `layout` (the frame group
-    /// of `mode`, the family's material and effect groups, the pages).
+    /// pipeline for `faces`, over `layout` (the frame group of `mode`, the
+    /// family's material and effect groups, the pages). The effect shader
+    /// is among `off`'s features (pipeline_features.rs).
     #[allow(clippy::too_many_arguments)]
     pub fn oit_pipeline(
         device: &wgpu::Device,
         family: Family,
         layout: &wgpu::PipelineLayout,
         module: &wgpu::ShaderModule,
-        (faces, effects): (crate::Faces, bool),
+        faces: crate::Faces,
         samples: u32,
         mode: crate::oit::Oit,
         // The features left out (pipeline_features.rs).
         off: &[(&'static str, f64)],
     ) -> wgpu::RenderPipeline {
-        let mut constants = vec![("EFFECTS", effects as u32 as f64)];
-        constants.extend_from_slice(off);
+        let constants = off;
         let vertices = if family == Family::Compact {
             crate::compact::LEAN_LAYOUT
         } else {
@@ -711,7 +711,7 @@ impl Lightmaps {
         let (vs, fs) = family.entries();
         crate::oit::pipeline(
             device,
-            &constants,
+            constants,
             faces.front(),
             crate::HdrPipeline {
                 alpha_to_coverage: false,

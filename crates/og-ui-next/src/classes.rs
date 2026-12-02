@@ -19,7 +19,7 @@ use og_draw::paint::PaintEffect;
 use rune_taffy::CompactStyle;
 use rustc_hash::FxHashMap;
 
-pub use nsh_tailwind::tailwind::{is_ultrawide, state};
+pub use nsh_tailwind::tailwind::{deps, is_ultrawide, state};
 
 /// Sentinel sRGB colour used to detect inherited `currentColor` usages
 /// resolved by `nsh-tailwind` when an element specifies no `text-*` of its own.
@@ -465,6 +465,10 @@ impl Classes {
         }
         let parsed = self.parsed(classes);
         let (list, resources) = (parsed.list.clone(), parsed.resources.clone());
+        let deps = resources
+            .iter()
+            .filter_map(|(_, l)| l.as_ref())
+            .fold(list.deps(), |d, l| d | l.deps());
         let (stag, count, glide) = (parsed.stagger, parsed.count, parsed.glide.clone());
         let cx = Context {
             env: ClassEnvironment {
@@ -548,6 +552,7 @@ impl Classes {
         record.stagger = stag;
         record.count = count;
         record.glide = glide;
+        record.deps = deps;
         for (kind, (names, list)) in resources.into_iter().enumerate() {
             let Some(list) = list else { continue };
             let mut stand = Style::default();

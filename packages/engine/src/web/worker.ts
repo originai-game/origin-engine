@@ -15,8 +15,11 @@
 // once, before the game starts; later files are fetched on request.
 // Probe frames arrive through the request ring (rpc-ring.ts) when the page is
 // cross-origin isolated, else as `rpc` messages; input arrives through the
-// input ring, else as `input` messages. Ticks follow the display frame
-// (requestAnimationFrame in the Worker) unless the shell drives them.
+// input ring, else as `input` messages. Ticks follow the display frame:
+// requestAnimationFrame in the Worker, else the page's, which the shell
+// sends on request (`vsync`); or, without autoplay, the shell's `advance`
+// calls. The shell measures the display's refresh on the page and tells it
+// (`refresh`): automatic quality's budget.
 //
 // Messages to the shell: { type: "progress", value: 0..1, stage, loaded,
 // total } (bytes of the wasm and the cooked bundle actually received, so the
@@ -29,6 +32,8 @@
 // system, an uncaught error; `error` is the structured HostError of shell.ts:
 // kind, message, tick, lane, location); { type: "beat", tick } about once a
 // second while frames play, which the shell's frame deadline watches;
+// { type: "vsync" } when a Worker without requestAnimationFrame wants the
+// page's next display frame (answered with a `vsync` carrying its time);
 // { type: "log", lines } with
 // the engine's log and the Worker's console (the crash card shows the last
 // 200); { type: "text", target } when the UI's focused text control changes
@@ -135,6 +140,8 @@ export function startWorker(game: GameToken): void {
       if (!run.playing) gate.present();
     }
     if (data.type === "fullscreen") engine.presentFullscreen(data.on);
+    if (data.type === "refresh") engine.presentRefresh(data.hz);
+    if (data.type === "vsync") loop.vsync(data.time - performance.timeOrigin);
     if (data.type === "mouse-report") glue?.og_web_mouse_report?.(engine.id, data.active, data.unsupported);
     if (data.type === "keyboard-layout") boundHost()?.abi.og_input_set_keyboard_layout(encodeWire(data.labels));
     if (data.type === "audio-latency") run.audio?.latency(data.latency);

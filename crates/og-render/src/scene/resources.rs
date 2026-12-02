@@ -22,8 +22,8 @@ pub(super) struct Slots {
 impl Slots {
     /// The slot to fill: a freed one, or a new one at `len` (the kind's
     /// length). Returns the slot, its generation and whether it was reused.
-    pub(super) fn take(&mut self, len: usize, reuse: bool) -> (usize, u8, bool) {
-        if reuse && let Some(i) = self.free.pop() {
+    pub(super) fn take(&mut self, len: usize) -> (usize, u8, bool) {
+        if let Some(i) = self.free.pop() {
             let i = i as usize;
             self.removed[i] = false;
             return (i, self.generation[i], true);
@@ -40,14 +40,12 @@ impl Slots {
             && !self.removed[index]
     }
 
-    /// Empties a live slot; `reuse`: a later add may fill it.
-    pub(super) fn remove(&mut self, index: usize, reuse: bool) {
+    /// Empties a live slot for a later add to fill.
+    pub(super) fn remove(&mut self, index: usize) {
         self.removed[index] = true;
         self.generation[index] = self.generation[index].wrapping_add(1);
         self.any_removed = true;
-        if reuse {
-            self.free.push(index as u32);
-        }
+        self.free.push(index as u32);
     }
 
     pub(super) fn generation(&self, index: usize) -> u8 {

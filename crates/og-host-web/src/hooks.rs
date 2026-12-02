@@ -120,12 +120,22 @@ impl Hooks for WebHooks {
         })
     }
 
+    #[cfg(target_arch = "wasm32")]
     fn texture(
         &self,
         texture: &og_bundle::runtime::CookedTexture,
         formats: Option<&og_render::TextureFormats>,
     ) -> Fetch<og_render::TextureSource> {
         crate::assets::texture(texture, formats)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn texture_pending(
+        &self,
+        texture: &og_bundle::runtime::CookedTexture,
+        formats: Option<&og_render::TextureFormats>,
+    ) -> bool {
+        crate::assets::texture_pending(texture, formats)
     }
 
     fn release_stream(&self, pack: &str, textures: &[String]) {

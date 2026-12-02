@@ -61,6 +61,17 @@ pub struct Hierarchy {
     blend: Option<Box<Blend>>,
 }
 
+/// The posed frame of an entity attached to a skeleton on an update period.
+#[derive(Clone, Copy)]
+pub(crate) struct PacedFrame {
+    /// The frame before the held pose's, once the pose has been held a
+    /// tick (`None` on the tick it arrived: the tick before's frame).
+    pub before: Option<Mat4>,
+    /// The ticks the pose has been held, and the period in ticks.
+    pub held: f32,
+    pub every: f32,
+}
+
 /// What a display frame between two ticks blends with
 /// ([`Hierarchy::set_blend`]).
 #[derive(Clone)]
@@ -78,6 +89,15 @@ pub(crate) struct Blend {
     /// Those of `held` snapped in the last tick (og.render.snap, the
     /// probe's teleport): teleported, so drawn without motion.
     pub snapped: IdMap<u64, ()>,
+    /// Skeletons whose pose holds stepped playback (`stepFps`): the posed
+    /// frames of what is attached to them are the tick's, as their skin is
+    /// (`crate::present::interpolate::pose`).
+    pub stepped: IdMap<u64, ()>,
+    /// What is attached to a skeleton on an update period
+    /// (og.Skeleton.updateEvery), by the attached entity's bits: its posed
+    /// frame goes from the one before the held pose to the held one over
+    /// the period, as the skin does.
+    pub paced: IdMap<u64, PacedFrame>,
     /// Per-frame cache of already-interpolated world matrices by entity bits,
     /// avoiding repeated `Mat4` decompositions and slerps for multi-part models
     /// and shared parent lookups.
@@ -639,9 +659,20 @@ impl Hierarchy {
                     .unwrap_or(Mat4::IDENTITY);
                 let local = blend(old, local, b.alpha, b.snap_sq);
                 let frame = self.frames.get(&e).copied().unwrap_or(Mat4::IDENTITY);
-                let frame = match b.prev.frames.get(&e) {
-                    Some(&prev) => blend(prev, frame, b.alpha, f32::INFINITY),
-                    None => frame,
+                let held_pose = self
+                    .parent
+                    .get(&e)
+                    .is_some_and(|p| b.stepped.contains_key(p));
+                let frame = match (b.paced.get(&e), b.prev.frames.get(&e)) {
+                    _ if held_pose => frame,
+                    (Some(p), prev) => match p.before.or(prev.copied()) {
+                        Some(before) => {
+                            blend(before, frame, (p.held + b.alpha) / p.every, f32::INFINITY)
+                        }
+                        None => frame,
+                    },
+                    (None, Some(&prev)) => blend(prev, frame, b.alpha, f32::INFINITY),
+                    (None, None) => frame,
                 };
                 self.blend = Some(b);
                 let parent = match self.parent.get(&e).copied() {

@@ -17,6 +17,7 @@ pub(super) struct PassListInputs<'a> {
     pub light_2d: bool,
     pub metaballs: bool,
     pub froxels: bool,
+    pub aerial: bool,
     pub cascades: u32,
     pub shelter_redraw: bool,
     pub ground_redraw: bool,
@@ -49,6 +50,7 @@ impl Renderer {
             light_2d,
             metaballs,
             froxels,
+            aerial,
             cascades,
             shelter_redraw,
             ground_redraw,
@@ -84,6 +86,7 @@ impl Renderer {
                     .gi
                     .map(|g| g.resolution)
                     .or(effects.ao.map(|a| a.resolution)),
+                gi: effects.gi.is_some(),
                 depth_mips: effects.gi.is_some()
                     || effects
                         .ao
@@ -97,6 +100,7 @@ impl Renderer {
                 reflections,
                 views,
                 froxels,
+                aerial,
                 ssr: effects.ssr.is_some(),
                 clouds,
                 depth_bands: effects.depth_bands.is_some(),
@@ -114,7 +118,6 @@ impl Renderer {
                 custom_posts: effects.custom_posts.len() as u32,
                 god_rays: effects.god_rays.is_some(),
                 auto_exposure,
-                adapt: camera.exposure.adaptation().is_some(),
                 bloom,
                 compute_bloom: post_fx.bloom_unreal.is_none()
                     && self.info.caps.contains(Caps::COMPUTE),
@@ -148,7 +151,13 @@ impl Renderer {
             },
             self.info.caps,
         );
-        self.post.ensure_chain(&self.device, &passes);
+        // A look whose colours are its own (pixel art, a palette, a retro
+        // look, no tone curve): its chain keeps them without the dither.
+        let exact = st.pixel.is_some()
+            || st.quantize.is_some()
+            || st.retro.is_some()
+            || post_fx.tonemap == crate::Tonemap::None;
+        self.post.ensure_chain(&self.device, &passes, exact);
         passes
     }
 }

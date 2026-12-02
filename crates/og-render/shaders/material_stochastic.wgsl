@@ -72,7 +72,13 @@ fn stochastic_amount(size: vec2<u32>, gx: vec2<f32>, gy: vec2<f32>) -> f32 {
   return material.variation.z * (1.0 - smoothstep(1.0, 4.0, footprint));
 }
 
-fn base_texel(at: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> {
+// The material maps' three reads (base colour, normal, any other map) at
+// `at` with the pixel's uv gradients `dx`, `dy`, scaled by the frame's
+// texture_grad_scale (frame.wgsl: under a temporal upscale, the level the
+// output's pixels need), here alone, so every map of every path takes it.
+fn base_texel(at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+  let gx = dx * texture_grad_scale();
+  let gy = dy * texture_grad_scale();
   let ordinary = textureSampleGrad(base_color_tex, material_sampler, at, gx, gy);
   let amount = stochastic_amount(textureDimensions(base_color_tex), gx, gy);
   if (amount <= 0.0) { return ordinary; }
@@ -86,7 +92,9 @@ fn base_texel(at: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> {
   return mix(ordinary, stochastic_blend(a, b, c, grid.weights, 0u), amount);
 }
 
-fn normal_texel(at: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> {
+fn normal_texel(at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+  let gx = dx * texture_grad_scale();
+  let gy = dy * texture_grad_scale();
   let ordinary = textureSampleGrad(normal_tex, material_sampler, at, gx, gy);
   let amount = stochastic_amount(textureDimensions(normal_tex), gx, gy);
   if (amount <= 0.0) { return ordinary; }
@@ -100,7 +108,9 @@ fn normal_texel(at: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> {
   return mix(ordinary, stochastic_blend(a, b, c, grid.weights, 3u), amount);
 }
 
-fn stochastic_texel(t: texture_2d<f32>, at: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, slot: u32) -> vec4<f32> {
+fn stochastic_texel(t: texture_2d<f32>, at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, slot: u32) -> vec4<f32> {
+  let gx = dx * texture_grad_scale();
+  let gy = dy * texture_grad_scale();
   let ordinary = textureSampleGrad(t, material_sampler, at, gx, gy);
   let amount = stochastic_amount(textureDimensions(t), gx, gy);
   if (amount <= 0.0) { return ordinary; }

@@ -106,6 +106,16 @@ impl Renderer {
         {
             self.gi_history = None;
         }
+        // The view depth TAA resolves beside the colour (`depth.resolved`)
+        // keeps its last frame at the post chain's size.
+        if taa
+            && prepass
+            && self
+                .persistent
+                .ensure_resolved_depth(&self.device, self.history_size())
+        {
+            self.graph.invalidate();
+        }
         let gi_history = if taa {
             self.history.taa_history.is_some()
         } else {
@@ -116,7 +126,7 @@ impl Renderer {
         let proj = cam.jittered_view_proj * cam.view.inverse();
         let lit_offset = if taa {
             -self.taa_jitter()
-        } else if self.info.antialias == Antialias::SmaaT2x {
+        } else if self.temporal() == TemporalResolve::SmaaT2x {
             frame::smaa_sample(self.phase().saturating_sub(1)).0 - self.taa_jitter()
         } else {
             Vec2::ZERO
@@ -254,16 +264,13 @@ impl Renderer {
             blur: screen_blur.map_or([[0.0; 4]; 2], |b| {
                 b.rows(self.width as f32, self.height as f32)
             }),
-            // The noise moves per frame only under TAA, which averages it;
-            // without TAA a still frame keeps one pattern.
+            // The noise moves every frame: the GI's denoiser accumulates it
+            // (gi_denoise.rs), from last frame's history where the camera
+            // did not cut.
             gi: {
                 let mut rows = ScreenSpaceGlobalIllumination::rows(
                     gi.as_ref(),
-                    if self.persistent.history.is_some() {
-                        self.phase()
-                    } else {
-                        0
-                    },
+                    self.phase(),
                     gi_history,
                     match ao.map(|a| a.method) {
                         None => GiOcclusion::Rays,
@@ -273,9 +280,18 @@ impl Renderer {
                 );
                 rows[2][1] = lit_offset.x;
                 rows[2][2] = lit_offset.y;
+                if let Some(g) = &gi {
+                    let size = match g.resolution {
+                        AoResolution::Half => (self.width.div_ceil(2), self.height.div_ceil(2)),
+                        AoResolution::Full => (self.width, self.height),
+                    };
+                    let kept = self.post.gi_denoise.prepare(self.frame_index, size);
+                    rows[2][3] = (kept && !scene.frame.camera_cut) as u32 as f32;
+                }
                 rows
             },
             contact,
+            jitter: [0.0; 4],
             prev_from_view: {
                 let prev_vp = if scene.frame.camera_cut {
                     cam.view_proj
@@ -298,6 +314,11 @@ impl Renderer {
         after.proj = cam.proj.to_cols_array_2d();
         after.inv_proj = cam.proj.inverse().to_cols_array_2d();
         after.screen = [pw as f32, ph as f32, 1.0 / pw as f32, 1.0 / ph as f32];
+        // TAA's image is unjittered; SMAA T2x's is resolved after these
+        // passes, which read its jittered frame.
+        if self.temporal() == TemporalResolve::Taa {
+            after.jitter = self.prepass_jitter(cam);
+        }
         if let Some(d) = dof {
             after.dof[2] = (d.max_blur * ph as f32).max(0.0);
         }
@@ -338,19 +359,38 @@ impl Renderer {
             self.prepare_ssr(s, cam, camera, gi_history);
         }
         let taa_blend = taa && self.history.taa_history.is_some();
-        self.write_frame_taa_uniform(temporal, prepass, taa_depth_valid, cam);
+        self.write_frame_taa_uniform(
+            temporal,
+            prepass,
+            taa_depth_valid,
+            cam,
+            post::PostPasses::exposure_rows(camera.exposure),
+        );
         FramePostHistory { gi_copy, taa_blend }
+    }
+
+    /// The jitter the frame's prepass was drawn at (scene pixels, y down;
+    /// 0 without one), which the passes after TAA undo in their reads of
+    /// it (fxpost.wgsl and stylise.wgsl `prepass_px`).
+    pub(super) fn prepass_jitter(&self, cam: &frame::CameraFrame) -> [f32; 4] {
+        if cam.jittered_view_proj == cam.view_proj {
+            return [0.0; 4];
+        }
+        let j = self.taa_jitter();
+        [j.x, j.y, 0.0, 0.0]
     }
 
     /// `velocity`: the prepass's velocity is bound (object and skinned
     /// motion). `depth_valid`: false for one frame when `taa_depth` was just
-    /// reallocated under dynamic-resolution TAAU.
+    /// reallocated under dynamic-resolution TAAU. `exposure`: the post
+    /// uniform's exposure row (TAA's pre-exposure).
     pub(super) fn write_frame_taa_uniform(
         &self,
         taa: bool,
         velocity: bool,
         depth_valid: bool,
         cam: &frame::CameraFrame,
+        exposure: [f32; 4],
     ) {
         if taa {
             let prev = self.history.taa_history.unwrap_or(cam.view_proj);
@@ -383,7 +423,7 @@ impl Renderer {
                     hw as f32,
                     hh as f32,
                     self.taau as u32 as f32,
-                    if self.info.antialias == Antialias::SmaaT2x {
+                    if self.temporal() == TemporalResolve::SmaaT2x {
                         frame::smaa_sample(self.phase()).1
                     } else {
                         0.0
@@ -396,6 +436,7 @@ impl Renderer {
                     0.0,
                 ],
                 device_to_view: [ip.z_axis.z, ip.z_axis.w, ip.w_axis.z, ip.w_axis.w],
+                exposure,
             };
             crate::traffic::write_buffer(
                 &self.queue,

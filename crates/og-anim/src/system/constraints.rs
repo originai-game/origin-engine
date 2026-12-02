@@ -154,6 +154,12 @@ pub(super) fn foot_lock(
 /// targets go into `reaches`, by chain entity.
 pub(super) fn hold(w: &mut Work, hang: &mut Hang, reaches: &mut BTreeMap<u64, Vec3>) -> Result<()> {
     let grip = joint(w, hang.grip, "og.Hang.grip")?;
+    if w.transform.is_none() {
+        return Ok(());
+    }
+    // The grip as this tick's clips pose it, or as the pose held since the
+    // last evaluation does (og.Skeleton.updateEvery).
+    let g = w.asset.model_space(w.shown())[grip as usize].translation;
     let Some(t) = w.transform.as_mut() else {
         return Ok(());
     };
@@ -179,8 +185,6 @@ pub(super) fn hold(w: &mut Work, hang: &mut Hang, reaches: &mut BTreeMap<u64, Ve
     let turned = unit(Quat::from_mat3(&og_core::glam::Mat3::from_cols(
         side, up, front,
     )));
-    let model = w.asset.model_space(&w.pose.nodes);
-    let g = model[grip as usize].translation;
     let from = t.position + t.quaternion * (t.scale * g);
     let rotation = nlerp(t.quaternion, turned, weight);
     let at = from + (hang.point - from) * weight;
@@ -212,15 +216,13 @@ pub(super) fn joint(w: &Work, joint: u32, field: &str) -> Result<u32> {
 /// none is limited, so the solvers take their unlimited path).
 fn chain_limits(w: &Work, nodes: &[u32], limits: &Limits) -> Vec<Option<JointLimit>> {
     let key = w.entity.to_bits();
-    let out: Vec<Option<JointLimit>> = nodes
+    if !nodes.iter().any(|&n| limits.contains_key(&(key, n))) {
+        return Vec::new();
+    }
+    nodes
         .iter()
         .map(|&n| limits.get(&(key, n)).copied())
-        .collect();
-    if out.iter().any(Option::is_some) {
-        out
-    } else {
-        Vec::new()
-    }
+        .collect()
 }
 
 /// A point of `space` in the skeleton's model space (world: the inverse

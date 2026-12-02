@@ -99,18 +99,29 @@ fn sample_bilateral(pos_xy: vec2<f32>) -> vec4<f32> {
   return out;
 }
 
+// The composite, and its mark in the reactive target where the pass has
+// one (post/reactive.rs, `fs_reactive`).
+struct Composite {
+  @location(0) color: vec4<f32>,
+  @location(1) reactive: vec4<f32>,
+};
+
 @fragment
-fn fs_upsample(in: VsOut) -> @location(0) vec4<f32> {
-  return sample_bilateral(in.pos.xy);
+fn fs_upsample(in: VsOut) -> Composite {
+  let c = sample_bilateral(in.pos.xy);
+  return Composite(c, half_mark(c));
 }
 
-// Stamps half-res soft FX coverage into an Rg8Unorm reactive revealage target
-// (`oit.reveal` or `fx.reactive`) with multiplicative blending so TAA and
-// FSR 3.1 reduce history trust over fast additive fireballs and soft clouds.
+// What the effects leave: the share of the pixel they cover (one minus
+// the transmittance) and the light they add (Rec. 709 luminance, as
+// reactive.wgsl weighs it).
+fn half_mark(c: vec4<f32>) -> vec4<f32> {
+  return vec4<f32>(1.0 - clamp(c.a, 0.0, 1.0), dot(max(c.rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 0.0);
+}
+
+// The half-resolution effects' mark in the reactive pass (post/reactive.rs,
+// max-blended) on a device without a second colour target.
 @fragment
 fn fs_reactive(in: VsOut) -> @location(0) vec4<f32> {
-  let c = sample_bilateral(in.pos.xy);
-  let peak = max(c.r, max(c.g, c.b));
-  let react = clamp(max(1.0 - c.a, peak / (1.0 + peak)), 0.0, 0.85);
-  return vec4<f32>(1.0, 1.0 - react, 0.0, 1.0);
+  return half_mark(sample_bilateral(in.pos.xy));
 }

@@ -9,6 +9,72 @@ pub(crate) fn seed_hash(seed: u32) -> u32 {
     hash(seed ^ 0x9e37_79b9)
 }
 
+/// How far (world metres) the layer's edge is moved about where its
+/// weights put it, and the size of the patches that move it
+/// (scatter_place.wgsl `PLACE_EDGE_REACH`, `PLACE_EDGE_PATCH`).
+const EDGE_REACH: f32 = 1.5;
+const EDGE_PATCH: f32 = 4.0;
+/// Half the band of the cluster noise over which a cluster's copies thin
+/// out about its threshold (scatter_place.wgsl `PLACE_CLUSTER_BAND`).
+const CLUSTER_BAND: f32 = 0.1;
+/// A copy's size where its layer's presence is 0 (scatter_place.wgsl
+/// `PLACE_EDGE_SMALLEST`), as a share of its own.
+const EDGE_SMALLEST: f32 = 0.45;
+
+/// Where a copy at `p` (world metres from the terrain's origin, along x
+/// and z) reads its layer's weights, relative to it: moved by a smooth
+/// noise of [`EDGE_PATCH`] patches up to about [`EDGE_REACH`] (in world
+/// metres), so the edge where the layer gives way wanders in tongues and
+/// strays instead of following the weights' contour (scatter_place.wgsl
+/// `place_edge_warp`).
+fn edge_warp(seed: u32, p: Vec2) -> Vec2 {
+    let at = p / EDGE_PATCH;
+    let n = Vec2::new(
+        og_core::noise::value_fbm2(seed ^ 0x2545_f491, at),
+        og_core::noise::value_fbm2(seed ^ 0x7f4a_7c15, at),
+    );
+    (n - 0.5) * 3.0 * EDGE_REACH
+}
+
+/// How far (world metres) a copy reads its layer's presence to either side
+/// of where it stands, at most (scatter_place.wgsl `PLACE_EDGE_SPREAD`).
+const EDGE_SPREAD: f32 = 1.25;
+
+/// The offset of a copy (its cell's hash `h0`) to the two points it reads
+/// its layer's presence at, `p` plus and minus it: a direction and a
+/// distance up to [`EDGE_SPREAD`] (world metres) of its own, spread evenly
+/// over the disc. Their mean is the presence blurred over that disc,
+/// whatever the control map's own sharpness: a layer's plants thin out
+/// and shrink over the couple of metres either side of its edge, the
+/// outermost strays past it (scatter_place.wgsl `place_edge_spread`).
+fn edge_spread(h0: u32) -> Vec2 {
+    let turn = unit(hash(h0 ^ 11)) * std::f32::consts::TAU;
+    let reach = EDGE_SPREAD * unit(hash(h0 ^ 12)).sqrt();
+    Vec2::new(turn.cos(), turn.sin()) * reach
+}
+
+/// How much layer `layer` holds the ground under weights `w` (summing to
+/// 1): by its lead over the strongest other layer, 0 from 0.45 behind it,
+/// 1 from 0.25 ahead, smooth between; where two stand level, 0.62. A copy
+/// grows with that chance and at [`edge_size`] of its size, so a layer's
+/// plants thin and shrink across its edge, a few straying past where its
+/// texture gives way, and none grows on a layer that a trace of it
+/// underlies (scatter_place.wgsl `place_presence`).
+fn layer_presence(w: &[f32; MAX_TERRAIN_LAYERS], layer: usize) -> f32 {
+    let other = w
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| i != layer)
+        .fold(0.0f32, |m, (_, &x)| m.max(x));
+    smoothstep(-0.45, 0.25, w[layer] - other)
+}
+
+/// A copy's size, as a share of its own, where its layer's presence times
+/// its cluster's is `edge` (scatter_place.wgsl `place_edge_size`).
+fn edge_size(edge: f32) -> f32 {
+    EDGE_SMALLEST + (1.0 - EDGE_SMALLEST) * edge
+}
+
 impl Terrain {
     /// The copy of cell (`x`, `z`) of `s`'s grid under every rule: its
     /// own ([`Self::copy_at`]), then clear of the water by `avoid_water`,
@@ -102,27 +168,45 @@ impl Terrain {
         if p.x > half.x || p.y > half.y {
             return Some(None);
         }
-        let weights = self.weights_on(g, p)?;
-        let weight = match s.any_layer {
+        let along = horizontal_scale(self.transform).max(1e-6);
+        let presence = match s.any_layer {
             true => 1.0,
-            false => self.drawn_weights(weights)[s.layer as usize],
+            false => {
+                // Read on either side of the copy's own spread, about where
+                // the warp moves the edge.
+                let warp = edge_warp(seed, p * along) / along;
+                let spread = edge_spread(h0) / along;
+                let mut sum = 0.0;
+                for o in [spread, -spread] {
+                    let q = (p + warp + o).clamp(-half, half);
+                    sum += layer_presence(&self.weights_on(g, q)?, s.layer as usize);
+                }
+                0.5 * sum
+            }
         };
-        if unit(h3) >= weight || g.hole(p)? {
+        if unit(h3) >= presence || g.hole(p)? {
             return Some(None);
         }
+        let mut edge = presence;
         if s.noise_threshold > 0.0 {
-            // Patches in the world's metres; a short band dithered by the
-            // copy's own value, so a cluster's edge thins out.
-            let along = horizontal_scale(self.transform);
+            // Patches in the world's metres; a band dithered by the copy's
+            // own value, so a cluster's edge thins out (and its copies
+            // shrink, as at a layer's edge).
             let n = og_core::noise::value_fbm2(seed, p * along / s.noise_scale.max(1e-3));
-            let edge = smoothstep(s.noise_threshold - 0.04, s.noise_threshold + 0.04, n);
-            if unit(hash(h0 ^ 5)) >= edge {
+            let cluster = smoothstep(
+                s.noise_threshold - CLUSTER_BAND,
+                s.noise_threshold + CLUSTER_BAND,
+                n,
+            );
+            if unit(hash(h0 ^ 5)) >= cluster {
                 return Some(None);
             }
+            edge *= cluster;
         }
         let model = self.transform;
         let n3 = Mat3::from_mat4(model).inverse().transpose();
-        let size = s.scale[0] + (s.scale[1] - s.scale[0]) * skewed(unit(h4), s.scale_skew);
+        let size = (s.scale[0] + (s.scale[1] - s.scale[0]) * skewed(unit(h4), s.scale_skew))
+            * edge_size(edge);
         let normal = (n3 * g.normal(p)?).normalize_or(Vec3::Y);
         let up = Vec3::Y
             .lerp(normal, s.align.clamp(0.0, 1.0))

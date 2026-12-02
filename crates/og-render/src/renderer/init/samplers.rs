@@ -1,12 +1,15 @@
 //! The renderer's samplers (materials', sprites' anisotropic and nearest,
 //! trilinear) and its shadow maps (the cascades' array and the local
-//! lights').
+//! lights'). The materials' is made again when the frame's quality asks
+//! another anisotropy (`assets.rs`).
 
 use super::*;
 
 pub(super) struct SamplersAndShadowMapsInputs<'a> {
     pub device: &'a wgpu::Device,
     pub info: &'a RenderInfo,
+    /// The materials' sampler's (`RenderQuality::anisotropy`).
+    pub material_anisotropy: u16,
     pub shadow_size: u32,
     pub cascades: u32,
 }
@@ -27,25 +30,13 @@ impl Renderer {
         SamplersAndShadowMapsInputs {
             device,
             info,
+            material_anisotropy,
             shadow_size,
             cascades,
         }: SamplersAndShadowMapsInputs<'_>,
     ) -> SamplersAndShadowMapsOutputs {
         // Samplers and fixed-size targets.
-        let material_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("material"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            // Filter grazing-angle footprints along both axes, where the
-            // device filters anisotropically: the sprites' rule
-            // (RenderInfo::sprite_anisotropy), so a software rasterizer,
-            // whose anisotropic filter sampled every texture black, stays at 1.
-            anisotropy_clamp: info.sprite_anisotropy,
-            ..Default::default()
-        });
+        let material_sampler = material_sampler(device, material_anisotropy);
         // Sprites and the UI's images filter anisotropically where the
         // device can (RenderInfo::sprite_anisotropy): a nine-slice's middle
         // squeezed along one axis reads its mip level by the other one.
@@ -117,4 +108,22 @@ impl Renderer {
             local_map,
         }
     }
+}
+
+/// The materials' sampler: repeating, trilinear, and filtering grazing-angle
+/// footprints along both axes with up to `anisotropy` samples
+/// (`RenderQuality::anisotropy`: the device's cap is the sprites' rule,
+/// RenderInfo::sprite_anisotropy, so a software rasterizer, whose
+/// anisotropic filter sampled every texture black, stays at 1).
+pub(crate) fn material_sampler(device: &wgpu::Device, anisotropy: u16) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("material"),
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        anisotropy_clamp: anisotropy,
+        ..Default::default()
+    })
 }

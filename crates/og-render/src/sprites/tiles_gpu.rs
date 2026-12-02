@@ -1,9 +1,13 @@
-//! Tile chunks stay on the device for the lifetime of their shared geometry.
-//! Animated UVs are selected in the vertex shader from tick time. Views and
-//! repeats share geometry, with one small dynamic uniform per placement.
+//! Tile chunks stay on the device for the lifetime of their shared geometry:
+//! each chunk (`Arc<TileChunk>`) is uploaded once, when a frame first
+//! submits it, and dropped when a frame no longer does, so an edit that
+//! rebuilds one chunk uploads that chunk alone. Animated UVs are selected in
+//! the vertex shader from tick time. Views and repeats share geometry, with
+//! one small dynamic uniform per placement.
 use crate::gpu::data_texture::DataTexture;
 use crate::{RenderScene, TileChunk};
 use glam::Vec2;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub(crate) fn source() -> String {
@@ -72,25 +76,31 @@ fn pack(chunk: &TileChunk) -> (Vec<Quad>, Vec<Frame>) {
 }
 
 /// A chunk's quads and frames, data textures (data_texture.rs) its vertex
-/// stage reads.
+/// stage reads, kept while its source is submitted.
 struct Chunk {
+    /// Held so its address, the chunk's key, names no other chunk.
+    _source: Arc<TileChunk>,
     quads: DataTexture,
     frames: DataTexture,
     group: Option<wgpu::BindGroup>,
 }
-struct Layer {
-    source: Arc<Vec<TileChunk>>,
-    chunks: Vec<Chunk>,
+
+/// A chunk's key: its shared geometry's address.
+fn key(chunk: &Arc<TileChunk>) -> usize {
+    Arc::as_ptr(chunk) as usize
 }
 
 pub(crate) struct Tiles {
     layout: wgpu::BindGroupLayout,
-    pipeline: crate::deferred::Deferred<wgpu::RenderPipeline>,
-    normal: Option<crate::deferred::Deferred<wgpu::RenderPipeline>>,
+    /// The tiles' pipeline, then its twin with the reactive target
+    /// (post/reactive.rs), with the normal map and without.
+    pipeline: [crate::deferred::Deferred<wgpu::RenderPipeline>; 2],
+    normal: Option<[crate::deferred::Deferred<wgpu::RenderPipeline>; 2]>,
     params: wgpu::Buffer,
-    layers: Vec<Layer>,
-    /// The cached layer/chunk of each view's draw.
-    draws: Vec<(usize, usize)>,
+    /// The device copies of the chunks the frame submits, by [`key`].
+    chunks: BTreeMap<usize, Chunk>,
+    /// The chunk of each draw.
+    draws: Vec<usize>,
     pub textures: Vec<crate::TextureHandle>,
     /// The lit features its module is made without (`RenderDesc::without`).
     off: crate::pipeline_features::Features,
@@ -142,7 +152,7 @@ impl Tiles {
             pipeline,
             normal: None,
             params,
-            layers: Vec::new(),
+            chunks: BTreeMap::new(),
             draws: Vec::new(),
             textures: Vec::new(),
             off,
@@ -170,60 +180,44 @@ impl Tiles {
                 self.off,
             ));
         }
-        // Retain the Arc as the geometry identity: copy-on-write edits and
-        // reloads cannot alias a cached allocation, even across scenes.
-        self.layers.retain(|l| {
-            scene
-                .sprite
-                .tile_layers
-                .iter()
-                .any(|s| Arc::ptr_eq(&l.source, &s.chunks))
-        });
+        // The chunks no layer submits any more are dropped.
+        let submitted: BTreeSet<usize> = scene
+            .sprite
+            .tile_layers
+            .iter()
+            .flat_map(|l| l.chunks.iter().map(key))
+            .collect();
+        self.chunks.retain(|k, _| submitted.contains(k));
         self.draws.clear();
         self.textures.clear();
         let mut params = Vec::with_capacity(draws.len() * 256);
         for draw in draws {
             let layer = &scene.sprite.tile_layers[draw.layer];
-            let index = match self
-                .layers
-                .iter()
-                .position(|l| Arc::ptr_eq(&l.source, &layer.chunks))
-            {
-                Some(i) => i,
-                None => {
-                    let chunks = layer
-                        .chunks
-                        .iter()
-                        .map(|chunk| {
-                            let (q, f) = pack(chunk);
-                            let buffer = |label, bytes: &[u8]| {
-                                let texture = DataTexture::new(
-                                    device,
-                                    label,
-                                    wgpu::TextureFormat::Rgba32Uint,
-                                    (bytes.len() / 16) as u32,
-                                    wgpu::TextureUsages::COPY_DST,
-                                );
-                                if !bytes.is_empty() {
-                                    texture.write(queue, 0, bytes);
-                                }
-                                texture
-                            };
-                            Chunk {
-                                quads: buffer("tile quads", bytemuck::cast_slice(&q)),
-                                frames: buffer("tile frames", bytemuck::cast_slice(&f)),
-                                group: None,
-                            }
-                        })
-                        .collect();
-                    self.layers.push(Layer {
-                        source: layer.chunks.clone(),
-                        chunks,
-                    });
-                    self.layers.len() - 1
+            let source = &layer.chunks[draw.chunk];
+            let k = key(source);
+            self.chunks.entry(k).or_insert_with(|| {
+                let (q, f) = pack(source);
+                let buffer = |label, bytes: &[u8]| {
+                    let texture = DataTexture::new(
+                        device,
+                        label,
+                        wgpu::TextureFormat::Rgba32Uint,
+                        (bytes.len() / 16) as u32,
+                        wgpu::TextureUsages::COPY_DST,
+                    );
+                    if !bytes.is_empty() {
+                        texture.write(queue, 0, bytes);
+                    }
+                    texture
+                };
+                Chunk {
+                    _source: source.clone(),
+                    quads: buffer("tile quads", bytemuck::cast_slice(&q)),
+                    frames: buffer("tile frames", bytemuck::cast_slice(&f)),
+                    group: None,
                 }
-            };
-            self.draws.push((index, draw.chunk));
+            });
+            self.draws.push(k);
             self.textures.push(layer.texture);
             let at = layer.origin + layer.axes[0] * draw.offset.x + layer.axes[1] * draw.offset.y;
             let data = [
@@ -245,55 +239,55 @@ impl Tiles {
             &params,
         );
         let grew = size != self.params.size();
-        for layer in &mut self.layers {
-            for chunk in &mut layer.chunks {
-                if grew || chunk.group.is_none() {
-                    chunk.group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("tile chunk"),
-                        layout: &self.layout,
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: wgpu::BindingResource::TextureView(&chunk.quads.view),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: wgpu::BindingResource::TextureView(&chunk.frames.view),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 2,
-                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                    buffer: &self.params,
-                                    offset: 0,
-                                    size: std::num::NonZeroU64::new(80),
-                                }),
-                            },
-                        ],
-                    }));
-                }
+        for chunk in self.chunks.values_mut() {
+            if grew || chunk.group.is_none() {
+                chunk.group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("tile chunk"),
+                    layout: &self.layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&chunk.quads.view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(&chunk.frames.view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer: &self.params,
+                                offset: 0,
+                                size: std::num::NonZeroU64::new(80),
+                            }),
+                        },
+                    ],
+                }));
             }
         }
     }
 
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, index: u32, count: u32, normal: bool) {
-        let (layer, chunk) = self.draws[index as usize];
+    /// Draws chunk draw `index`, with the reactive target (`marked`) or
+    /// without.
+    pub fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        index: u32,
+        count: u32,
+        normal: bool,
+        marked: bool,
+    ) {
+        let chunk = &self.chunks[&self.draws[index as usize]];
         let Some(pipeline) = (if normal {
             self.normal.as_ref().expect("prepared")
         } else {
             &self.pipeline
-        })
+        })[usize::from(marked)]
         .get() else {
             return;
         };
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(
-            3,
-            self.layers[layer].chunks[chunk]
-                .group
-                .as_ref()
-                .expect("prepared"),
-            &[index * 256],
-        );
+        pass.set_bind_group(3, chunk.group.as_ref().expect("prepared"), &[index * 256]);
         pass.draw(0..6, 0..count);
     }
 }
@@ -305,47 +299,53 @@ fn pipeline(
     samples: u32,
     normal: bool,
     off: crate::pipeline_features::Features,
-) -> crate::deferred::Deferred<wgpu::RenderPipeline> {
+) -> [crate::deferred::Deferred<wgpu::RenderPipeline>; 2] {
     let (device, tiles) = (device.clone(), tiles.clone());
     let layouts = layouts.map(Clone::clone);
-    // An entry of the pipeline cache (gpu/deferred.rs), asked for now.
-    let entry = crate::deferred::Deferred::anywhere(move || {
-        let (device, layouts, tiles) = (&device, layouts.each_ref(), &tiles);
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("tiles"),
-            bind_group_layouts: &[
-                Some(layouts[0]),
-                Some(layouts[1]),
-                Some(layouts[2]),
-                Some(tiles),
-            ],
-            immediate_size: 0,
-        });
-        let module = crate::gpu::shader_module(
-            device,
-            wgpu::ShaderModuleDescriptor {
+    // Entries of the pipeline cache (gpu/deferred.rs): the one at
+    // `samples` asked for now, its twin with the reactive target
+    // (post/reactive.rs) when a draw first asks for it.
+    let entry = move |samples: u32| {
+        let (device, layouts, tiles) = (device.clone(), layouts.clone(), tiles.clone());
+        crate::deferred::Deferred::anywhere(move || {
+            let (device, layouts, tiles) = (&device, layouts.each_ref(), &tiles);
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("tiles"),
-                source: wgpu::ShaderSource::Wgsl(off.leave_out(source()).into()),
-            },
-        );
-        crate::hdr_pipeline(
-            device,
-            crate::HdrPipeline {
-                alpha_to_coverage: false,
-                label: "tiles",
-                layout: &layout,
-                module: &module,
-                vs: "vs_tile",
-                fs: if normal { "fs_normal" } else { "fs" },
-                buffers: &[],
-                cull: None,
-                depth_write: false,
-                depth_compare: wgpu::CompareFunction::GreaterEqual,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                samples,
-            },
-        )
-    });
-    crate::deferred::Start::start(&entry);
-    entry
+                bind_group_layouts: &[
+                    Some(layouts[0]),
+                    Some(layouts[1]),
+                    Some(layouts[2]),
+                    Some(tiles),
+                ],
+                immediate_size: 0,
+            });
+            let module = crate::gpu::shader_module(
+                device,
+                wgpu::ShaderModuleDescriptor {
+                    label: Some("tiles"),
+                    source: wgpu::ShaderSource::Wgsl(off.leave_out(source()).into()),
+                },
+            );
+            crate::hdr_pipeline(
+                device,
+                crate::HdrPipeline {
+                    alpha_to_coverage: false,
+                    label: "tiles",
+                    layout: &layout,
+                    module: &module,
+                    vs: "vs_tile",
+                    fs: if normal { "fs_normal" } else { "fs" },
+                    buffers: &[],
+                    cull: None,
+                    depth_write: false,
+                    depth_compare: wgpu::CompareFunction::GreaterEqual,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    samples,
+                },
+            )
+        })
+    };
+    let entries = [entry(samples), entry(1 | crate::post::reactive::MARKED)];
+    crate::deferred::Start::start(&entries[0]);
+    entries
 }

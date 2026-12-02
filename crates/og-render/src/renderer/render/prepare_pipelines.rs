@@ -46,6 +46,27 @@ impl Renderer {
         let decals =
             !scene.effects.decals.is_empty() && !self.info.without.contains(LitFeatures::DECALS);
         self.lit.plain_effects = ao || decals;
+        // The deferred lit pipelines take it as a feature of their variants
+        // (pipeline_features.rs), so turning AO or decals on or off draws
+        // with a variant already made while the new one compiles. The
+        // frame has it with a material's own effects too (a capture has
+        // every feature already).
+        let materials = self.cache.materials.iter().any(|m| m.effects);
+        self.frame_features = (self.frame_features).with(
+            crate::pipeline_features::Features::EFFECTS,
+            self.lit.plain_effects || materials,
+        );
+        for v in (self.lit.pbr_pipelines.values_mut())
+            .chain(self.lit.lean_pipelines.values_mut())
+            .chain(self.prepass.prepass_pipelines.values_mut())
+            .chain(self.prepass.lean_prepass_pipelines.values_mut())
+            .chain(self.oit.pipelines.values_mut())
+        {
+            v.settle();
+        }
+        // The pipelines made at once when a frame first needs them (the
+        // meshlet, bindless, lightmapped and transmission volume ones) take
+        // it as each batch's flag.
         if self.lit.plain_effects {
             for b in (batches.iter_mut())
                 .chain(ahead.iter_mut())

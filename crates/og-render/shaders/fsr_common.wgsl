@@ -34,11 +34,10 @@ struct Fsr {
   // w: accumulation added per frame.
   tuning: vec4<f32>,
   // x: min disocclusion accumulation, y: 1 when the camera is still (no
-  // reprojection on the GPU), z: 1 with the prepass's velocity bound, w:
-  // RCAS sharpness (linear, exp2(-stops)).
+  // reprojection on the GPU), z: 1 with the prepass's velocity bound, w: 0
+  // (FSR's RCAS does not run: the tonemap sharpens, post/fsr.rs).
   extra: vec4<f32>,
-  // x: the luma pyramid's workgroups (luma_partials' length), y: the
-  // OIT revealage's reactive cap, z: 1 when reactive mask is active, w: 0.
+  // x: the luma pyramid's workgroups (luma_partials' length), yzw: 0.
   misc: vec4<f32>,
 };
 

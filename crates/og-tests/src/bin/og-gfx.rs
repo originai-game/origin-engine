@@ -1,0 +1,1007 @@
+//! Renders gfx scenes headless, for evidence, timing and reference capture.
+//!
+//!   og-gfx SCENE...|--all [--out frame.png] [--frames N]
+//!   og-gfx --all --capture DIR [--frames N]   frames to DIR/<tier>/<scene>.png, stats to DIR/report.txt
+//!   og-gfx SCENE --sequence DIR [--length N] [--step S]  N frames (120) after the settled one, S ticks (1) apart, to DIR/NNNN.png
+//!   og-gfx --costs [--frames N]               the feature-cost table (markdown)
+//!   og-gfx --costs-e5 [--frames N]            the E5 rows alone (slow tiers: lavapipe)
+//!   og-gfx --costs-p2 [--frames N]            the phase 2 rows alone (terrain, water, 3D fluid)
+//!
+//! Prints the backend tier, the frame stats, setup, CPU-submit and frame
+//! times, and the comparison with the committed reference when one exists.
+//! `setup+first` runs from making the renderer to the end of the GPU's
+//! work on the first frame, whatever frames the scene settles over after
+//! it, with its parts: making the renderer, the first frame's submit (its
+//! compiles are waited for there) and the GPU's wait.
+//! Frame times run the scene's per-frame update (moving sprites) each frame.
+//! `--sequence` records the scene in motion for a clip: from its settled
+//! frame, with the same camera and settings, each frame one tick on (the
+//! scene's update for the frame after, else `frame.tick` advanced by one),
+//! deterministic as the scene is; frame 0000 is the settled frame.
+//! `--step S` draws every S-th tick for a time-lapse (each tick between
+//! still runs; a frame's history is the drawn frame S ticks before).
+//! `OG_GFX_DEBUG_CASCADES=1` draws the cascade debug view instead.
+//! `OG_GFX_AO_HALF=1` runs the scene's ambient occlusion at half resolution
+//! (`AoResolution::Half`).
+//! `OG_GFX_QUALITY=low|medium|high` draws the scene at a graphics preset
+//! (`RenderQuality::preset`, what `og.render.applyQuality` writes); unset,
+//! the scene's own quality (the default, medium's).
+//! `OG_GFX_SIZE=1920x1080` draws the scene at that size (a timing at
+//! another resolution; the references are the scene's own size).
+//! `OG_GFX_AA=off|taa` draws the scene with that antialiasing instead of
+//! its own.
+//! `OG_GFX_CULLING=cpu` culls on the CPU, as a device without indirect
+//! draws does (`RenderDesc::without_downlevel`); `gpu` (the default) on the
+//! GPU where the device can.
+//! `OG_GFX_PER_DRAW=1` reads each indirect draw's args from a buffer of its
+//! own, as WebKit does (`RenderDesc::indirect_per_draw`).
+//! `OG_GFX_COMPACT=1` sets every mesh of the scene to
+//! `VertexEncoding::Compact` (16-byte vertices where a plain material draws
+//! it; quantised, so the frame is close to the reference, not equal).
+//! `OG_GFX_PIPELINE_CACHE=DIR` keeps compiled pipelines in DIR across runs
+//! where the backend can (Vulkan; `RenderInfo::pipeline_cache`).
+//! `OG_GFX_PASSES=1` adds, with `--frames`, each render-graph pass's GPU
+//! milliseconds a frame, largest first.
+//! `OG_GFX_SERIAL=1` waits for the GPU after every timed frame and reports
+//! the mean wait as `gpu=`: the GPU's time per frame (its work starts at
+//! the frame's submit), which a frame time overlapped with the next
+//! frame's CPU work hides when the CPU is the slower side (the dev build).
+//! An upper bound: the GPU idles between frames and may clock down.
+//! `OG_GFX_MOVE=turn|walk` moves the camera over the timed frames: `turn`
+//! sweeps its target 15 degrees either side about its up axis, `walk`
+//! carries it 3 m back and forth along its view, each once in 120 frames
+//! (what a frame keeps from the last one only while the camera stands
+//! still shows here; the capture is the still camera's).
+//! `OG_GFX_COMPILES=1` compiles on one worker, so each pipeline compiles
+//! alone, and lists every pipeline the first frame made with its
+//! milliseconds, slowest first, then those the frames asked for without
+//! waiting (pipelines started ahead of their first draw, lit variants
+//! narrowed in the background: pipeline_features.rs; each frame draws with
+//! the variant made for its own features, never the full one) and the
+//! renderer's drop time. Empty the
+//! driver's shader cache first for cold times (NVIDIA:
+//! `__GL_SHADER_DISK_CACHE=0`; Mesa: `MESA_SHADER_CACHE_DISABLE=true`).
+
+use og_render::{
+    Antialias, Bloom, Exposure, FrameStats, LightDesc, LightKind, RenderTarget, Renderer,
+};
+use og_tests::harness::{self, compare};
+use og_tests::registry::{self, GfxScene};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+fn main() {
+    og_build_id::init();
+    og_render::set_pipeline_cache_dir(std::env::var_os("OG_GFX_PIPELINE_CACHE").map(Into::into));
+    if compiles() {
+        og_render::set_compile_workers(1);
+        og_render::log_compiles(true);
+    }
+    let mut args = std::env::args().skip(1);
+    let (mut names, mut out, mut frames, mut capture, mut check_dir, mut costs, mut list_checked) =
+        (Vec::new(), None, 0u32, None, None, false, false);
+    let mut only: Option<&str> = None;
+    let (mut sequence, mut length, mut step) = (None::<PathBuf>, 120u32, 1u32);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--all" => names.extend(registry::all()),
+            "--list-checked" => list_checked = true,
+            "--check" => check_dir = Some(PathBuf::from(args.next().expect("--check DIR"))),
+            "--out" => out = Some(args.next().expect("--out PATH")),
+            "--capture" => capture = Some(PathBuf::from(args.next().expect("--capture DIR"))),
+            "--costs" => costs = true,
+            "--sequence" => sequence = Some(PathBuf::from(args.next().expect("--sequence DIR"))),
+            "--step" => step = args.next().and_then(|v| v.parse().ok()).expect("--step N"),
+            "--length" => {
+                length = args
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .expect("--length N")
+            }
+            "--costs-e5" => {
+                costs = true;
+                only = Some("E5");
+            }
+            "--costs-p2" => {
+                costs = true;
+                only = Some("P2");
+            }
+            "--frames" => {
+                frames = args
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .expect("--frames N")
+            }
+            "-h" | "--help" => {
+                println!(
+                    "og-gfx SCENE...|--all [--out frame.png] [--frames N] [--capture DIR]\nog-gfx --list-checked\nog-gfx --check DIR SCENE...\nog-gfx SCENE --sequence DIR [--length N] [--step N]\nog-gfx --costs [--frames N]\nscenes: {}",
+                    registry::names().join(", ")
+                );
+                return;
+            }
+            flag if flag.starts_with('-') => {
+                eprintln!("og-gfx: unknown option `{flag}`");
+                std::process::exit(2);
+            }
+            name => names.push(name.to_string()),
+        }
+    }
+    if list_checked {
+        for id in registry::checked() {
+            println!("{id}");
+        }
+        return;
+    }
+    if costs {
+        let table = if let Some(only) = only {
+            effect_table(frames.max(10), Some(only))
+        } else {
+            cost_table(frames.max(100))
+        };
+        match table {
+            Ok(table) => print!("{table}"),
+            Err(e) => {
+                eprintln!("og-gfx --costs: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if names.is_empty() {
+        eprintln!(
+            "og-gfx: name a scene ({}) or --all",
+            registry::names().join(", ")
+        );
+        std::process::exit(2);
+    }
+    if let Some(dir) = check_dir {
+        let mut failed = false;
+        for name in &names {
+            match harness::check(name, &dir) {
+                Ok(report) => println!("{report}"),
+                Err(e) => {
+                    eprintln!("og-gfx --check {name}: {e}");
+                    failed = true;
+                }
+            }
+        }
+        std::process::exit(if failed { 1 } else { 0 });
+    }
+    if let Some(dir) = sequence {
+        let [name] = names.as_slice() else {
+            eprintln!("og-gfx --sequence: name one scene");
+            std::process::exit(2);
+        };
+        if let Err(e) = record(name, &dir, length, step) {
+            eprintln!("og-gfx {name}: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    let mut failed = false;
+    let mut report = String::new();
+    for name in &names {
+        match run(
+            name,
+            out.as_deref().filter(|_| names.len() == 1),
+            frames,
+            capture.as_deref(),
+        ) {
+            Ok(line) => {
+                println!("{line}");
+                report.push_str(&line);
+                report.push('\n');
+            }
+            Err(e) => {
+                eprintln!("og-gfx {name}: {e}");
+                let _ = writeln!(report, "{name}: ERROR {e}");
+                failed = true;
+            }
+        }
+    }
+    if let Some(dir) = capture {
+        let path = dir.join("report.txt");
+        if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, report)) {
+            eprintln!("og-gfx: {}: {e}", path.display());
+            failed = true;
+        }
+    }
+    std::process::exit(if failed { 1 } else { 0 });
+}
+
+/// Renders `frames` frames of a built scene (after its warm-up frames) and
+/// returns the mean wall time and CPU-submit time per frame in ms, the
+/// mean GPU wait per frame (`OG_GFX_SERIAL`; `None` without) and the last
+/// frame's statistics (exact, after the timing).
+fn time_frames(
+    renderer: &mut Renderer,
+    built: &mut GfxScene,
+    first_frame: u32,
+    frames: u32,
+) -> Result<(f64, f64, Option<f64>, FrameStats), String> {
+    let serial = std::env::var_os("OG_GFX_SERIAL").is_some();
+    let t = Instant::now();
+    let mut cpu = 0.0;
+    let mut gpu = 0.0;
+    let mut stats = FrameStats::default();
+    let still = built.scene.frame.camera;
+    for f in 0..frames {
+        if let Some(update) = built.update {
+            update(&mut built.scene, first_frame + f);
+        }
+        move_camera(&mut built.scene.frame.camera, &still, f)?;
+        let c = Instant::now();
+        stats = renderer
+            .render(&built.scene, &RenderTarget::Offscreen)
+            .map_err(|e| e.to_string())?;
+        cpu += c.elapsed().as_secs_f64();
+        if serial {
+            let w = Instant::now();
+            renderer.wait_idle().map_err(|e| e.to_string())?;
+            gpu += w.elapsed().as_secs_f64();
+        }
+    }
+    renderer.wait_idle().map_err(|e| e.to_string())?;
+    built.scene.frame.camera = still;
+    let ms = t.elapsed().as_secs_f64() * 1000.0 / frames as f64;
+    renderer.finish_stats(&mut stats);
+    let per_frame = |s: f64| s * 1000.0 / frames as f64;
+    Ok((ms, per_frame(cpu), serial.then(|| per_frame(gpu)), stats))
+}
+
+/// Timed frame `f`'s camera under `OG_GFX_MOVE`: `still` turned or walked.
+fn move_camera(
+    camera: &mut og_render::Camera,
+    still: &og_render::Camera,
+    f: u32,
+) -> Result<(), String> {
+    let Ok(motion) = std::env::var("OG_GFX_MOVE") else {
+        return Ok(());
+    };
+    let phase = (f as f32 * std::f32::consts::TAU / 120.0).sin();
+    let view = still.target - still.position;
+    match motion.as_str() {
+        "turn" => {
+            let turn = glam::Quat::from_axis_angle(
+                still.up.normalize_or(glam::Vec3::Y),
+                phase * 15f32.to_radians(),
+            );
+            camera.target = still.position + turn * view;
+        }
+        "walk" => {
+            let step = view.normalize_or_zero() * 3.0 * phase;
+            camera.position = still.position + step;
+            camera.target = still.target + step;
+        }
+        other => return Err(format!("OG_GFX_MOVE={other}: turn or walk")),
+    }
+    Ok(())
+}
+
+/// The GPU milliseconds a frame of each render-graph pass, largest first,
+/// over `frames` more frames (`OG_GFX_PASSES`); empty where the device has
+/// no timestamp queries.
+fn gpu_passes(
+    renderer: &mut Renderer,
+    built: &mut GfxScene,
+    frames: u32,
+) -> Result<String, String> {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    renderer.set_clock(Some(|| {
+        START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
+    }));
+    let first = built.frames.max(1) + frames;
+    let still = built.scene.frame.camera;
+    for f in 0..frames {
+        if let Some(update) = built.update {
+            update(&mut built.scene, first + f);
+        }
+        move_camera(&mut built.scene.frame.camera, &still, f)?;
+        renderer
+            .render(&built.scene, &RenderTarget::Offscreen)
+            .map_err(|e| e.to_string())?;
+    }
+    built.scene.frame.camera = still;
+    let timed = renderer.gpu_timings(true);
+    renderer.set_clock(None);
+    let mut total = std::collections::BTreeMap::<String, f64>::new();
+    for pass in timed.iter().flat_map(|f| &f.passes) {
+        if let Some(ms) = pass.ms() {
+            *total.entry(pass.name.clone()).or_default() += ms;
+        }
+    }
+    let mut rows: Vec<_> = total.into_iter().collect();
+    rows.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mut line = String::new();
+    for (name, ms) in rows {
+        let _ = write!(line, " {name}={:.3}", ms / timed.len().max(1) as f64);
+    }
+    Ok(if line.is_empty() {
+        line
+    } else {
+        format!(" passes:{line}")
+    })
+}
+
+fn run(
+    name: &str,
+    out: Option<&str>,
+    frames: u32,
+    capture: Option<&Path>,
+) -> Result<String, String> {
+    let mut built = registry::build(name)?;
+    match std::env::var("OG_GFX_CULLING").as_deref() {
+        Ok("cpu") => {
+            built.desc.without_downlevel = og_render::wgpu::DownlevelFlags::INDIRECT_EXECUTION
+        }
+        Ok("gpu") | Err(_) => {}
+        Ok(other) => return Err(format!("OG_GFX_CULLING={other}: cpu or gpu")),
+    }
+    if std::env::var_os("OG_GFX_PER_DRAW").is_some() {
+        built.desc.indirect_per_draw = true;
+    }
+    if std::env::var_os("OG_GFX_DEBUG_CASCADES").is_some() {
+        built.scene.frame.debug = og_render::DebugView::Cascades;
+    }
+    if std::env::var_os("OG_GFX_COMPACT").is_some() {
+        for i in 0..built.scene.mesh_count() {
+            if let Some(mesh) = built.scene.mesh_handle(i) {
+                built
+                    .scene
+                    .set_vertex_encoding(mesh, og_render::VertexEncoding::Compact);
+            }
+        }
+    }
+    if std::env::var_os("OG_GFX_DEBUG_AO").is_some() {
+        built.scene.frame.debug = og_render::DebugView::AmbientOcclusion;
+    }
+    if std::env::var_os("OG_GFX_AO_HALF").is_some()
+        && let Some(ao) = &mut built.scene.look.post.ao
+    {
+        ao.resolution = og_render::AoResolution::Half;
+    }
+    match std::env::var("OG_GFX_QUALITY").as_deref() {
+        Ok("low") => {
+            built.scene.frame.quality =
+                og_render::RenderQuality::preset(og_render::QualityPreset::Low)
+        }
+        Ok("medium") => {
+            built.scene.frame.quality =
+                og_render::RenderQuality::preset(og_render::QualityPreset::Medium)
+        }
+        Ok("high") => {
+            built.scene.frame.quality =
+                og_render::RenderQuality::preset(og_render::QualityPreset::High)
+        }
+        Err(_) => {}
+        Ok(other) => return Err(format!("OG_GFX_QUALITY={other}: low, medium or high")),
+    }
+    if let Ok(size) = std::env::var("OG_GFX_SIZE") {
+        let parsed = size
+            .split_once('x')
+            .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+        let Some((w, h)) = parsed else {
+            return Err(format!("OG_GFX_SIZE={size}: WIDTHxHEIGHT"));
+        };
+        (built.desc.width, built.desc.height) = (w, h);
+    }
+    match std::env::var("OG_GFX_AA").as_deref() {
+        Ok("off") => built.desc.antialias = Antialias::Off,
+        Ok("taa") => built.desc.antialias = Antialias::Taa,
+        Err(_) => {}
+        Ok(other) => return Err(format!("OG_GFX_AA={other}: off or taa")),
+    }
+    let t0 = Instant::now();
+    let mut renderer = Renderer::new_blocking(&built.desc).map_err(|e| e.to_string())?;
+    renderer.set_render_scale(built.render_scale);
+    let made_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let mut stats = FrameStats::default();
+    let (mut setup_ms, mut submit_ms, mut first_compiles) = (0.0, 0.0, Vec::new());
+    for f in 0..built.frames.max(1) {
+        if let Some(update) = built.update {
+            update(&mut built.scene, f);
+        }
+        stats = renderer
+            .render(&built.scene, &RenderTarget::Offscreen)
+            .map_err(|e| e.to_string())?;
+        if f == 0 {
+            // The first frame alone, on the GPU's side too: the frames a
+            // scene settles over (and the full variants its second frame
+            // starts) are not the wait before its first picture.
+            submit_ms = t0.elapsed().as_secs_f64() * 1000.0 - made_ms;
+            renderer.wait_idle().map_err(|e| e.to_string())?;
+            setup_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            first_compiles = og_render::take_compile_times();
+        }
+    }
+    renderer.finish_stats(&mut stats);
+    renderer.wait_idle().map_err(|e| e.to_string())?;
+    // The reference frame is the last of the scene's own frames.
+    let image = renderer.read_offscreen().map_err(|e| e.to_string())?;
+    let timing = if frames > 0 {
+        let first = built.frames.max(1);
+        Some(time_frames(&mut renderer, &mut built, first, frames)?)
+    } else {
+        None
+    };
+    let passes = match (&timing, std::env::var_os("OG_GFX_PASSES")) {
+        (Some(_), Some(_)) => gpu_passes(&mut renderer, &mut built, frames)?,
+        _ => String::new(),
+    };
+    let info = renderer.info();
+    let tier = info.backend_tier();
+    let mut line = format!(
+        "{name}: {}x{} tier={tier} adapter=\"{}\" aa={:?} draws={} batches={} instances={} culled={} triangles={} shadow_passes={} shadow_casters={} lights={} sprites={} glyphs={} sprite_draws={} setup+first={setup_ms:.1}ms (renderer {made_ms:.1}, submit {submit_ms:.1}, gpu {:.1})",
+        image.width,
+        image.height,
+        info.adapter,
+        info.antialias,
+        stats.draw_calls,
+        stats.batches,
+        stats.instances,
+        stats.culled,
+        stats.triangles,
+        stats.shadow_passes,
+        stats.shadow_casters,
+        stats.lights,
+        stats.sprites,
+        stats.glyphs,
+        stats.sprite_draws,
+        setup_ms - made_ms - submit_ms
+    );
+    if info.pipeline_cache {
+        line.push_str(" pipeline_cache");
+    }
+    if stats.gpu_culling {
+        let _ = write!(
+            line,
+            " gpu_culling occluded={} occluder_draws={}",
+            stats.occluded, stats.occluder_draws
+        );
+    }
+    if let Some((ms, cpu, gpu, last)) = &timing {
+        let _ = write!(line, " frame={ms:.3}ms cpu={cpu:.3}ms");
+        if let Some(gpu) = gpu {
+            let _ = write!(line, " gpu={gpu:.3}ms");
+        }
+        let _ = write!(line, " ({frames} frames)");
+        // GPU culling's occlusion uses the frame before's visibility: the
+        // last timed frame shows it settled.
+        if last.gpu_culling {
+            let _ = write!(
+                line,
+                " last: draws={} triangles={} occluded={} shadow_casters={}",
+                last.draw_calls, last.triangles, last.occluded, last.shadow_casters
+            );
+        }
+    }
+    line.push_str(&passes);
+    let reference = harness::reference_path(&tier, name);
+    if reference.exists() {
+        let expected = harness::load_png(&reference)?;
+        let c = compare::compare(
+            &image.pixels,
+            &expected.pixels,
+            expected.width,
+            expected.height,
+            &built.tolerance,
+        )?;
+        let _ = write!(
+            line,
+            " vs reference: rmse={:.5} max_diff={} outliers={}",
+            c.rmse, c.max_channel_diff, c.outliers
+        );
+    }
+    if let Some(dir) = capture {
+        harness::save_reference(&dir.join(&tier).join(format!("{name}.png")), &image)?;
+    }
+    if let Some(path) = out {
+        harness::save_png(Path::new(path), &image)?;
+        let _ = write!(line, "\n  -> {path}");
+    }
+    if compiles() {
+        // What the frames asked for without waiting (started ahead of a
+        // draw, or narrowed in the background: pipeline_features.rs) is
+        // compiled here, before the drop, to list its times. The drop
+        // then waits for none.
+        og_render::settle_pipelines();
+        let after = og_render::take_compile_times();
+        let t = Instant::now();
+        drop(renderer);
+        let drop_ms = t.elapsed().as_secs_f64() * 1000.0;
+        let _ = write!(line, "\n  drop={drop_ms:.1}ms");
+        compile_list(&mut line, "first frame", first_compiles);
+        compile_list(&mut line, "after it", after);
+    }
+    Ok(line)
+}
+
+/// Records `length` frames of `name` in motion to `dir` (`--sequence`):
+/// the settled frame as 0000, then each frame `step` ticks on (a
+/// time-lapse past 1), every tick between run but only the last drawn.
+fn record(name: &str, dir: &Path, length: u32, step: u32) -> Result<(), String> {
+    let mut built = registry::build(name)?;
+    let mut renderer = Renderer::new_blocking(&built.desc).map_err(|e| e.to_string())?;
+    renderer.set_render_scale(built.render_scale);
+    let settled = built.frames.max(1);
+    let save = |renderer: &mut Renderer, n: u32| -> Result<(), String> {
+        renderer.wait_idle().map_err(|e| e.to_string())?;
+        let image = renderer.read_offscreen().map_err(|e| e.to_string())?;
+        harness::save_png(&dir.join(format!("{n:04}.png")), &image)
+    };
+    for f in 0..settled {
+        if let Some(update) = built.update {
+            update(&mut built.scene, f);
+        }
+        renderer
+            .render(&built.scene, &RenderTarget::Offscreen)
+            .map_err(|e| e.to_string())?;
+    }
+    save(&mut renderer, 0)?;
+    let mut f = settled;
+    for n in 1..=length {
+        for _ in 0..step.max(1) {
+            let tick = built.scene.frame.tick;
+            if let Some(update) = built.update {
+                update(&mut built.scene, f);
+            }
+            if built.scene.frame.tick == tick {
+                built.scene.frame.tick += 1;
+            }
+            f += 1;
+        }
+        renderer
+            .render(&built.scene, &RenderTarget::Offscreen)
+            .map_err(|e| e.to_string())?;
+        save(&mut renderer, n)?;
+    }
+    println!(
+        "{name}: {} frames, {} ticks apart -> {}",
+        length + 1,
+        step.max(1),
+        dir.display()
+    );
+    Ok(())
+}
+
+/// Whether `OG_GFX_COMPILES` asks for each pipeline's compile time.
+fn compiles() -> bool {
+    std::env::var_os("OG_GFX_COMPILES").is_some()
+}
+
+/// `times` as lines of `out` under `title`, slowest first.
+fn compile_list(out: &mut String, title: &str, mut times: Vec<og_render::CompileTime>) {
+    times.sort_by(|a, b| b.ms.total_cmp(&a.ms));
+    let total: f64 = times.iter().map(|t| t.ms).sum();
+    let _ = write!(
+        out,
+        "\n  compiles, {title}: {} made, {total:.1}ms",
+        times.len()
+    );
+    for t in times {
+        let here = if t.worker { "" } else { " (renderer thread)" };
+        let _ = write!(out, "\n  {:>9.1}ms {}{here}", t.ms, t.name);
+    }
+}
+
+/// A named change to a scene for the cost table, over [`features_off`].
+type Variant = (&'static str, fn(&mut GfxScene));
+
+/// The cost table's base: the scene with every feature the defaults turn on
+/// (TAA, bloom, auto exposure, ambient occlusion, screen-space reflections
+/// and global illumination) off, so each variant adds one.
+fn features_off(g: &mut GfxScene) {
+    g.desc.antialias = Antialias::Off;
+    g.scene.frame.camera.exposure = Exposure::Manual { ev: 0.0 };
+    let post = &mut g.scene.look.post;
+    post.bloom = None;
+    post.ao = None;
+    post.ssr = None;
+    post.gi = None;
+    post.gi_probes = None;
+}
+
+/// The defaults [`features_off`] took away, back.
+fn defaults_on(g: &mut GfxScene) {
+    g.desc.antialias = og_render::RenderDesc::default().antialias;
+    g.scene.frame.camera.exposure = Exposure::default();
+    let d = og_render::PostEffects::default();
+    let post = &mut g.scene.look.post;
+    post.bloom = d.bloom;
+    post.ao = d.ao;
+    post.ssr = d.ssr;
+    post.gi = d.gi;
+    post.gi_probes = d.gi_probes;
+}
+
+/// Four local lights around the camera's target (alternating point and
+/// spot), the first two shadowed when `shadowed`.
+fn local_lights(g: &mut GfxScene, shadowed: bool) {
+    let c = g.scene.frame.camera.target;
+    for i in 0..4 {
+        let a = i as f32 * std::f32::consts::FRAC_PI_2;
+        g.scene.lighting.lights.push(LightDesc {
+            kind: if i % 2 == 0 {
+                LightKind::Point
+            } else {
+                LightKind::Spot {
+                    direction: glam::Vec3::NEG_Y,
+                    angle_degrees: 40.0,
+                    penumbra: 0.3,
+                }
+            },
+            position: c + glam::Vec3::new(a.cos() * 4.0, 3.0, a.sin() * 4.0),
+            color: glam::Vec3::ONE,
+            intensity: 20.0,
+            range: 12.0,
+            radius: 0.0,
+            cast_shadows: shadowed && i < 2,
+            mobility: og_render::LightMobility::Movable,
+        });
+    }
+}
+
+const VARIANTS: &[Variant] = &[
+    ("features off (CSM on)", |_| {}),
+    ("no shadows at all", |g| {
+        g.scene.lighting.light.cast_shadows = false
+    }),
+    ("TAA", |g| g.desc.antialias = Antialias::Taa),
+    ("MSAA 4x", |g| g.desc.antialias = Antialias::Msaa4),
+    ("bloom", |g| {
+        g.scene.look.post.bloom = Some(Bloom::default())
+    }),
+    ("auto exposure", |g| {
+        g.scene.frame.camera.exposure = Exposure::default()
+    }),
+    ("4 point/spot lights", |g| local_lights(g, false)),
+    ("4 lights, 2 shadowed", |g| local_lights(g, true)),
+    ("E1: AO (GTAO)", |g| {
+        g.scene.look.post.ao = Some(og_render::AmbientOcclusion {
+            method: og_render::AoMethod::Gtao,
+            ..Default::default()
+        })
+    }),
+    ("E1: AO (SSAO)", |g| {
+        g.scene.look.post.ao = Some(og_render::AmbientOcclusion {
+            method: og_render::AoMethod::Ssao,
+            ..Default::default()
+        })
+    }),
+    ("E1: AO (GTAO, half resolution)", |g| {
+        g.scene.look.post.ao = Some(og_render::AmbientOcclusion {
+            method: og_render::AoMethod::Gtao,
+            resolution: og_render::AoResolution::Half,
+            ..Default::default()
+        })
+    }),
+    ("E1: AO (SSAO, half resolution)", |g| {
+        g.scene.look.post.ao = Some(og_render::AmbientOcclusion {
+            method: og_render::AoMethod::Ssao,
+            resolution: og_render::AoResolution::Half,
+            ..Default::default()
+        })
+    }),
+    ("E1: outline (scene-wide)", |g| {
+        g.scene.look.post.outline = Some(og_render::Outline::default())
+    }),
+    ("E1: depth of field (low)", |g| {
+        g.scene.look.post.depth_of_field = Some(og_render::DepthOfField::default())
+    }),
+    ("E1: depth of field (high)", |g| {
+        g.scene.look.post.depth_of_field = Some(og_render::DepthOfField {
+            quality: og_render::DofQuality::High,
+            ..Default::default()
+        })
+    }),
+    ("E1: motion blur", |g| {
+        g.scene.look.post.motion_blur = Some(og_render::MotionBlur::default())
+    }),
+    ("E1: god rays", |g| {
+        g.scene.look.post.god_rays = Some(og_render::GodRays::default())
+    }),
+    ("E1: grading (LUT, vignette, aberration, grain)", |g| {
+        og_tests::fx_scenes::grade(&mut g.scene)
+    }),
+    ("E1: 8 decals", |g| {
+        let c = g.scene.frame.camera.target;
+        for i in 0..8 {
+            let p = c + glam::Vec3::new(i as f32 - 4.0, 0.0, (i % 3) as f32 - 1.0);
+            g.scene.effects.decals.push(og_render::Decal::on_surface(
+                p,
+                glam::Vec3::Y,
+                glam::Vec2::splat(2.0),
+                1.0,
+                i as f32,
+            ));
+        }
+    }),
+    ("E1: toon + rim on every material", |g| {
+        let handles: Vec<_> = g.scene.material_handles().collect();
+        for h in handles {
+            if let Some(m) = g.scene.standard_material(h).copied() {
+                g.scene.set_standard_material(
+                    h,
+                    og_render::StandardMaterial {
+                        toon: 1,
+                        rimIntensity: 0.5,
+                        ..m
+                    },
+                );
+            }
+        }
+    }),
+    (
+        "the defaults (TAA, bloom, auto exposure, AO, SSR, GI), 4 lights / 2 shadowed",
+        |g| {
+            defaults_on(g);
+            local_lights(g, true);
+        },
+    ),
+];
+
+/// The best frame time of five runs of `frames` frames, after 30 warm-up
+/// frames: on a machine shared with other GPU and CPU work the minimum is the
+/// steadiest estimate of the uncontended cost.
+fn best_ms(built: &mut GfxScene, frames: u32) -> Result<(f64, FrameStats), String> {
+    let mut renderer = Renderer::new_blocking(&built.desc).map_err(|e| e.to_string())?;
+    renderer.set_render_scale(built.render_scale);
+    let mut stats = FrameStats::default();
+    for f in 0..30 {
+        if let Some(update) = built.update {
+            update(&mut built.scene, f);
+        }
+        stats = renderer
+            .render(&built.scene, &RenderTarget::Offscreen)
+            .map_err(|e| e.to_string())?;
+    }
+    let mut best = f64::MAX;
+    for r in 0..5 {
+        best = best.min(time_frames(&mut renderer, built, 30 + r * frames, frames)?.0);
+    }
+    Ok((best, stats))
+}
+
+/// The effect scenes, each against itself with the effect removed (`only`:
+/// the rows of one round, "E5" or "P2", with their own header).
+fn effect_table(frames: u32, only: Option<&str>) -> Result<String, String> {
+    let mut table = String::new();
+    if let Some(round) = only {
+        let probe = Renderer::new_blocking(&registry::default_desc()).map_err(|e| e.to_string())?;
+        let _ = writeln!(
+            table,
+            "{round} feature costs on {} ({}), 1280x720, best of 5 runs of {frames} frames (`og-gfx --costs-{}`).\n",
+            probe.info().adapter,
+            probe.info().backend_tier(),
+            round.to_lowercase()
+        );
+    } else {
+        let _ = writeln!(
+            table,
+            "\nEffect scenes of E1, E5 and phase 2 (each against itself with the effect removed):\n"
+        );
+    }
+    let _ = writeln!(table, "| Scene | ms | without the effect | Δ | draws |");
+    let _ = writeln!(table, "|---|---|---|---|---|");
+    type Strip = fn(&mut GfxScene);
+    let effect_rows: &[(&str, &str, Strip)] = &[
+        ("particles", "particles (GPU, 6 systems)", |g| {
+            g.scene.effects.particles.clear()
+        }),
+        ("particles-cpu", "particles (CPU path, 6 systems)", |g| {
+            g.scene.effects.particles.clear()
+        }),
+        ("fx-2d", "2D lights + soft shadows", |g| {
+            g.scene.sprite.lighting_2d = None;
+        }),
+        ("fx-2d", "2D glow buffer", |g| g.scene.look.post.glow = None),
+        ("trails-beams", "trails, ribbon, beams", |g| {
+            g.scene.effects.trails.clear();
+            g.scene.effects.ribbons.clear();
+            g.scene.effects.beams.clear();
+        }),
+        ("decals", "5 decals", |g| g.scene.effects.decals.clear()),
+        ("stylised", "outlines (prepass + pass)", |g| {
+            g.scene.look.post.outline = None;
+            let handles: Vec<_> = g.scene.material_handles().collect();
+            for h in handles {
+                if let Some(m) = g.scene.standard_material(h).copied() {
+                    g.scene.set_standard_material(
+                        h,
+                        og_render::StandardMaterial {
+                            outlineWidth: 0.0,
+                            ..m
+                        },
+                    );
+                }
+            }
+        }),
+        ("skinning", "5 skinned instances (vs none)", |g| {
+            g.scene.objects.skinned_instances.clear()
+        }),
+        // The E5 round.
+        ("atmosphere-fog", "E5: fog (distance and height)", |g| {
+            g.scene.atmosphere.fog = None
+        }),
+        (
+            "atmosphere-dusk",
+            "E5: sky look drawn per pixel (vs the cubemap)",
+            |g| g.scene.lighting.environment.background = og_render::Background::Sky,
+        ),
+        (
+            "water-3d",
+            "E5: planar water (refraction, foam, SSR)",
+            |g| g.scene.world.water.clear(),
+        ),
+        ("water-2d", "E5: 2D water line", |g| {
+            g.scene.sprite.water_2d.clear()
+        }),
+        (
+            "fluid-2d",
+            "E5: 2D fluids as metaballs (2 fluids, 1,500 particles)",
+            |g| g.scene.sprite.metaballs.clear(),
+        ),
+        (
+            "fluid-groups",
+            "E5, phase 2: ten 2D fluids in three fields, two groups of two",
+            |g| g.scene.sprite.metaballs.clear(),
+        ),
+        (
+            "shader-hooks",
+            "E5: material shader hooks (3 dissolving, 900 grass blades)",
+            |g| {
+                let handles: Vec<_> = g.scene.material_handles().collect();
+                for h in handles {
+                    g.scene.set_material_shader(h, None);
+                }
+            },
+        ),
+        (
+            "weather-rain",
+            "E5: rain preset (particles, fog, dimming)",
+            |g| {
+                g.scene.effects.particles.clear();
+                g.scene.atmosphere.fog = None;
+            },
+        ),
+        // Phase 2: terrain and water.
+        (
+            "terrain-near",
+            "P2: terrain from 1.7 m (2 km, 4 layers, clipmap)",
+            |g| g.scene.world.terrains.clear(),
+        ),
+        ("terrain-mid", "P2: terrain from 120 m", |g| {
+            g.scene.world.terrains.clear()
+        }),
+        ("terrain-far", "P2: terrain from 1.5 km", |g| {
+            g.scene.world.terrains.clear()
+        }),
+        (
+            "terrain-mid",
+            "P2: terrain casting shadows (its shadow passes)",
+            |g| {
+                for t in &mut g.scene.world.terrains {
+                    t.cast_shadows = false;
+                }
+            },
+        ),
+        (
+            "water-planar",
+            "P2: planar reflection (half resolution)",
+            |g| {
+                for w in &mut g.scene.world.water {
+                    w.planar_reflection = 0.0;
+                }
+            },
+        ),
+        ("water-shadows", "P2: shadows received on water", |g| {
+            for w in &mut g.scene.world.water {
+                w.shadows = 0.0;
+            }
+        }),
+        ("water-underwater", "P2: caustics on the bed", |g| {
+            for w in &mut g.scene.world.water {
+                w.caustics = 0.0;
+            }
+        }),
+        (
+            "water-underwater",
+            "P2: underwater view (fog, the surface from below; vs no water)",
+            |g| g.scene.world.water.clear(),
+        ),
+        (
+            "terrain-grass",
+            "P2: grass scatter (36,000 tufts, shadowed)",
+            |g| g.scene.world.scatters.clear(),
+        ),
+        (
+            "fluid-3d",
+            "P2: 3D fluid surface (2 fluids, 2,534 particles, screen space)",
+            |g| g.scene.world.fluids_3d.clear(),
+        ),
+    ];
+    for (scene, label, strip) in effect_rows {
+        if only.is_some_and(|round| !label.starts_with(round)) {
+            continue;
+        }
+        let mut with = registry::build(scene)?;
+        let (ms, stats) = best_ms(&mut with, frames)?;
+        let mut without = registry::build(scene)?;
+        strip(&mut without);
+        let (ms0, _) = best_ms(&mut without, frames)?;
+        let _ = writeln!(
+            table,
+            "| `{scene}`: {label} | {ms:.3} | {ms0:.3} | {:+.3} | {} |",
+            ms - ms0,
+            stats.draw_calls
+        );
+    }
+    Ok(table)
+}
+
+fn cost_table(frames: u32) -> Result<String, String> {
+    let mut table = String::new();
+    let probe = Renderer::new_blocking(&registry::default_desc()).map_err(|e| e.to_string())?;
+    let _ = writeln!(
+        table,
+        "Feature costs on {} ({}), 1280x720, best of 2 sweeps x 5 runs of {frames} frames (`og-gfx --costs`).\n",
+        probe.info().adapter,
+        probe.info().backend_tier()
+    );
+    drop(probe);
+    // Bring the GPU to its working clock before the first measurement.
+    let mut warm = registry::build("spheres-20k")?;
+    let t = Instant::now();
+    while t.elapsed().as_secs_f64() < 1.0 {
+        best_ms(&mut warm, 20)?;
+    }
+    let _ = writeln!(
+        table,
+        "| Variant | gltf-reference ms | Δ | draws | spheres-20k ms | Δ | draws |"
+    );
+    let _ = writeln!(table, "|---|---|---|---|---|---|---|");
+    // Two sweeps over every cell, keeping each cell's best: slow drift from
+    // other work on the machine hits both sweeps differently.
+    let scenes_timed = ["gltf-reference", "spheres-20k"];
+    let mut cells = vec![[(f64::MAX, 0u32); 2]; VARIANTS.len()];
+    for _sweep in 0..2 {
+        for (i, (_, apply)) in VARIANTS.iter().enumerate() {
+            for (k, scene) in scenes_timed.iter().enumerate() {
+                let mut built = registry::build(scene)?;
+                features_off(&mut built);
+                apply(&mut built);
+                let (ms, stats) = best_ms(&mut built, frames)?;
+                cells[i][k] = (cells[i][k].0.min(ms), stats.draw_calls);
+            }
+        }
+    }
+    for (i, (label, _)) in VARIANTS.iter().enumerate() {
+        let mut row = format!("| {label} |");
+        for (k, &(ms, draws)) in cells[i].iter().enumerate() {
+            let delta = if i == 0 {
+                String::new()
+            } else {
+                format!("{:+.3}", ms - cells[0][k].0)
+            };
+            let _ = write!(row, " {ms:.3} | {delta} | {draws} |");
+        }
+        let _ = writeln!(table, "{row}");
+    }
+    let mut sprites = registry::build("sprites-20k")?;
+    let (ms, stats) = best_ms(&mut sprites, frames)?;
+    let _ = writeln!(
+        table,
+        "\n`sprites-20k` (20,000 sprites moved and resubmitted every frame, orthographic): {ms:.3} ms per frame, {} draws ({} sprite draws).",
+        stats.draw_calls, stats.sprite_draws
+    );
+    table.push_str(&effect_table(frames, None)?);
+    let mut text = registry::build("text-msdf")?;
+    let (ms, stats) = best_ms(&mut text, frames)?;
+    let _ = writeln!(
+        table,
+        "`text-msdf` ({} glyphs): {ms:.3} ms per frame, {} draws.",
+        stats.glyphs, stats.draw_calls
+    );
+    Ok(table)
+}

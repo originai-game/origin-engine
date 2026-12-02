@@ -178,9 +178,7 @@ impl RenderScene {
         data: crate::TextureArrayData,
     ) -> Result<crate::TextureArrayHandle, String> {
         data.info()?;
-        let (i, generation, reused) = self
-            .texture_array_slots
-            .take(self.texture_arrays.len(), true);
+        let (i, generation, reused) = self.texture_array_slots.take(self.texture_arrays.len());
         if reused {
             self.texture_arrays[i] = data;
             self.texture_array_revisions[i] += 1;
@@ -230,7 +228,7 @@ impl RenderScene {
         if let Some(f) = self.texture_array_filters.get_mut(i) {
             *f = TextureFilter::Linear;
         }
-        self.texture_array_slots.remove(i, true);
+        self.texture_array_slots.remove(i);
         // Materials sampling it draw without it from now on.
         let slot = handle.slot();
         for (m, revision) in self
@@ -346,7 +344,7 @@ impl RenderScene {
 
     /// Adds a texture of either kind ([`TextureSource`]).
     pub fn add_texture_source(&mut self, source: TextureSource) -> TextureHandle {
-        let (i, generation, reused) = self.texture_slots.take(self.textures.len(), true);
+        let (i, generation, reused) = self.texture_slots.take(self.textures.len());
         if reused {
             self.textures[i] = Texture::new(source);
             self.texture_revisions[i] += 1;
@@ -434,7 +432,7 @@ impl RenderScene {
                 }
             }
         }
-        self.texture_slots.remove(i, true);
+        self.texture_slots.remove(i);
         true
     }
 

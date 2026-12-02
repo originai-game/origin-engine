@@ -7,10 +7,15 @@
 //! last): every world matrix extraction asks the frame's hierarchy for
 //! (models and skinned models' roots, meshes, lights, sprites, particle
 //! emitters, decals, secondary cameras, everything placed on an entity)
-//! and og.Camera's position and rotation. The tick before's transforms are
+//! and og.Camera's position, rotation and optics (zoom, field of view,
+//! orthographic height). The tick before's transforms are
 //! the raycast record's hierarchy, which `crate::present::geometry::before_tick`
-//! reads as every tick starts; og.Camera's pose is read here then
-//! ([`before_tick`]).
+//! reads as every tick starts; og.Camera's pose and optics are read here
+//! then ([`before_tick`]). What a tick simulates stays at the tick and is
+//! drawn at the frame's instant: particles are drawn where they were then
+//! (`og_render::ParticleSystem::behind`), from their emitter's drawn place,
+//! and a trail's head where its entity is drawn, ahead of its history; a
+//! stepped pose (`stepFps`) and what its sockets carry hold the tick's.
 //!
 //! Presentation only: nothing here writes the world, and the blend is set
 //! only while `engine::tick`'s render extracts a display frame
@@ -20,7 +25,9 @@
 //! og run, og render and og test do) has no alpha and draws the tick, so
 //! reference frames are the ticks'.
 
-use crate::present::extract::{Blend, Hierarchy, RenderState, read_resource, read_rows};
+use crate::present::extract::{
+    Blend, Hierarchy, PacedFrame, RenderState, read_resource, read_rows,
+};
 use glam::{Mat4, Quat, Vec3};
 use og_core::IdMap;
 use og_ecs::World;
@@ -34,9 +41,9 @@ pub(crate) struct InterpState {
     /// The display frame being extracted: its alpha, `None` for the tick
     /// (every other extraction, and a frame on a tick boundary).
     pub alpha: Option<f32>,
-    /// og.Camera's position and rotation as the last tick started, with
-    /// that tick.
-    camera: Option<(u64, Vec3, Quat)>,
+    /// og.Camera's position, rotation and optics as the last tick
+    /// started, with that tick.
+    camera: Option<(u64, Vec3, Quat, Optics)>,
     /// The same tick's complete optical view and world origin. Captures
     /// reproject from this fixed sample, never an intervening display draw.
     tick_view: Option<(u64, og_render::Camera, glam::DVec3)>,
@@ -56,12 +63,75 @@ pub(crate) struct InterpState {
     /// og-anim's output as the last tick started, by entity bits: each
     /// skeleton's joint palette and blendshape weights.
     poses: IdMap<u64, Pose>,
+    /// For a skeleton on an update period (og.Skeleton.updateEvery above
+    /// 1), the output before the one it holds, by entity bits: its pose is
+    /// drawn from that one to the held one over the period's ticks.
+    paced: IdMap<u64, Pose>,
     /// Previous-tick ragdoll bone world poses, by entity bits, for smooth
     /// display-frame interpolation.
     ragdolls: IdMap<u64, Vec<(Vec3, Quat)>>,
     /// Set while `engine::tick`'s render extracts a display frame (with
     /// or without an alpha): what per-object motion blur moves from.
     pub display: bool,
+    /// Counts the starts of ticks (re-simulated ones included), restores
+    /// and reloads: what the world presented may have changed since a
+    /// frame drawn at another count ([`InterpState::generation`]).
+    generation: u64,
+}
+
+/// og.Camera's optics a frame between ticks blends like its pose: its
+/// zoom, field of view, orthographic height, focal length, resolved lens
+/// projection and clip planes, and the projection they belong to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Optics {
+    orthographic: bool,
+    physical: bool,
+    blending: bool,
+    zoom: f32,
+    fov: f32,
+    height: f32,
+    focal_length: f32,
+    projection: Vec3,
+    near: f32,
+    far: f32,
+}
+
+impl Optics {
+    fn of(c: &crate::host::wire::record::Camera) -> Optics {
+        Optics {
+            orthographic: c.orthographic,
+            physical: c.lens_mode == crate::host::wire::CameraLensMode::Physical,
+            blending: c.lens_blending,
+            zoom: c.zoom,
+            fov: c.fov,
+            height: c.height,
+            focal_length: c.focal_length,
+            projection: c.lens_projection,
+            near: c.near,
+            far: c.far,
+        }
+    }
+
+    /// `c`'s optics blended from these at `alpha`, when both are the same
+    /// kind of projection (a switch between kinds is drawn at the tick).
+    fn blend(&self, c: &mut crate::host::wire::record::Camera, alpha: f32) {
+        let now = Optics::of(c);
+        if now == *self
+            || now.orthographic != self.orthographic
+            || now.physical != self.physical
+            || now.blending != self.blending
+        {
+            return;
+        }
+        let l = |a: f32, b: f32| a + (b - a) * alpha;
+        c.zoom = l(self.zoom, c.zoom);
+        c.fov = l(self.fov, c.fov);
+        c.height = l(self.height, c.height);
+        c.focal_length = l(self.focal_length, c.focal_length);
+        c.lens_projection = self.projection.lerp(c.lens_projection, alpha);
+        c.near = l(self.near, c.near);
+        c.far = l(self.far, c.far);
+    }
 }
 
 /// A skeleton's pose as a tick left it.
@@ -76,9 +146,23 @@ struct Pose {
 struct Poses<'a> {
     old: &'a mut IdMap<u64, Pose>,
     new: &'a mut IdMap<u64, Pose>,
+    paced: &'a mut IdMap<u64, Pose>,
 }
 
 impl og_anim::PaletteSink for Poses<'_> {
+    /// A newly evaluated pose of a skeleton on an update period: the one
+    /// before it (still `old`'s here) is what it is drawn from.
+    fn pace(&mut self, entity: og_ecs::Entity, every: u32, held: u32) {
+        let bits = entity.to_bits();
+        if every <= 1 {
+            self.paced.remove(&bits);
+        } else if held == 0
+            && let Some(before) = self.old.get(&bits)
+        {
+            self.paced.entry(bits).or_default().clone_from(before);
+        }
+    }
+
     fn joint_palette(&mut self, entity: og_ecs::Entity, _skin: u32, joints: &[Mat4]) {
         let bits = entity.to_bits();
         let mut p = self.old.remove(&bits).unwrap_or_default();
@@ -109,6 +193,12 @@ impl og_anim::PaletteSink for Poses<'_> {
 }
 
 impl InterpState {
+    /// What the world presented may have changed since a frame drawn at
+    /// another generation: every tick start, restore and reload moves it.
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+
     pub(crate) fn tick_view(&self, tick: u64) -> Option<(og_render::Camera, glam::DVec3)> {
         self.tick_view
             .filter(|(t, _, _)| !self.stale && Some(*t) == tick.checked_sub(1))
@@ -142,6 +232,7 @@ impl InterpState {
     /// next tick starts from it.
     pub(crate) fn forget(&mut self) {
         self.stale = true;
+        self.generation += 1;
     }
 
     pub(crate) fn snap_sq(&self) -> f32 {
@@ -163,6 +254,7 @@ impl InterpState {
             camera_snap: self.camera_snap,
             stale: self.stale,
             poses: self.poses.clone(),
+            paced: self.paced.clone(),
             ragdolls: self.ragdolls.clone(),
         }
     }
@@ -174,21 +266,24 @@ impl InterpState {
         self.camera_snap = c.camera_snap;
         self.stale = c.stale;
         self.poses = c.poses.clone();
+        self.paced = c.paced.clone();
         self.ragdolls = c.ragdolls.clone();
         self.active = None;
         self.drawn = None;
+        self.generation += 1;
     }
 }
 
 /// [`InterpState::checkpoint`].
 #[derive(Clone, Default)]
 pub(crate) struct InterpCheckpoint {
-    camera: Option<(u64, Vec3, Quat)>,
+    camera: Option<(u64, Vec3, Quat, Optics)>,
     tick_view: Option<(u64, og_render::Camera, glam::DVec3)>,
     snaps: IdMap<u64, u64>,
     camera_snap: Option<u64>,
     stale: bool,
     poses: IdMap<u64, Pose>,
+    paced: IdMap<u64, Pose>,
     ragdolls: IdMap<u64, Vec<(Vec3, Quat)>>,
 }
 
@@ -207,7 +302,7 @@ pub(crate) fn before_tick(rs: &mut RenderState, world: &World) {
     let s = &mut rs.interp;
     s.camera = camera.as_ref().map(|c| {
         let (p, q) = camera_pose(c);
-        (tick, p, q)
+        (tick, p, q, Optics::of(c))
     });
     s.tick_view = camera.as_ref().map(|c| {
         (
@@ -219,12 +314,16 @@ pub(crate) fn before_tick(rs: &mut RenderState, world: &World) {
     s.snaps.retain(|_, t| *t >= tick);
     s.camera_snap = s.camera_snap.filter(|t| *t >= tick);
     s.stale = false;
+    s.generation += 1;
     let mut old = std::mem::take(&mut s.poses);
     if let Some(anim) = rs.fx.anim.as_ref() {
         anim.write_outputs(&mut Poses {
             old: &mut old,
             new: &mut rs.interp.poses,
+            paced: &mut rs.interp.paced,
         });
+        let poses = &rs.interp.poses;
+        rs.interp.paced.retain(|e, _| poses.contains_key(e));
     }
     rs.interp.ragdolls.clear();
     if let Some(physics) = rs.draw.atmo.physics.as_ref() {
@@ -241,6 +340,11 @@ pub(crate) fn before_tick(rs: &mut RenderState, world: &World) {
 /// with the tick before's at `alpha` (translation and scale lerped, rotation
 /// slerped, weights lerped) when the entity is blended
 /// ([`Hierarchy::blend_alpha`]) and its skeleton had the same joints then.
+/// A stepped pose (`stepFps`, [`og_anim::AnimOutput::stepped`]) is held, not
+/// blended: the frames between its steps are the look it asked for.
+/// A skeleton on an update period (og.Skeleton.updateEvery, `every` ticks)
+/// is blended from the output before the one it holds to that one over the
+/// period: at `(held + alpha) / every`, not over the one tick it arrived in.
 /// Presentation only: og-anim's output, root motion and everything the
 /// simulation reads stay at the tick.
 pub(crate) fn pose(
@@ -251,6 +355,9 @@ pub(crate) fn pose(
     skeleton: Option<&og_anim::SkeletonAsset>,
 ) -> Vec<Mat4> {
     let palette = &output.palette;
+    if output.stepped {
+        return palette.to_vec();
+    }
     // A loaded rig can exist before its first animation tick. The
     // hierarchy's socket frame is the rest pose then, so skinning must
     // blend from that same pose, not jump straight to the first output.
@@ -268,9 +375,20 @@ pub(crate) fn pose(
     } else {
         None
     };
-    let prev = alpha.zip(s.poses.get(&entity).or(rest.as_ref()));
+    let paced = output.every > 1;
+    let before = if paced && output.held > 0 {
+        s.paced.get(&entity)
+    } else {
+        s.poses.get(&entity)
+    };
+    let prev = alpha.zip(before.or(rest.as_ref()));
     let Some((a, p)) = prev.filter(|(_, p)| p.palette.len() == palette.len()) else {
         return palette.to_vec();
+    };
+    let a = if paced {
+        (output.held as f32 + a) / output.every as f32
+    } else {
+        a
     };
     for (w, &w0) in output.weights.iter_mut().zip(&p.weights) {
         *w = w0 + (*w - w0) * a;
@@ -348,10 +466,94 @@ pub(crate) fn begin(
         snap_sq,
         held,
         snapped,
+        stepped: stepped_sockets(world, rs),
+        paced: paced_sockets(world, rs),
         drawn_cache: IdMap::new(),
     });
     rs.interp.active = Some((alpha, snap_sq, started));
     rs.interp.drawn = Some(alpha);
+}
+
+/// The skeletons something is attached to (a posed parent frame: a
+/// socket) whose pose holds stepped playback: those attachments hold the
+/// tick's frame as the skin holds the tick's pose ([`pose`]).
+fn stepped_sockets(world: &World, rs: &RenderState) -> IdMap<u64, ()> {
+    let mut out = IdMap::new();
+    let Some(anim) = rs.fx.anim.as_ref() else {
+        return out;
+    };
+    let Ok(frames) = world.parent_frames() else {
+        return out;
+    };
+    let mut seen = IdMap::new();
+    for &child in frames.keys() {
+        let Ok(parent) = world.get::<og_ecs::transform::Parent>(og_ecs::Entity::from_bits(child))
+        else {
+            continue;
+        };
+        if seen.insert(parent.entity, ()).is_some() {
+            continue;
+        }
+        if anim
+            .output(og_ecs::Entity::from_bits(parent.entity))
+            .is_some_and(|o| o.stepped)
+        {
+            out.insert(parent.entity, ());
+        }
+    }
+    out
+}
+
+/// What is attached to a skeleton on an update period, with the frame it
+/// is drawn from ([`pose`]'s blend, for a socket's node).
+fn paced_sockets(world: &World, rs: &RenderState) -> IdMap<u64, PacedFrame> {
+    let mut out = IdMap::new();
+    let Some(anim) = rs.fx.anim.as_ref() else {
+        return out;
+    };
+    if rs.interp.paced.is_empty() {
+        return out;
+    }
+    let Ok(frames) = world.parent_frames() else {
+        return out;
+    };
+    for &child in frames.keys() {
+        let child_entity = og_ecs::Entity::from_bits(child);
+        let Ok(parent) = world.get::<og_ecs::transform::Parent>(child_entity) else {
+            continue;
+        };
+        let Some((every, held)) = anim
+            .pace(og_ecs::Entity::from_bits(parent.entity))
+            .filter(|(every, _)| *every > 1)
+        else {
+            continue;
+        };
+        let before = if held == 0 {
+            None
+        } else {
+            let Ok(socket) = world.get::<og_anim::BoneAttachment>(child_entity) else {
+                continue;
+            };
+            let Some(&node) = rs
+                .interp
+                .paced
+                .get(&parent.entity)
+                .and_then(|p| p.nodes.get(socket.node as usize))
+            else {
+                continue;
+            };
+            Some(node)
+        };
+        out.insert(
+            child,
+            PacedFrame {
+                before,
+                held: held as f32,
+                every: every as f32,
+            },
+        );
+    }
+    out
 }
 
 /// Ends [`begin`]: the raycast record's hierarchy back.
@@ -370,7 +572,7 @@ pub(crate) fn camera(s: &InterpState, position: Vec3, rot: Quat) -> (Vec3, Quat,
     let Some((alpha, snap_sq, started)) = s.active else {
         return (position, rot, false);
     };
-    let Some((tick, p0, r0)) = s.camera else {
+    let Some((tick, p0, r0, _)) = s.camera else {
         return (position, rot, false);
     };
     if tick != started {
@@ -385,6 +587,31 @@ pub(crate) fn camera(s: &InterpState, position: Vec3, rot: Quat) -> (Vec3, Quat,
         og_core::math::quat_slerp(r0, rot, alpha).normalize()
     };
     (p0.lerp(position, alpha), r, false)
+}
+
+/// og.Camera as a frame between ticks draws it: its pose blended with the
+/// tick before's ([`camera`]) and its optics with it ([`Optics::blend`]:
+/// zoom, field of view, orthographic height and the rest, as the camera's
+/// kick and punch are), and whether it cut into the frame (drawn at the
+/// tick, optics and all). `None` draws `c` as it is: a frame at the tick, a
+/// cut, or nothing moved.
+pub(crate) fn drawn_camera(
+    s: &InterpState,
+    c: &crate::host::wire::record::Camera,
+) -> (Option<crate::host::wire::record::Camera>, bool) {
+    let (position, rot) = camera_pose(c);
+    let (p, q, cut) = camera(s, position, rot);
+    let (Some((alpha, _, started)), Some((tick, _, _, optics))) = (s.active, s.camera) else {
+        return (None, cut);
+    };
+    if cut || tick != started || (p == position && q == rot && optics == Optics::of(c)) {
+        return (None, cut);
+    }
+    let mut drawn = c.clone();
+    drawn.position = p;
+    drawn.quaternion = q;
+    optics.blend(&mut drawn, alpha);
+    (Some(drawn), false)
 }
 
 /// The alpha of a display frame: `None` (the tick) on a synchronous tick
@@ -408,7 +635,7 @@ pub(crate) fn frame_alpha(
 }
 
 /// The camera a frame between ticks draws with on a `w`×`h` surface:
-/// og.Camera blended with the tick before; `None`
+/// og.Camera blended with the tick before ([`drawn_camera`]); `None`
 /// without one.
 fn drawn_view(
     s: &InterpState,
@@ -417,12 +644,12 @@ fn drawn_view(
     h: f32,
 ) -> Option<og_ui_next::view::WorldView> {
     let c = camera?;
-    let (p, q) = camera_pose(c);
-    let (p, q, _) = self::camera(s, p, q);
-    let mut c = c.clone();
-    c.position = p;
-    c.quaternion = q;
-    Some(crate::host::api::camera_of(&c, w, h))
+    let (drawn, _) = drawn_camera(s, c);
+    Some(crate::host::api::camera_of(
+        drawn.as_ref().unwrap_or(c),
+        w,
+        h,
+    ))
 }
 
 /// The TSX tree's anchored nodes on a frame between ticks

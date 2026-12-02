@@ -11,7 +11,7 @@ impl Renderer {
     /// image moves by it), over more phases under TAAU
     /// ([`frame::jitter_phases`]).
     pub(super) fn taa_jitter(&self) -> Vec2 {
-        if self.info.antialias == Antialias::SmaaT2x {
+        if self.temporal() == TemporalResolve::SmaaT2x {
             return frame::smaa_sample(self.phase()).0;
         }
         let phases = frame::jitter_phases((self.width, self.height), self.history_size());

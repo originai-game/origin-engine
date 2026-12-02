@@ -115,59 +115,89 @@ fn weather_ripples(p: vec2<f32>, t: f32, footprint: f32) -> vec2<f32> {
   return tilt * fade;
 }
 
-// How open `p` (frame coordinates) is to the rain and snow, 0 under a roof
-// to 1 under the sky: the weather occlusion map, the last layer of the
-// cascade array (its index from frame.weather_shelter, never a constant),
-// holds the depth along the fall of what is nearest the sky; a 5x5 filter
-// softens the drip line. Each tap is compared at the depth the receiver's
-// own plane (its geometric normal `geo`) has there, so a slope or a
-// dome's curve never shelters itself (compared at its centre's depth, the
-// uphill taps of a surface steeper than a few degrees read as a roof and
-// kept the snow off rounded tops). Outside the map, or without one, all
-// is open.
-fn weather_open(p: vec3<f32>, geo: vec3<f32>) -> f32 {
+// The weather occlusion map, the last layer of the cascade array (its
+// index from frame.weather_shelter, never a constant), holds the depth
+// along the fall of what is nearest the sky; outside the map, or without
+// one, all is open. Where `p` (frame coordinates) lies in it: its texel
+// position and depth, and the depth per texel of the receiver's own plane
+// (its geometric normal `geo`), so a tap is compared at the depth that
+// plane has there and a slope or a dome's curve never shelters itself
+// (compared at its centre's depth, the uphill taps of a surface steeper
+// than a few degrees read as a roof and kept the snow off rounded tops).
+// A face turned sideways is looked up out from it (80 cm for a wall), in
+// the air the rain falls through past it, and compared level there: along
+// the fall a wall is under its own top, and a column under its capital,
+// which kept every wall and column dry; what shelters a wall is a porch or
+// a balcony deeper than that.
+struct ShelterAt {
+  inside: bool,
+  texel: vec2<f32>,
+  depth: f32,
+  slope: vec2<f32>,
+};
+
+fn shelter_at(p: vec3<f32>, geo: vec3<f32>) -> ShelterAt {
+  var o: ShelterAt;
+  o.inside = false;
   let ws = frame.weather_shelter;
-  if (ws.x < 0.5) { return 1.0; }
-  let c = frame.weather_view_proj * vec4<f32>(p, 1.0);
+  if (ws.x < 0.5) { return o; }
+  let c = frame.weather_view_proj * vec4<f32>(p + vec3<f32>(geo.x, 0.0, geo.z) * 0.8, 1.0);
   let uv = vec2<f32>(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
-  if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || c.z < 0.0 || c.z > 1.0) { return 1.0; }
-  let layer = i32(ws.x - 0.5);
-  let side = i32(ws.z);
-  // The drip line wanders: the lookup is pushed about by noise of the
-  // world position, up to the soft edge's width, so the snow-free patch
-  // has a ragged rim rather than the roof's straight outline.
-  let pw = p + frame.origin.xyz;
-  let wander = vec2<f32>(weather_noise(pw.xz * 1.7 + 3.0), weather_noise(pw.xz * 1.7 + 29.0)) - 0.5;
-  let at = uv * ws.z + wander * ws.y * 1.6;
-  let step = max(ws.y * 0.5, 1.0);
-  // The receiver's plane in the map's clip space: two tangents through the
-  // view's linear part span it; its depth per texel follows from their
-  // normal (uv runs x with clip x, y against clip y, 2 / side per texel).
+  if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || c.z < 0.0 || c.z > 1.0) { return o; }
+  o.inside = true;
+  o.texel = uv * ws.z;
+  o.depth = c.z;
+  // Two tangents through the view's linear part span the plane; its depth
+  // per texel follows from their normal (uv runs x with clip x, y against
+  // clip y, 2 / side per texel).
   let span = orthonormal_basis(geo);
-  let t1 = span[0];
-  let t2 = span[1];
-  let nc = cross((frame.weather_view_proj * vec4<f32>(t1, 0.0)).xyz, (frame.weather_view_proj * vec4<f32>(t2, 0.0)).xyz);
-  let per_texel = 2.0 / ws.z;
-  var gradient = vec2<f32>(0.0);
+  let nc = cross((frame.weather_view_proj * vec4<f32>(span[0], 0.0)).xyz, (frame.weather_view_proj * vec4<f32>(span[1], 0.0)).xyz);
+  o.slope = vec2<f32>(0.0);
   if (abs(nc.z) > 1e-8) {
-    gradient = vec2<f32>(-nc.x, nc.y) / nc.z * per_texel;
+    o.slope = vec2<f32>(-nc.x, nc.y) / nc.z * (2.0 / ws.z) * smoothstep(0.15, 0.4, abs(geo.y));
   }
-  // Centre tap + 8-tap IGN-rotated Vogel disc over the same 2*step radius
-  // (9 loads instead of 25, with smoother drip-line edges and no 5x5 grid aliasing).
-  let radius = 2.0 * step;
-  let base_px = clamp(vec2<i32>(at), vec2<i32>(0), vec2<i32>(side - 1));
-  let base_plane = c.z + clamp(dot(gradient, at - uv * ws.z), -0.01, 0.01);
-  var open = select(0.0, 1.0, base_plane - ws.w <= textureLoad(cascade_map, base_px, layer).r);
-  let turn = ign(pw.xz * 19.3 + vec2<f32>(7.0, 13.0)) * 2.0 * PI;
-  for (var k = 0u; k < 8u; k++) {
-    let r = sqrt((f32(k) + 0.5) / 8.0) * radius;
-    let a = f32(k) * 2.3999632 + turn;
-    let tap = at + vec2<f32>(cos(a), sin(a)) * r;
-    let t = clamp(vec2<i32>(tap), vec2<i32>(0), vec2<i32>(side - 1));
-    let nearest = textureLoad(cascade_map, t, layer).r;
-    // (At most 8 m along the fall either way: a wall's plane is no guide.)
-    let plane = c.z + clamp(dot(gradient, tap - uv * ws.z), -0.01, 0.01);
-    open += select(0.0, 1.0, plane - ws.w <= nearest);
+  return o;
+}
+
+// Whether the receiver at `s` is open to the sky at the map's texel `at`.
+fn shelter_open_at(s: ShelterAt, at: vec2<f32>) -> f32 {
+  let ws = frame.weather_shelter;
+  let side = i32(ws.z);
+  let t = clamp(vec2<i32>(floor(at)), vec2<i32>(0), vec2<i32>(side - 1));
+  // (At most 8 m along the fall either way: a wall's plane is no guide.)
+  let plane = s.depth + clamp(dot(s.slope, at - s.texel), -0.01, 0.01);
+  return select(0.0, 1.0, plane - ws.w <= textureLoad(cascade_map, t, i32(ws.x - 0.5)).r);
+}
+
+// How open `p` (frame coordinates) is to the rain and snow, 0 under a roof
+// to 1 under the sky. The drip line ramps over its soft edge
+// (weather.rs DRIP_EDGE): the map is compared at the points of a lattice
+// a third of the edge apart, fixed to the ground, and the comparisons are
+// blended by a 3x3 tent over it (Castaño's filter, as lighting.wgsl
+// pcf_tent's over texels), so the ramp is smooth, the same seen near or
+// far, and never a dither. The lookup is pushed about by noise of the
+// world position, up to half the edge, so the dry patch's rim wanders
+// rather than following the roof's straight outline.
+fn weather_open(p: vec3<f32>, geo: vec3<f32>) -> f32 {
+  let s = shelter_at(p, geo);
+  if (!s.inside) { return 1.0; }
+  let edge = frame.weather_shelter.y;
+  let pw = p + frame.origin.xyz;
+  let wander = vec2<f32>(weather_noise(pw.xz * 1.7 + 3.0), weather_noise(pw.xz * 1.7 + 29.0))
+    + 0.4 * vec2<f32>(weather_noise(pw.xz * 5.3 + 11.0), weather_noise(pw.xz * 5.3 + 47.0)) - 0.7;
+  let lattice = edge / 3.0;
+  let q = (s.texel + wander * edge * 0.45) / lattice - 0.5;
+  let base = floor(q);
+  let f = q - base;
+  let wx = array<f32, 3>(1.0 - f.x, 1.0, f.x);
+  let wy = array<f32, 3>(1.0 - f.y, 1.0, f.y);
+  var open = 0.0;
+  for (var j = 0; j < 3; j++) {
+    var row = 0.0;
+    for (var i = 0; i < 3; i++) {
+      row += wx[i] * shelter_open_at(s, (base + vec2<f32>(f32(i), f32(j))) * lattice);
+    }
+    open += wy[j] * row;
   }
-  return smoothstep(0.1, 0.9, open / 9.0);
+  return open * 0.25;
 }

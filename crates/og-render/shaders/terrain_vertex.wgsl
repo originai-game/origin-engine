@@ -195,8 +195,15 @@ fn terrain_relief(c: vec2<f32>, h: f32, step: f32, fade: f32, maps: TerrainMaps)
     if (k < pick.n && pick.w[k] > 0.0 && terrain.layers[pick.ids[k]].offset.w != 0.0) { any = true; }
   }
   if (!any) { return out; }
-  let dpx = (terrain.model * vec4<f32>(spacing, 0.0, 0.0, 0.0)).xyz;
-  let dpy = (terrain.model * vec4<f32>(0.0, 0.0, spacing, 0.0)).xyz;
+  // The spacing's footprint on the surface: a step along x or z climbs
+  // the ground's slope with it, so on a steep face the side projection
+  // reads its maps over the metres of rock between two points, not over
+  // the step across (which read a 5 m column of face at one texel and
+  // drew it as a vertical streak).
+  let ln = normalize(maps.normal);
+  let rise = -ln.xz / max(ln.y, 0.05);
+  let dpx = (terrain.model * vec4<f32>(spacing, rise.x * spacing, 0.0, 0.0)).xyz;
+  let dpy = (terrain.model * vec4<f32>(0.0, rise.y * spacing, spacing, 0.0)).xyz;
   // As the lit pass weighs them (a layer without a map stands at its
   // full height there), each moving the ground by its own height about
   // its middle (one without a map, not at all).

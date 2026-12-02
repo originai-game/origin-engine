@@ -108,14 +108,20 @@ pub fn cook(
     let mut strings = Strings(Vec::new());
     let plan = super::ext::uv_plan(src);
     notes.extend(plan.notes.iter().cloned());
-    let tex_of = |t: Option<gltf::texture::Texture>, k: u32, cutout: Option<u8>| -> u32 {
-        t.filter(|_| !proxy)
-            .and_then(|t| {
-                src.textures.iter().position(|u| {
-                    u.image == t.source().index() && u.kind == k && u.cutout == cutout
+    // A use of image `image`: its kind, cut-out and normal map spread.
+    let use_of =
+        |image: Option<usize>, k: u32, cutout: Option<u8>, spread: Option<NormalSpread>| {
+            image
+                .filter(|_| !proxy)
+                .and_then(|image| {
+                    src.textures.iter().position(|u| {
+                        u.image == image && u.kind == k && u.cutout == cutout && u.spread == spread
+                    })
                 })
-            })
-            .map_or(NONE, |i| i as u32)
+                .map_or(NONE, |i| i as u32)
+        };
+    let tex_of = |t: Option<gltf::texture::Texture>, k: u32, cutout: Option<u8>| -> u32 {
+        use_of(t.map(|t| t.source().index()), k, cutout, None)
     };
     // An untextured style's colours are baked into the vertices
     // (`conform::mesh`): its materials draw white without a base texture.
@@ -141,31 +147,41 @@ pub fn cook(
         let variation = &src.json["materials"][m.index().unwrap_or(0)]["extras"]["ogVariation"];
         let number = |k: &str| variation[k].as_f64().unwrap_or(0.0) as f32;
         let colour = |i: usize| variation["grimeColor"][i].as_f64().unwrap_or(0.0) as f32;
-        let orm_override = m
+        let at = |v: &[Option<usize>]| m.index().and_then(|i| v.get(i).copied().flatten());
+        // Its roughness map folds its normal map's spread in, and carries
+        // its roughness factor ([`NormalSpread`]).
+        let spread = m
             .index()
-            .and_then(|i| src.orm_overrides.get(i).copied().flatten());
-        let orm_tex = orm_override.filter(|_| !proxy).and_then(|img| {
-            src.textures
-                .iter()
-                .position(|u| u.image == img && u.kind == kind::LINEAR && u.cutout.is_none())
-                .map(|i| i as u32)
-        });
+            .and_then(|i| src.spreads.get(i).copied().flatten());
+        let orm_tex = at(&src.orm_overrides)
+            .map(|img| use_of(Some(img), kind::LINEAR, None, spread))
+            .filter(|&t| t != NONE);
         let mr_tex = orm_tex.unwrap_or_else(|| {
-            tex_of(
-                pbr.metallic_roughness_texture().map(|t| t.texture()),
-                kind::LINEAR,
-                None,
-            )
+            let image = pbr
+                .metallic_roughness_texture()
+                .map(|t| t.texture().source().index())
+                .or(at(&src.flat_roughness));
+            use_of(image, kind::LINEAR, None, spread)
         });
         let occ_tex = orm_tex.unwrap_or_else(|| {
             let occ = m.occlusion_texture().map(|t| t.texture());
             let single = tex_of(occ.clone(), kind::SINGLE, None);
+            let image = occ.as_ref().map(|t| t.source().index());
+            // The roughness map's own image: its use.
+            let shared = use_of(image, kind::LINEAR, None, spread);
             if single != NONE {
                 single
+            } else if shared != NONE {
+                shared
             } else {
                 tex_of(occ, kind::LINEAR, None)
             }
         });
+        let roughness = if spread.is_some() && mr_tex != NONE {
+            1.0
+        } else {
+            pbr.roughness_factor()
+        };
         materials.push(MaterialRow {
             grime: number("grime").clamp(0.0, 1.0),
             grime_r: colour(0),
@@ -213,7 +229,7 @@ pub fn cook(
             emissive_g: e[1] * strength,
             emissive_b: e[2] * strength,
             metallic: pbr.metallic_factor(),
-            roughness: pbr.roughness_factor(),
+            roughness,
             normal_scale: m.normal_texture().map_or(1.0, |t| t.scale()),
             occlusion_strength: m.occlusion_texture().map_or(1.0, |t| t.strength()),
             alpha_mode: match m.alpha_mode() {

@@ -216,6 +216,8 @@ pub(crate) struct RenderState {
     /// (`crate::present::faces::text_glyphs`).
     pub text_strikes: og_text::strike::Strikes,
     pub text_layout: og_text::layout::Text,
+    /// Laid-out world and overlay texts, kept while what they were made from stands.
+    pub text_cache: og_text::strike::TextCache,
     /// The documents, on og-ui's new core.
     pub ui_next: Option<Box<crate::present::ui_next::Next>>,
     /// Warnings of the last extraction, for the engine's log.
@@ -336,6 +338,7 @@ impl RenderState {
             ui_faces: Default::default(),
             text_strikes: Default::default(),
             text_layout: Default::default(),
+            text_cache: Default::default(),
             ui_next: None,
             notes: Vec::new(),
             glyphs_judged: Default::default(),

@@ -40,6 +40,7 @@ pub struct ResolverDesc<'a> {
     pub emitters: BTreeMap<String, u64>,
     /// Set when a class the resolver resolved reads the window's exact
     /// size (`w-screen`, `h-[16vh]`): then every resize resolves again.
+    /// Never cleared by the resolver: one set already stays set.
     pub sized: Rc<Cell<bool>>,
     /// Arbitrary viewport width thresholds (`min-[...]:`, `max-[...]:`)
     /// found while resolving classes.
@@ -182,7 +183,7 @@ pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
         let env = Env { states, ..env };
         let mut c = classes.borrow_mut();
         let record = c.record_data(class, style, &env, data);
-        sized.set(c.sized());
+        sized.set(sized.get() || c.sized());
         sync_thresholds(&dynamic_widths, c.widths());
         sync_thresholds(&container_widths, c.container_widths());
         record

@@ -6,9 +6,7 @@ impl RenderScene {
     /// frame is lit by. A slot freed by [`RenderScene::remove_environment_map`]
     /// is reused under a new generation.
     pub fn add_environment_map(&mut self, map: crate::EnvironmentMapData) -> EnvironmentMapHandle {
-        let (i, generation, reused) = self
-            .environment_map_slots
-            .take(self.environment_maps.len(), true);
+        let (i, generation, reused) = self.environment_map_slots.take(self.environment_maps.len());
         if reused {
             self.environment_maps[i] = map;
             self.environment_map_revisions[i] += 1;
@@ -75,7 +73,7 @@ impl RenderScene {
         };
         self.environment_map_revisions[i] += 1;
         self.environment_equirects[i] = None;
-        self.environment_map_slots.remove(i, true);
+        self.environment_map_slots.remove(i);
         true
     }
 

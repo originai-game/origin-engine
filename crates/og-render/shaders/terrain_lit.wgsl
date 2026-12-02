@@ -1,5 +1,6 @@
 // The terrain's lit, prepass and normal-map passes. Prepended by
-// frame.wgsl, the light tables (clusters.rs), lighting.wgsl and terrain.wgsl.
+// frame.wgsl, the light tables (clusters.rs), lighting.wgsl, terrain.wgsl
+// and terrain_macro.wgsl (the layers' macro look).
 //
 // Holes (terrain.wgsl terrain_hole) are discarded in every pass.
 //
@@ -90,25 +91,10 @@ fn terrain_point_from(first: Resident, s: vec2<f32>, with_height: bool) -> Terra
   return o;
 }
 
-// ── Macro variation ─────────────────────────────────────────────────────
-// What keeps a field of one layer from reading as one texture from afar:
-// a slow drift of brightness and hue over the ground (value noise over
-// world xz, measured in the layer's repeats, so it is the same wherever
-// the frame's origin is), and the texture at a quarter of its frequency,
-// turned, blended in with distance (8 to 16 repeats away by default).
-
-fn value_noise(x: vec2<f32>) -> f32 {
-  let i = floor(x);
-  let f = x - i;
-  let u = f * f * (3.0 - 2.0 * f);
-  let c = vec2<i32>(i);
-  // The cell's four corners' hashes in one loop (one copy of the hash).
-  var h = vec4<f32>(0.0);
-  for (var j = 0u; j < 4u; j++) {
-    h[j] = hex_hash(c + vec2<i32>(i32(j & 1u), i32(j >> 1u))).x;
-  }
-  return mix(mix(h.x, h.y, u.x), mix(h.z, h.w, u.x), u.y);
-}
+// ── The far read ────────────────────────────────────────────────────────
+// What keeps a field of one layer from reading as its maps' mean colour
+// far off: the texture at a quarter of its frequency, turned, blended in
+// with distance (8 to 16 repeats away by default).
 
 // How much of layer `li`'s coarse read (`far` times its repeat) is
 // blended in at `p`: none nearer than half its `farDistance`, all of it
@@ -119,25 +105,6 @@ fn layer_coarse(li: u32, p: vec3<f32>) -> f32 {
   let f = terrain.layers[li].fine;
   if (f.y <= 1.0) { return 0.0; }
   return smoothstep(0.5 * f.z, f.z, distance(p, frame.view_pos.xyz));
-}
-
-fn macro_tint(li: u32, p: vec3<f32>) -> vec3<f32> {
-  if (terrain.layers[li].look.w <= 0.0) { return vec3<f32>(1.0); }
-  let m = clamp(terrain.layers[li].look.w, 0.0, 1.0);
-  let at = (p.xz + frame.origin.xz) * terrain.layers[li].mapping.x;
-  // Three octaves in one loop (one copy of the noise's code): the slow
-  // drift's two, then the hue's.
-  let scale = array<f32, 3>(16.0, 5.0, 40.0);
-  let shift = array<vec2<f32>, 3>(vec2<f32>(0.0), vec2<f32>(17.3, 5.1), vec2<f32>(3.1, 41.7));
-  var v: array<f32, 3>;
-  for (var j = 0u; j < 3u; j++) { v[j] = value_noise(at / scale[j] + shift[j]); }
-  let slow = v[0] * 0.65 + v[1] * 0.35;
-  let hue = v[2];
-  let bright = 1.0 + m * 0.6 * (slow - 0.5);
-  // The patches lean towards the layer's macroColor, smoothly over the
-  // noise's upper half so they read as patches, not a wash.
-  let lean = m * smoothstep(0.3, 0.75, hue);
-  return bright * mix(vec3<f32>(1.0), terrain.layers[li].tint.rgb, lean);
 }
 
 // ── A layer at a point ──────────────────────────────────────────────────
@@ -162,8 +129,9 @@ fn sample_layer_albedo(i: u32, p: vec3<f32>, lay: Lay, dpx: vec3<f32>, dpy: vec3
 // wall shows its own stone's face unfolded down from its arris, at its
 // own scale. The drawn wall is a ramp over the clipmap's finest spacing,
 // and from above, its foot read the texture further out than its top did
-// by as much as it is lower over its slope (`face.y / lean` a metre per
-// metre of drop): the read moves in by that and a metre more, whatever
+// by as much as it is lower over its slope (`face·n / lean` a metre per
+// metre of drop along the ground's normal, a cliff's level one included):
+// the read moves in by that and a metre more, whatever
 // the ramp's slope, from an arris a fifth of the layer's displacement
 // over the field (a sett's crown: on a lower stone the read starts a
 // little further in, still on that stone). Read from above where it
@@ -186,22 +154,23 @@ fn unfolded_at(
 ) -> UnfoldedAt {
   var o = UnfoldedAt(p, dpx, dpy, 0.0);
   if (terrain.layers[li].offset.w <= 0.0) { return o; }
-  // The face's lean from the ground, along the ground (out of the stone).
+  // The face's lean from the ground, along the ground (out of the stone):
+  // all of it lies across the ground's normal, which on a cliff is level.
   let lean = face - n * dot(face, n);
-  let out = vec3<f32>(lean.x, 0.0, lean.z);
-  let len = length(out);
+  let len = length(lean);
   // A side from some 20° off the ground's normal, whole from 37°: a
   // stone's top leans a few degrees, its arris and wall more.
-  let wall = smoothstep(0.35, 0.6, length(lean));
-  if (wall <= 0.0 || len < 1e-4) { return o; }
-  let dir = out / len;
+  let wall = smoothstep(0.35, 0.6, len);
+  if (wall <= 0.0) { return o; }
+  let dir = lean / len;
   let k = max(dot(face, n), 0.0) / len + 1.0;
   let depth = max(0.2 * terrain.layers[li].offset.w - lift, 0.0);
-  // (The depth changes down the wall as the height does: its footprint,
-  // so the read's filter follows the unfolded face.)
+  // (The depth changes down the wall as the lift does, the pixel's step
+  // along the ground's normal: its footprint, so the read's filter
+  // follows the unfolded face.)
   o.p = p - dir * depth * k;
-  o.dpx = dpx + dir * dpx.y * k;
-  o.dpy = dpy + dir * dpy.y * k;
+  o.dpx = dpx + dir * dot(dpx, n) * k;
+  o.dpy = dpy + dir * dot(dpy, n) * k;
   o.wall = wall;
   return o;
 }
@@ -383,8 +352,12 @@ fn blended_roughness(pick: LayerPick, w: vec4<f32>) -> f32 {
 // The layers at world point `p` whose geometric normal is `n_geo` (the
 // terrain's, or a stamp's) under control channels `control`, their maps
 // laid as `lay` says, its drawn face's normal `face` and its lift over
-// the field (`sample_layer`).
-fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, lay: Lay, face: vec3<f32>, lift: f32, control: array<vec4<f32>, 4>, dpx: vec3<f32>, dpy: vec3<f32>) -> TerrainLook {
+// the field (`sample_layer`). `dx`, `dy`: the pixel's change of `p`, which
+// the layers' reads take scaled by the frame's texture_grad_scale
+// (frame.wgsl), as a mesh's maps do.
+fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, lay: Lay, face: vec3<f32>, lift: f32, control: array<vec4<f32>, 4>, dx: vec3<f32>, dy: vec3<f32>) -> TerrainLook {
+  let dpx = dx * texture_grad_scale();
+  let dpy = dy * texture_grad_scale();
   let count = u32(terrain.origin.w);
   let pick = pick_layers(p, n_geo, control, lay.under);
   // The picked layers' colours and normals (a layer of weight 0 skips its maps).
@@ -411,14 +384,25 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, lay: Lay, face: vec3<f32>, lift:
     albedo = vec3<f32>(0.5);
     normal = n_geo;
     height = 0.5;
+  } else {
+    var macro_share = 0.0;
+    for (var k = 0u; k < pick.n; k++) {
+      if (w[k] > 0.0) { macro_share += terrain.layers[pick.ids[k]].look.w * w[k]; }
+    }
+    let relief = macro_relief(p, n_geo, max(length(dx), length(dy)), macro_share);
+    albedo *= relief.shade;
+    normal = normalize(normalize(normal) + relief.bend);
   }
   return TerrainLook(albedo, normal, blended_roughness(pick, w), height);
 }
 
 // The roughness `terrain_look` gives a fragment (x) and its height in
 // the layers' relief (y), with the lit pass's weights: the layers' heights
-// are sampled only where height blending or weather reads them.
-fn terrain_roughness(p: vec3<f32>, n_geo: vec3<f32>, lay: Lay, control: array<vec4<f32>, 4>, dpx: vec3<f32>, dpy: vec3<f32>) -> vec2<f32> {
+// are sampled only where height blending or weather reads them (`dx`,
+// `dy` scaled as terrain_look's).
+fn terrain_roughness(p: vec3<f32>, n_geo: vec3<f32>, lay: Lay, control: array<vec4<f32>, 4>, dx: vec3<f32>, dy: vec3<f32>) -> vec2<f32> {
+  let dpx = dx * texture_grad_scale();
+  let dpy = dy * texture_grad_scale();
   let pick = pick_layers(p, n_geo, control, lay.under);
   var heights_of = vec4<f32>(1.0);
   if ((terrain.params.x > 0.0 && !pick.fallback) || weather_active()) {
@@ -433,24 +417,27 @@ fn terrain_roughness(p: vec3<f32>, n_geo: vec3<f32>, lay: Lay, control: array<ve
   return vec2<f32>(blended_roughness(pick, w), height);
 }
 
-// The share of layer `layer` at a point (world `p`, normal `n`, control
-// channels `c`) over every layer's weight, as og.Grass places its blades
-// (grass_generate.wgsl grass_layer_weight).
+// The presence of layer `layer` at a point (world `p`, normal `n`,
+// control channels `c`), as og.Grass places its blades by it
+// (grass_generate.wgsl grass_layer_weight): its weight's lead over the
+// strongest other layer's, 0 from 0.45 behind it, 1 from 0.25 ahead.
 fn grass_layer_share(p: vec3<f32>, n: vec3<f32>, c: array<vec4<f32>, 4>, layer: u32) -> f32 {
   let count = min(u32(terrain.origin.w), 16u);
   let angle = degrees(acos(clamp(n.y, -1.0, 1.0)));
   let altitude = p.y - terrain.origin.y;
   var sum = 0.0;
   var mine = 0.0;
+  var other = 0.0;
   for (var i = 0u; i < count; i++) {
     let slope = terrain.layers[i].slope;
     let alt = terrain.layers[i].altitude;
     let w = c[i / 4u][i % 4u] * band(angle, slope.x, slope.y, slope.z) * band(altitude, alt.x, alt.y, alt.z);
     sum += w;
-    if (i == layer) { mine = w; }
+    if (i == layer) { mine = w; } else { other = max(other, w); }
   }
   if (sum < 1e-4) { return select(0.0, 1.0, layer == 0u); }
-  return mine / sum;
+  if (layer >= count) { return 0.0; }
+  return smoothstep(-0.45, 0.25, (mine - other) / sum);
 }
 
 // og.Grass on the ground under and past its blades (grass.rs, after
@@ -713,7 +700,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, gr
   // every lit surface's (surface_shade.wgsl): under the sky its horizon
   // and the far grass leave, with what the decals on it emit, and the
   // screen's occlusion: what stands on the ground darkens it round its foot.
-  let at = ShadeAt(p, n, v, clip, true, true, true);
+  let at = ShadeAt(p, n, n_shadow, v, clip, true, true, true);
   let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow);
   var around = surface_ambient(s, at, n);
   let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));
@@ -722,7 +709,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, gr
   // probe GI holds, its gather traced the ground and the stamps and is
   // already the light that comes past them (a cave's walls see the lamp's
   // bounce, not the shut sky's nothing).
-  let kept = grass.light.y * mix(sky, 1.0, around.probes);
+  let kept = grass.light.y * mix(sky, 1.0, around.gi.w);
   let lit = surface_sum(s, direct, around, decal_emissive, 1.0, kept * sun.keep);
   let view = u32(frame.light_color.w);
   if (view > 3u) { return vec4<f32>(shaded_debug(lit, s.albedo, view), 1.0); }
@@ -842,12 +829,17 @@ fn stamp_ground(p: vec3<f32>, n_mesh: vec3<f32>) -> StampGround {
   let m = terrain_maps_from(resident_from(0u, s), s, dpdxFine(s), dpdyFine(s), true);
   let above = (local.y - m.height) * stamp.params.y;
   var o: StampGround;
-  // Wholly the ground within the band's third of the ground's surface, so
-  // the mesh's foot is the ground it meets; then the mesh's own look takes
-  // over, above it and below it alike: a cave's walls under the terrain's
-  // holes (og.procgen.terrainVolume) are rock, not the ground over them.
+  // Wholly the ground where the mesh meets it, so its foot is the ground
+  // it meets; then the mesh's own look takes over smoothly up to the
+  // band's top, above it and below it alike: a cave's walls under the
+  // terrain's holes (og.procgen.terrainVolume) are rock, not the ground
+  // over them. The top wanders from under half the band to its whole and
+  // more over patches a metre or two along the foot (the terrain's own
+  // metres), so the ground climbs the mesh unevenly instead of standing
+  // round it as a level skirt.
   let band = stamp.params.x;
-  o.ground = select(0.0, 1.0 - smoothstep(band / 3.0, band, abs(above)), band > 0.0);
+  let top = band * (0.35 + 1.1 * value_noise(local.xz * (1.0 / 1.6) + vec2<f32>(31.7, 7.3)));
+  o.ground = select(0.0, 1.0 - smoothstep(0.0, top, abs(above)), band > 0.0);
   o.normal = normalize(mix(n_mesh, normalize(terrain.normal * m.normal), o.ground));
   // Past the band: the stamp's own layer alone where it names one (a
   // cliff's rock, whatever the slope rules lay at that normal), else all
@@ -932,10 +924,13 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
   let g = stamp_ground(p, normalize(in.normal));
   var look = terrain_look(p, g.normal, stamp_lay(in.normal, g.under), g.normal, 0.0, g.control, dpx, dpy);
   look.albedo *= stamp_strata(g.local, 1.0 - g.ground);
+  // The field's blades stand only at the very foot: their tint fades
+  // out over the blend's lower part, the ground's own layers on above it.
+  let lush = g.ground * g.ground;
   var grass = grass_far(look.albedo, p, g.local, g.normal, g.control, max(length(dpx), length(dpy)));
-  grass.albedo = mix(look.albedo, grass.albedo, g.ground);
-  grass.light = mix(vec2<f32>(1.0), grass.light, g.ground);
-  grass.through *= g.ground;
+  grass.albedo = mix(look.albedo, grass.albedo, lush);
+  grass.light = mix(vec2<f32>(1.0), grass.light, lush);
+  grass.through *= lush;
   // Its own faces see the sky the height field leaves them (`stamp_sky`;
   // within the band the ground's horizon map, terrain_shade).
   let open = mix(stamp_sky(g.local), 1.0, g.ground);

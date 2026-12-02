@@ -302,9 +302,8 @@ pub(crate) struct SceneCache {
     pub(crate) shaders: Vec<wgpu::ShaderModule>,
     /// The shadow shader with each of them.
     pub(crate) shadow_shaders: Vec<wgpu::ShaderModule>,
-    /// Their lit pipelines by (shader, side, blended, effects, skinned).
-    pub(crate) hook_pipelines:
-        HashMap<(usize, Faces, bool, bool, bool), Deferred<wgpu::RenderPipeline>>,
+    /// Their lit pipelines by (shader, side, blended, skinned).
+    pub(crate) hook_pipelines: HashMap<(usize, Faces, bool, bool), Deferred<wgpu::RenderPipeline>>,
     /// Their shadow and prepass pipelines by (shader, side, skinned).
     pub(crate) hook_shadow_pipelines: HashMap<(usize, Faces, bool), Deferred<wgpu::RenderPipeline>>,
     pub(crate) hook_prepass_pipelines:
@@ -322,8 +321,14 @@ pub(crate) struct SceneCache {
     /// The scene's revision of each texture when it was uploaded.
     pub(crate) texture_revisions: Vec<u64>,
     /// Each stream texture's frame serial when it was last written
-    /// ([`RenderScene::write_stream_texture`]), by texture index.
+    /// ([`RenderScene::write_stream_planes`]), by texture index.
     pub(crate) stream_serials: std::collections::BTreeMap<usize, u64>,
+    /// The conversion of decoded 4:2:0 planes into stream textures
+    /// (`video_yuv.wgsl`), made with the first picture, and each stream
+    /// texture's planes (Y, U, V as R8 textures, its picture's size) with
+    /// their uniform and bind group, by texture index.
+    pub(crate) stream_yuv: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
+    pub(crate) stream_planes: std::collections::BTreeMap<usize, crate::renderer::assets::YuvPlanes>,
     /// On the web: the fold of packed-alpha video frames
     /// (`video_fold.wgsl`), made when the first one is copied, and each
     /// packed stream texture's staging copy (twice its height) with its
@@ -344,12 +349,13 @@ pub(crate) struct SceneCache {
     /// Each skinned mesh's joint boxes (`skin::joint_boxes`): its posed
     /// bounds, which pick its instances' reflection probes. By mesh.
     pub(crate) joint_boxes: Vec<Vec<skin::JointBox>>,
-    /// Per mesh: (first delta, targets) in the GPU morph storage.
+    /// Per mesh: (first delta, targets) in the GPU morph storage, laid out
+    /// again (`assets::morph_layout`) whenever a mesh's targets come or go.
     pub(crate) morph_ranges: Vec<(u32, u32)>,
     /// Total vec4 slots across all morphed meshes (packed on demand from
     /// `scene.morphs()` on upload so Renderer holds no permanent duplicate).
     pub(crate) morph_data_len: u32,
-    /// Whether morph targets changed since they were uploaded.
+    /// Whether the morph layout changed since it was uploaded.
     pub(crate) morphs_dirty: bool,
     /// Colour LUTs as 3D textures with the bytes each allocates (`None`:
     /// removed), and the scene's revision of each when it was uploaded.
@@ -508,12 +514,14 @@ pub(crate) struct SkinnedFrame {
     pub(crate) baked_moved: bool,
 }
 
-/// The lit pipelines: (side, blended, skinned, effects, discard). Without
-/// effects the shader's `EFFECTS` override is false; without discard the
-/// shader's `DISCARD` override is false and alpha-to-coverage is off so
-/// opaque geometry retains hardware Early-Z / Hi-Z. The physical pipelines
+/// The lit pipelines: (side, blended, skinned, discard). Without discard
+/// the shader's `DISCARD` override is false and alpha-to-coverage is off so
+/// opaque geometry retains hardware Early-Z / Hi-Z. The effect shader
+/// (`EFFECTS`) is a feature of the built-in ones' variants
+/// (pipeline_features.rs); the material shaders', array maps' and physical
+/// ones', made with every feature, always carry it. The physical pipelines
 /// are keyed the same (`physical.rs`).
-pub(crate) type PbrKey = (Faces, bool, bool, bool, bool);
+pub(crate) type PbrKey = (Faces, bool, bool, bool);
 /// The shadow pipelines: (side, skinned, dissolving).
 pub(crate) type ShadowKey = (Faces, bool, bool);
 /// What a lit pass's draws switch pipelines on: (side, blended, effects,
@@ -529,11 +537,10 @@ pub(crate) type LitDrawKey = (
     bool,
     bool,
 );
-/// The lean lit pipelines: (side, effects, dissolve, compact); `effects`
-/// as in [`PbrKey`] (a plain material has none of its own: the frame's
-/// decals or AO), `dissolve`: fading in, `compact`: the vertices are
-/// [`VertexEncoding::Compact`]'s.
-pub(crate) type LeanKey = (Faces, bool, bool, bool);
+/// The lean lit pipelines: (side, dissolve, compact); `dissolve`: fading
+/// in, `compact`: the vertices are [`VertexEncoding::Compact`]'s. The
+/// effect shader is a feature of their variants, as in [`PbrKey`].
+pub(crate) type LeanKey = (Faces, bool, bool);
 
 /// What a frame's CPU culls share ([`Renderer::cull`]), kept between
 /// frames so no pass allocates it: the in-view test of each sorted
@@ -755,7 +762,25 @@ pub(crate) struct Lights {
     pub(crate) decal_copies: Option<crate::decal_atlas::DecalCopies>,
     pub(crate) fx_buffer: wgpu::Buffer,
     pub(crate) fx_groups: Option<FxGroups>,
+    /// The reflection probes', capture faces' and OIT lists' frame groups
+    /// (frame_binds.rs), each kept while what it binds is the same.
+    pub(crate) frame_groups: std::cell::RefCell<crate::gpu::bind_cache::BindCache<FrameGroupKey>>,
 }
+
+/// What a frame group made beside the environment's binds
+/// ([`Renderer::frame_entries`]), by identity: the environment's own group
+/// (made again when what it shares with them changes), its layout, the
+/// uniform's buffer and offset, the two cubes, the reflections' read, the
+/// light tables, the light volumes, the caustics grid, the cloud shadow,
+/// the shadow arrays and the OIT lists' arena.
+pub(crate) type FrameGroupKey = (
+    wgpu::BindGroup,
+    wgpu::BindGroupLayout,
+    (wgpu::Buffer, u64),
+    [wgpu::TextureView; 6],
+    [wgpu::Buffer; 3],
+    Option<wgpu::Buffer>,
+);
 
 /// The shadow passes' state: the cascade and local shadow arrays, their
 /// uniforms, pipelines and caches, the shelter map's key and the light
@@ -945,6 +970,9 @@ pub(crate) struct StripState {
     pub(crate) hook_modules: HashMap<usize, wgpu::ShaderModule>,
     /// Hooked strip pipelines keyed by `(points, alpha_idx, samples, hook)`.
     pub(crate) hook_pipelines: HashMap<(bool, usize, u32, usize), Deferred<wgpu::RenderPipeline>>,
+    /// Their marks in the reactive target (post/reactive.rs), keyed by
+    /// `(points, alpha_idx, hook)`.
+    pub(crate) reactive: crate::post::reactive::Pipelines<(bool, usize, Option<usize>)>,
     pub(crate) ribbon_buffer: wgpu::Buffer,
     pub(crate) ribbon_sampler: wgpu::Sampler,
     pub(crate) ribbon_shader: deferred::Module,
@@ -997,6 +1025,9 @@ pub(crate) struct SpriteState {
     pub(crate) sprite_fx_layout: wgpu::BindGroupLayout,
     pub(crate) sprite_fx_buffer: wgpu::Buffer,
     pub(crate) sprite_buffer: wgpu::Buffer,
+    /// What `sprite_buffer` holds: a frame writes only the instances that
+    /// changed (none for a 2D scene that stood still).
+    pub(crate) sprite_upload: crate::gpu::buffers::RetainedUpload,
     pub(crate) white_sprite_group: wgpu::BindGroup,
     /// The array sprite pipelines, made on the first frame that draws one.
     pub(crate) sprite_arrays: Option<sprite_array::SpriteArrayPipelines>,
@@ -1013,6 +1044,9 @@ pub(crate) struct SpriteState {
     pub(crate) tiles_gpu_supported: bool,
     /// The sprite and strip modules, for their OIT pipelines.
     pub(crate) sprite_shader: deferred::Module,
+    /// The plain sprites' marks in the reactive target (post/reactive.rs),
+    /// by blend.
+    pub(crate) reactive: crate::post::reactive::Pipelines<SpriteBlend>,
 }
 
 /// A 3D world renderer made by the first frame that draws what it draws.

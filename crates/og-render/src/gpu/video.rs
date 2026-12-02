@@ -13,8 +13,11 @@
 //! the frame's size, allocated as a render target is (transparent black
 //! until its first frame) and written in place as frames are decoded, so a
 //! new frame rebinds no material. Natively the host hands each decoded
-//! frame's RGBA8 rows to [`RenderScene::write_stream_texture`], uploaded
-//! before the next frame draws.
+//! picture's 8-bit 4:2:0 planes to [`RenderScene::write_stream_planes`]:
+//! before the next frame draws they are uploaded as three R8 textures (1.5
+//! bytes a pixel) and converted into the stream texture by a full-screen
+//! draw (`video_yuv.wgsl`), a packed-alpha picture's matte folded in by
+//! the same draw, as the web's copy and fold do.
 
 use crate::scene::{RenderScene, TextureFilter, TextureHandle, TextureSource};
 use crate::targets::{TargetKind, TargetTexture};
@@ -31,13 +34,67 @@ pub(crate) fn fold_source() -> String {
     .to_string()
 }
 
+/// WGSL module that converts a decoded picture's 4:2:0 planes (packed
+/// alpha folded) into an RGBA8 sRGB stream texture.
+pub(crate) fn yuv_source() -> String {
+    concat!(
+        wgsl!("common.wgsl"),
+        wgsl!("color.wgsl"),
+        wgsl!("video_yuv.wgsl")
+    )
+    .to_string()
+}
+
+/// A decoded video picture for a stream texture
+/// ([`RenderScene::write_stream_planes`]): its 8-bit 4:2:0 planes packed
+/// row after row, Y (`width` x `height`), then U and V (each half the
+/// size, rounded up), limited range.
+#[derive(Clone)]
+pub struct StreamPlanes {
+    /// The picture's size: the texture's, or twice its height for packed
+    /// alpha (the matte as luma below the colour).
+    pub width: u32,
+    pub height: u32,
+    /// BT.601 YCbCr; otherwise BT.709 (what the cook encodes).
+    pub bt601: bool,
+    pub packed_alpha: bool,
+    /// The planes' bytes, shared with the decoder, never copied.
+    pub bytes: Arc<dyn AsRef<[u8]> + Send + Sync>,
+}
+
+impl std::fmt::Debug for StreamPlanes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StreamPlanes")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("bt601", &self.bt601)
+            .field("packed_alpha", &self.packed_alpha)
+            .finish_non_exhaustive()
+    }
+}
+
+impl StreamPlanes {
+    /// The planes' bytes: Y's, then U's and V's.
+    pub(crate) fn planes(&self) -> Option<[&[u8]; 3]> {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+        let b = (*self.bytes).as_ref();
+        if b.len() != w * h + 2 * cw * ch {
+            return None;
+        }
+        let (y, uv) = b.split_at(w * h);
+        let (u, v) = uv.split_at(cw * ch);
+        Some([y, u, v])
+    }
+}
+
 impl RenderScene {
     /// Adds a streamed video's texture, `width` x `height` 8-bit sRGB,
     /// sampled as any texture; `nearest` samples it texel by texel.
     /// `packed_alpha`: the web's decoded frames are packed alpha (`alpha
     /// true`), twice `height` tall with the matte below the colour, folded
     /// into the texture's alpha on the GPU as they are copied. Natively the
-    /// host folds them before [`RenderScene::write_stream_texture`].
+    /// planes say so themselves ([`StreamPlanes::packed_alpha`]).
     pub fn add_stream_texture(
         &mut self,
         width: u32,
@@ -173,23 +230,31 @@ impl RenderScene {
         )
     }
 
-    /// Shows `rgba` (the texture's width x height RGBA8 rows, sRGB) in a
-    /// stream texture from the next frame on. False for a handle that is
-    /// not a live stream texture or rows of another size.
-    pub fn write_stream_texture(&mut self, handle: TextureHandle, rgba: Arc<Vec<u8>>) -> bool {
+    /// Shows `planes` (a picture of the texture's width and height, twice
+    /// its height when packed alpha) in a stream texture from the next
+    /// frame on. False for a handle that is not a live stream texture or a
+    /// picture of another size.
+    pub fn write_stream_planes(&mut self, handle: TextureHandle, planes: StreamPlanes) -> bool {
         let i = handle.index();
         let Ok(TextureSource::Target(t)) = self.texture_source(i) else {
             return false;
         };
+        let tall = if planes.packed_alpha {
+            t.height * 2
+        } else {
+            t.height
+        };
         if t.kind != TargetKind::Stream
             || !self.texture_live(i)
-            || rgba.len() != t.width as usize * t.height as usize * 4
+            || planes.width != t.width
+            || planes.height != tall
+            || planes.planes().is_none()
         {
             return false;
         }
         self.stream_serial += 1;
         let serial = self.stream_serial;
-        self.stream_frames.insert(i, (serial, rgba));
+        self.stream_frames.insert(i, (serial, planes));
         true
     }
 
@@ -225,8 +290,8 @@ impl RenderScene {
         &self.stream_external
     }
 
-    /// Each stream texture's newest frame: its serial and its rows.
-    pub(crate) fn stream_frames(&self) -> &std::collections::BTreeMap<usize, (u64, Arc<Vec<u8>>)> {
+    /// Each stream texture's newest picture and its serial.
+    pub(crate) fn stream_frames(&self) -> &std::collections::BTreeMap<usize, (u64, StreamPlanes)> {
         &self.stream_frames
     }
 }

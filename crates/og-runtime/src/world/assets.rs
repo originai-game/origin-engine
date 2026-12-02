@@ -4,8 +4,8 @@
 //! the native host reads files under the project, the web host answers from
 //! the files it fetched before the engine started (and fetches a later
 //! bundle's on request, which completes at a tick boundary). Textures are
-//! decoded through `Hooks::texture`: og-bundle's native transcoder, or the web
-//! host's Basis transcoder.
+//! decoded natively by og-bundle's transcoder on the engine's texture
+//! workers, on the web by the host's Basis transcoder (`Hooks::texture`).
 //!
 //! Handles are `index + 2^32` (generation 1), like materials, so 0 is never
 //! a live handle and a stale number cannot alias a later asset.
@@ -519,7 +519,7 @@ impl Assets {
         match read(&path) {
             Fetch::Ready(bytes) => {
                 crate::author::trace::load(id, start, bytes.len());
-                Ok(Some((og_blob_bytes::Aligned::new(bytes), bundle)))
+                Ok(Some((og_blob_bytes::Aligned::new(&bytes), bundle)))
             }
             Fetch::Pending => Ok(None),
             Fetch::Failed(e) => Err(format!("{path}: {e}")),
@@ -553,7 +553,7 @@ impl Assets {
 
 /// Bytes copied 16-aligned, for blob views.
 pub(crate) fn aligned(bytes: &[u8]) -> og_blob_bytes::Aligned {
-    og_blob_bytes::Aligned::new(bytes.to_vec())
+    og_blob_bytes::Aligned::new(bytes)
 }
 
 /// 16-aligned bytes for blob views.
@@ -563,10 +563,11 @@ pub(crate) mod og_blob_bytes {
         len: usize,
     }
     impl Aligned {
-        pub fn new(bytes: Vec<u8>) -> Aligned {
+        /// `bytes`, copied once into 16-aligned words.
+        pub fn new(bytes: &[u8]) -> Aligned {
             let mut words = vec![0u128; bytes.len().div_ceil(16)];
             og_core::bytemuck::cast_slice_mut::<u128, u8>(&mut words)[..bytes.len()]
-                .copy_from_slice(&bytes);
+                .copy_from_slice(bytes);
             Aligned {
                 words,
                 len: bytes.len(),

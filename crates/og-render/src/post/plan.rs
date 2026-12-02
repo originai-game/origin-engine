@@ -71,6 +71,7 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             | FramePass::Reflection(_)
             | FramePass::View(_)
             | FramePass::Volumetric
+            | FramePass::Aerial
             | FramePass::Main
             | FramePass::Ssr
             | FramePass::Glow
@@ -81,6 +82,7 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             FramePass::DepthMips
             | FramePass::Ao
             | FramePass::AoBlur
+            | FramePass::GiDenoise
             | FramePass::AoUpsample
             | FramePass::Contact => ao::declare,
             FramePass::DepthBands
@@ -93,6 +95,7 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             | FramePass::Taa
             | FramePass::DofCoc
             | FramePass::DofBlur
+            | FramePass::DofFill
             | FramePass::DofComposite
             | FramePass::MotionBlur
             | FramePass::ScreenBlur

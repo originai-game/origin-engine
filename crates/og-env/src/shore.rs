@@ -5,7 +5,11 @@
 //! breaking height (`H_s ≤ 0.78 d`, the surf zone's saturation, McCowan
 //! 1894), and shore trains ([`ShoreTrains`]) arrive parallel to the beach,
 //! their phase the distance to the waterline (after Crest's shoreline
-//! waves and the Assassin's Creed IV distance-field shore waves).
+//! waves and the Assassin's Creed IV distance-field shore waves). Where
+//! they reach the waterline their swash runs up the beach and back: the
+//! water's level rises by their run-up, Hunt's (1959) `R = ξ H` (ξ the
+//! Iribarren number of the beach's slope and their steepness), each
+//! period ([`ShoreTrains::run_up`], [`ShoreTrains::swash`]).
 //!
 //! The distance is Felzenszwalb and Huttenlocher's exact Euclidean distance
 //! transform of sampled functions (2012), run twice (to the nearest dry and
@@ -259,4 +263,71 @@ impl ShoreTrains {
         let half = std::f32::consts::PI / self.k;
         0.9 * (1.0 - smoothstep(0.1 * half, half, depth))
     }
+
+    /// How high (m) their swash runs up a beach of `slope` (rise over run)
+    /// when they come in `height` metres high (crest to trough, out where
+    /// they start): Hunt's (1959) `R = ξ H`, the Iribarren number
+    /// `ξ = slope / √(H / L₀)` (`L₀` their deep-water length) at most
+    /// [`SURGING`], past which they surge up a steep shore without breaking
+    /// and run up no higher.
+    pub fn run_up(&self, height: f32, slope: f32) -> f32 {
+        if !(height.is_finite() && height > 0.0 && self.k > 0.0) {
+            return 0.0;
+        }
+        let length = std::f32::consts::TAU / self.k;
+        (slope.max(0.0) / (height / length).sqrt()).min(SURGING) * height
+    }
+
+    /// The swash at the trains' `phase` at the waterline ((φ - ω t) mod 2π;
+    /// a crest arrives at π/2): the water's level over its run-up, rising
+    /// from its run-down (a fifth of it under the rest level) to the
+    /// run-up in the third of a period after the bore arrives and falling
+    /// back in the rest (the uprush is quicker than the backwash), each
+    /// smooth to its acceleration; with its rate and acceleration (per
+    /// second, per second squared).
+    pub fn swash(&self, phase: f32) -> (f32, f32, f32) {
+        const UPRUSH: f32 = 0.35;
+        const RUN_DOWN: f32 = 0.2;
+        let tau = std::f32::consts::TAU;
+        let age = ((0.5 * std::f32::consts::PI - phase) / tau).rem_euclid(1.0);
+        // Ken Perlin's smootherstep and its derivatives.
+        let ease = |x: f32| {
+            let x2 = x * x;
+            (
+                x2 * x * (x * (6.0 * x - 15.0) + 10.0),
+                30.0 * x2 * (x * (x - 2.0) + 1.0),
+                60.0 * x * (x * (2.0 * x - 3.0) + 1.0),
+            )
+        };
+        let rise = 1.0 + RUN_DOWN;
+        let (level, d1, d2) = if age < UPRUSH {
+            let (e, e1, e2) = ease(age / UPRUSH);
+            (
+                -RUN_DOWN + rise * e,
+                rise * e1 / UPRUSH,
+                rise * e2 / (UPRUSH * UPRUSH),
+            )
+        } else {
+            let back = 1.0 - UPRUSH;
+            let (e, e1, e2) = ease((age - UPRUSH) / back);
+            (
+                1.0 - rise * e,
+                -rise * e1 / back,
+                -rise * e2 / (back * back),
+            )
+        };
+        // The age grows by ω / 2π a second.
+        let rate = self.omega / tau;
+        (level, d1 * rate, d2 * rate * rate)
+    }
+
+    /// The most they raise the water over its rest level (m): their
+    /// amplitude and their highest swash.
+    pub fn reach(&self) -> f32 {
+        self.amplitude * (1.0 + 2.0 * SURGING)
+    }
 }
+
+/// The largest Iribarren number Hunt's run-up follows: past it the waves
+/// surge up the shore unbroken.
+pub const SURGING: f32 = 2.3;

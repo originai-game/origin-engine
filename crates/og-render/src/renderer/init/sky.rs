@@ -13,6 +13,11 @@ pub(super) struct SkyResourcesInputs<'a> {
     pub sky_layout: &'a wgpu::BindGroupLayout,
     pub sky_shader: &'a deferred::Module,
     pub samples: u32,
+    /// The device draws into more than one colour target at once
+    /// ([`Caps::MRT`]): the cloud pass's draws write both of theirs in one.
+    pub mrt: bool,
+    /// The cloud depth's format (clouds.rs `cloud_depth_format`).
+    pub cloud_depth: wgpu::TextureFormat,
 }
 
 pub(super) struct SkyResourcesOutputs {
@@ -40,6 +45,8 @@ impl Renderer {
             sky_layout,
             sky_shader,
             samples,
+            mrt,
+            cloud_depth,
         }: SkyResourcesInputs<'_>,
     ) -> SkyResourcesOutputs {
         // At the far plane, after the opaque batches: only uncovered pixels pass.
@@ -130,45 +137,63 @@ impl Renderer {
                 bind_group_layouts: &[Some(frame_layout), None, Some(&resolve)],
                 immediate_size: 0,
             });
-            let march = |layout: &wgpu::PipelineLayout, vs: &'static str, fs: &'static str| {
-                let (device, layout, module) = (device.clone(), layout.clone(), sky_shader.clone());
-                deferred::Deferred::anywhere(move || {
-                    deferred::note(|| format!("clouds low {vs}/{fs}"));
-                    crate::traffic::create_render_pipeline(
-                        &device,
-                        &wgpu::RenderPipelineDescriptor {
-                            label: Some("clouds low"),
-                            layout: Some(&layout),
-                            vertex: wgpu::VertexState {
-                                module: module.get(),
-                                entry_point: Some(vs),
-                                compilation_options: Default::default(),
-                                buffers: &[],
+            // A draw's pipelines (clouds.rs `CloudsDraw`): `fs` into the colour and the depth at once, or
+            // `fs`'s `_part` into each (sky.wgsl `CLOUDS_PART`).
+            let draw = |layout: &wgpu::PipelineLayout, fs: &'static str, part: &'static str| {
+                let targets = [HDR_FORMAT, cloud_depth].map(|format| {
+                    Some(wgpu::ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })
+                });
+                let pipeline = |fs: &'static str,
+                                targets: Vec<Option<wgpu::ColorTargetState>>,
+                                part: Option<f64>| {
+                    let (device, layout, module) =
+                        (device.clone(), layout.clone(), sky_shader.clone());
+                    deferred::Deferred::anywhere(move || {
+                        let vs = "vs_sky";
+                        let constants: Vec<(&str, f64)> =
+                            part.map(|p| ("CLOUDS_PART", p)).into_iter().collect();
+                        deferred::note(|| format!("clouds low {vs}/{fs} {constants:?}"));
+                        crate::traffic::create_render_pipeline(
+                            &device,
+                            &wgpu::RenderPipelineDescriptor {
+                                label: Some("clouds low"),
+                                layout: Some(&layout),
+                                vertex: wgpu::VertexState {
+                                    module: module.get(),
+                                    entry_point: Some(vs),
+                                    compilation_options: Default::default(),
+                                    buffers: &[],
+                                },
+                                primitive: wgpu::PrimitiveState::default(),
+                                depth_stencil: None,
+                                multisample: Default::default(),
+                                fragment: Some(wgpu::FragmentState {
+                                    module: module.get(),
+                                    entry_point: Some(fs),
+                                    compilation_options: wgpu::PipelineCompilationOptions {
+                                        constants: &constants,
+                                        ..Default::default()
+                                    },
+                                    targets: &targets,
+                                }),
+                                multiview_mask: None,
+                                cache: crate::pipeline_cache::of(&device).as_ref(),
                             },
-                            primitive: wgpu::PrimitiveState::default(),
-                            depth_stencil: None,
-                            multisample: Default::default(),
-                            fragment: Some(wgpu::FragmentState {
-                                module: module.get(),
-                                entry_point: Some(fs),
-                                compilation_options: Default::default(),
-                                targets: &[
-                                    Some(wgpu::ColorTargetState {
-                                        format: HDR_FORMAT,
-                                        blend: None,
-                                        write_mask: wgpu::ColorWrites::ALL,
-                                    }),
-                                    Some(wgpu::ColorTargetState {
-                                        format: clouds::CLOUD_DEPTH_FORMAT,
-                                        blend: None,
-                                        write_mask: wgpu::ColorWrites::ALL,
-                                    }),
-                                ],
-                            }),
-                            multiview_mask: None,
-                            cache: crate::pipeline_cache::of(&device).as_ref(),
-                        },
-                    )
+                        )
+                    })
+                };
+                clouds::CloudsDraw(if mrt {
+                    vec![pipeline(fs, targets.to_vec(), None)]
+                } else {
+                    targets
+                        .iter()
+                        .enumerate()
+                        .map(|(k, target)| pipeline(part, vec![target.clone()], Some(k as f64)))
+                        .collect()
                 })
             };
             let over_opaque = deferred_hdr(
@@ -208,10 +233,20 @@ impl Renderer {
                 over_opaque,
                 over_opaque_layout,
                 over_opaque_cache: Default::default(),
-                march: march(&with_sky(&temporal), "vs_sky", "fs_clouds_low"),
-                march_depth: march(&with_sky(&depth), "vs_sky", "fs_clouds_low_depth"),
-                resolve: march(&resolve_pl, "vs_sky", "fs_clouds_resolve"),
-                temporal: clouds::CloudsTemporal::new(device, temporal, depth, resolve),
+                march: draw(&with_sky(&temporal), "fs_clouds_low", "fs_clouds_low_part"),
+                march_depth: draw(
+                    &with_sky(&depth),
+                    "fs_clouds_low_depth",
+                    "fs_clouds_low_depth_part",
+                ),
+                resolve: draw(&resolve_pl, "fs_clouds_resolve", "fs_clouds_resolve_part"),
+                temporal: clouds::CloudsTemporal::new(
+                    device,
+                    temporal,
+                    depth,
+                    resolve,
+                    cloud_depth,
+                ),
                 layout,
             }
         };

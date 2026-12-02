@@ -180,6 +180,11 @@ struct EffectFragment {
   // and the surface's own 0 to 1 coordinates (mask, noise, flow).
   uv: vec2<f32>,
   shape_uv: vec2<f32>,
+  // The flipbook frame `uv` lies in, as the main texture's rectangle (min
+  // xy, max zw): what the flow pushes stays inside it, never reaching a
+  // neighbouring frame. None (z not past x, as zeroed) where the surface
+  // is no sheet's frame.
+  frame: vec4<f32>,
   // The surface's colour (vertex colour, curves, tint).
   color: vec4<f32>,
   // The surface's fixed shape when it has no texture (a soft dot, a soft
@@ -195,6 +200,16 @@ struct EffectFragment {
   normal: vec3<f32>,
   driven: EffectDriven,
 };
+
+// `uv` on the main texture (the effect's, or the surface's own) kept
+// half a texel inside `frame` (EffectFragment's), if any.
+fn effect_in_frame(uv: vec2<f32>, frame: vec4<f32>, surface: texture_2d<f32>) -> vec2<f32> {
+  if (frame.z <= frame.x) { return uv; }
+  var size = vec2<f32>(textureDimensions(surface));
+  if ((effect.flags.x & FX_MAIN) != 0u) { size = vec2<f32>(textureDimensions(effect_main)); }
+  let half = 0.5 / max(size, vec2<f32>(1.0));
+  return clamp(uv, frame.xy + half, max(frame.zw - half, frame.xy + half));
+}
 
 // The effect's colour at a fragment. `surface` is the surface's own
 // texture (group 1, white without one), sampled with the effect's
@@ -216,7 +231,7 @@ fn effect_shade(f: EffectFragment, surface: texture_2d<f32>) -> vec4<f32> {
   }
   let uv_main = effect_uv(0u, f.uv) + d.a.xy;
   let gm = effect_grads(0u, uv_main);
-  let uv_a = uv_main + push * phase;
+  let uv_a = effect_in_frame(uv_main + push * phase, f.frame, surface);
   var tex = vec4<f32>(1.0);
   if ((bits & FX_MAIN) != 0u) {
     tex = textureSampleGrad(effect_main, effect_sampler, uv_a, gm[0], gm[1]);
@@ -224,7 +239,7 @@ fn effect_shade(f: EffectFragment, surface: texture_2d<f32>) -> vec4<f32> {
     tex = textureSampleGrad(surface, effect_sampler, uv_a, gm[0], gm[1]);
   }
   if ((bits & FX_FLOW) != 0u) {
-    let uv_b = uv_main + push * fract(phase + 0.5);
+    let uv_b = effect_in_frame(uv_main + push * fract(phase + 0.5), f.frame, surface);
     var tex_b = vec4<f32>(1.0);
     if ((bits & FX_MAIN) != 0u) {
       tex_b = textureSampleGrad(effect_main, effect_sampler, uv_b, gm[0], gm[1]);
@@ -308,13 +323,16 @@ fn effect_shade(f: EffectFragment, surface: texture_2d<f32>) -> vec4<f32> {
   return c;
 }
 
-// Unified 3D fog for particles, effect meshes and ribbons/strips: reads the
+// The air and the fog for particles, effect meshes and ribbons/strips, drawn
+// over the opaque scene: the physical sky's air (aerial.wgsl), then the
 // integrated volumetric froxel grid when active (`frame.vol_froxel.x > 0.0`),
-// else falls back to analytic scene fog. Alpha-blended surfaces scatter in-light
-// and attenuate; additive / subtractive / multiply surfaces attenuate by
-// transmittance only so fog never turns additive light into bright grey cards.
+// else the analytic scene fog (media.wgsl `apply_fog_over`). Alpha-blended
+// surfaces take the light scattered in and are attenuated; additive /
+// subtractive / multiply surfaces are attenuated by the transmittance only, so
+// the air and the fog never turn added light into bright grey cards.
 fn fx_fog(c: vec4<f32>, world: vec3<f32>, clip_xy: vec2<f32>, alpha_blend: bool) -> vec4<f32> {
   if (frame.vol_froxel.x > 0.0) {
+    let air = air_to(world);
     let d = max(dot(world - frame.view_pos.xyz, frame.view_forward.xyz), 0.0);
     let f = sqrt(d / frame.vol_froxel.x);
     let slices = frame.vol_froxel.y;
@@ -324,12 +342,12 @@ fn fx_fog(c: vec4<f32>, world: vec3<f32>, clip_xy: vec2<f32>, alpha_blend: bool)
     let k = clamp(f * slices, 0.0, 1.0);
     let vol = mix(vec4<f32>(0.0, 0.0, 0.0, 1.0), s, k);
     if (alpha_blend) {
-      return vec4<f32>(c.rgb * vol.a + vol.rgb, c.a);
+      return vec4<f32>((c.rgb * air.a + air.rgb) * vol.a + vol.rgb, c.a);
     }
-    return vec4<f32>(c.rgb, c.a * vol.a);
+    return vec4<f32>(c.rgb, c.a * air.a * vol.a);
   }
   if (alpha_blend) {
-    return vec4<f32>(apply_fog(c.rgb, world), c.a);
+    return vec4<f32>(apply_fog_over(c.rgb, world), c.a);
   }
   return vec4<f32>(c.rgb, c.a * fog_keep(world));
 }

@@ -365,7 +365,8 @@ pub(super) type Resolved = (
 impl Next {
     /// Gives the tree the class resolver of the pack, the active layout and
     /// the box's size class, when any input changed: every op node
-    /// restyles.
+    /// restyles, or when only the pointer or the box's size moved, the ones
+    /// whose classes read them.
     pub(super) fn resolve(&mut self, engine: u32) {
         let Some(tree) = &mut self.tree else { return };
         let v = frame_of(engine).viewport();
@@ -398,10 +399,39 @@ impl Next {
         {
             return;
         }
+        // Only the pointer or the box's size moved: the classes that read
+        // them resolve again, and no other ([`Tree::set_resolver_reading`]).
+        use og_ui_next::classes::deps;
+        let reading = self
+            .resolved
+            .as_ref()
+            .and_then(|(p, lk, r, s, h, c, w, l, t, rm)| {
+                (*p == self.pack
+                    && *lk == layout_key
+                    && *r == roles
+                    && *s == seeds
+                    && *h == high
+                    && *l == rtl
+                    && *rm == reduce_motion)
+                    .then(|| {
+                        let mut moved = 0;
+                        if *t != touch {
+                            moved |= deps::DEVICE;
+                        }
+                        if *c != at {
+                            moved |= deps::WIDTH | deps::HEIGHT | deps::SIZE;
+                        }
+                        if *w != exact {
+                            moved |= deps::SIZE;
+                        }
+                        moved
+                    })
+            });
         let (_, composed_layout) = active_layout(engine);
         let layout_variants = composed_layout.variants.clone();
         self.layout = composed_layout;
-        let sized = Rc::new(std::cell::Cell::new(false));
+        // The classes kept from the last resolver still read what they did.
+        let sized = Rc::new(std::cell::Cell::new(reading.is_some() && self.sized.get()));
         let mut materials = BTreeMap::new();
         for (src, handle) in &self.pack_materials {
             let binding = wire::UiMaterialBinding {
@@ -432,7 +462,10 @@ impl Next {
                 dynamic_widths: self.dynamic_widths.clone(),
                 container_widths: self.container_widths.clone(),
             });
-        tree.set_resolver(resolve);
+        match reading {
+            Some(moved) => tree.set_resolver_reading(resolve, moved),
+            None => tree.set_resolver(resolve),
+        }
         self.sized = sized;
         self.resolved = Some((
             self.pack.clone(),

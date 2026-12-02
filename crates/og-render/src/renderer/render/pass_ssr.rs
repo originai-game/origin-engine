@@ -10,7 +10,8 @@ impl Pass for SsrPass {
     const DESC: PassDesc = PassDesc {
         pass: FramePass::Ssr,
         name: "ssr",
-        needs: Caps::COMPUTE,
+        // It traces the prepass's depth.
+        needs: Caps::COMPUTE.union(super::schedule::PREPASS),
     };
     type State = ssr::SsrRenderer;
     type Frame = ();
@@ -40,7 +41,7 @@ impl Pass for SsrPass {
         cx: &mut EncodeCx<'_, 'f>,
     ) {
         let r = cx.ctx.r;
-        let (taa, slot) = (r.info.antialias == Antialias::Taa, cx.slot);
+        let (taa, slot) = (r.temporal() == TemporalResolve::Taa, cx.slot);
         // The previous frame's lit image: TAA's history, or
         // without TAA the main pass's copy (`gi-write`).
         let prev = match (&r.persistent.history, &r.persistent.gi) {
@@ -108,7 +109,7 @@ impl Renderer {
                 } else {
                     Vec2::ZERO
                 },
-                unjittered_lit: self.info.antialias == Antialias::Taa,
+                unjittered_lit: self.temporal() == TemporalResolve::Taa,
                 near: camera.near,
                 far: camera.far,
             },

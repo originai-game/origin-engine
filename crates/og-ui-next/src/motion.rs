@@ -186,6 +186,9 @@ pub struct Motion {
     live: Vec<Live>,
     exited: Vec<Id>,
     reduced: bool,
+    /// The last tick moved a box or a skin in more than its transform and
+    /// opacity ([`Motion::restyled`]).
+    restyled: bool,
 }
 
 impl Default for Motion {
@@ -202,6 +205,7 @@ impl Motion {
             live: Vec::new(),
             exited: Vec::new(),
             reduced: false,
+            restyled: false,
         }
     }
 
@@ -227,6 +231,13 @@ impl Motion {
         })
     }
 
+    /// Whether the last [`Motion::tick_at`] moved a box (a layout
+    /// transition) or a skin in more than its transform and opacity: what
+    /// it moved is more than a paint's transforms and opacities hold.
+    pub fn restyled(&self) -> bool {
+        self.restyled
+    }
+
     /// Advances to the UI tick's time `t` (seconds) and samples what moves.
     /// Call it first in the frame. True when anything moved since the last
     /// tick, the tick it lands included: paint again even with nothing
@@ -234,9 +245,15 @@ impl Motion {
     pub fn tick_at(&mut self, t: f64) -> bool {
         self.store.tick_at(t);
         let mut moving = false;
+        self.restyled = false;
         let mut i = 0;
         while i < self.live.len() {
             let l = &mut self.live[i];
+            let drawn = |l: &Live| match l.tracks & !FRAME_BIT != 0 || l.posed {
+                true => l.shown,
+                false => l.base,
+            };
+            let (before, framed) = (drawn(l), l.tracks & FRAME_BIT != 0);
             if l.since == f64::INFINITY {
                 l.since = t;
             }
@@ -267,6 +284,16 @@ impl Motion {
             let playing = self.present(i);
             let l = &self.live[i];
             moving |= was || l.tracks != 0 || playing;
+            // A box that slides, or a skin that moved in more than its
+            // transform and opacity, is drawn afresh.
+            let after = drawn(l);
+            self.restyled |= framed
+                || l.tracks & FRAME_BIT != 0
+                || Skin {
+                    transform: after.transform,
+                    opacity: after.opacity,
+                    ..before
+                } != after;
             if l.exiting && l.tracks == 0 && !playing {
                 self.exited.push(l.id);
                 self.drop_live(i);

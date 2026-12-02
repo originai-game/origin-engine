@@ -9,9 +9,12 @@
 //! fill them) and the atlas has [`LEVELS`] levels, so every level holds it
 //! on whole texels and the inset decals.wgsl `decal_sample` keeps from a
 //! region's edge is all that separates it from its neighbours. The atlas is
-//! sRGB as an artist's decal sheet is: colours are filtered in linear light,
-//! and a normal map's values are written as if they were linear light, so
-//! the filter and the levels average the normals themselves.
+//! sRGB as an artist's decal sheet is, so the sampler's filter and the
+//! levels average linear values: colours as light, and a normal map's
+//! tangent-space x and y split by sign into the four channels
+//! (decal_atlas.wgsl `decal_normal_cell`), which the sRGB curve stores with
+//! its finest steps about a flat normal and which average to the filtered
+//! normal.
 //!
 //! The atlas starts at the smallest of [`SIDES`] and is packed again, one
 //! size up, when a texture finds no room; at the largest, every texture is
@@ -29,10 +32,9 @@ const SIDES: [u32; 3] = [1024, 2048, 4096];
 /// The longest side a texture keeps in the atlas (a larger one is scaled
 /// down to it).
 const MAX_IMAGE: u32 = 2048;
-/// Linear RGBA8: normals store full 8-bit uniform precision across [-1, +1]
-/// (eliminating the asymmetric 68-step sRGB quantization), while color decals
-/// are sRGB-encoded on blit and decoded on sample in `decals.wgsl`.
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// sRGB RGBA8: the copies write linear values, and the hardware decodes
+/// them before it filters.
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 /// A texture in the atlas: the scene's texture slot, as a colour or as a
 /// normal map (a texture used as both is held twice).
@@ -48,7 +50,6 @@ pub(crate) enum Copy {
     Color,
     Normal,
     NormalSrgb,
-    NormalRg,
     NormalRa,
 }
 
@@ -143,7 +144,6 @@ pub(crate) struct DecalCopies {
     color: wgpu::RenderPipeline,
     normal: wgpu::RenderPipeline,
     normal_srgb: wgpu::RenderPipeline,
-    normal_rg: wgpu::RenderPipeline,
     normal_ra: wgpu::RenderPipeline,
 }
 
@@ -229,7 +229,6 @@ impl DecalCopies {
             color: pipeline("fs_color"),
             normal: pipeline("fs_normal"),
             normal_srgb: pipeline("fs_normal_srgb"),
-            normal_rg: pipeline("fs_normal_rg"),
             normal_ra: pipeline("fs_normal_ra"),
             layout,
             sampler,
@@ -481,7 +480,6 @@ impl DecalAtlas {
                     Copy::Color => &copies.color,
                     Copy::Normal => &copies.normal,
                     Copy::NormalSrgb => &copies.normal_srgb,
-                    Copy::NormalRg => &copies.normal_rg,
                     Copy::NormalRa => &copies.normal_ra,
                 });
                 pass.set_bind_group(0, group, &[]);

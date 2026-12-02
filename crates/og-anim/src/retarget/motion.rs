@@ -511,347 +511,520 @@ pub fn retarget(
     clip: &ClipAsset,
     options: &RetargetOptions,
 ) -> Result<Retargeted> {
-    for (map, which, skeleton) in [
-        (source_map, "source", source),
-        (target_map, "target", target),
-    ] {
-        if map.nodes[HIPS] == NONE {
-            return Err(invalid(format!(
-                "the {which} skeleton has no hips the engine recognises (scheme '{}'); name them in a checked file.rig declaration (bones: {{hips: '<node>'}})",
-                map.scheme
-            )));
-        }
-        if let Some(&n) = map
-            .nodes
-            .iter()
-            .find(|&&n| n != NONE && n as usize >= skeleton.nodes.len())
-        {
-            return Err(invalid(format!(
-                "the {which} map names node {n}, past the skeleton's {} nodes",
-                skeleton.nodes.len()
-            )));
-        }
-    }
-    clip.validate()?;
-    let binding = bind(source, clip);
-    let animated = |node: u32, path: Option<ChannelPath>| {
-        clip.channels
-            .iter()
-            .zip(&binding)
-            .any(|(c, &b)| b == node && path.is_none_or(|p| c.path == p))
+    let prepared = PreparedRetarget::new(source, source_map, target, target_map, clip, options)?;
+    let mut out = ClipAsset {
+        name: String::new(),
+        duration: 0.0,
+        rate: 0.0,
+        source_rate: 0.0,
+        frames: 0,
+        channels: Vec::new(),
+        events: Vec::new(),
     };
-    let both = |b: usize| source_map.nodes[b] != NONE && target_map.nodes[b] != NONE;
-
-    let t_rest_pose = target.rest_pose();
-    let t_rest = model(target, &t_rest_pose);
-    // A source that faces another way than the target is turned first,
-    // its rest and every frame of its clip with it, so all that follows
-    // compares two skeletons that face alike.
-    let s_rest = model(source, &source.rest_pose());
-    let pairs: Vec<(Vec3, Vec3)> = (0..HUMAN_BONE_COUNT)
-        .filter(|&b| both(b))
-        .map(|b| {
-            (
-                s_rest[source_map.nodes[b] as usize].translation,
-                t_rest[target_map.nodes[b] as usize].translation,
-            )
-        })
-        .collect();
-    let (turn, face) = facing(&pairs);
-    let faced = |m: Vec<Trs>| -> Vec<Trs> {
-        if turn == 0 {
-            return m;
-        }
-        m.into_iter()
-            .map(|t| Trs {
-                translation: face * t.translation,
-                rotation: unit(face * t.rotation),
-                ..t
-            })
-            .collect()
-    };
-    let s_rest = faced(s_rest);
-    let (hs, ht) = (
-        leg_height(&s_rest, source_map),
-        leg_height(&t_rest, target_map),
-    );
-    let k = if hs.abs() > 1e-6 && ht.abs() > 1e-6 {
-        ht / hs
-    } else {
-        1.0
-    };
-
-    // The rest correction of each bone: the target's rest bone direction
-    // turned onto the source's; inherited by bones with no child but the
-    // head, none for the hips. The head looks where the source's looks
-    // (none either): inherited, a neck leaning at rest (SOMA's, 17°) would
-    // pitch it by the lean.
-    let mut correction = [Quat::IDENTITY; HUMAN_BONE_COUNT];
-    for b in 1..HUMAN_BONE_COUNT {
-        if !both(b) {
-            continue;
-        }
-        let (sb, tb) = (source_map.nodes[b] as usize, target_map.nodes[b] as usize);
-        correction[b] = match children(b).iter().find(|&&c| both(c)) {
-            Some(&c) => {
-                let (sc, tc) = (source_map.nodes[c] as usize, target_map.nodes[c] as usize);
-                rotation_arc(
-                    t_rest[tc].translation - t_rest[tb].translation,
-                    s_rest[sc].translation - s_rest[sb].translation,
-                )
-            }
-            None if b == HEAD => Quat::IDENTITY,
-            None => {
-                let mut p = parent_bone(b);
-                while p != usize::MAX && !both(p) {
-                    p = parent_bone(p);
-                }
-                if p == usize::MAX {
-                    Quat::IDENTITY
-                } else {
-                    correction[p]
-                }
-            }
-        };
-    }
-
-    // Which bones get channels, and which legs are solved.
-    let mut emit = [false; HUMAN_BONE_COUNT];
-    for (b, e) in emit.iter_mut().enumerate() {
-        *e = both(b) && animated(source_map.nodes[b], None);
-    }
-    let hips_travel = animated(source_map.nodes[HIPS], Some(ChannelPath::Translation));
-    let mut legs: Vec<usize> = Vec::new();
-    if options.foot_ik {
-        for &l in &LEG {
-            let chain = [l, l + 1, l + 2];
-            if chain.iter().all(|&b| both(b)) && (emit[HIPS] || chain.iter().any(|&b| emit[b])) {
-                for b in chain {
-                    emit[b] = true;
-                }
-                legs.push(l);
-            }
-        }
-    }
-    // The hips move when the clip moves them or a solved leg may lower them.
-    let moves_hips = hips_travel || !legs.is_empty();
-    if moves_hips {
-        emit[HIPS] = true;
-    }
-    let th = target_map.nodes[HIPS] as usize;
-    let sh = source_map.nodes[HIPS] as usize;
-    // Twist bones on segments the clip moves (the segment or its next bone).
-    let twists: Vec<TwistBone> = twist_bones(target, target_map, &t_rest)
-        .into_iter()
-        .filter(|t| {
-            emit.iter().enumerate().any(|(b, &e)| {
-                e && (target_map.nodes[b] as usize == t.a || target_map.nodes[b] as usize == t.c)
-            })
-        })
-        .collect();
-    let mut twist_rotations: Vec<Vec<f32>> = vec![Vec::new(); twists.len()];
-
-    // Per frame: the target pose, recorded into the emitted channels.
-    let emitted: Vec<usize> = {
-        let mut v: Vec<usize> = (0..HUMAN_BONE_COUNT).filter(|&b| emit[b]).collect();
-        og_core::sort::sort_by_key(&mut v, |&b| target_map.nodes[b]);
-        v
-    };
-    let mut rotations: Vec<Vec<f32>> = vec![Vec::new(); emitted.len()];
-    let mut travel: Vec<f32> = Vec::new();
-    let mut by_node: Vec<Option<usize>> = vec![None; target.nodes.len()];
-    for &b in &emitted {
-        by_node[target_map.nodes[b] as usize] = Some(b);
-    }
-    for i in 0..clip.frames {
-        let t = (i as f32 / clip.rate).min(clip.duration);
-        let mut ps = Pose::rest(source);
-        sample(source, clip, &binding, t, NONE, &mut ps);
-        let ms = faced(model(source, &ps.nodes));
-        let desired = |b: usize| -> Quat {
-            let s = source_map.nodes[b] as usize;
-            let tb = target_map.nodes[b] as usize;
-            unit(
-                ms[s].rotation
-                    * s_rest[s].rotation.conjugate()
-                    * correction[b]
-                    * t_rest[tb].rotation,
-            )
-        };
-        let hips_at = t_rest[th].translation + (ms[sh].translation - s_rest[sh].translation) * k;
-        // Forward kinematics in node order: each emitted bone at its
-        // desired model rotation, the hips at their scaled travel.
-        let mut pt = t_rest_pose.clone();
-        let mut mt: Vec<Trs> = Vec::with_capacity(pt.len());
-        for n in 0..pt.len() {
-            let p = parent_model(target, &mt, n);
-            if let Some(b) = by_node[n] {
-                let want = match hand_of(b) {
-                    // A finger turns from its hand as the source's does from
-                    // its own, so a hand pose holds on an arm the clip
-                    // leaves alone (A-posed under a T-posed source's clip).
-                    Some(h) if both(h) => {
-                        let hand = target_map.nodes[h] as usize;
-                        unit(mt[hand].rotation * desired(h).conjugate() * desired(b))
-                    }
-                    _ => desired(b),
-                };
-                pt[n].rotation = unit(p.rotation.conjugate() * want);
-            }
-            if n == th && moves_hips {
-                pt[n].translation = p.inverse_transform_point(hips_at);
-            }
-            mt.push(p.mul(&pt[n]));
-        }
-        // A leg too short for its foot's goal (a straight source leg on a
-        // rig with other proportions) lowers the hips until it reaches.
-        // On the ground the rigs stand on: each foot's height above it is
-        // the rig's `footHeight`, else its rest pose's.
-        let goal = |l: usize| {
-            let side = (l == LEG[1]) as usize;
-            let sf = source_map.nodes[l + 2] as usize;
-            let ft = target_map.nodes[l + 2] as usize;
-            let mut base = t_rest[ft].translation;
-            base.y = foot_y(&t_rest, target_map, side);
-            let mut from = s_rest[sf].translation;
-            from.y = foot_y(&s_rest, source_map, side);
-            base + (ms[sf].translation - from) * k
-        };
-        let mut drop = 0f32;
-        for &l in &legs {
-            let (up, lo, ft) = (
-                target_map.nodes[l] as usize,
-                target_map.nodes[l + 1] as usize,
-                target_map.nodes[l + 2] as usize,
-            );
-            let (a, b, c) = (mt[up].translation, mt[lo].translation, mt[ft].translation);
-            let reach = (b - a).length() + (c - b).length() - 1e-4;
-            let v = goal(l) - a;
-            if v.length() > reach {
-                // The hips at a + d·y reach the goal: |v - d·y| = reach.
-                let disc = v.y * v.y - (v.length_squared() - reach * reach);
-                let d = if disc >= 0.0 { v.y + disc.sqrt() } else { v.y };
-                drop = drop.min(d);
-            }
-        }
-        if drop < 0.0 {
-            let p = parent_model(target, &mt, th);
-            pt[th].translation = p.inverse_transform_point(hips_at + Vec3::Y * drop);
-            mt = model(target, &pt);
-        }
-        // The legs: the knee bent in its plane so the foot reaches the
-        // source's foot travel, scaled; then the foot turned back to its
-        // transferred rotation.
-        for &l in &legs {
-            let (up, lo, ft) = (
-                target_map.nodes[l] as usize,
-                target_map.nodes[l + 1] as usize,
-                target_map.nodes[l + 2] as usize,
-            );
-            let goal = goal(l);
-            let (a, b, c) = (mt[up].translation, mt[lo].translation, mt[ft].translation);
-            let (l1, l2) = ((b - a).length(), (c - b).length());
-            let to = goal - a;
-            let dist = to.length();
-            if l1 < 1e-6 || l2 < 1e-6 || dist < 1e-6 {
-                continue;
-            }
-            let dir = to / dist;
-            let (reach_min, reach_max) = ((l1 - l2).abs(), l1 + l2);
-            let d = dist.clamp(reach_min + 1e-6, reach_max - 1e-6).max(1e-6);
-            let hint = b - a;
-            let mut bend = hint - dir * hint.dot(dir);
-            if bend.length_squared() < 1e-12 {
-                // A straight leg: bend forward (+z), as knees do.
-                bend = Vec3::Z - dir * dir.z;
-            }
-            let bend = bend / bend.length();
-            let x = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d);
-            let h = (l1 * l1 - x * x).max(0.0).sqrt();
-            let knee = a + dir * x + bend * h;
-            let tip = a + dir * d;
-            let r_up = unit(rotation_arc(b - a, knee - a) * mt[up].rotation);
-            set_model_rotation(target, &mut pt, &mt, up, r_up);
-            let mt2 = model(target, &pt);
-            let (b2, c2) = (mt2[lo].translation, mt2[ft].translation);
-            let r_lo = unit(rotation_arc(c2 - b2, tip - b2) * mt2[lo].rotation);
-            set_model_rotation(target, &mut pt, &mt2, lo, r_lo);
-            let mt3 = model(target, &pt);
-            set_model_rotation(target, &mut pt, &mt3, ft, desired(l + 2));
-            mt = model(target, &pt);
-        }
-        // Twist bones: a linear share of the segment's twist, from none
-        // relative to the segment's parent at its head to the next bone's at
-        // its end; every other node keeps its model rotation.
-        if !twists.is_empty() {
-            let all: Vec<&TwistBone> = twists.iter().collect();
-            share_twist(target, &all, &t_rest, &mt, &mut pt, |n| {
-                by_node[n].is_some()
-            });
-            for (j, tw) in twists.iter().enumerate() {
-                let r = pt[tw.node].rotation;
-                twist_rotations[j].extend_from_slice(&[r.x, r.y, r.z, r.w]);
-            }
-        }
-        for (k, &b) in emitted.iter().enumerate() {
-            let r = pt[target_map.nodes[b] as usize].rotation;
-            rotations[k].extend_from_slice(&[r.x, r.y, r.z, r.w]);
-        }
-        if moves_hips {
-            travel.extend_from_slice(&pt[th].translation.to_array());
-        }
-    }
-    let mut channels: Vec<Channel> = Vec::new();
-    for (k, &b) in emitted.iter().enumerate() {
-        let n = target_map.nodes[b];
-        if n as usize == th && moves_hips {
-            channels.push(Channel {
-                node: n,
-                node_name: target.nodes[n as usize].name.clone(),
-                path: ChannelPath::Translation,
-                step: false,
-                lanes: 3,
-                samples: std::mem::take(&mut travel).into(),
-            });
-        }
-        channels.push(Channel {
-            node: n,
-            node_name: target.nodes[n as usize].name.clone(),
-            path: ChannelPath::Rotation,
-            step: false,
-            lanes: 4,
-            samples: std::mem::take(&mut rotations[k]).into(),
-        });
-    }
-    for (tw, samples) in twists.iter().zip(twist_rotations) {
-        channels.push(Channel {
-            node: tw.node as u32,
-            node_name: target.nodes[tw.node].name.clone(),
-            path: ChannelPath::Rotation,
-            step: false,
-            lanes: 4,
-            samples: samples.into(),
-        });
-    }
-    channels.extend(crate::visibility::retargeted(
-        source, source_map, target, target_map, clip, &binding,
-    ));
-    let out = ClipAsset {
-        name: clip.name.clone(),
-        duration: clip.duration,
-        rate: clip.rate,
-        source_rate: clip.source_rate,
-        frames: clip.frames,
-        channels,
-        events: clip.events.clone(),
-    };
+    prepared.apply(source, target, clip, &mut out)?;
     out.validate()?;
     Ok(Retargeted {
         clip: out,
-        scale: k,
-        bones: (0..HUMAN_BONE_COUNT).filter(|&b| both(b)).count() as u32,
-        legs: legs.len() as u32,
-        twists: twists.len() as u32,
-        turn,
+        scale: prepared.k,
+        bones: prepared.bones,
+        legs: prepared.legs.len() as u32,
+        twists: prepared.twists.len() as u32,
+        turn: prepared.turn,
     })
+}
+
+/// A [`retarget`] prepared once for a source rig, a target rig and the
+/// channels of the clips it rewrites: the clip's binding to the source,
+/// both rest poses in model space, the facing turn, the leg ratio, each
+/// bone's rest correction, the solved legs, the target's twist bones and
+/// the output clip's channels. [`PreparedRetarget::apply`] then does only
+/// the per-frame work, and gives the bits [`retarget`] gives. og.motion
+/// keeps one per drawn agent and rewrites its two-frame clip each tick.
+#[derive(Clone, Debug)]
+pub struct PreparedRetarget {
+    source_nodes: usize,
+    target_nodes: usize,
+    /// The clip channels it was prepared for: node and path, in order.
+    layout: Vec<(u32, ChannelPath)>,
+    binding: Vec<u32>,
+    source_map: HumanoidMap,
+    target_map: HumanoidMap,
+    t_rest_pose: Vec<Trs>,
+    t_rest: Vec<Trs>,
+    /// The source's rest in model space, turned to face as the target does.
+    s_rest: Vec<Trs>,
+    turn: u32,
+    face: Quat,
+    k: f32,
+    correction: [Quat; HUMAN_BONE_COUNT],
+    legs: Vec<usize>,
+    moves_hips: bool,
+    twists: Vec<TwistBone>,
+    /// The emitted bones in target node order, and each target node's.
+    emitted: Vec<usize>,
+    by_node: Vec<Option<usize>>,
+    /// The output channel of each emitted bone's rotation, and of the
+    /// hips' travel when they move.
+    rotation_channels: Vec<usize>,
+    travel_channel: Option<usize>,
+    /// The output channels (no samples), in the order [`retarget`] writes
+    /// them; the visibility ones last, each copied from `visibility`'s
+    /// channel of the clip.
+    channels: Vec<Channel>,
+    visibility: Vec<usize>,
+    bones: u32,
+}
+
+/// A channel's samples as a plain f32 list, emptied.
+fn emptied(samples: &mut Samples) -> &mut Vec<f32> {
+    if !matches!(samples, Samples::F32(_)) {
+        *samples = Samples::F32(Vec::new());
+    }
+    let Samples::F32(v) = samples else {
+        unreachable!()
+    };
+    v.clear();
+    v
+}
+
+impl PreparedRetarget {
+    /// Prepares [`retarget`] of clips with `clip`'s channels (the same
+    /// nodes, names and paths, in order) from `source` to `target`.
+    pub fn new(
+        source: &SkeletonAsset,
+        source_map: &HumanoidMap,
+        target: &SkeletonAsset,
+        target_map: &HumanoidMap,
+        clip: &ClipAsset,
+        options: &RetargetOptions,
+    ) -> Result<PreparedRetarget> {
+        for (map, which, skeleton) in [
+            (source_map, "source", source),
+            (target_map, "target", target),
+        ] {
+            if map.nodes[HIPS] == NONE {
+                return Err(invalid(format!(
+                    "the {which} skeleton has no hips the engine recognises (scheme '{}'); name them in a checked file.rig declaration (bones: {{hips: '<node>'}})",
+                    map.scheme
+                )));
+            }
+            if let Some(&n) = map
+                .nodes
+                .iter()
+                .find(|&&n| n != NONE && n as usize >= skeleton.nodes.len())
+            {
+                return Err(invalid(format!(
+                    "the {which} map names node {n}, past the skeleton's {} nodes",
+                    skeleton.nodes.len()
+                )));
+            }
+        }
+        clip.validate()?;
+        let binding = bind(source, clip);
+        let animated = |node: u32, path: Option<ChannelPath>| {
+            clip.channels
+                .iter()
+                .zip(&binding)
+                .any(|(c, &b)| b == node && path.is_none_or(|p| c.path == p))
+        };
+        let both = |b: usize| source_map.nodes[b] != NONE && target_map.nodes[b] != NONE;
+
+        let t_rest_pose = target.rest_pose();
+        let t_rest = model(target, &t_rest_pose);
+        // A source that faces another way than the target is turned first,
+        // its rest and every frame of its clip with it, so all that follows
+        // compares two skeletons that face alike.
+        let s_rest = model(source, &source.rest_pose());
+        let pairs: Vec<(Vec3, Vec3)> = (0..HUMAN_BONE_COUNT)
+            .filter(|&b| both(b))
+            .map(|b| {
+                (
+                    s_rest[source_map.nodes[b] as usize].translation,
+                    t_rest[target_map.nodes[b] as usize].translation,
+                )
+            })
+            .collect();
+        let (turn, face) = facing(&pairs);
+        let s_rest = faced(turn, face, s_rest);
+        let (hs, ht) = (
+            leg_height(&s_rest, source_map),
+            leg_height(&t_rest, target_map),
+        );
+        let k = if hs.abs() > 1e-6 && ht.abs() > 1e-6 {
+            ht / hs
+        } else {
+            1.0
+        };
+
+        // The rest correction of each bone: the target's rest bone direction
+        // turned onto the source's; inherited by bones with no child but the
+        // head, none for the hips. The head looks where the source's looks
+        // (none either): inherited, a neck leaning at rest (SOMA's, 17°) would
+        // pitch it by the lean.
+        let mut correction = [Quat::IDENTITY; HUMAN_BONE_COUNT];
+        for b in 1..HUMAN_BONE_COUNT {
+            if !both(b) {
+                continue;
+            }
+            let (sb, tb) = (source_map.nodes[b] as usize, target_map.nodes[b] as usize);
+            correction[b] = match children(b).iter().find(|&&c| both(c)) {
+                Some(&c) => {
+                    let (sc, tc) = (source_map.nodes[c] as usize, target_map.nodes[c] as usize);
+                    rotation_arc(
+                        t_rest[tc].translation - t_rest[tb].translation,
+                        s_rest[sc].translation - s_rest[sb].translation,
+                    )
+                }
+                None if b == HEAD => Quat::IDENTITY,
+                None => {
+                    let mut p = parent_bone(b);
+                    while p != usize::MAX && !both(p) {
+                        p = parent_bone(p);
+                    }
+                    if p == usize::MAX {
+                        Quat::IDENTITY
+                    } else {
+                        correction[p]
+                    }
+                }
+            };
+        }
+
+        // Which bones get channels, and which legs are solved.
+        let mut emit = [false; HUMAN_BONE_COUNT];
+        for (b, e) in emit.iter_mut().enumerate() {
+            *e = both(b) && animated(source_map.nodes[b], None);
+        }
+        let hips_travel = animated(source_map.nodes[HIPS], Some(ChannelPath::Translation));
+        let mut legs: Vec<usize> = Vec::new();
+        if options.foot_ik {
+            for &l in &LEG {
+                let chain = [l, l + 1, l + 2];
+                if chain.iter().all(|&b| both(b)) && (emit[HIPS] || chain.iter().any(|&b| emit[b]))
+                {
+                    for b in chain {
+                        emit[b] = true;
+                    }
+                    legs.push(l);
+                }
+            }
+        }
+        // The hips move when the clip moves them or a solved leg may lower them.
+        let moves_hips = hips_travel || !legs.is_empty();
+        if moves_hips {
+            emit[HIPS] = true;
+        }
+        let th = target_map.nodes[HIPS] as usize;
+        // Twist bones on segments the clip moves (the segment or its next bone).
+        let twists: Vec<TwistBone> = twist_bones(target, target_map, &t_rest)
+            .into_iter()
+            .filter(|t| {
+                emit.iter().enumerate().any(|(b, &e)| {
+                    e && (target_map.nodes[b] as usize == t.a
+                        || target_map.nodes[b] as usize == t.c)
+                })
+            })
+            .collect();
+
+        let emitted: Vec<usize> = {
+            let mut v: Vec<usize> = (0..HUMAN_BONE_COUNT).filter(|&b| emit[b]).collect();
+            og_core::sort::sort_by_key(&mut v, |&b| target_map.nodes[b]);
+            v
+        };
+        let mut by_node: Vec<Option<usize>> = vec![None; target.nodes.len()];
+        for &b in &emitted {
+            by_node[target_map.nodes[b] as usize] = Some(b);
+        }
+        let channel = |n: u32, path: ChannelPath| Channel {
+            node: n,
+            node_name: target.nodes[n as usize].name.clone(),
+            path,
+            step: false,
+            lanes: if path == ChannelPath::Rotation { 4 } else { 3 },
+            samples: Samples::F32(Vec::new()),
+        };
+        let mut channels: Vec<Channel> = Vec::new();
+        let (mut rotation_channels, mut travel_channel) = (Vec::new(), None);
+        for &b in &emitted {
+            let n = target_map.nodes[b];
+            if n as usize == th && moves_hips {
+                travel_channel = Some(channels.len());
+                channels.push(channel(n, ChannelPath::Translation));
+            }
+            rotation_channels.push(channels.len());
+            channels.push(channel(n, ChannelPath::Rotation));
+        }
+        for tw in &twists {
+            channels.push(channel(tw.node as u32, ChannelPath::Rotation));
+        }
+        let mut visibility = Vec::new();
+        for (i, n) in
+            crate::visibility::retargeted(source, source_map, target, target_map, clip, &binding)
+        {
+            let c = &clip.channels[i];
+            channels.push(Channel {
+                node: n,
+                node_name: target.nodes[n as usize].name.clone(),
+                path: c.path,
+                step: c.step,
+                lanes: c.lanes,
+                samples: Samples::F32(Vec::new()),
+            });
+            visibility.push(i);
+        }
+        Ok(PreparedRetarget {
+            source_nodes: source.nodes.len(),
+            target_nodes: target.nodes.len(),
+            layout: clip.channels.iter().map(|c| (c.node, c.path)).collect(),
+            binding,
+            source_map: source_map.clone(),
+            target_map: target_map.clone(),
+            t_rest_pose,
+            t_rest,
+            s_rest,
+            turn,
+            face,
+            k,
+            correction,
+            legs,
+            moves_hips,
+            twists,
+            emitted,
+            by_node,
+            rotation_channels,
+            travel_channel,
+            channels,
+            visibility,
+            bones: (0..HUMAN_BONE_COUNT).filter(|&b| both(b)).count() as u32,
+        })
+    }
+
+    /// Writes `clip` (with the channels this was prepared for) rewritten
+    /// for the target into `out`, reusing `out`'s channels when it holds
+    /// this preparation's. `source` and `target` are the skeletons it was
+    /// prepared with. The same bits as [`retarget`]'s clip; `out` is not
+    /// validated.
+    pub fn apply(
+        &self,
+        source: &SkeletonAsset,
+        target: &SkeletonAsset,
+        clip: &ClipAsset,
+        out: &mut ClipAsset,
+    ) -> Result<()> {
+        if source.nodes.len() != self.source_nodes
+            || target.nodes.len() != self.target_nodes
+            || clip.channels.len() != self.layout.len()
+            || clip
+                .channels
+                .iter()
+                .zip(&self.layout)
+                .any(|(c, &(n, p))| c.node != n || c.path != p)
+        {
+            return Err(invalid(format!(
+                "clip '{}' or its skeletons are not the ones the retarget was prepared for",
+                clip.name
+            )));
+        }
+        debug_assert!(bind(source, clip) == self.binding);
+        if out.channels.len() != self.channels.len()
+            || out
+                .channels
+                .iter()
+                .zip(&self.channels)
+                .any(|(a, b)| a.node != b.node || a.path != b.path || a.node_name != b.node_name)
+        {
+            out.channels = self.channels.clone();
+        }
+        out.name.clone_from(&clip.name);
+        out.duration = clip.duration;
+        out.rate = clip.rate;
+        out.source_rate = clip.source_rate;
+        out.frames = clip.frames;
+        out.events.clone_from(&clip.events);
+        let (source_map, target_map) = (&self.source_map, &self.target_map);
+        let (t_rest, s_rest) = (&self.t_rest, &self.s_rest);
+        let k = self.k;
+        let th = target_map.nodes[HIPS] as usize;
+        let sh = source_map.nodes[HIPS] as usize;
+        let both = |b: usize| source_map.nodes[b] != NONE && target_map.nodes[b] != NONE;
+        let moves_hips = self.moves_hips;
+        let first_twist = self.emitted.len() + moves_hips as usize;
+        for c in &mut out.channels[..first_twist + self.twists.len()] {
+            emptied(&mut c.samples);
+        }
+        for i in 0..clip.frames {
+            let t = (i as f32 / clip.rate).min(clip.duration);
+            let mut ps = Pose::rest(source);
+            sample(source, clip, &self.binding, t, NONE, &mut ps);
+            let ms = faced(self.turn, self.face, model(source, &ps.nodes));
+            let desired = |b: usize| -> Quat {
+                let s = source_map.nodes[b] as usize;
+                let tb = target_map.nodes[b] as usize;
+                unit(
+                    ms[s].rotation
+                        * s_rest[s].rotation.conjugate()
+                        * self.correction[b]
+                        * t_rest[tb].rotation,
+                )
+            };
+            let hips_at =
+                t_rest[th].translation + (ms[sh].translation - s_rest[sh].translation) * k;
+            // Forward kinematics in node order: each emitted bone at its
+            // desired model rotation, the hips at their scaled travel.
+            let mut pt = self.t_rest_pose.clone();
+            let mut mt: Vec<Trs> = Vec::with_capacity(pt.len());
+            for n in 0..pt.len() {
+                let p = parent_model(target, &mt, n);
+                if let Some(b) = self.by_node[n] {
+                    let want = match hand_of(b) {
+                        // A finger turns from its hand as the source's does from
+                        // its own, so a hand pose holds on an arm the clip
+                        // leaves alone (A-posed under a T-posed source's clip).
+                        Some(h) if both(h) => {
+                            let hand = target_map.nodes[h] as usize;
+                            unit(mt[hand].rotation * desired(h).conjugate() * desired(b))
+                        }
+                        _ => desired(b),
+                    };
+                    pt[n].rotation = unit(p.rotation.conjugate() * want);
+                }
+                if n == th && moves_hips {
+                    pt[n].translation = p.inverse_transform_point(hips_at);
+                }
+                mt.push(p.mul(&pt[n]));
+            }
+            // A leg too short for its foot's goal (a straight source leg on a
+            // rig with other proportions) lowers the hips until it reaches.
+            // On the ground the rigs stand on: each foot's height above it is
+            // the rig's `footHeight`, else its rest pose's.
+            let goal = |l: usize| {
+                let side = (l == LEG[1]) as usize;
+                let sf = source_map.nodes[l + 2] as usize;
+                let ft = target_map.nodes[l + 2] as usize;
+                let mut base = t_rest[ft].translation;
+                base.y = foot_y(t_rest, target_map, side);
+                let mut from = s_rest[sf].translation;
+                from.y = foot_y(s_rest, source_map, side);
+                base + (ms[sf].translation - from) * k
+            };
+            let mut drop = 0f32;
+            for &l in &self.legs {
+                let (up, lo, ft) = (
+                    target_map.nodes[l] as usize,
+                    target_map.nodes[l + 1] as usize,
+                    target_map.nodes[l + 2] as usize,
+                );
+                let (a, b, c) = (mt[up].translation, mt[lo].translation, mt[ft].translation);
+                let reach = (b - a).length() + (c - b).length() - 1e-4;
+                let v = goal(l) - a;
+                if v.length() > reach {
+                    // The hips at a + d·y reach the goal: |v - d·y| = reach.
+                    let disc = v.y * v.y - (v.length_squared() - reach * reach);
+                    let d = if disc >= 0.0 { v.y + disc.sqrt() } else { v.y };
+                    drop = drop.min(d);
+                }
+            }
+            if drop < 0.0 {
+                let p = parent_model(target, &mt, th);
+                pt[th].translation = p.inverse_transform_point(hips_at + Vec3::Y * drop);
+                mt = model(target, &pt);
+            }
+            // The legs: the knee bent in its plane so the foot reaches the
+            // source's foot travel, scaled; then the foot turned back to its
+            // transferred rotation.
+            for &l in &self.legs {
+                let (up, lo, ft) = (
+                    target_map.nodes[l] as usize,
+                    target_map.nodes[l + 1] as usize,
+                    target_map.nodes[l + 2] as usize,
+                );
+                let goal = goal(l);
+                let (a, b, c) = (mt[up].translation, mt[lo].translation, mt[ft].translation);
+                let (l1, l2) = ((b - a).length(), (c - b).length());
+                let to = goal - a;
+                let dist = to.length();
+                if l1 < 1e-6 || l2 < 1e-6 || dist < 1e-6 {
+                    continue;
+                }
+                let dir = to / dist;
+                let (reach_min, reach_max) = ((l1 - l2).abs(), l1 + l2);
+                let d = dist.clamp(reach_min + 1e-6, reach_max - 1e-6).max(1e-6);
+                let hint = b - a;
+                let mut bend = hint - dir * hint.dot(dir);
+                if bend.length_squared() < 1e-12 {
+                    // A straight leg: bend forward (+z), as knees do.
+                    bend = Vec3::Z - dir * dir.z;
+                }
+                let bend = bend / bend.length();
+                let x = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d);
+                let h = (l1 * l1 - x * x).max(0.0).sqrt();
+                let knee = a + dir * x + bend * h;
+                let tip = a + dir * d;
+                let r_up = unit(rotation_arc(b - a, knee - a) * mt[up].rotation);
+                set_model_rotation(target, &mut pt, &mt, up, r_up);
+                let mt2 = model(target, &pt);
+                let (b2, c2) = (mt2[lo].translation, mt2[ft].translation);
+                let r_lo = unit(rotation_arc(c2 - b2, tip - b2) * mt2[lo].rotation);
+                set_model_rotation(target, &mut pt, &mt2, lo, r_lo);
+                let mt3 = model(target, &pt);
+                set_model_rotation(target, &mut pt, &mt3, ft, desired(l + 2));
+                mt = model(target, &pt);
+            }
+            // Twist bones: a linear share of the segment's twist, from none
+            // relative to the segment's parent at its head to the next bone's at
+            // its end; every other node keeps its model rotation.
+            if !self.twists.is_empty() {
+                let all: Vec<&TwistBone> = self.twists.iter().collect();
+                share_twist(target, &all, t_rest, &mt, &mut pt, |n| {
+                    self.by_node[n].is_some()
+                });
+                for (j, tw) in self.twists.iter().enumerate() {
+                    let r = pt[tw.node].rotation;
+                    emptied_push(
+                        &mut out.channels[first_twist + j].samples,
+                        &[r.x, r.y, r.z, r.w],
+                    );
+                }
+            }
+            for (k, &b) in self.emitted.iter().enumerate() {
+                let r = pt[target_map.nodes[b] as usize].rotation;
+                emptied_push(
+                    &mut out.channels[self.rotation_channels[k]].samples,
+                    &[r.x, r.y, r.z, r.w],
+                );
+            }
+            if let Some(k) = self.travel_channel {
+                emptied_push(&mut out.channels[k].samples, &pt[th].translation.to_array());
+            }
+        }
+        let start = first_twist + self.twists.len();
+        for (o, &i) in out.channels[start..].iter_mut().zip(&self.visibility) {
+            let c = &clip.channels[i];
+            o.step = c.step;
+            o.lanes = c.lanes;
+            o.samples.clone_from(&c.samples);
+        }
+        Ok(())
+    }
+}
+
+/// Appends `values` to a channel's f32 samples ([`emptied`] made them f32).
+fn emptied_push(samples: &mut Samples, values: &[f32]) {
+    if let Samples::F32(v) = samples {
+        v.extend_from_slice(values);
+    }
+}
+
+/// Model transforms turned by the facing turn (none for a turn of 0).
+fn faced(turn: u32, face: Quat, m: Vec<Trs>) -> Vec<Trs> {
+    if turn == 0 {
+        return m;
+    }
+    m.into_iter()
+        .map(|t| Trs {
+            translation: face * t.translation,
+            rotation: unit(face * t.rotation),
+            ..t
+        })
+        .collect()
 }

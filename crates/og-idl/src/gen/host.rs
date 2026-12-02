@@ -450,6 +450,12 @@ const LIFECYCLE: &[LifecycleMember] = &[
         "ArchetypeView.column: the columns of a component (og_engine_component_id's number) in a view, one per field in field order. A running system's view borrows them when first asked and holds them until the system returns. Empty when refused (a stale view, a component the system did not declare or the archetype lacks, a column borrowed otherwise).",
     ),
     (
+        "og_engine_view_entities",
+        &[("view", "u32", "number")],
+        "Self::Views",
+        "ArchetypeView.entities: the archetype's entity list in place, as one read-only column of a u32 pair a row (index, then generation: an entity's little-endian u64), handed out and retired as og_engine_view_column's are. Empty for a stale view.",
+    ),
+    (
         "og_engine_view_add_scaled",
         &[
             ("view", "u32", "number"),
@@ -907,6 +913,8 @@ pub fn records_rs(ix: &Index<'_>) -> String {
          \x20   pub name: &'static str,\n\
          \x20   /// An enum column's variants in index order; empty otherwise.\n\
          \x20   pub variants: &'static [&'static str],\n\
+         \x20   /// A handle: a u64 in two u32 lanes (an entity, a geometry, a sound, an asset of any kind).\n\
+         \x20   pub handle: bool,\n\
          }\n\n\
          /// Every declared column kind, in declaration order.\n\
          pub const COLUMNS: &[ColumnDecl] = &[\n",
@@ -928,8 +936,10 @@ pub fn records_rs(ix: &Index<'_>) -> String {
                 _ => String::new(),
             };
             out.push_str(&format!(
-                "    ColumnDecl {{ name: \"{}\", variants: &[{}] }},\n",
-                c.name, variants
+                "    ColumnDecl {{ name: \"{}\", variants: &[{}], handle: {} }},\n",
+                c.name,
+                variants,
+                c.array == "Uint32Array" && c.stride == 2
             ));
         }
     }

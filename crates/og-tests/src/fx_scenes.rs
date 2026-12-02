@@ -4,44 +4,26 @@
 //! stylised look and GPU skinning. Every texture is generated here, so the
 //! scenes need no assets beyond the two glTF models.
 
-use crate::scenes::{ground, load, texture};
-use glam::{Mat4, Vec2, Vec3};
+use crate::scenes::{ground, texture};
+use glam::{Mat4, Vec3};
 use og_render::{
-    AmbientOcclusion, AoMethod, Background, Beam, Bloom, Burst, Camera, ChromaticAberration,
-    ColorAdjust, ColorCurve, ColorGrading, ColorLut, ColorSpace, Curve, Decal, DepthOfField,
-    DirectionalLight, DofQuality, EmitterHandle, EmitterShape, Environment, Exposure, FilmGrain,
-    Glow, JointPalette, Light2d, LightDesc, LightKind, Lighting2d, Material, MeshData, Mips,
-    Occluder2d, ParticleAlign, ParticleBlend, ParticleCollision, ParticleEmitter, ParticleNoise,
-    ParticleRender, ParticleSystem, ProceduralSky, RenderScene, Ribbon, RibbonPoint, RibbonUv,
-    SheetMode, SimulationSpace, SkinData, Sprite, SpriteFx, SpriteSheet, Text, TextureData,
-    TextureHandle, Tonemap, Trail, TrailStyle, Vertex, Vignette, shapes,
+    Background, Bloom, Burst, Camera, ChromaticAberration, ColorCurve, ColorGrading, ColorLut,
+    ColorSpace, Curve, DirectionalLight, EmitterHandle, EmitterShape, Environment, FilmGrain,
+    JointPalette, LightDesc, Material, MeshData, Mips, ParticleAlign, ParticleBlend,
+    ParticleCollision, ParticleEmitter, ParticleNoise, ParticleSystem, ProceduralSky, RenderScene,
+    SheetMode, SimulationSpace, SkinData, SpriteSheet, TextureData, TextureHandle, Vertex,
+    Vignette, shapes,
 };
 
 mod crowds;
-mod decal_stage;
-mod effect_materials;
-mod fire;
-mod fluid_stage;
-mod lit_stage;
 mod models;
 mod particles;
 mod post;
-mod showcase;
-mod sprites;
-mod trails_stage;
 
 pub use crowds::*;
-pub use decal_stage::*;
-pub use effect_materials::*;
-pub use fire::*;
-pub use fluid_stage::*;
-pub use lit_stage::*;
 pub use models::*;
 pub use particles::*;
 pub use post::*;
-pub use showcase::*;
-pub use sprites::*;
-pub use trails_stage::*;
 
 /// Advances every clock of the scene to `tick`: the scene's, each particle
 /// system's and each trail's.
@@ -109,7 +91,7 @@ pub(crate) fn tiling_fbm(u: f32, v: f32, period: i32, seed: u32) -> f32 {
     value
 }
 
-fn fbm(x: f32, y: f32, seed: u32) -> f32 {
+pub(crate) fn fbm(x: f32, y: f32, seed: u32) -> f32 {
     let mut v = 0.0;
     let mut amp = 0.5;
     let mut f = 1.0;
@@ -244,238 +226,3 @@ pub const DECAL_SCORCH: [f32; 4] = [0.0, 0.0, 0.5, 0.5];
 pub const DECAL_RUNE: [f32; 4] = [0.5, 0.0, 1.0, 0.5];
 pub const DECAL_CRACK: [f32; 4] = [0.0, 0.5, 0.5, 1.0];
 pub const DECAL_PAINT: [f32; 4] = [0.5, 0.5, 1.0, 1.0];
-
-// ---------------------------------------------------------------------------
-// Decals.
-// ---------------------------------------------------------------------------
-
-/// A bullet hole's colour (a dark pit in a pale chipped rim) and its
-/// tangent-space normal map (the rim raised, the pit sunk; glTF's
-/// convention, +y up the image), both sRGB as an artist's files often are.
-pub fn bullet_hole(scene: &mut RenderScene) -> (TextureHandle, TextureHandle) {
-    let half = |scene: &mut RenderScene, left: bool| {
-        scene.add_texture(texture(256, ColorSpace::Srgb, move |u, v| {
-            bullet_hole_texel(if left { u * 0.5 } else { 0.5 + u * 0.5 }, v)
-        }))
-    };
-    (half(scene, true), half(scene, false))
-}
-
-/// [`bullet_hole`]'s two images side by side: the colour over u 0..0.5, the
-/// normal map over 0.5..1.
-fn bullet_hole_texel(u: f32, v: f32) -> [u8; 4] {
-    {
-        let qu = (u * 2.0).fract();
-        let (x, y) = (qu - 0.5, 0.5 - v);
-        let d = (x * x + y * y).sqrt() * 2.0;
-        // Height: a raised rim at d 0.45 around a pit, flat outside 0.9.
-        let h = |d: f32| (-((d - 0.45) / 0.18).powi(2)).exp() * 0.6 - (1.0 - smooth(0.0, 0.35, d));
-        if u < 0.5 {
-            let pit = 1.0 - smooth(0.12, 0.3, d);
-            let rim = (1.0 - smooth(0.0, 0.25, (d - 0.45).abs())) * 0.8;
-            let a = (pit + rim).min(1.0) * (1.0 - smooth(0.7, 0.9, d));
-            let c = 30.0 + 170.0 * rim * (1.0 - pit);
-            [
-                c as u8,
-                (c * 0.95) as u8,
-                (c * 0.9) as u8,
-                (a * 255.0) as u8,
-            ]
-        } else {
-            // The slope of h along the radius, as a normal.
-            let e = 0.01;
-            // Gentle at normalScale 1 (40° at the steepest, the pit's lip), so a
-            // normalScale of 2 visibly deepens it.
-            let g = (h(d + e) - h(d - e)) / (2.0 * e) * 0.15;
-            let (dx, dy) = if d > 1e-4 {
-                (x / (d * 0.5) * 0.5, y / (d * 0.5) * 0.5)
-            } else {
-                (0.0, 0.0)
-            };
-            let n = Vec3::new(-g * dx, -g * dy, 1.0).normalize();
-            let enc = |c: f32| ((c * 0.5 + 0.5) * 255.0).round() as u8;
-            [enc(n.x), enc(n.y), enc(n.z), 255]
-        }
-    }
-}
-
-/// A plastered court wall and the flags before it peppered with 640
-/// bullet holes (more than the 32 decals a frame drew before R7), each with
-/// the atlas's normal map, and two large ones that show the normal map's
-/// relief under the afternoon sun: their rims lit on the sun's side,
-/// shadowed on the other.
-pub fn decals_many_scene() -> RenderScene {
-    use crate::kit;
-    let mut scene = RenderScene::new();
-    let rubble = crate::shadow_scenes::court(&mut scene);
-    let (hole_color, hole_normal) = bullet_hole(&mut scene);
-    // The wall's face at z = -2.0, 8 m wide and 3 m high, under a plank
-    // coping, between rubble piers.
-    let plaster = kit::plaster(&mut scene, [0.66, 0.6, 0.52]);
-    let wall = scene.add_mesh(kit::block(
-        Vec3::new(-4.0, 0.0, -2.4),
-        Vec3::new(4.0, 3.0, -2.0),
-        2.0,
-    ));
-    scene.add_instance(wall, plaster, Mat4::IDENTITY);
-    let planks = kit::surface_tinted(&mut scene, "planks", [0.42, 0.36, 0.3]);
-    let coping = scene.add_mesh(kit::block(
-        Vec3::new(-4.1, 3.0, -2.55),
-        Vec3::new(4.1, 3.16, -1.85),
-        1.2,
-    ));
-    scene.add_instance(coping, planks, Mat4::IDENTITY);
-    for x in [-4.6f32, 4.6] {
-        let pier = scene.add_mesh(kit::block(
-            Vec3::new(x - 0.6, 0.0, -2.6),
-            Vec3::new(x + 0.6, 3.4, -1.8),
-            1.5,
-        ));
-        scene.add_instance(pier, rubble, Mat4::IDENTITY);
-    }
-    let hole = |p: Vec3, n: Vec3, size: f32, rot: f32| Decal {
-        texture: Some(hole_color),
-        normal_map: Some(hole_normal),
-        normal_scale: 1.0,
-        roughness: 0.95,
-        ..Decal::on_surface(p, n, Vec2::splat(size), 0.3, rot)
-    };
-    let mut decals = Vec::new();
-    // Bursts of fire: each hole lands round one of a few impact points,
-    // thick at its middle and thinning out, as a spray of rounds does.
-    let burst = |k: u32, centres: &[(f32, f32)], reach: f32| {
-        let (cx, cy) = centres[(k as usize) % centres.len()];
-        let r = reach * hash2(k as i32, 5, 77).powf(0.7);
-        let a = hash2(k as i32, 6, 77) * std::f32::consts::TAU;
-        (cx + a.cos() * r, cy + a.sin() * r * 0.8)
-    };
-    const WALL: [(f32, f32); 7] = [
-        (-2.7, 1.9),
-        (-1.4, 0.9),
-        (-0.2, 2.1),
-        (0.9, 1.2),
-        (2.2, 2.0),
-        (2.9, 0.7),
-        (-3.2, 0.6),
-    ];
-    const GROUND: [(f32, f32); 4] = [(-3.0, -1.4), (-0.1, -1.5), (2.8, -1.3), (0.2, 0.4)];
-    for k in 0..640u32 {
-        let rot = hash2(k as i32, 9, 77) * std::f32::consts::TAU;
-        let size = 0.12 + 0.1 * hash2(k as i32, 3, 77);
-        if k < 400 {
-            // The wall's face (z = -2.0): seven bursts of holes.
-            let (x, y) = burst(k, &WALL, 0.75);
-            let p = Vec3::new(x.clamp(-3.85, 3.85), y.clamp(0.15, 2.85), -2.0);
-            decals.push(hole(p, Vec3::Z, size, rot));
-        } else {
-            // The flags at its foot: four more.
-            let (x, z) = burst(k, &GROUND, 0.7);
-            decals.push(hole(Vec3::new(x, 0.0, z), Vec3::Y, size, rot));
-        }
-    }
-    // Two large ones on the flags, where the relief reads.
-    decals.push(hole(Vec3::new(-1.4, 0.0, -0.7), Vec3::Y, 1.6, 0.0));
-    decals.push(Decal {
-        normal_scale: 2.0,
-        ..hole(Vec3::new(1.4, 0.0, -0.7), Vec3::Y, 1.6, 0.0)
-    });
-    scene.effects.decals = decals;
-    // Afternoon: the sun 30° up from the left and in front, so the
-    // plaster's relief stays soft and the bursts of holes read first,
-    // while the two large holes on the flags still show lit and shaded rims.
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(-0.62, 0.5, 0.6));
-    scene.lighting.light.cast_shadows = true;
-    scene.frame.camera = Camera {
-        position: Vec3::new(0.4, 1.7, 5.2),
-        target: Vec3::new(0.0, 0.6, -1.2),
-        far: 2500.0,
-        exposure: Exposure::Manual { ev: 0.0 },
-        ..Default::default()
-    };
-    scene
-}
-
-/// A courtyard with scorch marks, a glowing rune circle, cracks up a wall
-/// and a paint splat over the corner where wall meets ground.
-pub fn decals_scene() -> RenderScene {
-    let mut scene = RenderScene::new();
-    terrain(&mut scene, 40.0);
-    let sheet = Some(decal_sheet(&mut scene));
-    let wall = scene.add_mesh(shapes::cuboid(Vec3::new(8.0, 3.0, 0.4)));
-    let plaster = scene.add_material(Material {
-        base_color: [0.82, 0.78, 0.7, 1.0],
-        roughness: 0.9,
-        ..Default::default()
-    });
-    scene.add_instance(
-        wall,
-        plaster,
-        Mat4::from_translation(Vec3::new(0.0, 1.5, -2.2)),
-    );
-    let barrel = scene.add_mesh(shapes::cuboid(Vec3::new(0.6, 0.9, 0.6)));
-    scene.add_instance(
-        barrel,
-        plaster,
-        Mat4::from_translation(Vec3::new(2.4, 0.45, 0.2)),
-    );
-    let up = Vec3::Y;
-    scene.effects.decals = vec![
-        Decal {
-            texture: sheet,
-            uv_rect: DECAL_SCORCH,
-            ..Decal::on_surface(Vec3::new(-1.6, 0.0, 0.6), up, Vec2::splat(2.4), 0.6, 0.3)
-        },
-        Decal {
-            texture: sheet,
-            uv_rect: DECAL_SCORCH,
-            ..Decal::on_surface(Vec3::new(2.2, 0.0, 0.6), up, Vec2::splat(1.8), 0.6, 1.4)
-        },
-        Decal {
-            texture: sheet,
-            uv_rect: DECAL_RUNE,
-            color: [1.0, 1.0, 1.0, 1.0],
-            emissive: Vec3::new(1.5, 3.5, 5.0),
-            roughness: 0.2,
-            ..Decal::on_surface(Vec3::new(0.2, 0.0, 1.6), up, Vec2::splat(2.0), 0.4, 0.0)
-        },
-        Decal {
-            texture: sheet,
-            uv_rect: DECAL_CRACK,
-            ..Decal::on_surface(
-                Vec3::new(-2.0, 1.6, -2.0),
-                Vec3::Z,
-                Vec2::new(2.2, 2.6),
-                0.6,
-                0.2,
-            )
-        },
-        // Projected diagonally into the corner: it covers wall and ground.
-        Decal {
-            texture: sheet,
-            uv_rect: DECAL_PAINT,
-            angle_fade_degrees: 80.0,
-            ..Decal::on_surface(
-                Vec3::new(1.0, 0.05, -1.8),
-                Vec3::new(0.0, 1.0, 1.0),
-                Vec2::splat(1.6),
-                1.4,
-                0.5,
-            )
-        },
-    ];
-    let sun = Vec3::new(0.5, 0.75, 0.6);
-    scene.lighting.light = DirectionalLight {
-        direction_to_light: sun,
-        intensity: 3.0,
-        ..Default::default()
-    };
-    scene.lighting.environment.sky.sun_direction = sun;
-    scene.look.post.bloom = Some(Bloom::default());
-    scene.frame.camera = Camera {
-        position: Vec3::new(0.0, 4.2, 6.2),
-        target: Vec3::new(0.0, 0.4, -0.6),
-        exposure: Exposure::linear(0.9),
-        ..Default::default()
-    };
-    scene
-}

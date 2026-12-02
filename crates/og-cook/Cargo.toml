@@ -149,7 +149,6 @@ og-idl = { path = "../og-idl", optional = true }
 # adapter with pollster.
 og-render = { path = "../og-render" }
 pollster = { workspace = true }
-og-tests = { path = "../og-tests" }
 image = { workspace = true }
 
 [[bin]]

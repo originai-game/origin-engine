@@ -3,7 +3,7 @@
 // status, and `og build --json` with where the build lands. A change to
 // any shape asserted here is a breaking change.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -83,7 +83,8 @@ async function tracedBuild(name: string, deadline: number, ...args: string[]) {
 const lines = (stdout: string) => stdout.split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Record<string, unknown>);
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), "og-json-"));
+  // og reports canonical paths: the temporary directory is a link on macOS (/var to /private/var).
+  root = realpathSync(mkdtempSync(join(tmpdir(), "og-json-")));
   game = join(root, "game");
   const created = Bun.spawnSync(["bun", join(repo, "packages/create/bin/create.ts"), game, "--name", "Json", "--no-prompt"], { cwd: repo, env });
   if (created.exitCode !== 0) throw new Error(new TextDecoder().decode(created.stderr));

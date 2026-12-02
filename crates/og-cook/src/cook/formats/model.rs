@@ -44,6 +44,37 @@ pub struct TextureUse {
     /// another material sample, or two cut-out materials whose cut-offs come
     /// to different bytes, is that many uses, each with its own mips.
     pub cutout: Option<u8>,
+    /// A material's roughness map (`kind linear`): the normal map whose
+    /// levels' spread folds into its roughness mips ([`NormalSpread`]);
+    /// `None` for every other use.
+    pub spread: Option<NormalSpread>,
+}
+
+/// A roughness map's normal map: its material's, sampled at the same uvs
+/// (TEXCOORD_0, one KHR_texture_transform). The spread of each of its levels
+/// folds into the roughness level the renderer samples with it (texture.rs
+/// `cook_roughness`), which carries the material's roughness factor; the
+/// material draws it at factor 1. A material with a normal map and no
+/// roughness map gets one ([`FLAT_PACK`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NormalSpread {
+    /// The normal map's image.
+    pub normal: usize,
+    /// Its `normalTexture.scale`, as f32 bits.
+    pub scale: u32,
+    /// The material's roughness factor, as f32 bits.
+    pub factor: u32,
+}
+
+impl NormalSpread {
+    /// What it adds to its roughness map's id and stamp: the normal map's
+    /// bytes, its scale and the factor.
+    pub(crate) fn key(&self, images: &[Vec<u8>]) -> u64 {
+        let mut bytes = hash_bytes(&images[self.normal]).to_le_bytes().to_vec();
+        bytes.extend_from_slice(&self.scale.to_le_bytes());
+        bytes.extend_from_slice(&self.factor.to_le_bytes());
+        hash_bytes(&bytes)
+    }
 }
 
 /// A material's base colour use's [`TextureUse::cutout`]: for an
@@ -122,6 +153,12 @@ pub struct GltfSource {
     /// packed into one ORM (`R=AO, G=Roughness, B=Metallic`) texture at cook
     /// time.
     pub orm_overrides: Vec<Option<usize>>,
+    /// Per material, the normal map its roughness map folds in
+    /// ([`NormalSpread`]).
+    pub spreads: Vec<Option<NormalSpread>>,
+    /// Per material with a [`NormalSpread`] and no roughness map, the
+    /// [`FLAT_PACK`] image in [`Self::images`] that is its roughness map.
+    pub flat_roughness: Vec<Option<usize>>,
     pub warnings: Vec<String>,
     /// Import-time skin relaxation facts, reported even on incremental cooks.
     pub(crate) skin_relax_notes: Vec<String>,
@@ -554,6 +591,38 @@ pub(crate) fn decode_orm(bytes: &[u8]) -> Result<texture::Image, String> {
     })
 }
 
+/// A white image of a size (`R = AO 1, G = roughness 1, B = metallic 1`),
+/// as the bytes [`GltfSource::images`] holds for it: this mark, then its
+/// width and height (little-endian u32). The roughness map a material with
+/// a normal map and none of its own gets, the normal map's size: its
+/// levels carry the normal map's spread ([`NormalSpread`]).
+pub(crate) const FLAT_PACK: &[u8; 8] = b"og-flat\0";
+
+fn flat_pack(width: u32, height: u32) -> Vec<u8> {
+    let mut out = FLAT_PACK.to_vec();
+    out.extend_from_slice(&width.to_le_bytes());
+    out.extend_from_slice(&height.to_le_bytes());
+    out
+}
+
+/// A [`FLAT_PACK`]'s width and height.
+pub(crate) fn flat_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let rest = bytes.strip_prefix(FLAT_PACK)?;
+    let (w, rest) = rest.split_first_chunk::<4>()?;
+    let h = rest.first_chunk::<4>()?;
+    Some((u32::from_le_bytes(*w), u32::from_le_bytes(*h)))
+}
+
+/// Decodes a [`FLAT_PACK`].
+pub(crate) fn decode_flat(bytes: &[u8]) -> Result<texture::Image, String> {
+    let (width, height) = flat_size(bytes).ok_or("a truncated flat roughness pack")?;
+    Ok(texture::Image {
+        width,
+        height,
+        rgba: vec![255; width as usize * height as usize * 4],
+    })
+}
+
 pub fn load(bytes: &[u8], dir: &Path) -> Result<GltfSource, String> {
     load_with(bytes, &|file| {
         std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))
@@ -626,11 +695,17 @@ pub(crate) fn load_with(
     let mut orm_overrides = Vec::new();
     let mut orm_cache: std::collections::BTreeMap<(usize, usize), usize> =
         std::collections::BTreeMap::new();
+    let mut spreads = Vec::new();
+    let mut flat_roughness = Vec::new();
+    let mut flat_cache: std::collections::BTreeMap<usize, usize> =
+        std::collections::BTreeMap::new();
     for m in doc.materials() {
         let pbr = m.pbr_metallic_roughness();
         let mat_idx = m.index().unwrap_or(0);
         let cutout = cuts_out(&m, m.index().is_some_and(|i| vertex_alpha[i]));
         cutouts.push(cutout);
+        let mat_json = &json["materials"][mat_idx];
+        let mr_tf = ext::transform(&mat_json["pbrMetallicRoughness"]["metallicRoughnessTexture"]);
 
         // Auto-pack separate metallicRoughnessTexture + occlusionTexture into
         // one ORM texture when both use TEXCOORD_0 and matching UV transforms.
@@ -638,16 +713,29 @@ pub(crate) fn load_with(
             .metallic_roughness_texture()
             .map(|t| (t.texture(), t.tex_coord()));
         let ao_info = m.occlusion_texture().map(|t| (t.texture(), t.tex_coord()));
+        // The normal map whose spread its roughness map folds in: one
+        // sampled at the roughness map's uvs, on a lit material.
+        let spread = m.normal_texture().and_then(|n| {
+            let normal_tf = ext::transform(&mat_json["normalTexture"]);
+            let same_uv = n.tex_coord() == 0
+                && mr_info.as_ref().is_none_or(|(_, coord)| *coord == 0)
+                && normal_tf.1.is_none()
+                && mr_tf.1.is_none()
+                && normal_tf.0 == mr_tf.0;
+            (same_uv && !ext::unlit(&json, mat_idx)).then(|| NormalSpread {
+                normal: n.texture().source().index(),
+                scale: n.scale().to_bits(),
+                factor: pbr.roughness_factor().to_bits(),
+            })
+        });
+        spreads.push(spread);
         let mut orm_packed: Option<usize> = None;
         if let (Some((mr_tex, 0)), Some((ao_tex, 0))) = (&mr_info, &ao_info) {
             let mr_img = mr_tex.source().index();
             let ao_img = ao_tex.source().index();
             if mr_img != ao_img {
-                let mat_json = &json["materials"][mat_idx];
-                let mr_tf =
-                    ext::transform(&mat_json["pbrMetallicRoughness"]["metallicRoughnessTexture"]).0;
                 let ao_tf = ext::transform(&mat_json["occlusionTexture"]).0;
-                if mr_tf == ao_tf {
+                if mr_tf.0 == ao_tf {
                     let idx = *orm_cache.entry((mr_img, ao_img)).or_insert_with(|| {
                         images.push(orm_pack(&images[mr_img], &images[ao_img]));
                         images.len() - 1
@@ -657,6 +745,7 @@ pub(crate) fn load_with(
                         image: idx,
                         kind: kind::LINEAR,
                         cutout: None,
+                        spread,
                     };
                     if !textures.contains(&u) {
                         textures.push(u);
@@ -665,37 +754,72 @@ pub(crate) fn load_with(
             }
         }
         orm_overrides.push(orm_packed);
+        // No roughness map of its own: one the normal map's size.
+        let flat = spread.filter(|_| mr_info.is_none()).and_then(|sp| {
+            let at = match flat_cache.get(&sp.normal) {
+                Some(&at) => at,
+                None => {
+                    let normal = &images[sp.normal];
+                    let (w, h) = texture::size(normal)
+                        .or_else(|| texture::decode(normal).ok().map(|i| (i.width, i.height)))?;
+                    images.push(flat_pack(w, h));
+                    flat_cache.insert(sp.normal, images.len() - 1);
+                    images.len() - 1
+                }
+            };
+            let u = TextureUse {
+                image: at,
+                kind: kind::LINEAR,
+                cutout: None,
+                spread: Some(sp),
+            };
+            if !textures.contains(&u) {
+                textures.push(u);
+            }
+            Some(at)
+        });
+        flat_roughness.push(flat);
 
         let ao_kind = match &ao_info {
             Some((t, _)) if !multi_channel_images.contains(&t.source().index()) => kind::SINGLE,
             _ => kind::LINEAR,
         };
+        // An occlusion map that is the roughness map's image is its use.
+        let ao_spread = spread.filter(|_| {
+            matches!((&mr_info, &ao_info), (Some((mr, _)), Some((ao, _)))
+                if mr.source().index() == ao.source().index())
+        });
         let slots = [
             (
                 pbr.base_color_texture()
                     .map(|t| (t.texture(), t.tex_coord())),
                 kind::COLOR,
                 cutout,
+                None,
             ),
             (
                 if orm_packed.is_some() { None } else { mr_info },
                 kind::LINEAR,
                 None,
+                spread,
             ),
             (
                 m.normal_texture().map(|t| (t.texture(), t.tex_coord())),
                 kind::NORMAL,
+                None,
                 None,
             ),
             (
                 m.emissive_texture().map(|t| (t.texture(), t.tex_coord())),
                 kind::COLOR,
                 None,
+                None,
             ),
             (
                 if orm_packed.is_some() { None } else { ao_info },
                 ao_kind,
                 None,
+                ao_spread.filter(|_| ao_kind == kind::LINEAR),
             ),
         ];
         // The physical extensions' textures (`KHR_materials_*`).
@@ -704,12 +828,13 @@ pub(crate) fn load_with(
                 image: t.source().index(),
                 kind: texture_kind(k),
                 cutout: None,
+                spread: None,
             };
             if !textures.contains(&u) {
                 textures.push(u);
             }
         });
-        for (slot, k, cutout) in slots {
+        for (slot, k, cutout, spread) in slots {
             if let Some((t, coord)) = slot {
                 if coord != 0 {
                     warnings.push(format!(
@@ -721,6 +846,7 @@ pub(crate) fn load_with(
                     image: t.source().index(),
                     kind: k,
                     cutout,
+                    spread,
                 };
                 if !textures.contains(&u) {
                     textures.push(u);
@@ -737,6 +863,8 @@ pub(crate) fn load_with(
         textures,
         cutouts,
         orm_overrides,
+        spreads,
+        flat_roughness,
         warnings,
         skin_relax_notes: Vec::new(),
         skin_rig_hash: None,
@@ -958,12 +1086,14 @@ fn plan_model<'a>(
         // on the model (a density is per metre of the model) or
         // it is in a streaming group's pack.
         let shared = !grouped && texture_desc.is_empty();
+        let spread = u.spread.map(|sp| sp.key(&g.images));
         let id = if shared {
             crate::runtime::gltf_texture_id(
                 u64::from_le_bytes(image_hash),
                 u.kind,
                 stream_textures,
                 u.cutout,
+                spread,
             )
         } else {
             format!("{}#tex{i}", s.rel)
@@ -982,6 +1112,12 @@ fn plan_model<'a>(
                 parts.push(b"cutout");
                 parts.push(std::slice::from_ref(c));
             }
+            // A roughness map folds its normal map's spread in.
+            let spread = spread.map(u64::to_le_bytes);
+            if let Some(sp) = &spread {
+                parts.push(b"spread");
+                parts.push(sp);
+            }
             if !word.is_empty() {
                 parts.push(word);
             }
@@ -989,7 +1125,7 @@ fn plan_model<'a>(
         };
         let not_split =
             stream_textures.then(|| not_split(&g.images[u.image], u.kind, group_of.get(&s.rel)));
-        let gltf_texture = |split| Box::new(GltfTextureJob(s, u.image, u.kind, u.cutout, split));
+        let gltf_texture = |split| Box::new(GltfTextureJob(s, u.clone(), split));
         match not_split {
             Some(None) => {
                 let mips = st(b"mips");
@@ -1430,47 +1566,81 @@ impl Job for AnimationJob<'_> {
     }
 }
 
-/// One image a model embeds, cooked as a texture.
-struct GltfTextureJob<'a>(&'a Source, usize, u32, Option<u8>, Split);
+/// One image a model embeds, cooked as a texture: its use.
+struct GltfTextureJob<'a>(&'a Source, TextureUse, Split);
+
+/// Image `image` of model `s` as its texture of kind `k` cooks: decoded,
+/// held to the art contract (unless the model opts out) and, sampled across
+/// its uv square as a mesh's is, resampled to whole 4x4 blocks
+/// ([`texture::whole_blocks`]; a model that opts out of conformance keeps
+/// its size, and the cook report says what that costs): the image, its
+/// kind, whether it has mips, and the report's lines.
+fn gltf_image(
+    s: &Source,
+    options: &super::CookOptions,
+    id: &str,
+    image: usize,
+    k: u32,
+) -> Result<(texture::Image, u32, bool, Vec<String>), CookError> {
+    let g = s.gltf.as_ref().expect("loaded");
+    let img = texture::decode(&g.images[image])
+        .map_err(|e| CookError(format!("{id}: image {image}: {e}")))?;
+    let mut notes = Vec::new();
+    let mut mips = options.texture.mipmaps;
+    let off = conform_off(s, options) || super::own_conform_off(s).is_some();
+    let (img, k) = match options.mesh.conform.as_ref().filter(|_| !off) {
+        Some(c) => {
+            let mapping = conform::mesh::TextureMapping::of(g, image, img.width, img.height);
+            let (img, k, m, note) = conform::mesh::texture(c, Some(&mapping), img, k, mips);
+            mips = m;
+            notes.extend(note.map(|n| format!("{id}: {n}")));
+            (img, k)
+        }
+        None => (img, k),
+    };
+    if off {
+        return Ok((img, k, mips, notes));
+    }
+    let (img, note) = texture::whole_blocks(img, k);
+    notes.extend(note.map(|n| format!("{id}: {n}")));
+    Ok((img, k, mips, notes))
+}
 
 impl Job for GltfTextureJob<'_> {
     fn cook(&self, p: &Planned, ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
-        let GltfTextureJob(s, image, k, cutout, split) = self;
+        let GltfTextureJob(s, u, split) = self;
         let Exec { options, .. } = ex;
         let id = p.id.strip_suffix("#mips").unwrap_or(&p.id);
         let cook = |stamp| {
-            let g = s.gltf.as_ref().expect("loaded");
-            let img = texture::decode(&g.images[*image])
-                .map_err(|e| CookError(format!("{id}: image {image}: {e}")))?;
-            let mut notes = vec![format!(
-                "{id}: {}x{} image {image}{}",
-                img.width,
-                img.height,
-                cutout
-                    .map(|c| format!(
-                        " (cut-out at alpha {c}: an alpha-tested material's base colour)"
-                    ))
-                    .unwrap_or_default()
-            )];
+            let (img, k, mips, mut notes) = gltf_image(s, options, id, u.image, u.kind)?;
+            notes.insert(
+                0,
+                format!(
+                    "{id}: {}x{} image {}{}",
+                    img.width,
+                    img.height,
+                    u.image,
+                    u.cutout
+                        .map(|c| format!(
+                            " (cut-out at alpha {c}: an alpha-tested material's base colour)"
+                        ))
+                        .unwrap_or_default()
+                ),
+            );
             let mut t = options.texture.clone();
-            t.cutout = *cutout;
-            let (img, k) = match options
-                .mesh
-                .conform
-                .as_ref()
-                .filter(|_| !conform_off(s, options))
-            {
-                Some(c) => {
-                    let mapping =
-                        conform::mesh::TextureMapping::of(g, *image, img.width, img.height);
-                    let (img, k, mips, note) =
-                        conform::mesh::texture(c, Some(&mapping), img, *k, t.mipmaps);
-                    t.mipmaps = mips;
-                    notes.extend(note.map(|n| format!("{id}: {n}")));
-                    (img, k)
-                }
-                None => (img, *k),
-            };
+            t.cutout = u.cutout;
+            t.mipmaps = mips;
+            if let Some(sp) = u.spread {
+                let (normal, ..) = gltf_image(s, options, id, sp.normal, kind::NORMAL)?;
+                let scale = f32::from_bits(sp.scale);
+                let factor = f32::from_bits(sp.factor);
+                return texture::cook_roughness(&img, &normal, scale, factor, &t, stamp).map(
+                    |(b, note)| {
+                        notes.push(format!("{id}: image {}'s normal map: {note}", sp.normal));
+                        (b, notes)
+                    },
+                );
+            }
             if t.cutout.is_some() && t.mipmaps && (t.force_toktx || !cfg!(feature = "basis")) {
                 notes.push(format!(
                         "{id}: a cut-out with toktx's own mips (the basis-universal encoder, og-cook's `basis` \
@@ -1479,20 +1649,20 @@ impl Job for GltfTextureJob<'_> {
             }
             texture::cook(&img, k, &t, stamp).map(|b| (b, notes))
         };
-        texture::split_texture(s, *image, split, p, cook)
+        texture::split_texture(s, u.image, split, p, cook)
     }
 
     fn action(&self) -> Action<'_> {
-        let GltfTextureJob(s, image, ..) = self;
+        let GltfTextureJob(s, u, _) = self;
         Action::Input(
-            s.gltf.as_ref().expect("parsed model").images[*image].as_slice(),
+            s.gltf.as_ref().expect("parsed model").images[u.image].as_slice(),
             true,
         )
     }
     fn cost(&self, options: &super::CookOptions) -> u64 {
-        let GltfTextureJob(s, image, k, ..) = self;
-        let bytes = &s.gltf.as_ref().expect("parsed model").images[*image];
-        texture::encode_cost(bytes, *k, &options.texture)
+        let GltfTextureJob(s, u, _) = self;
+        let bytes = &s.gltf.as_ref().expect("parsed model").images[u.image];
+        texture::encode_cost(bytes, u.kind, &options.texture)
     }
 }
 

@@ -8,16 +8,10 @@
 //! silhouettes on composite onto the full-resolution HDR target.
 
 use crate::deferred::{Deferred, Sampled};
+use crate::particles::KEEP_ALPHA;
 use std::sync::Mutex;
 
 pub(crate) const FX_UPSAMPLE_WGSL: &str = wgsl!("fx_upsample.wgsl");
-
-/// Keeps the HDR target's alpha (`tonemapped` mask) untouched.
-const KEEP_ALPHA: wgpu::BlendComponent = wgpu::BlendComponent {
-    src_factor: wgpu::BlendFactor::Zero,
-    dst_factor: wgpu::BlendFactor::One,
-    operation: wgpu::BlendOperation::Add,
-};
 
 /// Premultiplied radiance + transmittance composite (`C + hdr * T`).
 const COMPOSITE_BLEND: wgpu::BlendState = wgpu::BlendState {
@@ -37,8 +31,10 @@ pub(crate) struct HalfResFx {
     upsample_layout: wgpu::BindGroupLayout,
     downsample: Deferred<wgpu::RenderPipeline>,
     pub(crate) upsample: Sampled<wgpu::RenderPipeline>,
+    /// The composite with the reactive target beside the HDR one.
+    upsample_marked: Deferred<wgpu::RenderPipeline>,
+    /// Their mark in the reactive target (post/reactive.rs).
     reactive: Deferred<wgpu::RenderPipeline>,
-    reactive_overwrite: Deferred<wgpu::RenderPipeline>,
     downsample_cache: Mutex<Option<(DownsampleKey, wgpu::BindGroup)>>,
     upsample_cache: Mutex<Option<(UpsampleKey, wgpu::BindGroup)>>,
 }
@@ -113,7 +109,7 @@ impl HalfResFx {
         });
         let upsample = {
             let (device, pl, module) = (device.clone(), upsample_pl.clone(), module.clone());
-            Sampled::anywhere(samples, move |samples| {
+            let make = move |samples| {
                 crate::hdr_pipeline(
                     &device,
                     crate::HdrPipeline {
@@ -131,15 +127,26 @@ impl HalfResFx {
                         samples,
                     },
                 )
-            })
+            };
+            let marked = make.clone();
+            (
+                Sampled::anywhere(samples, make),
+                // Its twin with the reactive target, writing the coverage
+                // and the light the effects leave (post/reactive.rs).
+                Deferred::anywhere(move || {
+                    use crate::post::reactive::{MARKED, MARKS_ALL};
+                    marked(1 | MARKED | MARKS_ALL)
+                }),
+            )
         };
-        let make_reactive = |label: &'static str, blend: Option<wgpu::BlendState>| {
+        let (upsample, upsample_marked) = upsample;
+        let reactive = {
             let (device, pl, module) = (device.clone(), upsample_pl.clone(), module.clone());
             Deferred::anywhere(move || {
                 crate::traffic::create_render_pipeline(
                     &device,
                     &wgpu::RenderPipelineDescriptor {
-                        label: Some(label),
+                        label: Some("fx half reactive"),
                         layout: Some(&pl),
                         vertex: wgpu::VertexState {
                             module: module.get(),
@@ -148,17 +155,15 @@ impl HalfResFx {
                             buffers: &[],
                         },
                         primitive: wgpu::PrimitiveState::default(),
-                        depth_stencil: None,
+                        depth_stencil: Some(crate::post::reactive::depth(
+                            wgpu::CompareFunction::Always,
+                        )),
                         multisample: wgpu::MultisampleState::default(),
                         fragment: Some(wgpu::FragmentState {
                             module: module.get(),
                             entry_point: Some("fs_reactive"),
                             compilation_options: Default::default(),
-                            targets: &[Some(wgpu::ColorTargetState {
-                                format: crate::oit::REVEAL_FORMAT,
-                                blend,
-                                write_mask: wgpu::ColorWrites::ALL,
-                            })],
+                            targets: &crate::post::reactive::target(),
                         }),
                         multiview_mask: None,
                         cache: crate::pipeline_cache::of(&device).as_ref(),
@@ -166,25 +171,13 @@ impl HalfResFx {
                 )
             })
         };
-        let reactive = make_reactive(
-            "fx half reactive",
-            Some(wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::Zero,
-                    dst_factor: wgpu::BlendFactor::Src,
-                    operation: wgpu::BlendOperation::Add,
-                },
-                alpha: KEEP_ALPHA,
-            }),
-        );
-        let reactive_overwrite = make_reactive("fx half reactive (overwrite)", None);
         HalfResFx {
             downsample_layout,
             upsample_layout,
             downsample,
             upsample,
+            upsample_marked,
             reactive,
-            reactive_overwrite,
             downsample_cache: Mutex::new(None),
             upsample_cache: Mutex::new(None),
         }
@@ -194,7 +187,6 @@ impl HalfResFx {
         crate::deferred::Start::start(&self.downsample);
         crate::deferred::Start::start(&self.upsample);
         crate::deferred::Start::start(&self.reactive);
-        crate::deferred::Start::start(&self.reactive_overwrite);
     }
 
     pub(crate) fn set_samples(&self, samples: u32) {
@@ -292,7 +284,8 @@ impl HalfResFx {
     }
 
     /// Composites half-res `fx_half` onto the active HDR render pass using
-    /// depth-aware bilateral weights against `full_depth` and `half_depth`.
+    /// depth-aware bilateral weights against `full_depth` and `half_depth`;
+    /// `marked`: a pass with the reactive target, which it marks.
     pub(crate) fn composite(
         &self,
         device: &wgpu::Device,
@@ -300,8 +293,13 @@ impl HalfResFx {
         full_depth: &wgpu::TextureView,
         fx_half: &wgpu::TextureView,
         half_depth: &wgpu::TextureView,
+        marked: bool,
     ) -> u32 {
-        let Some(pipeline) = self.upsample.get() else {
+        let Some(pipeline) = (if marked {
+            self.upsample_marked.get()
+        } else {
+            self.upsample.get()
+        }) else {
             return 0;
         };
         let group = self.upsample_group(device, full_depth, fx_half, half_depth);
@@ -311,48 +309,21 @@ impl HalfResFx {
         1
     }
 
-    /// Multiplies half-res soft FX reactivity into `target` (`oit.reveal` when
-    /// `clear == false`, or `fx.reactive` cleared to `(1, 1)` when `clear == true`)
-    /// so TAA and FSR 3.1 suppress ghosting over fast additive/soft FX.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn encode_reactive(
+    /// Marks the half-resolution effects in the open reactive pass
+    /// (post/reactive.rs) from `fx_half`, upsampled as the composite does;
+    /// its group 0 is left as this.
+    pub(crate) fn draw_reactive(
         &self,
         device: &wgpu::Device,
-        encoder: &mut crate::Encoder,
+        pass: &mut wgpu::RenderPass<'_>,
         full_depth: &wgpu::TextureView,
         fx_half: &wgpu::TextureView,
         half_depth: &wgpu::TextureView,
-        target: &wgpu::TextureView,
-        clear: bool,
     ) -> u32 {
-        let Some(pipeline) = (if clear {
-            self.reactive_overwrite.get()
-        } else {
-            self.reactive.get()
-        }) else {
+        let Some(pipeline) = self.reactive.get() else {
             return 0;
         };
         let group = self.upsample_group(device, full_depth, fx_half, half_depth);
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("fx half reactive"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: if clear {
-                        wgpu::LoadOp::DontCare(unsafe { wgpu::LoadOpDontCare::enabled() })
-                    } else {
-                        wgpu::LoadOp::Load
-                    },
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);

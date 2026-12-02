@@ -135,13 +135,13 @@ pub enum Antialias {
     off,
     /// 4x MSAA (what tier resolves to in a 2D project): sharp sprites and text, no temporal blur; FXAA where the HDR format cannot be multisampled.
     msaa4,
-    /// Temporal antialiasing (what tier resolves to in a 3D project): a sub-pixel jitter per frame and a reprojected history; converges over about eight frames. RenderOptions.taaHistory and taaSharpen refine it.
+    /// Temporal antialiasing (what tier resolves to in a 3D project): a sub-pixel jitter per frame and a reprojected history; converges over about eight frames. The history is resampled with a Catmull-Rom filter, which keeps it sharp under motion; RenderOptions.taaSharpen sharpens after it.
     taa,
     /// FXAA: one full-screen pass over the tonemapped image (the overlay stays sharp), no extra samples and nothing to converge; softer than MSAA on fine texture.
     fxaa,
     /// SMAA 1x high preset: perceptual luma edges, area/search weights and neighbourhood blending over the tonemapped image; the overlay stays sharp. No jitter or history; an alternative to TAA, not combined with TAAU.
     smaa,
-    /// SMAA temporal 2x: two quarter-pixel-jittered SMAA frames, reprojected with the engine's camera and object velocity and neighbourhood rejection. Exclusive of TAA, TAAU and MSAA; render scale uses spatial upscaling, and taaHistory and taaSharpen do not apply.
+    /// SMAA temporal 2x: two quarter-pixel-jittered SMAA frames, reprojected with the engine's camera and object velocity and neighbourhood rejection. Exclusive of MSAA, and taaSharpen does not apply. Below render scale 1 two frames reconstruct nothing the scene was not drawn at, so the frame then resolves as under taa, with RenderSettings.upscaler.
     smaaT2x,
 }
 
@@ -165,17 +165,9 @@ pub enum DisplayOutput {
     srgb,
 }
 
-/// How TAA resamples its history each frame, as og-render's TaaHistory.
-pub enum TaaHistory {
-    /// One bilinear tap: cheap, slightly soft while the camera moves.
-    bilinear,
-    /// A Catmull-Rom filter over 4x4 texels (9 taps): the history stays sharp under camera motion.
-    catmullRom,
-}
-
-/// The temporal resolve under TAA (RenderSettings.upscaler), as og-render's Upscaler: what turns the jittered frame, drawn at the render scale, into the output. RenderCapabilities.upscalers names the ones this device draws. Without TAA neither runs: the frame is scaled bilinearly.
+/// The temporal resolve under TAA (RenderSettings.upscaler), as og-render's Upscaler: what turns the jittered frame, drawn at the render scale, into the output. RenderCapabilities.upscalers names the ones this device draws. Without TAA or SMAA T2x neither runs: the frame is scaled bilinearly.
 pub enum Upscaler {
-    /// The engine's TAA resolve with temporal upscaling: one pass, a neighbourhood clamp of the history and the RenderOptions.taaHistory filter, then the tonemap's sharpening at RenderOptions.taaSharpen.
+    /// The engine's TAA resolve with temporal upscaling: one pass, a neighbourhood clamp of the history and its Catmull-Rom resampling, then the tonemap's sharpening at RenderOptions.taaSharpen.
     taau,
     /// AMD FidelityFX Super Resolution 3.1's upscaler (MIT), in fp32 without subgroups so it runs alike on every host: depth-based disocclusion, thin-geometry locks, luma instability, Lanczos upsampling, then the tonemap's sharpening at taaSharpen's strength; transparent surfaces feed its reactive mask.
     fsr3,
@@ -255,8 +247,6 @@ pub struct RenderOptions {
     #[og::group("Antialiasing")]
     /// The antialiasing method; left out, tier (4x MSAA in a 2D project, TAA in a 3D one).
     pub antialias: Antialias,
-    /// With TAA: how the history is resampled.
-    pub taaHistory: TaaHistory,
     /// With TAA: contrast-adaptive sharpening in the tonemap, after depth of field and motion blur, 0 (none) to 1; the stronger of it and the post effects' sharpen applies. It never pushes a pixel past its neighbours' range.
     #[og::min(0)]
     #[og::max(1)]
@@ -849,7 +839,7 @@ pub struct SpotLight {
 pub enum ToneMapping {
     /// ACES (the fitted filmic curve), as three.js ACESFilmicToneMapping.
     aces,
-    /// AgX (Blender 4's and three.js AgXToneMapping's fit, base look): bright saturated lights go to white instead of skewing hue, and keep their hue further up than under ACES.
+    /// AgX (Blender 4's and three.js AgXToneMapping's fit) with Blender's Punchy look, the default: a film's contrast and colour, and bright saturated lights go to white instead of skewing hue, keeping their hue further up than under ACES. Middle grey is darker than under ACES; auto exposure's key is set for it.
     agx,
     /// No curve: the exposed linear colour is clamped to 0..1, so 2D colours come out exactly as authored at exposure 1 (the same as toneMapped false).
     none,
@@ -942,7 +932,7 @@ pub struct RenderSettings {
     #[og::max(2)]
     pub bloomContrast: f32,
     #[og::group("Exposure and tone mapping")]
-    /// Meter every frame to a key that follows its brightness (middle grey for a daylit view), then apply Camera.exposure as compensation. With both adapt speeds 0 the exposure is the frame's own; otherwise it adapts from the exposure metered on the first frame after the first tick, so hosts draw alike.
+    /// Meter every frame to a key that follows its brightness, as an eye that adapts part of the way: a clear noon at about the exposure its lights are made for, a dim interior or a moonlit night opened up by about half of how much darker it is (so it stays darker than a day), a brighter view closed down in part. Camera.exposure applies as compensation. With both adapt speeds 0 the exposure is the frame's own; otherwise it adapts from the exposure metered on the first frame after the first tick, so hosts draw alike.
     #[og::default(true)]
     pub autoExposure: bool,
     /// The least exposure auto exposure applies, in stops (EV: the image times 2^EV, Camera.exposure's compensation included): a very bright view is darkened no further.
@@ -957,14 +947,35 @@ pub struct RenderSettings {
     #[og::max(20)]
     #[og::tunable]
     pub autoExposureMax: f32,
-    /// How fast auto exposure rises when the view gets darker, in EV per second of game time: each drawn frame moves it by at most the speed times the ticks since the last drawn frame, never by the wall clock; 0 is instant. Snapshots and probe sweeps carry the adapted exposure.
+    /// The darkest share of the frame auto exposure leaves out of its meter, 0 to 1: with autoExposureHigh a window over the pixels from darkest to brightest whose mean log luminance it meters. The defaults, 0.1 and 0.95, leave the darkest tenth and the brightest twentieth out, so a muzzle flash or the sun's disc does not darken the frame; 0 and 1 meter every pixel; a window holding nothing (autoExposureHigh not past it) meters them all.
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub autoExposureLow: f32,
+    /// Where the brightest share auto exposure leaves out of its meter starts, autoExposureLow to 1 (see autoExposureLow).
+    #[og::default(0.95)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub autoExposureHigh: f32,
+    /// How much less auto exposure's meter counts the frame's edges than its middle, 0 (every pixel alike) to 1 (the edges' midpoints and the corners not at all), falling with the square of the distance from the middle. The default, 0.5, meters the middle, where the subject is, more than a wide sky along the top.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub autoExposureCentre: f32,
+    /// How fast auto exposure rises when the view gets darker, in EV per second of game time: each drawn frame moves it by at most the speed times the ticks since the last drawn frame, never by the wall clock, easing in over the last 1.5 EV (exponentially, so it settles without a visible stop); 0 is instant. Snapshots and probe sweeps carry the adapted exposure.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(100)]
     #[og::unit(evPerSecond)]
     #[og::tunable]
     pub adaptSpeedUp: f32,
-    /// How fast auto exposure falls when the view gets brighter, in EV per second of game time; 0 is instant.
+    /// How fast auto exposure falls when the view gets brighter, in EV per second of game time, easing in as adaptSpeedUp does; 0 is instant.
     #[og::default(3)]
     #[og::min(0)]
     #[og::max(100)]
@@ -1063,7 +1074,7 @@ pub struct RenderSettings {
     #[og::min(0)]
     #[og::max(32)]
     pub ssrStepScale: f32,
-    /// Fog.volumetric's samples along each view ray times this: the froxel grid's 64 slices deep (8 to 256), or the raymarch's 24 steps per pixel (4 to 96) where the renderer draws one (RenderCapabilities.volumetricFog). Changing it makes the grid again at the next frame.
+    /// Fog.volumetric's samples along each view ray times this: the froxel grid's 64 slices deep (8 to 256), its froxels across and down finer by the scale's square root (12 frame pixels a froxel at 1, 17 at 0.5, 10 from 2; the grid follows the frame's size), or the raymarch's 24 steps per pixel (4 to 96) where the renderer draws one (RenderCapabilities.volumetricFog). Changing it makes the grid again at the next frame.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(4)]
@@ -1076,6 +1087,29 @@ pub struct RenderSettings {
     /// Under TAA, the temporal resolve from the render scale (DisplaySettings.renderScale) to the output: auto (the default and medium: fsr3 below scale 1, taau at it), taau (low) or fsr3 (high). A device lacking fsr3 (RenderCapabilities.upscalers) draws taau. Switching restarts the history.
     #[og::default(auto)]
     pub upscaler: Upscaler,
+    /// The most samples a material map's anisotropic filter takes (1 to 16; 1 is trilinear): fewer blur a surface seen at a grazing angle sooner, for less texture bandwidth. Low sets 4; medium, high and the default 16. A device that filters no anisotropy (a software rasterizer) takes 1 whatever this says. Changing it remakes the materials' bindings next frame.
+    #[og::default(16)]
+    #[og::min(1)]
+    #[og::max(16)]
+    pub maxAnisotropy: u32,
+    /// og.Clouds' samples along each view ray through a layer times this: 48 at 1 (8 to 256), the rain shafts' 12 (6 to 32), and towards the sun from each: 5 at 1 (2 to 6). Low sets 0.5 (3 towards the sun), high 1.5 (6). More is smoother in thin and far cloud and shades each billow by the next more finely, at a higher GPU time.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(5)]
+    pub cloudStepScale: f32,
+    /// At most this many of og.Clouds' volumetric layers are drawn (1 or 2): the low one kept, else the middle one; the high sheet is always drawn. Low sets 1.
+    #[og::default(2)]
+    #[og::min(1)]
+    #[og::max(2)]
+    pub cloudLayers: u32,
+    /// og.Clouds' fine work: the detail in the light near the eye, more of it towards a low sun, the cloud map read smoothly near the eye, the cirrus' finest fibres. Low disables it.
+    #[og::default(true)]
+    pub cloudDetail: bool,
+    /// og.PhysicalSky's air between the camera and the scene (its aerial perspective) times this: the volume it is drawn from 32 slices deep at 1 (8 to 128), and where no volume is drawn (planar reflections, reflection probes, views, and devices without compute or the depth prepass, RenderCapabilities) the most samples along each pixel's ray, 6 at 1 (2 to 16). Low sets 0.5, high 2. More draws the air's light finer in depth and towards the sun at a higher GPU time; fewer may band it on far slopes.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(4)]
+    pub airStepScale: f32,
     #[og::group("Interpolation")]
     /// Draw what moves between the last two ticks: a frame between ticks blends entities, og.Camera and skinned joints from the tick before the last to the last, showing the world up to one tick late. Frames on a tick boundary, screenshots and captures draw the last tick. Presentation only.
     #[og::default(true)]

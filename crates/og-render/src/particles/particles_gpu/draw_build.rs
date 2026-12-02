@@ -22,8 +22,65 @@ pub(super) fn billboard_crop(
     e.texture.map_or(FULL_UV, |t| texture_bounds(t.index()))
 }
 
-/// Whether a 3D billboard system qualifies for the half-resolution soft pass
-/// (4x fillrate reduction on large soft clouds/fireballs with bilateral upsample).
+/// The least share of the view's height one particle of a half-resolution
+/// system spans at its largest: below it a quad is too small to lose half
+/// its resolution unseen.
+const HALF_RES_SIZE: f32 = 0.04;
+/// The least screen a half-resolution system's particles cover together,
+/// in squares of the view's height: below it the full-resolution fill
+/// costs too little to be worth the pass.
+const HALF_RES_COVER: f32 = 0.15;
+
+/// How much of the view a system's particles cover: one particle's largest
+/// side as a share of the view's height at the emitter's depth, and how
+/// many particles there are (live, or at most).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Cover {
+    pub share: f32,
+    pub count: u32,
+}
+
+/// The [`Cover`] of `count` particles of `e` placed by `transform` at view
+/// depth `depth` in the scene's camera.
+pub(super) fn cover(
+    scene: &RenderScene,
+    e: &ParticleEmitter,
+    transform: Mat4,
+    depth: f32,
+    count: u32,
+) -> Cover {
+    let peak =
+        |c: &crate::particles::Curve| c.keys.iter().map(|k| k.1.abs()).fold(0.0_f32, f32::max);
+    let side = e.size[0].abs().max(e.size[1].abs())
+        * peak(&e.size_over_life).max(e.height_over_life.as_ref().map_or(0.0, peak))
+        * crate::particles::transform_scale(transform);
+    let view = match scene.frame.camera.projection {
+        crate::Projection::Orthographic { height } => height.abs(),
+        crate::Projection::Perspective { fov_y_degrees }
+        | crate::Projection::PerspectiveShifted { fov_y_degrees, .. } => {
+            2.0 * depth.max(scene.frame.camera.near.max(1e-3))
+                * (fov_y_degrees.to_radians() * 0.5).tan()
+        }
+    };
+    Cover {
+        share: if side.is_finite() {
+            side / view.max(1e-6)
+        } else {
+            0.0
+        },
+        count,
+    }
+}
+
+/// Whether a 3D system draws in the half-resolution pass (`fx.half`: a
+/// quarter of the fill, composited onto the full resolution against the
+/// depth): the engine's choice for large, low-detail billboards. A
+/// camera-facing billboard without an effect hook, additive or (where the
+/// main pass has no order-independent transparency for it) alpha, whose
+/// particles are each at least [`HALF_RES_SIZE`] of the view's height and
+/// together cover [`HALF_RES_COVER`] of it. Whether it fades softly
+/// against the depth is apart from this: one without a soft distance is
+/// hidden behind the half-resolution depth outright (`particle_soft`).
 /// Uses `main_oit_capable` (not `oit_order_free`) so alpha billboards do not
 /// double-draw in both OIT and half-res when reflection probes or secondary views exist.
 pub(super) fn qualifies_half_res(
@@ -31,16 +88,34 @@ pub(super) fn qualifies_half_res(
     kind: DrawKind,
     blend: ParticleBlend,
     look: Look,
-    soft: f32,
+    align: ParticleAlign,
+    cover: Cover,
     main_oit_capable: bool,
 ) -> bool {
     scene.frame.debug == crate::DebugView::None
-        && scene.frame.quality.soft_particles
         && kind == DrawKind::Billboard
         && look.hook.is_none()
-        && soft >= 0.25
+        && !matches!(align, ParticleAlign::Velocity { .. })
+        && cover.share >= HALF_RES_SIZE
+        && cover.count as f32 * cover.share * cover.share >= HALF_RES_COVER
         && (blend == ParticleBlend::Additive
             || (blend == ParticleBlend::Alpha && !main_oit_capable))
+}
+
+/// The box a system's particles are drawn in, from `b`, the box they stay
+/// in at the tick: a local-space system's moves with its emitter's drawn
+/// place (`b` is round the emitter, whatever its turn).
+pub(super) fn drawn_bound(
+    e: &ParticleEmitter,
+    sys: &ParticleSystem,
+    drawn: Mat4,
+    b: (Vec3, Vec3),
+) -> (Vec3, Vec3) {
+    if e.space != SimulationSpace::Local || drawn == sys.transform {
+        return b;
+    }
+    let d = drawn.w_axis.truncate() - sys.transform.w_axis.truncate();
+    (b.0.min(b.0 + d), b.1.max(b.1 + d))
 }
 
 /// The effect material an emitter's particles of `kind` draw with.
@@ -125,9 +200,13 @@ pub(super) struct ChildDrawArgs<'a> {
     pub child_idx: usize,
     pub ce: &'a ParticleEmitter,
     pub seed: u32,
+    /// The drawn instant ([`ParticleSystem::present_seconds`]).
+    pub present: f32,
     pub depth: f32,
     pub layers: u32,
     pub slots: [std::ops::Range<u32>; 2],
+    /// Its particles: live, or at most.
+    pub count: u32,
     pub source: VertexSource,
     pub bound: Option<(Vec3, Vec3)>,
     pub main_oit_capable: bool,
@@ -173,6 +252,7 @@ pub(super) fn push_child_draw(
     let entry = emitter_draw_gpu(
         ce,
         Mat4::IDENTITY,
+        args.present,
         args.sys.tint,
         args.sys.hue,
         crate::particles::child_seed(args.seed, args.child_idx),
@@ -200,7 +280,15 @@ pub(super) fn push_child_draw(
         },
         effect: ceffect,
         look: clook,
-        half_res: qualifies_half_res(scene, ckind, cblend, clook, csoft, args.main_oit_capable),
+        half_res: qualifies_half_res(
+            scene,
+            ckind,
+            cblend,
+            clook,
+            ce.align,
+            cover(scene, ce, args.sys.transform, args.depth, args.count),
+            args.main_oit_capable,
+        ),
     });
     Ok(())
 }

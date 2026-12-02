@@ -12,6 +12,14 @@ pub enum StateWhen {
     exit,
 }
 
+/// Where in the tick a system runs. Each phase orders its systems by declaration, then `after`/`before`.
+pub enum SystemPhase {
+    /// Gameplay: after og.input reads the tick's actions and og.ui.begin opens the UI frame, before the engine animates, simulates and steps og.physics. Where other modules say "the game's systems", they mean these.
+    update,
+    /// After og.physics has stepped the world and moved its character controllers, so the tick's final poses are read: cameras and whatever follows a body. Before og.camera applies rails, zones, virtual cameras and shake, og.ui.end lays out the UI and og.audio runs. What it asks of the engine's earlier systems (animation parameters, forces, damage) takes effect the next tick.
+    late,
+}
+
 /// A state machine (GameDesc.states): a name and the values it moves between; it holds one at a time, and world.setState moves it as the next tick begins. Its value is world state: saves, the hash and replays carry it.
 pub struct StateDesc {
     /// Its unique name.
@@ -40,9 +48,11 @@ pub struct SystemDesc {
     pub writes: List<OneOf<AnyReflected, AnyEvent>>,
     /// Components a matched entity must not have.
     pub without: List<AnyComponent>,
-    /// Names of systems that must run before this one.
+    /// Its phase: update (the default) or late, after og.physics.
+    pub phase: SystemPhase,
+    /// Names of the game's systems that must run before this one: of its phase, or update ones for a late system.
     pub after: List<String>,
-    /// Names of systems that must run after this one.
+    /// Names of the game's systems that must run after this one: of its phase, or late ones for an update system.
     pub before: List<String>,
     /// Change filters: components (required, as reads) whose value changed since the system last ran, compared after each system and hook for its writes, as each tick begins for those between ticks: counted in system runs, never by a clock, so saves and replays carry it. Passing rows: ArchetypeView.rows.
     pub changed: List<AnyComponent>,

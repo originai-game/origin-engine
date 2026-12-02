@@ -134,8 +134,9 @@ fn component_read<T>(
 /// og.transform.matrixWorld: the entity's og.Transform composed down its
 /// og.Parent chain, a bone attachment's posed frame included, as it stands.
 pub fn og_transform_matrix_world(world: u32, entity_id: f64) -> Result<glam::Mat4, String> {
-    // world.get's live-entity and read-access checks, on og.Transform.
-    og_world_get(world, entity_id, "og.Transform".into())?;
+    // world.get's live-entity and read-access checks, on og.Transform; its
+    // fields are not decoded.
+    component_read(world, entity_id, "og.Transform", |_, _| Ok(()))?;
     let e = entity(entity_id)?;
     if let Some(f) = running(world) {
         // SAFETY: the frame is published while its system runs.

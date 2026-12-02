@@ -19,7 +19,7 @@
 //! and compares the frame only.
 
 use og_render::{RenderTarget, Renderer};
-use og_tests::scenes;
+use og_tests::registry;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -147,11 +147,11 @@ fn perf_of(scene: &str, capture: bool) -> (f64, String) {
             "perf tests measure release builds: cargo test -p og-tests --release -- --ignored perf"
         );
     }
-    let mut built = scenes::build(scene).expect("scene");
+    let mut built = registry::build(scene).expect("scene");
     let mut renderer = Renderer::new_blocking(&built.desc).expect("renderer");
     let info = renderer.info().clone();
     let mut frame = 0u32;
-    let mut render = |renderer: &mut Renderer, built: &mut scenes::GfxScene| {
+    let mut render = |renderer: &mut Renderer, built: &mut registry::GfxScene| {
         if let Some(update) = built.update {
             update(&mut built.scene, frame);
         }
@@ -275,7 +275,7 @@ fn perf_spheres_20k() {
 #[test]
 #[ignore = "requires GPU; perf"]
 fn perf_spheres_20k_moving() {
-    perf("spheres-20k-moving");
+    perf("spheres-20k@moving");
 }
 
 /// The M3 budget: 20,000 moving sprites in at most 2 ms on the M4 Pro.
@@ -369,7 +369,7 @@ fn clock_ms() -> f64 {
 /// the frames before it (lavapipe does, for seconds) would otherwise put
 /// their GPU time in the CPU's stages.
 fn profile(scene: &str) {
-    let mut built = scenes::build(scene).expect("scene");
+    let mut built = registry::build(scene).expect("scene");
     let mut renderer = Renderer::new_blocking(&built.desc).expect("renderer");
     renderer.set_clock(Some(clock_ms));
     let frames = 60u32;
@@ -454,19 +454,19 @@ fn crowd(scene: &str) {
 #[test]
 #[ignore = "requires GPU; perf"]
 fn perf_crowd_5k() {
-    crowd("crowd-5k");
+    crowd("crowd");
 }
 
 #[test]
 #[ignore = "requires GPU; perf"]
 fn perf_crowd_20k() {
-    crowd("crowd-20k");
+    crowd("crowd@20k");
 }
 
 #[test]
 #[ignore = "requires GPU; perf"]
 fn perf_crowd_50k() {
-    crowd("crowd-50k");
+    crowd("crowd@50k");
 }
 
 /// R11's 2D lighting: 64 shadowed lights over 128 occluders, at the default
@@ -475,7 +475,7 @@ fn perf_crowd_50k() {
 #[test]
 #[ignore = "requires GPU; perf"]
 fn perf_lights_2d() {
-    for scene in ["lights-2d-64", "lights-2d-64-4096", "lights-2d-64-normal"] {
+    for scene in ["lights-2d-64", "lights-2d-64@4096", "lights-2d-64@normal"] {
         let (ms, adapter) = perf(scene);
         println!("{scene}: {ms:.3} ms per frame on {adapter}");
     }

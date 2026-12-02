@@ -16,7 +16,15 @@ impl Exposure {
         let auto = cx.has(FramePass::Meter);
         let fragment_reduce = cx.has(FramePass::Reduce(0));
         let source = |view: &wgpu::TextureView, label: &str| {
-            cx.group(label, &passes.source_layout, &[tex(view), cx.sampler()])
+            cx.group(
+                label,
+                &passes.meter_layout,
+                &[
+                    tex(view),
+                    cx.sampler(),
+                    passes.exposure_hist.params().as_entire_binding(),
+                ],
+            )
         };
         let hist = (auto && !fragment_reduce).then(|| {
             let out = cx.view("luminance.0");
@@ -92,7 +100,7 @@ impl Exposure {
                 "meter reduce",
                 cx.graph.view(&luminance_name(i + 1)),
                 CLEAR,
-                passes.reduce.get(),
+                passes.reduce[i as usize].get(),
                 &self.reduce[i as usize],
             ),
             FramePass::Adapt => fullscreen_pass(

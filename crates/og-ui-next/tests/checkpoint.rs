@@ -724,7 +724,10 @@ fn subtree_materials_keep_nested_parameters_filters_and_can_be_removed() {
             .iter()
             .any(|f| matches!(f, PaintEffect::Blur(s) if *s > 0.0))
     );
-    assert!((tree.drawn.quads[outer.quad as usize].color[3] - 0.5).abs() < 0.001);
+    // Its composite at its opacity: its colour times its opacity entry.
+    let composite = &tree.drawn.quads[outer.quad as usize];
+    let fade = tree.drawn.alphas[composite.alpha as usize];
+    assert!((composite.color[3] * fade - 0.5).abs() < 0.001);
 
     let mut clear = Batch::default();
     clear.0.push(UiOp::SetMaterial(UiMaterialOp {

@@ -225,7 +225,7 @@ const FOLIAGE: u32 = 8;
 /// A skinned batch ([`SkinnedCull`]): its instances are boxes, its records
 /// the skinned instances'.
 const SKINNED: u32 = 16;
-/// Left out of the shadow passes (a skinned batch that casts no shadow).
+/// Left out of the shadow passes (a batch that casts no shadow).
 const NO_CAST: u32 = 32;
 // cull.wgsl's SKINNED_FLOATS: the floats of a skinned instance's record.
 const _: () = assert!(crate::skin::SKINNED_INSTANCE_STRIDE == 28 * 4);
@@ -579,10 +579,18 @@ pub(crate) struct GpuCulling {
     pub b: u32,
     /// The first skinned batch in the batch table (after the instances').
     skinned_base_batch: u32,
-    /// Each (pass, batch) draw's args copied after the cull, which draws
-    /// read instead of `args` on WebKit (`indirect_own.rs`); `None`
-    /// elsewhere.
-    per_draw: Option<crate::indirect_own::OwnArgs>,
+    /// Each pass's tested planes and layers, as this frame's cull tests
+    /// them ([`Self::may_keep`]).
+    volumes: Vec<(Vec<Vec4>, u32)>,
+    /// Each (pass, batch) draw's args in a buffer of its own, which draws
+    /// read instead of `args` on WebKit (`indirect_own.rs`): the occluders'
+    /// copied before their depth pass, the others the frame's draws ask
+    /// for copied after the cull ([`Self::draw_copies`]); `None` elsewhere.
+    per_draw: Option<crate::indirect_own::DrawnArgs>,
+    /// Every pass's draw args copied in the cull's own command buffer,
+    /// none noted (`encode`'s `eager_copies`: a frame whose passes are
+    /// submitted one by one, `Renderer::set_gpu_serial`).
+    eager_copies: bool,
     /// Compute workgroup width (`128` on Compat, `256` with `Caps::SUBGROUP`).
     workgroup: u32,
     /// When true (`INDIRECT_FIRST_INSTANCE` and no per-draw copy), static draws
@@ -657,6 +665,14 @@ impl GpuCulling {
             && self.scan_words(all as u32, passes) * 4 <= self.max_binding
     }
 
+    /// Whether `batches` batches' draws in `passes` passes (the most the
+    /// frame can have) and their table fit the device's storage binding
+    /// limit: the draws' args and counts ([`CountLayout::words`]).
+    pub fn draws_fit(&self, batches: u32, passes: usize) -> bool {
+        CountLayout::words(passes, batches) * 4 <= self.max_binding
+            && batches as u64 * std::mem::size_of::<BatchGpu>() as u64 <= self.max_binding
+    }
+
     /// Where pass `g`'s records of the skinned batch starting at `first`
     /// (over [`SkinnedCull::records`]) begin in [`Self::skinned`].
     pub fn skinned_region(&self, g: u32, first: u32) -> u32 {
@@ -694,12 +710,23 @@ impl GpuCulling {
 
     /// The buffer and byte offset pass `g`'s draw of batch `b` reads its
     /// indirect args from: `args` at [`Self::draw_offset`], or the draw's
-    /// own copy ([`Self::per_draw`]).
+    /// own copy ([`Self::per_draw`], noted for [`Self::draw_copies`]).
     pub fn draw_args(&self, g: u32, b: u32) -> (&wgpu::Buffer, u64) {
+        let slot = (g * self.b + b) as usize;
         match &self.per_draw {
-            Some(own) => (own.get((g * self.b + b) as usize), 0),
+            Some(own) if self.eager_copies => (own.copied(slot), 0),
+            Some(own) => (own.drawn(slot), 0),
             None => (&self.args, self.draw_offset(g, b)),
         }
+    }
+
+    /// Whether pass `g` may keep one of `batch`'s instances: the batch is
+    /// on one of its layers and reaches its planes ([`Batch::reaches`]).
+    /// False where its draw there would draw nothing.
+    pub fn may_keep(&self, g: u32, batch: &Batch) -> bool {
+        self.volumes
+            .get(g as usize)
+            .is_none_or(|(planes, layers)| batch.layers & layers != 0 && batch.reaches(planes))
     }
 
     /// [`Self::draw_args`] of pass `g`'s draw of skinned batch `k`.
@@ -707,31 +734,11 @@ impl GpuCulling {
         self.draw_args(g, self.skinned_base_batch + k)
     }
 
-    /// Copies passes `groups`' draw args to their own buffers
-    /// ([`Self::per_draw`]; nothing without them), after the cull that
-    /// wrote them. `passes`: the frame's pass count. (Fields, not `self`:
-    /// `encode` holds the pyramid meanwhile.)
-    fn copy_per_draw(
-        (per_draw, args, b): (
-            &mut Option<crate::indirect_own::OwnArgs>,
-            &wgpu::Buffer,
-            u32,
-        ),
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        passes: u32,
-        groups: std::ops::Range<u32>,
-    ) {
-        let Some(own) = per_draw else {
-            return;
-        };
-        own.ensure(device, (passes * b) as usize);
-        for g in groups {
-            for k in 0..b {
-                let d = g * b + k;
-                own.copy(encoder, args, d as u64 * 20, d as usize, 20);
-            }
-        }
+    /// The copies of the draw args the frame's draws read
+    /// ([`Self::per_draw`]), to submit after the cull's commands and
+    /// before the draws'; `None` without per-draw args or such draws.
+    pub fn draw_copies(&self, device: &wgpu::Device) -> Option<wgpu::CommandBuffer> {
+        self.per_draw.as_ref()?.copies(device, &self.args)
     }
 
     /// Where pass `g`'s instances of the batch starting at `first` begin.

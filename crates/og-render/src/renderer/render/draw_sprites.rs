@@ -3,6 +3,10 @@
 use super::*;
 
 impl Renderer {
+    /// Draws `runs` in order; `marked`: in the main pass's part with the
+    /// reactive target (post/reactive.rs), with each pipeline's twin that
+    /// has it.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn frame_draw_sprites(
         &self,
         pass: &mut wgpu::RenderPass,
@@ -11,7 +15,9 @@ impl Renderer {
         fields: &[wgpu::BindGroup],
         view: bool,
         scene: &RenderScene,
+        marked: bool,
     ) -> u32 {
+        use crate::post::reactive::pick;
         let mut draws = 0;
         pass.set_bind_group(2, fx, &[]);
         let mut current: Option<(bool, SpriteBlend, bool)> = None;
@@ -32,7 +38,7 @@ impl Renderer {
             let tone_mapped = run.tone_mapped || view;
             if !tone_mapped && !covered {
                 // The HDR alpha to 1 before the first untonemapped run.
-                let Some(cover) = self.sprite.sprite_cover_pipeline.get() else {
+                let Some(cover) = pick(&self.sprite.sprite_cover_pipeline, marked) else {
                     continue;
                 };
                 pass.set_pipeline(cover);
@@ -44,7 +50,7 @@ impl Renderer {
             if let RunSource::Metaballs(i) = source
                 && let Some(group) = self.world.metaballs.field_of(i).and_then(|f| fields.get(f))
             {
-                self.world.metaballs.composite(pass, group, i);
+                self.world.metaballs.composite(pass, group, i, marked);
                 draws += 1;
                 pass.set_bind_group(2, fx, &[]);
                 current = None;
@@ -52,7 +58,7 @@ impl Renderer {
             }
             if let RunSource::Strip(blend, texture, points, effect, hook) = source {
                 self.draw_strip_run(
-                    pass, None, blend, texture, points, run.first, run.count, effect, hook,
+                    pass, None, blend, texture, points, run.first, run.count, effect, hook, marked,
                 );
                 draws += 1;
                 // The sprite pipeline and its groups again.
@@ -77,7 +83,7 @@ impl Renderer {
                     }),
                     &[],
                 );
-                tiles.draw(pass, i, run.count, normal.is_some());
+                tiles.draw(pass, i, run.count, normal.is_some(), marked);
                 draws += 1;
                 current = None;
                 continue;
@@ -96,9 +102,14 @@ impl Renderer {
                         .as_ref()
                         .expect("made before the pass");
                     if let Some(skin) = &meshes.skin {
-                        skin.bind(pass, mesh.blend, true);
+                        if !skin.bind(pass, mesh.blend, true, marked) {
+                            continue;
+                        }
                     } else {
-                        pass.set_pipeline(normals.mesh(mesh.blend));
+                        let Some(pipeline) = normals.mesh(mesh.blend, marked) else {
+                            continue;
+                        };
+                        pass.set_pipeline(pipeline);
                     }
                     pass.set_bind_group(1, group, &[]);
                     let start = run.first as u64 * sprite_mesh::MESH_STRIDE;
@@ -126,11 +137,15 @@ impl Renderer {
                     },
                     &[],
                 );
-                self.sprite
+                if !self
+                    .sprite
                     .sprite_meshes
                     .as_ref()
                     .expect("made before the pass")
-                    .draw(pass, mesh.blend, run.first, run.count);
+                    .draw(pass, mesh.blend, run.first, run.count, marked)
+                {
+                    continue;
+                }
                 draws += 1;
                 current = None;
                 continue;
@@ -141,7 +156,7 @@ impl Renderer {
                     .sprite_arrays
                     .as_ref()
                     .expect("made before the pass");
-                let Some(pipeline) = arrays.pipeline(blend, tone_mapped) else {
+                let Some(pipeline) = arrays.pipeline(blend, tone_mapped, marked) else {
                     continue;
                 };
                 pass.set_pipeline(pipeline);
@@ -168,7 +183,7 @@ impl Renderer {
                     let shader = scene.sprite_shader(m).map(|(s, _)| s.index());
                     let pipeline = hooks
                         .zip(shader)
-                        .and_then(|(h, s)| h.pipeline(s, blend, tone_mapped));
+                        .and_then(|(h, s)| h.pipeline(s, blend, tone_mapped, marked));
                     if let (Some(pipeline), Some(params)) =
                         (pipeline, hooks.and_then(|h| h.group(m.index())))
                     {
@@ -206,7 +221,10 @@ impl Renderer {
                     .sprite_normals
                     .as_ref()
                     .expect("made with the group");
-                pass.set_pipeline(normals.sprite(blend, tone_mapped));
+                let Some(pipeline) = normals.sprite(blend, tone_mapped, marked) else {
+                    continue;
+                };
+                pass.set_pipeline(pipeline);
                 pass.set_bind_group(1, group, &[]);
                 let start = run.first as u64 * SPRITE_STRIDE;
                 pass.set_vertex_buffer(
@@ -246,13 +264,17 @@ impl Renderer {
                 }
             };
             if current != Some((msdf, blend, tone_mapped)) {
-                let Some(pipeline) = match (msdf, blend, tone_mapped) {
-                    (true, _, _) => &self.sprite.msdf_pipeline,
-                    (false, SpriteBlend::Alpha, false) => &self.sprite.sprite_untonemapped_pipeline,
-                    (false, SpriteBlend::Alpha, true) => &self.sprite.sprite_pipeline,
-                    (false, SpriteBlend::Additive, _) => &self.sprite.sprite_additive_pipeline,
-                }
-                .get() else {
+                let Some(pipeline) = pick(
+                    match (msdf, blend, tone_mapped) {
+                        (true, _, _) => &self.sprite.msdf_pipeline,
+                        (false, SpriteBlend::Alpha, false) => {
+                            &self.sprite.sprite_untonemapped_pipeline
+                        }
+                        (false, SpriteBlend::Alpha, true) => &self.sprite.sprite_pipeline,
+                        (false, SpriteBlend::Additive, _) => &self.sprite.sprite_additive_pipeline,
+                    },
+                    marked,
+                ) else {
                     continue;
                 };
                 pass.set_pipeline(pipeline);

@@ -46,6 +46,13 @@ pub fn register(engine: &'static str, cook: &'static [&'static str; COOK_COUNT])
     let _ = COOK_IDS.set(cook);
 }
 
+/// Whether the identities are this build's own ([`register`]), not the test
+/// fallback's, which is the same for every source: a result kept under them
+/// outlives the code that made it.
+pub fn registered() -> bool {
+    COOK_IDS.get().is_some()
+}
+
 /// Exact source-derived identity of this engine build.
 pub fn engine() -> &'static str {
     ENGINE_ID.get().copied().unwrap_or(TEST_ENGINE)

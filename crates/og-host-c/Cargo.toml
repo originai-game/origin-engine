@@ -21,7 +21,7 @@ og-api = { path = "../og-api" }
 og-build-id = { path = "../og-build-id" }
 og-runtime = { path = "../og-runtime", default-features = false, features = ["fetch"] }
 og-physics = { path = "../og-physics" }
-# Basis textures transcoded natively, as og-host-node does (`Hooks::texture`).
+# Basis textures, transcoded on the runtime's texture workers.
 og-bundle = { path = "../og-bundle", features = ["transcode"] }
 og-render = { path = "../og-render", optional = true }
 pollster = { workspace = true, optional = true }

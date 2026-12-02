@@ -138,6 +138,13 @@ impl ParticleRenderer {
         self.pool.indirect_init_cpu.clear();
 
         let mut work = GpuWork::default();
+        // The host's simulations by system (`RenderScene::hosted_particles`).
+        let hosted_by_id: og_core::IdMap<u64, &std::sync::Arc<CpuParticles>> = scene
+            .effects
+            .hosted_particles
+            .iter()
+            .map(|(id, p)| (*id, p))
+            .collect();
 
         for (i, sys) in scene.effects.particles.iter().enumerate() {
             let layers = crate::views::layer_of(&scene.effects.particle_layers, i);
@@ -250,6 +257,7 @@ impl ParticleRenderer {
                 max: e.max_particles,
                 gpu: None,
                 cpu: CpuParticles::default(),
+                hosted: None,
                 seen: 0,
                 shift: Vec3::ZERO,
                 path: Default::default(),
@@ -274,6 +282,7 @@ impl ParticleRenderer {
                     max: e.max_particles,
                     gpu: None,
                     cpu: CpuParticles::default(),
+                    hosted: None,
                     seen: 0,
                     shift: Vec3::ZERO,
                     path: Default::default(),
@@ -289,12 +298,7 @@ impl ParticleRenderer {
             } else {
                 0.0
             };
-            let hosted = scene
-                .effects
-                .hosted_particles
-                .iter()
-                .find(|(id, _)| *id == sys.id)
-                .map(|(_, p)| p.as_ref());
+            let hosted = hosted_by_id.get(&sys.id).copied();
             let colliders: &[crate::particles::SceneCollider] = if (e.collision.is_some()
                 && e.space == SimulationSpace::World)
                 || subs.iter().flatten().any(|ce| ce.collision.is_some())
@@ -393,7 +397,10 @@ impl ParticleRenderer {
                 continue;
             }
 
-            let depth = (sys.transform.w_axis.truncate() - eye).dot(forward);
+            // Where the frame draws it (`ParticleSystem::drawn`).
+            let drawn = sys.drawn_transform();
+            let present = sys.present_seconds(tick_rate);
+            let depth = (drawn.w_axis.truncate() - eye).dot(forward);
             let to_colliders = use_gpu && e.collides_with_colliders();
             let collide_depth = use_gpu
                 && e.collision.is_some()
@@ -453,6 +460,8 @@ impl ParticleRenderer {
                         subs: &subs,
                         history,
                         layers,
+                        drawn,
+                        present,
                         depth,
                         tick_rate,
                         seed,
@@ -508,6 +517,8 @@ impl ParticleRenderer {
                         tick_rate,
                         quality_thinning,
                         seed,
+                        drawn,
+                        present,
                         depth,
                         layers,
                         interval,
@@ -661,12 +672,18 @@ impl ParticleRenderer {
             }
             crate::traffic::write_buffer(queue, &self.emitter_draw_buffer, 0, bytes);
         }
+        // The CPU path's vertices, written when they differ from the last
+        // ones written: a frame between ticks draws the tick's again.
         if !self.cpu_bytes.is_empty() {
             let size = self.cpu_bytes.len() as u64;
-            if size > self.cpu_vertices.size() {
+            let grown = size > self.cpu_vertices.size();
+            if grown {
                 self.cpu_vertices = cpu_vertex_buffer(device, size.next_power_of_two());
             }
-            crate::traffic::write_buffer(queue, &self.cpu_vertices, 0, &self.cpu_bytes);
+            if grown || self.cpu_bytes != self.cpu_written {
+                crate::traffic::write_buffer(queue, &self.cpu_vertices, 0, &self.cpu_bytes);
+                std::mem::swap(&mut self.cpu_bytes, &mut self.cpu_written);
+            }
         }
         self.draw_entries = draw_entries;
         Ok(out)

@@ -13,7 +13,7 @@ mod draw_skinned;
 use draw_skinned::DrawSkinnedInputs;
 
 mod draw_list;
-use draw_list::DrawListInputs;
+use draw_list::{Bound, DrawListInputs};
 
 mod draw_sprites;
 
@@ -21,6 +21,8 @@ mod draw_strips;
 use draw_strips::StripPart;
 
 mod draw_glow;
+
+mod draw_reactive;
 
 mod stylise_uniforms;
 
@@ -64,6 +66,8 @@ mod pass_clouds;
 use pass_clouds::CloudsPass;
 mod pass_volumetric;
 use pass_volumetric::VolumetricPass;
+mod pass_aerial;
+use pass_aerial::AerialPass;
 mod pass_ssr;
 use pass_ssr::SsrPass;
 mod pass_light_2d;

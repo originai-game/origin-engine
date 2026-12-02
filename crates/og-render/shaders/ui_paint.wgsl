@@ -3,7 +3,7 @@
 // so nothing is compiled after boot. Each instance is a box in CSS pixels
 // (origin top left, y down) with its clip: a box shaped per corner in a
 // colour or an OKLab gamut-mapped gradient (with optional procedural surface
-// shading), a crisp border ring (solid, 4-side-colour, or gradient), an exact
+// shading), a border ring (solid, 4-side-colour, or gradient), an exact
 // 2D Evan Wallace outer or inset Gaussian box shadow, an MSDF/coverage glyph
 // (with optional bg-clip-text gradient fill), a nine-sliced or pixelated
 // image, a polyline, a built-in icon, or a group/backdrop composite.
@@ -13,8 +13,9 @@
 // CSS does. Where the output is no such target, the pass draws a layer that
 // fs_layer draws over it (src/ui/paint.rs).
 //
-// A glyph's coverage goes through Skia's text preblend first, with Chrome
-// on Linux's gamma and contrast: a port of SkTMaskGamma (Skia,
+// A glyph's coverage, a raster's or a distance field's, goes through
+// Skia's text preblend first, with Chrome on Linux's gamma and contrast:
+// a port of SkTMaskGamma (Skia,
 // src/core/SkMaskGamma.cpp; BSD-3-Clause, Copyright (c) 2011 Google Inc.;
 // third_party/skia-mask-gamma), its tables built by paint.rs
 // `preblend_table`.
@@ -728,8 +729,9 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         if (q.k.y == 0u) {
           a *= preblend(m.r, q.k.z);
         } else if (q.k.y == 1u) {
-          rgb = m.rgb / max(m.a, 1e-4);
-          a *= m.a;
+          let c = color_glyph(m);
+          rgb = c.rgb;
+          a *= c.a;
           encoded = true;
         } else {
           let screen_tex = vec2<f32>(1.0) / max(abs(uv_dx) + abs(uv_dy), vec2<f32>(1e-6));
@@ -738,11 +740,13 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
           let sd = select(median(m.r, m.g, m.b), m.a, q.p.x > 0.0 || q.p.y > 0.0);
           let outside = length(max(abs(in.local) - half, vec2<f32>(0.0))) * scale;
           let d = px_range * (sd - 0.5) + grow - outside;
+          // Its coverage through the same preblend as a coverage raster's,
+          // so a text that turns from one to the other keeps its weight.
+          var cov = clamp(d + 0.5, 0.0, 1.0);
           if (q.p.y * scale > 1.0) {
-            a *= 0.5 + 0.5 * erf_approx(d / (0.5 * q.p.y * scale * 1.4142135));
-          } else {
-            a *= clamp(d + 0.5, 0.0, 1.0);
+            cov = 0.5 + 0.5 * erf_approx(d / (0.5 * q.p.y * scale * 1.4142135));
           }
+          a *= preblend(cov, q.k.z);
         }
         // `bg-clip-text`: fill non-colour glyph with element's background gradient.
         if (q.k.y != 1u && q.w.x > 0.5) {
@@ -766,29 +770,13 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         a *= clamp(0.5 - d * scale, 0.0, 1.0);
       }
       case 4u: {
-        // Crisp border ring: snap axis-aligned hairline widths (<= 2px) and
-        // box edges to whole device pixels, and use analytic coverage difference
-        // clamp(edge(outer) - edge(inner), 0, 1).
-        var w = q.p;
-        var b_local = in.local;
-        var b_half = half;
-        if (q.k.w == 0u) {
-          let max_w = max(max(w.x, w.y), max(w.z, w.w));
-          if (max_w > 0.0 && max_w <= 2.0) {
-            let p0 = round(q.rect.xy * scale) / scale;
-            let p1 = round((q.rect.xy + q.rect.zw) * scale) / scale;
-            let s_half = max(0.5 * (p1 - p0), vec2<f32>(0.5 / scale));
-            let s_center = 0.5 * (p0 + p1);
-            b_local = (q.rect.xy + half + in.local) - s_center;
-            b_half = s_half;
-            w = vec4<f32>(
-              select(0.0, max(round(w.x * scale), 1.0) / scale, w.x > 0.0),
-              select(0.0, max(round(w.y * scale), 1.0) / scale, w.y > 0.0),
-              select(0.0, max(round(w.z * scale), 1.0) / scale, w.z > 0.0),
-              select(0.0, max(round(w.w * scale), 1.0) / scale, w.w > 0.0),
-            );
-          }
-        }
+        // Border ring: the analytic coverage difference
+        // clamp(edge(outer) - edge(inner), 0, 1). A box that only moves
+        // comes with its edges and widths on whole device pixels already
+        // (og-ui-next's paint), so its ring is crisp.
+        let w = q.p;
+        let b_local = in.local;
+        let b_half = half;
         let ihalf = b_half - 0.5 * vec2<f32>(w.w + w.y, w.x + w.z);
         let ic = 0.5 * vec2<f32>(w.w - w.y, w.x - w.z);
         let cshape = corner_byte & 0xfu;

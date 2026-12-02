@@ -16,9 +16,9 @@ use crate::effects::SpriteBlend;
 pub(crate) struct SpriteNormals {
     pub layout: wgpu::BindGroupLayout,
     /// Alpha, additive and untonemapped sprites.
-    sprite: [wgpu::RenderPipeline; 3],
+    sprite: [crate::post::reactive::Twin; 3],
     /// Alpha and additive meshes.
-    mesh: [wgpu::RenderPipeline; 2],
+    mesh: [crate::post::reactive::Twin; 2],
     /// Per texture index: its group and what it was made from.
     pub groups: Vec<Option<(wgpu::BindGroup, GroupKey)>>,
 }
@@ -80,29 +80,31 @@ impl SpriteNormals {
                 source: wgpu::ShaderSource::Wgsl(crate::sprite_mesh::source().into()),
             },
         );
-        let mesh_buffers = [Some(crate::sprite_mesh::MESH_LAYOUT)];
-        let pipeline = |label, mesh: bool, fs, blend| {
-            crate::hdr_pipeline(
-                device,
-                crate::HdrPipeline {
-                    alpha_to_coverage: false,
-                    label,
-                    layout: &pl,
-                    module: &module,
-                    vs: if mesh { "vs_mesh" } else { "vs" },
-                    fs,
-                    buffers: if mesh {
-                        &mesh_buffers
-                    } else {
-                        crate::SPRITE_BUFFERS
+        let pipeline = |label: &'static str, mesh: bool, fs: &'static str, blend| {
+            let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
+            crate::post::reactive::Twin::new(samples, move |samples| {
+                crate::hdr_pipeline(
+                    &device,
+                    crate::HdrPipeline {
+                        alpha_to_coverage: false,
+                        label,
+                        layout: &pl,
+                        module: &module,
+                        vs: if mesh { "vs_mesh" } else { "vs" },
+                        fs,
+                        buffers: if mesh {
+                            &[Some(crate::sprite_mesh::MESH_LAYOUT)]
+                        } else {
+                            crate::SPRITE_BUFFERS
+                        },
+                        cull: None,
+                        depth_write: false,
+                        depth_compare: wgpu::CompareFunction::GreaterEqual,
+                        blend: Some(blend),
+                        samples,
                     },
-                    cull: None,
-                    depth_write: false,
-                    depth_compare: wgpu::CompareFunction::GreaterEqual,
-                    blend: Some(blend),
-                    samples,
-                },
-            )
+                )
+            })
         };
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent {
@@ -147,20 +149,28 @@ impl SpriteNormals {
         self.groups.get(index)?.as_ref().map(|(g, _)| g)
     }
 
-    /// The sprite pipeline for `blend`, tone mapped or not.
-    pub fn sprite(&self, blend: SpriteBlend, tone_mapped: bool) -> &wgpu::RenderPipeline {
+    /// The sprite pipeline for `blend`, tone mapped or not, with the
+    /// reactive target (`marked`, post/reactive.rs) or without.
+    pub fn sprite(
+        &self,
+        blend: SpriteBlend,
+        tone_mapped: bool,
+        marked: bool,
+    ) -> Option<&wgpu::RenderPipeline> {
         match (blend, tone_mapped) {
             (SpriteBlend::Alpha, true) => &self.sprite[0],
             (SpriteBlend::Additive, _) => &self.sprite[1],
             (SpriteBlend::Alpha, false) => &self.sprite[2],
         }
+        .get(marked)
     }
 
-    /// The mesh pipeline for `blend`.
-    pub fn mesh(&self, blend: SpriteBlend) -> &wgpu::RenderPipeline {
+    /// The mesh pipeline for `blend`, `marked` as [`Self::sprite`].
+    pub fn mesh(&self, blend: SpriteBlend, marked: bool) -> Option<&wgpu::RenderPipeline> {
         match blend {
             SpriteBlend::Alpha => &self.mesh[0],
             SpriteBlend::Additive => &self.mesh[1],
         }
+        .get(marked)
     }
 }

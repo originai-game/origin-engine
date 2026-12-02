@@ -43,9 +43,13 @@ pub(crate) enum FramePass {
     /// horizon search reads its far taps from: into the graph's own
     /// texture (the imported `depth-mips`), before the AO.
     DepthMips,
-    /// Ambient occlusion (GTAO or SSAO), then its blur.
+    /// Ambient occlusion (GTAO or SSAO) or the screen-space GI's gather,
+    /// then the AO's blur.
     Ao,
     AoBlur,
+    /// The screen-space GI's denoiser (`gi_denoise.rs`, compute) in the
+    /// blur's place: its temporal accumulation and à-trous filter.
+    GiDenoise,
     /// Half-resolution ambient occlusion's depth-aware upsample
     /// ([`crate::AoResolution::Half`]): with it, `ao` and its blur run at
     /// half resolution and this pass writes the full-resolution `ao`.
@@ -83,6 +87,9 @@ pub(crate) enum FramePass {
     View(u32),
     /// Volumetric fog's froxel grid lit and summed (compute).
     Volumetric,
+    /// The physical sky's air through the frustum (aerial.rs, compute),
+    /// which the main pass blends over its opaque surfaces.
+    Aerial,
     /// Opaque meshes, sky, transparent meshes, particles, strips, sprites
     /// and text into the HDR target.
     Main,
@@ -105,6 +112,8 @@ pub(crate) enum FramePass {
     Taa,
     DofCoc,
     DofBlur,
+    /// The gather's post-filter (`fs_dof_fill`), filling the holes between its taps.
+    DofFill,
     DofComposite,
     MotionBlur,
     /// The zoom, spin or directional blur of the whole frame
@@ -145,8 +154,9 @@ pub(crate) enum FramePass {
     /// Fog of war over the lit image (`sight.rs`), after the bands.
     FogOfWar,
     Tonemap,
-    /// The passes after the tonemap ([`chain_passes`]), each from one LDR
-    /// target into the next, the last into the output: painterly
+    /// The passes after the tonemap ([`chain_passes`]), each from one of
+    /// the chain's targets (`PostPasses::chain_format`) into the next, the
+    /// last into the output, dithered at 8 bits: painterly
     /// smoothing, hatching/halftone/ink lines, lens distortion (after the
     /// passes that read the depth, so their lines bend with the image),
     /// posterise and palette quantisation, FXAA, and the pixel grid scaled
@@ -241,7 +251,7 @@ pub(crate) fn untoned(passes: &[FramePass]) -> &'static str {
     names.last.unwrap_or(names.main)
 }
 
-/// The LDR target chain pass `i` reads (the tonemap writes `ldr.0`).
+/// The chain's target pass `i` reads (the tonemap writes `ldr.0`).
 pub(in crate::post) fn ldr_name(i: usize) -> String {
     format!("ldr.{i}")
 }
@@ -289,6 +299,7 @@ impl FramePass {
             self,
             FramePass::DofCoc
                 | FramePass::DofBlur
+                | FramePass::DofFill
                 | FramePass::DofComposite
                 | FramePass::MotionBlur
                 | FramePass::ScreenBlur
@@ -345,6 +356,7 @@ impl FramePass {
             FramePass::DepthMips => "depth-mips".into(),
             FramePass::Ao => "ao".into(),
             FramePass::AoBlur => "ao-blur".into(),
+            FramePass::GiDenoise => "gi-denoise".into(),
             FramePass::AoUpsample => "ao-upsample".into(),
             FramePass::Contact => "contact".into(),
             FramePass::Particles => "particles".into(),
@@ -358,6 +370,7 @@ impl FramePass {
             FramePass::Reflection(k) => reflection_target(k, "").into(),
             FramePass::View(i) => format!("view-{i}"),
             FramePass::Volumetric => "volumetric".into(),
+            FramePass::Aerial => "aerial".into(),
             FramePass::Main => "main".into(),
             FramePass::Ssr => "ssr".into(),
             FramePass::Glow => "glow".into(),
@@ -368,6 +381,7 @@ impl FramePass {
             FramePass::Taa => "taa".into(),
             FramePass::DofCoc => "dof-coc".into(),
             FramePass::DofBlur => "dof-blur".into(),
+            FramePass::DofFill => "dof-fill".into(),
             FramePass::DofComposite => "dof-composite".into(),
             FramePass::MotionBlur => "motion-blur".into(),
             FramePass::ScreenBlur => "screen-blur".into(),

@@ -6,35 +6,55 @@
 //! (`OG_WEATHER`, `OG_LOCAL_LIGHTS`, `OG_AREA`, `OG_DECALS`, `OG_GI`,
 //! `OG_CAUSTICS`, the terrain's diagnostic views' `OG_DEBUG`, og.Grass's far
 //! colour's `OG_GRASS`, MaterialStyle's made surfaces' `OG_SURFACE` and the
-//! sun's soft shadows' `OG_PCSS`, cel shading's `OG_TOON` and the
-//! dissolve's `OG_DISSOLVE`, true by default) as well as its own runtime
-//! test (no rain, no light, no decal, no toon material: the code is
-//! skipped). A pipeline made with a feature's constant
-//! false has that code folded away before the backend sees it (naga's
-//! `process_overrides`), so it compiles in a fraction of the time: on DX12
-//! DXC inlines every call, and the full lit fragment stages took 1.6 to
-//! 2 s each.
+//! sun's soft shadows' `OG_PCSS`, cel shading's `OG_TOON`, the dissolve's
+//! `OG_DISSOLVE` and the effect shader's `EFFECTS`, true by default) as well
+//! as its own runtime test (no rain, no light, no decal, no toon material,
+//! no screen AO: the code is skipped). A pipeline made with a feature's
+//! constant false has that code folded away before the backend sees it
+//! (naga's `process_overrides`), so it compiles in a fraction of the time:
+//! on DX12 DXC inlines every call, and the full lit fragment stages took
+//! 1.6 to 2 s each.
 //!
 //! A pipeline made without a feature draws exactly what the full one draws
 //! while the frame does not use that feature (its runtime test would have
-//! skipped the code). So natively a frame's first use of a lit pipeline
-//! makes the variant for the features it uses, and the full variant
-//! compiles in the background ([`Priority::Background`]) once a second
-//! frame is submitted (a renderer that draws one frame never compiles it,
-//! and its drop waits for none); from then on the full one draws. A feature that turns on
-//! before the full variant is ready never stalls a display frame: the
-//! variant already made draws, without that feature, until the full one is
-//! ready. Scripted frames wait for a variant containing every requested
-//! feature, as they wait for every other pipeline they draw with.
-//! Diagnostic views wait for the full variant too: a beauty-only variant
-//! must never silently replace the requested diagnostic or omit its inputs.
-//! A capture (`Renderer::render_capture`) draws with the full variants,
-//! waiting for them: its bytes are a function of the world and the
-//! presentation state (docs/design.md §2.4), never of which variants have
-//! compiled, and the variants' binaries differ in their last bit.
-//! The web takes the same path, its compiler the browser's asynchronous
-//! calls: a cold driver compiles each full lit variant for seconds there,
-//! and a large scene's first frame waited for dozens of them.
+//! skipped the code). So a [`Variants`] keeps, per pipeline, a few lean
+//! variants, each made for one mask of features, and the full variant:
+//!
+//! - A display frame draws with the lean variant made for exactly its
+//!   features once that is ready, whatever order the features turned on
+//!   and off in: the steady state's GPU cost is that of the narrowest
+//!   variant for the frame, never of the full one.
+//! - Until it is ready the frame draws with the narrowest ready variant
+//!   that has every feature it uses (another lean one, or the full one),
+//!   and failing that with any ready lean variant, without the features it
+//!   lacks: a feature that turns on never stalls a display frame or leaves
+//!   a draw out while some variant of its pipeline is made.
+//! - A mask that a ready variant already covers (a feature turned off) has
+//!   its own variant made only once it has been the frame's for
+//!   [`NARROW_AFTER`] frames in a row, and at [`Priority::Background`]: a
+//!   feature flickering on and off compiles nothing more. A mask no ready
+//!   variant covers has its variant made at once, at [`Priority::Frame`].
+//! - At most [`MAX_LEAN_VARIANTS`] lean variants are kept. When a mask
+//!   finds none free, the least recently drawn ready one unused for
+//!   [`EVICT_AFTER`] frames is dropped at the next [`Variants::settle`]
+//!   (the renderer's lit, prepass and OIT pipelines settle once a frame;
+//!   the world systems' keep their slots); until a slot frees the mask
+//!   draws as above, the full variant made for it if nothing covers it.
+//!
+//! The full variant is made ahead when the renderer warms
+//! ([`Renderer::warm`](crate::Renderer::warm)), as the variant a feature
+//! that turns on draws with meanwhile. Scripted frames wait for the
+//! variant made for exactly their features, as they wait for every other
+//! pipeline they draw with. Diagnostic views wait for the full variant: a
+//! beauty-only variant must never silently replace the requested
+//! diagnostic or omit its inputs. A capture (`Renderer::render_capture`)
+//! draws with the full variants, waiting for them: its bytes are a function
+//! of the world and the presentation state (docs/design.md §2.4), never of
+//! which variants have compiled, and the variants' binaries differ in their
+//! last bit. The web takes the same path, its compiler the browser's
+//! asynchronous calls: a cold driver compiles each full lit variant for
+//! seconds there, and a large scene's first frame waited for dozens of
+//! them.
 //!
 //! A renderer made without some of them ([`LitFeatures`],
 //! `RenderDesc::without`) has their overrides false in the text of every
@@ -60,14 +80,14 @@
 
 use crate::deferred::Priority;
 use crate::deferred::{Deferred, Sampled};
-use std::cell::OnceCell;
+use std::cell::{Cell as Shared, OnceCell};
 
 /// A set of the lit shaders' optional features.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub(crate) struct Features(u32);
 
 /// Each feature's bit and its override's name.
-const NAMES: [(Features, &str); 18] = [
+const NAMES: [(Features, &str); 19] = [
     (Features::WEATHER, "OG_WEATHER"),
     (Features::LOCAL_LIGHTS, "OG_LOCAL_LIGHTS"),
     (Features::DECALS, "OG_DECALS"),
@@ -86,6 +106,7 @@ const NAMES: [(Features, &str); 18] = [
     (Features::STATIC_FAR, "OG_STATIC_FAR"),
     (Features::MATERIAL_WEAR, "OG_MATERIAL_WEAR"),
     (Features::STOCHASTIC, "OG_STOCHASTIC"),
+    (Features::EFFECTS, "EFFECTS"),
 ];
 
 impl Features {
@@ -121,13 +142,18 @@ impl Features {
     /// A material's dissolve (`StandardMaterial::dissolve`).
     pub(crate) const DISSOLVE: Features = Features(16384);
     /// The full variant's: every feature but [`Self::STATIC_FAR`].
-    pub(crate) const ALL: Features = Features(32767 | 65536 | 131072);
+    pub(crate) const ALL: Features = Features(32767 | 65536 | 131072 | 262144);
     /// The static lights' far field (static_far.rs; surface_shade.wgsl
     /// `OG_STATIC_FAR`). Not in [`Self::ALL`]: a frame that draws it draws
     /// with its own full variant (see the module's documentation).
     pub(crate) const STATIC_FAR: Features = Features(32768);
     pub(crate) const MATERIAL_WEAR: Features = Features(65536);
     pub(crate) const STOCHASTIC: Features = Features(131072);
+    /// The effect shader (pbr.wgsl `EFFECTS`): the screen's AO and bent
+    /// normal, decals, and a material's toon, rim, flash and dissolve. A
+    /// frame has it when it binds screen AO or draws decals, or one of its
+    /// materials has one of those (`GpuMaterial::effects`).
+    pub(crate) const EFFECTS: Features = Features(262144);
 
     pub(crate) fn contains(self, other: Features) -> bool {
         self.0 & other.0 == other.0
@@ -385,20 +411,56 @@ type MakeCell<C> = std::sync::Arc<dyn Fn(Features) -> C + Send + Sync>;
 #[cfg(target_arch = "wasm32")]
 type MakeCell<C> = std::rc::Rc<dyn Fn(Features) -> C>;
 
-/// Maximum distinct specialized lean variants kept per pipeline before
-/// falling back to the full uber-variant.
+/// The lean variants a [`Variants`] keeps (see the module's documentation).
 const MAX_LEAN_VARIANTS: usize = 16;
 
-/// A lit pipeline as specialized lean variants for active feature masks plus
-/// the deterministic full uber-variant (see the module's documentation).
+/// Frames in a row a mask that a ready variant covers is drawn before its
+/// own, narrower variant is made.
+const NARROW_AFTER: u64 = 60;
+
+/// Frames a lean variant goes undrawn before its slot can be given to
+/// another mask.
+const EVICT_AFTER: u64 = 600;
+
+thread_local! {
+    /// The frames the renderers of this thread have begun
+    /// ([`begin_frame`]): what a variant's last use and a mask's run are
+    /// counted in.
+    static CLOCK: Shared<u64> = const { Shared::new(0) };
+}
+
+/// Counts a frame begun (`Renderer::render`).
+pub(crate) fn begin_frame() {
+    CLOCK.with(|c| c.set(c.get() + 1));
+}
+
+fn now() -> u64 {
+    CLOCK.with(Shared::get)
+}
+
+/// A lean variant: the mask it was made for, its cell and the frame that
+/// last drew with it.
+struct Lean<C> {
+    features: Features,
+    cell: C,
+    used: Shared<u64>,
+}
+
+/// A lit pipeline as lean variants for the masks frames use plus the
+/// deterministic full variant (see the module's documentation).
 pub(crate) struct Variants<C> {
     declared: Features,
     make: MakeCell<C>,
     full: C,
-    lean: [OnceCell<(Features, C)>; MAX_LEAN_VARIANTS],
+    lean: [OnceCell<Lean<C>>; MAX_LEAN_VARIANTS],
     /// The full variant with the static lights' far field, once a frame
     /// draws it.
     far: OnceCell<C>,
+    /// The mask drawn lately that a ready variant covers and none is made
+    /// for: (mask, the first and the last frame of its run).
+    narrowing: Shared<Option<(Features, u64, u64)>>,
+    /// A mask found every slot taken: [`Variants::settle`] frees one.
+    crowded: Shared<bool>,
 }
 
 impl<C: Cell> Variants<C> {
@@ -424,6 +486,8 @@ impl<C: Cell> Variants<C> {
             make,
             lean: std::array::from_fn(|_| OnceCell::new()),
             far: OnceCell::new(),
+            narrowing: Shared::new(None),
+            crowded: Shared::new(false),
         }
     }
 
@@ -453,52 +517,58 @@ impl<C: Cell> Variants<C> {
         }
     }
 
-    /// Finds an existing lean variant matching `wanted` (exact match first,
-    /// otherwise the leanest superset), or returns `None`.
-    fn find_lean(&self, wanted: Features) -> Option<(Features, &C)> {
-        let mut best: Option<(Features, &C)> = None;
-        for slot in &self.lean {
-            let Some((have, cell)) = slot.get() else {
-                continue;
-            };
-            if *have == wanted {
-                return Some((*have, cell));
-            }
-            if have.contains(wanted)
-                && best.is_none_or(|(b, _)| have.0.count_ones() < b.0.count_ones())
-            {
-                best = Some((*have, cell));
-            }
-        }
-        best
+    fn leans(&self) -> impl Iterator<Item = &Lean<C>> {
+        self.lean.iter().filter_map(OnceCell::get)
     }
 
-    /// Allocates a new lean variant slot for `wanted` if capacity remains.
-    fn insert_lean(&self, wanted: Features) -> Option<&C> {
-        for slot in &self.lean {
-            if slot.get().is_none() {
-                let lean = (self.make)(wanted);
-                lean.follow(&self.full);
-                lean.start_at(Priority::Frame);
-                let _ = slot.set((wanted, lean));
-                return slot.get().map(|(_, c)| c);
-            }
-        }
-        None
+    /// The lean variant made for exactly `wanted`.
+    fn exact(&self, wanted: Features) -> Option<&Lean<C>> {
+        self.leans().find(|l| l.features == wanted)
     }
 
-    /// Any already-ready lean variant to draw a display frame without
-    /// stalling while a newly requested variant compiles.
-    fn any_ready_lean(&self) -> Option<&C> {
-        self.lean
-            .iter()
-            .filter_map(|s| s.get().map(|(_, c)| c))
-            .find(|c| c.poll().is_some())
+    /// The narrowest ready variant with every feature of `wanted`: a lean
+    /// one, else the full one.
+    fn cover(&self, wanted: Features) -> Option<(&C, Option<&Lean<C>>)> {
+        self.leans()
+            .filter(|l| l.features.contains(wanted) && l.cell.poll().is_some())
+            .min_by_key(|l| l.features.0.count_ones())
+            .map(|l| (&l.cell, Some(l)))
+            .or_else(|| self.full.poll().map(|_| (&self.full, None)))
+    }
+
+    /// Makes a lean variant for `wanted` in a free slot, asked for at
+    /// `priority`; with none free, notes it for [`Variants::settle`].
+    fn insert_lean(&self, wanted: Features, priority: Priority) -> Option<&Lean<C>> {
+        let Some(slot) = self.lean.iter().find(|s| s.get().is_none()) else {
+            self.crowded.set(true);
+            return None;
+        };
+        let cell = (self.make)(wanted);
+        cell.follow(&self.full);
+        cell.start_at(priority);
+        let _ = slot.set(Lean {
+            features: wanted,
+            cell,
+            used: Shared::new(now()),
+        });
+        slot.get()
+    }
+
+    /// Whether `wanted`, covered by a ready variant, has been drawn for
+    /// [`NARROW_AFTER`] frames in a row (counting this one).
+    fn settled_on(&self, wanted: Features) -> bool {
+        let now = now();
+        let first = match self.narrowing.get() {
+            Some((mask, first, last)) if mask == wanted && last + 1 >= now => first,
+            _ => now,
+        };
+        self.narrowing.set(Some((wanted, first, now)));
+        now - first >= NARROW_AFTER
     }
 
     /// Asks for what a frame with `features` will draw with: the full
-    /// variant if that is what it needs (or if the specialized lean cache is
-    /// full), else a specialized lean variant for `features`.
+    /// variant if that is what it needs, else the lean variant for
+    /// `features` (the full one when every slot is taken).
     pub(crate) fn start(&self, features: Features) {
         if self.wants_far(features) {
             let far = self.far();
@@ -510,28 +580,19 @@ impl<C: Cell> Variants<C> {
         let wanted = self.wanted(features & Features::ALL);
         if wanted == Features::ALL {
             self.full.start_at(Priority::Frame);
-            return;
+        } else if let Some(lean) = self.exact(wanted) {
+            lean.cell.start_at(Priority::Frame);
+        } else if self.insert_lean(wanted, Priority::Frame).is_none() {
+            self.full.start_at(Priority::Frame);
         }
-        if let Some((_, lean)) = self.find_lean(wanted) {
-            lean.start_at(Priority::Frame);
-            return;
-        }
-        // compile-ahead made the full variant for features no existing
-        // specialization covers. Do not compile another one during play.
-        if self.full.poll().is_some() {
-            return;
-        }
-        if self.insert_lean(wanted).is_some() {
-            return;
-        }
-        // All specialized lean slots are occupied: fall back to full.
-        self.full.start_at(Priority::Frame);
     }
 
-    /// What a frame with `features` draws with: specialized lean variants
-    /// stay active for interactive frames (avoiding unnecessary compilation
-    /// and register pressure of the 17-feature full shader), while captures
-    /// (`Features::ALL`) and diagnostics always use `full` for determinism.
+    /// What a frame with `features` draws with (see the module's
+    /// documentation): the lean variant for exactly them once it is ready;
+    /// meanwhile, in a display frame, the narrowest ready variant covering
+    /// them, else any ready lean one. Captures and diagnostics draw with
+    /// the full variant, and a frame that waits waits for the variant it
+    /// asks for.
     pub(crate) fn get(&self, features: Features) -> Option<&C::Value> {
         if self.wants_far(features) {
             let far = self.far();
@@ -547,48 +608,52 @@ impl<C: Cell> Variants<C> {
         if wanted == Features::ALL {
             return self.full.get();
         }
-        if let Some((_, lean)) = self.find_lean(wanted) {
-            if let Some(v) = lean.poll() {
+        let now = now();
+        let exact = self.exact(wanted);
+        if let Some(lean) = exact {
+            lean.used.set(now);
+            if let Some(v) = lean.cell.poll() {
                 return Some(v);
             }
-            if crate::deferred::waits() {
-                return lean.get();
-            }
-            lean.start_at(Priority::Frame);
-            if let Some(v) = self.full.poll() {
-                return Some(v);
-            }
-            return self
-                .any_ready_lean()
-                .and_then(Cell::poll)
-                .or_else(|| lean.get());
         }
-        if let Some(v) = self.full.poll() {
-            return Some(v);
-        }
-        if let Some(lean) = self.insert_lean(wanted) {
-            if crate::deferred::waits() {
-                return lean.get();
-            }
-            if let Some(v) = self.full.poll() {
-                return Some(v);
-            }
-            return self
-                .any_ready_lean()
-                .and_then(Cell::poll)
-                .or_else(|| lean.get());
-        }
-        if let Some(v) = self.full.poll() {
-            return Some(v);
-        }
-        self.full.start_at(Priority::Frame);
         if crate::deferred::waits() {
-            self.full.get()
-        } else {
-            self.any_ready_lean()
-                .and_then(Cell::poll)
-                .or_else(|| self.full.get())
+            return match exact.or_else(|| self.insert_lean(wanted, Priority::Frame)) {
+                Some(lean) => lean.cell.get(),
+                None => self.full.get(),
+            };
         }
+        let cover = self.cover(wanted);
+        // What this frame asks to be made: the exact variant, at once when
+        // nothing covers the mask, else once the mask has settled.
+        let asked = match (exact, cover.is_some()) {
+            (Some(lean), false) => {
+                lean.cell.start_at(Priority::Frame);
+                Some(&lean.cell)
+            }
+            (Some(lean), true) => Some(&lean.cell),
+            (None, false) => Some(
+                self.insert_lean(wanted, Priority::Frame)
+                    .map_or(&self.full, |l| &l.cell),
+            ),
+            (None, true) => {
+                if self.settled_on(wanted) {
+                    self.insert_lean(wanted, Priority::Background);
+                }
+                None
+            }
+        };
+        if let Some((cell, lean)) = cover {
+            if let Some(lean) = lean {
+                lean.used.set(now);
+            }
+            return cell.poll();
+        }
+        // Nothing made covers it: draw without what the variant lacks.
+        if let Some(lean) = self.leans().find(|l| l.cell.poll().is_some()) {
+            lean.used.set(now);
+            return lean.cell.poll();
+        }
+        asked.unwrap_or(&self.full).get()
     }
 
     /// Whether what a frame with `features` draws with is made, without
@@ -606,11 +671,32 @@ impl<C: Cell> Variants<C> {
         if wanted == Features::ALL {
             return self.full.poll().is_some();
         }
-        if let Some((_, lean)) = self.find_lean(wanted) {
-            return lean.poll().is_some()
-                || (!crate::deferred::waits() && self.full.poll().is_some());
+        if self.exact(wanted).is_some_and(|l| l.cell.poll().is_some()) {
+            return true;
         }
-        self.full.poll().is_some() || (!crate::deferred::waits() && self.any_ready_lean().is_some())
+        !crate::deferred::waits()
+            && (self.full.poll().is_some() || self.leans().any(|l| l.cell.poll().is_some()))
+    }
+
+    /// Once a frame, between frames: when a mask found every slot taken,
+    /// drops the least recently drawn ready lean variant that no frame has
+    /// drawn with for [`EVICT_AFTER`] frames, freeing its slot.
+    pub(crate) fn settle(&mut self) {
+        if !self.crowded.replace(false) {
+            return;
+        }
+        let now = now();
+        let stale = self
+            .lean
+            .iter_mut()
+            .filter(|s| {
+                s.get()
+                    .is_some_and(|l| now - l.used.get() >= EVICT_AFTER && l.cell.poll().is_some())
+            })
+            .min_by_key(|s| s.get().map_or(0, |l| l.used.get()));
+        if let Some(slot) = stale {
+            slot.take();
+        }
     }
 
     /// The full variant (what [`Renderer::warm`](crate::Renderer::warm)
@@ -622,7 +708,7 @@ impl<C: Cell> Variants<C> {
     /// Every variant made so far.
     pub(crate) fn each(&self) -> impl Iterator<Item = &C> {
         std::iter::once(&self.full)
-            .chain(self.lean.iter().filter_map(|s| s.get().map(|(_, c)| c)))
+            .chain(self.leans().map(|l| &l.cell))
             .chain(self.far.get())
     }
 }

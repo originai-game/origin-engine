@@ -615,8 +615,8 @@ pub struct Ink {
     /// a silhouette (0.04: 4 %), as `Outline::depth_threshold`.
     pub depth_threshold: f32,
     /// With `depth`: the normal turn between neighbours of about the same
-    /// depth that is a crease (1 − cos of the angle; 0.4 ≈ 53°), as
-    /// `Outline::normal_threshold`.
+    /// depth that is a crease (1 − cos of the angle; 0.4 ≈ 53°; the shape
+    /// turning as well), as `Outline::normal_threshold`.
     pub normal_threshold: f32,
 }
 

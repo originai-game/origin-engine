@@ -121,16 +121,29 @@ pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
         let s = &mut a.stream;
         // Queue every texture transcode upfront (including models not yet
         // instantiated) so textures transcode in parallel with model decoding.
+        // The pack's textures are read out once and kept until none is
+        // being prepared.
         let mut pending = false;
         let group_ready = s.find(group).is_some_and(|idx| s.groups[idx].ready);
         if !group_ready {
-            for output in bundle.manifest().outputs().filter(|o| {
-                o.group.as_deref() == Some(group)
-                    && o.ty == "og.Texture"
-                    && !o.id.ends_with("#mips")
-            }) {
-                let texture = cooked_texture(bundle, s, group, &output.id)?;
-                pending |= super::assets::texture_pending(eng, &texture, formats.as_ref());
+            let queued = match s.queued_textures.remove(group) {
+                Some(queued) => queued,
+                None => bundle
+                    .manifest()
+                    .outputs()
+                    .filter(|o| {
+                        o.group.as_deref() == Some(group)
+                            && o.ty == "og.Texture"
+                            && !o.id.ends_with("#mips")
+                    })
+                    .map(|o| cooked_texture(bundle, s, group, &o.id))
+                    .collect::<Result<_, _>>()?,
+            };
+            for texture in &queued {
+                pending |= super::assets::texture_pending(eng, texture, formats.as_ref());
+            }
+            if pending {
+                s.queued_textures.insert(group.to_string(), queued);
             }
         }
         // Populate pending upgrade plans ONCE per un-upgraded slot. Models
@@ -521,6 +534,7 @@ fn put_stand_ins_back(eng: &Engine, group: &str) {
     let link = og_audio::link(eng.id);
     let mut a = eng.assets.borrow_mut();
     a.stream.pending_upgrades.remove(group);
+    a.stream.queued_textures.remove(group);
     if let Some(i) = a.stream.find(group) {
         a.stream.groups[i].files.clear();
         a.stream.groups[i].ready = false;

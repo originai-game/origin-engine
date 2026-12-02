@@ -21,8 +21,7 @@ impl RenderScene {
     /// drawn posed by [`RenderScene::skinned_instances`]. The skin must have
     /// one entry per vertex ([`crate::RenderError::InvalidData`] at upload).
     pub fn add_skinned_mesh(&mut self, mesh: MeshData, skin: SkinData) -> MeshHandle {
-        // A new slot: the renderer sets a skin up once, for a new mesh.
-        let h = self.push_mesh(mesh, false);
+        let h = self.push_mesh(mesh);
         self.skins[h.index()] = Some(skin);
         h
     }
@@ -30,19 +29,17 @@ impl RenderScene {
     /// Gives a mesh blendshape targets (one delta per vertex per target, at
     /// most [`crate::MAX_MORPH_TARGETS`]); draw it with
     /// [`RenderScene::skinned_instances`] (weights per instance; a mesh
-    /// without a skin stays in its bind pose). Checked at upload. Set them
-    /// before the mesh's first frame; `false` for a handle of another scene.
+    /// without a skin stays in its bind pose). Checked at upload; the
+    /// renderer uploads them again before the next frame. `false` for a
+    /// handle that is not live.
     pub fn set_morph_targets(&mut self, mesh: MeshHandle, targets: MorphTargets) -> bool {
-        if !self.mesh_slots.live(mesh.index(), mesh.generation()) {
+        let i = mesh.index();
+        if !self.mesh_slots.live(i, mesh.generation()) {
             return false;
         }
-        match self.morphs.get_mut(mesh.index()) {
-            Some(m) => {
-                *m = Some(targets);
-                true
-            }
-            None => false,
-        }
+        self.morphs[i] = Some(targets);
+        self.mesh_revisions[i] += 1;
+        true
     }
 
     pub(crate) fn morphs(&self) -> &[Option<MorphTargets>] {
@@ -58,11 +55,11 @@ impl RenderScene {
     }
 
     pub fn add_mesh(&mut self, mesh: MeshData) -> MeshHandle {
-        self.push_mesh(mesh, true)
+        self.push_mesh(mesh)
     }
 
-    fn push_mesh(&mut self, mesh: MeshData, reuse: bool) -> MeshHandle {
-        let (i, generation, reused) = self.mesh_slots.take(self.meshes.len(), reuse);
+    fn push_mesh(&mut self, mesh: MeshData) -> MeshHandle {
+        let (i, generation, reused) = self.mesh_slots.take(self.meshes.len());
         if reused {
             self.meshes[i] = mesh;
             self.mesh_revisions[i] += 1;
@@ -90,23 +87,24 @@ impl RenderScene {
     /// and a later [`RenderScene::add_mesh`] reuses the slot under a new
     /// generation, so this handle (and every copy of it) is refused from
     /// now on: by `set_mesh` and the other setters, and as an instance's
-    /// mesh ([`crate::RenderError::InvalidHandle`]). A skinned or morphed
-    /// mesh's slot is not reused (its skin and blendshape data stay with
-    /// the renderer). False for a handle that is not live.
+    /// mesh ([`crate::RenderError::InvalidHandle`]). Its skin and
+    /// blendshape targets go with it, and the renderer frees theirs too.
+    /// False for a handle that is not live.
     pub fn remove_mesh(&mut self, handle: MeshHandle) -> bool {
         let i = handle.index();
         if !self.mesh_slots.live(i, handle.generation()) {
             return false;
         }
-        let reuse = self.skins[i].is_none() && self.morphs[i].is_none();
         self.meshes[i] = MeshData::default();
+        self.skins[i] = None;
+        self.morphs[i] = None;
         self.mesh_revisions[i] += 1;
         self.drawable_serial += 1;
         self.mesh_clusters[i] = None;
         self.mesh_foliage[i] = None;
         self.mesh_surfaces[i] = None;
         self.mesh_visual[i] = None;
-        self.mesh_slots.remove(i, reuse);
+        self.mesh_slots.remove(i);
         true
     }
 

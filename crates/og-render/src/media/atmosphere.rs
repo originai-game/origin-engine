@@ -250,13 +250,14 @@ impl AtmosphereGpu {
     }
 
     /// `sky`: the drawn sky's look, sun direction and sun colour. `clouds`:
-    /// with whether the live sky captures them (RenderScene::sky_captured).
+    /// with whether the live sky captures them (RenderScene::sky_captured)
+    /// and the quality they are drawn at.
     /// `eye`: the camera's x and z in the world, which the clouds stand over.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         fog: Option<&Fog>,
         sky: Option<(&SkyLook, Vec3, Vec3)>,
-        clouds: Option<(&crate::Clouds, bool)>,
+        clouds: Option<(&crate::Clouds, bool, &crate::RenderQuality)>,
         aurora: Option<&crate::Aurora>,
         weather: Option<&crate::SurfaceWeather>,
         tick: u64,
@@ -295,15 +296,19 @@ impl AtmosphereGpu {
         let radius = sky
             .and_then(|(look, ..)| look.physical)
             .map_or(6_360_000.0, |p| p.planet_radius.clamp(10.0, 1.0e5) * 1000.0);
-        if let Some((c, live)) = clouds {
-            a.clouds = c.gpu(render_time_s, radius, eye);
+        if let Some((c, live, quality)) = clouds {
             // Cloud heights and noise remain world-relative. The shell's
             // reference radius is world y 0, not sea level; carry that
             // offset too for sunlight and the true ground intersection.
             let altitude = sky
                 .and_then(|(look, ..)| look.physical)
                 .map_or(0.0, |p| p.altitude.max(0.0));
-            a.clouds[4][0] += altitude;
+            a.clouds = c.gpu(
+                render_time_s,
+                radius + altitude,
+                eye,
+                crate::clouds::CloudQuality::of(quality),
+            );
             if let Some((look, sun, color)) = sky {
                 // The clouds' ambient is the clear sky's, never the image-based
                 // light's: the live sky captures the clouds into it, and lit by
@@ -323,7 +328,7 @@ impl AtmosphereGpu {
                 // scene then leaves undimmed (RenderScene::sky_captured). The
                 // sea's foam takes that captured light, not the analytical
                 // deck over it (water.wgsl).
-                a.clouds[4][3] = f32::from(live);
+                crate::clouds::set_captured(&mut a.clouds, live);
             }
             // After the clear sky's rows, whose w it shares (clouds.rs `gpu`).
             a.clouds[crate::clouds::CLEAR_SKY_ROW][3] = altitude;

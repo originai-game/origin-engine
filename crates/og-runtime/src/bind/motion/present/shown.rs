@@ -26,6 +26,8 @@ pub(crate) struct Shown {
     pub(crate) skeleton: u64,
     pub(crate) rig: u64,
     pub(crate) target: Option<(Arc<SkeletonAsset>, HumanoidMap)>,
+    /// The retarget onto `target`, made at its first palette.
+    pub(crate) retarget: Option<Box<Retarget>>,
     pub(crate) failure: Option<String>,
     pub(crate) last_position: Vec3,
     pub(crate) velocity: Vec3,

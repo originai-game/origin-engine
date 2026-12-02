@@ -215,7 +215,7 @@ impl Lockstep {
         self.inputs.retain(|t, _| *t >= tick);
         self.used.clear();
         self.ring.clear();
-        self.ring.insert(tick, (0, snapshot));
+        self.ring.insert(tick, (0, Some(snapshot)));
         self.confirmed = tick.saturating_sub(1);
         self.frontier = tick;
         self.hashed = tick;

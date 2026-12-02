@@ -1,14 +1,20 @@
 //! Temporal exposure adaptation (`Exposure::Auto` with adapt speeds): the
 //! exposure walks towards the metered one at its speeds in EV per second of
-//! the scene's ticks, so the same ticks give the same frames in two runs and
-//! after a renderer state restore, and it settles on the metered exposure.
+//! the scene's ticks, easing in over its last stops, so the same ticks give
+//! the same frames in two runs and after a renderer state restore, and it
+//! settles on the metered exposure.
 
 use og_render::{Exposure, RenderScene, RenderTarget, Renderer, RendererState, RgbaImage};
-use og_tests::scenes;
+use og_tests::registry;
 
 /// The dusk scene lit `brightness` times, adapting at 1 EV/s up, 2 down.
 fn scene(brightness: f32) -> RenderScene {
-    let mut s = scenes::dim_scene(1.0);
+    let mut s = og_tests::scenes::dim_scene(1.0);
+    // Each frame is the exposure's alone: nothing carries an earlier
+    // frame's light into it (GI, reflections; TAA is off in `renderer`).
+    s.look.post.gi = None;
+    s.look.post.gi_probes = None;
+    s.look.post.ssr = None;
     light(&mut s, brightness);
     s.frame.camera.exposure = Exposure::Auto {
         compensation: 0.0,
@@ -59,7 +65,11 @@ fn mean_luma(img: &RgbaImage) -> f32 {
 /// the background, which may differ in its last bit: og_render's
 /// `settle_pipelines`), and leaves the display as if it had not been taken.
 fn renderer() -> Renderer {
-    let mut r = Renderer::new_blocking(&scenes::base_desc()).expect("renderer");
+    let mut r = Renderer::new_blocking(&og_render::RenderDesc {
+        antialias: og_render::Antialias::Off,
+        ..registry::default_desc()
+    })
+    .expect("renderer");
     r.render_capture(&scene(1.0), &RenderTarget::Offscreen)
         .expect("capture");
     r
@@ -70,7 +80,13 @@ fn renderer() -> Renderer {
 fn adaptation_converges_identically_and_survives_a_restore() {
     // Instant metering of the dim scene: where the adaptation must land.
     let mut instant = scene(1.0);
-    instant.frame.camera.exposure = Exposure::auto();
+    instant.frame.camera.exposure = Exposure::Auto {
+        compensation: 0.0,
+        min_ev: -10.0,
+        max_ev: 10.0,
+        adapt_speed_up: 0.0,
+        adapt_speed_down: 0.0,
+    };
     let mut r = renderer();
     let settled = mean_luma(&run(&mut r, &mut instant, 30, 30));
 
@@ -105,13 +121,13 @@ fn adaptation_converges_identically_and_survives_a_restore() {
         "tick 120: {mid:.1}"
     );
 
-    // About 2 EV at 1 EV/s: settled well within five seconds, on the
-    // metered exposure.
-    let late_a = run(&mut a, &mut sa, 121, 330);
-    let late_b = run(&mut b, &mut sb, 121, 330);
+    // About 2 EV at 1 EV/s, the last 1.5 eased in (a time constant of
+    // 1.5 s): settled within ten seconds, on the metered exposure.
+    let late_a = run(&mut a, &mut sa, 121, 630);
+    let late_b = run(&mut b, &mut sb, 121, 630);
     assert_eq!(
         late_a.pixels, late_b.pixels,
-        "tick 330 differs between runs"
+        "tick 630 differs between runs"
     );
     let late = mean_luma(&late_a);
     assert!(

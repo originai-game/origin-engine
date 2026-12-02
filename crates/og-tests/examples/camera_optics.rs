@@ -14,7 +14,7 @@ fn main() {
         width: 640,
         height: 360,
         antialias: og_render::Antialias::Off,
-        ..og_tests::scenes::base_desc()
+        ..og_tests::registry::default_desc()
     };
     let mut scene = RenderScene::new();
     scene.frame.camera = Camera {

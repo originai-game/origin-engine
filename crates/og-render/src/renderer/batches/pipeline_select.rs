@@ -32,10 +32,10 @@ impl Renderer {
         physical: bool,
     ) -> Option<&wgpu::RenderPipeline> {
         if b.lean && !skinned {
-            return self.lit.lean_pipelines[&(b.faces, b.effects, b.dissolve, b.compact)]
+            return self.lit.lean_pipelines[&(b.faces, b.dissolve, b.compact)]
                 .get(self.frame_features);
         }
-        let key = (b.faces, b.blend, skinned, b.effects, b.dissolve);
+        let key = (b.faces, b.blend, skinned, b.dissolve);
         if b.array && !physical {
             return self.lit.array_maps.as_ref().expect("an array batch").lit[&key].get();
         }
@@ -48,12 +48,10 @@ impl Renderer {
                 .pipelines[&key]
                 .get(),
             (true, Some(sh)) => {
-                let hook_key = (b.faces, b.blend, skinned, b.effects, true);
+                let hook_key = (b.faces, b.blend, skinned, true);
                 self.cache.physical_hook_pipelines[&(sh, hook_key)].get()
             }
-            (false, Some(sh)) => {
-                self.cache.hook_pipelines[&(sh, b.faces, b.blend, b.effects, skinned)].get()
-            }
+            (false, Some(sh)) => self.cache.hook_pipelines[&(sh, b.faces, b.blend, skinned)].get(),
             (false, None) => self.lit.pbr_pipelines[&key].get(self.frame_features),
         }
     }

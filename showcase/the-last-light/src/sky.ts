@@ -23,16 +23,11 @@ export function buildSky(world: World): void {
 
   const clouds = must(world.resource(og.Clouds));
   clouds.enabled = true;
-  // Fair-weather cumulus at sunset: a few large heads with clear sky
-  // between, smaller and flatter towards the horizon, under a thin high veil.
-  clouds.coverage = 0.28;
-  clouds.detail = 0.35;
-  clouds.scale = 11000;
-  clouds.steps = 128;
-  clouds.density = 0.035;
-  clouds.base = 1500;
-  clouds.thickness = 1500;
-  clouds.layer = 0.08;
+  // Fair-weather cumulus at sunset: a few heads with clear sky between and
+  // no middle layer, under a thin high veil.
+  clouds.lowCoverage = 0.28;
+  clouds.middleCoverage = 0;
+  clouds.highKind = "cirrostratus";
   clouds.seed = 7;
 
   const wind = must(world.resource(og.Wind));

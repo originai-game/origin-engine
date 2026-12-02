@@ -315,7 +315,7 @@ fn a_mechanisms_shader_code_is_written_once() {
         ),
         (&["cull_hiz.wgsl"], &["textureLoad(pyramid"]),
         (&["cull_scan.wgsl"], &["fn scan_shared("]),
-        (&["lod.wgsl"], &["< LOD_PIXEL_ERROR"]),
+        (&["lod.wgsl"], &["LOD_PIXEL_ERROR", "LOD_HYSTERESIS"]),
     ];
     let built = std::path::Path::new(env!("OG_RENDER_SHADERS"));
     let mut copies = Vec::new();

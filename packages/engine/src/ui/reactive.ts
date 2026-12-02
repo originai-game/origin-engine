@@ -109,9 +109,7 @@ export class UiReactor {
   /** Checkpoint exchanges occur at host boundaries, not in store reads, writes or derivations. */
   flush(): void {
     if (this.scopes.size === 0 && !this.dirty) return;
-    const reply = decodeUiPatchReply(this.transport(encodeUiPatch({ ops: [], checkpoint: null, stores: true })));
-    if (reply.refusal) throw new Error(reply.refusal);
-    if (reply.checkpoint) this.restore(decodeUiStoreCheckpoint(reply.checkpoint));
+    this.pull();
     if (!this.dirty) return;
     const values = [...this.scopes.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).flatMap(scope =>
       [...scope.stores.values()].filter(store => store.kind !== "derived").sort((a, b) => a.source.id < b.source.id ? -1 : a.source.id > b.source.id ? 1 : 0)
@@ -119,6 +117,16 @@ export class UiReactor {
     const written = decodeUiPatchReply(this.transport(encodeUiPatch({ ops: [], checkpoint: encodeUiStoreCheckpoint({ values }), stores: true })));
     if (written.refusal) throw new Error(written.refusal);
     this.dirty = false;
+  }
+
+  /** Whether no scope exists yet: a flush exchanges nothing then, so the first stores start from what `pull` last took. */
+  get empty(): boolean { return this.scopes.size === 0; }
+
+  /** The checkpoint the host holds since the last exchange (a restore, a rollback), taken into the stores: a host boundary's, like `flush`. */
+  pull(): void {
+    const reply = decodeUiPatchReply(this.transport(encodeUiPatch({ ops: [], checkpoint: null, stores: true })));
+    if (reply.refusal) throw new Error(reply.refusal);
+    if (reply.checkpoint) this.restore(decodeUiStoreCheckpoint(reply.checkpoint));
   }
 
   private restore(checkpoint: UiStoreCheckpoint): void {

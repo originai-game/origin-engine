@@ -2,7 +2,25 @@
 //! order, captured WGSL inputs, module identities and no author text fallback.
 use og_cook::runtime::Bundle;
 use og_cook::{CookOptions, cook_project};
-use og_tests::atmo_scenes::{DISSOLVE_WGSL, dissolve_shader};
+
+/// The material hooks the shader cooks (og-tests' dissolve, read where it lives).
+const DISSOLVE_WGSL: &str = include_str!("../../og-tests/assets/shaders/dissolve.wgsl");
+
+/// The parameters `DISSOLVE` declares, as the cook resolves them.
+fn dissolve_params() -> Vec<og_render_data::ShaderParam> {
+    use og_render_data::{ParamKind, ShaderParam};
+    let param = |name: &str, kind, default| ShaderParam {
+        name: name.into(),
+        kind,
+        default,
+    };
+    vec![
+        param("amount", ParamKind::Float, [0.0; 4]),
+        param("scale", ParamKind::Float, [3.0, 0.0, 0.0, 0.0]),
+        param("edgeWidth", ParamKind::Float, [0.08, 0.0, 0.0, 0.0]),
+        param("edgeColor", ParamKind::Vec3, [4.0, 1.6, 0.4, 0.0]),
+    ]
+}
 
 const DISSOLVE: &str = r#"import {file,input} from '@origingame/engine/author';
 import {scale} from '../lib/scale.ts';
@@ -69,7 +87,7 @@ fn a_shader_cooks_for_every_back_end_and_loads() {
             let bytes = bundle.read(id).unwrap().to_vec();
             let shader = bundle.shader(id, &bytes).unwrap();
             assert_eq!(shader.code, code, "external input was stale or absent");
-            assert_eq!(shader.params, dissolve_shader().params);
+            assert_eq!(shader.params, dissolve_params());
             assert_eq!(shader.mode, ShaderMode::Hooks);
             assert_eq!(shader.name, id);
             let copy = bundle.read("north/copy").unwrap();

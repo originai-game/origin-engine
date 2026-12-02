@@ -1,55 +1,38 @@
-//! Origin Engine tests: the gfx reference harness (`docs/ci.md` §Reference
-//! frames). Scenes are rendered headless at a fixed size and compared with
-//! committed frames under `references/<backend-tier>/<scene>.png`. The same
-//! scenes compile for wasm32, where `crates/og-tests-web` renders them in a
-//! browser on WebGPU.
+//! Origin Engine's gfx scenes (`docs/ci.md` §Reference frames): every scene
+//! is declared in [`registry`] beside its builder, the reviewed ones under
+//! [`review`] and the timed-only ones in [`perf`], standing in the shared
+//! sets of [`stage`]. [`harness`] renders a scene headless at a fixed size
+//! and compares it with its frame under `references/<backend-tier>/`;
+//! `og-gfx` (src/bin) draws, checks and times them. The scenes compile for
+//! wasm32 too, where `crates/og-tests-web` renders them in a browser on
+//! WebGPU; those whose content the cook makes are native only.
 
-pub mod atmo_scenes;
-pub mod blocks;
-pub mod characters_scenes;
-pub mod cloud_scenes;
-pub mod compare;
-pub mod culling_scenes;
-pub mod fork_scenes;
-pub mod fx_scenes;
-// Headless native runs (files, a blocking renderer); the browser's is og-tests-web.
-pub mod geometry_scenes;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod gfx;
-pub mod grass_scenes;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod harness;
-pub mod ibl_scenes;
-pub mod impostor_scenes;
-pub mod kit;
-pub mod light_scenes;
-pub mod lighting_scenes;
-pub mod ocean_scenes;
-pub mod p2_scenes;
-pub mod physical_scenes;
-pub mod post_scenes;
-pub mod reflect_scenes;
-pub mod scenes;
-pub mod shadow_scenes;
-pub mod sky_scenes;
-pub mod stylise_scenes;
-pub mod target_scenes;
-pub mod terrain_scenes;
+pub mod perf;
+pub mod registry;
+pub mod review;
+pub mod stage;
+
 /// The frames a screen-space reflection scene is drawn for before it is
 /// read: its rays read the previous frame's lit image, and the denoiser
 /// accumulates them (`og_render`'s `ssr.rs`), so the first frame reflects
-/// nothing and the reflection settles over the next few. Shared by the
-/// depth-render and weather scenes on native and browser tiers.
+/// nothing and the reflection settles over the next few.
 pub const SSR_FRAMES: u32 = 16;
 
-pub mod ui_scenes;
-pub mod visual_scenes;
+// The builders below move into review/, perf and stage/ as their scenes do.
+pub mod atmo_scenes;
+pub mod blocks;
+pub mod cloud_scenes;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod cooked;
+pub mod fork_scenes;
+pub mod fx_scenes;
+pub mod light_scenes;
+pub mod lighting_scenes;
+pub mod p2_scenes;
+pub mod physical_scenes;
+pub mod scenes;
+pub mod shadow_scenes;
+pub mod sky_scenes;
+pub mod terrain_scenes;
 pub mod weather_scenes;
-pub mod wind_scenes;
-// Posed by og-anim (native only).
-#[cfg(not(target_arch = "wasm32"))]
-pub mod skeleton_scenes;
-// Procedural reflection probes and SSR; cooked `lod-levels` is og-tests-cooked's.
-pub mod depth_render_scenes;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod probe_scenes;

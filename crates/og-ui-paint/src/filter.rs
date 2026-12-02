@@ -931,6 +931,14 @@ impl FilterRunner {
         self.pool.items().any(|p| p.view == *view)
     }
 
+    /// Keeps target `view` (a result an earlier frame filtered and a
+    /// composite still reads) out of this frame's filters, as taken.
+    pub fn hold(&mut self, view: &wgpu::TextureView) {
+        if let Some(s) = self.pool.slots.iter_mut().find(|s| s.item.view == *view) {
+            (s.used, s.taken) = (true, true);
+        }
+    }
+
     /// Gives back the targets `prepared` drew in but its result, once its
     /// passes are recorded: a filter prepared after it draws in them.
     pub fn done(&mut self, prepared: &Prepared) {

@@ -1,24 +1,30 @@
-//! The clouds' shadow, baked over one period of the cloud field
-//! (cloud_shadow_bake.wgsl) into two maps of one march towards the sun:
+//! The clouds' shadows and their sky, baked over one period of the cloud
+//! field (cloud_shadow_bake.wgsl), each layer over its own field:
 //!
-//! - their shadow on the world: how much of the sun's beam the layer lets
-//!   through, read by every lit surface with the sun's own shadow
-//!   (lighting.wgsl `cloud_shadow`, the frame group's `cloud_shadow_map`);
-//! - their shadow on themselves, a Beer shadow map (Hillaire 2020;
-//!   `third_party/nubis-clouds.md`): where the cloud along the ray begins
-//!   and ends and its optical depth, which the sky's march reads for the
-//!   cloud between a sample and the sun past its own near samples (sky.wgsl
-//!   `cloud_light_depth`, the sky group's `cloud_light`).
+//! - each layer's shadow (an array of three: low, middle, high): how much
+//!   of the sun's beam it lets through, read by every lit surface with the
+//!   sun's own shadow (lighting.wgsl `cloud_shadow`, the frame group's
+//!   `cloud_shadow_map`: their product) and by the sky's march for the
+//!   layers under it (sky.wgsl `cloud_over_through`);
+//! - each volumetric layer's shadow on itself, a Beer shadow map (Hillaire
+//!   2020; `third_party/nubis-clouds.md`): the moments of the cloud along
+//!   the ray towards the sun, which the march reads for the cloud between a
+//!   sample and the sun past its own near samples;
+//! - each volumetric layer's sky: the moments of its cloud straight up,
+//!   which the march reads for the cloud over and under a sample that the
+//!   sky's and the ground's light cross (sky.wgsl `cloud_slab`; the Beer
+//!   maps and the skies are the four layers of the sky group's
+//!   `cloud_light`).
 //!
 //! The field repeats every four tiles of the scale, so the maps tile over
 //! the world: the wind's drift and the eye's place only shift where they
-//! are read, and they are baked again only when the layer, the sun's
-//! height or the shapes' turning over move them a step.
+//! are read, and they are baked again only when the layers, the sun's
+//! height or the clouds' life move them a step.
 
-use super::{CloudNoise, Clouds};
+use super::{CLOUD_VEC4S, CloudNoise, CloudQuality, Clouds};
 use glam::{Vec2, Vec3};
 
-/// The map's side in texels: a texel is half a texel of the noise at the
+/// The maps' side in texels: a texel is half a texel of the noise at the
 /// shapes' own scale, and the fine erosion is below it.
 pub(crate) const SIDE: u32 = 512;
 /// A storage format a shader may read without a texture slot (frame.wgsl).
@@ -29,12 +35,20 @@ const LIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// metre it rises (a sun 9.5° up): lower, the shadows keep that slant.
 const RUN: f32 = 6.0;
 
-/// The map the frame groups bind and the one the sky group binds (each a
+/// The layers' shadows: the low, the middle and the high.
+const SHADOWS: u32 = 3;
+/// The volumetric layers' Beer shadow maps and skies.
+const LIGHTS: u32 = 4;
+/// The steps of the clouds' life the maps are baked at.
+const LIFE_STEPS: f64 = 512.0;
+
+/// The maps the frame groups bind and the ones the sky group binds (each a
 /// texel of nothing until a frame's clouds cast a shadow), what bakes
 /// them, and what they hold.
 pub(crate) struct CloudShadow {
+    /// The layers' shadows.
     pub view: wgpu::TextureView,
-    /// The Beer shadow map.
+    /// The Beer shadow maps and the skies.
     pub light: wgpu::TextureView,
     pass: Option<BakePass>,
     /// What the map was last baked from.
@@ -44,9 +58,9 @@ pub(crate) struct CloudShadow {
     pending: bool,
     /// Whether the maps hold a bake.
     drawn: bool,
-    /// The frame uniform's rows for this frame's shadow, when it has one:
-    /// `(run.xz, [side, strength, held])` (leaving `clouds[11][3]` wind heading intact).
-    rows: Option<([f32; 2], [f32; 3])>,
+    /// The frame uniform's rows for this frame's shadow, when it has one
+    /// ([`CloudShadow::rows`]).
+    rows: Option<([f32; 4], f32)>,
 }
 
 struct BakePass {
@@ -58,45 +72,40 @@ struct BakePass {
     frame: wgpu::BindGroup,
 }
 
-/// What a bake is a function of: the layer (as the frame uniform holds it,
-/// including `kind`, `detail`, and `seed`) and the bake's own uniform.
+/// What a bake is a function of: the layers (as the frame uniform holds
+/// them, with what moves with the clock and the eye left out) and the
+/// bake's own uniform.
 #[derive(Clone, Copy, PartialEq)]
 struct Bake {
-    layer: [u32; 8],
+    layers: [[u32; 4]; CLOUD_VEC4S],
+    seed: u32,
     ray: [f32; 4],
 }
 
 impl Bake {
-    /// The bake for `clouds` at `seconds` under a sun along `run` (its run
-    /// per metre it rises): the ray through the layer rounded to half a
-    /// texel's shear across its thickness, the shapes' turning over to a
-    /// thirty-second of the noise's texel, so the map holds still between
-    /// steps too small to see and is the same whatever was drawn before.
-    fn of(clouds: &Clouds, seconds: f64, run: Vec2) -> Bake {
+    /// The bake for `clouds` at `seconds` drawn at `quality` under a sun
+    /// along `run` (its run per metre it rises): the ray through the low
+    /// layer rounded to half a texel's shear across its height, the
+    /// clouds' life to a 512th, so the maps hold still between steps too
+    /// small to see and are the same whatever was drawn before.
+    fn of(clouds: &Clouds, seconds: f64, run: Vec2, quality: CloudQuality) -> Bake {
         let scale = clouds.scale.clamp(500.0, 200_000.0);
-        let thickness = clouds.thickness.max(1.0);
+        let height = clouds.low.height().max(clouds.middle.height()).max(1.0);
         let texel = 4.0 * scale / SIDE as f32;
-        let step = (0.5 * texel / thickness).clamp(0.005, 0.25);
+        let step = (0.5 * texel / height).clamp(0.005, 0.25);
         let run = (run / step).round() * step;
-        let lift = scale / 2048.0;
-        let period = f64::from(scale) * 4.0;
-        let turned = (f64::from(clouds.wind.y) * seconds).rem_euclid(period);
-        let turned = ((turned / f64::from(lift)).round() * f64::from(lift)) as f32;
+        let life =
+            ((clouds.phase(seconds) * LIFE_STEPS).round() / LIFE_STEPS).rem_euclid(1.0) as f32;
         let steps = (12.0 * (1.0 + run.length_squared()).sqrt())
             .ceil()
             .clamp(12.0, 64.0);
+        let mut block = clouds.gpu(0.0, 0.0, glam::DVec2::ZERO, quality);
+        super::block::still(&mut block);
+        block[super::block::ROW_FLASH] = [0.0; 4];
         Bake {
-            layer: [
-                clouds.coverage.clamp(0.0, 1.0).to_bits(),
-                clouds.density.max(0.0).to_bits(),
-                clouds.base.to_bits(),
-                clouds.thickness.max(0.0).to_bits(),
-                scale.to_bits(),
-                clouds.detail.clamp(0.0, 1.0).to_bits(),
-                clouds.kind as u32,
-                clouds.seed,
-            ],
-            ray: [run.x, turned, run.y, steps],
+            layers: block.map(|row| row.map(f32::to_bits)),
+            seed: clouds.seed,
+            ray: [run.x, life, run.y, steps],
         }
     }
 }
@@ -109,7 +118,7 @@ impl Clouds {
     /// the closing counted twice, and the ground under a storm's opaque
     /// tower kept a fifth of the sun (up to a quarter at half closed).
     pub(crate) fn shadow(&self) -> f32 {
-        if self.thickness <= 0.0 || self.density <= 0.0 || self.coverage <= 0.0 {
+        if !(self.low.drawn() || self.middle.drawn() || self.high.drawn()) {
             return 0.0;
         }
         self.shadows.clamp(0.0, 1.0)
@@ -119,8 +128,8 @@ impl Clouds {
 impl CloudShadow {
     pub(crate) fn placeholder(device: &wgpu::Device) -> CloudShadow {
         CloudShadow {
-            view: texture(device, 1, FORMAT),
-            light: texture(device, 1, LIGHT_FORMAT),
+            view: texture(device, 1, SHADOWS, FORMAT),
+            light: texture(device, 1, LIGHTS, LIGHT_FORMAT),
             pass: None,
             baked: None,
             pending: false,
@@ -135,12 +144,12 @@ impl CloudShadow {
         self.pass.is_some()
     }
 
-    /// The frame uniform's rows while this frame's clouds cast a shadow:
-    /// the ray's run per metre it rises (`frame.clouds[10].zw`), and
-    /// (`[11].xyz`) the world's map's side (0: no shadow falls on the world),
-    /// that shadow's strength and whether the Beer shadow map holds this
-    /// frame's clouds.
-    pub(crate) fn rows(&self) -> Option<([f32; 2], [f32; 3])> {
+    /// The frame uniform's rows while this frame's clouds have maps: its
+    /// shadow row (frame.wgsl CLOUD_SHADOW: the ray's run per metre it
+    /// rises, the maps' side, 0 where no shadow falls on the world, that
+    /// shadow's strength), and whether the maps hold this frame's clouds
+    /// (CLOUD_MARCH.x).
+    pub(crate) fn rows(&self) -> Option<([f32; 4], f32)> {
         self.rows
     }
 
@@ -152,6 +161,7 @@ impl CloudShadow {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         clouds: Option<(&Clouds, f64, Vec3, bool)>,
+        quality: CloudQuality,
         noise: &CloudNoise,
         frame: &wgpu::Buffer,
     ) {
@@ -161,8 +171,8 @@ impl CloudShadow {
         };
         let to_light = to_light.normalize_or_zero();
         let level = Vec2::new(to_light.x, to_light.z);
-        let layer = clouds.thickness > 0.0 && clouds.density > 0.0 && clouds.coverage > 0.0;
-        if !layer || to_light == Vec3::ZERO || !noise.made {
+        let layers = clouds.low.drawn() || clouds.middle.drawn() || clouds.high.drawn();
+        if !layers || to_light == Vec3::ZERO || !noise.made {
             return;
         }
         let run = if to_light.y > 1e-3 {
@@ -170,19 +180,16 @@ impl CloudShadow {
         } else {
             level.normalize_or_zero() * RUN
         };
-        let bake = Bake::of(clouds, seconds, run);
+        let bake = Bake::of(clouds, seconds, run, quality);
         if self.pass.is_none() {
-            self.view = texture(device, SIDE, FORMAT);
-            self.light = texture(device, SIDE, LIGHT_FORMAT);
+            self.view = texture(device, SIDE, SHADOWS, FORMAT);
+            self.light = texture(device, SIDE, LIGHTS, LIGHT_FORMAT);
             self.pass = Some(BakePass::new(device, frame));
         }
         let pass = self.pass.as_ref().expect("made above");
         if self.baked != Some(bake) {
-            if self
-                .baked
-                .is_some_and(|prev| prev.layer[7] != bake.layer[7])
-            {
-                // Seed changed: invalidate stale shadow map until new noise + bake run.
+            if self.baked.is_some_and(|prev| prev.seed != bake.seed) {
+                // Seed changed: invalidate stale maps until new noise + bake run.
                 self.drawn = false;
             }
             crate::traffic::write_buffer(queue, &pass.uniform, 0, bytemuck::cast_slice(&bake.ray));
@@ -202,7 +209,7 @@ impl CloudShadow {
         } else {
             0.0
         };
-        self.rows = Some((run.to_array(), [side, strength, f32::from(u8::from(held))]));
+        self.rows = Some(([run.x, run.y, side, strength], f32::from(u8::from(held))));
     }
 
     /// Records the bake [`CloudShadow::update`] planned: nothing without one.
@@ -263,10 +270,10 @@ impl CloudShadow {
         compute.set_pipeline(pass.pipeline.wait());
         compute.set_bind_group(0, &pass.frame, &[]);
         compute.set_bind_group(1, &group, &[]);
-        compute.dispatch_workgroups(SIDE / 8, SIDE / 8, 1);
+        compute.dispatch_workgroups(SIDE / 8, SIDE / 8, SHADOWS);
     }
 
-    /// The lit shaders' read of the map (the frame group's
+    /// The lit shaders' read of the shadows (the frame group's
     /// `cloud_shadow_map`, frame.wgsl), in `stages`.
     pub(crate) fn layout_entry(
         binding: u32,
@@ -278,21 +285,27 @@ impl CloudShadow {
             ty: wgpu::BindingType::StorageTexture {
                 access: wgpu::StorageTextureAccess::ReadOnly,
                 format: FORMAT,
-                view_dimension: wgpu::TextureViewDimension::D2,
+                view_dimension: wgpu::TextureViewDimension::D2Array,
             },
             count: None,
         }
     }
 }
 
-fn texture(device: &wgpu::Device, side: u32, format: wgpu::TextureFormat) -> wgpu::TextureView {
+/// Maps of `side` texels, `layers` of them.
+fn texture(
+    device: &wgpu::Device,
+    side: u32,
+    layers: u32,
+    format: wgpu::TextureFormat,
+) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("cloud shadow"),
             size: wgpu::Extent3d {
                 width: side,
                 height: side,
-                depth_or_array_layers: 1,
+                depth_or_array_layers: layers,
             },
             mip_level_count: 1,
             sample_count: 1,
@@ -306,7 +319,10 @@ fn texture(device: &wgpu::Device, side: u32, format: wgpu::TextureFormat) -> wgp
             view_formats: &[],
             texture_binding_view_dimension: None,
         })
-        .create_view(&Default::default())
+        .create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        })
 }
 
 impl BakePass {
@@ -347,7 +363,7 @@ impl BakePass {
                     wgpu::BindingType::StorageTexture {
                         access: wgpu::StorageTextureAccess::WriteOnly,
                         format: FORMAT,
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
                     },
                 ),
                 entry(
@@ -355,7 +371,7 @@ impl BakePass {
                     wgpu::BindingType::StorageTexture {
                         access: wgpu::StorageTextureAccess::WriteOnly,
                         format: LIGHT_FORMAT,
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
                     },
                 ),
                 entry(
@@ -370,7 +386,7 @@ impl BakePass {
                     8,
                     wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
                         multisampled: false,
                     },
                 ),
@@ -432,12 +448,13 @@ impl BakePass {
     }
 }
 
-/// The bake's module: the frame, the clouds' shape, the bake.
+/// The bake's module: the frame, the clouds' shape and the high sheet's, the bake.
 pub(crate) fn bake_source() -> String {
     format!(
-        "{}{}{}",
+        "{}{}{}{}",
         crate::FRAME_WGSL,
         wgsl!("clouds_shape.wgsl"),
+        wgsl!("clouds_cirrus.wgsl"),
         wgsl!("cloud_shadow_bake.wgsl")
     )
 }

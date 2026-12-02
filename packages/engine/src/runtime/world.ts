@@ -224,8 +224,10 @@ export function uiReactor(world: { readonly id: number }): UiReactor {
   if (!reactor) {
     reactor = new UiReactor(bytes => abi().og_engine_ui_patch(world.id, bytes));
     uiReactors.set(world.id, reactor);
-    reactor.flush();
   }
+  // Its flushes exchange nothing while it has no scope, so the checkpoint a
+  // restore left with the host is taken as the game reaches for its stores.
+  if (reactor.empty) reactor.pull();
   return reactor;
 }
 

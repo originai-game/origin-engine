@@ -3,8 +3,9 @@
 //! (`modules` lines, og-cook's `pipeline/needs.rs`), and the host is asked
 //! for them when a bundle opens and when a scene loads (og.load.scene,
 //! og.scene.preload and og.scene.change, a sub-scene, a timeline's
-//! pre-roll), so they arrive before the first call that would load one
-//! where it stands. Presentation only: a module that arrives late is
+//! pre-roll), and for those of the records the game's systems and hooks
+//! name as its world is assembled, so they arrive before the first call
+//! that would load one where it stands. Presentation only: a module that arrives late is
 //! loaded at its first call with the same results (docs/web-export.md
 //! §Modules), so nothing here reaches a tick.
 

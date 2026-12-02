@@ -64,6 +64,12 @@ function viewOf(component: Token, names: string[], arrays: ColumnArray[]): Recor
   return view;
 }
 
+/** `entity(i)` reads a view answers one at a time before it takes the whole list. */
+const SINGLE_READS = 8;
+
+/** The entity list as a column: a u32 pair a row, index then generation. */
+const ENTITY_COLUMN: readonly ColumnSpec[] = [{ name: "entity", array: "Uint32Array", stride: 2 }];
+
 class ArchetypeViewImpl {
   /** The view's handle. */
   readonly #view: number;
@@ -74,6 +80,8 @@ class ArchetypeViewImpl {
   readonly #epoch: number;
   readonly #system: SystemEntry | null;
   #entities: Uint32Array | null = null;
+  /** `entity(i)` reads answered one at a time, before the list is decoded. */
+  #singles = 0;
   #columns: Map<string, object> | null = null;
 
   constructor(view: number, count: number, tick: number, types: readonly number[], engine: number, system: SystemEntry | null) {
@@ -101,9 +109,18 @@ class ArchetypeViewImpl {
     return this.#tick;
   }
 
+  /**
+   * The archetype's own entity list in place, as a column is handed out
+   * (`og_engine_view_entities`): made again when a grown wasm memory
+   * detached it.
+   */
   get entities(): Uint32Array {
     this.#check();
-    return (this.#entities ??= decodeWire<Uint32Array>(abi().og_archetype_view_get_entities(this.#view)));
+    const host = rt.host!;
+    if (this.#entities && !(host.fresh && !host.fresh(this.#entities))) return this.#entities;
+    const arrays = host.columns(abi().og_engine_view_entities(this.#view), ENTITY_COLUMN, this.count);
+    if (!arrays || arrays.length !== 1) throw new Error(`the ${host.name} host refused the entities of a view (tick ${this.#tick})`);
+    return (this.#entities = arrays[0] as Uint32Array);
   }
 
   #rows: Uint32Array | null = null;
@@ -114,7 +131,17 @@ class ArchetypeViewImpl {
     return (this.#rows ??= decodeWire<Uint32Array>(abi().og_archetype_view_get_rows(this.#view)));
   }
 
+  /**
+   * The entity at `index`: its first few reads ask the engine for that one
+   * (`og_archetype_view_entity`), so a system that reads one or two makes
+   * no view; later reads, and any after `entities`, index the list in place.
+   */
   entity(index: number): number {
+    if (this.#entities === null && this.#singles < SINGLE_READS && Number.isInteger(index) && index >= 0 && index < this.count) {
+      this.#check();
+      this.#singles++;
+      return abi().og_archetype_view_entity(this.#view, index);
+    }
     const e = this.entities;
     return e[index * 2]! + e[index * 2 + 1]! * 4294967296;
   }

@@ -9,10 +9,13 @@
 // into Real Scenes", 1998: differential rendering; Blender's shadow
 // catcher): the map's light from above, times how much of it the props
 // leave open (ground_open.wgsl, baked from the ground's height map), and
-// the sun's, times its shadow (the cascades).
+// the sun's, times its shadow (the cascades). The clouds over it are the
+// cloud pass's (pass_clouds.rs), marched at half the frame's size and read
+// from `clouds_low` (sky.wgsl, this group's binding 0) as the sky without
+// a ground reads them.
 
 // The ground's openness (ground_open.wgsl), read with the IBL sampler.
-@group(2) @binding(0) var ground_open_map: texture_2d<f32>;
+@group(2) @binding(8) var ground_open_map: texture_2d<f32>;
 
 // The share of the sky's light the props leave open at the ground point
 // `p` (frame coordinates): the baked openness over the 4x4 window its
@@ -72,8 +75,8 @@ fn fs_sky_ground(in: SkyOut) -> @location(0) vec4<f32> {
     }
   }
   let background = sky_fog(color, dir);
-  if (frame.clouds[3].w > 0.5) {
-    return sky_clouds_stored(clouds_over(dir, in.pos.xy, in.ndc, false, 1e9).layer, background, dir);
+  if (clouds_on()) {
+    return sky_clouds_stored(clouds_low_layer(dir, in.ndc), background, dir);
   }
   return vec4<f32>(background, sky_tone_fraction());
 }

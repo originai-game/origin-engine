@@ -1,6 +1,6 @@
 // The effect passes' uniform (`FxPostUniform`, post.rs): shared by the
-// fullscreen effects of fxpost.wgsl and the contact-shadow compute pass
-// (contact.wgsl).
+// fullscreen effects of fxpost.wgsl and the compute passes over the
+// prepass (contact.wgsl, depth_mips.wgsl, gi_denoise.wgsl).
 struct FxPost {
   proj: mat4x4<f32>,
   inv_proj: mat4x4<f32>,
@@ -27,7 +27,7 @@ struct FxPost {
   blur2: vec4<f32>,           // x: taps, yz: directional's offset (uv) at t = 1
   gi0: vec4<f32>,             // screen-space GI (ssgi.wgsl): x max distance, y thickness, z intensity (0: off), w steps
   gi1: vec4<f32>,             // x: rays, y: the noise's frame (ssgi.rs noise_offset), z: 1 with last frame's lit image (tex_a), w: the occlusion from 0 the rays, 1 GTAO, 2 SSAO
-  gi2: vec4<f32>,             // x: hit occlusion, yz: current raster -> previous lit UV offset (apart from velocity)
+  gi2: vec4<f32>,             // x: hit occlusion, yz: current raster -> previous lit UV offset (apart from velocity), w: 1 when the denoiser's history is last frame's (gi_denoise.wgsl)
   // Fog of war (post/sight.rs): row 0 the map's min corner in its plane
   // (from the frame's origin) and 1 over its extent, row 1 the unseen's
   // colour and how much of the scene shows where it is only explored, row
@@ -42,4 +42,7 @@ struct FxPost {
   // Previous frame's unjittered view-projection applied to current view space
   // (`prev_view_proj * inv_view`) for camera-pan motion vectors on sky/water.
   prev_from_view: mat4x4<f32>,
+  // xy: the jitter the prepass was drawn at (scene pixels, y down) in the
+  // passes after TAA, which read the image it resolved; 0 before it.
+  jitter: vec4<f32>,
 };

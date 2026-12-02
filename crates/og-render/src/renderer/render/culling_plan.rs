@@ -66,8 +66,28 @@ impl Renderer {
     ) -> PlanCullingOutputs {
         // The passes this frame can cull at most: the camera, the
         // occluders, the planar reflection, the cascades and the shadowed
-        // local lights' faces. The buffers must fit them; `encode` sizes
-        // them for the frame's actual passes and regrows when that grows.
+        // local lights' faces (of the lights the quality lets cast, the
+        // most faces as many of them as it shadows can take: lights_stage.rs
+        // picks which). The buffers must fit them; `encode` sizes them for
+        // the frame's actual passes and regrows when that grows.
+        let quality = &scene.frame.quality;
+        let mut faces: Vec<usize> = scene
+            .lighting
+            .lights
+            .iter()
+            .filter(|l| {
+                l.cast_shadows
+                    && self.kept_kind(l)
+                    && (quality.rect_shadows || !matches!(l.kind, LightKind::Rect { .. }))
+            })
+            .map(|l| match l.kind {
+                LightKind::Point => self.info.point_shadows.layers(),
+                LightKind::Spot { .. } => 1,
+                LightKind::Rect { two_sided, .. } => 1 + two_sided as usize,
+            })
+            .collect();
+        faces.sort_unstable_by(|a, b| b.cmp(a));
+        let shadowed = self.info.shadowed_lights.min(quality.shadowed_lights) as usize;
         let max_passes = 2
             + view_plans.len()
             + shelter_redraw as usize
@@ -78,21 +98,7 @@ impl Renderer {
             } else {
                 0
             }
-            + scene
-                .lighting
-                .lights
-                .iter()
-                .filter(|l| l.cast_shadows && self.kept_kind(l))
-                .map(|l| match l.kind {
-                    LightKind::Point => self.info.point_shadows.layers(),
-                    LightKind::Spot { .. } => 1,
-                    LightKind::Rect { two_sided, .. } => 1 + two_sided as usize,
-                })
-                .sum::<usize>()
-                .min(shadows::capacity(
-                    self.info.shadowed_lights as usize,
-                    self.info.point_shadows,
-                ));
+            + faces.iter().take(shadowed).sum::<usize>();
         // The batches the meshlet path draws in the camera pass. It follows
         // GPU culling, which every device with compute and indirect draws
         // takes (a device without them, the GL tier, draws a clustered
@@ -152,6 +158,10 @@ impl Renderer {
                     )
                 });
                 gc.fits(sorted, skinned_n, max_passes)
+                    && gc.draws_fit(
+                        (batches.len() + skinned_batches.len()) as u32,
+                        max_passes,
+                    )
             }
             // Culled on the CPU while the cull's pipelines (or the meshlet
             // path's, which follows it) are not ready, and the host draws

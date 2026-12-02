@@ -18,11 +18,12 @@
 //!
 //! `prefiltered true` takes a KTX2 cube map whose mip chain is already
 //! GGX-prefiltered (cmgen's, IBLBaker's, the glTF IBL sampler's: level `k`
-//! of `L` at roughness `k / (L - 1)`) as it is, instead of filtering its
-//! radiance again (`og_render_data::bake::from_prefiltered`): the map's level `m`
-//! (roughness `m / 4`) reads the file at lod `m / 4 · (L - 1)`, a chain of
-//! five levels texel for texel; `size` is the file's face size (another is
-//! refused) and `samples` does not apply.
+//! of `L` at the roughness `r` with `k / (L - 1) = r (2 - r)`, cmgen's
+//! mapping and the renderer's) as it is, instead of filtering its radiance
+//! again (`og_render_data::bake::from_prefiltered`): the map's level `m`
+//! reads the file at lod `m / 6 · (L - 1)`, a chain of seven levels texel
+//! for texel; `size` is the file's face size (another is refused) and
+//! `samples` does not apply.
 //!
 //! Images have explicit canonical paths under their module's assets/ or
 //! sources/; they are part of the environment, not assets of their

@@ -65,9 +65,15 @@ impl BindCx<'_> {
     }
 
     /// An effect group after TAA: the frame it resolved (the output's
-    /// size under TAAU), with its own uniform's screen.
+    /// size under TAAU), with its own uniform's screen, over its resolved
+    /// depth when it keeps one ([`BindCx::after_depth`]), else the
+    /// prepass's.
     pub fn fx_after(&self, a: &wgpu::TextureView, b: &wgpu::TextureView) -> wgpu::BindGroup {
-        self.fx_after_depth(a, self.depth(), &self.passes.far_depth, b)
+        let depth = self
+            .graph
+            .try_view("depth.resolved")
+            .unwrap_or_else(|| self.depth());
+        self.fx_after_depth(a, depth, &self.passes.far_depth, b)
     }
 
     /// An effect group after TAA with explicit depth `d` and auxiliary depth `d_mips`.

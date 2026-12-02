@@ -17,7 +17,7 @@ impl RenderScene {
         material: StandardMaterial,
         gltf: Option<Material>,
     ) -> MaterialHandle {
-        let (i, generation, reused) = self.material_slots.take(self.materials.len(), true);
+        let (i, generation, reused) = self.material_slots.take(self.materials.len());
         self.material_serial += 1;
         self.drawable_serial += 1;
         if reused {
@@ -50,7 +50,7 @@ impl RenderScene {
         self.material_revisions[i] += 1;
         self.material_serial += 1;
         self.drawable_serial += 1;
-        self.material_slots.remove(i, true);
+        self.material_slots.remove(i);
         // Its aliases end for good: a later material in the slot is another.
         if let Some(a) = self.material_aliases.get_mut(i) {
             *a = None;

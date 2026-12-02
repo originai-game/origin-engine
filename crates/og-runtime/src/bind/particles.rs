@@ -419,6 +419,9 @@ fn system(
             id: e.to_bits(),
             emitter: def.handle,
             transform,
+            // The tick simulates; what a frame draws is presentation's.
+            drawn: Mat4::IDENTITY,
+            behind: 0.0,
             seed,
             start_tick: start,
             stop_tick: (stop > 0).then_some(stop),

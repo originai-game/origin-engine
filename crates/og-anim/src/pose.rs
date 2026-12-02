@@ -30,11 +30,26 @@ pub struct Pose {
 
 impl Pose {
     pub fn rest(skeleton: &SkeletonAsset) -> Pose {
+        let mut pose = Pose::empty();
+        pose.set_rest(skeleton);
+        pose
+    }
+
+    /// No nodes: a buffer [`Pose::set_rest`] fills.
+    pub(crate) fn empty() -> Pose {
         Pose {
-            nodes: skeleton.rest_pose(),
+            nodes: Vec::new(),
             weights: [0.0; BLENDSHAPES],
-            visible: skeleton.rest_visibility(),
+            visible: Vec::new(),
         }
+    }
+
+    /// Makes `self` the skeleton's rest pose, keeping its buffers.
+    pub(crate) fn set_rest(&mut self, skeleton: &SkeletonAsset) {
+        self.nodes.clear();
+        self.nodes.extend(skeleton.nodes.iter().map(|n| n.rest));
+        self.weights = [0.0; BLENDSHAPES];
+        skeleton.rest_visibility_into(&mut self.visible);
     }
 
     /// Moves `self` towards `other` by `t`; the visible flags are
@@ -185,6 +200,11 @@ pub struct Blend {
     total: f32,
     /// The weight of the pose the flags came from.
     heaviest: f32,
+    /// The buffer every pose after the first is written into.
+    scratch: Option<Pose>,
+    /// Whether it blends poses ([`Blend::new`]) or root deltas alone
+    /// ([`Blend::deltas`], `pose` stays `None`).
+    posing: bool,
 }
 
 impl Blend {
@@ -194,25 +214,57 @@ impl Blend {
             delta: Trs::IDENTITY,
             total: 0.0,
             heaviest: 0.0,
+            scratch: None,
+            posing: true,
         }
     }
 
-    pub fn push(&mut self, pose: Pose, delta: Trs, w: f32) {
+    /// A blend of root deltas alone: `fill` is never called, and the delta
+    /// is the bits [`Blend::new`]'s would be.
+    pub fn deltas() -> Blend {
+        Blend {
+            posing: false,
+            ..Blend::new()
+        }
+    }
+
+    /// Whether anything of weight was pushed.
+    pub fn pushed(&self) -> bool {
+        self.total > 0.0
+    }
+
+    /// Adds the pose `fill` writes (all of it: its buffer holds whatever it
+    /// held) with root delta `delta` at weight `w`; `fill` is not called
+    /// for a pose of no weight.
+    pub fn push_with(&mut self, delta: Trs, w: f32, fill: impl FnOnce(&mut Pose)) {
         if w <= 0.0 {
             return;
         }
         let t = w / (self.total + w);
+        if !self.posing {
+            self.delta = if self.total > 0.0 {
+                self.delta.lerp(&delta, t)
+            } else {
+                delta
+            };
+            self.total += w;
+            return;
+        }
         match &mut self.pose {
             None => {
+                let mut pose = Pose::empty();
+                fill(&mut pose);
                 self.pose = Some(pose);
                 self.delta = delta;
                 self.heaviest = w;
             }
             Some(p) => {
+                let pose = self.scratch.get_or_insert_with(Pose::empty);
+                fill(pose);
                 if t >= 1.0 {
-                    p.clone_from(&pose);
+                    p.clone_from(pose);
                 } else {
-                    p.lerp_values(&pose, t);
+                    p.lerp_values(pose, t);
                 }
                 if w >= self.heaviest {
                     p.visible.clone_from(&pose.visible);
@@ -463,27 +515,22 @@ impl Leaf<'_> {
         }
     }
 
-    /// The pose at `t1` over `base` (the rest pose), its root's travel
+    /// Writes the pose at clip time `t` (`t1`, or a stepped player's held
+    /// time, [`stepped`]) over the rest pose into `out`, its root's travel
     /// pinned ([`RootMotion`]).
-    pub fn pose(&self, skeleton: &SkeletonAsset, root: Option<&RootMotion>, mesh: u32) -> Pose {
-        self.pose_at(skeleton, root, mesh, self.t1)
-    }
-
-    /// The pose at clip time `t` (a stepped player's held time, [`stepped`])
-    /// over the rest pose, pinned as [`Leaf::pose`].
-    pub fn pose_at(
+    pub fn pose_into(
         &self,
         skeleton: &SkeletonAsset,
         root: Option<&RootMotion>,
         mesh: u32,
         t: f32,
-    ) -> Pose {
-        let mut pose = Pose::rest(skeleton);
-        sample(skeleton, self.clip, self.binding, t, mesh, &mut pose);
+        out: &mut Pose,
+    ) {
+        out.set_rest(skeleton);
+        sample(skeleton, self.clip, self.binding, t, mesh, out);
         if let Some(r) = root {
-            r.pin(&mut pose.nodes);
+            r.pin(&mut out.nodes);
         }
-        pose
     }
 
     /// The pose at the clip's first frame (the additive reference).
@@ -574,9 +621,8 @@ pub fn sample(
             ChannelPath::Visibility => pose.visible[node as usize] = ClipAsset::visible(ch, p),
             ChannelPath::Weights => {
                 if mesh != NONE && skeleton.nodes[node as usize].mesh == mesh {
-                    for (k, weight) in pose.weights.iter_mut().take(ch.lanes as usize).enumerate() {
-                        *weight = ClipAsset::weight(ch, p, k);
-                    }
+                    let n = (ch.lanes as usize).min(BLENDSHAPES);
+                    ClipAsset::weights(ch, p, &mut pose.weights[..n]);
                 }
             }
         }

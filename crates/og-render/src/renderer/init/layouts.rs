@@ -105,11 +105,11 @@ impl Renderer {
                 // The aurora's footprint and table (aurora.rs), read with
                 // the frame group's IBL sampler.
                 texture_entry(6, true, wgpu::TextureViewDimension::D2),
-                // The clouds' detail volume and map (clouds.rs) and their
-                // Beer shadow map (clouds/shadow.rs).
+                // The clouds' detail volume and map's two layers (clouds.rs)
+                // and their Beer shadow maps and skies (clouds/shadow.rs).
                 texture_entry(7, true, wgpu::TextureViewDimension::D3),
-                texture_entry(8, true, wgpu::TextureViewDimension::D2),
-                texture_entry(9, true, wgpu::TextureViewDimension::D2),
+                texture_entry(8, true, wgpu::TextureViewDimension::D2Array),
+                texture_entry(9, true, wgpu::TextureViewDimension::D2Array),
                 // Hillaire 2020 Sky-View LUT (media/sky_lut.rs).
                 texture_entry(10, true, wgpu::TextureViewDimension::D2),
             ],

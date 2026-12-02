@@ -1,0 +1,159 @@
+//! A frame of motion alone: what moved is transforms and opacities, and a
+//! paint names both by index ([`og_draw::paint::PaintQuad::xf`] and
+//! [`og_draw::paint::PaintQuad::alpha`]), so their tables are written
+//! again and every quad stays as the last full paint made it. Whatever
+//! the move would draw otherwise (a text turning to fields, a clip under
+//! a moved transform, a culled box coming into view, an element fading
+//! in or out, a group's layer) paints afresh instead.
+
+use super::*;
+
+/// What the last full paint made of an element that motion alone may
+/// change in place, and what it may not.
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::tree) struct Placed {
+    /// It shows but for its opacity, and it was drawn.
+    pub(in crate::tree) reach: bool,
+    pub(in crate::tree) shown: bool,
+    /// It fades no more than what it inherits ([`Tree::whole`]); it has
+    /// an opacity entry of its own; the entry what it draws over (its
+    /// composite's) names; it opens a group, whose subtree draws at 1.
+    pub(in crate::tree) whole: bool,
+    pub(in crate::tree) owned: bool,
+    pub(in crate::tree) outer: u32,
+    pub(in crate::tree) group: bool,
+    /// Its opacity is under 1 (it may fade as one, and stacks as a
+    /// context); its skin's transform is the identity (it stacks in its
+    /// parent's context); its own transform is not (it has an entry).
+    pub(in crate::tree) faded: bool,
+    pub(in crate::tree) plain: bool,
+    pub(in crate::tree) own: bool,
+    /// Its transform's entry, and whether that only moves.
+    pub(in crate::tree) xf: u32,
+    pub(in crate::tree) shift: bool,
+    /// The box its transform turns about.
+    pub(in crate::tree) rect: [f32; 4],
+    /// Its transform reaches into what it drew: it cuts its children
+    /// under it, or it is in a group, whose layer its quads place.
+    pub(in crate::tree) fixed: bool,
+    /// Whether it was culled to its clip, what of it was ([`outside`]),
+    /// and whether it was.
+    pub(in crate::tree) culls: bool,
+    pub(in crate::tree) area: [f32; 4],
+    pub(in crate::tree) clip: [f32; 4],
+    pub(in crate::tree) culled: bool,
+}
+
+impl Tree {
+    /// Writes this frame's transforms and opacities into the last full
+    /// paint and hands it on, when that is all the frame changed: as
+    /// the motion now shows them, every element's transform has the
+    /// entry, the kind (a move or more) and the reach it had, and every
+    /// element shows and fades as it did. False, changing nothing that
+    /// paints, when the frame must paint afresh (which then makes the
+    /// retained paint again).
+    pub(in crate::tree) fn retable(&mut self) -> bool {
+        // A spotlight's hole is where its node was drawn.
+        if !self.ordered
+            || !self.spotlights.is_empty()
+            || self.serial == 0
+            || self.placed.len() != self.els.len()
+            || self.shown.len() != self.els.len()
+            || self.painted_transforms.len() != self.retained.transforms.len()
+        {
+            return false;
+        }
+        let mut transforms = std::mem::take(&mut self.retained.transforms);
+        let mut alphas = std::mem::take(&mut self.retained.alphas);
+        let done = self.replace_tables(&mut transforms, &mut alphas);
+        self.retained.transforms = transforms;
+        self.retained.alphas = alphas;
+        if !done {
+            return false;
+        }
+        self.serial += 1;
+        self.retained.generation += 1;
+        self.retained.serial = self.serial;
+        self.retained.same_quads_as = Some(self.quads_serial);
+        self.drawn.clone_from(&self.retained);
+        self.painted_transforms
+            .clone_from(&self.retained.transforms);
+        true
+    }
+
+    /// Each shown element's opacity and transform as the motion now
+    /// shows them, written into `alphas` and `transforms` (the last full
+    /// paint's), in its order; and each element's [`Shown`]. False as soon
+    /// as an element would be drawn otherwise than in place.
+    fn replace_tables(&mut self, transforms: &mut [[f32; 8]], alphas: &mut [f32]) -> bool {
+        let scale = self.scale;
+        let top = self.top();
+        let unseen = Shown {
+            alpha: f32::NAN,
+            ..top
+        };
+        self.shown.fill(unseen);
+        for k in 0..self.order.len() {
+            let e = self.order[k] as usize;
+            let placed = self.placed[e];
+            let from = self.inherited(e, top);
+            let mut shown = self.shown_of(e, &from);
+            if (placed.reach && shown.alpha > 0.0) != placed.shown {
+                return false;
+            }
+            if !placed.shown {
+                self.shown[e] = shown;
+                continue;
+            }
+            let el = &self.els[e];
+            let s = self.motion.skin(el.node, &el.record.skin);
+            let whole = self.whole(e, s);
+            let shared = whole && from.slot != NONE;
+            let owned = !shared && shown.alpha != 1.0;
+            if whole != placed.whole
+                || owned != placed.owned
+                || (s.opacity < 1.0) != placed.faded
+                || s.transform.is_identity() != placed.plain
+            {
+                return false;
+            }
+            match (owned, shared) {
+                (true, _) => alphas[placed.outer as usize] = shown.alpha,
+                (false, true) if from.slot != placed.outer => return false,
+                (false, false) if placed.outer != 0 => return false,
+                _ => {}
+            }
+            if placed.group {
+                shown.alpha = 1.0;
+            }
+            shown.slot = if placed.group { 0 } else { placed.outer };
+            self.shown[e] = shown;
+            let t = self.own_transform(e as u32, s);
+            if t.is_identity() == placed.own {
+                return false;
+            }
+            let xf = placed.xf as usize;
+            if placed.own {
+                let detached = el.arena_parent == NONE || el.anchor.is_some();
+                let parent = match detached {
+                    true => 0,
+                    false => self.xfs[el.arena_parent as usize] as usize,
+                };
+                transforms[xf] = compose(&transforms[parent], &t, placed.rect, scale);
+            }
+            // What its transform's move reaches: unless it was a move and
+            // still is, and its box stays culled or not, it draws afresh.
+            if transforms[xf] == self.painted_transforms[xf] {
+                continue;
+            }
+            if placed.fixed
+                || moves(&transforms[xf]) != placed.shift
+                || (placed.culls && outside(placed.area, transforms, xf as u32, placed.clip))
+                    != placed.culled
+            {
+                return false;
+            }
+        }
+        true
+    }
+}

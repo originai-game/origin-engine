@@ -14,11 +14,11 @@
 // mask (post.wgsl `starburst`) on its halo only.
 //
 // The sun and the brightest lights also flare as sources of their own:
-// each casts ghosts where the taps would mirror it, sprites of a smooth
-// aperture a few times its disc's size holding a share of its disc's
-// radiance, and feeds the halo's taps, all scaled by how much of it the
-// depth shows. That fraction comes from
-// a grid of view-depth samples around the light's position on screen, on
+// each casts ghosts where the taps would mirror it, sprites of the lens's
+// six-bladed iris, their rims fringed by dispersion, a few times its
+// disc's size holding a share of its disc's radiance, and feeds the halo's
+// taps, all scaled by how much of it the depth shows. That fraction comes
+// from a grid of view-depth samples around the light's position on screen, on
 // the GPU with no readback (`fs_flare_occlusion`), as Wicked Engine's
 // lens flare finds it (turanszkij/WickedEngine e8be9c773,
 // WickedEngine/shaders/lensFlareVS.hlsl, MIT,
@@ -39,7 +39,7 @@ struct Flare {
   ghosts: vec4<f32>,    // x: count, y: spacing, z: threshold, w: chromatic aberration (uv)
   halo: vec4<f32>,      // x: radius, y: thickness (0: none), z: threshold, w: the sky's view depth (the camera's far plane)
   exposure: vec4<f32>,  // as post.wgsl Post.exposure
-  meter: vec4<f32>,     // x: exposure compensation, y: the lights (0 to FLARE_LIGHTS)
+  meter: vec4<f32>,     // y: the lights (0 to FLARE_LIGHTS)
   mask: vec4<f32>,      // x, y: the bloom taps masked round the sun and round a light, in its disc's radii; z: the aperture's radius, a sun ghost's and a light's at most (height units); w: how far a ghost keeps off its own source's glare (height units)
   sun: vec4<f32>,       // x: the drawn sun disc's luminance at its centre, unexposed (0: not measured)
   // Each light: xy its uv, z the view depth a sample must reach to see
@@ -58,16 +58,21 @@ struct Flare {
 
 // post.wgsl `exposure`, from this pass's copy of the Post rows.
 fn flare_exposure() -> f32 {
-  return exposure_from(flare.exposure, flare.meter.x, flare_luminance);
+  return exposure_from(flare.exposure, flare_luminance);
 }
 
 fn flare_is_sky(d: f32) -> bool {
   return d >= flare.halo.w * 0.999;
 }
 
+// `a - b` in units of the frame's height.
+fn flare_offset(a: vec2<f32>, b: vec2<f32>) -> vec2<f32> {
+  return (a - b) * vec2<f32>(flare.size.z, 1.0);
+}
+
 // Distance in units of the frame's height.
 fn flare_distance(a: vec2<f32>, b: vec2<f32>) -> f32 {
-  return length((a - b) * vec2<f32>(flare.size.z, 1.0));
+  return length(flare_offset(a, b));
 }
 
 // Whether a sample of view depth `d` shows a light that needs `z` (below 0:
@@ -167,16 +172,52 @@ const FLARE_GHOST_RADII: f32 = 3.0;
 // (art direction: Filament's spacing would magnify the second and third
 // ghosts up to five times, into huge faint discs).
 const FLARE_GHOST_MAGNIFICATION: f32 = 1.5;
-// The aperture's flat top, as a fraction of its radius; its rim rolls off
-// smoothly over the rest. `FLARE_APERTURE_AREA` is its integral over the
-// unit disc, as a fraction of the disc (0.36 + 0.288).
+// The iris the ghosts take the shape of: FLARE_BLADES straight blades
+// turned FLARE_BLADE_TURN, their corners rounded towards a circle by
+// FLARE_BLADE_ROUND (0 a sharp polygon, 1 a disc).
+const FLARE_BLADES: f32 = 6.0;
+const FLARE_BLADE_TURN: f32 = 0.2618;
+const FLARE_BLADE_ROUND: f32 = 0.3;
+// The aperture's profile across the iris: flat to FLARE_APERTURE_EDGE of
+// its radius, then rolling off to the rim, and FLARE_APERTURE_CORE as
+// bright in the middle as near the rim (a defocused lens's spherical
+// aberration piles the light up towards the rim of each ghost).
+// `FLARE_APERTURE_AREA` is the profile's integral over the iris, as a
+// fraction of the unit disc (integrated numerically).
 const FLARE_APERTURE_EDGE: f32 = 0.6;
-const FLARE_APERTURE_AREA: f32 = 0.648;
+const FLARE_APERTURE_CORE: f32 = 0.7;
+const FLARE_APERTURE_AREA: f32 = 0.4845;
+// How much larger a ghost is in red and smaller in blue than in green
+// (the lens's lateral dispersion), as a fraction of its radius: the
+// ghost's rim fringes red outside and blue inside.
+const FLARE_DISPERSION: f32 = 0.06;
 
-// A defocused aperture: an even disc with a soft rim, never a line or a
-// ring inside it.
+// `d` (in units of the iris's radius) measured against the iris's rim in
+// its direction: 1 on the rim, whose radius is 1 at a corner.
+fn flare_iris(d: vec2<f32>) -> f32 {
+  let sector = 2.0 * PI / FLARE_BLADES;
+  let a = atan2(d.y, d.x) + FLARE_BLADE_TURN;
+  let x = a - sector * floor(a / sector) - 0.5 * sector;
+  let rim = cos(0.5 * sector) / cos(x);
+  return length(d) / mix(rim, 1.0, FLARE_BLADE_ROUND);
+}
+
+// A defocused aperture at `t` (`flare_iris`): never a line inside it.
 fn flare_aperture(t: f32) -> f32 {
-  return 1.0 - smoothstep(FLARE_APERTURE_EDGE, 1.0, t);
+  return (1.0 - smoothstep(FLARE_APERTURE_EDGE, 1.0, t))
+    * mix(FLARE_APERTURE_CORE, 1.0, smoothstep(0.2, 0.9, t));
+}
+
+// The aperture in red, green and blue at iris offset `d`, each channel's
+// ghost scaled by the dispersion and its light kept.
+fn flare_aperture_rgb(d: vec2<f32>) -> vec3<f32> {
+  let t = flare_iris(d);
+  let r = 1.0 + FLARE_DISPERSION;
+  let b = 1.0 - FLARE_DISPERSION;
+  return vec3<f32>(
+    flare_aperture(t / r) / (r * r),
+    flare_aperture(t),
+    flare_aperture(t / b) / (b * b));
 }
 
 // Source `i`'s ghost's radius before magnification (height units): the
@@ -216,7 +257,7 @@ fn flare_sources_at(uv: vec2<f32>, threshold: f32) -> vec3<f32> {
   let exposure = flare_exposure();
   var c = vec3<f32>(0.0);
   for (var i = 0u; i < n; i++) {
-    let t = flare_distance(uv, flare.lights[i].xy) / flare_ghost_radius(i);
+    let t = flare_iris(flare_offset(uv, flare.lights[i].xy) / flare_ghost_radius(i));
     if (t >= 1.0) { continue; }
     c += flare_source_light(i, threshold, 1.0, exposure) * flare_aperture(t);
   }
@@ -232,8 +273,9 @@ fn flare_sources_at(uv: vec2<f32>, threshold: f32) -> vec3<f32> {
 // ghost is a faint one. Taken in the taps' own space instead, the
 // magnified ghosts had their sources' brightness over up to 25 times the
 // area, and every row of the quarter-frame texels they stretched showed.
-// Not split into red, green and blue (the offsets copied the disc three
-// times in rainbow colours), and one coating tint per ghost. A ghost on
+// Each ghost is the iris (`flare_iris`) with its rim fringed by the
+// dispersion (`flare_aperture_rgb`: red outside, blue inside) rather than
+// split into three offset copies, and one coating tint per ghost. A ghost on
 // its own source's glare (the last of Filament's four stands a quarter of
 // the way from the source to the centre's mirror, inside the glare of any
 // source near the centre) reads as a doubled lamp, not a reflection: it
@@ -255,8 +297,8 @@ fn flare_source_ghosts(q: vec2<f32>) -> vec3<f32> {
       let center = 1.0 - (p - 0.5 * s * k) / m;
       let mag = clamp(1.0 / abs(m), 1.0, FLARE_GHOST_MAGNIFICATION);
       let ra = ra0 * mag;
-      let t = flare_distance(q, center) / ra;
-      if (t >= 1.0) { continue; }
+      let d = flare_offset(q, center) / ra;
+      if (flare_iris(d) >= 1.0 + FLARE_DISPERSION) { continue; }
       var clear = 1.0;
       for (var j = 0u; j < n; j++) {
         let glare = textureLoad(flare_visibility, vec2<i32>(i32(j), 0), 0).r > 0.0;
@@ -264,19 +306,19 @@ fn flare_source_ghosts(q: vec2<f32>) -> vec3<f32> {
         clear *= select(1.0, away, glare || j == i);
       }
       if (clear <= 0.0) { continue; }
-      c += flare_source_light(i, flare.ghosts.z, mag, exposure) * (flare_aperture(t) * clear)
+      c += flare_source_light(i, flare.ghosts.z, mag, exposure) * (flare_aperture_rgb(d) * clear)
         * flare_ghost_tint(k);
     }
   }
   return c;
 }
 
-// A coating tint per ghost (amber, teal, violet in turn), each of luma 1,
-// in place of a rainbow across one ghost.
+// A coating tint per ghost (amber, green, violet in turn, the colours an
+// anti-reflection coating reflects), each of luma 1.
 fn flare_ghost_tint(i: f32) -> vec3<f32> {
   let k = u32(i) % 3u;
-  let tint = select(select(vec3<f32>(0.78, 0.6, 1.0), vec3<f32>(0.55, 1.05, 1.0), k == 1u),
-    vec3<f32>(1.25, 0.95, 0.6), k == 0u);
+  let tint = select(select(vec3<f32>(0.9, 0.35, 1.5), vec3<f32>(0.3, 1.05, 0.6), k == 1u),
+    vec3<f32>(1.45, 0.8, 0.2), k == 0u);
   return tint / dot(tint, LUMA);
 }
 

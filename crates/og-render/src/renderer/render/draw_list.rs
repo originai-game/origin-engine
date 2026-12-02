@@ -2,6 +2,29 @@
 
 use super::*;
 
+/// What a list's draws last bound: a draw sets the material group, the
+/// mesh's vertices (slot 0) and its indices only when they change
+/// ([`Bound::set`]). The main passes' lists and the prepass share it.
+#[derive(Default)]
+pub(super) struct Bound {
+    /// (material, physical, array); `usize::MAX` the bindless table.
+    pub(super) material: Option<(usize, bool, bool)>,
+    /// (mesh, compact, positions only).
+    pub(super) vertices: Option<(usize, bool, bool)>,
+    pub(super) indices: Option<usize>,
+}
+
+impl Bound {
+    /// Whether `key` is not what `slot` holds, which then holds it.
+    pub(super) fn set<K: PartialEq>(slot: &mut Option<K>, key: K) -> bool {
+        let changed = slot.as_ref() != Some(&key);
+        if changed {
+            *slot = Some(key);
+        }
+        changed
+    }
+}
+
 pub(super) struct DrawListInputs<'a, P, F0> {
     pub(super) pass: &'a mut P,
     pub(super) list: &'a DrawList,
@@ -53,9 +76,7 @@ impl Renderer {
         // Deduplicate redundant per-batch state binds across sorted batches.
         let mut lightmap_pipe_ptr: Option<*const wgpu::RenderPipeline> = None;
         let mut bindless_pipe_key: Option<(Faces, bool)> = None;
-        let mut material_bound: Option<(usize, bool, bool)> = None;
-        let mut vb0_bound: Option<(usize, bool, bool)> = None;
-        let mut ib_bound: Option<usize> = None;
+        let mut bound = Bound::default();
         let mut vb2_bound: Option<usize> = None;
         #[cfg(not(feature = "publish"))]
         let direct =
@@ -92,9 +113,7 @@ impl Renderer {
         let lightmap_of = |batch: &Batch, physical: bool, batch_oit: Option<oit::Oit>| {
             Self::lightmap_family(&self.lights.lightmaps, batch, physical)
                 .and_then(|f| match batch_oit {
-                    Some(m) => {
-                        self.oit_pipeline(oit::Source::Lightmap(f, batch.faces, batch.effects), m)
-                    }
+                    Some(m) => self.oit_pipeline(oit::Source::Lightmap(f, batch.faces), m),
                     None => self
                         .lights
                         .lightmaps
@@ -198,13 +217,12 @@ impl Renderer {
                 }
                 if used_bindless {
                     let bt = bindless.expect("checked by can_bindless");
-                    if material_bound != Some((usize::MAX, false, false)) {
+                    if Bound::set(&mut bound.material, (usize::MAX, false, false)) {
                         pass.set_bind_group(1, bt.bind_group().expect("checked"), &[]);
-                        material_bound = Some((usize::MAX, false, false));
                     }
                 } else {
                     let mat_key = (batch.material, physical, batch.array);
-                    if material_bound != Some(mat_key) {
+                    if Bound::set(&mut bound.material, mat_key) {
                         let m = &self.cache.materials[batch.material];
                         pass.set_bind_group(
                             1,
@@ -215,7 +233,6 @@ impl Renderer {
                             },
                             &[],
                         );
-                        material_bound = Some(mat_key);
                     }
                 }
             } else {
@@ -250,23 +267,20 @@ impl Renderer {
                 }
                 shadow_key_cur = Some(key);
                 shadow_needs_mat = shadow_dissolve || batch.shader.is_some();
-                if shadow_needs_mat {
-                    let mat_key = (batch.material, false, batch.array);
-                    if material_bound != Some(mat_key) {
-                        let m = &self.cache.materials[batch.material];
-                        let bg = if batch.array {
-                            m.array.as_ref().unwrap_or(&m.bind_group)
-                        } else {
-                            &m.bind_group
-                        };
-                        pass.set_bind_group(1, bg, &[]);
-                        material_bound = Some(mat_key);
-                    }
+                if shadow_needs_mat
+                    && Bound::set(&mut bound.material, (batch.material, false, batch.array))
+                {
+                    let m = &self.cache.materials[batch.material];
+                    let bg = if batch.array {
+                        m.array.as_ref().unwrap_or(&m.bind_group)
+                    } else {
+                        &m.bind_group
+                    };
+                    pass.set_bind_group(1, bg, &[]);
                 }
             }
             let mesh = &self.cache.meshes[batch.mesh];
-            let vb0_key = (batch.mesh, batch.compact, pos_only);
-            if vb0_bound != Some(vb0_key) {
+            if Bound::set(&mut bound.vertices, (batch.mesh, batch.compact, pos_only)) {
                 pass.set_vertex_buffer(
                     0,
                     if pos_only {
@@ -275,7 +289,6 @@ impl Renderer {
                         mesh.vertex_slice(batch.compact)
                     },
                 );
-                vb0_bound = Some(vb0_key);
             }
             // Transmission identifies an exit by the absolute instance
             // slot, shared with the backface pass (not a transform hash).
@@ -302,9 +315,8 @@ impl Renderer {
                 pass.set_vertex_buffer(2, uvs.slice(..));
                 vb2_bound = Some(batch.mesh);
             }
-            if ib_bound != Some(batch.mesh) {
+            if Bound::set(&mut bound.indices, batch.mesh) {
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                ib_bound = Some(batch.mesh);
             }
             // Coalesce contiguous batches sharing pipeline, mesh, probe, and
             // bindings (or any materials under bindless / pos-only shadow) into

@@ -39,9 +39,10 @@
 //! the scene's pixels; where not one node a pixel fits the frame draws
 //! weighted. Fragment stores need not wait for the depth test, so the
 //! resolve tests each node against the opaque depth of each MSAA sample,
-//! and keeps it only for the samples it covered. The revealage is TAA's
-//! reactive mask (`taa.wgsl`): transparent surfaces have no depth or
-//! motion of their own, so the history is trusted less under them.
+//! and keeps it only for the samples it covered. Under TAA one minus the
+//! revealage marks the reactive target (post/reactive.rs): transparent
+//! surfaces have no depth or motion of their own, so the history is
+//! trusted less under them.
 //!
 //! What stays as it was: additive particles, strips and billboards (added
 //! after the resolve, so lightning is never dimmed by weighting), the
@@ -536,10 +537,13 @@ pub(crate) enum ParticleOit {
 /// [`OitState::pipelines`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Source {
-    /// A blended mesh of a lit module: which, its faces, skinned, effects.
-    Lit(LitModule, crate::Faces, bool, bool),
-    /// A lightmapped blended mesh: its family, faces and effects.
-    Lightmap(crate::lightmap::Family, crate::Faces, bool),
+    /// A blended mesh of a lit module: which, its faces, skinned. The
+    /// effect shader is a feature of the built-in module's variants
+    /// (pipeline_features.rs); the others always carry it.
+    Lit(LitModule, crate::Faces, bool),
+    /// A lightmapped blended mesh: its family and faces (the effect shader
+    /// as in `Lit`).
+    Lightmap(crate::lightmap::Family, crate::Faces),
     /// Alpha billboards and their drop shadows (sprite.wgsl `fs`).
     Sprite,
     /// Billboards' text (sprite.wgsl `fs_msdf`).
@@ -748,15 +752,18 @@ fn fs_resolve(@builtin(position) pos: vec4<f32>, @builtin(sample_index) s: u32) 
 "
     } else {
         "@fragment
-fn fs_resolve(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-  return oit_resolve(vec2<i32>(pos.xy), 0u);
+fn fs_resolve(@builtin(position) pos: vec4<f32>) -> Resolved {
+  let c = oit_resolve(vec2<i32>(pos.xy), 0u);
+  return Resolved(c, vec4<f32>(c.a, 0.0, 0.0, 0.0));
 }
 "
     });
     s
 }
 
-/// The resolve's pipelines, by (samples, optional specialized list limit), made at first use.
+/// The resolve's pipelines, by (samples, optional specialized list limit),
+/// made at first use; at `1 | MARKED` (post/reactive.rs) with the reactive
+/// target beside the HDR one, where it marks its surfaces' coverage.
 #[derive(Default)]
 pub(crate) struct Resolver {
     pipelines: std::collections::HashMap<
@@ -777,6 +784,8 @@ impl Resolver {
         self.pipelines
             .entry((samples, list_limit))
             .or_insert_with(|| {
+                use crate::post::reactive::MARKED;
+                let (samples, marked) = (samples & !MARKED, samples & MARKED != 0);
                 let msaa = samples > 1;
                 let list = list_limit.is_some();
                 let texture = |binding| wgpu::BindGroupLayoutEntry {
@@ -854,22 +863,28 @@ impl Resolver {
                             compilation_options: Default::default(),
                             // Premultiplied over the scene; the HDR alpha (the
                             // untonemapped sprites' cover) is left as it was.
-                            targets: &[Some(wgpu::ColorTargetState {
-                                format: crate::HDR_FORMAT,
-                                blend: Some(wgpu::BlendState {
-                                    color: wgpu::BlendComponent {
-                                        src_factor: wgpu::BlendFactor::One,
-                                        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                                        operation: wgpu::BlendOperation::Add,
-                                    },
-                                    alpha: wgpu::BlendComponent {
-                                        src_factor: wgpu::BlendFactor::Zero,
-                                        dst_factor: wgpu::BlendFactor::One,
-                                        operation: wgpu::BlendOperation::Add,
-                                    },
+                            // Marked: the coverage into the reactive target.
+                            targets: &[
+                                Some(wgpu::ColorTargetState {
+                                    format: crate::HDR_FORMAT,
+                                    blend: Some(wgpu::BlendState {
+                                        color: wgpu::BlendComponent {
+                                            src_factor: wgpu::BlendFactor::One,
+                                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                                            operation: wgpu::BlendOperation::Add,
+                                        },
+                                        alpha: wgpu::BlendComponent {
+                                            src_factor: wgpu::BlendFactor::Zero,
+                                            dst_factor: wgpu::BlendFactor::One,
+                                            operation: wgpu::BlendOperation::Add,
+                                        },
+                                    }),
+                                    write_mask: wgpu::ColorWrites::ALL,
                                 }),
-                                write_mask: wgpu::ColorWrites::ALL,
-                            })],
+                                marked.then(|| {
+                                    crate::post::reactive::marked_as(wgpu::ColorWrites::RED)
+                                }),
+                            ][..1 + usize::from(marked)],
                         }),
                         multiview_mask: None,
                         cache: crate::pipeline_cache::of(device).as_ref(),

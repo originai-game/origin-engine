@@ -283,6 +283,33 @@ pub(crate) struct FxState {
     /// Per composed VFX emitter element id: `(cycle_key, start_tick, stop_tick)`
     /// so `og.Vfx` under `og.TimeGroup` never restarts on scale changes or hitstop.
     pub vfx_emitters: IdMap<u64, (u64, u64, Option<u64>)>,
+    /// Each hosted particle system's copy handed to the renderer
+    /// (`RenderScene::hosted_particles`), by entity bits, with the tick
+    /// and presentation generation it was copied at
+    /// (`crate::present::interpolate::InterpState::generation`).
+    pub hosted_drawn: IdMap<u64, ((u64, u64), Arc<og_render::CpuParticles>)>,
+}
+
+/// Where a display frame draws an emitter on `e` whose tick transform is
+/// `tick`: its drawn world matrix in `tick`'s frame and how far before the
+/// tick the frame is, as a share of a tick (`ParticleSystem::drawn` and
+/// `behind`). The tick's own (the identity, 0) on a frame at the tick and
+/// for an entity drawn at it (held, or spawned in the tick), as its models are.
+pub(crate) fn drawn_emitter(h: &mut Hierarchy, e: u64, tick: Mat4) -> (Mat4, f32) {
+    let Some(alpha) = h.blend_alpha(e) else {
+        return (Mat4::IDENTITY, 0.0);
+    };
+    (relative(tick, h.world_of(e)), (1.0 - alpha).clamp(0.0, 1.0))
+}
+
+/// `drawn` in `tick`'s frame (`tick * relative == drawn`): the identity
+/// where they are the same or `tick` has no inverse.
+pub(crate) fn relative(tick: Mat4, drawn: Mat4) -> Mat4 {
+    if drawn == tick {
+        return Mat4::IDENTITY;
+    }
+    let m = tick.inverse() * drawn;
+    if m.is_finite() { m } else { Mat4::IDENTITY }
 }
 
 // Its readers are 3D (terrain.rs).
@@ -520,6 +547,8 @@ pub(crate) fn extract_particles(
             id: e,
             emitter,
             transform,
+            drawn: Mat4::IDENTITY,
+            behind: 0.0,
             air: air.at(transform.w_axis.truncate()),
             seed: u64::from(seed),
             start_tick: u64::from(start),
@@ -546,6 +575,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
         draw,
         effects,
         geometries,
+        interp,
         ..
     } = rs;
     let layouts = &draw.fx;
@@ -693,6 +723,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
     }
 
     // ── og.ParticleSystem ────────────────────────────────────────────────────
+    let mut hosted_drawn = IdMap::new();
     if let Some(layout) = layouts.particles.as_ref() {
         let rows = crate::present::extract::column_rows(world, layout);
         if !rows.is_empty() {
@@ -747,19 +778,28 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                     scene.effects.particle_layers.push(layers);
                 }
                 if let Some(hs) = hosted.as_ref().and_then(|h| h.systems.get(&e)) {
-                    scene
-                        .effects
-                        .hosted_particles
-                        .push((e, Arc::new(hs.cpu.clone())));
+                    // Copied once a tick: a frame between ticks hands the
+                    // renderer the copy it had.
+                    let key = (tick, interp.generation());
+                    let copy = match fx.hosted_drawn.get(&e) {
+                        Some((k, c)) if *k == key => c.clone(),
+                        _ => Arc::new(hs.cpu.clone()),
+                    };
+                    hosted_drawn.insert(e, (key, copy.clone()));
+                    scene.effects.hosted_particles.push((e, copy));
                 }
-                // Uninterpolated tick transform keeps particle simulation deterministic
-                // and independent of display-frame interpolation phase.
+                // The simulation steps from the tick's transform, whatever
+                // the frame's phase between ticks; the frame draws it where
+                // its entity is drawn.
                 let transform = h.tick_world_of(e);
+                let (drawn, behind) = drawn_emitter(h, e, transform);
                 let air = air.get_or_insert_with(|| draw.atmo.air(world, h));
                 scene.effects.particles.push(ParticleSystem {
                     id: e,
                     emitter,
                     transform,
+                    drawn,
+                    behind,
                     air: air.at(transform.w_axis.truncate()),
                     seed: u64::from(seed),
                     start_tick: u64::from(start),
@@ -776,6 +816,8 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
             }
         }
     }
+
+    fx.hosted_drawn = hosted_drawn;
 
     // ── og.Trail ─────────────────────────────────────────────────────────────
     fx.active_trails.clear();
@@ -848,12 +890,18 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                         .trail_layers
                         .push((e, v.int(&layer_s).map_or(0, |x| x as i32)));
                 }
-                // Uninterpolated tick position keeps trail history ring samples
-                // deterministic across varying display refresh rates.
+                // The history remembers the tick's places, whatever the
+                // display's rate; the frame draws the head where its entity is.
+                let position = h.tick_world_of(e).w_axis.truncate();
+                let drawn = match h.blend_alpha(e) {
+                    Some(_) => h.world_of(e).w_axis.truncate() - position,
+                    None => Vec3::ZERO,
+                };
                 scene.effects.trails.push(Trail {
                     id: e,
                     style: handle,
-                    position: h.tick_world_of(e).w_axis.truncate(),
+                    position,
+                    drawn,
                     tick,
                 });
             }

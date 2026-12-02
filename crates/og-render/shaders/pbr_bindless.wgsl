@@ -10,10 +10,12 @@
 //     flow up front (`ANALYTIC = true`, `DISCARD = false`) before loading the
 //     per-instance material record and calling `lit_fragment`.
 
+// A material map of the table (pbr_fs.wgsl material_sample's place), its
+// gradients scaled as material_stochastic.wgsl's reads.
 fn bindless_sample(tex_idx: u32, slot: u32, uv: vec2<f32>) -> vec4<f32> {
   let at = material_uv(slot, uv);
-  let gx = analytic_grad(slot, uv, analytic_uv.xy);
-  let gy = analytic_grad(slot, uv, analytic_uv.zw);
+  let gx = analytic_grad(slot, uv, analytic_uv.xy) * texture_grad_scale();
+  let gy = analytic_grad(slot, uv, analytic_uv.zw) * texture_grad_scale();
   return textureSampleGrad(bindless_textures[tex_idx], material_sampler, at, gx, gy);
 }
 
@@ -42,8 +44,11 @@ fn fs_bindless(
   analytic_dy = dpdyFine(in.world_pos);
   analytic_local_dx = dpdxFine(in.local_pos);
   analytic_local_dy = dpdyFine(in.local_pos);
-  analytic_dnx = dpdxFine(in.normal);
-  analytic_dny = dpdyFine(in.normal);
+  // The vertex normal's change (pbr_fs.wgsl normal_dx: the forward path's
+  // dpdxFine of the same normalized normal).
+  let n_vertex = normalize(in.normal);
+  analytic_dnx = dpdxFine(n_vertex);
+  analytic_dny = dpdyFine(n_vertex);
   let bm = bindless_materials[in.mat_id];
   material = bm.factors;
   bindless_tex0 = bm.tex0;

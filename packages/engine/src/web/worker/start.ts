@@ -11,7 +11,7 @@ import { SourceMap } from "../../sourcemap.ts";
 import { useSourceMap } from "../../spawn-site.ts";
 import { type Fetched, Received, TRACE_BEFORE_ENGINE, UPLOAD_BUDGET, deviceReport, installFetcher, installImageDecoder, installInflater, installTranscoder, installVideo, onBar, preloadBundle, prepareTextures } from "../boot.ts";
 import { fetchResource, fetchResourceStream, fetchState } from "../fetch.js";
-import { fetchModuleHost, loadEngineModules, loadWebHost } from "../host.ts";
+import { fetchModuleHost, loadEngineModules, loadWebHost, settleEngineModules } from "../host.ts";
 import type { EngineModules } from "../split.ts";
 import { settle, SETTLE_FIRST_MS, SETTLE_MS } from "../settle.ts";
 import type { Gate } from "./gate.ts";
@@ -231,6 +231,8 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     // partially loaded world whose first hash depends on fetch timing.
     const prepared = await engine.prepare();
     if (!prepared.ok) throw new Error(prepared.reason);
+    // The modules the engine asked for while it started (its bundle's, and its systems' records') are in place before the first tick.
+    await settleEngineModules();
     progress(1, "ready");
     run.ready = true;
     self.postMessage({

@@ -40,7 +40,12 @@ impl Default for Lighting2d {
 /// light map each); a further mask is lit as layer 0's (mask 1).
 pub const MAX_LIGHT_MASKS_2D: usize = 4;
 
-/// The most 2D lights and occluders one frame draws.
+/// The most 2D lights and occluders one frame draws. Lights whose radius
+/// reaches no camera, and occluders that shade none of the drawn lights,
+/// are left out first; past these the lights that light the screen most
+/// and the occluders nearest them are drawn, the rest counted in
+/// [`crate::FrameStats::lights_2d_dropped`] and
+/// [`crate::FrameStats::occluders_2d_dropped`].
 pub const MAX_LIGHTS_2D: usize = 64;
 pub const MAX_OCCLUDERS_2D: usize = 128;
 

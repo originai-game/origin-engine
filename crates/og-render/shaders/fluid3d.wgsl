@@ -306,7 +306,7 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   // The caustics, the local lights and the light around the body, as every
   // lit surface's (surface_shade.wgsl). It reads none of the screen's
   // occlusion or reflections: it lies over the surfaces those were made for.
-  let at = ShadeAt(p, n, v, in.pos.xy, false, false, false);
+  let at = ShadeAt(p, n, n, v, in.pos.xy, false, false, false);
   let lit = surface_shade(s, at, sun, n_dot_l * shadow, vec3<f32>(0.0), 1.0, 1.0);
   var out = through + (lit.direct + lit.diffuse) * (1.0 - transmit);
 

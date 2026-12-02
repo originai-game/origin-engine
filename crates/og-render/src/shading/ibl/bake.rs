@@ -7,8 +7,9 @@ impl IblGenerator {
     /// passes read as they read a cooked one: the image resampled into a
     /// radiance cube of `image.size` (2x2 samples per texel, as the cook's
     /// bake), its mips box-filtered, and level `m` of the result
-    /// GGX-filtered from them at roughness `m / 4` with the cook's 256
-    /// samples (level 0 the radiance itself), every pass on the GPU.
+    /// GGX-filtered from them at roughness [`prefilter_roughness`]`(m)`
+    /// with the cook's 256 samples (level 0 the radiance itself), every
+    /// pass on the GPU.
     pub(crate) fn bake_equirect(
         &self,
         device: &wgpu::Device,
@@ -139,7 +140,6 @@ impl IblGenerator {
         }
         let full = cube_view(&radiance, "environment radiance");
         for mip in 0..PREFILTER_MIPS {
-            let roughness = mip as f32 / (PREFILTER_MIPS - 1) as f32;
             for face in 0..6 {
                 push(
                     face_view(&out, face, mip),
@@ -147,7 +147,7 @@ impl IblGenerator {
                     &full,
                     Params {
                         face,
-                        roughness,
+                        roughness: prefilter_roughness(mip),
                         // Level 0 is the radiance: its one sample is the texel's own direction.
                         sample_count: if mip == 0 { 1 } else { 256 },
                         ..base

@@ -32,7 +32,7 @@ pub(crate) fn mirrored(
 }
 
 /// The visibility channels of `clip` (made for `source`) rewritten for
-/// `target`: a channel on a mapped humanoid bone goes to the target's
+/// `target`, as the clip channel each copies and its target node: a channel on a mapped humanoid bone goes to the target's
 /// node of that bone, any other to the target node of the same name
 /// (a prop, a mesh swapped in); a node the target lacks loses its
 /// channel, and the first channel onto a target node wins.
@@ -43,9 +43,9 @@ pub(crate) fn retargeted(
     target_map: &HumanoidMap,
     clip: &ClipAsset,
     binding: &[u32],
-) -> Vec<Channel> {
-    let mut out: Vec<Channel> = Vec::new();
-    for (c, &b) in clip.channels.iter().zip(binding) {
+) -> Vec<(usize, u32)> {
+    let mut out: Vec<(usize, u32)> = Vec::new();
+    for (i, (c, &b)) in clip.channels.iter().zip(binding).enumerate() {
         if c.path != ChannelPath::Visibility || b == NONE {
             continue;
         }
@@ -55,13 +55,9 @@ pub(crate) fn retargeted(
             _ => target.node(&source.nodes[b as usize].name),
         };
         if let Some(n) = node
-            && !out.iter().any(|o| o.node == n)
+            && !out.iter().any(|o| o.1 == n)
         {
-            out.push(Channel {
-                node: n,
-                node_name: target.nodes[n as usize].name.clone(),
-                ..c.clone()
-            });
+            out.push((i, n));
         }
     }
     out

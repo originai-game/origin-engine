@@ -4,7 +4,7 @@ impl RenderScene {
     /// Adds a 32³ colour grading table ([`ColorLut`]). A slot freed by
     /// [`RenderScene::remove_lut`] is reused under a new generation.
     pub fn add_lut(&mut self, lut: ColorLut) -> LutHandle {
-        let (i, generation, reused) = self.lut_slots.take(self.luts.len(), true);
+        let (i, generation, reused) = self.lut_slots.take(self.luts.len());
         if reused {
             self.luts[i] = lut;
             self.lut_revisions[i] += 1;
@@ -30,7 +30,7 @@ impl RenderScene {
             rgba: Vec::new(),
         };
         self.lut_revisions[i] += 1;
-        self.lut_slots.remove(i, true);
+        self.lut_slots.remove(i);
         true
     }
 
@@ -63,7 +63,7 @@ impl RenderScene {
     /// [`crate::MAX_PALETTE_COLORS`] colours are kept.
     pub fn add_palette(&mut self, mut palette: crate::Palette) -> crate::PaletteHandle {
         palette.colors.truncate(crate::MAX_PALETTE_COLORS);
-        let (i, generation, reused) = self.palette_slots.take(self.palettes.len(), true);
+        let (i, generation, reused) = self.palette_slots.take(self.palettes.len());
         if reused {
             self.palettes[i] = palette;
             self.palette_revisions[i] += 1;
@@ -86,7 +86,7 @@ impl RenderScene {
         }
         self.palettes[i] = crate::Palette::default();
         self.palette_revisions[i] += 1;
-        self.palette_slots.remove(i, true);
+        self.palette_slots.remove(i);
         true
     }
 

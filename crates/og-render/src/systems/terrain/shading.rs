@@ -169,6 +169,7 @@ pub(crate) fn terrain_lit_source(vertex_storage: bool) -> String {
             TERRAIN_WGSL,
             TERRAIN_LAYERS_WGSL,
             &vertex,
+            wgsl!("terrain_macro.wgsl"),
             wgsl!("terrain_lit.wgsl"),
         ],
         &crate::Capability::OPAQUE_SURFACE,

@@ -218,7 +218,10 @@ pub struct TerrainLayer {
     /// hollows first where it is partly there.
     pub cover: f32,
     /// Low-frequency drift over the ground, 0 to 1: brightness by up to
-    /// ±30 %, and patches leaning towards [`TerrainLayer::macro_color`].
+    /// ±30 %, and patches leaning towards [`TerrainLayer::macro_color`];
+    /// on slopes, also the share of the macro relief (gullies and spurs
+    /// of 3 to 96 m, each in while it spans a few pixels; terrain_lit.wgsl
+    /// `macro_relief`).
     pub macro_variation: f32,
     /// What the drift's patches multiply the colour by at full drift
     /// (linear; white: brightness alone).

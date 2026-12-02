@@ -274,6 +274,7 @@ impl Tree {
             filter: 0,
             round: 0,
             blend: 0,
+            alpha: 0,
         };
         quads.extend([
             disc(r + 3.0, shadow),

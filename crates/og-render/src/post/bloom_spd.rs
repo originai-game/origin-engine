@@ -1,7 +1,7 @@
-//! Compute LDS Single-Pass Downsample (SPD) Bloom (`bloom_spd.wgsl`):
-//! replaces up to 11 fragment bloom passes with one compute prefilter + 4-level
-//! LDS downsample pass (plus a tiny tail dispatch when 5..6 levels are active)
-//! and one compute tent-upsample pass.
+//! The bloom chain in compute (`bloom_spd.wgsl`): the fragment chain's
+//! filters (bloom_chain.wgsl), a dispatch per level in two compute passes
+//! (the prefilter and the downsamples, then the upsamples) in place of a
+//! render pass per level.
 
 use super::fsr::{self, B};
 use crate::deferred::Deferred;
@@ -10,12 +10,6 @@ const WGSL: &str = concat!(
     wgsl_library!("fullscreen.wgsl"),
     wgsl!("bloom_chain.wgsl"),
     wgsl!("bloom_spd.wgsl"),
-);
-const WGSL_F16: &str = concat!(
-    "enable f16;\n",
-    wgsl_library!("fullscreen.wgsl"),
-    wgsl!("bloom_chain.wgsl"),
-    wgsl!("bloom_spd_f16.wgsl"),
 );
 
 const BLOOM_SPD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -27,30 +21,26 @@ pub(crate) fn source() -> String {
     WGSL.to_string()
 }
 
-pub(crate) fn source_f16() -> String {
-    WGSL_F16.to_string()
-}
-
-/// Persistent compute bloom pyramids at the current post resolution.
-/// `down` holds the prefiltered half-res level (`down[0]`, also read by lens
-/// flare) and downsampled mips `1..levels`. `up_even` and `up_odd` alternate
-/// storage writes during upsampling so no compute pass ever binds two mips of
-/// the same texture for read + write simultaneously.
+/// Persistent compute bloom pyramids at the current post resolution: the
+/// prefiltered half-resolution level 0 (also read by the lens flare) and the
+/// downsampled levels `1..levels`, and the upsampled levels. Each pyramid
+/// keeps its even levels in one texture and its odd ones in another, so a
+/// dispatch never reads one mip of a texture while it writes another.
 pub(crate) struct BloomSpd {
     post_size: (u32, u32),
     half_size: (u32, u32),
     active_levels: u32,
-    down_levels: Vec<wgpu::TextureView>,
+    down_even_levels: Vec<wgpu::TextureView>,
+    down_odd_levels: Vec<wgpu::TextureView>,
     up_even_levels: Vec<wgpu::TextureView>,
     up_odd_levels: Vec<wgpu::TextureView>,
-    dummy_storage: wgpu::TextureView,
 }
 
 impl BloomSpd {
     pub fn new(device: &wgpu::Device, post_size: (u32, u32)) -> BloomSpd {
         let active_levels = crate::post::bloom_levels(post_size.0, post_size.1);
         let half_size = ((post_size.0 / 2).max(8), (post_size.1 / 2).max(8));
-        let down_mips = active_levels.max(4);
+        let mips = active_levels.max(1);
         let make_tex = |label: &str, (w, h): (u32, u32), mips: u32| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -68,19 +58,20 @@ impl BloomSpd {
                 texture_binding_view_dimension: None,
             })
         };
-        let down = make_tex("bloom spd down", half_size, down_mips);
-        let up_even = make_tex("bloom spd up even", half_size, down_mips);
-        let odd_size = ((half_size.0 / 2).max(4), (half_size.1 / 2).max(4));
-        let up_odd = make_tex("bloom spd up odd", odd_size, (down_mips - 1).max(1));
-        let dummy = make_tex("bloom spd dummy", (1, 1), 1);
+        // An odd level's texture: its mip k is level k + 1, the size
+        // `level_size` gives it.
+        let odd_size = ((half_size.0 / 2).max(1), (half_size.1 / 2).max(1));
+        let odd_mips = (mips - 1).max(1);
+        let levels =
+            |label: &str, size, mips| crate::mips::level_views(&make_tex(label, size, mips), label);
         BloomSpd {
             post_size,
             half_size,
             active_levels,
-            down_levels: crate::mips::level_views(&down, "bloom spd down level"),
-            up_even_levels: crate::mips::level_views(&up_even, "bloom spd up even level"),
-            up_odd_levels: crate::mips::level_views(&up_odd, "bloom spd up odd level"),
-            dummy_storage: dummy.create_view(&Default::default()),
+            down_even_levels: levels("bloom spd down even", half_size, mips),
+            down_odd_levels: levels("bloom spd down odd", odd_size, odd_mips),
+            up_even_levels: levels("bloom spd up even", half_size, mips),
+            up_odd_levels: levels("bloom spd up odd", odd_size, odd_mips),
         }
     }
 
@@ -94,15 +85,15 @@ impl BloomSpd {
 
     /// Prefiltered half-resolution level (read by lens flare before upsampling).
     pub fn prefilter_view(&self) -> &wgpu::TextureView {
-        &self.down_levels[0]
+        self.down_view(0)
     }
 
     /// Final upsampled bloom level (read by tonemap).
     pub fn output_view(&self) -> &wgpu::TextureView {
         if self.active_levels <= 1 {
-            &self.down_levels[0]
+            self.down_view(0)
         } else {
-            &self.up_even_levels[0]
+            self.up_view(0)
         }
     }
 
@@ -111,6 +102,14 @@ impl BloomSpd {
             (self.half_size.0 >> level).max(1),
             (self.half_size.1 >> level).max(1),
         )
+    }
+
+    fn down_view(&self, level: u32) -> &wgpu::TextureView {
+        if level.is_multiple_of(2) {
+            &self.down_even_levels[level as usize]
+        } else {
+            &self.down_odd_levels[(level - 1) as usize]
+        }
     }
 
     fn up_view(&self, level: u32) -> &wgpu::TextureView {
@@ -123,13 +122,16 @@ impl BloomSpd {
 }
 
 pub(crate) struct BloomSpdPass {
+    prefilter_layout: wgpu::BindGroupLayout,
     down_layout: wgpu::BindGroupLayout,
-    tail_layout: wgpu::BindGroupLayout,
     up_layout: wgpu::BindGroupLayout,
-    spd: Deferred<wgpu::ComputePipeline>,
-    tail: Deferred<wgpu::ComputePipeline>,
+    prefilter: Deferred<wgpu::ComputePipeline>,
+    down: Deferred<wgpu::ComputePipeline>,
     up: Deferred<wgpu::ComputePipeline>,
 }
+
+/// A level's dispatch: its group and its size.
+pub(crate) type LevelDispatch = (wgpu::BindGroup, (u32, u32));
 
 impl BloomSpdPass {
     pub fn new(device: &wgpu::Device) -> BloomSpdPass {
@@ -148,8 +150,8 @@ impl BloomSpdPass {
                 entries: &list,
             })
         };
-        let down_layout = make_layout(
-            "bloom spd down",
+        let prefilter_layout = make_layout(
+            "bloom spd prefilter",
             &[
                 (0, B::Uniform),
                 (1, B::Sampler),
@@ -157,18 +159,15 @@ impl BloomSpdPass {
                 (3, B::Tex(false)),
                 (4, B::Tex(true)),
                 (5, B::Storage(BLOOM_SPD_FORMAT)),
-                (6, B::Storage(BLOOM_SPD_FORMAT)),
-                (7, B::Storage(BLOOM_SPD_FORMAT)),
-                (8, B::Storage(BLOOM_SPD_FORMAT)),
             ],
         );
-        let tail_layout = make_layout(
-            "bloom spd tail",
+        let down_layout = make_layout(
+            "bloom spd down",
             &[
+                (0, B::Uniform),
                 (1, B::Sampler),
                 (2, B::Tex(true)),
                 (5, B::Storage(BLOOM_SPD_FORMAT)),
-                (6, B::Storage(BLOOM_SPD_FORMAT)),
             ],
         );
         let up_layout = make_layout(
@@ -176,17 +175,12 @@ impl BloomSpdPass {
             &[
                 (0, B::Uniform),
                 (1, B::Sampler),
-                (2, B::Tex(false)),
-                (3, B::Tex(true)),
+                (2, B::Tex(true)),
+                (3, B::Tex(false)),
                 (5, B::Storage(BLOOM_SPD_FORMAT)),
             ],
         );
-        let wgsl = if device.features().contains(wgpu::Features::SHADER_F16) {
-            WGSL_F16
-        } else {
-            WGSL
-        };
-        let module = crate::deferred::module(device, "bloom spd", wgsl.to_string());
+        let module = crate::deferred::module(device, "bloom spd", WGSL.to_string());
         let make_pipe =
             |label: &'static str, layout: &wgpu::BindGroupLayout, entry: &'static str| {
                 let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
@@ -209,21 +203,27 @@ impl BloomSpdPass {
                     )
                 })
             };
-        let spd = make_pipe("bloom spd", &down_layout, "cs_bloom_spd");
-        let tail = make_pipe("bloom spd tail", &tail_layout, "cs_bloom_spd_tail");
+        let prefilter = make_pipe(
+            "bloom spd prefilter",
+            &prefilter_layout,
+            "cs_bloom_prefilter",
+        );
+        let down = make_pipe("bloom spd down", &down_layout, "cs_bloom_down");
         let up = make_pipe("bloom spd up", &up_layout, "cs_bloom_up");
         BloomSpdPass {
+            prefilter_layout,
             down_layout,
-            tail_layout,
             up_layout,
-            spd,
-            tail,
+            prefilter,
+            down,
             up,
         }
     }
 
+    /// The prefilter's group: the lit image `source` under the exposure of
+    /// `luminance`, with the 2D `glow`, into level 0.
     #[allow(clippy::too_many_arguments)]
-    pub fn bind_down(
+    pub fn bind_prefilter(
         &self,
         device: &wgpu::Device,
         post_buffer: &wgpu::Buffer,
@@ -233,91 +233,55 @@ impl BloomSpdPass {
         glow: &wgpu::TextureView,
         spd: &BloomSpd,
     ) -> wgpu::BindGroup {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("bloom spd down"),
-            layout: &self.down_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: post_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(source),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(luminance),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(glow),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&spd.down_levels[0]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(&spd.down_levels[1]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::TextureView(&spd.down_levels[2]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: wgpu::BindingResource::TextureView(&spd.down_levels[3]),
-                },
+        crate::volumetric::bind_at(
+            device,
+            "bloom spd prefilter",
+            &self.prefilter_layout,
+            &[
+                (0, post_buffer.as_entire_binding()),
+                (1, wgpu::BindingResource::Sampler(sampler)),
+                (2, wgpu::BindingResource::TextureView(source)),
+                (3, wgpu::BindingResource::TextureView(luminance)),
+                (4, wgpu::BindingResource::TextureView(glow)),
+                (5, wgpu::BindingResource::TextureView(spd.down_view(0))),
             ],
-        })
+        )
     }
 
-    pub fn bind_tail(
+    /// The downsamples' groups, level 1 from level 0 onwards.
+    pub fn bind_downs(
         &self,
         device: &wgpu::Device,
+        post_buffer: &wgpu::Buffer,
         sampler: &wgpu::Sampler,
         spd: &BloomSpd,
-    ) -> Option<wgpu::BindGroup> {
-        if spd.active_levels <= 4 {
-            return None;
-        }
-        let l5 = spd.down_levels.get(5).unwrap_or(&spd.dummy_storage);
-        Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("bloom spd tail"),
-            layout: &self.tail_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&spd.down_levels[3]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&spd.down_levels[4]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(l5),
-                },
-            ],
-        }))
+    ) -> Vec<LevelDispatch> {
+        (1..spd.active_levels)
+            .map(|i| {
+                let group = crate::volumetric::bind_at(
+                    device,
+                    "bloom spd down",
+                    &self.down_layout,
+                    &[
+                        (0, post_buffer.as_entire_binding()),
+                        (1, wgpu::BindingResource::Sampler(sampler)),
+                        (2, wgpu::BindingResource::TextureView(spd.down_view(i - 1))),
+                        (5, wgpu::BindingResource::TextureView(spd.down_view(i))),
+                    ],
+                );
+                (group, spd.level_size(i))
+            })
+            .collect()
     }
 
+    /// The upsamples' groups, from the smallest level up to level 0.
     pub fn bind_ups(
         &self,
         device: &wgpu::Device,
         post_buffer: &wgpu::Buffer,
         sampler: &wgpu::Sampler,
         spd: &BloomSpd,
-    ) -> Vec<(wgpu::BindGroup, (u32, u32))> {
+    ) -> Vec<LevelDispatch> {
         if spd.active_levels <= 1 {
             return Vec::new();
         }
@@ -326,49 +290,33 @@ impl BloomSpdPass {
             .rev()
             .map(|i| {
                 let lower = if i == last {
-                    &spd.down_levels[(i + 1) as usize]
+                    spd.down_view(i + 1)
                 } else {
                     spd.up_view(i + 1)
                 };
-                let dst = spd.up_view(i);
-                let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("bloom spd up"),
-                    layout: &self.up_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: post_buffer.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Sampler(sampler),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: wgpu::BindingResource::TextureView(
-                                &spd.down_levels[i as usize],
-                            ),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 3,
-                            resource: wgpu::BindingResource::TextureView(lower),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 5,
-                            resource: wgpu::BindingResource::TextureView(dst),
-                        },
+                let group = crate::volumetric::bind_at(
+                    device,
+                    "bloom spd up",
+                    &self.up_layout,
+                    &[
+                        (0, post_buffer.as_entire_binding()),
+                        (1, wgpu::BindingResource::Sampler(sampler)),
+                        (2, wgpu::BindingResource::TextureView(lower)),
+                        (3, wgpu::BindingResource::TextureView(spd.down_view(i))),
+                        (5, wgpu::BindingResource::TextureView(spd.up_view(i))),
                     ],
-                });
-                (bg, spd.level_size(i))
+                );
+                (group, spd.level_size(i))
             })
             .collect()
     }
 
+    /// The prefilter into level 0, then each downsample, in one compute pass.
     pub fn encode_down(
         &self,
         encoder: &mut crate::Encoder,
-        down: &wgpu::BindGroup,
-        tail: Option<&wgpu::BindGroup>,
+        prefilter: &wgpu::BindGroup,
+        downs: &[LevelDispatch],
         spd: &BloomSpd,
     ) -> u32 {
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -376,25 +324,14 @@ impl BloomSpdPass {
             timestamp_writes: None,
         });
         let (hw, hh) = spd.half_size();
-        pass.set_pipeline(self.spd.wait());
-        pass.set_bind_group(0, down, &[]);
+        pass.set_pipeline(self.prefilter.wait());
+        pass.set_bind_group(0, prefilter, &[]);
         pass.dispatch_workgroups(hw.div_ceil(8), hh.div_ceil(8), 1);
-        let mut dispatches = 1;
-        if let Some(t) = tail {
-            let (tw, th) = spd.level_size(4);
-            pass.set_pipeline(self.tail.wait());
-            pass.set_bind_group(0, t, &[]);
-            pass.dispatch_workgroups(tw.div_ceil(8), th.div_ceil(8), 1);
-            dispatches += 1;
-        }
-        dispatches
+        dispatch(&mut pass, self.down.wait(), downs);
+        1 + downs.len() as u32
     }
 
-    pub fn encode_up(
-        &self,
-        encoder: &mut crate::Encoder,
-        ups: &[(wgpu::BindGroup, (u32, u32))],
-    ) -> u32 {
+    pub fn encode_up(&self, encoder: &mut crate::Encoder, ups: &[LevelDispatch]) -> u32 {
         if ups.is_empty() {
             return 0;
         }
@@ -402,11 +339,20 @@ impl BloomSpdPass {
             label: Some("bloom spd up"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(self.up.wait());
-        for (bg, (w, h)) in ups {
-            pass.set_bind_group(0, bg, &[]);
-            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-        }
+        dispatch(&mut pass, self.up.wait(), ups);
         ups.len() as u32
+    }
+}
+
+/// One dispatch of `pipeline` per level of `levels`, in order.
+fn dispatch(
+    pass: &mut wgpu::ComputePass,
+    pipeline: &wgpu::ComputePipeline,
+    levels: &[LevelDispatch],
+) {
+    pass.set_pipeline(pipeline);
+    for (group, (w, h)) in levels {
+        pass.set_bind_group(0, group, &[]);
+        pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
     }
 }

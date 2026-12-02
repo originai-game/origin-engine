@@ -56,6 +56,26 @@ const SAVER_SCALE: f32 = 0.75;
 /// The display's interval taken where the host measured none (60 Hz).
 const UNKNOWN_DISPLAY_MS: f64 = 1000.0 / 60.0;
 
+/// The share by which the frame budget must move before automatic quality
+/// takes it: a measured interval's jitter (59.94 against 60 Hz) keeps the
+/// controller's state; another display or frame cap (60 against 75 Hz) is
+/// new bounds.
+const BUDGET_MOVE: f64 = 0.05;
+
+/// Whether automatic quality takes `bounds` in place of `held`: any bound
+/// but the budget changed, or the budget moved by more than
+/// [`BUDGET_MOVE`].
+fn bounds_moved(held: AutoQualityBounds, bounds: AutoQualityBounds) -> bool {
+    let (a, b) = (held.budget_ms, bounds.budget_ms);
+    let budget_held = (a - b).abs() <= a.abs().max(b.abs()) * BUDGET_MOVE;
+    !budget_held
+        || held
+            != AutoQualityBounds {
+                budget_ms: held.budget_ms,
+                ..bounds
+            }
+}
+
 /// The settings as set (`DisplaySettings`), every field filled.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Settings {
@@ -281,6 +301,10 @@ pub(crate) struct DisplayState {
     /// The render scale and preset steps the last frame drew with.
     pub scale: f32,
     pub step: u8,
+    /// The last drawn frame's milliseconds blocked on the display's
+    /// swapchain (og-render's `FrameStats::present_wait_us`): the GPU's
+    /// time, taken out of the engine's work automatic quality reads.
+    pub surface_wait_ms: f64,
     /// The page is fullscreen now, as the host last reported it.
     pub fullscreen: bool,
     /// The power preference the host's GPU adapter was made with (`true`:
@@ -378,7 +402,7 @@ pub(crate) fn before_render(rs: &mut RenderState) {
     } else if d.settings.auto() {
         let bounds = d.bounds(phone, upscaler, fsr);
         let auto = d.auto.get_or_insert_with(|| AutoQuality::new(bounds));
-        if auto.bounds() != bounds {
+        if bounds_moved(auto.bounds(), bounds) {
             auto.set_bounds(bounds);
         }
         (auto.scale(), auto.step())
@@ -417,7 +441,10 @@ pub(crate) fn after_frame(
     if let Some(auto) = rs.display.auto.as_mut() {
         auto.sample(FrameSample {
             interval_ms,
-            cpu_ms,
+            // A frame that waited for the swapchain was waiting for the
+            // GPU: counted as work, a GPU-bound frame read as a CPU-bound
+            // one that no smaller render scale helps.
+            cpu_ms: (cpu_ms - rs.display.surface_wait_ms).max(0.0),
             gpu_ms,
             upscale_ms,
         });

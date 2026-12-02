@@ -15,7 +15,9 @@ pub(crate) struct MaterialUniform {
     /// map), z: environment intensity, w: mode bits (1 flat, 2 unlit, 4
     /// blended, 8 unstyled: no shadow tint or outline distance, 16 alpha to
     /// coverage, 32 single-sided: a closed surface, whose sun shadows
-    /// compare past its own depth, lighting.wgsl `shadow_closed`).
+    /// compare past its own depth, lighting.wgsl `shadow_closed`; 64, 128,
+    /// 256, 512 a base colour, metalness, roughness, emissive map; 1024
+    /// metalness and roughness from one texture, read once).
     pub flags: [f32; 4],
     /// x: toon (0 off, 1 gradient map, 2 built-in bands), y: rim intensity,
     /// z: rim power, w: flash amount.
@@ -168,7 +170,8 @@ pub(crate) fn uniform(m: &StandardMaterial, normal_encoding: NormalEncoding) -> 
         | (has_base as u32) << 6
         | (has_metalness as u32) << 7
         | (has_roughness as u32) << 8
-        | (has_emissive as u32) << 9;
+        | (has_emissive as u32) << 9
+        | ((has_metalness && m.metalnessMap == m.roughnessMap) as u32) << 10;
     let scale = if has_normal { m.normalScale } else { Vec2::ONE };
     MaterialUniform {
         base_color: [m.color.x, m.color.y, m.color.z, m.opacity],

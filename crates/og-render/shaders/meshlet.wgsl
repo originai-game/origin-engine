@@ -305,6 +305,8 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
   var daff_x = vec2<f32>(0.0);
   var daff_y = vec2<f32>(0.0);
   var dome = vec3<f32>(0.0);
+  var ddome_x = vec3<f32>(0.0);
+  var ddome_y = vec3<f32>(0.0);
   var season = vec4<f32>(0.0);
   var crown = vec2<f32>(0.0);
   let sun = meshlet_model_dir(model, frame.light_dir.xyz);
@@ -332,7 +334,10 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
     tangent += meshlet_foliage[vi * 4u + 3u] * b[j];
     if (c.w != 0u) {
       let fr = meshlet_rows(c.w, locals[j]);
-      dome += foliage_normal(vn, fr[2].xyz, fr[0].xyz, 1.0) * b[j];
+      let domed = foliage_normal(vn, fr[2].xyz, fr[0].xyz, 1.0);
+      dome += domed * b[j];
+      ddome_x += domed * dbx;
+      ddome_y += domed * dby;
       season += meshlet_leaf_color(meshlet_foliage[c.w + 1u], meshlet_foliage[c.w + 2u], vis_leaf(locals[j], c.w, model)) * b[j];
       let axis = meshlet_crown_axis(vn, fr[2], fr[0], meshlet_foliage[c.w]);
       crown += meshlet_crown(at[j], axis, sun, fr[0], meshlet_foliage[c.w + 3u]) * b[j];
@@ -340,12 +345,17 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
   }
 
   let world = (model * vec4<f32>(position, 1.0)).xyz;
+  // The fragment's normal and the same at the next pixel right and down
+  // (the analytic derivatives specular_aa takes), a leaf's turned towards
+  // its crown's dome at both.
   var n = world_normal(model, normal);
-  let n_rx = world_normal(model, normal + dnorm_x);
-  let n_ry = world_normal(model, normal + dnorm_y);
+  var n_rx = world_normal(model, normal + dnorm_x);
+  var n_ry = world_normal(model, normal + dnorm_y);
   if (c.w != 0u && material.coat.w > 0.0) {
-    let dome_w = world_normal(model, dome);
-    n = normalize(mix(n, dome_w, clamp(material.coat.w, 0.0, 1.0)));
+    let k = clamp(material.coat.w, 0.0, 1.0);
+    n = normalize(mix(n, world_normal(model, dome), k));
+    n_rx = normalize(mix(n_rx, world_normal(model, dome + ddome_x), k));
+    n_ry = normalize(mix(n_ry, world_normal(model, dome + ddome_y), k));
   }
   let m3 = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz);
   let hand = select(-1.0, 1.0, determinant(m3) >= 0.0);

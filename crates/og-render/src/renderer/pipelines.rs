@@ -203,6 +203,18 @@ pub(crate) fn hdr_pipeline_facing(
         ..Default::default()
     };
     crate::deferred::note(|| format!("{} {}/{} {constants:?}", p.label, p.vs, p.fs));
+    // Made for the main pass under TAA with the reactive target beside
+    // the HDR one (post/reactive.rs).
+    let (samples, reactive) = crate::post::reactive::split(p.samples, p.blend);
+    let targets = [
+        Some(wgpu::ColorTargetState {
+            format: HDR_FORMAT,
+            blend: p.blend,
+            write_mask: wgpu::ColorWrites::ALL,
+        }),
+        reactive.clone(),
+    ];
+    let targets = &targets[..1 + usize::from(reactive.is_some())];
     crate::traffic::create_render_pipeline(
         device,
         &wgpu::RenderPipelineDescriptor {
@@ -227,19 +239,15 @@ pub(crate) fn hdr_pipeline_facing(
                 bias: Default::default(),
             }),
             multisample: wgpu::MultisampleState {
-                count: p.samples,
-                alpha_to_coverage_enabled: p.alpha_to_coverage && p.samples > 1,
+                count: samples,
+                alpha_to_coverage_enabled: p.alpha_to_coverage && samples > 1,
                 ..Default::default()
             },
             fragment: Some(wgpu::FragmentState {
                 module: p.module,
                 entry_point: Some(p.fs),
                 compilation_options: options.clone(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: HDR_FORMAT,
-                    blend: p.blend,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets,
             }),
             multiview_mask: None,
             cache: crate::pipeline_cache::of(device).as_ref(),
@@ -342,15 +350,15 @@ pub(crate) fn lit_pipeline(
     device: &wgpu::Device,
     layouts: (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
     module: &wgpu::ShaderModule,
-    (faces, transparent, skinned, effects, discard): PbrKey,
+    (faces, transparent, skinned, discard): PbrKey,
     samples: u32,
     physical: bool,
-    // The features left out (pipeline_features.rs).
+    // The features left out (pipeline_features.rs), the effect shader's
+    // among them.
     off: &[(&'static str, f64)],
 ) -> wgpu::RenderPipeline {
     let plain = [Some(VERTEX_LAYOUT), Some(INSTANCE_LAYOUT)];
-    let mut constants = vec![("EFFECTS", effects as u32 as f64)];
-    constants.extend_from_slice(off);
+    let mut constants = off.to_vec();
     if !discard {
         constants.push(("DISCARD", 0.0));
     }
@@ -398,21 +406,20 @@ pub(crate) fn lit_pipeline(
 }
 
 /// The lean lit pipeline of a plain material ([`GpuMaterial::lean`]) for
-/// (side, effects, dissolve, compact): opaque and unskinned by
-/// construction, `pbr_lean.wgsl`'s entry points with `EFFECTS` as
-/// [`lit_pipeline`]'s and without the discard unless the run is fading in
-/// (`dissolve`), reading [`Vertex`] or the compact vertices.
+/// (side, dissolve, compact): opaque and unskinned by construction,
+/// `pbr_lean.wgsl`'s entry points without the discard unless the run is
+/// fading in (`dissolve`), reading [`Vertex`] or the compact vertices.
 pub(crate) fn lean_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     module: &wgpu::ShaderModule,
-    (faces, effects, dissolve, compact): LeanKey,
+    (faces, dissolve, compact): LeanKey,
     samples: u32,
-    // The features left out (pipeline_features.rs).
+    // The features left out (pipeline_features.rs), the effect shader's
+    // among them.
     off: &[(&'static str, f64)],
 ) -> wgpu::RenderPipeline {
-    let mut constants = vec![("EFFECTS", effects as u32 as f64)];
-    constants.extend_from_slice(off);
+    let mut constants = off.to_vec();
     if !dissolve {
         constants.push(("DISCARD", 0.0));
     }

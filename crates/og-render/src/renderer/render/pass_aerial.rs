@@ -1,0 +1,54 @@
+//! The physical sky's air pass (aerial.rs): the air from the eye through the
+//! main camera's frustum, in compute, into the volume the main pass blends
+//! over its opaque surfaces.
+
+use super::*;
+
+pub(super) struct AerialPass;
+
+impl Pass for AerialPass {
+    /// Compute, and the prepass's depth the main pass applies it at.
+    const DESC: PassDesc = PassDesc {
+        pass: FramePass::Aerial,
+        name: "aerial",
+        needs: Caps::COMPUTE.union(schedule::PREPASS),
+    };
+    type State = crate::aerial::Aerial;
+    /// Whether the pass runs.
+    type Frame = bool;
+    /// The frame's scene, whether its camera is a perspective one above
+    /// water, and whether the frame draws the prepass.
+    type PlanIn<'a> = (&'a RenderScene, bool, bool);
+    type UploadIn<'a> = ();
+    type BindIn<'f> = ();
+    type Plan<'f> = ();
+
+    fn state(r: &Renderer) -> &Self::State {
+        &r.aerial
+    }
+
+    /// Runs where the view has the air and the frame its prepass; makes the
+    /// volume and its pipelines for the frame's quality and samples.
+    fn plan(r: &mut Renderer, (scene, open_air, prepass): Self::PlanIn<'_>) -> bool {
+        if !(crate::aerial::wanted(scene) && open_air && prepass && r.runs(FramePass::Aerial)) {
+            return false;
+        }
+        let samples = r.marking.samples(r.samples);
+        r.aerial.prepare(
+            &r.device,
+            &r.frame_layout,
+            &r.lights.frame_buffer,
+            &scene.frame.quality,
+            samples,
+        );
+        true
+    }
+
+    fn bind<'f>(_: &'f Renderer, runs: &'f mut bool, _: ()) -> Option<()> {
+        runs.then_some(())
+    }
+
+    fn encode<'f>(st: &Self::State, _: &(), _: FramePass, cx: &mut EncodeCx<'_, 'f>) {
+        st.encode_fill(cx.encoder);
+    }
+}

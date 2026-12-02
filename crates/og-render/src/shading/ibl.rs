@@ -26,7 +26,9 @@ pub(crate) use probe_filter::ProbeFilter;
 
 pub const SKY_SIZE: u32 = 256;
 const IRRADIANCE_SIZE: u32 = 32;
-pub const PREFILTER_SIZE: u32 = 128;
+/// The prefiltered cube's level 0 (the environment's, which the live sky
+/// fills too): [`PREFILTER_MIPS`] levels down to 4².
+pub const PREFILTER_SIZE: u32 = 256;
 const LUT_SIZE: u32 = 256;
 /// Uniform slots: one per pass, a multiple of the 256-byte dynamic offset
 /// alignment that holds [`Params`].
@@ -458,15 +460,14 @@ impl IblGenerator {
             ));
         }
         for mip in 0..PREFILTER_MIPS {
-            let roughness = mip as f32 / (PREFILTER_MIPS - 1) as f32;
             for face in 0..6 {
                 passes.push(pass(
                     face_view(&prefiltered, face, mip),
                     PREFILTER,
                     group(&sky_full),
                     face,
-                    roughness,
-                    128,
+                    prefilter_roughness(mip),
+                    prefilter_samples(mip, 128),
                 ));
             }
         }
@@ -720,3 +721,18 @@ impl IblGenerator {
 
 /// The IBL generator's module (`crate::shaders` validates it).
 pub(crate) const IBL_WGSL: &str = wgsl!("ibl.wgsl");
+
+/// The GGX samples a texel of prefiltered level `mip` takes: one for level
+/// 0, whose roughness 0 sends every sample along the texel's own direction
+/// (a copy of the radiance's level 0); else up to `samples`, fewer for a
+/// smooth level (twice its roughness of them, at least a quarter): each
+/// sample reads the radiance at the level of its own solid angle
+/// (`fs_prefilter`'s filtered importance sampling), so a narrow lobe's few
+/// samples cover it as smoothly as many cover a wide one.
+pub(crate) fn prefilter_samples(mip: u32, samples: u32) -> u32 {
+    if mip == 0 {
+        return 1;
+    }
+    let scaled = (2.0 * prefilter_roughness(mip) * samples as f32).round() as u32;
+    scaled.clamp((samples / 4).max(1), samples)
+}

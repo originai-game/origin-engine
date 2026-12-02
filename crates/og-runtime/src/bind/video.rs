@@ -15,11 +15,14 @@
 //! queue (crate::world::stream's `fetch`), each ahead of the players that
 //! need it ([`wanted_chunks`], og-video's `chunks_wanted`) and let go once
 //! none does. Extraction asks each player's decoder for the frame the
-//! player is at: natively a rav1d thread per player that decodes ahead,
-//! its chunk read at once when it has not landed and waited on, so every
-//! capture shows its tick's frame; on the web the host's decoder (WebCodecs
-//! or rav1d's own wasm module), handed each chunk as it lands and never
-//! waited on. What a decoder has ready is never read by the simulation: a
+//! player is at: natively a rav1d thread per player that decodes ahead; on
+//! the web the host's decoder (WebCodecs or rav1d's own wasm module),
+//! handed each chunk as it lands. A display or scripted frame never waits
+//! for either: a frame not decoded yet keeps the one shown. A frame that
+//! settles (`crate::present::barrier`: a recorded frame, a probe capture)
+//! natively reads a chunk that has not landed at once and waits for the
+//! decoder, so every capture shows its tick's frame; the web cannot wait.
+//! What a decoder has ready is never read by the simulation: a
 //! player with `wait` that is behind holds the engine's clock instead
 //! (crate::present::extract's `video_stalled`), so the world ticks later.
 //!
@@ -127,6 +130,9 @@ pub(crate) struct StreamView {
     player: Option<og_video::stream::Player>,
     /// The frame the texture shows.
     shown: Option<u32>,
+    /// The frame being extracted settles: natively its decoder is waited
+    /// for ([`settle`]).
+    settle: bool,
 }
 
 impl StreamView {
@@ -138,6 +144,7 @@ impl StreamView {
             #[cfg(not(target_arch = "wasm32"))]
             player: None,
             shown: None,
+            settle: false,
         }
     }
 
@@ -626,6 +633,18 @@ fn quantize_display_frame(frame: u32, video_fps: u32, step_fps: f32) -> u32 {
     (((bucket * f64::from(video_fps)) / f64::from(step_fps)).ceil() as u32).min(frame)
 }
 
+/// Before a frame that settles is extracted (`crate::present::barrier`):
+/// each stream view waits for its frame natively.
+pub(crate) fn settle(rs: &mut RenderState) {
+    for video in &mut rs.videos {
+        for (_, view) in &mut video.views {
+            if let Frames::Stream(sv) = view {
+                sv.settle = true;
+            }
+        }
+    }
+}
+
 /// Extraction: each player's texture shows its frame. A player with
 /// `wait` whose frame is not shown yet holds the clock (`video_stalled`).
 /// Idle stream views park their GPU texture and close their decoder after
@@ -659,6 +678,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
             }
             Frames::Stream(sv) => {
                 sv.idle_frames = 0;
+                let settle = std::mem::take(&mut sv.settle);
                 if !sv.active
                     && let Some(source) = video.stream.as_ref()
                 {
@@ -673,7 +693,9 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
                 }
                 if ready {
                     match video.stream.as_mut() {
-                        Some(source) => show_stream(scene, source, sv, display_frame, w.looped),
+                        Some(source) => {
+                            show_stream(scene, source, sv, display_frame, w.looped, settle)
+                        }
                         None => true,
                     }
                 } else {
@@ -686,6 +708,12 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
         stalled |= w.wait && w.playing && w.speed > 0.0 && !shown && !broken;
     }
     for (i, video) in videos.iter_mut().enumerate() {
+        // A view no player wanted this frame does not settle a later one.
+        for (_, view) in &mut video.views {
+            if let Frames::Stream(sv) = view {
+                sv.settle = false;
+            }
+        }
         let Some(source) = video.stream.as_ref() else {
             continue;
         };
@@ -711,9 +739,11 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
 }
 
 /// A stream player's frame into its texture once decoded: natively its
-/// rav1d thread, started on first use, its chunk read at once when it has
-/// not landed, and waited on (an executor's capture shows its tick's
-/// frame). Whether the texture shows `frame` now.
+/// rav1d thread, started on first use. A frame that settles reads its
+/// chunk at once when it has not landed and waits for the decoder (a
+/// capture shows its tick's frame); any other leaves the chunk to the
+/// streaming queue and keeps the frame shown until the decoder has the
+/// new one. Whether the texture shows `frame` now.
 #[cfg(not(target_arch = "wasm32"))]
 fn show_stream(
     scene: &mut og_render::RenderScene,
@@ -721,13 +751,14 @@ fn show_stream(
     sv: &mut StreamView,
     frame: u32,
     looped: bool,
+    settle: bool,
 ) -> bool {
     let Some(units) = source.units.clone() else {
         return false;
     };
     let frame = frame.min(units.len().saturating_sub(1));
     let n = units.chunk_of(frame);
-    if !units.resident(n) {
+    if !units.resident(n) && settle {
         let (file, _) = source.chunks[n as usize].clone();
         let read = crate::engine::hooks().map(|h| h.read_asset(&file));
         let landed = match read {
@@ -761,9 +792,16 @@ fn show_stream(
     if sv.shown == Some(frame) {
         return true;
     }
-    match player.take(frame, true) {
+    match player.take(frame, settle) {
         Ok(Some(p)) => {
-            if scene.write_stream_texture(sv.texture, p.rgba.clone()) {
+            let planes = og_render::StreamPlanes {
+                width: p.width,
+                height: p.height,
+                bt601: p.matrix == og_video::yuv::Matrix::Bt601,
+                packed_alpha: p.packed_alpha,
+                bytes: p,
+            };
+            if scene.write_stream_planes(sv.texture, planes) {
                 sv.shown = Some(frame);
             }
         }
@@ -785,6 +823,7 @@ fn show_stream(
     sv: &mut StreamView,
     frame: u32,
     looped: bool,
+    _settle: bool,
 ) -> bool {
     let Some(hooks) = crate::engine::hooks() else {
         return false;

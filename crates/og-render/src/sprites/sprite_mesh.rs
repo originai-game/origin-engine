@@ -193,8 +193,8 @@ pub(crate) fn vertices(
 
 /// The mesh pipelines (alpha and additive) and their vertex buffer.
 pub(crate) struct SpriteMeshRenderer {
-    alpha: wgpu::RenderPipeline,
-    additive: wgpu::RenderPipeline,
+    alpha: crate::post::reactive::Twin,
+    additive: crate::post::reactive::Twin,
     pub buffer: wgpu::Buffer,
     pub skin: Option<crate::sprite_skin::SkinRenderer>,
 }
@@ -221,25 +221,27 @@ impl SpriteMeshRenderer {
                 source: wgpu::ShaderSource::Wgsl(off.leave_out(source()).into()),
             },
         );
-        let buffers = [Some(MESH_LAYOUT)];
-        let pipeline = |label, blend| {
-            crate::hdr_pipeline(
-                device,
-                crate::HdrPipeline {
-                    alpha_to_coverage: false,
-                    label,
-                    layout: &pl,
-                    module: &module,
-                    vs: "vs_mesh",
-                    fs: "fs_mesh",
-                    buffers: &buffers,
-                    cull: None,
-                    depth_write: false,
-                    depth_compare: wgpu::CompareFunction::GreaterEqual,
-                    blend: Some(blend),
-                    samples,
-                },
-            )
+        let pipeline = |label: &'static str, blend| {
+            let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
+            crate::post::reactive::Twin::new(samples, move |samples| {
+                crate::hdr_pipeline(
+                    &device,
+                    crate::HdrPipeline {
+                        alpha_to_coverage: false,
+                        label,
+                        layout: &pl,
+                        module: &module,
+                        vs: "vs_mesh",
+                        fs: "fs_mesh",
+                        buffers: &[Some(MESH_LAYOUT)],
+                        cull: None,
+                        depth_write: false,
+                        depth_compare: wgpu::CompareFunction::GreaterEqual,
+                        blend: Some(blend),
+                        samples,
+                    },
+                )
+            })
         };
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent {
@@ -269,22 +271,31 @@ impl SpriteMeshRenderer {
         }
     }
 
-    /// Draws `count` corners from `first` with `blend`; the pass has the
+    /// Draws `count` corners from `first` with `blend`, with the reactive
+    /// target (`marked`, post/reactive.rs) or without; the pass has the
     /// frame (0), the mesh's texture group (1) and the light map (2) set.
+    /// False (nothing drawn) while its marked pipeline compiles.
     pub fn draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         blend: SpriteBlend,
         first: u32,
         count: u32,
-    ) {
+        marked: bool,
+    ) -> bool {
         if let Some(skin) = &self.skin {
-            skin.bind(pass, blend, false);
+            if !skin.bind(pass, blend, false, marked) {
+                return false;
+            }
         } else {
-            pass.set_pipeline(match blend {
+            let Some(pipeline) = match blend {
                 SpriteBlend::Alpha => &self.alpha,
                 SpriteBlend::Additive => &self.additive,
-            });
+            }
+            .get(marked) else {
+                return false;
+            };
+            pass.set_pipeline(pipeline);
         }
         let start = first as u64 * MESH_STRIDE;
         pass.set_vertex_buffer(
@@ -292,6 +303,7 @@ impl SpriteMeshRenderer {
             self.buffer.slice(start..start + count as u64 * MESH_STRIDE),
         );
         pass.draw(0..count, 0..1);
+        true
     }
 }
 

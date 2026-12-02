@@ -1,5 +1,5 @@
 //! The tonemap with grading, which adds the bloom, the god rays and the
-//! lens flare: into the output, or into the first LDR target when passes
+//! lens flare: into the output, or into the chain's first target when passes
 //! follow it (chain.rs). The bloom's passes are the same module's and
 //! bind the same group (bloom.rs).
 
@@ -62,8 +62,8 @@ impl Tonemap {
             return None;
         }
         let chained = !chain_passes(&cx.graph.passes).is_empty();
-        let (target, pipeline) = match &cx.passes.tonemap_ldr {
-            Some(to_ldr) if chained => (cx.graph.view(&ldr_name(0)), Some(to_ldr)),
+        let (target, pipeline) = match &cx.passes.tonemap_ldr[usize::from(cx.passes.chain_exact)] {
+            Some(to_chain) if chained => (cx.graph.view(&ldr_name(0)), Some(to_chain)),
             _ => (cx.output, cx.passes.tonemap.get()),
         };
         fullscreen_pass(

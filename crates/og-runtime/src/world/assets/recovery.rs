@@ -46,6 +46,12 @@ pub(crate) fn release_uploaded_textures(
             let tex = bundle
                 .texture(&id, bytes.bytes())
                 .map_err(|e| e.to_string())?;
+            // Natively it is transcoded again here, at once.
+            #[cfg(not(target_arch = "wasm32"))]
+            return tex
+                .to_texture_source(formats.as_ref())
+                .map_err(|e| format!("{id}: {e}"));
+            #[cfg(target_arch = "wasm32")]
             match hooks().map(|h| h.texture(&tex, formats.as_ref())) {
                 Some(Fetch::Ready(source)) => Ok(source),
                 Some(Fetch::Pending) => Err(format!("{id}: texture recovery is pending")),

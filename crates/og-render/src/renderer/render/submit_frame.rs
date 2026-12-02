@@ -2,7 +2,8 @@
 //! capture, the debris, cull and frame command buffers submitted (apart
 //! under the bisect knob), what waits on the submission told, the surface
 //! presented, and the history the next frame reads (TAA's, GI's, the
-//! previous camera, time and wind) advanced.
+//! previous camera, time and wind, what the shadow cache, shelter map and
+//! ground height map hold) advanced.
 
 use super::*;
 
@@ -29,6 +30,11 @@ pub(super) struct SubmitFrameInputs<'a> {
     /// The sorted instances' update ([`instances::Sorted::serial`]) and
     /// whether every instance was the one before's ([`instances::Sorted::still`]).
     pub sorted: (u64, bool),
+    /// The shelter map's and the ground height map's keys this frame
+    /// (`weather::shelter_key`, `ground_heights::ground_key`), each with
+    /// whether the frame draws it again.
+    pub shelter: Option<(u64, bool)>,
+    pub ground: Option<(u64, bool)>,
 }
 
 impl Renderer {
@@ -53,6 +59,8 @@ impl Renderer {
             t,
             stats,
             sorted: (serial, still),
+            shelter,
+            ground,
         }: SubmitFrameInputs<'_>,
     ) {
         let gpu_queries = encoder.used();
@@ -83,10 +91,19 @@ impl Renderer {
         if let (Some(t), Some(_)) = (self.gpu_timer.as_mut(), self.clock) {
             t.encode_resolves(&mut encoder);
         }
+        // The per-draw args the frame's draws read (WebKit, indirect_own.rs),
+        // copied after the cull and before the draws.
+        let draw_copies = self
+            .visibility
+            .gpu_cull
+            .as_ref()
+            .filter(|_| gpu_cull)
+            .and_then(|gc| gc.draw_copies(&self.device));
         let _submission = self.queue.submit(
             debris_commands
                 .into_iter()
                 .chain(cull_commands)
+                .chain(draw_copies)
                 .chain(Some(encoder.finish())),
         );
         // The web cannot wait on the device: each frame's completion is
@@ -110,8 +127,19 @@ impl Renderer {
         self.shadows.shadow_cache.submitted();
         // Layers drawn in a frame that skipped a draw for a pipeline not
         // ready may have skipped a caster's: none is kept (deferred.rs).
-        if crate::deferred::skipped_now() > 0 {
+        let skipped = crate::deferred::skipped_now() > 0;
+        if skipped {
             self.shadows.shadow_cache.forget_layers();
+        }
+        // The shelter and ground height maps hold what they were drawn
+        // from once the frame that drew them is submitted, and nothing
+        // known after a frame that skipped a draw.
+        let drawn = |map: Option<(u64, bool)>| {
+            map.and_then(|(key, redrawn)| (!(redrawn && skipped)).then_some(key))
+        };
+        self.shadows.shelter_key = drawn(shelter);
+        if let Some(m) = &mut self.sky.ground.maps {
+            m.key = drawn(ground);
         }
         if let Some(arena) = self
             .oit
@@ -143,7 +171,12 @@ impl Renderer {
             );
         }
         if let Some((frame, ..)) = surface_frame {
+            let asked = self.clock.map(|c| c());
             self.queue.present(frame);
+            if let (Some(c), Some(t0)) = (self.clock, asked) {
+                self.surface_wait_ms
+                    .set(self.surface_wait_ms.get() + c() - t0);
+            }
         }
         if temporal {
             // A history reset since the last frame (a cut, a resize, a
@@ -196,6 +229,8 @@ impl Renderer {
             crate::deferred::release_background();
         }
         stats.compile_wait_us = crate::deferred::take_waited_us().min(u64::from(u32::MAX)) as u32;
+        stats.present_wait_us =
+            (self.surface_wait_ms.get().max(0.0) * 1000.0).min(f64::from(u32::MAX)) as u32;
         stats.compiling_ahead = self.instances.ahead && self.pipelines_compiling();
         stats.traffic = crate::traffic::take_frame();
     }

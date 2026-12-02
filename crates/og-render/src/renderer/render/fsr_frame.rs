@@ -30,6 +30,15 @@ impl Renderer {
             == crate::Upscaler::Fsr3
     }
 
+    /// Whether the quality's upscaler resolves with FSR 3.1 at some render
+    /// scale ([`crate::Upscaler::drawn`]), so TAA's history is made for its
+    /// compute writes whichever resolves this frame.
+    pub(super) fn fsr_history(&self, scene: &RenderScene) -> bool {
+        let fsr = self.info.caps.contains(Caps::COMPUTE);
+        let upscaler = scene.frame.quality.upscaler;
+        upscaler.drawn(std::cmp::Ordering::Less, fsr) == crate::Upscaler::Fsr3
+    }
+
     /// Prepares or releases the frame's FSR upscale; returns whether it runs.
     #[allow(clippy::too_many_lines)]
     pub(super) fn prepare_fsr(
@@ -46,9 +55,11 @@ impl Renderer {
         // rule too).
         let post_size = self.history_size();
         let fsr = self.will_use_fsr(scene, taa);
-        let no_reactive = self.post.no_reactive.clone();
-        match self.graph.fsr_views(&no_reactive, &self.persistent, slot) {
-            Some((color, depth, prepass_views, reveal, output, previous_output)) if fsr => {
+        match self
+            .graph
+            .fsr_views(&self.post.black, &self.persistent, slot)
+        {
+            Some((color, depth, prepass_views, reactive, output, previous_output)) if fsr => {
                 let frame = post::fsr::FsrFrame {
                     render: (self.width, self.height),
                     upscale: post_size,
@@ -69,8 +80,7 @@ impl Renderer {
                     color,
                     depth,
                     prepass: prepass_views,
-                    reveal,
-                    has_reactive: reveal != &no_reactive,
+                    reactive,
                     output,
                     previous_output,
                 };

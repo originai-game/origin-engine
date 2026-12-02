@@ -156,8 +156,8 @@ impl Lockstep {
             "snap?" => {
                 let Some(t) = u64_of(&d["t"]) else { return };
                 let answer = match self.mine.get(&t) {
-                    Some((_, s)) => json!({ "k": "snap", "t": t, "s": base64::encode(s) }),
-                    None => json!({ "k": "snap", "t": t, "missing": true }),
+                    Some((_, Some(s))) => json!({ "k": "snap", "t": t, "s": base64::encode(s) }),
+                    _ => json!({ "k": "snap", "t": t, "missing": true }),
                 };
                 self.send(Some(from), answer);
             }
@@ -166,18 +166,18 @@ impl Lockstep {
                 let Some(ds) = self
                     .desync
                     .as_mut()
-                    .filter(|x| x.peer == from && x.tick == t)
+                    .filter(|x| x.peer == from && x.local.as_ref().is_some_and(|l| l.0 == t))
                 else {
                     return;
                 };
+                let local = ds.local.as_ref().map(|l| l.1.clone()).expect("filtered");
                 match d["s"].as_str().and_then(base64::decode) {
                     Some(bytes) => {
-                        ds.diff = Some(
-                            match (Snapshot::decode(&ds.local), Snapshot::decode(&bytes)) {
+                        ds.diff =
+                            Some(match (Snapshot::decode(&local), Snapshot::decode(&bytes)) {
                                 (Ok(a), Ok(b)) => diff(&a, &b).into_json(),
                                 (Err(e), _) | (_, Err(e)) => json!({ "error": e }),
-                            },
-                        );
+                            });
                         ds.remote = Some(bytes);
                     }
                     None => {
@@ -203,30 +203,38 @@ impl Lockstep {
             .collect();
         for t in ticks {
             let h = theirs.remove(&t).expect("listed");
-            let (mine, snapshot) = &self.mine[&t];
-            if *mine == h {
+            let mine = self.mine[&t].0;
+            if mine == h {
                 let c = self.compared.entry(peer).or_insert(t);
                 *c = (*c).max(t);
                 continue;
             }
             if self.desync.is_none() {
+                // The diff compares the first snapshot kept at or after
+                // the divergent tick: one final now, else the next to be.
+                let kept = self
+                    .mine
+                    .range(t..)
+                    .find_map(|(k, (_, s))| Some((*k, s.clone()?)));
+                if let Some((k, _)) = &kept {
+                    self.out
+                        .push((Some(peer), json!({ "k": "snap?", "t": k }), false));
+                }
                 self.desync = Some(Desync {
                     tick: t,
                     peer,
-                    local_hash: *mine,
+                    local_hash: mine,
                     remote_hash: h,
-                    local: snapshot.clone(),
+                    local: kept,
                     remote: None,
                     diff: None,
                 });
                 self.desync_event = Some((t, peer, 1));
                 self.notes.push(format!(
                     "lockstep: DESYNC at tick {t}: this world hashes {}, peer {peer}'s {}; dump_desync names what differs",
-                    hex(*mine),
+                    hex(mine),
                     hex(h)
                 ));
-                self.out
-                    .push((Some(peer), json!({ "k": "snap?", "t": t }), false));
             }
             // After the first divergence everything later differs too.
             theirs.clear();

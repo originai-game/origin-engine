@@ -2,8 +2,10 @@
 //! ([`ops`]) make and patch its elements in an [`Arena`], each with the
 //! record its classes resolve to. A frame applies what changed to the
 //! text its subtree inherits, lays out what is dirty and paints again
-//! only when something changed. A frame with nothing changed does no work
-//! and allocates nothing.
+//! only when something changed; a frame in which motion moved transforms
+//! and opacities alone writes them into the last paint's tables and keeps
+//! its quads. A frame with nothing changed does no work and allocates
+//! nothing.
 
 use crate::arena::{Arena, Id};
 use crate::icons::IconAtlas;
@@ -167,8 +169,16 @@ pub struct Tree {
     /// to zero allocations when 0).
     fixed_count: u32,
     /// What it paints (og-draw's arena, drawn by og-render's paint
-    /// pass), refilled in place: its generation moves each repaint.
+    /// pass), refilled in place: its generation moves each repaint. A
+    /// host may take it (swap it for an older one): the tree keeps its own
+    /// copy, `retained`, which a frame of motion alone changes in place.
     pub drawn: Paint,
+    retained: Paint,
+    /// Its paints counted ([`Paint::serial`]), the last made afresh, and
+    /// what that one made of each element ([`paint::Placed`]).
+    serial: u64,
+    quads_serial: u64,
+    placed: Vec<paint::Placed>,
     /// Each arena node's semantics for the accessibility tree, written by
     /// the op applier ([`crate::a11y`]).
     pub sem: crate::a11y::Semantics,
@@ -325,14 +335,15 @@ struct Shown {
     ink: Rgba,
     text_shadows: TextShadows,
     text_stroke: TextStroke,
-    /// Press-scaled controls use fields even at rest, so pressing never
-    /// switches their descendants between hinted coverage and outlines.
-    field: bool,
     out: bool,
     /// A press, a hover and the cursor reach it (`pointer-events-*`).
     touch: bool,
     /// Its icons' paint (`fill-*`); `None` the ink.
     fill: Option<Rgba>,
+    /// Its entry of [`Paint::alphas`], `alpha`'s, which what it draws and
+    /// what of its subtree draws at its opacity name; `NONE` when it
+    /// draws nothing or `alpha` is no entry's.
+    slot: u32,
 }
 
 mod anchors;
@@ -441,6 +452,10 @@ impl Tree {
             auto_pad: false,
             fixed_count: 0,
             drawn: Paint::default(),
+            retained: Paint::default(),
+            serial: 0,
+            quads_serial: 0,
+            placed: Vec::new(),
             sem: crate::a11y::Semantics::default(),
             abs: Vec::new(),
             cuts: Vec::new(),
@@ -852,8 +867,9 @@ impl Tree {
     }
 
     /// Samples motion at the tick's time, lays out what is dirty and paints
-    /// again when anything changed or moves: whether it laid out, and
-    /// whether it painted.
+    /// again when anything changed or moves (only the transform and
+    /// opacity tables, when that is all that moved): whether it laid out,
+    /// and whether it painted.
     pub fn present(
         &mut self,
         fonts: &mut Collection,
@@ -916,9 +932,23 @@ impl Tree {
         // A `<Particles>` with anything still to draw paints every frame.
         let painted = laid_out || self.paint || moving || self.particles.live;
         if painted {
+            // What moved is transforms and opacities alone: their tables
+            // change, and what was drawn stays.
+            let retabled = !laid_out
+                && !self.paint
+                && !self.particles.live
+                && self.counts.is_empty()
+                && !self.motion.restyled()
+                && self.retable();
             self.particles.live = false;
             self.paint = false;
-            self.repaint(fonts, atlas, icons);
+            if retabled {
+                for &plot in &self.plots {
+                    atlas.touch(plot);
+                }
+            } else {
+                self.repaint(fonts, atlas, icons);
+            }
             if !self.input.modals.is_empty() || !self.input.modal_els.is_empty() {
                 self.sync_modals();
                 if self.paint {

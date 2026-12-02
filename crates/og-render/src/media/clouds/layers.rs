@@ -1,0 +1,263 @@
+//! What the clouds are: the low and the middle volumetric layer, the high
+//! sheet and what they share ([`Clouds`]), and how a storm turns them.
+
+use super::kinds::{CirrusKind, CloudKind};
+use glam::{Vec2, Vec3};
+
+/// A volumetric layer of clouds. See the module documentation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CloudLayer {
+    /// Its kind, and a second kind that takes `mix` of the layer in patches.
+    pub kind: CloudKind,
+    pub mix_kind: CloudKind,
+    pub mix: f32,
+    /// How much of the sky it covers (0: none, 1: overcast).
+    pub coverage: f32,
+    /// The extinction per metre of a cloud's body (0.04 for cumulus; a kind
+    /// scales it: a storm's denser, a veil's thinner).
+    pub density: f32,
+    /// Its base and how tall it may grow, in metres above the world's y 0:
+    /// a kind's clouds stand as tall as the kind does, never past the top
+    /// (where a storm's tower spreads into its anvil).
+    pub base: f32,
+    pub thickness: f32,
+    /// How far the wind carries it per second (x and z).
+    pub wind: Vec2,
+    /// How far its clouds lean downwind per metre they rise (0: upright).
+    pub shear: f32,
+    /// How much rain falls from its thickest clouds (0: none, 1: heavy):
+    /// shafts to the ground, a light rain's evaporating on the way (virga).
+    pub rain: f32,
+}
+
+/// The high sheet: cirrus, cirrostratus, cirrocumulus.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CirrusLayer {
+    /// Its kind, and a second kind that takes `mix` of it in patches.
+    pub kind: CirrusKind,
+    pub mix_kind: CirrusKind,
+    pub mix: f32,
+    /// How much of the sky it covers.
+    pub coverage: f32,
+    /// How opaque its thickest parts are (0 to 1).
+    pub opacity: f32,
+    /// Its height in metres above the world's y 0 (kept over the layers
+    /// under it).
+    pub altitude: f32,
+    /// How far the wind carries it per second (x and z), along which its
+    /// fibres are drawn out.
+    pub wind: Vec2,
+}
+
+/// Clouds over the scene. See the module documentation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Clouds {
+    pub low: CloudLayer,
+    pub middle: CloudLayer,
+    pub high: CirrusLayer,
+    /// The size of the largest cloud shapes, in metres: the cloud field
+    /// repeats every four of it, a heap is a fifteenth of it to a sixth
+    /// across and a storm's tower half of it.
+    pub scale: f32,
+    /// Their albedo (white for water clouds; a grey for storm clouds).
+    pub color: Vec3,
+    /// How much the noise erodes their surface (0: smooth lumps, 0.35:
+    /// billows, 1: ragged and wispy).
+    pub detail: f32,
+    /// How dark their shadow falls on the world: 1 the shadow they cast, 0
+    /// none (`clouds/shadow.rs`).
+    pub shadows: f32,
+    /// How long a heap lives, from forming to gone, in seconds of the clock
+    /// (0: the clouds never change).
+    pub lifetime: f32,
+    /// Seed driving the cloud map and the 3D billow and detail fields.
+    pub seed: u32,
+    /// A lightning flash lighting the cloud from inside: where (frame
+    /// coordinates, xyz) and how bright (w; 0: none). Set by
+    /// [`crate::add_lightning`].
+    pub flash: glam::Vec4,
+}
+
+impl Default for CloudLayer {
+    /// Fair-weather cumulus two fifths over the sky, a few of them towering.
+    fn default() -> Self {
+        CloudLayer {
+            kind: CloudKind::Cumulus,
+            mix_kind: CloudKind::Congestus,
+            mix: 0.15,
+            coverage: 0.4,
+            density: 0.04,
+            base: 1500.0,
+            thickness: 8000.0,
+            wind: Vec2::ZERO,
+            shear: 0.1,
+            rain: 0.0,
+        }
+    }
+}
+
+impl CloudLayer {
+    /// The middle layer of a fair day: patches of altocumulus with a veil
+    /// of altostratus here and there.
+    pub fn middle() -> CloudLayer {
+        CloudLayer {
+            kind: CloudKind::Altocumulus,
+            mix_kind: CloudKind::Altostratus,
+            mix: 0.25,
+            coverage: 0.25,
+            density: 0.03,
+            base: 4500.0,
+            thickness: 1500.0,
+            wind: Vec2::ZERO,
+            shear: 0.0,
+            rain: 0.0,
+        }
+    }
+
+    /// Whether it draws anything.
+    pub fn drawn(&self) -> bool {
+        self.coverage > 0.0 && self.density > 0.0 && self.thickness > 0.0
+    }
+
+    /// The share of its second kind a column can take: none when the layer
+    /// holds one kind.
+    pub(super) fn second(&self) -> f32 {
+        if self.mix_kind == self.kind {
+            0.0
+        } else {
+            self.mix.clamp(0.0, 1.0)
+        }
+    }
+
+    /// How far over its base its tallest clouds' tops stand.
+    pub fn height(&self) -> f32 {
+        let room = self.thickness.max(1.0);
+        let second = self.second();
+        let a = self.kind.shape().top(room);
+        let b = self.mix_kind.shape().top(room);
+        if second <= 0.0 {
+            a
+        } else if second >= 1.0 {
+            b
+        } else {
+            a.max(b)
+        }
+    }
+
+    /// How much of the sun and the sky it hides when it covers the sky:
+    /// its depth against a cumulus layer's (0 to 1.5).
+    pub(super) fn thick(&self) -> f32 {
+        (self.density / 0.04).clamp(0.0, 1.5) * (self.height() / 1800.0).clamp(0.0, 1.5)
+    }
+}
+
+impl Default for CirrusLayer {
+    /// A few streaks of cirrus, a veil of cirrostratus in patches.
+    fn default() -> Self {
+        CirrusLayer {
+            kind: CirrusKind::Cirrus,
+            mix_kind: CirrusKind::Cirrostratus,
+            mix: 0.3,
+            coverage: 0.3,
+            opacity: 0.35,
+            altitude: 9000.0,
+            wind: Vec2::ZERO,
+        }
+    }
+}
+
+impl CirrusLayer {
+    /// Whether it draws anything.
+    pub fn drawn(&self) -> bool {
+        self.coverage > 0.0 && self.opacity > 0.0
+    }
+}
+
+impl Default for Clouds {
+    fn default() -> Self {
+        Clouds {
+            low: CloudLayer::default(),
+            middle: CloudLayer::middle(),
+            high: CirrusLayer::default(),
+            scale: 9000.0,
+            color: Vec3::ONE,
+            detail: 0.35,
+            shadows: 1.0,
+            lifetime: 900.0,
+            seed: 1,
+            flash: glam::Vec4::ZERO,
+        }
+    }
+}
+
+impl Clouds {
+    /// Towards the light that keys the clouds in `scene`, which their own
+    /// shadow is baked along (`clouds/shadow.rs`): under a procedural
+    /// physical sky the sky's sun or its moon, whichever is the brighter
+    /// at the cloud base, as sky.wgsl `cloud_key` chooses; under any other
+    /// sky the scene's directional light.
+    pub(crate) fn key_direction(&self, scene: &crate::RenderScene) -> Vec3 {
+        let environment = &scene.lighting.environment;
+        let crate::Background::Procedural {
+            sun_direction,
+            sun_color,
+        } = scene.lighting.background()
+        else {
+            return scene.lighting.light.direction_to_light;
+        };
+        let Some((look, air)) = environment
+            .sky
+            .look
+            .and_then(|look| Some((look, look.physical?)))
+        else {
+            return scene.lighting.light.direction_to_light;
+        };
+        let sun = sun_direction.normalize_or(Vec3::Y);
+        let moon_light = look.moon_light();
+        if moon_light == Vec3::ZERO {
+            return sun;
+        }
+        let moon = look.moon_toward(sun);
+        let base = self.low_base() + air.altitude.max(0.0);
+        let luma = Vec3::new(0.2126, 0.7152, 0.0722);
+        let s = (sun_color * air.sun_transmittance(base, sun.y)).dot(luma);
+        let m = (moon_light * air.sun_transmittance(base, moon.y)).dot(luma);
+        if m > s { moon } else { sun }
+    }
+
+    /// The lowest layer's base: the low one's when it draws, else the
+    /// middle one's, else the high sheet's.
+    pub fn low_base(&self) -> f32 {
+        if self.low.drawn() {
+            self.low.base
+        } else if self.middle.drawn() {
+            self.middle.base
+        } else {
+            self.high.altitude
+        }
+    }
+}
+
+impl Clouds {
+    /// A storm `share` strong (0 none, 1 and more a full storm): the low
+    /// layer's second kind turns to cumulonimbus, towers up to 11 km in
+    /// that share of it (a deck rain closed into nimbostratus taking the
+    /// first place), their tops spreading into anvils.
+    pub fn storm(&mut self, share: f32) {
+        let share = share.clamp(0.0, 1.0);
+        if share <= 0.0 {
+            return;
+        }
+        let low = &mut self.low;
+        if low.mix_kind == CloudKind::Nimbostratus && low.mix >= 0.5 {
+            low.kind = CloudKind::Nimbostratus;
+        }
+        if low.mix_kind != CloudKind::Cumulonimbus {
+            low.mix_kind = CloudKind::Cumulonimbus;
+            low.mix = 0.0;
+        }
+        low.mix = low.mix.max(0.25 + 0.5 * share);
+        low.thickness = low.thickness.max(11_000.0);
+        low.coverage = low.coverage.max(0.35 + 0.3 * share);
+    }
+}

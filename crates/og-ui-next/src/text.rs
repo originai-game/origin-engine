@@ -10,7 +10,8 @@
 //! drawn size on whole device pixels, a colour glyph in its own colours,
 //! or a distance field for a text under a transform that is not a
 //! translation. A leaf keeps its quads while what they were made from
-//! stays, so a steady frame copies them and looks nothing up.
+//! stays and none of the atlas plots they read was emptied since, so a
+//! steady frame copies them and looks nothing up.
 
 use crate::arena::{Avail, Id, Run};
 use og_draw::glyphs::{Atlas, GlyphSlot, GlyphTier, NO_PLOT};
@@ -56,8 +57,8 @@ impl Look {
 struct Painted {
     width: u32,
     look: Look,
-    /// The atlas, and how many plots it had emptied.
-    atlas: (u64, u64),
+    /// The atlas.
+    atlas: u64,
 }
 
 /// A paragraph's styled runs and inline boxes, over its leaf's own
@@ -257,12 +258,15 @@ pub struct Leaf {
     pub stroke: Vec<PaintQuad>,
     /// One list per blur of [`Look::blurs`], in its order.
     pub shadow: Vec<Vec<PaintQuad>>,
-    /// The atlas plots the quads read.
+    /// The atlas plots the quads read, and how many times each had been
+    /// emptied when they were made ([`Atlas::emptied`]).
     plots: Vec<u32>,
+    emptied: Vec<u32>,
     /// A glyph found no room in the atlas this frame: painted again next.
     pub incomplete: bool,
-    /// Whether a colour glyph is among them (its quads follow the ink).
-    colored: bool,
+    /// Whether a colour glyph whose raster takes the ink is among them
+    /// (its quads follow the ink).
+    inked: bool,
     /// Each line's start x, baseline and width, for its decoration.
     pub lines: Vec<[f32; 3]>,
     /// The lines' texts as laid out, each ended by `\n`: what the probe's
@@ -445,7 +449,9 @@ impl Default for Texts {
         Texts {
             leaves: Vec::new(),
             spare: Vec::new(),
-            strikes: Strikes::new(),
+            // The tree's frames end at the atlas (`Atlas::advance`), and a
+            // leaf missing a field paints again the next one.
+            strikes: Strikes::budgeted(og_text::strike::FIELDS_A_FRAME),
             direction: Direction::Ltr,
             locale: String::new(),
             writing: 0,
@@ -826,15 +832,22 @@ impl Texts {
         let mut painted = Painted {
             width: avail.key(),
             look: *look,
-            atlas: (atlas.id(), atlas.stats().evicted),
+            atlas: atlas.id(),
         };
-        // Only a colour glyph's quads follow the ink.
-        if !leaf.colored
+        // Only a colour glyph that takes the ink has quads that follow it.
+        if !leaf.inked
             && let Some(p) = &leaf.painted
         {
             painted.look.ink = p.look.ink;
         }
-        if leaf.painted == Some(painted) && !leaf.incomplete {
+        if leaf.painted == Some(painted)
+            && !leaf.incomplete
+            && leaf
+                .plots
+                .iter()
+                .zip(&leaf.emptied)
+                .all(|(&p, &e)| atlas.emptied(p) == e)
+        {
             for &plot in &leaf.plots {
                 atlas.touch(plot);
             }
@@ -849,10 +862,11 @@ impl Texts {
         leaf.shadow.iter_mut().for_each(Vec::clear);
         leaf.shadow.resize_with(look.blurs().len(), Vec::new);
         leaf.plots.clear();
+        leaf.emptied.clear();
         leaf.lines.clear();
         leaf.line_text.clear();
         leaf.incomplete = false;
-        leaf.colored = false;
+        leaf.inked = false;
         leaf.layout.inks(|ink, at| leaf.inks.push((ink, at)));
         leaf.layout.boxes(|id, at| leaf.boxes.push((id as u32, at)));
         let Leaf {
@@ -864,8 +878,9 @@ impl Texts {
             stroke,
             shadow,
             plots,
+            emptied,
             incomplete,
-            colored,
+            inked,
             lines,
             line_text,
             ..
@@ -934,11 +949,27 @@ impl Texts {
                     } else {
                         strikes.glyph(fonts, atlas, &strike, run.coords, g.id, bin, form, look.ink)
                     };
+                    let field_slot = match raster {
+                        Some(_) => None,
+                        None => strikes.field(fonts, atlas, &strike, run.coords, g.id),
+                    };
+                    // A field not made yet (this frame's fields are spent)
+                    // draws its coverage at the run's size for now, under
+                    // the transform as it is, unless that is a plot's worth.
+                    let raster = match (raster, field_slot) {
+                        (None, None) if look.field && strike.size() <= FIELD_OVER => {
+                            *incomplete = true;
+                            strikes
+                                .glyph(fonts, atlas, &strike, run.coords, g.id, bin, form, look.ink)
+                        }
+                        (r, _) => r,
+                    };
                     let slot: GlyphSlot;
                     let (rect, tier, p) = match raster {
                         Some((tier, s)) => {
                             slot = s;
-                            *colored |= tier == GlyphTier::Color;
+                            *inked |= tier == GlyphTier::Color
+                                && strikes.follows_ink(fonts, &strike, g.id);
                             let rect = [
                                 (pen + f32::from(s.left)) / scale,
                                 (base - f32::from(s.top)) / scale,
@@ -950,7 +981,7 @@ impl Texts {
                         // A text under a transform, a glyph too large for
                         // a plot: its distance field, grown and blurred in
                         // the shader.
-                        None => match strikes.field(fonts, atlas, &strike, run.coords, g.id) {
+                        None => match field_slot {
                             Some(s) => {
                                 slot = s;
                                 let rect = [
@@ -986,6 +1017,7 @@ impl Texts {
                     }
                     if !plots.contains(&slot.plot) {
                         plots.push(slot.plot);
+                        emptied.push(atlas.emptied(slot.plot));
                     }
                     let (x0, y0) = (f32::from(slot.x), f32::from(slot.y));
                     quads.push(PaintQuad {
@@ -1009,6 +1041,7 @@ impl Texts {
                         filter: 0,
                         round: 0,
                         blend: 0,
+                        alpha: 0,
                     });
                     if list == 0 {
                         fill_ink.push(run.ink);

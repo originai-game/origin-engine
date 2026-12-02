@@ -113,7 +113,7 @@ fn fs_crowd_card(in: CardOut) -> CardLit {
   let sun = style_sun(surface, n, v, l, shadow, style_edge(n_dot_l * shadow));
   // The caustics, the local lights and the light around the member, as
   // the members drawn as meshes (surface_shade.wgsl).
-  let at = ShadeAt(world, n, v, in.clip.xy, true, true, true);
+  let at = ShadeAt(world, n, n, v, in.clip.xy, true, true, true);
   var color = shaded_color(surface_shade(surface, at, sun, n_dot_l * shadow, decaled.emissive, material.flags.z, 1.0));
   let flash = look_flash_amount(in.look);
   if (flash > 0.0) { color = mix(color, card_rgb(in.look.z), flash); }

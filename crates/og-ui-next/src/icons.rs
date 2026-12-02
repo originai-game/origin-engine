@@ -304,6 +304,7 @@ impl IconFace {
                 filter: 0,
                 round: 0,
                 blend: 0,
+                alpha: 0,
             },
             slot.plot,
         ))

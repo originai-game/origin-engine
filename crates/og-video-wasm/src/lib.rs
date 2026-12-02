@@ -10,10 +10,11 @@
 //! and copies to the stream texture on the GPU.
 
 use og_video::decode::{Decoder, Planes};
+use std::sync::Arc;
 
 /// The module's decoders, by handle (index + 1).
 struct State {
-    decoders: Vec<Option<(Decoder, Option<Planes>)>>,
+    decoders: Vec<Option<(Decoder, Option<Arc<Planes>>)>>,
 }
 
 static mut STATE: State = State {
@@ -27,7 +28,7 @@ fn state() -> &'static mut State {
     unsafe { &mut STATE }
 }
 
-fn slot(h: u32) -> Option<&'static mut (Decoder, Option<Planes>)> {
+fn slot(h: u32) -> Option<&'static mut (Decoder, Option<Arc<Planes>>)> {
     state()
         .decoders
         .get_mut((h as usize).checked_sub(1)?)
@@ -92,7 +93,7 @@ pub unsafe extern "C" fn og_av1_decode(h: u32, ptr: *const u8, len: usize) -> i3
     let Some((d, out)) = slot(h) else { return -1 };
     // SAFETY: the caller's contract.
     let unit = unsafe { std::slice::from_raw_parts(ptr, len) };
-    match d.decode_i420(unit) {
+    match d.decode_planes(unit) {
         Ok(Some(p)) => {
             *out = Some(p);
             1

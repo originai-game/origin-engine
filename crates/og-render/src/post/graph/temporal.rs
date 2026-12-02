@@ -1,18 +1,20 @@
-//! The temporal resolves: TAA into its history and its sharpening (FSR
-//! 3.1 in their place when the frame's quality asks for it, fsr.rs), and
-//! the group SMAA T2x's resolve shares with them (chain.rs).
+//! The temporal resolves: TAA into its history (FSR 3.1 in its place when
+//! the frame's quality asks for it, fsr.rs), and the group SMAA T2x's
+//! resolve shares with it (chain.rs).
 
 use super::*;
 
 impl BindCx<'_> {
-    /// A temporal resolve's group: this frame's image, the one before and
-    /// the mask its history is trusted less under.
+    /// A temporal resolve's group in frame slot `slot`: this frame's image,
+    /// the one before, the mask its history is trusted less under, and the
+    /// exposure the frame before was shown at.
     pub fn temporal(
         &self,
         label: &str,
         current: &wgpu::TextureView,
         previous: &wgpu::TextureView,
         reactive: &wgpu::TextureView,
+        slot: usize,
     ) -> wgpu::BindGroup {
         self.group(
             label,
@@ -39,6 +41,33 @@ impl BindCx<'_> {
                     .graph
                     .try_view("motion-depth")
                     .unwrap_or(&self.passes.far_depth)),
+                tex(&self.passes.exposure.views[1 - slot]),
+                // TAAU's moving tiles (black, none moving, without them).
+                tex(self
+                    .graph
+                    .try_view("taa.moving")
+                    .unwrap_or(&self.passes.black)),
+            ],
+        )
+    }
+
+    /// A group of TAAU's moving tiles' passes, reading `tiles` (the first
+    /// pass reads none: black).
+    fn taa_moving(&self, tiles: &wgpu::TextureView) -> wgpu::BindGroup {
+        crate::volumetric::bind_at(
+            self.device,
+            "taa moving",
+            &self.passes.taa_moving_layout,
+            &[
+                (2, tex(self.view("depth"))),
+                (4, self.passes.taa_buffer.as_entire_binding()),
+                (
+                    5,
+                    wgpu::BindingResource::Sampler(&self.passes.nearest_sampler),
+                ),
+                (6, tex(self.gbuffer())),
+                (7, tex(self.depth())),
+                (12, tex(tiles)),
             ],
         )
     }
@@ -46,30 +75,56 @@ impl BindCx<'_> {
 
 pub(super) struct Temporal {
     taa: Option<Pair>,
+    /// TAAU's moving tiles' groups: the tiles', then the near tiles'.
+    moving: Option<[wgpu::BindGroup; 2]>,
+    /// The view depth's resolve's group (taa.wgsl `fs_resolve_depth`),
+    /// when the frame keeps `depth.resolved`.
+    depth: Option<wgpu::BindGroup>,
 }
 
 impl Temporal {
     pub fn bind(cx: &BindCx) -> Temporal {
         let history = cx.history();
-        // The OIT revealage TAA trusts its history less under (taa.wgsl);
-        // white for the passes that do not weigh it.
-        let reveal = cx
+        // The reactive target TAA trusts its history less under
+        // (reactive.rs).
+        let reactive = cx
             .graph
-            .try_view("oit.reveal")
-            .or_else(|| cx.graph.try_view("fx.reactive"))
+            .try_view("reactive")
             .filter(|_| cx.has(FramePass::Taa))
-            .unwrap_or(&cx.passes.no_reactive);
+            .unwrap_or(&cx.passes.black);
         let taa = history.map(|h| {
             cx.pair(|slot| {
                 cx.temporal(
                     "temporal resolve",
                     cx.view(cx.names.main),
                     &h[1 - slot],
-                    reveal,
+                    reactive,
+                    slot,
                 )
             })
         });
-        Temporal { taa }
+        let moving = cx
+            .graph
+            .try_view("taa.moving.tiles")
+            .map(|tiles| [cx.taa_moving(&cx.passes.black), cx.taa_moving(tiles)]);
+        let depth = cx
+            .graph
+            .try_view("depth.resolved")
+            .and(cx.persistent.resolved_depth.as_ref())
+            .map(|(_, previous)| {
+                crate::volumetric::bind_at(
+                    cx.device,
+                    "taa depth",
+                    &cx.passes.taa_depth_layout,
+                    &[
+                        (4, cx.passes.taa_buffer.as_entire_binding()),
+                        (6, tex(cx.gbuffer())),
+                        (7, tex(cx.surface_depth())),
+                        (13, tex(previous)),
+                    ],
+                )
+            });
+        Temporal { taa, moving, depth }
     }
 
     pub fn encode(
@@ -94,6 +149,26 @@ impl Temporal {
                         &self.taa,
                     ) {
                         (Some(pipeline), Some(history), Some(groups)) => {
+                            // Under TAAU, the tiles near what moves on its
+                            // own, which the resolve relaxes no clip round.
+                            let mut draws = 1;
+                            if let (true, Some(moving), Some(pipelines)) =
+                                (cx.taa_blend, &self.moving, &passes.taa_moving)
+                            {
+                                for (k, target) in
+                                    ["taa.moving.tiles", "taa.moving"].iter().enumerate()
+                                {
+                                    fullscreen_pass(
+                                        encoder,
+                                        target,
+                                        cx.graph.view(target),
+                                        CLEAR,
+                                        pipelines[k].get(),
+                                        &moving[k],
+                                    );
+                                    draws += 1;
+                                }
+                            }
                             fullscreen_pass(
                                 encoder,
                                 "taa",
@@ -102,11 +177,33 @@ impl Temporal {
                                 pipeline.get(),
                                 &groups[cx.slot],
                             );
-                            1
+                            draws
                         }
                         _ => 0,
                     }
                 };
+                // The view depth resolved beside the colour, which the
+                // passes after it read, kept for the next frame's resolve.
+                if let (Some(group), Some(pipeline), Some((_, previous))) = (
+                    &self.depth,
+                    &passes.taa_depth,
+                    &cx.persistent.resolved_depth,
+                ) {
+                    let resolved = cx.graph.view("depth.resolved");
+                    // The sky's depth while its pipeline compiles.
+                    let far = wgpu::LoadOp::Clear(wgpu::Color {
+                        r: f64::from(FAR_DEPTH),
+                        g: 0.0,
+                        b: 0.0,
+                        a: 1.0,
+                    });
+                    fullscreen_pass(encoder, "taa depth", resolved, far, pipeline.get(), group);
+                    encoder.copy_texture_to_texture(
+                        resolved.texture().as_image_copy(),
+                        previous.texture().as_image_copy(),
+                        resolved.texture().size(),
+                    );
+                }
                 // Keep the depth of precisely the frame written into built-in
                 // TAA's colour history. FSR 3.1 keeps its own dilated depth and
                 // never reads `taa_depth`, so skip the Depth32Float copy under FSR.

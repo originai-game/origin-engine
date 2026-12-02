@@ -10,7 +10,9 @@
 
 struct SpriteParams {
   // x: MSDF distance range in atlas pixels (0: a plain sprite, -1: a page
-  // of colour glyph pairs, foreground_mix), yz: atlas size in pixels.
+  // of colour glyph pairs, foreground_mix), yz: atlas size in pixels, w:
+  // 1 to sample through cleanEdge, -1 a glyph atlas colour page
+  // (premultiplied sRGB, color_glyph).
   msdf: vec4<f32>,
 };
 @group(1) @binding(0) var sprite_tex: texture_2d<f32>;
@@ -326,6 +328,10 @@ fn sprite_color(in: SpriteOut) -> vec4<f32> {
   var t = textureSample(sprite_tex, sprite_sampler, in.uv);
   if (sprite_params.msdf.w > 0.5) {
     t = clean_edge(in.uv, in.region);
+  } else if (sprite_params.msdf.w < -0.5) {
+    // A colour glyph (world text's emoji): straight linear colour.
+    let g = color_glyph(t);
+    t = vec4<f32>(srgb_decode(g.rgb), g.a);
   }
   var c = t * in.color;
   if (sprite_params.msdf.x < 0.0) {
@@ -352,9 +358,24 @@ fn sprite_color(in: SpriteOut) -> vec4<f32> {
   return c;
 }
 
+// Its mark the additive pipeline writes (post/reactive.rs).
 @fragment
-fn fs(in: SpriteOut) -> @location(0) vec4<f32> {
-  return sprite_fragment(in);
+fn fs(in: SpriteOut) -> Marked {
+  return marked(sprite_fragment(in), 0u);
+}
+
+// A sprite's mark in the reactive pass (post/reactive.rs) on a device
+// without a second colour target, cheaply: its texture's and colour's
+// alpha, its unlit colour's light; no light, no shadow, no fog (oit.wgsl
+// `reactive_of`): an alpha billboard's coverage, an added sprite's light.
+@fragment
+fn fs_reactive(in: SpriteOut) -> @location(0) vec4<f32> {
+  return reactive_of(sprite_color(in), 1u);
+}
+
+@fragment
+fn fs_additive_reactive(in: SpriteOut) -> @location(0) vec4<f32> {
+  return reactive_of(sprite_color(in), 0u);
 }
 
 // An alpha billboard or its drop shadow in the main camera's
@@ -397,7 +418,7 @@ fn sprite_fragment(in: SpriteOut) -> vec4<f32> {
     let light = light_at(in.clip.xy, in.fx.y);
     c = vec4<f32>(c.rgb * light, c.a);
   }
-  return vec4<f32>(apply_fog(c.rgb, in.world), c.a);
+  return vec4<f32>(apply_fog_over(c.rgb, in.world), c.a);
 }
 
 // An untonemapped sprite (`SpriteFx::tone_mapped` false): its colour as
@@ -416,8 +437,7 @@ fn fs_untonemapped(in: SpriteOut) -> @location(0) vec4<f32> {
 }
 
 // `fs` with the texture's normal map (sprite_normals.rs).
-@fragment
-fn fs_normal(in: SpriteOut) -> @location(0) vec4<f32> {
+fn normal_fragment(in: SpriteOut) -> vec4<f32> {
   let n = normal_at(in.uv, in.world.xy);
   var c = sprite_color(in);
   if (in.shadow > 0.5) {
@@ -427,7 +447,12 @@ fn fs_normal(in: SpriteOut) -> @location(0) vec4<f32> {
   if (in.fx.y > 0.5) {
     c = vec4<f32>(c.rgb * normal_light(in.clip.xy, in.fx.y, n), c.a);
   }
-  return vec4<f32>(apply_fog(c.rgb, in.world), c.a);
+  return vec4<f32>(apply_fog_over(c.rgb, in.world), c.a);
+}
+
+@fragment
+fn fs_normal(in: SpriteOut) -> Marked {
+  return marked(normal_fragment(in), 0u);
 }
 
 // `fs_untonemapped` with the texture's normal map.
@@ -512,7 +537,7 @@ fn msdf_fragment(in: SpriteOut) -> vec4<f32> {
   let opacity = select(fill, outer, w > 0.0) * in.color.a;
   if (opacity <= 0.0) { discard; }
   let rgb = select(in.color.rgb, mix(in.flash.rgb, in.color.rgb, fill / max(outer, 1e-4)), w > 0.0);
-  return vec4<f32>(apply_fog(rgb, in.world), opacity);
+  return vec4<f32>(apply_fog_over(rgb, in.world), opacity);
 }
 
 // ── cleanEdge ─────────────────────────────────────────────────────────────

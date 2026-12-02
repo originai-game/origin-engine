@@ -28,6 +28,25 @@ use crate::pipeline_features::{Features, Variants};
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::sync::Arc;
 
+// The rebuilt water (design: scratchpad water/design.md), alongside the
+// old one while it is built; the old modules below go when it draws.
+#[allow(dead_code)]
+mod body;
+#[allow(dead_code)]
+pub(crate) mod fall;
+#[allow(dead_code)]
+pub(crate) mod foam;
+#[allow(dead_code)]
+mod medium;
+#[allow(dead_code)]
+mod pipelines;
+#[allow(dead_code)]
+mod quality;
+#[allow(dead_code)]
+mod uniform;
+#[allow(dead_code)]
+pub(crate) mod waves;
+
 mod build;
 mod caustics;
 mod fields;
@@ -693,6 +712,13 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
         let (label, wgsl) = crate::water::caustics_source();
         add(label, wgsl);
     }
+    add(
+        "water surface",
+        pipelines::surface_source(crate::pipeline_features::Features::NONE),
+    );
+    waves::shader_sources(add);
+    foam::shader_sources(add);
+    fall::shader_sources(add);
     add("water ripples", crate::water_ripples::WGSL.to_string());
     add("water pools", crate::water_pool::WGSL.to_string());
     add("sea wakes", crate::sea_wakes::WGSL.to_string());

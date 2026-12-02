@@ -117,8 +117,7 @@ impl Renderer {
             height,
             self.output_format,
             self.offscreen_linear.or(self.offscreen_encoded),
-            self.info.antialias,
-            self.post.chain_format,
+            self.temporal(),
         );
         self.graph.invalidate();
         self.history.taa_history = None;
@@ -190,6 +189,8 @@ impl Renderer {
     /// says which). Every pipeline that draws into the scene's target is
     /// made again at the count as it is next used (each kept at both
     /// counts where it is a [`Sampled`]), and the frame's targets with it.
+    /// Natively the frame that changes it waits for the pipelines it draws
+    /// with (draw_frame.rs), so no draw is left out while they compile.
     pub(crate) fn set_samples(&mut self, samples: u32) {
         self.samples = samples;
         self.info.antialias = if samples > 1 {
@@ -292,35 +293,40 @@ impl Renderer {
     /// Draws the scene at `width` × `height` from now on (the output keeps
     /// its size): the graph, the TAA history and the glass targets follow.
     /// `taau`: TAA resolves it to the output's size (the render scale's
-    /// frame under TAA, smaller than the output), where its history then
-    /// lives.
+    /// frame under a temporal antialiasing, smaller than the output: SMAA
+    /// T2x's resolves as TAA's then, [`Renderer::temporal`]), where its
+    /// history then lives.
     pub(crate) fn scene_size(&mut self, width: u32, height: u32, taau: bool) {
-        let taau = taau && self.info.antialias == Antialias::Taa;
+        let taau = taau && self.info.antialias.temporal();
         if (width, height) == (self.width, self.height) && taau == self.taau {
             return;
         }
-        let kept = taau && self.taau;
+        let (history, resolve) = (self.history_size(), self.temporal());
         self.width = width;
         self.height = height;
         self.taau = taau;
-        // Under TAAU/FSR before and after, history lives at output size and the
-        // graph's LRU texture pool stays warm across dynamic-resolution rungs.
-        if kept {
+        // The history keeps its size (the output's under TAAU, and the
+        // scene's at the output's size without it: a render scale between
+        // 1 and below it): it is kept, and the frames, GI and reflections
+        // reproject from it as across any other frame. The graph's
+        // transients follow the new size (post/graph.rs).
+        if self.history_size() == history && self.temporal() == resolve {
             self.graph.invalidate_plan();
             return;
         }
         self.graph.invalidate();
         let (hw, hh) = self.history_size();
-        self.persistent.resize_history(
-            &self.device,
-            hw,
-            hh,
-            self.info.antialias,
-            self.post.chain_format,
-        );
+        self.persistent
+            .resize_history(&self.device, hw, hh, self.temporal());
         self.history.taa_history = None;
         self.gi_history = None;
         self.ssr.reset();
+    }
+
+    /// The temporal resolve this frame's antialiasing runs at the size the
+    /// scene is drawn ([`TemporalResolve::of`]).
+    pub(crate) fn temporal(&self) -> TemporalResolve {
+        TemporalResolve::of(self.info.antialias, self.taau)
     }
 
     /// The size of TAA's history and of the frame after it: the output's

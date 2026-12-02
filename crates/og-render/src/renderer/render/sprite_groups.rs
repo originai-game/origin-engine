@@ -157,7 +157,7 @@ impl Renderer {
             self.sprite_group(s.texture);
         }
         // Under-scene and over-scene video / camera plates (plate.wgsl, drawn in pass_main.rs).
-        let bg = match scene.lighting.environment.background {
+        let bg = match scene.lighting.background() {
             Background::Color(c) => [c.x, c.y, c.z, 1.0],
             _ => [0.0, 0.0, 0.0, 1.0],
         };

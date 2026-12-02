@@ -6,7 +6,8 @@
 //        combining multi-octave Worley F1 with C2 periodic gradient lumps
 //        without collapsing creases on large billows (mean ~0.5)
 //     g: ridged C2 periodic gradient noise at 4, 8 and 16 cells (cirrus fibres)
-//     b: inverted Worley fBm at 8, 16 and 32 cells (cirrus patches)
+//     b: inverted Worley fBm at 8, 16 and 32 cells (cirrus patches, the
+//        altocumulus' small cells)
 //     a: Perlin-Worley for a cloud's base, undulated by a wide Perlin
 //        octave (no cells of its own a deck's base shows as scallops)
 //   detail, 64³ rgba8unorm (read on two lattices of the field, some 128 and
@@ -17,18 +18,25 @@
 //        where two cells meet: a cloud's base eroded by a hard F1 web
 //        drew its cell walls as dark veins)
 //     a: fine ridged streaks for wispy high edges
-//   map, 512² rgba16float (the whole cloud field: four tiles of the scale):
-//     r: macro cloud coverage field (curl-warped C2 gradient + cellular banks),
-//        smoothly equalised via C∞ tanh mapping for any seed
-//     g: cloud top height (correlated with wide banks + medium variation)
-//     b: closer cellular/roll field for stratocumulus sheets
-//     a: convective vigour driving cumulonimbus tower anvils
+//   map, 512² rgba16float, two layers with their mips (the whole cloud
+//   field, four tiles of the scale; clouds_shape.wgsl `cloud_place`):
+//     layer 0: r the broad field (curl-warped C2 gradient and cellular
+//       banks, equalised: the sheets and decks), g the heaps (round cells
+//       of some 1.1 km at the default scale, their outlines bent by a curl
+//       of their own size, each its own size and
+//       strength, clustered by the broad regions, equalised: cumulus), b
+//       the kinds' field (which of a layer's two kinds a column takes), a
+//       the vigour (each heap's own, how tall it grows)
+//     layer 1: r the clouds' phase in their life (a smooth field), g the rolls (closed and
+//       open cells of stratocumulus), b the great heaps (some 6 km:
+//       towers), a the rain's field (where under a cloud it falls)
 //
-// and the box-averaged mips of both 3D volumes. Prepended by `wgsl_library!`
+// and the box-averaged mips of all three. Prepended by `wgsl_library!`
 // (hash.wgsl, common.wgsl, color.wgsl, noise.wgsl).
 
 @group(0) @binding(0) var volume_out: texture_storage_3d<rgba8unorm, write>;
-@group(0) @binding(1) var map_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(1) var map_out: texture_storage_2d_array<rgba16float, write>;
+@group(0) @binding(4) var map_src: texture_2d_array<f32>;
 @group(0) @binding(2) var mip_src: texture_3d<f32>;
 @group(0) @binding(3) var<uniform> noise_params: vec4<u32>;
 
@@ -249,6 +257,49 @@ fn detail(@builtin(global_invocation_id) id: vec3<u32>) {
   ));
 }
 
+// Heaps over a periodic lattice of `f` cells: each cell's cloud a round
+// heap about its feature point, of a size and strength of its own; at a
+// point the heaps' smooth maximum (0 outside every heap: where two meet
+// they merge without a crease), and their two random numbers (their phase
+// in life and their vigour) weighed by how much each stands there.
+fn heaps(p: vec2<f32>, f: f32, size: vec2<f32>, salt: u32) -> vec3<f32> {
+  let q = p * f;
+  let cell = vec2<i32>(floor(q));
+  let fi = i32(f);
+  var sum = 0.0;
+  var attributes = vec2<f32>(0.0);
+  var weights = 0.0;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let c = cell + vec2<i32>(x, y);
+      let w = wrap3(vec3<i32>(c, 0), fi);
+      let fp = vec2<f32>(c) + 0.15 + 0.7 * vec2<f32>(hash_cell(w, salt), hash_cell(w, salt + 1u));
+      let r = mix(size.x, size.y, hash_cell(w, salt + 2u));
+      let strength = 0.35 + 0.65 * hash_cell(w, salt + 3u);
+      let d = length(q - fp) / r;
+      let k = clamp(1.0 - d * d, 0.0, 1.0);
+      let v = strength * k * k * (3.0 - 2.0 * k);
+      let v4 = v * v * v * v;
+      sum += v4;
+      attributes += v4 * vec2<f32>(hash_cell(w, salt + 4u), hash_cell(w, salt + 5u));
+      weights += v4;
+    }
+  }
+  let field = min(pow(sum, 0.25), 1.0);
+  return vec3<f32>(field, attributes / max(weights, 1e-12));
+}
+
+// `v` (0 to 1) through the piecewise-linear curve of `knots` at every tenth:
+// a field's own distribution onto an even one (measured over the field, a
+// numpy model of `heaps` clustered by the broad regions), so a cover of
+// `c` stands over that share of the sky.
+fn equalise(v: f32, knots: array<f32, 11>) -> f32 {
+  var k = knots;
+  let x = clamp(v, 0.0, 1.0) * 10.0;
+  let i = min(u32(x), 9u);
+  return mix(k[i], k[i + 1u], x - f32(i));
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn map(@builtin(global_invocation_id) id: vec3<u32>) {
   let n = textureDimensions(map_out);
@@ -266,8 +317,9 @@ fn map(@builtin(global_invocation_id) id: vec3<u32>) {
     + 0.30 * perlin2(pw, 4, 81u)
     + 0.15 * perlin2(pw, 8, 82u);
 
-  // Multi-scale irregular cloud clusters: continuous C2 gradient fBm blended
-  // with curl-warped cellular clusters of two natural scales.
+  // The broad field: continuous C2 gradient fBm blended with curl-warped
+  // cellular clusters of two natural scales, uniform-ish across (0, 1) via
+  // smooth_cdf so a cover corresponds to the sky's share for any seed.
   let fbm_macro = 0.50 * perlin2(pw, 4, 84u)
     + 0.30 * perlin2(pw, 8, 85u)
     + 0.20 * perlin2(pw, 16, 86u);
@@ -275,33 +327,64 @@ fn map(@builtin(global_invocation_id) id: vec3<u32>) {
   let small_cells = 0.65 * cell2_inv(pw, 12.0, 90u) + 0.35 * cell2_inv(pw, 24.0, 92u);
   let large_cells = 0.65 * cell2_inv(pw, 6.0, 94u) + 0.35 * cell2_inv(pw, 12.0, 96u);
   let clusters = (mix(small_cells, large_cells, cell_scale) - 0.45) * 1.4;
+  let broad = smooth_cdf(0.48 * region + 0.34 * fbm_macro + 0.28 * clusters, 2.55);
 
-  // Macro cloud cover field: uniform-ish across (0, 1) via smooth_cdf so
-  // `coverage` corresponds naturally to sky fraction for any seed.
-  let raw_field = 0.48 * region + 0.34 * fbm_macro + 0.28 * clusters;
-  let field = smooth_cdf(raw_field, 2.55);
+  // The heaps, bent a little by the synoptic curl and gathered where the
+  // broad regions are cloudy: fair-weather cumulus stand apart at a low
+  // cover and in clusters and streets at a higher one.
+  let gather = smooth_cdf(region, 0.9);
+  let pw_h = fract(p + warp_hi * 0.01 + curl2_periodic(p, 64, 124u) * 0.005);
+  let small = heaps(pw_h, 32.0, vec2<f32>(0.45, 0.85), 120u);
+  let heaped = equalise(clamp(small.x * (0.35 + gather), 0.0, 1.0),
+    array<f32, 11>(0.0, 0.224, 0.355, 0.502, 0.624, 0.745, 0.837, 0.903, 0.945, 0.967, 1.0));
+  let great = heaps(fract(p + warp_lo * 0.02), 6.0, vec2<f32>(0.5, 0.95), 130u);
+  let towers = equalise(clamp(great.x * (0.35 + gather), 0.0, 1.0),
+    array<f32, 11>(0.0, 0.152, 0.253, 0.396, 0.566, 0.683, 0.777, 0.854, 0.913, 0.956, 1.0));
 
-  // Cloud top height: wider/stronger banks grow taller, modulated by independent
-  // convective noise so narrow clouds stay shallow instead of turning into pillars.
-  let tall_var = 0.60 * perlin2(pw, 6, 100u) + 0.40 * perlin2(pw, 12, 101u);
-  let tall = clamp(0.45 * field + 0.55 * smooth_cdf(tall_var + 0.35 * region, 2.2), 0.0, 1.0);
+  // Which of a layer's two kinds a column takes: patches some kilometres
+  // across, even over (0, 1).
+  let kinds = smooth_cdf(0.6 * perlin2(pw, 6, 140u) + 0.4 * perlin2(pw, 12, 141u), 2.4);
+  // Each heap's vigour, with the region's: a cluster's heaps grow tall together.
+  let vigour = clamp(0.65 * small.z + 0.35 * gather, 0.0, 1.0);
 
-  // Stratocumulus sheet field: closed cells and rolls with clear gaps
-  // between them, bent by the synoptic curl a quarter of a cell (0.0125 of
-  // the map, its cells 0.05 across) so their edges curve. (Moved by a
-  // cell's whole width, the cells were dragged into long swirls: the deck
-  // seen from over it parted by winding channels, and from under it by
-  // narrow slits. Unbent, a gap was a polygon with straight sides.)
+  // Stratocumulus: closed cells and rolls with clear gaps between them,
+  // some 900 m across at the default scale, bent by the synoptic curl half
+  // a cell (0.0125 of the map, its cells 0.025 across) so their edges curve. (Moved by a cell's whole
+  // width, the cells were dragged into long swirls: the deck seen from over
+  // it parted by winding channels, and from under it by narrow slits.
+  // Unbent, a gap was a polygon with straight sides.)
   let pw_sc = fract(p + warp_hi * 0.0125);
-  let sc_cells = 0.55 * cell2_inv(pw_sc, 20.0, 104u) + 0.45 * cell2_inv(pw_sc, 40.0, 106u);
-  let sc_rolls = 0.55 * perlin2(pw_sc, 10, 108u) + 0.45 * perlin2(pw_sc, 20, 109u);
-  let cells = smooth_cdf((sc_cells - 0.46) * 1.6 + 0.45 * sc_rolls + 0.35 * region, 2.3);
+  let sc_cells = 0.6 * cell2_inv(pw_sc, 40.0, 104u) + 0.4 * cell2_inv(pw_sc, 80.0, 106u);
+  let sc_rolls = 0.55 * perlin2(pw_sc, 20, 108u) + 0.45 * perlin2(pw_sc, 40, 109u);
+  let rolls = smooth_cdf((sc_cells - 0.46) * 2.4 + 0.25 * sc_rolls + 0.2 * region, 2.3);
 
-  // Convective vigour (anvil strength for cumulonimbus towers).
-  let vig = 0.60 * perlin2(pw, 4, 112u) + 0.40 * perlin2(pw, 8, 113u);
-  let vigour = smooth_cdf(vig + 0.25 * region, 2.2);
+  // Where under a cloud the rain falls: cores some kilometres across.
+  let rain = smooth_cdf(0.6 * perlin2(pw, 8, 150u) + 0.4 * perlin2(pw, 16, 151u), 2.0);
 
-  textureStore(map_out, vec2<i32>(id.xy), vec4<f32>(field, tall, cells, vigour));
+  textureStore(map_out, vec2<i32>(id.xy), 0, vec4<f32>(broad, heaped, kinds, vigour));
+  // Where the clouds are in their life: a smooth field, so neighbouring heaps
+  // are at nearby phases and a region of the sky grows or dissolves while
+  // another stands (a phase of each heap, averaged where heaps merge, drew
+  // a full-grown ridge along the seam of two dying ones).
+  let phase = smooth_cdf(0.6 * perlin2(pw, 4, 160u) + 0.4 * perlin2(pw, 8, 161u), 2.0);
+  textureStore(map_out, vec2<i32>(id.xy), 1, vec4<f32>(phase, rolls, towers, rain));
+}
+
+// A level of the map from the level above it (`map_src`, that level alone).
+@compute @workgroup_size(8, 8, 1)
+fn map_mips(@builtin(global_invocation_id) id: vec3<u32>) {
+  let n = textureDimensions(map_out);
+  if (any(id.xy >= n)) { return; }
+  let base = vec2<i32>(id.xy) * 2;
+  for (var layer = 0; layer < 2; layer++) {
+    var sum = vec4<f32>(0.0);
+    for (var y = 0; y < 2; y++) {
+      for (var x = 0; x < 2; x++) {
+        sum += textureLoad(map_src, base + vec2<i32>(x, y), layer, 0);
+      }
+    }
+    textureStore(map_out, vec2<i32>(id.xy), layer, sum * 0.25);
+  }
 }
 
 // A level of a volume from the level above it (`mip_src`, that level alone).

@@ -38,6 +38,8 @@ pub(super) struct MainPlan<'f> {
     /// The blended surfaces' order-independent pass (oit.rs), or `None`:
     /// sorted back to front.
     pub(super) oit: Option<oit::Oit>,
+    /// How the pass marks the reactive target (post/reactive.rs).
+    pub(super) reactive: crate::post::reactive::Marking,
     /// The linked lists' frame group (binding 12, the arena) and their
     /// reflection probes' groups likewise.
     pub(super) oit_frame_group: Option<&'f wgpu::BindGroup>,
@@ -104,13 +106,14 @@ impl Renderer {
             metaball_groups,
             volumetric_fog,
             oit,
+            reactive,
             oit_frame_group,
             oit_probe_binding,
             gi_copy,
         } = plan;
         let (ctx, encoder, stats, sky_group) =
             (cx.ctx, &mut *cx.encoder, &mut *cx.stats, cx.sky_group);
-        let clear = match scene.lighting.environment.background {
+        let clear = match scene.lighting.background() {
             Background::Color(c) => wgpu::Color {
                 r: c.x as f64,
                 g: c.y as f64,
@@ -135,8 +138,35 @@ impl Renderer {
         let vol_froxel_early = volumetric_fog.is_some() && self.volumetric.froxel_info().is_some();
         let vol_raymarch_late = volumetric_fog.is_some() && !vol_froxel_early;
         // Each part of the pass stores what a later part loads again: the
-        // part before the water's copy, volumetric apply, OIT, or distortion (`keep`).
-        let begin = |encoder: &mut crate::Encoder, first: bool, keep: bool, label: &'static str| {
+        // part before the water's copy, volumetric apply, OIT, or distortion
+        // (`keep`). The parts after the opaque surfaces carry the reactive
+        // target beside the HDR one when the frame attaches it (`marked`,
+        // post/reactive.rs): cleared by the first such part, loaded by the
+        // others.
+        let reactive_view = self.graph.try_view("reactive");
+        let reactive_written = std::cell::Cell::new(false);
+        let begin = |encoder: &mut crate::Encoder,
+                     first: bool,
+                     keep: bool,
+                     label: &'static str,
+                     marked: bool| {
+            let marked = reactive_view.filter(|_| marked).map(|view| {
+                let load = if reactive_written.replace(true) {
+                    wgpu::LoadOp::Load
+                } else {
+                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                };
+                wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                }
+            });
+            let with_reactive = marked.is_some();
             let (view, resolve_target, store) = if msaa {
                 (
                     self.graph.view("hdr-msaa"),
@@ -150,22 +180,26 @@ impl Renderer {
             } else {
                 (hdr, None, wgpu::StoreOp::Store)
             };
+            let attachments = [
+                Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target,
+                    ops: wgpu::Operations {
+                        load: if first {
+                            wgpu::LoadOp::Clear(clear)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
+                        store,
+                    },
+                }),
+                marked,
+            ];
             encoder
                 .begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some(label),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view,
-                        depth_slice: None,
-                        resolve_target,
-                        ops: wgpu::Operations {
-                            load: if first {
-                                wgpu::LoadOp::Clear(clear)
-                            } else {
-                                wgpu::LoadOp::Load
-                            },
-                            store,
-                        },
-                    })],
+                    color_attachments: &attachments[..1 + usize::from(with_reactive)],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: self.graph.view("depth"),
                         depth_ops: Some(wgpu::Operations {
@@ -192,10 +226,12 @@ impl Renderer {
                 .forget_lifetime()
         };
         // Particles and instanced effect meshes, far systems first.
+        // `marked`: in a part with the reactive target.
         let particles = |pass: &mut wgpu::RenderPass,
                          part: particles_gpu::ParticlePart,
                          oit_mode: Option<oit::Oit>,
-                         group_override: Option<&wgpu::BindGroup>| {
+                         group_override: Option<&wgpu::BindGroup>,
+                         marked: bool| {
             let Some(group) = group_override.or(particle_group.as_ref()) else {
                 return 0;
             };
@@ -204,7 +240,11 @@ impl Renderer {
             self.particles.gpu.draw(
                 pass,
                 particle_frame,
-                self.samples,
+                if marked {
+                    reactive.samples(self.samples)
+                } else {
+                    self.samples
+                },
                 group,
                 scene.frame.camera_layers,
                 true,
@@ -272,6 +312,7 @@ impl Renderer {
                         particles_gpu::ParticlePart::Half,
                         None,
                         Some(half_group),
+                        false,
                     );
                     true
                 } else {
@@ -280,47 +321,6 @@ impl Renderer {
             } else {
                 false
             };
-        // Stamp half-res FX coverage into `fx.reactive` when TAA runs without OIT
-        // (always initializing `fx.reactive` to white even if half-res skipped).
-        if let Some(reactive) = self.graph.try_view("fx.reactive") {
-            let stamped = if half_ready
-                && let (Some(full_depth), Some(half_depth), Some(half_view)) = (
-                    self.graph.try_view("lindepth"),
-                    self.graph.try_view("fx.half_depth"),
-                    self.graph.try_view("fx.half"),
-                ) {
-                self.particles.gpu.half_res.encode_reactive(
-                    &self.device,
-                    encoder,
-                    full_depth,
-                    half_view,
-                    half_depth,
-                    reactive,
-                    true,
-                )
-            } else {
-                0
-            };
-            stats.draw_calls += stamped;
-            if stamped == 0 {
-                let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("fx reactive clear"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: reactive,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-            }
-        }
         // A serial frame (`set_gpu_serial`) draws each class of draw in a
         // render pass of its own, each waited for, so the perf record
         // reads the main pass's cost by what it draws (`"main: scatter"`,
@@ -332,6 +332,7 @@ impl Renderer {
             true,
             serial || split || oit.is_some() || distort,
             if serial { "main: opaque" } else { "main" },
+            false,
         );
         pass.set_bind_group(0, frame_bind_group, &[]);
         pass.set_bind_group(2, fx_group, &[]);
@@ -340,7 +341,7 @@ impl Renderer {
                 if serial {
                     drop(pass);
                     self.serial_cut(encoder);
-                    pass = begin(encoder, false, true, $label);
+                    pass = begin(encoder, false, true, $label, false);
                     pass.set_bind_group(0, frame_bind_group, &[]);
                     pass.set_bind_group(2, fx_group, &[]);
                 }
@@ -504,17 +505,15 @@ impl Renderer {
             )
         });
         // A grounded ground that takes shadows (ground_heights.rs): its own
-        // pipeline, its openness as group 2.
-        let ground = self
-            .sky
-            .ground
-            .maps
-            .as_ref()
-            .filter(|_| ground_heights::wanted(scene))
-            .map(|m| &m.group);
-        let use_ground =
-            matches!(scene.lighting.environment.background, Background::Sky) && ground.is_some();
-        let sky = match scene.lighting.environment.background {
+        // pipeline, the cloud pass's clouds and its openness as group 2.
+        let ground = ground_heights::wanted(scene)
+            .then(|| {
+                let clouds = self.graph.try_view("clouds").unwrap_or(&self.post.black);
+                self.sky.ground.group(&self.device, clouds)
+            })
+            .flatten();
+        let use_ground = matches!(scene.lighting.background(), Background::Sky) && ground.is_some();
+        let sky = match scene.lighting.background() {
             Background::Sky if use_ground => self.sky.ground.pipeline.get(),
             _ if clouds_low.is_some() => self.sky.clouds_low.sky.get(),
             Background::Sky => self.sky.sky_pipeline.get(),
@@ -585,7 +584,7 @@ impl Renderer {
         if let Some(sky) = sky {
             pass.set_pipeline(sky);
             pass.set_bind_group(1, sky_group, &[]);
-            if use_ground && let Some(ground) = ground {
+            if use_ground && let Some(ground) = &ground {
                 pass.set_bind_group(2, ground, &[]);
             } else if let Some(clouds_low) = &clouds_low {
                 pass.set_bind_group(2, clouds_low, &[]);
@@ -596,6 +595,21 @@ impl Renderer {
                 pass.set_bind_group(2, fx_group, &[]);
             }
             stats.draw_calls += 1;
+        }
+        // The physical sky's air (aerial.rs) and the fog over the opaque
+        // surfaces by their depth, before the clouds in front of them (which
+        // bring their own air) and the lit fog.
+        let air = self.graph.order().contains(&FramePass::Aerial);
+        let draw_air = |pass: &mut wgpu::RenderPass, depth: &wgpu::TextureView| -> u32 {
+            let n = self
+                .aerial
+                .draw_apply(&self.device, pass, frame_bind_group, depth);
+            pass.set_bind_group(0, frame_bind_group, &[]);
+            pass.set_bind_group(2, fx_group, &[]);
+            n
+        };
+        if air && !water_copy {
+            stats.draw_calls += draw_air(&mut pass, self.graph.view("lindepth"));
         }
         // Without water, composite depth-aware clouds over opaque terrain/meshes
         // before any transmission copy so glass canopies refract the cloud sea.
@@ -639,6 +653,7 @@ impl Renderer {
                 } else {
                     "main (after water)"
                 },
+                false,
             );
             pass.set_bind_group(0, frame_bind_group, &[]);
             // Each surface and the fluids with their reflection probe (probe_select.rs).
@@ -656,6 +671,15 @@ impl Renderer {
                     .get()
                     .map_or(Default::default(), |x| x.draw(&mut pass, f));
                 binder.reset(&mut pass);
+            }
+            // The air over the opaque surfaces and the water's, at the front
+            // depth: the scene copy the water refracted holds none of it.
+            if air {
+                let depth = self
+                    .graph
+                    .try_view("front-depth")
+                    .unwrap_or(self.graph.view("lindepth"));
+                stats.draw_calls += draw_air(&mut pass, depth);
             }
             // With water, composite depth-aware clouds over BOTH opaque terrain and
             // water surfaces using `front-depth` (so underwater refraction stays clear).
@@ -684,7 +708,7 @@ impl Renderer {
             pass.set_bind_group(0, frame_bind_group, &[]);
             pass.set_bind_group(2, fx_group, &[]);
         }
-        let composite_half_res = |pass: &mut wgpu::RenderPass| {
+        let composite_half_res = |pass: &mut wgpu::RenderPass, marked: bool| {
             let (Some(full_depth), Some(half_view), Some(half_depth)) = (
                 self.graph.try_view("lindepth"),
                 self.graph.try_view("fx.half"),
@@ -698,24 +722,47 @@ impl Renderer {
                 full_depth,
                 half_view,
                 half_depth,
+                marked,
             )
         };
         let diagnostic = scene.frame.debug != DebugView::None;
+        // Whether the parts after the opaque surfaces carry the reactive
+        // target: when the frame attaches it and draws something there
+        // (the raymarched fog's pipeline is made for it).
+        let attached = reactive.attached()
+            && (oit.is_some()
+                || half_ready
+                || vol_raymarch_late
+                || particle_frame.has_draws()
+                || !ribbon_frame.runs.is_empty()
+                || !sprite_frame.runs.is_empty()
+                || !sprite_frame.billboards.is_empty()
+                || !sprite_frame.billboard_shadows.is_empty());
+        // The part the pass is in carries it.
+        let mut marked = false;
         match oit {
             None => {
                 // Transparent meshes and the billboards among them, back
-                // to front over the opaque scene.
+                // to front over the opaque scene; with the target, the
+                // billboards alone after the opaque part (with meshes
+                // among them, before it, unmarked).
                 part!("main: blended");
                 pass.set_bind_group(2, fx_group, &[]);
-                stats.draw_calls += ctx.draw_blended(
-                    &mut pass,
-                    blended_list,
-                    (&sprite_frame.billboards, &sprite_frame.billboard_shadows),
-                    (fx_group, sprite_fx_group),
-                    physical_fx,
-                    probe_binding,
-                    false,
-                );
+                let boards_marked = attached
+                    && blended_list.ranges.is_empty()
+                    && !skinned_visible.iter().any(|b| b.transparent);
+                if !boards_marked {
+                    stats.draw_calls += ctx.draw_blended(
+                        &mut pass,
+                        blended_list,
+                        (&sprite_frame.billboards, &sprite_frame.billboard_shadows),
+                        (fx_group, sprite_fx_group),
+                        physical_fx,
+                        probe_binding,
+                        false,
+                        false,
+                    );
+                }
                 stats.draw_calls += ctx.draw_skinned(
                     &mut pass,
                     skinned_visible,
@@ -727,8 +774,27 @@ impl Renderer {
                     probe_binding,
                     main_list.indirect,
                 );
+                if attached {
+                    drop(pass);
+                    pass = begin(encoder, false, distort, "main (effects)", true);
+                    marked = true;
+                    pass.set_bind_group(0, frame_bind_group, &[]);
+                    pass.set_bind_group(2, fx_group, &[]);
+                }
+                if boards_marked {
+                    stats.draw_calls += ctx.draw_blended(
+                        &mut pass,
+                        blended_list,
+                        (&sprite_frame.billboards, &sprite_frame.billboard_shadows),
+                        (fx_group, sprite_fx_group),
+                        physical_fx,
+                        probe_binding,
+                        false,
+                        true,
+                    );
+                }
                 if half_ready {
-                    stats.draw_calls += composite_half_res(&mut pass);
+                    stats.draw_calls += composite_half_res(&mut pass, marked);
                     pass.set_bind_group(0, frame_bind_group, &[]);
                     pass.set_bind_group(2, fx_group, &[]);
                 }
@@ -740,9 +806,10 @@ impl Renderer {
                     },
                     None,
                     None,
+                    marked,
                 );
                 // Trails, ribbons and beams (layered 2D trails go with the sprites).
-                stats.draw_calls += ctx.draw_strips(&mut pass, &ribbon_frame.runs);
+                stats.draw_calls += ctx.draw_strips(&mut pass, &ribbon_frame.runs, marked);
             }
             Some(mode) => {
                 // The transmissive meshes (depth written, the scene copy
@@ -751,8 +818,13 @@ impl Renderer {
                 pass.set_bind_group(2, fx_group, &[]);
                 stats.draw_calls +=
                     ctx.draw_oit_part(&mut pass, BlendedPart::Transmissive, probe_binding);
-                stats.draw_calls +=
-                    particles(&mut pass, particles_gpu::ParticlePart::Before, None, None);
+                stats.draw_calls += particles(
+                    &mut pass,
+                    particles_gpu::ParticlePart::Before,
+                    None,
+                    None,
+                    false,
+                );
                 drop(pass);
                 // The blended surfaces in any order into the weighted
                 // targets (and the arena's nodes or front layer), against
@@ -810,12 +882,14 @@ impl Renderer {
                         particles_gpu::ParticlePart::Oit,
                         Some(mark),
                         None,
+                        false,
                     );
                     stats.draw_calls += self.frame_draw_strips(
                         &mut mark_pass,
                         &ribbon_frame.runs,
                         diagnostic,
                         StripPart::Oit(mark),
+                        false,
                     );
                 }
                 let target = |name, clear: f64| {
@@ -865,32 +939,39 @@ impl Renderer {
                     particles_gpu::ParticlePart::Oit,
                     Some(mode),
                     None,
+                    false,
                 );
                 stats.draw_calls += self.frame_draw_strips(
                     &mut oit_pass,
                     &ribbon_frame.runs,
                     diagnostic,
                     StripPart::Oit(mode),
+                    false,
                 );
                 drop(oit_pass);
                 if let Some(a) = arena.filter(|_| mode == oit::Oit::List) {
                     a.copy_count(encoder, self.frame_index);
                 }
+                marked = attached;
                 if mode == oit::Oit::List {
-                    stats.draw_calls += self.encode_oit_resolve(encoder, mode);
+                    let reactive = reactive_view
+                        .filter(|_| marked)
+                        .inspect(|_| reactive_written.set(true));
+                    stats.draw_calls += self.encode_oit_resolve(encoder, mode, reactive);
                 }
                 // Over the resolved scene: the billboards the OIT pass
                 // cannot take, back to front, then half-res soft clouds,
                 // then what adds light (never weighted down).
-                pass = begin(encoder, false, distort, "main (after oit)");
+                pass = begin(encoder, false, distort, "main (after oit)", marked);
                 if mode != oit::Oit::List {
-                    stats.draw_calls += self.draw_oit_resolve(&mut pass, mode);
+                    stats.draw_calls += self.draw_oit_resolve(&mut pass, mode, marked);
                 }
                 pass.set_bind_group(0, frame_bind_group, &[]);
                 pass.set_bind_group(2, fx_group, &[]);
-                stats.draw_calls += ctx.draw_oit_part(&mut pass, BlendedPart::Rest, probe_binding);
+                stats.draw_calls +=
+                    ctx.draw_oit_part(&mut pass, BlendedPart::Rest { marked }, probe_binding);
                 if half_ready {
-                    stats.draw_calls += composite_half_res(&mut pass);
+                    stats.draw_calls += composite_half_res(&mut pass, marked);
                     pass.set_bind_group(0, frame_bind_group, &[]);
                     pass.set_bind_group(2, fx_group, &[]);
                 }
@@ -902,12 +983,14 @@ impl Renderer {
                     },
                     None,
                     None,
+                    marked,
                 );
                 stats.draw_calls += self.frame_draw_strips(
                     &mut pass,
                     &ribbon_frame.runs,
                     diagnostic,
                     StripPart::Additive,
+                    marked,
                 );
             }
         }
@@ -927,18 +1010,25 @@ impl Renderer {
                     },
                 );
             }
-            pass = begin(encoder, false, false, "main (distortion)");
+            pass = begin(encoder, false, false, "main (distortion)", marked);
             pass.set_bind_group(0, frame_bind_group, &[]);
             pass.set_bind_group(2, fx_group, &[]);
-            stats.draw_calls +=
-                particles(&mut pass, particles_gpu::ParticlePart::Distort, None, None);
+            stats.draw_calls += particles(
+                &mut pass,
+                particles_gpu::ParticlePart::Distort,
+                None,
+                None,
+                marked,
+            );
         }
         // Lines, points and wireframes (lines.rs), with their own group 0.
-        let n = self
-            .lines
-            .draw_scene(&mut pass, line_frame, scene.frame.camera_layers, &|m| {
-                &self.cache.materials[m].bind_group
-            });
+        let n = self.lines.draw_scene(
+            &mut pass,
+            line_frame,
+            scene.frame.camera_layers,
+            &|m| &self.cache.materials[m].bind_group,
+            marked,
+        );
         if n > 0 {
             stats.draw_calls += n;
             pass.set_bind_group(0, frame_bind_group, &[]);
@@ -965,17 +1055,22 @@ impl Renderer {
             sprite_fx_group,
             metaball_groups,
             false,
+            marked,
         );
         // Over-scene video plate (fullscreen interactive film, keyed alpha video,
         // or video <-> live-scene dissolve): drawn before Tonemap and Stylise so
         // footage inherits colour grading, LUT, vignette, grain and Stylise.
         if let Some(group) = self.plate_over_group(scene)
-            && let Some(plate_over) = self.sprite.plate_over_pipeline.get()
+            && let Some(plate_over) =
+                crate::post::reactive::pick(&self.sprite.plate_over_pipeline, marked)
         {
             let already_covered = sprite_frame.untonemapped
                 || self.plate_group(scene).is_some()
                 || self.authored_environment(scene);
-            if !already_covered && let Some(cover) = self.sprite.sprite_cover_pipeline.get() {
+            if !already_covered
+                && let Some(cover) =
+                    crate::post::reactive::pick(&self.sprite.sprite_cover_pipeline, marked)
+            {
                 pass.set_pipeline(cover);
                 pass.draw(0..3, 0..1);
                 stats.draw_calls += 1;
@@ -987,29 +1082,9 @@ impl Renderer {
             stats.draw_calls += 1;
         }
         drop(pass);
-        // After Main (including fused OIT resolve) has consumed exact OIT
-        // revealage, multiply half-res additive/soft FX reactivity into
-        // `oit.reveal` so TAA and FSR 3.1 suppress ghosting on half-res FX too.
-        if oit.is_some()
-            && taa
-            && half_ready
-            && let (Some(full_depth), Some(half_depth), Some(half_view), Some(reveal)) = (
-                self.graph.try_view("lindepth"),
-                self.graph.try_view("fx.half_depth"),
-                self.graph.try_view("fx.half"),
-                self.graph.try_view("oit.reveal"),
-            )
-        {
-            stats.draw_calls += self.particles.gpu.half_res.encode_reactive(
-                &self.device,
-                encoder,
-                full_depth,
-                half_view,
-                half_depth,
-                reveal,
-                false,
-            );
-        }
+        // What it drew without a history of its own, marked for TAA in a
+        // pass of its own when the parts above did not carry the target.
+        self.encode_reactive(plan, encoder, stats, half_ready, reactive_written.get());
         // The lit image for the next frame's GI (`gi-write`).
         if let (true, Some((_, copies))) = (gi_copy, &self.persistent.gi) {
             encoder.copy_texture_to_texture(
@@ -1048,9 +1123,10 @@ impl Pass for MainPass {
     }
 
     /// Order-independent transparency: its accumulation targets, each
-    /// blended its own way.
+    /// blended its own way; the reactive target beside the HDR one, blended
+    /// by `max` (post/reactive.rs).
     fn needs(plan: &MainPlan<'_>) -> Caps {
-        if plan.oit.is_some() {
+        if plan.oit.is_some() || plan.reactive.attached() {
             Caps::MRT | Caps::INDEPENDENT_BLEND
         } else {
             Caps::NONE

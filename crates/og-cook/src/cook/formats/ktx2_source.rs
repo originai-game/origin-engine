@@ -110,9 +110,9 @@ fn decode(
     if codec == format::codec::RGBA8 {
         return ktx2::decode_rgba8(bytes, 0).map(|(_, _, px)| px);
     }
-    let t = crate::runtime::CookedTexture {
-        id: "ktx2".into(),
-        meta: TextureMeta {
+    let t = crate::runtime::CookedTexture::new(
+        "ktx2".into(),
+        TextureMeta {
             width: info.width,
             height: info.height,
             levels: info.levels.len() as u32,
@@ -129,10 +129,10 @@ fn decode(
             mean_g: 1.0,
             mean_b: 1.0,
         },
-        ktx2: bytes.to_vec(),
-        mips: None,
-        orientation: 1,
-    };
+        bytes.to_vec(),
+        None,
+        1,
+    );
     t.to_texture_data()
         .map(|d| d.rgba)
         .map_err(|e| e.to_string())

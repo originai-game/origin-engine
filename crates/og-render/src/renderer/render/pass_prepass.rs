@@ -56,7 +56,19 @@ impl Renderer {
             .graph
             .try_view("front-depth")
             .filter(|_| !water_draws.is_empty());
-        let attachment = |view, clear: f64| {
+        // The outline ids and the motion depth are stored only for a pass
+        // that reads them this frame (the outlines and stylise lines; TAA,
+        // the upscalers and motion blur): a tiled GPU then never writes
+        // them out.
+        let stored = |name| {
+            if self.graph.used_after(FramePass::Prepass, name) {
+                wgpu::StoreOp::Store
+            } else {
+                wgpu::StoreOp::Discard
+            }
+        };
+        let (outline_store, motion_store) = (stored("outline-id"), stored("motion-depth"));
+        let attachment = |view, clear: f64, store| {
             Some(wgpu::RenderPassColorAttachment {
                 view,
                 depth_slice: None,
@@ -68,7 +80,7 @@ impl Renderer {
                         b: 0.0,
                         a: 0.0,
                     }),
-                    store: wgpu::StoreOp::Store,
+                    store,
                 },
             })
         };
@@ -77,8 +89,8 @@ impl Renderer {
         // prepass's cost by what it draws.
         let serial = super::settings::gpu_serial(self.frame_index);
         let begin = |encoder: &mut crate::Encoder, first: bool, label: &'static str| {
-            let attachment = |view, clear: f64| {
-                let mut a = attachment(view, clear);
+            let attachment = |view, clear: f64, store| {
+                let mut a = attachment(view, clear, store);
                 if let (false, Some(a)) = (first, a.as_mut()) {
                     a.ops.load = wgpu::LoadOp::Load;
                 }
@@ -88,10 +100,14 @@ impl Renderer {
                 .begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some(label),
                     color_attachments: &[
-                        attachment(self.graph.view("gbuffer"), 0.0),
-                        attachment(self.graph.view("lindepth"), post::FAR_DEPTH as f64),
-                        attachment(self.graph.view("outline-id"), 0.0),
-                        attachment(self.graph.view("motion-depth"), 0.0),
+                        attachment(self.graph.view("gbuffer"), 0.0, wgpu::StoreOp::Store),
+                        attachment(
+                            self.graph.view("lindepth"),
+                            post::FAR_DEPTH as f64,
+                            wgpu::StoreOp::Store,
+                        ),
+                        attachment(self.graph.view("outline-id"), 0.0, outline_store),
+                        attachment(self.graph.view("motion-depth"), 0.0, motion_store),
                     ],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: self.graph.view(post::prepass_depth(self.samples)),
@@ -192,6 +208,7 @@ impl Renderer {
                 }
                 _ => false,
             };
+            let mut bound = Bound::default();
             for &(b, first, count) in &main_list.ranges {
                 let batch = &batches[b as usize];
                 let key = (
@@ -210,20 +227,26 @@ impl Renderer {
                     p.set_pipeline(pipe);
                     current = Some(key);
                 }
-                let m = &self.cache.materials[batch.material];
-                p.set_bind_group(1, m.array.as_ref().unwrap_or(&m.bind_group), &[]);
+                if Bound::set(&mut bound.material, (batch.material, false, batch.array)) {
+                    let m = &self.cache.materials[batch.material];
+                    p.set_bind_group(1, m.array.as_ref().unwrap_or(&m.bind_group), &[]);
+                }
                 let mesh = &self.cache.meshes[batch.mesh];
-                p.set_vertex_buffer(0, mesh.vertex_slice(batch.compact));
+                if Bound::set(&mut bound.vertices, (batch.mesh, batch.compact, false)) {
+                    p.set_vertex_buffer(0, mesh.vertex_slice(batch.compact));
+                    if let Some(surface) = &mesh.surface {
+                        p.set_vertex_buffer(3, surface.previous.slice(..));
+                    }
+                }
                 if !pass_wide {
                     let start = first as u64 * INSTANCE_STRIDE;
                     let end = start + count as u64 * INSTANCE_STRIDE;
                     p.set_vertex_buffer(1, instances.slice(start..end));
                     p.set_vertex_buffer(2, prev.slice(start..end));
                 }
-                if let Some(surface) = &mesh.surface {
-                    p.set_vertex_buffer(3, surface.previous.slice(..));
+                if Bound::set(&mut bound.indices, batch.mesh) {
+                    p.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 }
-                p.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 match (main_list.indirect, culled_gpu) {
                     (Some(g), Some(gc)) => {
                         let (args, at) = gc.draw_args(g, b);
@@ -308,7 +331,11 @@ impl Renderer {
             // prepass's instances again, against its depth.
             let mut p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("stylise object"),
-                color_attachments: &[attachment(self.graph.view("object-space"), 0.0)],
+                color_attachments: &[attachment(
+                    self.graph.view("object-space"),
+                    0.0,
+                    wgpu::StoreOp::Store,
+                )],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: self.graph.view(post::prepass_depth(self.samples)),
                     depth_ops: Some(wgpu::Operations {
@@ -336,21 +363,28 @@ impl Renderer {
                 }
                 _ => false,
             };
+            let mut bound = Bound::default();
             for &(b, first, count) in &main_list.ranges {
                 let batch = &batches[b as usize];
                 if side != Some(batch.faces) {
                     p.set_pipeline(object.pipeline(batch.faces, false));
                     side = Some(batch.faces);
                 }
-                p.set_bind_group(1, &self.cache.materials[batch.material].bind_group, &[]);
+                if Bound::set(&mut bound.material, (batch.material, false, false)) {
+                    p.set_bind_group(1, &self.cache.materials[batch.material].bind_group, &[]);
+                }
                 let mesh = &self.cache.meshes[batch.mesh];
-                p.set_vertex_buffer(0, mesh.vertex_slice(false));
+                if Bound::set(&mut bound.vertices, (batch.mesh, false, false)) {
+                    p.set_vertex_buffer(0, mesh.vertex_slice(false));
+                }
                 if !pass_wide {
                     let start = first as u64 * INSTANCE_STRIDE;
                     let end = start + count as u64 * INSTANCE_STRIDE;
                     p.set_vertex_buffer(1, instances.slice(start..end));
                 }
-                p.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                if Bound::set(&mut bound.indices, batch.mesh) {
+                    p.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                }
                 match (main_list.indirect, culled_gpu) {
                     (Some(g), Some(gc)) => {
                         let (args, at) = gc.draw_args(g, b);

@@ -98,11 +98,18 @@ impl SkeletonAsset {
 
     /// Every node's visibility at rest: false for [`SkeletonAsset::hidden`].
     pub fn rest_visibility(&self) -> Vec<bool> {
-        let mut v = vec![true; self.nodes.len()];
-        for &h in &self.hidden {
-            v[h as usize] = false;
-        }
+        let mut v = Vec::new();
+        self.rest_visibility_into(&mut v);
         v
+    }
+
+    /// [`SkeletonAsset::rest_visibility`] into `out`, keeping its buffer.
+    pub(crate) fn rest_visibility_into(&self, out: &mut Vec<bool>) {
+        out.clear();
+        out.resize(self.nodes.len(), true);
+        for &h in &self.hidden {
+            out[h as usize] = false;
+        }
     }
 
     /// Which nodes are drawn for per-node flags `visible` (a pose's): a
@@ -111,11 +118,17 @@ impl SkeletonAsset {
     /// hierarchy.
     pub fn drawn(&self, visible: &[bool]) -> Vec<bool> {
         let mut out: Vec<bool> = Vec::with_capacity(self.nodes.len());
+        self.drawn_into(visible, &mut out);
+        out
+    }
+
+    /// [`SkeletonAsset::drawn`] into `out`, keeping its buffer.
+    pub fn drawn_into(&self, visible: &[bool], out: &mut Vec<bool>) {
+        out.clear();
         for (i, n) in self.nodes.iter().enumerate() {
             let own = visible.get(i).copied().unwrap_or(true);
             out.push(own && (n.parent == NONE || out[n.parent as usize]));
         }
-        out
     }
 
     /// The index of the node called `name`.
@@ -153,6 +166,13 @@ impl SkeletonAsset {
     /// Model-space matrices of a pose (exact glTF composition).
     pub fn model_matrices(&self, pose: &[Trs]) -> Vec<Mat4> {
         let mut out: Vec<Mat4> = Vec::with_capacity(pose.len());
+        self.model_matrices_into(pose, &mut out);
+        out
+    }
+
+    /// [`SkeletonAsset::model_matrices`] into `out`, keeping its buffer.
+    pub fn model_matrices_into(&self, pose: &[Trs], out: &mut Vec<Mat4>) {
+        out.clear();
         for (i, n) in self.nodes.iter().enumerate() {
             let local = pose[i].to_mat4();
             let m = if n.parent == NONE {
@@ -162,7 +182,6 @@ impl SkeletonAsset {
             };
             out.push(m);
         }
-        out
     }
 
     /// The joint palette of skin `skin` for a pose: per joint, its model
@@ -253,6 +272,28 @@ impl Channel {
             Samples::Quantized(q) if self.path == ChannelPath::Rotation => q.quat(self.step, i)[k],
             Samples::Quantized(q) => q.lane(lanes, self.step, i, k),
         }
+    }
+
+    /// Lanes `0..out.len()` of frame `i` (as [`Channel::lane`]; a quantised
+    /// frame is located among its keys once).
+    fn lanes_into(&self, i: usize, out: &mut [f32]) {
+        match &self.samples {
+            Samples::Quantized(q) if self.path != ChannelPath::Rotation => {
+                q.lanes(self.lanes as usize, self.step, i, out)
+            }
+            _ => {
+                for (k, v) in out.iter_mut().enumerate() {
+                    *v = self.lane(i, k);
+                }
+            }
+        }
+    }
+
+    /// Lanes 0..3 of frame `i` (a translation or scale).
+    fn vec3(&self, i: usize) -> Vec3 {
+        let mut v = [0.0; 3];
+        self.lanes_into(i, &mut v);
+        Vec3::from_array(v)
     }
 
     /// Frame `i` of a rotation channel, `[x, y, z, w]`.
@@ -474,12 +515,11 @@ impl ClipAsset {
 
     /// A translation or scale channel at `p`.
     pub fn vec3(ch: &Channel, p: FramePos) -> Vec3 {
-        let v = |i| Vec3::new(ch.lane(i, 0), ch.lane(i, 1), ch.lane(i, 2));
-        let a = v(p.i0);
+        let a = ch.vec3(p.i0);
         if ch.step || p.frac == 0.0 {
             return a;
         }
-        let b = v(p.i1);
+        let b = ch.vec3(p.i1);
         a + (b - a) * p.frac
     }
 
@@ -498,13 +538,19 @@ impl ClipAsset {
         ch.lane(p.i0, 0) != 0.0
     }
 
-    /// Lane `k` of a weights channel at `p`.
-    pub fn weight(ch: &Channel, p: FramePos, k: usize) -> f32 {
-        let a = ch.lane(p.i0, k);
+    /// Lanes `0..out.len()` of a weights channel at `p` (at most
+    /// [`crate::schema::BLENDSHAPES`]).
+    pub fn weights(ch: &Channel, p: FramePos, out: &mut [f32]) {
+        ch.lanes_into(p.i0, out);
         if ch.step || p.frac == 0.0 {
-            return a;
+            return;
         }
-        a + (ch.lane(p.i1, k) - a) * p.frac
+        let mut b = [0.0; crate::schema::BLENDSHAPES];
+        let b = &mut b[..out.len()];
+        ch.lanes_into(p.i1, b);
+        for (a, b) in out.iter_mut().zip(b.iter()) {
+            *a += (*b - *a) * p.frac;
+        }
     }
 }
 

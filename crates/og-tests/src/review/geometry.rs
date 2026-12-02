@@ -1,0 +1,21 @@
+//! Geometry: procedural shapes and primitives, lines, points, wireframe
+//! and debug draw, a large plane's repeated texture, and a cooked model's
+//! mesh levels of detail.
+
+use crate::registry::SceneDef;
+
+mod ground_grid;
+mod lines;
+#[cfg(not(target_arch = "wasm32"))]
+mod lod;
+mod mesh;
+mod shapes;
+
+pub const SCENES: &[SceneDef] = &[
+    SceneDef::new("geometry-shapes", shapes::shapes),
+    SceneDef::new("geometry-lines", lines::lines),
+    SceneDef::new("geometry-ground-grid", ground_grid::ground_grid),
+];
+
+#[cfg(not(target_arch = "wasm32"))]
+pub const NATIVE: &[SceneDef] = &[SceneDef::new("geometry-lod", lod::lod_levels)];

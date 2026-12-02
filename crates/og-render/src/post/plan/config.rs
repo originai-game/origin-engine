@@ -10,6 +10,8 @@ pub(crate) struct GraphConfig {
     /// resolved up to the output by TAA), else the scene's.
     pub post: (u32, u32),
     pub chain_format: wgpu::TextureFormat,
+    /// The cloud pass's depth targets (clouds.rs `cloud_depth_format`).
+    pub cloud_depth_format: wgpu::TextureFormat,
     /// Alpha-free HDR post target format (`Rg11b10Ufloat` on Full, else `HDR_FORMAT`).
     pub rgb_hdr_format: wgpu::TextureFormat,
     pub samples: u32,
@@ -74,9 +76,9 @@ pub(crate) struct GraphConfig {
     /// elements, after every pass): `lindepth` lives to the frame's end.
     pub ui_depth: bool,
     /// The main pass draws its blended surfaces order independently
-    /// (oit.rs) into `oit.accum` and `oit.reveal`, which TAA reads as its
-    /// reactive mask; `Some(true)`: with the linked lists, whose resolve
-    /// reads the depth.
+    /// (oit.rs) into `oit.accum` and `oit.reveal`, whose coverage it marks
+    /// in the reactive target under TAA; `Some(true)`: with the linked
+    /// lists, whose resolve reads the depth.
     pub oit: Option<bool>,
     /// [`crate::Caps::RG32_STORAGE`]: the main pass's scatter cards read
     /// `lindepth` as storage (impostor_kept.wgsl), so it is made with
@@ -85,6 +87,6 @@ pub(crate) struct GraphConfig {
     /// Large soft-depth billboard particles run in a half-resolution HDR
     /// target (`fx.half` + `fx.half_depth`) and composite bilaterally onto `hdr`.
     pub fx_half: bool,
-    /// Compute LDS SPD bloom + compute tent upsample (Caps::COMPUTE & !unreal).
+    /// The bloom chain in compute (`bloom_spd.rs`; Caps::COMPUTE & !unreal).
     pub compute_bloom: bool,
 }

@@ -76,11 +76,13 @@ const KEEP_FRAMES: u64 = 240;
 /// How copies are scattered: the zero value is not usable; use `default()`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TerrainScatter {
-    /// The layer whose weight (control map, slope and altitude rules,
-    /// normalised over the layers) places the instances; with a height
-    /// blend, as the blend draws it with every layer's height level
-    /// ([`Terrain::drawn_weights`]): a layer whose texture stands higher
-    /// shows a little past where copies stop.
+    /// The layer whose presence places the instances: its weight
+    /// (control map, slope and altitude rules, normalised over the
+    /// layers) by its lead over the strongest other layer's, averaged over
+    /// two points either side of the copy about where a slow noise moves
+    /// the edge (placement.rs `layer_presence`, `edge_spread`,
+    /// `edge_warp`): the chance a cell grows its copy, and how near its
+    /// full size the copy stands.
     pub layer: u32,
     /// Grows wherever the ground is, whatever its layers: `layer` is not
     /// read (a density map or the other rules say where).
@@ -116,7 +118,8 @@ pub struct TerrainScatter {
     pub tint: [f32; 2],
     /// Clusters (G4): copies grow only where a smooth noise of patches
     /// `noise_scale` metres across rises past `noise_threshold` (0..1; 0
-    /// everywhere), their edges dithered over a short band.
+    /// everywhere), their edges thinning out and their copies shrinking
+    /// over `CLUSTER_BAND` either side of it (placement.rs).
     pub noise_scale: f32,
     pub noise_threshold: f32,
     /// How far (m, along x and z) this scatter's copies and those of the

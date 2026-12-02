@@ -78,7 +78,13 @@ impl TrailStyleHandle {
 pub struct Trail {
     pub id: u64,
     pub style: TrailStyleHandle,
+    /// The head at the tick: what the history remembers.
     pub position: glam::Vec3,
+    /// Where the frame draws the head, from `position`: on a display frame
+    /// between ticks the blend of the tick before's place and the tick's
+    /// less `position`, zero at the tick. The strip starts there, behind
+    /// the points the head passed since the drawn instant; never remembered.
+    pub drawn: glam::Vec3,
     pub tick: u64,
 }
 
@@ -474,9 +480,19 @@ impl Trails {
             {
                 h.points.pop_front();
             }
-            // Head first: the live position, then the history newest to oldest.
-            let mut path: Vec<Vec3> = vec![t.position];
-            for &(p, _) in h.points.iter().rev() {
+            // Head first: where the frame draws it, then the history newest
+            // to oldest, less the points of the tick ahead of a head drawn
+            // between ticks.
+            let between = t.drawn != Vec3::ZERO;
+            let mut path: Vec<Vec3> = vec![if between {
+                t.position + t.drawn
+            } else {
+                t.position
+            }];
+            for &(p, at) in h.points.iter().rev() {
+                if between && at >= t.tick {
+                    continue;
+                }
                 if p.distance(*path.last().expect("head")) > 1e-5 {
                     path.push(p);
                 }

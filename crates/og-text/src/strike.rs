@@ -6,16 +6,26 @@
 //!
 //! This module only names a raster ([`og_draw::glyphs::GlyphKey`]) and
 //! calls [`crate::raster`] and [`crate::colr`] for its pixels; a glyph the
-//! atlas holds costs one lookup and no allocation.
+//! atlas holds costs one lookup and no allocation. Whether a glyph is a
+//! colour one, and whether its colours take the ink, is read from its face
+//! once per face, glyph and size ([`Strikes::is_color`]). A colour glyph
+//! that never names the text colour is keyed without the ink, so a text
+//! whose colour moves keeps its rasters.
+//!
+//! World and overlay text ([`text_glyphs`]) lays a string out whole each
+//! call; [`TextCache`] keeps each string's glyph list while its font, the
+//! atlas plots it reads and the ink its colour glyphs take stay.
 
 use crate::fonts::{Collection, FaceId};
-use crate::layout::{GlyphRun, Style, Text};
+use crate::layout::{Alignment, GlyphRun, Style, Text};
 use crate::raster::{Glyph, Placement, Rasterizer};
-use og_draw::glyphs::{Atlas, GlyphKey, GlyphSlot, GlyphTier};
+use og_draw::glyphs::{Atlas, GlyphKey, GlyphSlot, GlyphTier, NO_PLOT, UNUSED_FRAMES};
 use skrifa::instance::NormalizedCoord;
 use skrifa::outline::HintingInstance;
+use skrifa::raw::types::Tag;
 use skrifa::{FontRef, GlyphId, MetadataProvider};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Weak};
 
 /// What of a glyph is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,13 +69,50 @@ impl Strike {
 /// The hinting instances kept: beyond this many the oldest sizes go.
 const HINTERS: usize = 96;
 
-/// Rasters glyphs into the atlas, keeping the rasterizer's scratch memory
-/// and a hinting instance per face, size and location.
+/// The most distance fields a budgeted [`Strikes`] makes in one frame of
+/// the atlas ([`Atlas::frame`]): a field takes a millisecond or more, so a
+/// first frame of new text under a transform (a CJK menu opening) spreads
+/// them over the frames that follow instead of stalling one.
+pub const FIELDS_A_FRAME: u32 = 8;
+
+/// The glyph kinds a face keeps before they are read again.
+const KINDS: usize = 1 << 14;
+
+/// How a glyph draws ([`Strikes::is_color`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// From its outline.
+    Outline,
+    /// In its own colours (COLR, a bitmap or an SVG image), which take the
+    /// text colour when `inked`.
+    Color { inked: bool },
+}
+
+/// What a face file's face is known to hold: whether it has glyph images
+/// at all, and each glyph's [`Kind`] by size (whole pixels; 0 when it has
+/// no images, whose kinds no size changes).
+struct FaceKinds {
+    /// The file, so its address is never another file's while this is kept.
+    file: Weak<Vec<u8>>,
+    images: bool,
+    kinds: HashMap<(u32, u16), Kind>,
+}
+
+/// Rasters glyphs into the atlas, keeping the rasterizer's scratch memory,
+/// a hinting instance per face, size and location, and what each glyph
+/// drawn is ([`Kind`]).
 #[derive(Default)]
 pub struct Strikes {
     raster: Rasterizer,
     /// By face, index, size (1/64 px) and location.
     hinters: BTreeMap<(u32, u32, u32, u32), Option<HintingInstance>>,
+    /// By face file (its address) and face index.
+    faces: HashMap<(usize, u32), FaceKinds>,
+    /// The most fields made an atlas frame ([`Strikes::budgeted`]); `None`
+    /// no limit.
+    field_budget: Option<u32>,
+    /// The atlas and its frame the fields made so far were made in.
+    fields: ((u64, u64), u32),
     coords: Vec<NormalizedCoord>,
     palette: Vec<[f32; 4]>,
     mask: Vec<u8>,
@@ -77,6 +124,17 @@ pub struct Strikes {
 impl Strikes {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// One that makes at most `fields` distance fields a frame of the
+    /// atlas it puts them in, for a caller that ends each frame
+    /// ([`Atlas::advance`]) and paints again a text a field was missing
+    /// from.
+    pub fn budgeted(fields: u32) -> Self {
+        Strikes {
+            field_budget: Some(fields),
+            ..Self::default()
+        }
     }
 
     /// `run`'s strike at `scale` device pixels a CSS px, hinted (text
@@ -149,32 +207,43 @@ impl Strikes {
         if let Some(slot) = atlas.get(&key) {
             return Some((GlyphTier::Coverage, slot));
         }
-        // A colour glyph's fill is its own colours; its stroke and shadow
-        // are its outline's, when it has one.
-        let mut color = GlyphKey {
-            tier: GlyphTier::Color,
-            hinted: false,
-            embolden: 0,
-            ink: [
-                (ink[0].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
-                (ink[1].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
-                (ink[2].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
-                255,
-            ],
-            ..key
+        // A colour glyph's fill is its own colours, keyed by the ink only
+        // when they take it; its stroke and shadow are its outline's, when
+        // it has one.
+        let colour = match (form, self.kind(fonts, strike, id)) {
+            (Form::Fill, Kind::Color { inked }) => {
+                let color = GlyphKey {
+                    tier: GlyphTier::Color,
+                    hinted: false,
+                    embolden: 0,
+                    skew: 0,
+                    ink: if inked {
+                        [
+                            (ink[0].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
+                            (ink[1].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
+                            (ink[2].clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
+                            255,
+                        ]
+                    } else {
+                        [0; 4]
+                    },
+                    ..key
+                };
+                if let Some(slot) = atlas.get(&color) {
+                    return Some((GlyphTier::Color, slot));
+                }
+                Some(color)
+            }
+            _ => None,
         };
-        color.skew = 0;
-        if form == Form::Fill
-            && let Some(slot) = atlas.get(&color)
-        {
-            return Some((GlyphTier::Color, slot));
-        }
         let font = FontRef::from_index(fonts.file(strike.face), strike.key.index).ok()?;
         self.coords.clear();
         self.coords
             .extend(coords.iter().map(|c| NormalizedCoord::from_bits(*c)));
         let x_offset = f32::from(bin) * 0.25;
-        if form == Form::Fill && font.color_glyphs().get(GlyphId::new(id)).is_some() {
+        if let Some(color) = colour
+            && font.color_glyphs().get(GlyphId::new(id)).is_some()
+        {
             self.palette.clear();
             if let Some(p) = font.color_palettes().get(0) {
                 self.palette.extend(
@@ -198,7 +267,7 @@ impl Strikes {
             let slot = atlas.insert(color, (at.left, at.top), (at.width, at.height), &self.mask)?;
             return Some((GlyphTier::Color, slot));
         }
-        if form == Form::Fill
+        if let Some(color) = colour
             && let Some(at) = crate::embedded::paint(
                 fonts.file(strike.face),
                 strike.key.index,
@@ -281,7 +350,10 @@ impl Strikes {
     /// one distance field for every size and transform
     /// ([`crate::sdf::field`]: [`crate::sdf::EM_PX`] field pixels an em),
     /// made when the atlas lacks it. Synthetic bold and slant are the
-    /// painter's (a grown threshold, a transform).
+    /// painter's (a grown threshold, a transform). `None` when the face has
+    /// no outline for it, or this frame made its budget's fields already
+    /// ([`Strikes::budgeted`]) or the atlas has no room: ask again next
+    /// frame.
     pub fn field(
         &mut self,
         fonts: &Collection,
@@ -295,6 +367,16 @@ impl Strikes {
         if let Some(slot) = atlas.get(&key) {
             return Some(slot);
         }
+        if let Some(budget) = self.field_budget {
+            let now = (atlas.id(), atlas.frame());
+            if self.fields.0 != now {
+                self.fields = (now, 0);
+            }
+            if self.fields.1 >= budget {
+                return None;
+            }
+            self.fields.1 += 1;
+        }
         let font = FontRef::from_index(fonts.file(strike.face), strike.key.index).ok()?;
         self.coords.clear();
         self.coords
@@ -305,11 +387,65 @@ impl Strikes {
 
     /// Whether glyph `id` of `strike`'s face is a colour or embedded image glyph,
     /// which must be rasterized to the colour tier rather than an outline SDF.
-    pub fn is_color(&self, fonts: &Collection, strike: &Strike, id: u32) -> bool {
-        FontRef::from_index(fonts.file(strike.face), strike.key.index)
-            .ok()
-            .is_some_and(|f| f.color_glyphs().get(GlyphId::new(id)).is_some())
-            || crate::embedded::contains(fonts.file(strike.face), strike.key.index, id, strike.size)
+    pub fn is_color(&mut self, fonts: &Collection, strike: &Strike, id: u32) -> bool {
+        self.kind(fonts, strike, id) != Kind::Outline
+    }
+
+    /// Whether glyph `id` of `strike`'s face is a colour glyph whose
+    /// colours take the text colour: its raster follows the ink.
+    pub fn follows_ink(&mut self, fonts: &Collection, strike: &Strike, id: u32) -> bool {
+        self.kind(fonts, strike, id) == Kind::Color { inked: true }
+    }
+
+    /// How glyph `id` of `strike`'s face draws, read from the face the
+    /// first time it is asked at a size.
+    fn kind(&mut self, fonts: &Collection, strike: &Strike, id: u32) -> Kind {
+        let file = fonts.file(strike.face);
+        let index = strike.key.index;
+        let at = (Arc::as_ptr(file) as usize, index);
+        if !self.faces.contains_key(&at) {
+            // A face file dropped since leaves its entry dead: those go
+            // before another is kept.
+            self.faces.retain(|_, f| f.file.strong_count() > 0);
+            let images = FontRef::from_index(file, index).is_ok_and(|f| {
+                crate::embedded::TABLES
+                    .iter()
+                    .any(|t| f.table_data(Tag::new(t)).is_some())
+            });
+            self.faces.insert(
+                at,
+                FaceKinds {
+                    file: Arc::downgrade(file),
+                    images,
+                    kinds: HashMap::new(),
+                },
+            );
+        }
+        let face = self.faces.get_mut(&at).expect("kept above");
+        let size = if face.images {
+            strike.size.ceil().min(f32::from(u16::MAX)) as u16
+        } else {
+            0
+        };
+        if let Some(&k) = face.kinds.get(&(id, size)) {
+            return k;
+        }
+        if face.kinds.len() >= KINDS {
+            face.kinds.clear();
+        }
+        let gid = GlyphId::new(id);
+        let kind = match FontRef::from_index(file, index) {
+            Ok(f) if f.color_glyphs().get(gid).is_some() => Kind::Color {
+                inked: crate::colr::uses_foreground(&f, gid, &[]),
+            },
+            _ if face.images => match crate::embedded::inked(file, index, id, strike.size) {
+                Some(inked) => Kind::Color { inked },
+                None => Kind::Outline,
+            },
+            _ => Kind::Outline,
+        };
+        face.kinds.insert((id, size), kind);
+        kind
     }
 }
 
@@ -333,6 +469,42 @@ pub fn text_glyphs(
     ink: [f32; 3],
     out: &mut Vec<og_draw::TextGlyph>,
 ) -> bool {
+    lay(
+        strikes,
+        fonts,
+        atlas,
+        layout,
+        text,
+        style,
+        shift,
+        ink,
+        out,
+        &mut Read::default(),
+    )
+}
+
+/// What a glyph list read beside its glyphs: the atlas plots its glyphs
+/// lie in, and whether a colour glyph's raster took the ink.
+#[derive(Default)]
+struct Read {
+    plots: Vec<u32>,
+    inked: bool,
+}
+
+/// [`text_glyphs`], noting what the list read in `read`.
+#[allow(clippy::too_many_arguments)]
+fn lay(
+    strikes: &mut Strikes,
+    fonts: &mut Collection,
+    atlas: &mut Atlas,
+    layout: &mut Text,
+    text: &str,
+    style: &Style,
+    shift: f32,
+    ink: [f32; 3],
+    out: &mut Vec<og_draw::TextGlyph>,
+    read: &mut Read,
+) -> bool {
     out.clear();
     layout.shape(fonts, text, style);
     layout.break_at(fonts, text, style, None);
@@ -348,6 +520,7 @@ pub fn text_glyphs(
             let (x, y) = ((g.x + dx) / em, (first - g.y) / em);
             let colour = strikes.is_color(fonts, &strike, g.id);
             let found = if colour {
+                read.inked |= strikes.follows_ink(fonts, &strike, g.id);
                 strikes
                     .glyph(fonts, atlas, &strike, run.coords, g.id, 0, Form::Fill, ink)
                     .map(|(tier, s)| (tier, s, run.size))
@@ -363,6 +536,9 @@ pub fn text_glyphs(
             if s.width == 0 || s.height == 0 {
                 continue;
             }
+            if s.plot != NO_PLOT && !read.plots.contains(&s.plot) {
+                read.plots.push(s.plot);
+            }
             // Its pixels' em at the size they were made: the field's own,
             // or the run's for a colour glyph (laid out at `em`).
             let k = px * em / run.size.max(1e-3);
@@ -377,6 +553,146 @@ pub fn text_glyphs(
         }
     });
     whole
+}
+
+/// World and overlay texts' glyph lists ([`text_glyphs`]), each kept while
+/// what it was made from stays: the same family, text, size and
+/// alignment, the same faces in the collection (its revision), the atlas
+/// plots its glyphs lie in not emptied since, and the same ink when one
+/// of its colour glyphs takes the ink. One serves one collection and one
+/// atlas at a time. A list no call asked for in [`UNUSED_FRAMES`] frames
+/// of the atlas is dropped.
+#[derive(Default)]
+pub struct TextCache {
+    /// By the hash of what it is laid out from.
+    lists: HashMap<u64, Listed>,
+    /// The atlas frame the lists were last swept in.
+    swept: (u64, u64),
+    scratch: Read,
+}
+
+struct Listed {
+    family: Box<str>,
+    text: Box<str>,
+    size: f32,
+    shift: f32,
+    /// The collection's revision and the atlas's id.
+    made: (u64, u64),
+    /// Its plots and each one's [`Atlas::emptied`] count when it was made.
+    plots: Vec<(u32, u32)>,
+    /// The ink, when a colour glyph's raster took it.
+    ink: Option<[f32; 3]>,
+    whole: bool,
+    used: u64,
+    glyphs: Vec<og_draw::TextGlyph>,
+}
+
+/// The most lists a [`TextCache`] keeps; past it, it starts again.
+const LISTS: usize = 4096;
+
+impl TextCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `text` in `family` (a CSS family list) laid out at `size` px an em
+    /// on one line a `\n` breaks, aligned by `shift` (under 0.25 start,
+    /// under 0.75 centre, else end) and moved left by `shift` of its width,
+    /// its glyphs as [`text_glyphs`] makes them: the list kept from an
+    /// earlier call when nothing it was made from moved, its plots marked
+    /// used this frame. False when a glyph found no room in the atlas this
+    /// frame (made again next call).
+    #[allow(clippy::too_many_arguments)]
+    pub fn glyphs(
+        &mut self,
+        strikes: &mut Strikes,
+        fonts: &mut Collection,
+        atlas: &mut Atlas,
+        layout: &mut Text,
+        family: &str,
+        text: &str,
+        size: f32,
+        shift: f32,
+        ink: [f32; 3],
+    ) -> (&[og_draw::TextGlyph], bool) {
+        let frame = (atlas.id(), atlas.frame());
+        if self.swept != frame {
+            self.swept = frame;
+            if self.lists.len() >= LISTS {
+                self.lists.clear();
+            }
+            self.lists
+                .retain(|_, l| l.made.1 == frame.0 && l.used + UNUSED_FRAMES > frame.1);
+        }
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (family, text, size.to_bits(), shift.to_bits()).hash(&mut h);
+            h.finish()
+        };
+        let made = (fonts.revision(), atlas.id());
+        let kept = self.lists.get(&key).is_some_and(|l| {
+            l.whole
+                && l.made == made
+                && *l.family == *family
+                && *l.text == *text
+                && l.size == size
+                && l.shift == shift
+                && l.ink.is_none_or(|i| i == ink)
+                && l.plots.iter().all(|&(p, e)| atlas.emptied(p) == e)
+        });
+        if kept {
+            let l = self.lists.get_mut(&key).expect("kept");
+            l.used = frame.1;
+            for &(p, _) in &l.plots {
+                atlas.touch(p);
+            }
+            return (&l.glyphs, true);
+        }
+        let style = Style {
+            family,
+            size,
+            wrap: false,
+            align: if shift >= 0.75 {
+                Alignment::End
+            } else if shift >= 0.25 {
+                Alignment::Center
+            } else {
+                Alignment::Start
+            },
+            ..Default::default()
+        };
+        let mut glyphs = self.lists.remove(&key).map_or_else(Vec::new, |l| l.glyphs);
+        let read = &mut self.scratch;
+        read.plots.clear();
+        read.inked = false;
+        let whole = lay(
+            strikes,
+            fonts,
+            atlas,
+            layout,
+            text,
+            &style,
+            shift,
+            ink,
+            &mut glyphs,
+            read,
+        );
+        let l = Listed {
+            family: family.into(),
+            text: text.into(),
+            size,
+            shift,
+            made,
+            plots: read.plots.iter().map(|&p| (p, atlas.emptied(p))).collect(),
+            ink: read.inked.then_some(ink),
+            whole,
+            used: frame.1,
+            glyphs,
+        };
+        let l = self.lists.entry(key).insert_entry(l).into_mut();
+        (&l.glyphs, whole)
+    }
 }
 
 /// The mask that covers what either of two masks does (`a`, placed `at`,

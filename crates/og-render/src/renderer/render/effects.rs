@@ -85,10 +85,15 @@ impl Renderer {
                 ..a
             });
         // Screen-space GI (ssgi.rs), in the AO passes' place: its targets
-        // hold the AO too, at the GI's resolution when both are on.
+        // hold the AO too, at the GI's resolution when both are on. Its
+        // denoiser is compute (gi_denoise.rs): a device without draws none.
         let gi = post_fx
             .gi
-            .filter(|g| scene.frame.quality.global_illumination && g.intensity > 0.0)
+            .filter(|g| {
+                scene.frame.quality.global_illumination
+                    && g.intensity > 0.0
+                    && self.runs(FramePass::GiDenoise)
+            })
             .map(|g| ScreenSpaceGlobalIllumination {
                 resolution: scene.frame.quality.ao_resolution.unwrap_or(g.resolution),
                 ..g
@@ -214,6 +219,9 @@ impl Renderer {
             || ssr.is_some()
             // Volumetric fog reads each pixel's depth.
             || volumetric_fog.is_some()
+            // So does the physical sky's air where its volume is drawn
+            // (aerial.rs): the lit surfaces then march none of their own.
+            || (crate::aerial::wanted(scene) && !cam.orthographic && self.runs(FramePass::Aerial))
             || depth_bands.is_some()
             || fog_depth
             || ink_depth
@@ -256,7 +264,11 @@ impl Renderer {
                     || instances_moved
                     || wind_animated
                     || custom_displaced));
-        if self.has_opaque_plate_over(scene) {
+        // Every effect below reads the prepass's depth, normals or motion:
+        // a frame an opaque plate covers draws none of them, nor does a
+        // device that cannot draw the prepass (schedule.rs `PASSES`).
+        let prepass_runs = self.runs(FramePass::Prepass);
+        if self.has_opaque_plate_over(scene) || !prepass_runs {
             return FrameEffects {
                 ao: None,
                 gi: None,
@@ -275,7 +287,11 @@ impl Renderer {
                 depth_bands: None,
                 fog_of_war: false,
                 ssr: None,
-                custom_posts,
+                custom_posts: if prepass_runs {
+                    custom_posts
+                } else {
+                    Vec::new()
+                },
                 motion_read: false,
                 ui_depth,
                 prepass: ui_depth,

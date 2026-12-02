@@ -1,13 +1,14 @@
 //! Compute 256-bin luminance histogram auto-exposure
-//! (`exposure_hist.wgsl`): replaces the 3-pass fragment meter + reductions
-//! with a single compute pass (histogram + its mean over every bin, the
-//! fragment meter's mean: nothing is trimmed).
+//! (`exposure_hist.wgsl`): in place of the fragment meter and its
+//! reductions, one compute pass (the histogram and its mean over the
+//! window, exposure_meter.wgsl, as the fragment meter takes it). Its
+//! parameters ([`ExposureHistPass::params`]) are the fragment meter's too.
 
 use super::fsr::{self, B};
 use crate::deferred::Deferred;
 
-const WGSL: &str = wgsl_library!("exposure_hist.wgsl");
-const WGSL_SG_BODY: &str = wgsl_library!("exposure_hist_sg.wgsl");
+const WGSL: &str = wgsl_library!("exposure_meter.wgsl", "exposure_hist.wgsl");
+const WGSL_SG_BODY: &str = wgsl_library!("exposure_meter.wgsl", "exposure_hist_sg.wgsl");
 
 /// Storage format of the 1x1 metered luminance target (`Rgba16Float` is
 /// universally valid as a WebGPU Compat write-only storage texture and
@@ -26,6 +27,9 @@ pub(crate) fn source_sg() -> String {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct HistParams {
     flags: [f32; 4],
+    /// x, y: the window's low and high fractions, z: the centre weight
+    /// ([`crate::ExposureMeter`]).
+    window: [f32; 4],
 }
 
 pub(crate) struct ExposureHistPass {
@@ -119,11 +123,25 @@ impl ExposureHistPass {
         }
     }
 
-    pub fn write_params(&self, queue: &wgpu::Queue, untonemapped: bool) {
+    /// The meters' parameters: whether the lit image's alpha is its
+    /// tone-mapped fraction, and `meter`'s window and centre weight.
+    pub fn write_params(
+        &self,
+        queue: &wgpu::Queue,
+        untonemapped: bool,
+        meter: crate::ExposureMeter,
+    ) {
+        let (low, high) = meter.window();
         let u = HistParams {
             flags: [f32::from(u8::from(untonemapped)), 0.0, 0.0, 0.0],
+            window: [low, high, meter.centre.clamp(0.0, 1.0), 0.0],
         };
         crate::traffic::write_buffer(queue, &self.params, 0, bytemuck::bytes_of(&u));
+    }
+
+    /// The meters' parameters (`HistParams`, luminance.wgsl `MeterParams`).
+    pub fn params(&self) -> &wgpu::Buffer {
+        &self.params
     }
 
     pub fn bind(

@@ -9,12 +9,14 @@ pub(crate) struct ViewRect {
     pub max: Vec2,
 }
 
-/// Appends the instances of a tile layer's chunks inside `view` (all of
-/// them without one), per repeat, and returns (quads, chunks). `lit`: the
-/// tiles take the 2D light map as a lit sprite does (`build`'s `lit`).
+/// Appends the instances of a tile layer's chunks inside `view` and
+/// touching `frustum` (each that is given), per repeat (repeats only with
+/// `view`), and returns (quads, chunks). `lit`: the tiles take the 2D light
+/// map as a lit sprite does (`build`'s `lit`).
 pub(super) fn tile_instances(
     layer: &TileLayer,
     view: Option<ViewRect>,
+    frustum: Option<&crate::frame::Frustum>,
     lit: f32,
     out: &mut Vec<SpriteInstance>,
     mut gpu: Option<(usize, &mut Vec<crate::tiles_gpu::TileDraw>)>,
@@ -81,6 +83,12 @@ pub(super) fn tile_instances(
             {
                 continue;
             }
+            if let Some(f) = frustum {
+                let (lo, hi) = chunk_box(layer, at, c);
+                if !f.intersects_box(lo, hi) {
+                    continue;
+                }
+            }
             chunks += 1;
             if let Some((layer, draws)) = &mut gpu {
                 draws.push(crate::tiles_gpu::TileDraw {
@@ -136,40 +144,155 @@ pub(super) fn tile_instances(
     (quads, chunks)
 }
 
-/// Sorts the scene's sprites, the frame's 2D particles (`extra`) and texts
-/// into runs, with the tile layers and the layered strips placed before
-/// the sprites of their layer, texts drawn from the glyph atlas's pages;
-/// `array_layers(a)` the layers of an uploaded texture array (`None`:
-/// not uploaded or removed); `lit(layer, light mask)` is the light map a
-/// receiver takes, 0 unlit, else 1 + its strip (`light2d::LightSlots`); `view` culls tile chunks (orthographic cameras). A sprite or
-/// particle drawn from an array ([`RenderScene::sprite_arrays`]) joins its
-/// array's run, and the glow pass by array when it glows. `mask` is the
-/// camera's three.js layer mask: a world sprite or 2D particle whose own
-/// ([`RenderScene::sprite_layers`], [`ExtraSprite::layers`]) shares no bit
-/// with it is left out, with its shadow and glow (`views.rs`). A faced
-/// sprite ([`RenderScene::sprite_facing`]) is keyed back to front from
-/// `eye` unless it has a key of its own, and left out (its glow too, not
-/// its drop shadow) when its bounds miss the eye's frustum. With `seen`
-/// (the cull record's, per scene sprite), what it made of each.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn build(
+/// The world box of chunk `c` of `layer` placed at `at` (a repeat's
+/// offset, local units): the bounds of its four corners.
+fn chunk_box(layer: &TileLayer, at: Vec2, c: &crate::TileChunk) -> (Vec3, Vec3) {
+    let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+    for (x, y) in [
+        (c.min.x, c.min.y),
+        (c.max.x, c.min.y),
+        (c.min.x, c.max.y),
+        (c.max.x, c.max.y),
+    ] {
+        let p = layer.origin + layer.axes[0] * (at.x + x) + layer.axes[1] * (at.y + y);
+        lo = lo.min(p);
+        hi = hi.max(p);
+    }
+    (lo, hi)
+}
+
+/// Where a drawable's place in its layer comes from: a key of its own, or
+/// its depth from the eye (back to front: a faced sprite without a key
+/// that is not a billboard).
+#[derive(Clone, Copy)]
+enum Order {
+    Fixed(f32),
+    Depth(Vec3),
+}
+
+/// Which cameras draw a drawable: those that draw scene sprite `i` (its
+/// layers, and its bounds in the eye's frustum), those whose mask admits
+/// sprite `i`'s layers (its drop shadow: never culled), those whose mask
+/// shares a bit with these layers (a 2D particle), or every one (text and
+/// sprite meshes).
+#[derive(Clone, Copy)]
+enum Owner {
+    Sprite(u32),
+    ShadowOf(u32),
+    Layers(u32),
+    All,
+}
+
+/// What a drawable counts as in [`SpriteFrame`]'s counts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Sprite,
+    Shadow,
+    Glyph,
+    Mesh,
+}
+
+/// The sort key of a drawable in its pass: (layer, order, source, tone),
+/// ties in submission order (`seq`), as a stable sort of the frame's
+/// drawables in submission order leaves them.
+#[derive(Clone, Copy)]
+struct SortKey {
+    layer: i32,
+    order: f32,
+    source: RunSource,
+    untonemapped: bool,
+    seq: u32,
+}
+
+fn cmp_key(a: &SortKey, b: &SortKey) -> std::cmp::Ordering {
+    a.layer
+        .cmp(&b.layer)
+        .then(a.order.total_cmp(&b.order))
+        .then(a.source.cmp(&b.source))
+        .then(a.untonemapped.cmp(&b.untonemapped))
+        .then(a.seq.cmp(&b.seq))
+}
+
+/// A drawable of the shared, sorted section: its key, who draws it and its
+/// instance in the frame's buffer (`u32::MAX`: a sprite mesh, its own
+/// corners).
+#[derive(Clone, Copy)]
+struct Shared {
+    key: SortKey,
+    owner: Owner,
+    kind: Kind,
+    slot: u32,
+}
+
+/// A drawable each pass places itself: a faced sprite keyed by its depth
+/// from the pass's eye.
+struct Local {
+    key: SortKey,
+    at: Vec3,
+    owner: Owner,
+    inst: SpriteInstance,
+}
+
+/// A billboard ([`SpriteFrame::billboards`]): who draws it, where its depth
+/// is measured from, its layer, source and instance, and whether it is
+/// text.
+struct Board {
+    owner: Owner,
+    at: Vec3,
+    layer: i32,
+    source: RunSource,
+    inst: SpriteInstance,
+    glyph: bool,
+}
+
+/// A frame's sprites, 2D particles and text as every pass that draws them
+/// shares them ([`prepare`]): the instances that look the same from any
+/// eye are in the frame's buffer once, sorted, so each pass ([`select`])
+/// draws ranges of them and places only what depends on its eye (faced
+/// sprites keyed by depth, billboards, tiles) after them.
+pub(crate) struct SpriteSet {
+    /// The scene's textures (for the tile layers' handles).
+    texture_count: usize,
+    /// Per scene sprite: its layers and, drawn non-empty, its bounds (the
+    /// sphere round its anchor, its outline included).
+    masks: Vec<u32>,
+    bounds: Vec<Option<(Vec3, f32)>>,
+    /// The sorted section ([`cmp_key`]).
+    shared: Vec<Shared>,
+    /// The glowing ones, again, by source (ties in submission order), each
+    /// with its instance in the buffer.
+    glow: Vec<(RunSource, Owner, u32)>,
+    locals: Vec<Local>,
+    boards: Vec<Board>,
+    board_shadows: Vec<(Owner, RunSource, SpriteInstance)>,
+    /// The first submission place of the 2D particles simulated in
+    /// compute (one each, after the CPU's particles).
+    gpu_seq: u32,
+    mesh_ranges: Vec<(u32, u32)>,
+    /// The 2D particles whose texture array is not uploaded or too small,
+    /// with their layers: an error for a pass that draws them.
+    errors: Vec<(u32, RenderError)>,
+}
+
+/// The view-independent half of a pass's 2D batch: validates the scene's
+/// sprites, 2D particles (`extra`) and texts and makes their instances,
+/// appending to `instances` the sorted section and the glowing ones (see
+/// [`SpriteSet`]). `gpu_systems` is how many 2D particle systems are
+/// simulated in compute; `array_layers(a)` the layers of an uploaded
+/// texture array (`None`: not uploaded or removed); `lit(layer, light
+/// mask)` is the light map a receiver takes, 0 unlit, else 1 + its strip
+/// (`light2d::LightSlots`). A sprite or particle drawn from an array
+/// ([`RenderScene::sprite_arrays`]) joins its array's run, and the glow
+/// pass by array when it glows.
+pub(crate) fn prepare(
     scene: &RenderScene,
     texture_count: usize,
     array_layers: impl Fn(TextureArrayHandle) -> Option<u32>,
     extra: &[ExtraSprite],
-    gpu: (&[crate::particles_gpu::SpriteSystem], &mut GpuSprites),
+    gpu_systems: usize,
     lit: impl Fn(i32, u32) -> f32,
-    view: Option<ViewRect>,
-    strips: &[LayeredStrip],
-    mask: u32,
-    eye: &SpriteEye,
-    mut seen: Option<&mut [crate::Culled]>,
-) -> Result<SpriteFrame, RenderError> {
-    let mut verdict = |i: usize, c: crate::Culled| {
-        if let Some(v) = seen.as_deref_mut().and_then(|s| s.get_mut(i)) {
-            *v = c;
-        }
-    };
+    instances: &mut Vec<SpriteInstance>,
+) -> Result<SpriteSet, RenderError> {
     // Per-sprite effects by index (the last entry for an index wins).
     let mut fx: HashMap<u32, &crate::SpriteFx> = HashMap::new();
     for f in &scene.sprite.sprite_fx {
@@ -242,8 +365,6 @@ pub(crate) fn build(
             None => shading.remove(&m.sprite),
         };
     }
-    let mut shadow_count = 0u32;
-    let mut culled = 0u32;
     let outlines: HashMap<u32, &crate::TextOutline> = scene
         .sprite
         .text_outlines
@@ -261,23 +382,39 @@ pub(crate) fn build(
         if map.is_empty() { None } else { map.get(&key) }
     }
 
-    #[derive(Clone, Copy)]
-    struct SpriteKey {
-        layer: i32,
-        order: f32,
-        source: RunSource,
-        untonemapped: bool,
-        instance: u32,
-    }
-
-    let mut raw_instances: Vec<SpriteInstance> =
-        Vec::with_capacity(scene.sprite.sprites.len() + extra.len());
-    // Compact sort keys referencing `raw_instances`, in submission order.
-    let mut keyed: Vec<SpriteKey> = Vec::with_capacity(scene.sprite.sprites.len() + extra.len());
-    let mut glowing: Vec<(RunSource, SpriteInstance)> = Vec::new();
-    // Billboards (depth, layer, source, instance) and their drop shadows.
-    let mut boards: Vec<(f32, i32, RunSource, SpriteInstance)> = Vec::new();
-    let mut board_shadows: Vec<(RunSource, SpriteInstance)> = Vec::new();
+    let count = scene.sprite.sprites.len();
+    let mut set = SpriteSet {
+        texture_count,
+        masks: Vec::with_capacity(count),
+        bounds: Vec::with_capacity(count),
+        shared: Vec::with_capacity(count + extra.len()),
+        glow: Vec::new(),
+        locals: Vec::new(),
+        boards: Vec::new(),
+        board_shadows: Vec::new(),
+        gpu_seq: 0,
+        mesh_ranges: Vec::new(),
+        errors: Vec::new(),
+    };
+    // The shared section's instances in submission order (sorted below),
+    // and the glowing ones.
+    let mut raw: Vec<SpriteInstance> = Vec::with_capacity(count + extra.len());
+    let mut glowing: Vec<(RunSource, Owner, SpriteInstance)> = Vec::new();
+    let mut seq = 0u32;
+    let share = |set: &mut SpriteSet,
+                 raw: &mut Vec<SpriteInstance>,
+                 key: SortKey,
+                 owner: Owner,
+                 kind: Kind,
+                 inst: SpriteInstance| {
+        set.shared.push(Shared {
+            key,
+            owner,
+            kind,
+            slot: raw.len() as u32,
+        });
+        raw.push(inst);
+    };
     for (i, s) in scene.sprite.sprites.iter().enumerate() {
         if let Some(t) = s.texture
             && t.index() >= texture_count
@@ -287,19 +424,10 @@ pub(crate) fn build(
                 t.index()
             )));
         }
-        if crate::views::layer_of(&scene.sprite.sprite_layers, i) & mask == 0 {
-            verdict(i, crate::Culled::Layer);
-            continue;
-        }
-        let non_empty = s.size.x != 0.0 && s.size.y != 0.0;
-        verdict(
-            i,
-            match non_empty {
-                true => crate::Culled::Drawn,
-                false => crate::Culled::Empty,
-            },
-        );
         let idx = i as u32;
+        set.masks
+            .push(crate::views::layer_of(&scene.sprite.sprite_layers, i));
+        let non_empty = s.size.x != 0.0 && s.size.y != 0.0;
         let found = map_get(&fx, idx);
         let (flash, glow, blend, tone_mapped) = match found {
             Some(f) => (
@@ -338,11 +466,11 @@ pub(crate) fn build(
             Some(m) => RunSource::Shaded(blend, s.texture, m),
             None => RunSource::Sprite(blend, s.texture),
         };
-        // A billboard sorts back to front from the eye within its layer.
-        let key = match explicit_order {
-            Some(k) => k,
-            None if faced => -eye.depth(s.position),
-            None => 0.0,
+        // A faced sprite sorts back to front from the eye within its layer.
+        let key_order = match explicit_order {
+            Some(k) => Order::Fixed(k),
+            None if faced => Order::Depth(s.position),
+            None => Order::Fixed(0.0),
         };
         let array_entry = map_get(&arrays, idx).copied();
         // Its drop shadow: the same quad and texel alpha in black, projected
@@ -377,22 +505,27 @@ pub(crate) fn build(
             };
             for cell in cells {
                 if board {
-                    board_shadows.push((source, cell));
+                    set.board_shadows.push((Owner::ShadowOf(idx), source, cell));
                 } else {
-                    let slot = raw_instances.len() as u32;
-                    raw_instances.push(cell);
-                    keyed.push(SpriteKey {
+                    let key = SortKey {
                         layer: s.layer,
                         order: f32::MIN,
                         source,
                         untonemapped: false,
-                        instance: slot,
-                    });
-                    shadow_count += 1;
+                        seq: take(&mut seq),
+                    };
+                    share(
+                        &mut set,
+                        &mut raw,
+                        key,
+                        Owner::ShadowOf(idx),
+                        Kind::Shadow,
+                        cell,
+                    );
                 }
             }
         }
-        if non_empty && let Some(frustum) = eye.frustum {
+        set.bounds.push(non_empty.then(|| {
             let mut radius = sprite_radius(s);
             if inst.outline[2] > 0.0 {
                 let du = (s.uv_rect[2] - s.uv_rect[0]).abs().max(1e-4);
@@ -401,79 +534,93 @@ pub(crate) fn build(
                     .max(s.size.y.abs() / dv * inst.outline[1])
                     * inst.outline[2];
             }
-            if !frustum.intersects_sphere(s.position, radius) {
-                verdict(i, crate::Culled::OutsideView);
-                culled += 1;
-                continue;
-            }
-        }
-        if let Some((array, layer)) = array_entry {
-            inst.layer = layer;
-            if glow > 0.0 {
-                glowing.push((RunSource::Array(SpriteBlend::Additive, array), inst));
-            }
-            if board {
-                boards.push((
-                    eye.depth(s.position),
-                    s.layer,
+            (s.position, radius)
+        }));
+        let owner = Owner::Sprite(idx);
+        let (source, glow_source) = match array_entry {
+            Some((array, layer)) => {
+                inst.layer = layer;
+                (
                     RunSource::Array(blend, array),
-                    inst,
-                ));
-                continue;
+                    RunSource::Array(SpriteBlend::Additive, array),
+                )
             }
-            let slot = raw_instances.len() as u32;
-            raw_instances.push(inst);
-            keyed.push(SpriteKey {
+            None => (
+                plain(blend),
+                RunSource::Sprite(SpriteBlend::Additive, s.texture),
+            ),
+        };
+        if glow > 0.0 {
+            glowing.push((glow_source, owner, inst));
+        }
+        if board {
+            // (Without a material: its texture or array, plainly.)
+            set.boards.push(Board {
+                owner,
+                at: s.position,
                 layer: s.layer,
-                order: key,
-                source: RunSource::Array(blend, array),
-                untonemapped: !tone_mapped,
-                instance: slot,
+                source,
+                inst,
+                glyph: false,
             });
             continue;
         }
-        if glow > 0.0 {
-            glowing.push((RunSource::Sprite(SpriteBlend::Additive, s.texture), inst));
-        }
-        if board {
-            boards.push((
-                eye.depth(s.position),
-                s.layer,
-                RunSource::Sprite(blend, s.texture),
-                inst,
-            ));
-            continue;
-        }
-        let slot = raw_instances.len() as u32;
-        raw_instances.push(inst);
-        keyed.push(SpriteKey {
+        let key = SortKey {
             layer: s.layer,
-            order: key,
-            source: plain(blend),
+            order: 0.0,
+            source,
             untonemapped: !tone_mapped,
-            instance: slot,
-        });
+            seq: take(&mut seq),
+        };
+        match key_order {
+            Order::Fixed(order) => {
+                share(
+                    &mut set,
+                    &mut raw,
+                    SortKey { order, ..key },
+                    owner,
+                    Kind::Sprite,
+                    inst,
+                );
+            }
+            Order::Depth(at) => set.locals.push(Local {
+                key,
+                at,
+                owner,
+                inst,
+            }),
+        }
     }
-    let sprite_boards = boards.len() as u32;
-    for e in extra.iter().filter(|e| e.layers & mask != 0) {
+    for e in extra {
         let s = &e.sprite;
+        let owner = Owner::Layers(e.layers);
         let mut inst = sprite_instance(s, [1.0, 1.0, 1.0, 0.0], e.glow, lit(s.layer, 1), e.soft);
         let array = match e.array {
-            Some((array, layer)) => {
-                let layers = array_layers(array).ok_or_else(|| {
-                    RenderError::InvalidHandle(format!(
-                        "a 2D particle's texture array {}",
-                        array.index()
-                    ))
-                })?;
-                if layer >= layers {
-                    return Err(RenderError::InvalidData(format!(
-                        "a 2D particle: layer {layer} of a texture array of {layers}"
-                    )));
+            Some((array, layer)) => match array_layers(array) {
+                None => {
+                    set.errors.push((
+                        e.layers,
+                        RenderError::InvalidHandle(format!(
+                            "a 2D particle's texture array {}",
+                            array.index()
+                        )),
+                    ));
+                    continue;
                 }
-                inst.layer = layer;
-                Some(array)
-            }
+                Some(layers) if layer >= layers => {
+                    set.errors.push((
+                        e.layers,
+                        RenderError::InvalidData(format!(
+                            "a 2D particle: layer {layer} of a texture array of {layers}"
+                        )),
+                    ));
+                    continue;
+                }
+                Some(_) => {
+                    inst.layer = layer;
+                    Some(array)
+                }
+            },
             None => None,
         };
         let run = |b: SpriteBlend| match array {
@@ -481,62 +628,38 @@ pub(crate) fn build(
             None => RunSource::Sprite(b, s.texture),
         };
         if e.glow > 0.0 {
-            glowing.push((run(SpriteBlend::Additive), inst));
+            glowing.push((run(SpriteBlend::Additive), owner, inst));
         }
-        let slot = raw_instances.len() as u32;
-        raw_instances.push(inst);
-        keyed.push(SpriteKey {
+        let key = SortKey {
             layer: s.layer,
             order: 0.0,
             source: run(e.blend),
             untonemapped: false,
-            instance: slot,
-        });
+            seq: take(&mut seq),
+        };
+        share(&mut set, &mut raw, key, owner, Kind::Sprite, inst);
     }
-    // The 2D particles simulated in compute: a run of their range each
-    // (`GpuSprites`), sorted as the CPU's particles are, after the layer's
-    // sprites.
-    let (gpu_systems, gpu_sprites) = gpu;
-    let mut gpu_glow: Vec<u32> = Vec::new();
-    let mut gpu_count = 0u32;
-    for (i, g) in gpu_systems.iter().enumerate() {
-        if g.layers & mask == 0 {
-            continue;
-        }
-        let k = gpu_sprites.take(i, g, lit(g.layer, 1));
-        if let RunSource::Array(_, a) = gpu_sprites.ranges[k as usize].source {
-            array_layers(a).ok_or_else(|| {
-                RenderError::InvalidHandle(format!("a 2D particle's texture array {}", a.index()))
-            })?;
-        }
-        keyed.push(SpriteKey {
-            layer: g.layer,
-            order: 0.0,
-            source: RunSource::Particles(k),
-            untonemapped: false,
-            instance: u32::MAX,
-        });
-        gpu_count += 1;
-        if g.glow > 0.0 {
-            gpu_glow.push(k);
-        }
-    }
+    // The 2D particles simulated in compute: each pass places its ranges
+    // (`select`), sorted as the CPU's particles are, after them.
+    set.gpu_seq = seq;
+    seq += gpu_systems as u32;
     // The sprite meshes, sorted as sprites are; each is a run of its own
     // corners (`mesh_ranges`), not an instance.
-    let mesh_ranges = crate::sprite_mesh::ranges(scene, texture_count)?;
-    let mesh_count = scene.sprite.sprite_meshes.len() as u32;
+    set.mesh_ranges = crate::sprite_mesh::ranges(scene, texture_count)?;
     for (i, m) in scene.sprite.sprite_meshes.iter().enumerate() {
-        let key = if m.key.is_finite() { m.key } else { 0.0 };
-        keyed.push(SpriteKey {
-            layer: m.layer,
-            order: key,
-            source: RunSource::Mesh(i as u32),
-            untonemapped: false,
-            instance: u32::MAX,
+        set.shared.push(Shared {
+            key: SortKey {
+                layer: m.layer,
+                order: if m.key.is_finite() { m.key } else { 0.0 },
+                source: RunSource::Mesh(i as u32),
+                untonemapped: false,
+                seq: take(&mut seq),
+            },
+            owner: Owner::All,
+            kind: Kind::Mesh,
+            slot: u32::MAX,
         });
     }
-    let sprites = keyed.len() as u32 - shadow_count - mesh_count - gpu_count + sprite_boards;
-    let after_sprites = keyed.len() as u32;
     // The glyph atlas's page sides by tier, for the glyphs' texels.
     let sides = {
         let atlas = scene.ui.glyphs.lock().unwrap_or_else(|e| e.into_inner());
@@ -560,7 +683,6 @@ pub(crate) fn build(
         // every glyph anchored there, its corner the anchor's offset; a
         // billboard sorting with the transparent meshes.
         let facing = map_get(&text_facing, idx).map_or(SpriteFacing::None, |t| t.facing);
-        let depth = eye.depth(text.position);
         for g in &text.glyphs {
             let [l, b, r, t] = g.rect;
             if r <= l || t <= b {
@@ -604,42 +726,192 @@ pub(crate) fn build(
                 outline_color: [0; 4],
             };
             if facing == SpriteFacing::None {
-                let slot = raw_instances.len() as u32;
-                raw_instances.push(inst);
-                keyed.push(SpriteKey {
+                let key = SortKey {
                     layer: text.layer,
                     order: 0.0,
                     source,
                     untonemapped: false,
-                    instance: slot,
-                });
+                    seq: take(&mut seq),
+                };
+                share(&mut set, &mut raw, key, Owner::All, Kind::Glyph, inst);
             } else if size[0].abs() > 1e-6 && size[1].abs() > 1e-6 {
                 inst.position_rotation[0] = origin.x;
                 inst.position_rotation[1] = origin.y;
                 inst.size_anchor[2] = -corner.x / size[0];
                 inst.size_anchor[3] = -corner.y / size[1];
                 inst.facing = facing_code(facing);
-                boards.push((depth, text.layer, source, inst));
+                set.boards.push(Board {
+                    owner: Owner::All,
+                    at: text.position,
+                    layer: text.layer,
+                    source,
+                    inst,
+                    glyph: true,
+                });
             }
         }
     }
-    let glyphs = keyed.len() as u32 - after_sprites + boards.len() as u32 - sprite_boards;
-    // Stable: within a (layer, order, source, tone) run, submission order is kept.
-    let cmp_key = |a: &SpriteKey, b: &SpriteKey| {
-        a.layer
-            .cmp(&b.layer)
-            .then(a.order.total_cmp(&b.order))
-            .then(a.source.cmp(&b.source))
-            .then(a.untonemapped.cmp(&b.untonemapped))
+    // The shared section into the buffer, sorted.
+    if !set
+        .shared
+        .is_sorted_by(|a, b| cmp_key(&a.key, &b.key).is_le())
+    {
+        og_core::sort::sort_by(&mut set.shared, |a, b| cmp_key(&a.key, &b.key));
+    }
+    instances.reserve(raw.len() + glowing.len());
+    for item in &mut set.shared {
+        if item.slot != u32::MAX {
+            let at = instances.len() as u32;
+            instances.push(raw[item.slot as usize]);
+            item.slot = at;
+        }
+    }
+    // The glowing ones by texture or array (additive, so order does not
+    // matter; a stable sort keeps the plain textures' order as before).
+    if !glowing.is_sorted_by_key(|(source, ..)| *source) {
+        og_core::sort::sort_by_key(&mut glowing, |(source, ..)| *source);
+    }
+    for (source, owner, inst) in glowing {
+        set.glow.push((source, owner, instances.len() as u32));
+        instances.push(inst);
+    }
+    Ok(set)
+}
+
+/// The next submission place.
+fn take(seq: &mut u32) -> u32 {
+    *seq += 1;
+    *seq - 1
+}
+
+/// A scene sprite as a pass sees it: left out by its layers, outside the
+/// eye's frustum, or drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Seen {
+    Masked,
+    Culled,
+    Drawn,
+}
+
+/// A pass's 2D batch from the frame's shared [`SpriteSet`]: runs over its
+/// sorted section and its glowing ones (a run per range of what the pass
+/// draws), with the tile layers and the layered strips placed before the
+/// sprites of their layer; what depends on the eye (faced sprites keyed by
+/// depth, billboards and their shadows, tiles on the CPU) is appended to
+/// `instances` for this pass. `array_layers` and `lit` are [`prepare`]'s;
+/// `view` culls tile chunks and places their repeats (orthographic
+/// cameras), the eye's frustum culls them on every camera. `mask` is the
+/// camera's three.js layer mask: a world sprite or 2D particle whose own
+/// ([`RenderScene::sprite_layers`], [`ExtraSprite::layers`]) shares no bit
+/// with it is left out, with its shadow and glow (`views.rs`). A faced
+/// sprite ([`RenderScene::sprite_facing`]) is keyed back to front from
+/// `eye` unless it has a key of its own. A sprite whose bounds miss the
+/// eye's frustum is left out (its glow too, not its drop shadow). With
+/// `seen` (the cull record's, per scene sprite), what it made of each.
+/// Its draws are those a sort of everything it draws by (layer, order,
+/// source, tone), ties in submission order, gives.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn select(
+    set: &SpriteSet,
+    scene: &RenderScene,
+    array_layers: impl Fn(TextureArrayHandle) -> Option<u32>,
+    gpu: (&[crate::particles_gpu::SpriteSystem], &mut GpuSprites),
+    lit: impl Fn(i32, u32) -> f32,
+    view: Option<ViewRect>,
+    strips: &[LayeredStrip],
+    mask: u32,
+    eye: &SpriteEye,
+    mut seen: Option<&mut [crate::Culled]>,
+    instances: &mut Vec<SpriteInstance>,
+) -> Result<SpriteFrame, RenderError> {
+    if let Some((_, e)) = set.errors.iter().find(|(layers, _)| layers & mask != 0) {
+        return Err(e.clone());
+    }
+    let mut verdict = |i: usize, c: crate::Culled| {
+        if let Some(v) = seen.as_deref_mut().and_then(|s| s.get_mut(i)) {
+            *v = c;
+        }
     };
-    if !keyed.is_sorted_by(|a, b| cmp_key(a, b).is_le()) {
-        og_core::sort::sort_by(&mut keyed, cmp_key);
+    let mut culled = 0u32;
+    let sprites_seen: Vec<Seen> = set
+        .masks
+        .iter()
+        .zip(&set.bounds)
+        .enumerate()
+        .map(|(i, (&m, bounds))| {
+            if m & mask == 0 {
+                verdict(i, crate::Culled::Layer);
+                return Seen::Masked;
+            }
+            let Some((at, radius)) = *bounds else {
+                verdict(i, crate::Culled::Empty);
+                return Seen::Drawn;
+            };
+            if let Some(frustum) = eye.frustum
+                && !frustum.intersects_sphere(at, radius)
+            {
+                verdict(i, crate::Culled::OutsideView);
+                culled += 1;
+                return Seen::Culled;
+            }
+            verdict(i, crate::Culled::Drawn);
+            Seen::Drawn
+        })
+        .collect();
+    let draws = |owner: Owner| match owner {
+        Owner::Sprite(i) => sprites_seen[i as usize] == Seen::Drawn,
+        Owner::ShadowOf(i) => sprites_seen[i as usize] != Seen::Masked,
+        Owner::Layers(m) => m & mask != 0,
+        Owner::All => true,
+    };
+    // What this pass places itself: faced sprites by their depth, and the
+    // 2D particles simulated in compute (`GpuSprites`), sorted.
+    enum Placed {
+        Local(usize),
+        Particles(u32),
+    }
+    let mut placed: Vec<(SortKey, Placed)> = Vec::new();
+    for (k, l) in set.locals.iter().enumerate() {
+        if draws(l.owner) {
+            let key = SortKey {
+                order: -eye.depth(l.at),
+                ..l.key
+            };
+            placed.push((key, Placed::Local(k)));
+        }
+    }
+    let (gpu_systems, gpu_sprites) = gpu;
+    let mut gpu_glow: Vec<u32> = Vec::new();
+    for (i, g) in gpu_systems.iter().enumerate() {
+        if g.layers & mask == 0 {
+            continue;
+        }
+        let k = gpu_sprites.take(i, g, lit(g.layer, 1));
+        if let RunSource::Array(_, a) = gpu_sprites.ranges[k as usize].source {
+            array_layers(a).ok_or_else(|| {
+                RenderError::InvalidHandle(format!("a 2D particle's texture array {}", a.index()))
+            })?;
+        }
+        let key = SortKey {
+            layer: g.layer,
+            order: 0.0,
+            source: RunSource::Particles(k),
+            untonemapped: false,
+            seq: set.gpu_seq + i as u32,
+        };
+        placed.push((key, Placed::Particles(k)));
+        if g.glow > 0.0 {
+            gpu_glow.push(k);
+        }
+    }
+    if !placed.is_sorted_by(|a, b| cmp_key(&a.0, &b.0).is_le()) {
+        og_core::sort::sort_by(&mut placed, |a, b| cmp_key(&a.0, &b.0));
     }
     // Tile layers and layered strips, each before the sprites of its layer
     // (tiles first), in submission order within a layer.
     let mut under: Vec<(i32, u8, usize)> = Vec::new();
     for (i, t) in scene.sprite.tile_layers.iter().enumerate() {
-        if t.texture.index() >= texture_count {
+        if t.texture.index() >= set.texture_count {
             return Err(RenderError::InvalidHandle(format!(
                 "tile layer {i}: texture {}",
                 t.texture.index()
@@ -652,9 +924,6 @@ pub(crate) fn build(
     }
     og_core::sort::sort_by_key(&mut under, |u| (u.0, u.1));
     let mut runs: Vec<SpriteRun> = Vec::new();
-    let mut instances: Vec<SpriteInstance> = Vec::with_capacity(
-        raw_instances.len() + board_shadows.len() + boards.len() + glowing.len(),
-    );
     let push = |runs: &mut Vec<SpriteRun>,
                 source: RunSource,
                 tone_mapped: bool,
@@ -696,6 +965,7 @@ pub(crate) fn build(
                 let (q, c) = tile_instances(
                     layer,
                     view,
+                    eye.frustum,
                     if layer.lit {
                         lit(layer.layer, layer.light_mask)
                     } else {
@@ -732,69 +1002,116 @@ pub(crate) fn build(
             *next_under += 1;
         }
     };
-    for k in keyed {
-        place_under(k.layer, &mut instances, &mut runs, &mut next_under);
-        if let RunSource::Mesh(i) = k.source {
-            let (first, count) = mesh_ranges[i as usize];
-            push(&mut runs, k.source, true, first, count);
-            continue;
+    // The shared section and what this pass placed, merged in key order.
+    let (mut sprites, mut glyphs) = (0u32, 0u32);
+    let (mut a, mut b) = (0usize, 0usize);
+    loop {
+        while a < set.shared.len() && !draws(set.shared[a].owner) {
+            a += 1;
         }
-        if let RunSource::Particles(p) = k.source {
-            let r = &gpu_sprites.ranges[p as usize];
-            push(&mut runs, k.source, true, r.first, r.count);
-            continue;
+        let shared = match (a < set.shared.len(), b < placed.len()) {
+            (false, false) => break,
+            (true, false) => true,
+            (false, true) => false,
+            (true, true) => cmp_key(&set.shared[a].key, &placed[b].0).is_lt(),
+        };
+        if shared {
+            let item = set.shared[a];
+            a += 1;
+            place_under(item.key.layer, instances, &mut runs, &mut next_under);
+            match item.kind {
+                Kind::Mesh => {
+                    let RunSource::Mesh(i) = item.key.source else {
+                        unreachable!("a mesh's source")
+                    };
+                    let (first, count) = set.mesh_ranges[i as usize];
+                    push(&mut runs, item.key.source, true, first, count);
+                    continue;
+                }
+                Kind::Sprite => sprites += 1,
+                Kind::Glyph => glyphs += 1,
+                Kind::Shadow => {}
+            }
+            push(
+                &mut runs,
+                item.key.source,
+                !item.key.untonemapped,
+                item.slot,
+                1,
+            );
+        } else {
+            let (key, what) = &placed[b];
+            b += 1;
+            place_under(key.layer, instances, &mut runs, &mut next_under);
+            match *what {
+                Placed::Particles(p) => {
+                    let r = &gpu_sprites.ranges[p as usize];
+                    push(&mut runs, key.source, true, r.first, r.count);
+                }
+                Placed::Local(k) => {
+                    sprites += 1;
+                    let index = instances.len() as u32;
+                    instances.push(set.locals[k].inst);
+                    push(&mut runs, key.source, !key.untonemapped, index, 1);
+                }
+            }
         }
-        let index = instances.len() as u32;
-        instances.push(raw_instances[k.instance as usize]);
-        push(&mut runs, k.source, !k.untonemapped, index, 1);
     }
-    place_under(i32::MAX, &mut instances, &mut runs, &mut next_under);
+    place_under(i32::MAX, instances, &mut runs, &mut next_under);
     // The billboards' shadows, then the billboards far to near (ties by
     // layer, then as submitted), after the layer runs in the buffer.
     let mut billboard_shadows: Vec<SpriteRun> = Vec::new();
-    for (source, inst) in board_shadows {
-        let index = instances.len() as u32;
-        instances.push(inst);
-        push(&mut billboard_shadows, source, true, index, 1);
+    for &(owner, source, inst) in &set.board_shadows {
+        if draws(owner) {
+            let index = instances.len() as u32;
+            instances.push(inst);
+            push(&mut billboard_shadows, source, true, index, 1);
+        }
     }
-    let cmp_board = |a: &(f32, i32, RunSource, SpriteInstance),
-                     b: &(f32, i32, RunSource, SpriteInstance)| {
-        b.0.total_cmp(&a.0).then(a.1.cmp(&b.1))
-    };
+    let mut boards: Vec<(f32, i32, &Board)> = Vec::new();
+    for board in &set.boards {
+        if draws(board.owner) {
+            match board.glyph {
+                true => glyphs += 1,
+                false => sprites += 1,
+            }
+            boards.push((eye.depth(board.at), board.layer, board));
+        }
+    }
+    let cmp_board =
+        |a: &(f32, i32, &Board), b: &(f32, i32, &Board)| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1));
     if !boards.is_sorted_by(|a, b| cmp_board(a, b).is_le()) {
         og_core::sort::sort_by(&mut boards, cmp_board);
     }
     let mut billboards: Vec<(f32, SpriteRun)> = Vec::with_capacity(boards.len());
-    for (depth, _, source, inst) in boards {
+    for (depth, _, board) in boards {
         billboards.push((
             depth,
             SpriteRun {
-                source,
+                source: board.source,
                 first: instances.len() as u32,
                 count: 1,
                 tone_mapped: true,
             },
         ));
-        instances.push(inst);
+        instances.push(board.inst);
     }
-    // The glow pass: by texture or array (additive, so order does not
-    // matter; a stable sort keeps the plain textures' order as before).
-    if !glowing.is_sorted_by_key(|(source, _)| *source) {
-        og_core::sort::sort_by_key(&mut glowing, |(source, _)| *source);
-    }
+    // The glow pass: the shared glowing ones this pass draws, a run per
+    // range of one source.
     let mut glow_runs: Vec<SpriteRun> = Vec::new();
-    for (source, inst) in glowing {
-        let index = instances.len() as u32;
+    for &(source, owner, slot) in &set.glow {
+        if !draws(owner) {
+            continue;
+        }
         match glow_runs.last_mut() {
-            Some(run) if run.source == source => run.count += 1,
+            Some(run) if run.source == source && run.first + run.count == slot => run.count += 1,
             _ => glow_runs.push(SpriteRun {
                 source,
-                first: index,
+                first: slot,
                 count: 1,
                 tone_mapped: true,
             }),
         }
-        instances.push(inst);
     }
     // The glowing 2D particles simulated in compute: their ranges again.
     for k in gpu_glow {
@@ -808,7 +1125,6 @@ pub(crate) fn build(
     }
     let untonemapped = runs.iter().any(|r| !r.tone_mapped);
     Ok(SpriteFrame {
-        instances,
         runs,
         untonemapped,
         glow_runs,

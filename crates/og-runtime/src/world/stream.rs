@@ -235,6 +235,7 @@ pub(crate) fn forget_bundle(eng: &Engine, bundle: usize) {
     for name in &names {
         s.slots.remove(name);
         s.pending_upgrades.remove(name);
+        s.queued_textures.remove(name);
         s.scenes.remove(name);
     }
     s.groups.retain(|g| g.bundle != bundle);
@@ -341,6 +342,9 @@ pub(crate) struct Streams {
     /// across ticks while textures finish transcoding, so models are never
     /// decoded more than once per load.
     pending_upgrades: BTreeMap<String, Vec<residency::PendingSlot>>,
+    /// Per group name not yet put in place, its pack's textures read out
+    /// once and asked after each tick until none is being prepared.
+    queued_textures: BTreeMap<String, Vec<og_bundle::runtime::CookedTexture>>,
     /// Assets of unloaded groups the frame still used when their group
     /// unloaded, let go once unused.
     retained: Vec<Retained>,

@@ -103,6 +103,9 @@ struct Lobes {
   curvature: f32,             // the surface's curvature here (1 / m)
   through: vec3<f32>,         // what comes through from the far side (0: nothing: no thickness)
   thickness: f32,             // how far off the far side is (m): 0 lets nothing through
+  // The base lobe's multi-scattering compensation (lighting.wgsl
+  // multiscatter), one for every light.
+  multiscatter: vec3<f32>,
 };
 
 // How far towards a light a subsurface material's shadow is read: light
@@ -265,9 +268,7 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, v: vec3<f32>, l: vec
     let a = s.roughness * s.roughness;
     spec = f * d_ggx(n_dot_h, a) * v_ggx(n_dot_v, n_dot_ls, a);
   }
-  let dfg = textureSampleLevel(brdf_lut, ibl_sampler, vec2<f32>(n_dot_v, s.roughness), 0.0).rg;
-  let ess = max(dfg.x + dfg.y, 1e-4);
-  spec *= vec3<f32>(1.0) + s.f0 * (1.0 / ess - 1.0);
+  spec *= k.multiscatter;
   var o: Shade;
   // The light's falloff: the cosine, spread past the terminator where the
   // light scatters under the surface.
@@ -323,19 +324,21 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, v: vec3<f32>, l: vec
   return o;
 }
 
+// The sun's disc (lighting.wgsl SUN_RADIUS), as lighting.wgsl's brdf.
 fn physical_brdf(s: Surface, k: Lobes, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> Shade {
-  return physical_source_brdf(s, k, n, v, l, l, 0.0);
+  return physical_source_brdf(s, k, n, v, l, l, SUN_RADIUS);
 }
 
-// A point or spot light, as pbr.wgsl's local_light.
-fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, receives: bool) -> Shade {
+// A point or spot light, as pbr.wgsl's local_light: shaded along `n`, its
+// shadow looked up along the geometric normal `geo`.
+fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, receives: bool) -> Shade {
   var o: Shade;
   o.diffuse = vec3<f32>(0.0);
   o.specular = vec3<f32>(0.0);
   if (light.color_kind.w < -0.5) {
     // A rect light (area.wgsl) on the base lobes.
     let a = area_shade(light, s, p, n, v);
-    let shadow = select(1.0, rect_shadow(light, p, leaf_shadow_normal(s, n, light.position_range.xyz - p)), receives);
+    let shadow = select(1.0, rect_shadow(light, p, leaf_shadow_normal(s, geo, light.position_range.xyz - p)), receives);
     o.diffuse = a.diffuse * shadow;
     o.specular = a.specular * shadow;
     return o;
@@ -344,7 +347,7 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
   if (!r.lit) { return o; }
   var radiance = r.radiance;
   if (receives) {
-    radiance *= local_shadow(light, p + r.l * subsurface_reach(k), leaf_shadow_normal(s, n, r.l));
+    radiance *= local_shadow(light, p + r.l * subsurface_reach(k), leaf_shadow_normal(s, geo, r.l));
     // The screen's contact shadow is the surface's own past the terminator.
     if (max(k.subsurface, k.hair) <= 0.0 || dot(n, r.l) > 0.0) { radiance *= contact_shadow(light, frag); }
   }
@@ -449,47 +452,91 @@ struct TransmissionHit {
   normal: vec3<f32>,
   uv: vec2<f32>,
   confidence: f32,
+  // Where on the screen the iterate nearest the depths there lies, when
+  // one did (`guessed` 1) however far: what a ray the iterations did not
+  // settle (one passing behind an edge, where the screen holds no hit)
+  // shows instead, so it continues its neighbours that settled.
+  guess: vec2<f32>,
+  guessed: f32,
 };
 
-// Interpolate only samples of this instance. Nearest-neighbour exits
-// quantize the bent ray between adjacent tangent planes, producing
-// isolated fallback pixels on smooth volumes.
-fn transmission_surface(uv: vec2<f32>, volume: u32) -> TransmissionHit {
+// The surface under `uv`, interpolated over the 2 x 2 texels around it:
+// the instance's own exit (`volume`, its captured normals), or with
+// `volume` 0 the opaque scene behind, whose plane comes from its depths.
+// Nearest-neighbour exits quantize the bent ray between adjacent tangent
+// planes, producing isolated fallback pixels on smooth volumes. Across an
+// edge of the opaque scene the four texels lie on two surfaces, and their
+// blend is neither (a plane tilted between them, which the ray's Newton
+// steps chase from pixel to pixel into a staircase): only the texels on
+// the surface nearest `ray_depth` (the ray's view depth there) are kept,
+// and where they are not all four, its plane is taken across the view, so
+// the step lands where the ray reaches that surface's depth.
+fn transmission_surface(uv: vec2<f32>, volume: u32, ray_depth: f32) -> TransmissionHit {
   var hit: TransmissionHit;
   let size = vec2<f32>(textureDimensions(volume_tex));
   let pixel = uv * size - 0.5;
   let base = floor(pixel);
   let fraction = fract(pixel);
+  var depths = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
+  var datas = array<vec4<u32>, 4>();
+  var nearest = 3.4e38;
+  var near_depth = 0.0;
+  for (var k = 0u; k < 4u; k++) {
+    let sample_uv = (base + vec2<f32>(f32(k & 1u), f32(k >> 1u)) + 0.5) / size;
+    let data = transmission_data(sample_uv);
+    datas[k] = data;
+    var depth = bitcast<f32>(select(data.y, data.w, volume == 0u));
+    if ((volume != 0u && data.z != volume) || depth <= 0.0 || depth >= 1e8) { depth = 0.0; }
+    depths[k] = depth;
+    if (depth > 0.0 && abs(depth - ray_depth) < nearest) {
+      nearest = abs(depth - ray_depth);
+      near_depth = depth;
+    }
+  }
+  // One surface: within 4 % of the nearest texel's depth (a floor seen
+  // two degrees from grazing steps that much from texel to texel).
+  let tolerance = 0.04 * near_depth;
   var weight = 0.0;
+  var kept = 0u;
   var dx = vec3<f32>(0.0);
   var dy = vec3<f32>(0.0);
-  for (var y = 0u; y < 2u; y++) {
-    for (var x = 0u; x < 2u; x++) {
-      let sample_uv = (base + vec2<f32>(f32(x), f32(y)) + 0.5) / size;
-      let data = transmission_data(sample_uv);
-      if (volume != 0u && data.z != volume) { continue; }
-      let depth = bitcast<f32>(select(data.y, data.w, volume == 0u));
-      if (depth <= 0.0 || depth >= 1e8) { continue; }
-      let wx = select(1.0 - fraction.x, fraction.x, x == 1u);
-      let wy = select(1.0 - fraction.y, fraction.y, y == 1u);
-      let w = wx * wy;
-      let point = transmission_point(sample_uv, depth);
-      hit.point += point * w;
-      if (volume != 0u) {
-        hit.normal += oct_decode(unpack2x16snorm(data.x)) * w;
-      }
-      dx += point * select(-1.0, 1.0, x == 1u) * wy;
-      dy += point * select(-1.0, 1.0, y == 1u) * wx;
-      weight += w;
+  for (var k = 0u; k < 4u; k++) {
+    let depth = depths[k];
+    if (depth <= 0.0 || (volume == 0u && abs(depth - near_depth) > tolerance)) { continue; }
+    let x = k & 1u;
+    let y = k >> 1u;
+    let sample_uv = (base + vec2<f32>(f32(x), f32(y)) + 0.5) / size;
+    let wx = select(1.0 - fraction.x, fraction.x, x == 1u);
+    let wy = select(1.0 - fraction.y, fraction.y, y == 1u);
+    let w = wx * wy;
+    let point = transmission_point(sample_uv, depth);
+    hit.point += point * w;
+    if (volume != 0u) {
+      hit.normal += oct_decode(unpack2x16snorm(datas[k].x)) * w;
     }
+    dx += point * select(-1.0, 1.0, x == 1u) * wy;
+    dy += point * select(-1.0, 1.0, y == 1u) * wx;
+    weight += w;
+    kept += 1u;
   }
   if (weight > 0.0) {
     hit.point /= weight;
-    if (volume == 0u) { hit.normal = cross(dx, dy); }
+    if (volume == 0u) {
+      hit.normal = select(frame.view_forward.xyz, cross(dx, dy), kept == 4u);
+      // The opaque scene is whole wherever a texel was kept: an edge's
+      // other side is a miss for this surface, not a weaker hit.
+      hit.confidence = 1.0;
+    } else {
+      hit.confidence = smoothstep(0.0, 1.0, weight);
+    }
     hit.normal = normalize(hit.normal);
-    hit.confidence = smoothstep(0.0, 1.0, weight);
   }
   return hit;
+}
+
+// The view depth of world point `p`.
+fn transmission_depth(p: vec3<f32>) -> f32 {
+  return dot(p - frame.view_pos.xyz, frame.view_forward.xyz);
 }
 
 // Tangent-plane Newton iterations: Mayer, Assarsson & Sintorn,
@@ -503,7 +550,8 @@ fn transmission_hit(origin: vec3<f32>, direction: vec3<f32>, seed: vec3<f32>, vo
   let texel = 1.0 / vec2<f32>(textureDimensions(volume_tex));
   let projected = transmission_uv(point);
   if (!transmission_on_screen(projected)) { return hit; }
-  var surface = transmission_surface(projected.xy, volume);
+  var surface = transmission_surface(projected.xy, volume, transmission_depth(point));
+  var nearest = 0.0;
   for (var i = 0u; i < 4u; i++) {
     if (surface.confidence == 0.0) { return hit; }
     let normal = surface.normal;
@@ -516,11 +564,16 @@ fn transmission_hit(origin: vec3<f32>, direction: vec3<f32>, seed: vec3<f32>, vo
     if (!transmission_on_screen(next)) { return hit; }
     // Validate the predicted intersection itself, not how far Newton's
     // last step travelled. A large accurate step is still a good hit.
-    let measured = transmission_surface(next.xy, volume);
+    let ray_depth = transmission_depth(point);
+    let measured = transmission_surface(next.xy, volume, ray_depth);
     if (measured.confidence == 0.0) { return hit; }
-    let measured_depth = dot(measured.point - frame.view_pos.xyz, frame.view_forward.xyz);
-    let ray_depth = dot(point - frame.view_pos.xyz, frame.view_forward.xyz);
+    let measured_depth = transmission_depth(measured.point);
     let residual = abs(ray_depth - measured_depth) / max(abs(measured_depth) * texel.y, 1e-4);
+    if (hit.guessed == 0.0 || residual < nearest) {
+      nearest = residual;
+      hit.guess = next.xy;
+      hit.guessed = 1.0;
+    }
     let edge = min(next.xy, vec2<f32>(1.0) - next.xy) / texel;
     let confidence = measured.confidence * smoothstep(0.0, 2.0, min(edge.x, edge.y))
                    * (1.0 - smoothstep(0.25, 2.0, residual))
@@ -758,7 +811,12 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   let weathered = weather_surface_at(s, n, geo_n, in.world_pos, select(0.2 + 0.6 * maps.b, 0.5, material.flags.y < 0.0), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, in.moves != 0u));
   s = weathered.s;
   n = weathered.n;
-  s.roughness = specular_aa(n, s.roughness, dpdxFine(n), dpdyFine(n));
+  // Specular antialiasing by the geometric normal's change (lighting.wgsl
+  // specular_aa, as pbr_fs.wgsl's): none on a flat-shaded face.
+  let flat_face = (mode & 1u) != 0u;
+  let dnx = select(dpdxFine(n_vertex), vec3<f32>(0.0), flat_face);
+  let dny = select(dpdyFine(n_vertex), vec3<f32>(0.0), flat_face);
+  s.roughness = specular_aa(s.roughness, dnx, dny);
   s.coat = material.coat.x * coat_maps.r;
   s.coat_roughness = clamp(material.coat.y * coat_maps.g, 0.04, 1.0);
   s.coat_normal = geo_n;
@@ -768,7 +826,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     map = vec3<f32>(map.xy * physical.coat.xy, map.z);
     s.coat_normal = normalize(tbn * map) * face;
   }
-  s.coat_roughness = specular_aa(s.coat_normal, s.coat_roughness, dpdxFine(s.coat_normal), dpdyFine(s.coat_normal));
+  s.coat_roughness = specular_aa(s.coat_roughness, dnx, dny);
   let n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
 
   var k: Lobes;
@@ -820,6 +878,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   // (`thickness` is in the mesh's own units: by its scale, the mean of the three.)
   k.thickness = select(0.0, physical.transmission.y * coat_maps.a * dot(in.scale, vec3<f32>(1.0 / 3.0)), k.subsurface > 0.0 || k.hair > 0.0);
   k.through = select(vec3<f32>(0.0), subsurface_through(k.thickness, k.scatter), k.thickness > 0.0);
+  k.multiscatter = multiscatter(s.f0, n_dot_v, s.roughness);
 
   // The directional light.
   let l = normalize(frame.light_dir.xyz);
@@ -828,7 +887,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   let shadowed = frame.light_dir.w > 0.5 && receives;
   var shadow = 1.0;
   if (shadowed && (n_dot_l > 0.0 || s.translucency > 0.0 || k.subsurface > 0.0 || k.hair > 0.0)) {
-    shadow = cascade_shadow(in.world_pos + l * subsurface_reach(k), leaf_shadow_normal(s, geo_n, l), abs(dot(n, l)));
+    shadow = cascade_shadow(in.world_pos + l * subsurface_reach(k), leaf_shadow_normal(s, geo_n, l), abs(dot(geo_n, l)));
     if (n_dot_l > 0.0) { shadow *= sun_contact(in.clip.xy); }
   }
   let sun = physical_brdf(s, k, n, v, l);
@@ -860,7 +919,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   // (probes.rs), which has no clusters (pbr_fs.wgsl).
   let lights = frame_lights(in.clip.xy, in.world_pos);
   for (var c = 0u; c < lights.y; c++) {
-    let o = physical_local(frame_light(lights, c), s, k, in.world_pos, n, v, in.clip.xy, receives);
+    let o = physical_local(frame_light(lights, c), s, k, in.world_pos, n, geo_n, v, in.clip.xy, receives);
     diffuse += o.diffuse;
     specular += o.specular;
   }
@@ -873,7 +932,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     let w = 1.0 - k.anisotropy * (1.0 - s.roughness);
     bent = normalize(mix(across, n, w * w * w * w));
   }
-  let at = ShadeAt(in.world_pos, n, v, in.clip.xy, EFFECTS, !oit_pass && (mode & 4u) == 0u, styled);
+  let at = ShadeAt(in.world_pos, n, geo_n, v, in.clip.xy, EFFECTS, !oit_pass && (mode & 4u) == 0u, styled);
   let around = surface_gather(at, bent, n, s.roughness);
   let irradiance = around.irradiance;
   let prefiltered = around.prefiltered;
@@ -901,8 +960,9 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   if (material.coat.x > 0.0) {
     let c_dot_v = max(dot(s.coat_normal, v), 1e-4);
     let rc = normalize(mix(reflect(-v, s.coat_normal), s.coat_normal, s.coat_roughness * s.coat_roughness));
-    let coat_gi = gi_sample_at(in.world_pos, s.coat_normal);
-    var coat_env = surface_reflected(reflected_light(rc, in.world_pos, s.coat_roughness * frame.params.y) * frame.params.x, at, rc, s.coat_roughness, coat_gi);
+    // The base's gather, evaluated along the coat's ray.
+    let coat_gi = around.gi;
+    var coat_env = surface_reflected(reflected_light(rc, in.world_pos, prefilter_lod(s.coat_roughness)) * frame.params.x, at, rc, s.coat_roughness, coat_gi);
     if (at.opaque) { coat_env = ssr_reflected(coat_env, in.world_pos, in.clip.xy); }
     let coat_lut = textureSampleLevel(brdf_lut, ibl_sampler, vec2<f32>(c_dot_v, s.coat_roughness), 0.0).rg;
     let coat_f = (0.04 * coat_lut.x + coat_lut.y) * s.coat;
@@ -947,7 +1007,8 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     let width = f32(textureDimensions(transmission_tex).x);
     let lod = log2(width) * s.roughness * clamp(ior * 2.0 - 2.0, 0.0, 1.0);
     var path = length(ray);
-    let fallback_path = path;
+    var fallback_path = path;
+    var fallback_uv = uv;
     let absorption = max(physical.attenuation.rgb, vec3<f32>(1e-4));
     var confidence = 0.0;
     var opaque_uv = uv;
@@ -969,6 +1030,10 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
             opaque_uv = opaque_hit.uv;
             opaque_confidence = opaque_hit.confidence;
           }
+          if (opaque_hit.guessed > 0.0) {
+            fallback_uv = opaque_hit.guess;
+            fallback_path = path;
+          }
         } else {
           // Total internal reflection at the exit face: bounce internally into
           // the prefiltered environment rather than returning black.
@@ -988,7 +1053,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     var radiance = vec3<f32>(0.0);
     if (confidence > 0.0 && (opaque_confidence > 0.0 || tir)) {
       if (tir) {
-        radiance = reflected_light(tir_dir, in.world_pos, s.roughness * frame.params.y) * frame.params.x;
+        radiance = reflected_light(tir_dir, in.world_pos, prefilter_lod(s.roughness)) * frame.params.x;
       } else if (disp > 0.0) {
         let shift = (opaque_uv - base_uv) * disp_scale;
         let uv_r = clamp(opaque_uv - shift, vec2<f32>(0.0), vec2<f32>(1.0));
@@ -1003,16 +1068,23 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     }
     // A confident geometric result replaces the authored approximation
     // completely. Only sample that second bicubic footprint in its blend
-    // region or where the measured exit/opaque scene is unavailable.
+    // region or where the measured exit/opaque scene is unavailable. Where
+    // the ray left the volume but met nothing the screen settles, it shows
+    // where its iterations came nearest (`guess`); else the authored
+    // approximation. Either is a place near, not at, what the ray meets:
+    // where a volume's exit was traced, read blurred (a sixth of the
+    // frame's mip chain at least), so the two blend without a seam and a
+    // pixel that failed does not stand out from its neighbours.
     if (confidence < 1.0) {
       var fallback = vec3<f32>(0.0);
+      let fallback_lod = select(lod, max(lod, 0.25 * log2(width)), physical.transmission.y > 0.0);
       if (disp > 0.0) {
-        let shift = (uv - base_uv) * disp_scale;
-        let uv_r = clamp(uv - shift, vec2<f32>(0.0), vec2<f32>(1.0));
-        let uv_b = clamp(uv + shift, vec2<f32>(0.0), vec2<f32>(1.0));
-        fallback = vec3<f32>(scene_behind(uv_r, lod).r, scene_behind(uv, lod).g, scene_behind(uv_b, lod).b);
+        let shift = (fallback_uv - base_uv) * disp_scale;
+        let uv_r = clamp(fallback_uv - shift, vec2<f32>(0.0), vec2<f32>(1.0));
+        let uv_b = clamp(fallback_uv + shift, vec2<f32>(0.0), vec2<f32>(1.0));
+        fallback = vec3<f32>(scene_behind(uv_r, fallback_lod).r, scene_behind(fallback_uv, fallback_lod).g, scene_behind(uv_b, fallback_lod).b);
       } else {
-        fallback = scene_behind(uv, lod);
+        fallback = scene_behind(fallback_uv, fallback_lod);
       }
       if (physical.transmission.w > 0.0) {
         fallback *= pow(absorption, vec3<f32>(fallback_path / physical.transmission.w));
@@ -1052,5 +1124,5 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   if (frame.light_color.w > 0.5) {
     return vec4<f32>(cascade_tint(cascade_index(in.world_pos)) * 4.0, 1.0);
   }
-  return vec4<f32>(apply_fog(color, in.world_pos), alpha);
+  return vec4<f32>(apply_fog_as(color, in.world_pos, (mode & 4u) != 0u || physical.transmission.x > 0.0), alpha);
 }

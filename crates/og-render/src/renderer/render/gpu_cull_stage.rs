@@ -131,6 +131,9 @@ impl Renderer {
             lagged.unwrap_or_default(),
             copy_counts,
             content,
+            // A serial frame submits its passes one by one, before the
+            // copies of the draws' args would run.
+            super::settings::gpu_serial(self.frame_index),
         );
         let mut commands = vec![commands];
         // The clustered batches' culling, after GPU culling's (it

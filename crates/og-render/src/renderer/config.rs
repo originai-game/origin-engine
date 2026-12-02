@@ -164,9 +164,11 @@ impl Backend {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Antialias {
     /// None: every pixel is one sample.
-    #[default]
     Off,
-    /// The engine's default method: TAA.
+    /// The engine's default method: TAA ([`Antialias::FLAT`] in a 2D
+    /// project, which og-runtime resolves before it makes the renderer).
+    /// The default.
+    #[default]
     Tier,
     /// 4x MSAA (FXAA where the HDR format cannot be multisampled). Sharp
     /// sprites and text; no temporal blur.
@@ -174,8 +176,9 @@ pub enum Antialias {
     /// Temporal antialiasing: a sub-pixel jitter per frame and a
     /// reprojected, neighbourhood-clamped history. At native resolution
     /// the jitter cycles over eight frames; the 0.1 temporal blend takes
-    /// 44 updates to reduce its initial weight below 1%.
-    /// [`RenderDesc::taa_history`] and [`RenderDesc::taa_sharpen`] refine it.
+    /// 44 updates to reduce its initial weight below 1%. The history is
+    /// resampled with a Catmull-Rom filter, which keeps it sharp under
+    /// motion; [`RenderDesc::taa_sharpen`] sharpens after it.
     Taa,
     /// FXAA 3.11 (quality preset 12) over the tonemapped image, before the
     /// overlay: one full-screen pass, no extra samples and no history.
@@ -185,7 +188,11 @@ pub enum Antialias {
     /// neighbourhood blending before the overlay. No jitter or history.
     Smaa,
     /// SMAA temporal 2x: two morphologically filtered, jittered frames,
-    /// reprojected with TAA's motion vectors. Exclusive of TAA/TAAU.
+    /// reprojected with TAA's motion vectors, while the scene is drawn at
+    /// the output's size (or above it). Drawn smaller (a render scale
+    /// below 1), its two frames would reconstruct no pixel the scene was
+    /// not drawn at: the frame resolves as under [`Antialias::Taa`] then,
+    /// upscaled by [`crate::RenderQuality::upscaler`].
     SmaaT2x,
 }
 
@@ -195,10 +202,36 @@ impl Antialias {
     }
 }
 
+/// The temporal resolve a frame runs ([`crate::Renderer`]'s `temporal`):
+/// what its [`Antialias`] comes to at the size the scene is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TemporalResolve {
+    /// No history: the frame is its own.
+    Off,
+    /// TAA, or TAAU (or FSR) to the output's size from a smaller scene.
+    Taa,
+    /// SMAA T2x's blend of two jittered frames, at the scene's size.
+    SmaaT2x,
+}
+
+impl TemporalResolve {
+    /// What `antialias` resolves to; `upscaled`: the scene is drawn smaller
+    /// than the output, which only TAA's resolve reconstructs.
+    pub(crate) fn of(antialias: Antialias, upscaled: bool) -> TemporalResolve {
+        match antialias {
+            Antialias::Taa => TemporalResolve::Taa,
+            Antialias::SmaaT2x if upscaled => TemporalResolve::Taa,
+            Antialias::SmaaT2x => TemporalResolve::SmaaT2x,
+            _ => TemporalResolve::Off,
+        }
+    }
+}
+
 /// The temporal resolve under [`Antialias::Taa`] ([`crate::RenderQuality::upscaler`]):
 /// how the jittered frame, drawn at the render scale or at the output's
 /// size, becomes the output. Both read the same jitter, depth, motion
-/// vectors and OIT revealage, and write the same history, so switching
+/// vectors and reactive target (post/reactive.rs), and write the same
+/// history (and the same resolved view depth), so switching
 /// between them costs one frame of history and nothing else. A frame
 /// supersampled (render scale above 1) resolves with TAAU whatever this
 /// says. Ordered by cost, the cheaper first ([`crate::RenderQuality::capped`]
@@ -219,9 +252,10 @@ pub enum Upscaler {
     /// AMD FidelityFX Super Resolution 3.1's upscaler (post/fsr.rs, MIT):
     /// eight compute passes; Lanczos reconstruction, depth-based
     /// disocclusion, thin-feature locks, shading-change and luma-instability
-    /// detection and the OIT revealage as its reactive mask; RCAS for
-    /// [`RenderDesc::taa_sharpen`]. Core WebGPU only (no fp16, no subgroups),
-    /// so every host runs the same shaders.
+    /// detection and the frame's reactive target as its reactive mask; the tonemap's
+    /// sharpening at [`RenderDesc::taa_sharpen`] after it, as under TAAU.
+    /// Core WebGPU only (no fp16, no subgroups), so every host runs the
+    /// same shaders.
     Fsr3,
 }
 
@@ -265,19 +299,8 @@ pub enum DisplayOutput {
     Srgb,
 }
 
-/// How TAA reads its history ([`RenderDesc::taa_history`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum TaaHistory {
-    /// One bilinear tap: cheap, slightly blurred under motion.
-    #[default]
-    Bilinear,
-    /// Catmull-Rom over 4×4 texels in 9 bilinear taps: keeps the history
-    /// sharp when the camera moves (each frame resamples it).
-    CatmullRom,
-}
-
 /// How to create a [`Renderer`]. The default is a 1280x720 renderer on the
-/// platform's primary API with an sRGB RGBA8 output, no antialiasing, up to
+/// platform's primary API with an sRGB RGBA8 output, TAA, up to
 /// four 2048² shadow cascades (three drawn at the default quality) and BC/ASTC/ETC2 texture compression where the GPU
 /// has it. [`RenderDesc::mobile`] is the preset for phones.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -337,11 +360,11 @@ pub struct RenderDesc {
     /// hemispheres (two passes instead of six; [`PointShadows`]). `Auto`:
     /// cube.
     pub point_shadows: PointShadows,
-    /// With TAA: how the history is resampled ([`TaaHistory`]).
-    pub taa_history: TaaHistory,
-    /// With TAA: a sharpening pass after it, 0 (off, the default) to 1: a
-    /// clamped unsharp mask over the 4 neighbours that restores what the
-    /// history's blend softened, never past the neighbourhood's range.
+    /// With TAA (and FSR in its place): the tonemap's contrast-adaptive
+    /// sharpening after it, 0 (off, the default) to 1, over the 4
+    /// neighbours, restoring what the history's blend softened, never past
+    /// the neighbourhood's range. The stronger of it and
+    /// [`crate::PostEffects::sharpen`] applies.
     pub taa_sharpen: f32,
     /// How volumetric fog is drawn: `None` is the froxel grid (a compute
     /// pass); `Some(Raymarch)` marches each pixel's ray in the fragment
@@ -417,7 +440,7 @@ impl Default for RenderDesc {
             display_high_dynamic_range: None,
             paper_white_nits: 0.0,
             peak_nits: 0.0,
-            antialias: Antialias::Off,
+            antialias: Antialias::Tier,
             shadow_map_size: SHADOW_SIZE,
             shadow_cascades: MAX_CASCADES,
             texture_compression: TextureCompression::Auto,
@@ -426,7 +449,6 @@ impl Default for RenderDesc {
             without_downlevel: wgpu::DownlevelFlags::empty(),
             indirect_per_draw: false,
             point_shadows: PointShadows::Auto,
-            taa_history: TaaHistory::Bilinear,
             taa_sharpen: 0.0,
             volumetric: None,
             planar_reflections: 1,
@@ -637,12 +659,25 @@ pub enum RenderTarget<'a> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FrameStats {
     /// Draw calls across every pass (shadows, main, sky, sprites, post).
+    /// Under TAA the reactive target's marks (post/reactive.rs) add none
+    /// where the main pass carries the target beside the HDR one (the
+    /// device blends two targets each its own way): every draw marks it as
+    /// it draws. Elsewhere they are counted too: the pass of their own draws
+    /// each particle system, effect mesh, strip, billboard and added sprite
+    /// again, and one full-screen draw each for the OIT and half-resolution
+    /// marks.
     pub draw_calls: u32,
     /// Microseconds the frame spent on pipelines natively: making one it
     /// met for the first time, or waiting for one compiling on a worker
     /// thread (0 on the web, which times none). A lit feature turned on
     /// after the first frame never costs one.
     pub compile_wait_us: u32,
+    /// Microseconds the frame's thread was blocked on the display's
+    /// swapchain, with a clock: acquiring the surface's texture and
+    /// presenting it. A queue the GPU has not emptied (Fifo behind a late
+    /// GPU) blocks there, so this is the GPU's time, not the engine's work
+    /// (0 without a clock, offscreen and on the web, which blocks on none).
+    pub present_wait_us: u32,
     /// A pipeline made ahead of an instance still hidden
     /// ([`InstanceFx::reveal`] 0) is not ready yet (gpu/deferred.rs): the
     /// frame that first drew the instance now would go without it, so its
@@ -732,9 +767,14 @@ pub struct FrameStats {
     /// Decals drawn, and those beyond [`MAX_DECALS`].
     pub decals: u32,
     pub decals_dropped: u32,
-    /// 2D lights and occluders drawn.
+    /// 2D lights and occluders drawn, and those in view past
+    /// [`crate::MAX_LIGHTS_2D`] and [`crate::MAX_OCCLUDERS_2D`] (the
+    /// lights that light the screen least, the occluders farthest from
+    /// them; warned of once).
     pub lights_2d: u32,
     pub occluders_2d: u32,
+    pub lights_2d_dropped: u32,
+    pub occluders_2d_dropped: u32,
     /// Skinned instances drawn and the joints of the frame's palettes.
     pub skinned_instances: u32,
     pub joints: u32,

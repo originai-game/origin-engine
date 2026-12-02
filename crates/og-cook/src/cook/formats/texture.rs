@@ -15,6 +15,8 @@ use crate::format::{self, *};
 use crate::ktx2;
 use og_blob::BlobWriter;
 
+mod spread;
+
 /// A decoded source image.
 pub struct Image {
     pub width: u32,
@@ -68,6 +70,10 @@ pub fn decode(bytes: &[u8]) -> Result<Image, String> {
     if bytes.starts_with(super::model::ORM_PACK) {
         return super::model::decode_orm(bytes);
     }
+    // A material's roughness map made for its normal map's spread.
+    if bytes.starts_with(super::model::FLAT_PACK) {
+        return super::model::decode_flat(bytes);
+    }
     if bytes.starts_with(b"DDS ") {
         let dds = image_dds::ddsfile::Dds::read(bytes).map_err(|e| format!("DDS: {e}"))?;
         let rgba = image_dds::image_from_dds(&dds, 0).map_err(|e| format!("DDS: {e}"))?;
@@ -116,6 +122,9 @@ pub fn size(bytes: &[u8]) -> Option<(u32, u32)> {
     }
     if bytes.starts_with(super::model::ORM_PACK) {
         return super::model::orm_size(bytes);
+    }
+    if bytes.starts_with(super::model::FLAT_PACK) {
+        return super::model::flat_size(bytes);
     }
     image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
@@ -474,28 +483,32 @@ fn cutout_mips(img: &Image, srgb: bool) -> Vec<Image> {
     out
 }
 
+/// Per texel of a line `to` texels long over one `from` long: the source
+/// texels under it and the share of it each covers (an area filter), the
+/// footprints every mip chain here halves by.
+fn area_spans(from: usize, to: usize) -> Vec<Vec<(usize, f32)>> {
+    (0..to)
+        .map(|o| {
+            let lo = (o * from) as f32 / to as f32;
+            let hi = ((o + 1) * from) as f32 / to as f32;
+            let inv = 1.0 / (hi - lo);
+            (lo.floor() as usize..(hi.ceil() as usize).min(from))
+                .map(|i| {
+                    let a = (i as f32).max(lo);
+                    let b = ((i + 1) as f32).min(hi);
+                    (i, (b - a) * inv)
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// Renormalized tangent-space normal mip levels (levels 1..N) from an `RRRG`
 /// (`[X, X, X, Y]`) level-0 image. Each level averages unit 3D normals over the
 /// parent filter footprint, renormalizes to unit length, and re-packs `[X, X, X, Y]`
 /// so UASTC/ASTC4x4 dual-plane and BC5/EAC_RG11 stay unit-length across mips.
 #[cfg_attr(not(feature = "basis"), allow(dead_code))]
 fn normal_mips_rrrg(img: &Image) -> Vec<Image> {
-    let spans = |from: usize, to: usize| -> Vec<Vec<(usize, f32)>> {
-        (0..to)
-            .map(|o| {
-                let lo = (o * from) as f32 / to as f32;
-                let hi = ((o + 1) * from) as f32 / to as f32;
-                let inv = 1.0 / (hi - lo);
-                (lo.floor() as usize..(hi.ceil() as usize).min(from))
-                    .map(|i| {
-                        let a = (i as f32).max(lo);
-                        let b = ((i + 1) as f32).min(hi);
-                        (i, (b - a) * inv)
-                    })
-                    .collect()
-            })
-            .collect()
-    };
     let mut out = Vec::new();
     let (mut w, mut h) = (img.width as usize, img.height as usize);
     let mut px: Vec<[f32; 3]> = img
@@ -512,7 +525,7 @@ fn normal_mips_rrrg(img: &Image) -> Vec<Image> {
         .collect();
     while w > 1 || h > 1 {
         let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-        let (sx, sy) = (spans(w, nw), spans(h, nh));
+        let (sx, sy) = (area_spans(w, nw), area_spans(h, nh));
         let mut next = vec![[0.0f32; 3]; nw * nh];
         for (y, ry) in sy.iter().enumerate() {
             for (x, rx) in sx.iter().enumerate() {
@@ -660,8 +673,15 @@ fn has_alpha(img: &Image) -> bool {
     img.rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 255)
 }
 
+/// `levels`: the mips 1 to 1 × 1 to encode as they are
+/// ([`cook_roughness`]'s), or `None` for the ones made here.
 #[cfg(feature = "basis")]
-fn encode_basisu(img: &Image, k: u32, opts: &TextureOptions) -> Result<Vec<u8>, String> {
+fn encode_basisu(
+    img: &Image,
+    k: u32,
+    opts: &TextureOptions,
+    levels: Option<&[Image]>,
+) -> Result<Vec<u8>, String> {
     use basis_universal::{BasisTextureFormat, ColorSpace, Compressor, CompressorParams};
     let mut params = CompressorParams::new();
     params.set_print_status_to_stdout(false);
@@ -691,7 +711,14 @@ fn encode_basisu(img: &Image, k: u32, opts: &TextureOptions) -> Result<Vec<u8>, 
         .source_image_mut(0)
         .init(&img.rgba, img.width, img.height, 4);
     let clear = clear_border(img);
-    if opts.mipmaps && k == kind::NORMAL {
+    if let Some(levels) = levels.filter(|_| opts.mipmaps) {
+        params.set_generate_mipmaps(false);
+        for (i, l) in levels.iter().enumerate() {
+            params
+                .source_mipmap_image_mut(0, i as u32)
+                .init(&l.rgba, l.width, l.height, 4);
+        }
+    } else if opts.mipmaps && k == kind::NORMAL {
         params.set_generate_mipmaps(false);
         let levels = normal_mips_rrrg(img);
         for (i, l) in levels.iter().enumerate() {
@@ -825,6 +852,66 @@ pub fn cook_oriented(
     stamp: u64,
     orientation: u32,
 ) -> Result<Vec<u8>, CookError> {
+    cook_with(img, k, opts, stamp, orientation, None)
+}
+
+/// A material's occlusion-roughness-metallic map (`kind linear`) cooked with
+/// the spread of its normal map folded into its roughness mips
+/// ([`spread::fold`]; `scale` the normal map's, `factor` the material's
+/// roughness factor, which the map then carries): the blob, and the
+/// report's line. Through the basis-universal encoder only: `toktx` makes
+/// its own mips, and the line says the spread is not folded.
+pub fn cook_roughness(
+    rough: &Image,
+    normal: &Image,
+    scale: f32,
+    factor: f32,
+    opts: &TextureOptions,
+    stamp: u64,
+) -> Result<(Vec<u8>, String), CookError> {
+    let (first, levels, note) = spread::fold(rough, normal, scale, factor);
+    let note = if !opts.mipmaps {
+        "no mips, so no normal map spread to fold into its roughness".to_string()
+    } else if opts.force_toktx || !cfg!(feature = "basis") {
+        "toktx's own mips: the normal map's spread is not folded into its roughness (the \
+         basis-universal encoder, og-cook's `basis` feature, folds it)"
+            .to_string()
+    } else {
+        note
+    };
+    cook_with(&first, kind::LINEAR, opts, stamp, 1, Some(&levels)).map(|b| (b, note))
+}
+
+/// An image resampled to whole 4 × 4 blocks, each side rounded up to a
+/// multiple of 4 (conform/mesh.rs's area resample: colour in linear light,
+/// normals renormalised), with the report's line; as it is when it already
+/// is, or is pixel art (lossless RGBA8, never block-compressed). For a
+/// texture sampled across its uv square (a mesh's): a block format takes
+/// whole blocks, so one that is not loads as RGBA8, 4 to 8 times its
+/// compressed size (og-bundle's `CookedTexture::whole_blocks`).
+pub(crate) fn whole_blocks(img: Image, k: u32) -> (Image, Option<String>) {
+    let (w, h) = (
+        img.width.next_multiple_of(4),
+        img.height.next_multiple_of(4),
+    );
+    if k == kind::PIXEL || (w, h) == (img.width, img.height) {
+        return (img, None);
+    }
+    let note = format!(
+        "{}x{} → {w}x{h}: whole 4x4 blocks, so it is block-compressed on the GPU",
+        img.width, img.height
+    );
+    (super::conform::mesh::resample(&img, w, h, k), Some(note))
+}
+
+fn cook_with(
+    img: &Image,
+    k: u32,
+    opts: &TextureOptions,
+    stamp: u64,
+    orientation: u32,
+    levels: Option<&[Image]>,
+) -> Result<Vec<u8>, CookError> {
     if img.width == 0 || img.height == 0 {
         return Err(CookError("image has no pixels".into()));
     }
@@ -904,11 +991,14 @@ pub fn cook_oriented(
     let ktx = if opts.force_toktx {
         toktx(img, k, opts)
     } else {
-        encode_basisu(img, k, opts)
+        encode_basisu(img, k, opts, levels)
             .and_then(|basis| ktx2::from_basis(&basis, srgb, opts.zstd, crate::format::KTX_WRITER))
     };
     #[cfg(not(feature = "basis"))]
-    let ktx = toktx(img, k, opts);
+    let ktx = {
+        let _ = levels;
+        toktx(img, k, opts)
+    };
     let ktx = ktx.map_err(CookError)?;
     let info = ktx2::parse(&ktx)
         .map_err(|e| CookError(format!("the encoder wrote an invalid KTX2: {e}")))?;
@@ -1109,6 +1199,8 @@ impl Job for TextureJob<'_> {
                 let mut t = options.texture.clone();
                 let (img, k, mips, note) = conform::mesh::texture(&c, None, img, *k, t.mipmaps);
                 t.mipmaps = mips;
+                // Sampled across its uv square: whole 4x4 blocks.
+                let (img, blocks) = whole_blocks(img, k);
                 let mut notes = vec![format!("{}x{} as a mesh's texture", img.width, img.height)];
                 notes.extend(note.map(|n| match n.strip_prefix("conform: ") {
                     Some(w) if w != conform::mesh::UNCHANGED => {
@@ -1116,6 +1208,7 @@ impl Job for TextureJob<'_> {
                     }
                     _ => n,
                 }));
+                notes.extend(blocks);
                 return cook(&img, k, &t, stamp).map(|b| (b, notes));
             }
             let note = format!(

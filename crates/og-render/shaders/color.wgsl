@@ -19,6 +19,13 @@ fn srgb_decode(c: vec3<f32>) -> vec3<f32> {
   return select(hi, lo, c <= vec3<f32>(0.04045));
 }
 
+// A colour glyph's texel as the glyph atlas holds it (premultiplied,
+// sRGB-encoded, filtered as stored) to straight sRGB-encoded colour and
+// alpha: the UI paint blends it so, a sprite decodes the colour.
+fn color_glyph(texel: vec4<f32>) -> vec4<f32> {
+  return vec4<f32>(texel.rgb / max(texel.a, 1e-4), texel.a);
+}
+
 // Rec.709 luminance weights of linear light.
 const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
 

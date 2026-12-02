@@ -7,8 +7,19 @@ pub struct ParticleSystem {
     /// Stable identity (the entity's id): state is kept per id.
     pub id: u64,
     pub emitter: EmitterHandle,
-    /// The emitter's local to world transform.
+    /// The emitter's local to world transform at the tick: what the
+    /// simulation spawns from and steps with.
     pub transform: Mat4,
+    /// Where the frame draws the emitter, in `transform`'s frame: the
+    /// emitter is drawn at `transform * drawn` (a display frame between
+    /// ticks: the blend of the tick before's place and the tick's), its
+    /// local-space particles with it. The identity draws the tick. Picture
+    /// only, and relative so a move of the render origin leaves it as it is.
+    pub drawn: Mat4,
+    /// How far before the tick the frame is drawn, as a share of a tick
+    /// (0 to 1; 0 draws the tick): every particle is drawn as it was that
+    /// much of its own time earlier, and one born since is not drawn.
+    pub behind: f32,
     pub seed: u64,
     /// The tick emission started.
     pub start_tick: u64,
@@ -43,6 +54,8 @@ impl ParticleSystem {
             id,
             emitter,
             transform,
+            drawn: Mat4::IDENTITY,
+            behind: 0.0,
             seed,
             start_tick: 0,
             stop_tick: None,
@@ -53,6 +66,25 @@ impl ParticleSystem {
             emission: 1.0,
             hue: 0.0,
         }
+    }
+
+    /// The emitter's transform as the frame draws it (`transform * drawn`;
+    /// `transform` itself at the tick).
+    pub fn drawn_transform(&self) -> Mat4 {
+        if self.drawn == Mat4::IDENTITY {
+            self.transform
+        } else {
+            self.transform * self.drawn
+        }
+    }
+
+    /// The drawn instant against the tick in the system's own seconds at
+    /// `tick_rate`: `-behind` of a tick at its time scale (0 at the tick).
+    pub fn present_seconds(&self, tick_rate: f32) -> f32 {
+        if self.behind.is_nan() || self.behind <= 0.0 {
+            return 0.0;
+        }
+        -self.behind.min(1.0) / tick_rate.max(1e-3) * time_scale(self)
     }
 }
 

@@ -19,7 +19,7 @@ type Pending = std::pin::Pin<Box<dyn std::future::Future<Output = Option<wgpu::E
 /// device refused them.
 struct Pipelines {
     key: u64,
-    sprite: Result<[wgpu::RenderPipeline; 3], String>,
+    sprite: Result<[crate::post::reactive::Twin; 3], String>,
     pending: Option<Pending>,
 }
 
@@ -140,24 +140,28 @@ impl SpriteHooks {
                 source: wgpu::ShaderSource::Wgsl(self.off.leave_out(source(shader)).into()),
             },
         );
-        let pipeline = |label, fs, blend| {
-            crate::hdr_pipeline(
-                device,
-                crate::HdrPipeline {
-                    alpha_to_coverage: false,
-                    label,
-                    layout: &self.pipeline_layout,
-                    module: &module,
-                    vs: "vs_hooked",
-                    fs,
-                    buffers: crate::SPRITE_BUFFERS,
-                    cull: None,
-                    depth_write: false,
-                    depth_compare: wgpu::CompareFunction::GreaterEqual,
-                    blend: Some(blend),
-                    samples: self.samples,
-                },
-            )
+        let pipeline = |label: &'static str, fs: &'static str, blend| {
+            let (device, layout, module) =
+                (device.clone(), self.pipeline_layout.clone(), module.clone());
+            crate::post::reactive::Twin::new(self.samples, move |samples| {
+                crate::hdr_pipeline(
+                    &device,
+                    crate::HdrPipeline {
+                        alpha_to_coverage: false,
+                        label,
+                        layout: &layout,
+                        module: &module,
+                        vs: "vs_hooked",
+                        fs,
+                        buffers: crate::SPRITE_BUFFERS,
+                        cull: None,
+                        depth_write: false,
+                        depth_compare: wgpu::CompareFunction::GreaterEqual,
+                        blend: Some(blend),
+                        samples,
+                    },
+                )
+            })
         };
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent {
@@ -254,24 +258,27 @@ impl SpriteHooks {
         );
     }
 
-    /// Shader `shader`'s pipeline for `blend`, tone mapped or not: none
-    /// while the device has not accepted it, or when it refused it.
+    /// Shader `shader`'s pipeline for `blend`, tone mapped or not, with
+    /// the reactive target (`marked`, post/reactive.rs) or not: none while
+    /// the device has not accepted it, or when it refused it.
     pub fn pipeline(
         &self,
         shader: usize,
         blend: SpriteBlend,
         tone_mapped: bool,
+        marked: bool,
     ) -> Option<&wgpu::RenderPipeline> {
         let p = self
             .pipelines
             .get(&shader)
             .filter(|p| p.pending.is_none())?;
         let p = p.sprite.as_ref().ok()?;
-        Some(match (blend, tone_mapped) {
+        match (blend, tone_mapped) {
             (SpriteBlend::Alpha, true) => &p[0],
             (SpriteBlend::Additive, _) => &p[1],
             (SpriteBlend::Alpha, false) => &p[2],
-        })
+        }
+        .get(marked)
     }
 
     /// Material `index`'s parameter group.

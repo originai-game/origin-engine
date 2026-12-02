@@ -14,8 +14,7 @@ pub(super) struct Light2dFrame {
     /// The light directions' target beside it (`lightdir`).
     pub lightdir: bool,
     /// The lights and occluders written for it.
-    pub lights: u32,
-    pub occluders: u32,
+    pub written: crate::light2d::Written2d,
 }
 
 /// A frame's 2D lighting.
@@ -39,10 +38,12 @@ impl Pass for Light2dPass {
     type Frame = Light2dFrame;
     /// The scene and the light map's strips (sprite_arenas.rs).
     type PlanIn<'a> = (&'a RenderScene, &'a crate::light2d::LightSlots);
-    /// The scene, the camera and the light map's strips.
+    /// The scene, the camera, the views (which take the same lights) and
+    /// the light map's strips.
     type UploadIn<'a> = (
         &'a RenderScene,
         &'a frame::CameraFrame,
+        &'a [views::ViewPlan],
         &'a crate::light2d::LightSlots,
     );
     type BindIn<'f> = &'f RenderScene;
@@ -81,28 +82,30 @@ impl Pass for Light2dPass {
         Light2dFrame {
             size: lightmap_size,
             lightdir: lightdir_on,
-            lights: 0,
-            occluders: 0,
+            written: Default::default(),
         }
     }
 
-    /// The 2D lights and occluders, as the camera sees them.
+    /// The 2D lights and occluders, as the camera sees them, those the
+    /// cameras see within the budget (light2d.rs `select`).
     fn upload(
         r: &mut Renderer,
         frame: &mut Light2dFrame,
-        (scene, cam, light_slots): Self::UploadIn<'_>,
+        (scene, cam, view_plans, light_slots): Self::UploadIn<'_>,
     ) {
-        (frame.lights, frame.occluders) = match scene.sprite.lighting_2d {
+        let views: Vec<Mat4> = view_plans.iter().map(|p| p.frame.view_proj).collect();
+        frame.written = match scene.sprite.lighting_2d {
             Some(l) => r.lights_2d.write(
                 &r.device,
                 &r.queue,
                 cam.view_proj,
+                &views,
                 &scene.sprite.lights_2d,
                 &scene.sprite.occluders_2d,
                 light_slots,
                 l.shadow_angles,
             ),
-            None => (0, 0),
+            None => Default::default(),
         };
     }
 
@@ -114,7 +117,7 @@ impl Pass for Light2dPass {
     ) -> Option<Light2dPlan> {
         scene.sprite.lighting_2d.map(|l| Light2dPlan {
             ambient: l.ambient,
-            lights: frame.lights,
+            lights: frame.written.lights,
             size: frame.size,
             lightdir: frame.lightdir,
         })

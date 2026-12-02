@@ -7,8 +7,9 @@
 // environment (`ambient_in`: the environment's, the probe GI's where it
 // reaches, the hemisphere light's), evenly.
 //
-// The froxel grid: `inject` lights every froxel (160 × 90 × 64 cells over the
-// view, slices quadratically deeper to `distance`) by the sun through its
+// The froxel grid: `inject` lights every froxel (vol.grid: a cell per
+// volumetric.rs `froxel_tile` pixels of the frame each way and the quality's
+// slices, quadratically deeper to `distance`) by the sun through its
 // cascades and the cluster's point and rect lights through their
 // shadows and cookies; `integrate` sums them front to back into the
 // in-scattered light and the transmittance at each slice's far edge;
@@ -254,7 +255,7 @@ fn far_air(dir: vec3<f32>, depth: f32) -> vec4<f32> {
   // 3-tap cloud shadow modulation along the distant air column so sunlit gaps
   // cast kilometre-scale crepuscular beams past the near froxel grid.
   var far_shadow = 1.0;
-  if (frame.clouds[11].x > 0.5) {
+  if (frame.clouds[CLOUD_SHADOW].z > 0.5) {
     let span_end = min(t1, t0 + 8000.0);
     let p0 = frame.view_pos.xyz + dir * mix(t0, span_end, 0.2);
     let p1 = frame.view_pos.xyz + dir * mix(t0, span_end, 0.5);

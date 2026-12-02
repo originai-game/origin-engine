@@ -22,8 +22,8 @@ export function crowd(world: World): void {
     const e = must(world.spawn({ name: `far-${i}`, position }));
     world.insert(e, og.Mesh, { geometry: cube, material: paint, castShadow: false, receiveShadow: true });
   }
-  const model = must(og.load.gltf(world, "models/walker.glb"));
-  const anim = must(og.load.animation(world, "models/walker.glb"));
+  const model = must(og.load.gltf(world, "base/models/walker"));
+  const anim = must(og.load.animation(world, "base/models/walker"));
   const clips = ["walk", "run", "idle", "wave"].map((n) => anim.clips.find((c) => c.name === n)!.clip);
   for (let i = 0; i < 160; i++) {
     const position = { x: ((i % 20) - 9.5) * 0.9, y: 0, z: 16.5 + Math.floor(i / 20) * 0.6 };

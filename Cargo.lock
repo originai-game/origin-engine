@@ -3521,7 +3521,6 @@ dependencies = [
  "og-shape",
  "og-shape-formats",
  "og-story",
- "og-tests",
  "og-text",
  "og-tilemap",
  "og-timeline",
@@ -4011,6 +4010,8 @@ dependencies = [
  "og-anim",
  "og-api",
  "og-bake",
+ "og-build-id",
+ "og-cook",
  "og-core",
  "og-css",
  "og-env",
@@ -4018,6 +4019,7 @@ dependencies = [
  "og-idl",
  "og-probe",
  "og-render",
+ "og-rive",
  "og-shape",
  "og-text",
  "og-tilemap",
@@ -4026,23 +4028,6 @@ dependencies = [
  "pollster",
  "serde_json",
  "winit",
-]
-
-[[package]]
-name = "og-tests-cooked"
-version = "0.9.0"
-dependencies = [
- "glam 0.34.1",
- "image",
- "og-anim",
- "og-cook",
- "og-env",
- "og-render",
- "og-rive",
- "og-tests",
- "og-text",
- "pollster",
- "serde_json",
 ]
 
 [[package]]

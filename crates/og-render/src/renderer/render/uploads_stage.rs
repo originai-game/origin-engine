@@ -18,7 +18,7 @@ pub(super) struct UploadFrameInputs<'a> {
     pub crowd_frame: &'a crate::crowd::CrowdFrame,
     pub scatter_batches: &'a mut scatter::ScatterBatches,
     pub ribbon_frame: &'a crate::ribbons::RibbonFrame,
-    pub sprite_frame: &'a sprites::SpriteFrame,
+    pub sprite_instances: &'a [sprites::SpriteInstance],
     pub overlay_frame: &'a Option<crate::overlay::OverlayFrame>,
     /// The overlay was built this frame (else its instances are last
     /// frame's, on the device already).
@@ -47,7 +47,7 @@ impl Renderer {
             crowd_frame,
             scatter_batches,
             ribbon_frame,
-            sprite_frame,
+            sprite_instances,
             overlay_frame,
             overlay_fresh,
             light_slots,
@@ -63,14 +63,7 @@ impl Renderer {
             );
             let morphs_changed = std::mem::take(&mut self.cache.morphs_dirty);
             let packed_morphs: Vec<[f32; 4]> = if morphs_changed {
-                let mut out = Vec::with_capacity(self.cache.morph_data_len as usize);
-                for (i, morph) in scene.morphs().iter().enumerate() {
-                    if let Some(m) = morph {
-                        let n = scene.meshes()[i].vertices.len();
-                        crate::renderer::assets::pack_morphs(m, n, &mut out);
-                    }
-                }
-                out
+                crate::renderer::assets::pack_scene_morphs(scene, self.cache.morph_data_len)
             } else {
                 Vec::new()
             };
@@ -95,12 +88,13 @@ impl Renderer {
             "strips",
             bytemuck::cast_slice(&ribbon_frame.vertices),
         );
-        grow_and_write(
+        // Only the sprite instances that changed since the last frame.
+        self.sprite.sprite_upload.write(
             &self.device,
             &self.queue,
             &mut self.sprite.sprite_buffer,
             "sprites",
-            bytemuck::cast_slice(&sprite_frame.instances),
+            sprite_instances,
         );
         let mut ui_uniform = None;
         if let (Some(of), Some(o)) = (overlay_frame, &scene.ui.overlay) {

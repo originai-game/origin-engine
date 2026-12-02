@@ -268,7 +268,7 @@ pub use native::Player;
 #[cfg(all(feature = "decode", not(target_arch = "wasm32")))]
 mod native {
     use super::*;
-    use crate::decode::{Decoder, Picture};
+    use crate::decode::{Decoder, Planes};
     use std::collections::VecDeque;
     use std::sync::{Arc, Condvar, Mutex};
 
@@ -276,7 +276,7 @@ mod native {
         want: u32,
         looped: bool,
         /// Decoded frames in decode order.
-        ready: VecDeque<(u32, Arc<Picture>)>,
+        ready: VecDeque<(u32, Arc<Planes>)>,
         /// Bumped by every `want` that dropped the ready frames, so a
         /// frame decoded for an older plan is not kept.
         generation: u64,
@@ -351,9 +351,9 @@ mod native {
         }
 
         /// The wanted frame's picture once decoded; `wait` blocks until it
-        /// is (an executor), otherwise `None` while it is not (the picture
-        /// shown stays).
-        pub fn take(&self, frame: u32, wait: bool) -> Result<Option<Arc<Picture>>, String> {
+        /// is (a frame that settles: a recorded frame, a capture), otherwise
+        /// `None` while it is not (the picture shown stays).
+        pub fn take(&self, frame: u32, wait: bool) -> Result<Option<Arc<Planes>>, String> {
             let (m, cv) = &*self.shared;
             let mut s = m.lock().unwrap_or_else(|e| e.into_inner());
             loop {
@@ -423,13 +423,13 @@ mod native {
             let Some((chunk, at)) = units.unit(frame) else {
                 continue;
             };
-            let result = decoder.decode(&chunk[at]);
+            let result = decoder.decode_planes(&chunk[at]);
             pos += 1;
             let mut s = m.lock().unwrap_or_else(|e| e.into_inner());
             match result {
                 Err(e) => s.error = Some(format!("frame {frame}: {e}")),
                 Ok(Some(p)) if s.generation == generation && frame >= keep_from => {
-                    s.ready.push_back((frame, Arc::new(p)));
+                    s.ready.push_back((frame, p));
                 }
                 Ok(_) => {}
             }

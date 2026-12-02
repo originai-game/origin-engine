@@ -62,7 +62,7 @@ impl Renderer {
         let (ctx, encoder, stats, sky_group) =
             (cx.ctx, &mut *cx.encoder, &mut *cx.stats, cx.sky_group);
         let k = k as usize;
-        let clear = match scene.lighting.environment.background {
+        let clear = match scene.lighting.background() {
             Background::Color(c) => wgpu::Color {
                 r: c.x as f64,
                 g: c.y as f64,
@@ -189,7 +189,7 @@ impl Renderer {
             stats.draw_calls += n;
             stats.reflection_draws += n;
         }
-        let sky = match scene.lighting.environment.background {
+        let sky = match scene.lighting.background() {
             _ if scene.atmosphere.clouds.is_some() => self.sky.sky_look_pipeline.get(),
             Background::Sky => self.sky.sky_pipeline.get(),
             Background::Procedural { .. } => self.sky.sky_look_pipeline.get(),

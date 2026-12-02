@@ -61,35 +61,16 @@ impl Kind {
             "Material" => Kind::Material,
             "Asset" => Kind::Asset,
             "Sound" => Kind::Sound,
-            // The handles og.load answers beside Asset: fonts, UI styles, looks, shaders, rigs.
-            "Font" | "Style" | "Look" | "Shader" | "Rig" => Kind::Asset,
-            // The UI's draw assets: vectors and UI materials.
-            "VectorArt" | "UiMaterial" => Kind::Asset,
-            // The animation module's asset handles: u64 like every handle.
-            "SkeletonAsset" | "ClipAsset" | "GraphAsset" => Kind::Asset,
-            // The effect assets and textures in records (Decal atlas, LUT, emitter).
-            "Texture" | "Lut" | "ParticleEmitter" | "EnvironmentMap" | "Palette"
-            | "TextureArray" => Kind::Asset,
-            // The E4 handles: flipbook sheets, tilemaps, tweens.
-            "FlipbookSheet" | "TilemapAsset" | "Tween" | "Rig2D" => Kind::Asset,
-            // A table's rows (og.table).
-            "TableRow" => Kind::Asset,
-            // Footage (og.load.video).
-            "Video" => Kind::Asset,
-            // The E6 handles: navigation (grids, navmeshes, flow fields) and behaviours.
-            "Navigation" | "Behaviour" => Kind::Asset,
-            // Phase 2: terrains.
-            "TerrainData" | "InstanceSet" => Kind::Asset,
-            // Depth S2: paths and timelines.
-            "Path" | "TimelineAsset" => Kind::Asset,
-            // 3D VFX: composed effects.
-            "VfxAsset" => Kind::Asset,
-            // Effect materials (og.load.effect) on trails and beams.
-            "EffectMaterial" => Kind::Asset,
-            // Depth S8: render targets and custom post passes.
-            "RenderTarget" | "Post" => Kind::Asset,
             "String" | "str" => Kind::Str,
             "Ease" => Kind::Ease,
+            // Every other handle column the IDL declares is an asset's:
+            // fonts, textures, clips, tilemaps, navigation, render targets.
+            _ if og_api::host::COLUMNS
+                .iter()
+                .any(|c| c.name == name && c.handle) =>
+            {
+                Kind::Asset
+            }
             _ => return None,
         })
     }

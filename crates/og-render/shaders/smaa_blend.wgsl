@@ -11,11 +11,6 @@ fn blend(uv: vec2f) -> vec4f {
 
 @fragment
 fn fs(v: VsOut) -> @location(0) vec4f {
-  return blend(v.uv);
-}
-
-@fragment
-fn fs_srgb_encode(v: VsOut) -> @location(0) vec4f {
   let c = blend(v.uv);
-  return vec4f(srgb_encode(c.rgb), c.a);
+  return vec4f(to_output(c.rgb, v.pos.xy, true), c.a);
 }

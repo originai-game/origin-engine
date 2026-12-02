@@ -969,7 +969,7 @@ row!(
     EnvironmentMeta, "og.EnvironmentMap" {
         /// Level 0's face size (a power of two) and the level count
         /// (og-render's `ENVIRONMENT_MAP_LEVELS`; level m is roughness
-        /// m / (levels - 1)).
+        /// `og_render_data::ibl::prefilter_roughness(m)`).
         size: u32,
         levels: u32,
         /// RGB9E5 texels in `texels` once inflated.

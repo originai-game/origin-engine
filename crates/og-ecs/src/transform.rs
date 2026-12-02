@@ -79,38 +79,118 @@ pub struct Velocity {
     pub angular: Vec3,
 }
 
+/// A module that supplies posed parent frames (animation sockets): frames
+/// derived from the components it names and its own state.
+pub trait ParentFrameSource: Send + Sync {
+    /// A count the module bumps whenever its own state the frames derive
+    /// from (poses, assets) changes. Not world state.
+    fn serial(&self) -> u64;
+    /// The frames, by child entity bits.
+    fn frames(&self, world: &crate::World) -> og_core::Result<og_core::IdMap<u64, Mat4>>;
+}
+
+/// The installed source and the frames it last produced, with what they
+/// were derived from. Derived state: never in a snapshot or the hash.
+pub(crate) struct ParentFrames {
+    reads: Vec<crate::SchemaId>,
+    source: Box<dyn ParentFrameSource>,
+    cache: std::cell::RefCell<Option<(FramesKey, og_core::IdMap<u64, Mat4>)>>,
+}
+
+/// Everything cached frames depend on: the world's structure and restores,
+/// the source's serial, and the latest write to a component it reads.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FramesKey {
+    structural: u64,
+    restores: u64,
+    serial: u64,
+    written: u64,
+}
+
 impl crate::World {
-    /// Installs the optional module that supplies posed parent frames.
-    /// Frames are derived from the module's snapshot state, never saved twice.
+    /// Installs the optional module that supplies posed parent frames,
+    /// derived from components `reads` and the module's own state. Frames
+    /// are derived from the module's snapshot state, never saved twice;
+    /// they are computed once and shared by every reader until the world's
+    /// structure, a column of `reads`, or the source's serial changes.
     pub fn set_parent_frames(
         &mut self,
-        source: impl Fn(&Self) -> og_core::Result<og_core::IdMap<u64, Mat4>> + Send + Sync + 'static,
+        reads: Vec<crate::SchemaId>,
+        source: impl ParentFrameSource + 'static,
     ) {
-        self.parent_frames = Some(Box::new(source));
+        self.parent_frames = Some(ParentFrames {
+            reads,
+            source: Box::new(source),
+            cache: std::cell::RefCell::new(None),
+        });
+    }
+
+    /// What frames derived now would depend on; `None` while a column of
+    /// `reads` is borrowed for writing (frames are then derived uncached).
+    fn frames_key(&self, pf: &ParentFrames) -> Option<FramesKey> {
+        let mut written = 0;
+        for arch in &self.archetypes {
+            for &id in &pf.reads {
+                let Some(position) = arch.position(id) else {
+                    continue;
+                };
+                for c in arch.columns_of(position) {
+                    written = written.max(arch.columns[c].try_borrow().ok()?.written());
+                }
+            }
+        }
+        Some(FramesKey {
+            structural: self.structural,
+            restores: self.restores,
+            serial: pf.source.serial(),
+            written,
+        })
+    }
+
+    /// Calls `f` with the posed frames: the cached ones while nothing they
+    /// derive from changed, else freshly derived (and cached).
+    fn with_parent_frames<R>(
+        &self,
+        f: impl FnOnce(&og_core::IdMap<u64, Mat4>) -> R,
+    ) -> og_core::Result<R> {
+        let Some(pf) = &self.parent_frames else {
+            return Ok(f(&og_core::IdMap::new()));
+        };
+        let key = self.frames_key(pf);
+        if let Some(key) = key
+            && let Some((cached, frames)) = &*pf.cache.borrow()
+            && *cached == key
+        {
+            return Ok(f(frames));
+        }
+        let frames = pf.source.frames(self)?;
+        let out = f(&frames);
+        if let Some(key) = key {
+            *pf.cache.borrow_mut() = Some((key, frames));
+        }
+        Ok(out)
     }
 
     /// Posed model-space frames between a parent and its child's local
     /// transform. Empty when no module supplies them.
     pub fn parent_frames(&self) -> og_core::Result<og_core::IdMap<u64, Mat4>> {
-        match &self.parent_frames {
-            Some(source) => source(self),
-            None => Ok(og_core::IdMap::new()),
-        }
+        self.with_parent_frames(Clone::clone)
     }
 
     /// The simulation matrix, including optional posed parent frames.
     pub fn matrix_world(&self, entity: crate::Entity) -> og_core::Result<Mat4> {
-        let frames = self.parent_frames()?;
-        Ok(world_matrix(
-            entity,
-            &frames,
-            |e| {
-                self.get::<Parent>(e)
-                    .ok()
-                    .map(|p| crate::Entity::from_bits(p.entity))
-            },
-            |e| self.get::<Transform>(e).ok(),
-        ))
+        self.with_parent_frames(|frames| {
+            world_matrix(
+                entity,
+                frames,
+                |e| {
+                    self.get::<Parent>(e)
+                        .ok()
+                        .map(|p| crate::Entity::from_bits(p.entity))
+                },
+                |e| self.get::<Transform>(e).ok(),
+            )
+        })
     }
 }
 

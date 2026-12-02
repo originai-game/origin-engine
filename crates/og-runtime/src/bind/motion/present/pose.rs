@@ -62,6 +62,53 @@ pub(crate) fn rerooted(skeleton: &Skeleton, asset: &SkeletonAsset, pose: &Pose) 
     (local, lean)
 }
 
+/// og.motion's retarget of the generated pose onto an agent's rig, made
+/// once for its rig ([`Shown::target`]): the two-frame SOMA clip, refilled
+/// each tick, the clip it is retargeted to and that clip's binding.
+#[derive(Clone)]
+pub(crate) struct Retarget {
+    prepared: og_anim::PreparedRetarget,
+    source: og_anim::ClipAsset,
+    out: og_anim::ClipAsset,
+    binding: Vec<u32>,
+    /// SOMA's left ankle height at rest, model space.
+    ankle: f32,
+}
+
+impl Retarget {
+    fn new(
+        r: &Ready,
+        (target, map): (&SkeletonAsset, &HumanoidMap),
+        frames: &[Vec<Trs>],
+    ) -> Option<Retarget> {
+        let source = og_anim::motion::soma::clip("motion", &r.soma, frames);
+        let prepared = og_anim::PreparedRetarget::new(
+            &r.soma,
+            &r.soma_map,
+            target,
+            map,
+            &source,
+            &RetargetOptions::default(),
+        )
+        .ok()?;
+        let mut out = og_anim::ClipAsset {
+            channels: Vec::new(),
+            ..source.clone()
+        };
+        prepared.apply(&r.soma, target, &source, &mut out).ok()?;
+        out.validate().ok()?;
+        Some(Retarget {
+            binding: og_anim::bind(target, &out),
+            prepared,
+            source,
+            out,
+            ankle: r.soma.model_space(&r.soma.rest_pose())[LEFT_ANKLE]
+                .translation
+                .y,
+        })
+    }
+}
+
 pub(crate) fn palette(
     r: &Ready,
     a: &Seen,
@@ -86,19 +133,25 @@ pub(crate) fn palette(
                 flight::local_height(local[0].translation.y, foot, r.clearance);
         }
     }
-    let clip = og_anim::motion::soma::clip("motion", &r.soma, &frames);
-    let out = og_anim::retarget(
-        &r.soma,
-        &r.soma_map,
-        target,
-        map,
-        &clip,
-        &RetargetOptions::default(),
-    )
-    .ok()?;
+    let rt = match &mut s.retarget {
+        Some(rt) => {
+            og_anim::motion::soma::refill(&mut rt.source, &frames);
+            rt
+        }
+        slot => slot.insert(Box::new(Retarget::new(r, (target, map), &frames)?)),
+    };
+    rt.prepared
+        .apply(&r.soma, target, &rt.source, &mut rt.out)
+        .ok()?;
     let mut pose = AnimPose::rest(target);
-    let binding = og_anim::bind(target, &out.clip);
-    og_anim::sample(target, &out.clip, &binding, s.phase / RATE, NONE, &mut pose);
+    og_anim::sample(
+        target,
+        &rt.out,
+        &rt.binding,
+        s.phase / RATE,
+        NONE,
+        &mut pose,
+    );
     // The feet's contacts from the generated pose itself: each ankle's
     // height over its rest height in the model's world and its speed
     // there (the model's own time), with hysteresis. Never in the air.
@@ -117,9 +170,7 @@ pub(crate) fn palette(
             .agents
             .get(&a.entity)
             .is_none_or(|g| g.current.is_none_or(|c| c.goal.kind == Kind::Pose));
-    let rest = r.soma.model_space(&r.soma.rest_pose())[LEFT_ANKLE]
-        .translation
-        .y;
+    let rest = rt.ankle;
     let t = s.phase.clamp(0.0, 1.0);
     let mut contacts = [0.0; 4];
     for (k, ankle) in [LEFT_ANKLE, RIGHT_ANKLE].into_iter().enumerate() {

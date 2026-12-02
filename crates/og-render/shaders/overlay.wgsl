@@ -13,7 +13,8 @@ struct SpriteParams {
   // x: a glyph atlas page's distance range in its pixels (0: a plain
   // sprite, -1: a page of colour glyph pairs, foreground_mix), yz: its
   // size in pixels; w:
-  // the glass pyramid's mip levels (src/glass.rs).
+  // the glass pyramid's mip levels (src/glass.rs), or -1 for a glyph atlas
+  // colour page (premultiplied sRGB, color_glyph).
   msdf: vec4<f32>,
 };
 @group(1) @binding(0) var sprite_tex: texture_2d<f32>;
@@ -94,6 +95,11 @@ fn fs(in: OverlayOut) -> @location(0) vec4<f32> {
   if (sprite_params.msdf.x < 0.0) {
     c = foreground_mix(c, in.uv, in.color.rgb) * vec4<f32>(1.0, 1.0, 1.0, in.color.a);
   } else {
+    if (sprite_params.msdf.w < -0.5) {
+      // A colour glyph (overlay text's emoji): straight linear colour.
+      let g = color_glyph(c);
+      c = vec4<f32>(srgb_decode(g.rgb), g.a);
+    }
     c *= in.color;
   }
   return finish(c.rgb, c.a, in.position.xy, in.clip, in.clip_shape);

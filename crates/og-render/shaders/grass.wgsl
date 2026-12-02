@@ -234,7 +234,7 @@ fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
   // the local lights and the light around the blade, as every lit
   // surface's (surface_shade.wgsl), along the blade's own side. Far
   // blades light as the ground (`far`), under the sky alike.
-  let at = ShadeAt(p, n0, v, in.clip.xy, true, true, true);
+  let at = ShadeAt(p, n0, n0, v, in.clip.xy, true, true, true);
   let under = n_dot_l * shadow * select(1.0, grass.base_color.w, backlit);
   let lit = surface_shade(s, at, own, under, decaled.emissive, 1.0, mix(in.shading.x, in.mean.y, in.far));
   if (view > 3u) { return vec4<f32>(shaded_debug(lit, s.albedo, view), 1.0); }

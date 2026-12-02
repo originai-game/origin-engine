@@ -2,7 +2,7 @@
 //!
 //! One scene at a time: [`og_gfx_open`] builds it and a renderer on WebGPU,
 //! [`og_gfx_render`] draws frames to the renderer's offscreen target exactly
-//! as `og_tests::gfx::render_built` does natively (the scene's update before
+//! as `og_tests::harness::render_built` does natively (the scene's update before
 //! each), and [`og_gfx_capture`] reads the last one back as RGBA8.
 //! [`og_gfx_cpu_culling`] makes the scenes opened after it cull on the CPU
 //! (as a device without indirect draws, `OG_GFX_CULLING=cpu` natively). The
@@ -12,7 +12,7 @@
 #[cfg(target_arch = "wasm32")]
 mod web {
     use og_render::{Backend, RenderTarget, Renderer};
-    use og_tests::scenes::{self, GfxScene};
+    use og_tests::registry::{self, GfxScene};
     use std::cell::{Cell, RefCell};
     use wasm_bindgen::prelude::*;
 
@@ -39,10 +39,10 @@ mod web {
         JsValue::from_str(&e.to_string())
     }
 
-    /// Every scene og-tests knows, in its order.
+    /// Every scene id held to a reference frame, in the registry's order.
     #[wasm_bindgen]
     pub fn og_gfx_scenes() -> Vec<String> {
-        scenes::SCENES.iter().map(|s| s.to_string()).collect()
+        registry::checked()
     }
 
     /// Every WGSL module the renderer compiles (`og_render::shader_sources`),
@@ -127,7 +127,7 @@ mod web {
             height: 256,
             backend: Backend::WebGpu,
             antialias: Antialias::Off,
-            ..scenes::base_desc()
+            ..registry::default_desc()
         })
         .await
         .map_err(err)?;
@@ -311,7 +311,7 @@ mod web {
                 height: 128,
                 backend: Backend::WebGpu,
                 antialias: Antialias::Taa,
-                ..scenes::base_desc()
+                ..registry::default_desc()
             })
             .await
             .map_err(err)?;
@@ -586,7 +586,7 @@ mod web {
             }))
         });
         OPEN.with(|o| o.borrow_mut().take());
-        let mut built = scenes::build(&scene).map_err(err)?;
+        let mut built = registry::build(&scene).map_err(err)?;
         built.desc.backend = Backend::WebGpu;
         cut_down(&mut built).map_err(err)?;
         if CPU_CULLING.with(Cell::get) {
@@ -602,7 +602,7 @@ mod web {
         renderer.set_render_scale(built.render_scale);
         let info = renderer.info();
         // `tolerance` against this tier's own reference, `cross` against
-        // another tier's (og_tests::compare::tolerance_for, which a software
+        // another tier's (og_tests::harness::compare::tolerance_for, which a software
         // adapter never gets).
         let t = &built.tolerance;
         let c = built.tolerance.widened(built.cross_tolerance);

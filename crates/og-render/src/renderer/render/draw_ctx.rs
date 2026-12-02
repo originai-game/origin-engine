@@ -149,12 +149,13 @@ impl<'f> DrawCtx<'f> {
         let mode = match part {
             BlendedPart::Transmissive => None,
             BlendedPart::Oit(m) => Some(m),
-            BlendedPart::Rest => {
+            BlendedPart::Rest { marked } => {
                 let runs = billboard_runs(false);
                 if runs.is_empty() {
                     return 0;
                 }
-                let n = r.frame_draw_sprites(pass, &runs, sprite_fx_group, &[], false, scene);
+                let n =
+                    r.frame_draw_sprites(pass, &runs, sprite_fx_group, &[], false, scene, marked);
                 pass.set_bind_group(2, fx_group, &[]);
                 return n;
             }
@@ -320,11 +321,13 @@ impl<'f> DrawCtx<'f> {
     }
 
     /// Trails, ribbons and beams drawn with the 3D scene (layered 2D
-    /// trails go with the sprites): the main camera's or a view's runs.
+    /// trails go with the sprites): the main camera's or a view's runs;
+    /// `marked` as [`Renderer::frame_draw_sprites`].
     pub(super) fn draw_strips(
         &self,
         pass: &mut wgpu::RenderPass,
         runs: &[ribbons::RibbonRun],
+        marked: bool,
     ) -> u32 {
         let &DrawCtx { r, scene, .. } = self;
         r.frame_draw_strips(
@@ -332,6 +335,7 @@ impl<'f> DrawCtx<'f> {
             runs,
             scene.frame.debug != DebugView::None,
             StripPart::All,
+            marked,
         )
     }
 
@@ -346,9 +350,10 @@ impl<'f> DrawCtx<'f> {
         fx: &wgpu::BindGroup,
         fields: &[wgpu::BindGroup],
         view: bool,
+        marked: bool,
     ) -> u32 {
         self.r
-            .frame_draw_sprites(pass, runs, fx, fields, view, self.scene)
+            .frame_draw_sprites(pass, runs, fx, fields, view, self.scene, marked)
     }
 
     /// The transparent meshes of `list` and the billboards sorted among
@@ -367,13 +372,14 @@ impl<'f> DrawCtx<'f> {
         physical_fx: Option<(&wgpu::BindGroup, &wgpu::BindGroup)>,
         probes: Option<probe_select::ProbeGroups>,
         view: bool,
+        marked: bool,
     ) -> u32 {
         if boards.is_empty() && shadows.is_empty() {
             self.draw_list(pass, list, true, &mut None, physical_fx, probes, Some(fx));
             return list.ranges.len() as u32;
         }
         let billboards = |pass: &mut wgpu::RenderPass, runs: &[sprites::SpriteRun]| {
-            let n = self.draw_sprites(pass, runs, sprite_fx, &[], view);
+            let n = self.draw_sprites(pass, runs, sprite_fx, &[], view, marked);
             pass.set_bind_group(2, fx, &[]);
             n
         };

@@ -1,15 +1,15 @@
 // Exposure, bloom and the tonemap. Prepended by fullscreen.wgsl.
 //
-// Exposure is either manual (2^ev) or metered: the 1x1 log2-luminance texel
-// is brought to its key (fullscreen.wgsl metered_key), plus compensation,
-// clamped. Bloom: a prefilter (exposure, soft threshold) into the first level of a half-resolution chain,
+// Exposure is either manual (2^ev) or auto: the 1x1 log2-luminance texel
+// brought to its key (fullscreen.wgsl metered_key), plus compensation,
+// clamped, and adapted to over time (exposure.wgsl, at once at speed 0).
+// Bloom: a prefilter (exposure, soft threshold) into the first level of a half-resolution chain,
 // 13-tap downsamples, then tent upsamples added back level by level; the post
-// pass adds the top level. `fs` writes linear values for an sRGB output (the
-// hardware encodes); `fs_srgb_encode` encodes in the shader for a non-sRGB
-// output (web canvases).
+// pass adds the top level. `fs` writes the output as fullscreen.wgsl
+// `to_output` encodes it.
 struct Post {
-  exposure: vec4<f32>,  // x: manual ev, y: manual (0), auto (1) or adapted (2: `luminance` holds the EV), z: min ev, w: max ev
-  bloom: vec4<f32>,     // x: threshold, y: knee, z: intensity (0: off), w: compensation
+  exposure: vec4<f32>,  // x: manual ev, y: manual (0) or auto (1: `luminance` holds the adapted EV), z: min ev, w: max ev
+  bloom: vec4<f32>,     // x: threshold, y: knee, z: intensity (0: off)
   mode: vec4<f32>,      // x: tonemap (0 ACES, 1 none, 2 AgX, 3 Khronos PBR Neutral), y: upsample radius in texels, z: 1 when the lit image feeds bloom, w: 1 when the glow buffer does
   grade: vec4<f32>,     // x: LUT intensity (0 off), y: vignette intensity (0 off), z: vignette radius, w: vignette smoothness
   vignette: vec4<f32>,  // rgb: vignette colour, w: chromatic aberration at the corners (uv units, 0 off)
@@ -30,7 +30,7 @@ struct Post {
 @group(0) @binding(7) var flare_tex: texture_2d<f32>;
 
 fn exposure() -> f32 {
-  return exposure_from(post.exposure, post.bloom.w, luminance);
+  return exposure_from(post.exposure, luminance);
 }
 
 fn tonemapped(uv: vec2<f32>) -> vec3<f32> {
@@ -188,35 +188,14 @@ fn finished(uv: vec2<f32>, pos: vec2<f32>) -> vec3<f32> {
   return c;
 }
 
+// The finished frame: into the output (fullscreen.wgsl `to_output`, an
+// 8-bit one dithered by a step but under Tonemap::None, mode.x 1, whose
+// authored 2D colours stay as given), or linear into the post chain's first
+// target, which its last pass writes out.
 @fragment
 fn fs(in: VsOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(finished(in.uv, in.pos.xy), 1.0);
-}
-
-@fragment
-fn fs_srgb_dither(in: VsOut) -> @location(0) vec4<f32> {
-  var c = finished(in.uv, in.pos.xy);
-  // 1-LSB perceptual triangular IGN dither for 8-bit hardware sRGB SDR outputs;
-  // skip under HDR or Tonemap::None (mode.x == 1) so authored exact 2D colours
-  // stay bit-for-bit intact.
-  if (post.hdr.x <= 0.0 && abs(post.mode.x - 1.0) > 0.5) {
-    let enc = srgb_encode(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)));
-    let dither = (ign(in.pos.xy) + ign(in.pos.xy + vec2<f32>(17.0, 31.0)) - 1.0) / 255.0;
-    c = srgb_decode(clamp(enc + vec3<f32>(dither), vec3<f32>(0.0), vec3<f32>(1.0)));
-  }
-  return vec4<f32>(c, 1.0);
-}
-
-@fragment
-fn fs_srgb_encode(in: VsOut) -> @location(0) vec4<f32> {
-  var enc = srgb_encode(clamp(finished(in.uv, in.pos.xy), vec3<f32>(0.0), vec3<f32>(1.0)));
-  // 1-LSB triangular IGN dither to break 8-bit sky and shadow banding; skip
-  // under Tonemap::None so authored exact 2D colours stay intact.
-  if (abs(post.mode.x - 1.0) > 0.5) {
-    let dither = (ign(in.pos.xy) + ign(in.pos.xy + vec2<f32>(17.0, 31.0)) - 1.0) / 255.0;
-    enc = clamp(enc + vec3<f32>(dither), vec3<f32>(0.0), vec3<f32>(1.0));
-  }
-  return vec4<f32>(enc, 1.0);
+  let c = finished(in.uv, in.pos.xy);
+  return vec4<f32>(to_output(c, in.pos.xy, abs(post.mode.x - 1.0) > 0.5), 1.0);
 }
 
 // The bloom chain's source size (bloom_chain.wgsl): each bloom level is a
@@ -298,16 +277,10 @@ fn fs_bloom_prefilter(in: VsOut) -> @location(0) vec4<f32> {
   } else if (post.mode.z > 0.5) {
     // Mip 0 from the lit image: with the Karis average, so a lone bright
     // pixel does not bloom into a block.
-    let c = downsample13_karis(in.uv, exposure()) * exposure();
     // (With untonemapped sprites the taps are weighted by the lit image's
     // alpha, `bloom_tap`, so they never bloom.)
-    // Soft threshold (a quadratic knee around the threshold).
-    let brightness = max(c.r, max(c.g, c.b));
-    let knee = max(post.bloom.y, 1e-4);
-    var soft = clamp(brightness - post.bloom.x + knee, 0.0, 2.0 * knee);
-    soft = soft * soft / (4.0 * knee);
-    let contribution = max(soft, brightness - post.bloom.x) / max(brightness, 1e-4);
-    out = c * contribution;
+    let c = downsample13_karis(in.uv, exposure()) * exposure();
+    out = bloom_threshold(c, post.bloom.x, post.bloom.y);
   }
   if (post.mode.w > 0.0) {
     // The order-independent glow buffer joins without a threshold, scaled by

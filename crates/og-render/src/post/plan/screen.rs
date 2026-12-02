@@ -15,6 +15,15 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     } else {
         "lindepth"
     };
+    // After TAA its resolve of the view depth too (`depth.resolved`,
+    // `BindCx::after_depth`), which the passes after it bind.
+    let after = |reads: &[&'static str]| {
+        let mut reads = reads.to_vec();
+        if cx.resolved_depth() {
+            reads.push("depth.resolved");
+        }
+        reads
+    };
     let name = p.name();
     match p {
         FramePass::DepthRange(0) => g.pass(name, &["hdr", sdepth, "gbuffer"], &["depth.range0"]),
@@ -61,28 +70,51 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             &["hdr.outline", "outline-jfa.a", "gbuffer"],
             &["hdr.wide"],
         ),
-        // With a prepass TAA binds its velocity and view depth.
-        // The OIT revealage is its reactive mask (taa.wgsl).
+        // With a prepass TAA binds its velocity and view depth, and the
+        // reactive target always (reactive.rs).
+        // Under TAAU with the prepass it marks the tiles near what moves on
+        // its own first (`taa.moving`).
         FramePass::Taa => {
-            let mut reads = vec![names.main, "depth", "history-read", "history-depth-read"];
+            let mut reads = vec![
+                names.main,
+                "depth",
+                "history-read",
+                "history-depth-read",
+                "reactive",
+            ];
             if prepass {
                 reads.extend(["gbuffer", "lindepth", "motion-depth"]);
             }
-            if cfg.oit.is_some() {
-                reads.push("oit.reveal");
-            } else if cfg.fx_half {
-                reads.push("fx.reactive");
+            let mut writes = vec!["history-write", "history-depth-write"];
+            if cx.resolved_depth() {
+                writes.push("depth.resolved");
             }
-            g.pass(name, &reads, &["history-write", "history-depth-write"])
+            if cx.taau_moving() {
+                writes.extend(["taa.moving.tiles", "taa.moving"]);
+            }
+            g.pass(name, &reads, &writes)
         }
         // Every effect pass binds the prepass's depth and gbuffer
         // (`fx_group`), so each declares them: a target written here may
         // not alias a texture the pass still has bound.
-        FramePass::DofCoc => g.pass(name, &[aa, sdepth, "gbuffer"], &["dof.coc"]),
-        FramePass::DofBlur => g.pass(name, &["dof.coc", sdepth, "gbuffer"], &["dof.blur"]),
-        FramePass::DofComposite => g.pass(name, &[aa, "dof.blur", sdepth, "gbuffer"], &["hdr.dof"]),
+        FramePass::DofCoc => g.pass(name, &after(&[aa, sdepth, "gbuffer"]), &["dof.coc"]),
+        FramePass::DofBlur => g.pass(
+            name,
+            &after(&["dof.coc", sdepth, "gbuffer"]),
+            &["dof.gather"],
+        ),
+        FramePass::DofFill => g.pass(
+            name,
+            &after(&["dof.gather", "dof.coc", sdepth, "gbuffer"]),
+            &["dof.blur"],
+        ),
+        FramePass::DofComposite => g.pass(
+            name,
+            &after(&[aa, "dof.blur", sdepth, "gbuffer"]),
+            &["hdr.dof"],
+        ),
         FramePass::MotionBlur => {
-            let mut reads = vec![after_dof, "gbuffer", "lindepth"];
+            let mut reads = after(&[after_dof, "gbuffer", "lindepth"]);
             if cx.front_depth {
                 reads.push("front-depth");
             }
@@ -102,7 +134,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 &["hdr.blur"]
             };
             if prepass {
-                g.pass(name, &[after_mb, "gbuffer", "lindepth"], outputs)
+                g.pass(name, &after(&[after_mb, "gbuffer", "lindepth"]), outputs)
             } else {
                 g.pass(name, &[after_mb], outputs)
             }
@@ -118,11 +150,19 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 &[CUSTOM_POST_NAMES[i as usize]],
             )
         }
-        FramePass::GodRaysMask => g.pass(name, &[lit, "lindepth", "gbuffer"], &["god.mask"]),
-        FramePass::GodRaysBlur => g.pass(name, &["god.mask", "lindepth", "gbuffer"], &["god.blur"]),
-        FramePass::GodRaysResolve => {
-            g.pass(name, &["god.blur", "lindepth", "gbuffer"], &["god.resolve"])
+        FramePass::GodRaysMask => {
+            g.pass(name, &after(&[lit, "lindepth", "gbuffer"]), &["god.mask"])
         }
+        FramePass::GodRaysBlur => g.pass(
+            name,
+            &after(&["god.mask", "lindepth", "gbuffer"]),
+            &["god.blur"],
+        ),
+        FramePass::GodRaysResolve => g.pass(
+            name,
+            &after(&["god.blur", "lindepth", "gbuffer"]),
+            &["god.resolve"],
+        ),
         _ => unreachable!("{p:?} is not a screen effect"),
     };
 }

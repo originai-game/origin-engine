@@ -2,12 +2,15 @@
 
 use super::*;
 
-/// A cooked texture: its metadata and KTX2 file.
+/// A cooked texture: its metadata and KTX2 file ([`CookedTexture::new`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct CookedTexture {
     pub id: String,
     pub meta: TextureMeta,
     pub ktx2: Vec<u8>,
+    /// The hash of `ktx2`, taken once when it is read: the part of
+    /// [`CookedTexture::prepared_key`] that reads every byte.
+    ktx2_hash: u64,
     /// A streamed texture's whole chain, when this blob holds only its mip
     /// tail (`texture { stream true }`, G3-3); [`mips_id`] holds every level.
     pub mips: Option<MipChain>,
@@ -41,12 +44,23 @@ pub fn mips_id(id: &str) -> String {
 /// name it (outside streaming groups and art contracts): its image's hash,
 /// its kind, whether it streams its levels (a model's `stream_textures`)
 /// and, for a cut-out (the base colour of an alpha-tested material, whose
-/// mips keep its coverage), the least alpha byte its material keeps. Models
+/// mips keep its coverage), the least alpha byte its material keeps, and,
+/// for a roughness map whose mips fold its material's normal map's spread
+/// in, that pairing's hash (og-cook's `NormalSpread::key`). Models
 /// loaded at run time share it ([`SharedParts`](super::SharedParts)).
-pub fn gltf_texture_id(image_hash: u64, kind: u32, streamed: bool, cutout: Option<u8>) -> String {
+pub fn gltf_texture_id(
+    image_hash: u64,
+    kind: u32,
+    streamed: bool,
+    cutout: Option<u8>,
+    spread: Option<u64>,
+) -> String {
     let stream = if streamed { "-stream" } else { "" };
     let cut = cutout.map(|c| format!("-cutout{c}")).unwrap_or_default();
-    format!("{SHARED_TEXTURES}{image_hash:016x}-{kind}{stream}{cut}#tex")
+    let spread = spread
+        .map(|s| format!("-spread{s:016x}"))
+        .unwrap_or_default();
+    format!("{SHARED_TEXTURES}{image_hash:016x}-{kind}{stream}{cut}{spread}#tex")
 }
 
 /// Whether `id` names a texture [`gltf_texture_id`] made: the same bytes
@@ -170,6 +184,26 @@ impl MipChain {
 }
 
 impl CookedTexture {
+    pub fn new(
+        id: String,
+        meta: TextureMeta,
+        ktx2: Vec<u8>,
+        mips: Option<MipChain>,
+        orientation: u32,
+    ) -> CookedTexture {
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        ktx2.hash(&mut hash);
+        CookedTexture {
+            id,
+            meta,
+            ktx2_hash: hash.finish(),
+            ktx2,
+            mips,
+            orientation,
+        }
+    }
+
     /// Basis normal-mode texels store X in RGB and Y in alpha (`RRRG` dual-plane).
     pub fn normal_xyra(&self) -> bool {
         self.meta.kind == crate::format::kind::NORMAL
@@ -220,19 +254,16 @@ impl CookedTexture {
         })
     }
 
-    /// The encoding this texture should reach a device that takes `formats`
-    /// in: its kind's (normal maps `normal`, or `color` for a map cooked
-    /// without y in alpha, linear data `data`, colour `color`), or RGBA8 for pixel art, distance fields, lossless cooks, a
-    /// size not in whole 4x4 blocks, or no renderer yet (`None`).
     /// The key its prepared copy is kept under, on every host (og-runtime's
     /// native cache, og-host-web's): a hash of its bytes, its metadata and
     /// the encoding it is prepared to ([`Self::target_format`]), beside its
     /// id. Two bundles' textures of one id never share an entry, and a
-    /// device that takes other encodings asks for its own.
+    /// device that takes other encodings asks for its own. The bytes are
+    /// hashed once, when the texture is read.
     pub fn prepared_key(&self, formats: Option<&TextureFormats>) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hash = std::collections::hash_map::DefaultHasher::new();
-        self.ktx2.hash(&mut hash);
+        self.ktx2_hash.hash(&mut hash);
         self.target_format(formats).hash(&mut hash);
         let m = &self.meta;
         [
@@ -249,13 +280,25 @@ impl CookedTexture {
         hash.finish()
     }
 
+    /// Whether its sides are whole 4x4 blocks, which a block format (BC,
+    /// ASTC 4x4, ETC2/EAC) needs of level 0: a Basis texture that is not
+    /// transcodes to RGBA8 ([`Self::target_format`]). og-cook resamples a
+    /// mesh's textures to whole blocks; `og cook --report` lists the rest.
+    pub fn whole_blocks(&self) -> bool {
+        self.meta.width.is_multiple_of(4) && self.meta.height.is_multiple_of(4)
+    }
+
+    /// The encoding this texture should reach a device that takes `formats`
+    /// in: its kind's (normal maps `normal`, or `color` for a map cooked
+    /// without y in alpha, linear data `data`, colour `color`), or RGBA8 for
+    /// pixel art, distance fields, lossless cooks, a size not in whole 4x4
+    /// blocks, or no renderer yet (`None`).
     pub fn target_format(&self, formats: Option<&TextureFormats>) -> TextureFormat {
         let Some(f) = formats else {
             return TextureFormat::Rgba8;
         };
         let lossless = self.meta.codec == codec::RGBA8;
-        let blocks = self.meta.width.is_multiple_of(4) && self.meta.height.is_multiple_of(4);
-        if lossless || !blocks {
+        if lossless || !self.whole_blocks() {
             return TextureFormat::Rgba8;
         }
         if self.normal_xyra() {

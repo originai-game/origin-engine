@@ -5,9 +5,9 @@
 use super::*;
 
 struct ComputeBloom {
-    down: Pair,
-    tail: Option<wgpu::BindGroup>,
-    ups: Vec<(wgpu::BindGroup, (u32, u32))>,
+    prefilter: Pair,
+    downs: Vec<crate::post::bloom_spd::LevelDispatch>,
+    ups: Vec<crate::post::bloom_spd::LevelDispatch>,
 }
 
 pub(super) struct Bloom {
@@ -29,8 +29,8 @@ impl Bloom {
         }
         let glow = cx.view_of(FramePass::Glow, "glow");
         if let Some(spd) = cx.graph.bloom_spd() {
-            let down = cx.pair(|slot| {
-                cx.passes.bloom_spd.bind_down(
+            let prefilter = cx.pair(|slot| {
+                cx.passes.bloom_spd.bind_prefilter(
                     cx.device,
                     &cx.passes.post_buffer,
                     &cx.passes.sampler,
@@ -40,10 +40,12 @@ impl Bloom {
                     spd,
                 )
             });
-            let tail = cx
-                .passes
-                .bloom_spd
-                .bind_tail(cx.device, &cx.passes.sampler, spd);
+            let downs = cx.passes.bloom_spd.bind_downs(
+                cx.device,
+                &cx.passes.post_buffer,
+                &cx.passes.sampler,
+                spd,
+            );
             let ups = if cx.has(FramePass::BloomUp(0)) {
                 cx.passes.bloom_spd.bind_ups(
                     cx.device,
@@ -55,7 +57,11 @@ impl Bloom {
                 Vec::new()
             };
             return Bloom {
-                compute: Some(ComputeBloom { down, tail, ups }),
+                compute: Some(ComputeBloom {
+                    prefilter,
+                    downs,
+                    ups,
+                }),
                 prefilter: None,
                 down: Vec::new(),
                 up: Vec::new(),
@@ -94,8 +100,8 @@ impl Bloom {
             return match pass {
                 FramePass::BloomPrefilter => Some(passes.bloom_spd.encode_down(
                     encoder,
-                    &compute.down[cx.slot],
-                    compute.tail.as_ref(),
+                    &compute.prefilter[cx.slot],
+                    &compute.downs,
                     spd,
                 )),
                 FramePass::BloomUp(_) => Some(passes.bloom_spd.encode_up(encoder, &compute.ups)),

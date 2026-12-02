@@ -1,7 +1,8 @@
 //! The passes after the tonemap ([`chain_passes`]): the stylisation
 //! (paint, watercolour, lines, lens, quantise), FXAA or SMAA, and the
-//! upscale. Each reads one LDR target and draws into the next; the last
-//! draws into the output.
+//! upscale. Each reads one of the chain's targets (float, or the output's
+//! 8 bits under an exact look: `PostPasses::chain_format`) and draws into
+//! the next; the last draws into the output (fullscreen.wgsl `to_output`).
 
 use super::*;
 
@@ -47,7 +48,7 @@ fn stylise(
             wgpu::BindingResource::Sampler(&passes.repeat_sampler),
             tex(&passes.blue_noise),
             if lines {
-                tex(cx.surface_depth())
+                tex(cx.after_depth())
             } else {
                 tex(&passes.far_depth)
             },
@@ -125,7 +126,8 @@ impl Chain {
                     "temporal resolve",
                     &h[slot],
                     &h[1 - slot],
-                    &passes.no_reactive,
+                    &passes.black,
+                    slot,
                 )
             })
         });
@@ -197,12 +199,12 @@ impl Chain {
                 } else {
                     self.groups.get(&pass)
                 };
-                match (passes.chain.get(&pass), group) {
-                    (Some((to_ldr, to_output)), Some(group)) => {
+                match (passes.chain.get(&(pass, passes.chain_exact)), group) {
+                    (Some((to_chain, to_output)), Some(group)) => {
                         let (target, pipeline) = if last {
                             (cx.output, to_output)
                         } else {
-                            (cx.graph.view(&ldr_name(i + 1)), to_ldr)
+                            (cx.graph.view(&ldr_name(i + 1)), to_chain)
                         };
                         fullscreen_pass(
                             encoder,

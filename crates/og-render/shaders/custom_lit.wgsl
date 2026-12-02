@@ -80,7 +80,7 @@ fn custom_fragment(in: CustomOut, front: bool) -> vec4<f32> {
   // occlusion's and the terrain's views are other shaders'.
   if (view > 0u && (!CUSTOM_LIT || view < 3u || view > 6u)) { return debug_unsupported(in.clip.xy); }
   if (!CUSTOM_LIT) {
-    return vec4<f32>(apply_fog(out.color.rgb + out.emissive, in.world), alpha);
+    return vec4<f32>(apply_fog_as(out.color.rgb + out.emissive, in.world, (mode & 4u) != 0u), alpha);
   }
   var s: Surface;
   s.albedo = out.color.rgb;
@@ -106,7 +106,7 @@ fn custom_fragment(in: CustomOut, front: bool) -> vec4<f32> {
   let weathered = weather_surface_at(s, n, n_geo, in.world, 0.5, material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, in.moves != 0u));
   s = weathered.s;
   n = weathered.n;
-  s.roughness = specular_aa(n, s.roughness, dpdxFine(n), dpdyFine(n));
+  s.roughness = specular_aa(s.roughness, dpdxFine(n), dpdyFine(n));
   s.coat_normal = n;
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = max(dot(n, l), 0.0);
@@ -117,10 +117,10 @@ fn custom_fragment(in: CustomOut, front: bool) -> vec4<f32> {
   // every lit surface's (surface_shade.wgsl), without the frame's material
   // style: the shader's colour is its own. Blended, it lies over the
   // surface the screen's reflections were traced for.
-  let at = ShadeAt(in.world, n, v, in.clip.xy, EFFECTS, !oit_pass && (mode & 4u) == 0u, false);
+  let at = ShadeAt(in.world, n, n_geo, v, in.clip.xy, EFFECTS, !oit_pass && (mode & 4u) == 0u, false);
   let lit = surface_shade(s, at, sun, n_dot_l * shadow, emissive, material.flags.z, 1.0);
   if (view > 3u) { return vec4<f32>(shaded_debug(lit, s.albedo, view), alpha); }
-  return vec4<f32>(apply_fog(shaded_color(lit), in.world), alpha);
+  return vec4<f32>(apply_fog_as(shaded_color(lit), in.world, (mode & 4u) != 0u), alpha);
 }
 
 // The depth prepass (pbr_prepass.wgsl's targets) through the vertex entry.
@@ -243,7 +243,7 @@ fn fs_prepass(in: CustomPrepassOut, @builtin(front_facing) front: bool) -> Custo
     let wet = wet_decal_gloss(in.clip.xy, in.world, n, n_geo, clamp(out.roughness, 0.04, 1.0));
     let g = weather_gloss(wet.w, clamp(out.metallic, 0.0, 1.0), wet.xyz, n_geo, in.world, 0.5, material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, in.moves != 0u));
     n = g.n;
-    let rough = specular_aa(n, g.s.roughness, dpdxFine(n), dpdyFine(n));
+    let rough = specular_aa(g.s.roughness, dpdxFine(n), dpdyFine(n));
     reflectivity = reflectivity_bits(rough, g.s.metallic);
   }
   let cur = in.cur_clip.xy / max(in.cur_clip.w, 1e-4);

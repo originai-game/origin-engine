@@ -10,7 +10,8 @@
 //! has come back:
 //!
 //! - a display frame and a scripted one never wait: the world goes on
-//!   while results are late, and the frame draws what is ready;
+//!   while results are late, and the frame draws what is ready (a streamed
+//!   video keeps the frame it shows until its decoder has the next);
 //! - a recorded frame ([`FrameKind::Recorded`], `og render`) and a probe
 //!   capture settle everything, so two runs draw the same frames.
 //!
@@ -35,8 +36,9 @@ pub(crate) fn frame(eng: &Engine) {
 
 /// Every stage's work due by the world's tick, for a frame that settles
 /// and a probe capture: the textures being prepared (natively waited for;
-/// the web cannot wait for its Worker), og.motion's results, and every
-/// terrain tile and glyph the next draw wants. False while og.motion is
+/// the web cannot wait for its Worker), og.motion's results, every
+/// terrain tile and glyph the next draw wants, and each streamed video's
+/// frame (natively waited for as it is extracted). False while og.motion is
 /// still behind where it cannot wait (the web): no frame, ask again.
 pub(crate) fn settle(eng: &Engine) -> bool {
     textures(eng);
@@ -45,6 +47,7 @@ pub(crate) fn settle(eng: &Engine) -> bool {
     }
     let mut rs = eng.render.borrow_mut();
     rs.terrain.settle = true;
+    crate::bind::video::settle(&mut rs);
     true
 }
 

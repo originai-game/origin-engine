@@ -1,0 +1,114 @@
+//! The frame a game gets when it sets nothing is og-render's default frame,
+//! so a test frame drawn with og-render's defaults is the frame a game
+//! draws. A 3D project's RenderSettings, PostEffects and GlobalIllumination
+//! at their IDL defaults (and the profile's initial settings) extract to
+//! `RenderScene::default()`'s post stack, camera exposure, environment
+//! light, background and quality, and its RenderOptions' antialiasing to
+//! `RenderDesc::default()`'s; a 2D project's to `RenderScene::flat` over
+//! them and `Antialias::FLAT`.
+//!
+//! Ways this could fail: an IDL default literal, or a profile's initial
+//! settings, changed without og-render's default (or the reverse); an
+//! extraction fallback for a missing resource that is not the record's
+//! default.
+
+use og_render::{RenderDesc, RenderScene};
+use og_runtime::{
+    Dispatch, Fetch, Hooks, RenderBackend, og_engine_create, og_engine_frame, og_game_game,
+    og_host_begin_bundle, render_desc, set_hooks, set_render_backend,
+};
+use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+struct NoAssets;
+
+impl Hooks for NoAssets {
+    fn dispatch(&self, _call: &Dispatch) -> Result<Value, String> {
+        Ok(Value::Null)
+    }
+    fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
+        Fetch::Failed(format!("{path}: no assets in this test"))
+    }
+}
+
+/// What of a drawn scene the defaults decide.
+#[derive(Clone, Debug, PartialEq)]
+struct Look {
+    post: og_render::PostEffects,
+    exposure: og_render::Exposure,
+    environment_intensity: f32,
+    background: og_render::Background,
+    quality: og_render::RenderQuality,
+}
+
+impl Look {
+    fn of(scene: &RenderScene) -> Look {
+        Look {
+            post: scene.look.post,
+            exposure: scene.frame.camera.exposure,
+            environment_intensity: scene.lighting.environment.intensity,
+            // As drawn: og-runtime names the default sky's per-pixel
+            // drawing (Background::Procedural) where og-render's default
+            // (Background::Sky) resolves to it.
+            background: scene.lighting.background(),
+            quality: scene.frame.quality,
+        }
+    }
+}
+
+/// A renderer that keeps the look of the last scene it was handed.
+struct Recorder(Rc<RefCell<Option<Look>>>);
+
+impl RenderBackend for Recorder {
+    fn tier(&self) -> String {
+        "vulkan".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        *self.0.borrow_mut() = Some(Look::of(scene));
+        Ok(())
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<og_render::RgbaImage> {
+        None
+    }
+}
+
+fn wire(v: Value) -> Vec<u8> {
+    og_runtime::wire::encode_value(&og_runtime::wire::WireValue::from(v))
+}
+
+/// The look an engine created with `options` draws on its second frame,
+/// and the renderer description it asks for.
+fn drawn(options: Value) -> (Look, RenderDesc) {
+    set_hooks(Rc::new(NoAssets));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
+    let engine = og_engine_create(game, &wire(options)).unwrap();
+    let look = Rc::new(RefCell::new(None));
+    set_render_backend(engine, Some(Box::new(Recorder(look.clone())))).unwrap();
+    for _ in 0..2 {
+        let answer = og_engine_frame(engine, 1000.0 / 60.0);
+        assert!(answer.ok, "{answer:?}");
+    }
+    let look = look.borrow().clone().expect("a frame was drawn");
+    (look, render_desc(engine, RenderDesc::default()))
+}
+
+#[test]
+fn a_game_that_sets_nothing_draws_og_renders_default_frame() {
+    let (look, desc) = drawn(json!({}));
+    assert_eq!(look, Look::of(&RenderScene::default()));
+    assert_eq!(desc.antialias, RenderDesc::default().antialias);
+}
+
+#[test]
+fn a_2d_game_that_sets_nothing_draws_the_flat_frame() {
+    let (look, desc) = drawn(json!({ "project": { "profile": "2d" } }));
+    let mut flat = RenderScene::default();
+    flat.flat();
+    assert_eq!(look, Look::of(&flat));
+    assert_eq!(desc.antialias, og_render::Antialias::FLAT);
+}

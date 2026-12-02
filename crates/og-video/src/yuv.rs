@@ -1,13 +1,10 @@
 //! 8-bit 4:2:0 to RGBA8 (sRGB-encoded, as the frame textures are): limited
-//! range, BT.709 (what the cook encodes) or BT.601, in 14-bit fixed point,
-//! so both hosts' software decoders give the same bytes.
-//!
-//! It runs on a stream's decode thread for every frame shown, and an
-//! executor's tick waits for that frame (`stream::Player::take`), so its
-//! speed is how fast footage plays headless: rows go by pairs (each chroma
-//! sample's terms computed once for its four pixels), the loops are
-//! iterators the compiler vectorises, and a large picture's row pairs are
-//! split across threads.
+//! range, BT.709 (what the cook encodes) or BT.601, in 14-bit fixed point.
+//! The cook's poster is converted here; a playing stream's planes are
+//! converted on the GPU by og-render's `video_yuv.wgsl`, in the same fixed
+//! point. Rows go by pairs (each chroma sample's terms computed once for
+//! its four pixels), the loops are iterators the compiler vectorises, and
+//! a large picture's row pairs are split across threads.
 
 /// The colour matrix of a picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

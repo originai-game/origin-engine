@@ -28,8 +28,8 @@ pub(crate) struct SkinRenderer {
     bones: DataTexture,
     influences: DataTexture,
     group: wgpu::BindGroup,
-    pipelines: [wgpu::RenderPipeline; 2],
-    normals: Option<[wgpu::RenderPipeline; 2]>,
+    pipelines: [crate::post::reactive::Twin; 2],
+    normals: Option<[crate::post::reactive::Twin; 2]>,
 }
 
 impl SkinRenderer {
@@ -102,14 +102,28 @@ impl SkinRenderer {
         }
     }
 
-    pub fn bind(&self, pass: &mut wgpu::RenderPass<'_>, blend: SpriteBlend, normal: bool) {
+    /// Binds the pipeline for `blend`, with the normal map or not, with the
+    /// reactive target (`marked`, post/reactive.rs) or not, and the skin's
+    /// group; false (nothing bound) while its marked pipeline compiles.
+    pub fn bind(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        blend: SpriteBlend,
+        normal: bool,
+        marked: bool,
+    ) -> bool {
         let pipelines = if normal {
             self.normals.as_ref().expect("prepared before draw")
         } else {
             &self.pipelines
         };
-        pass.set_pipeline(&pipelines[usize::from(blend == SpriteBlend::Additive)]);
+        let Some(pipeline) = pipelines[usize::from(blend == SpriteBlend::Additive)].get(marked)
+        else {
+            return false;
+        };
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(3, &self.group, &[]);
+        true
     }
 }
 
@@ -141,7 +155,7 @@ fn pipelines(
     skin: &wgpu::BindGroupLayout,
     samples: u32,
     normal: bool,
-) -> [wgpu::RenderPipeline; 2] {
+) -> [crate::post::reactive::Twin; 2] {
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("sprite skin"),
         bind_group_layouts: &[
@@ -175,22 +189,25 @@ fn pipelines(
         },
     ]
     .map(|blend| {
-        crate::hdr_pipeline(
-            device,
-            crate::HdrPipeline {
-                alpha_to_coverage: false,
-                label: "sprite skin",
-                layout: &layout,
-                module: &module,
-                vs: "vs_mesh_skin",
-                fs: if normal { "fs_mesh_normal" } else { "fs_mesh" },
-                buffers: &[Some(crate::sprite_mesh::MESH_LAYOUT)],
-                cull: None,
-                depth_write: false,
-                depth_compare: wgpu::CompareFunction::GreaterEqual,
-                blend: Some(blend),
-                samples,
-            },
-        )
+        let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
+        crate::post::reactive::Twin::new(samples, move |samples| {
+            crate::hdr_pipeline(
+                &device,
+                crate::HdrPipeline {
+                    alpha_to_coverage: false,
+                    label: "sprite skin",
+                    layout: &layout,
+                    module: &module,
+                    vs: "vs_mesh_skin",
+                    fs: if normal { "fs_mesh_normal" } else { "fs_mesh" },
+                    buffers: &[Some(crate::sprite_mesh::MESH_LAYOUT)],
+                    cull: None,
+                    depth_write: false,
+                    depth_compare: wgpu::CompareFunction::GreaterEqual,
+                    blend: Some(blend),
+                    samples,
+                },
+            )
+        })
     })
 }

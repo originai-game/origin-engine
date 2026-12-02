@@ -45,7 +45,6 @@ impl Smaa {
         source_pl: &wgpu::PipelineLayout,
         taa_layout: &wgpu::BindGroupLayout,
         temporal: bool,
-        chain_format: wgpu::TextureFormat,
     ) -> Self {
         use wgpu::util::DeviceExt;
         let layout = |label, count| {
@@ -137,7 +136,7 @@ impl Smaa {
                 &blend_shader,
                 "fs",
                 &blend_pl,
-                chain_format,
+                SMAA_HISTORY_FORMAT,
                 None,
             ),
             shader: shader("smaa resolve", TAA_WGSL),

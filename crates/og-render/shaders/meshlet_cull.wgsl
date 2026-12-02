@@ -36,7 +36,8 @@ struct Params {
   // word that sums the camera's drawn triangles (FrameStats::triangles).
   soft: vec4<u32>,
   // Balanced 2-stage chunk dispatch: x first word of DispatchWorkgroupsIndirect
-  // in `draws` ([dx, dy, dz, total_chunks]), y capacity of `chunks`.
+  // in `draws` ([dx, dy, dz, total_chunks]), y capacity of `chunks`; w the
+  // sorted slots `drawn_levels` holds.
   chunks: vec4<u32>,
 };
 
@@ -69,6 +70,9 @@ struct CullChunk {
 @group(0) @binding(8) var pyramid: texture_2d<f32>;
 @group(0) @binding(9) var<storage, read_write> vis: array<u32>;
 @group(0) @binding(10) var<storage, read_write> chunks: array<CullChunk>;
+// Per sorted slot, the level the camera drew it at last (plus one; 0: none),
+// which lod.rs's hysteresis starts from.
+@group(0) @binding(11) var<storage, read_write> drawn_levels: array<u32>;
 
 const WG: u32 = 64u;
 const WORKGROUPS_PER_ROW: u32 = 65535u;
@@ -163,6 +167,11 @@ fn cull_instances(@builtin(workgroup_id) wid: vec3<u32>,
   }
   let levels = meshes[mesh + 1u].x;
   let bias = params.lod.x;
+  // The camera's level last frame: the early and late phases read the
+  // same, and the last of the frame's phases keeps this frame's.
+  let kept = view == 0u && instance < params.chunks.w;
+  var previous = NO_LEVEL;
+  if (kept && drawn_levels[instance] != 0u) { previous = drawn_levels[instance] - 1u; }
   var level = 0u;
   var picked = 255u;
   if (params.lod.z > 0.5) {
@@ -173,9 +182,10 @@ fn cull_instances(@builtin(workgroup_id) wid: vec3<u32>,
   } else if (!inside && bias > 0.0) {
     var error = 0.0;
     for (var k = 1u; k < levels; k++) {
-      if (lod_holds(&error, bitcast<f32>(meshes[mesh + 2u + k].z), per_unit, scale, bias)) { level = k; } else { break; }
+      if (lod_holds(&error, bitcast<f32>(meshes[mesh + 2u + k].z), per_unit, scale, bias, k, previous)) { level = k; } else { break; }
     }
   }
+  if (kept && phase != 1u) { drawn_levels[instance] = level + 1u; }
   let lv = meshes[mesh + 2u + level];
   if (lv.y == 0u) { return; }
 

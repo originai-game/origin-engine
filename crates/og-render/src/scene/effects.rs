@@ -93,7 +93,9 @@ pub struct Outline {
     pub width: f32,
     /// Relative depth step that counts as a silhouette (0.05 = 5 %).
     pub depth_threshold: f32,
-    /// Normal change that counts as a crease (1 - cos of the angle; 0.4 ≈ 53°).
+    /// Normal change that counts as a crease (1 - cos of the angle; 0.4 ≈ 53°),
+    /// where the shape turns as well (at least half as far, from the depths):
+    /// a normal map's relief draws none.
     pub normal_threshold: f32,
 }
 
@@ -111,10 +113,12 @@ impl Default for Outline {
 /// How many taps the depth of field gathers per pixel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum DofQuality {
-    /// 16 taps (a golden-angle spiral) at half resolution.
+    /// 16 taps (a golden-angle spiral) at half resolution, their pattern
+    /// filled by a 3x3 post-filter: softer bokeh for a third of the taps.
     #[default]
     Low,
-    /// 48 taps at half resolution: rounder, smoother bokeh.
+    /// 48 taps at half resolution and the same post-filter: rounder,
+    /// crisper-edged bokeh.
     High,
 }
 
@@ -214,9 +218,11 @@ impl Default for GodRays {
 /// with chromatic aberration, blurred and added before the tone curve, the
 /// halo under a starburst. The sun and the most important point and spot
 /// lights at the camera flare as disc sources of their own radiance too,
-/// casting smooth aperture ghosts, each weighted by how much of it the
-/// prepass depth shows (Wicked Engine's occlusion grid, on the GPU). Runs after bloom, at a quarter of the frame after TAA, in
-/// exposed light, so the exposure and an HDR output apply to it as to bloom.
+/// casting ghosts of a six-bladed iris fringed by dispersion, each weighted
+/// by how much of it the prepass depth shows (Wicked Engine's occlusion
+/// grid, on the GPU). Runs after bloom, at a quarter of the frame after
+/// TAA, in exposed light, so the exposure and an HDR output apply to it as
+/// to bloom.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LensFlare {
     /// How much of the flare is added (Filament adds its flare at the bloom

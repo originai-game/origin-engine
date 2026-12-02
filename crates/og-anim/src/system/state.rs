@@ -32,6 +32,9 @@ const SECTION_HIDDEN: u32 = 4;
 /// Blendshape weights past the eighth (R9): per entity with one non-zero,
 /// its weights 8 up to the last non-zero one.
 const SECTION_WEIGHTS: u32 = 5;
+/// Skeleton entities holding a pose between og.Skeleton.updateEvery
+/// evaluations: the ticks held and their scaled seconds.
+const SECTION_HELD: u32 = 6;
 
 fn guard_code(g: Interrupt) -> u8 {
     match g {
@@ -184,6 +187,18 @@ fn encode(
             }
         }
     }
+    let held = states
+        .iter()
+        .filter(|(_, s)| s.held != 0 || s.skipped != 0.0);
+    if held.clone().next().is_some() {
+        w.u32(SECTION_HELD);
+        w.u32(held.clone().count() as u32);
+        for (&e, s) in held {
+            w.u64(e);
+            w.u32(s.held);
+            w.f32(s.skipped);
+        }
+    }
 }
 
 fn decode(bytes: &[u8]) -> Result<Saved> {
@@ -263,6 +278,8 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                 visible,
                 player,
                 graph: GraphState { asset, layers },
+                held: 0,
+                skipped: 0.0,
             },
         );
     }
@@ -395,10 +412,24 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                     }
                 }
             }
+            SECTION_HELD => {
+                let n = r.count(16)?;
+                for _ in 0..n {
+                    let e = r.u64()?;
+                    let s = saved.states.get_mut(&e).ok_or_else(|| {
+                        Error::new(
+                            ErrorKind::Parse,
+                            format!("og.anim held pose for entity {e}, which it lacks"),
+                        )
+                    })?;
+                    s.held = r.u32()?;
+                    s.skipped = r.f32()?;
+                }
+            }
             t => {
                 return Err(Error::new(
                     ErrorKind::Parse,
-                    format!("og.anim state section {t}; this engine reads up to {SECTION_HIDDEN}"),
+                    format!("og.anim state section {t}; this engine reads up to {SECTION_HELD}"),
                 ));
             }
         }
@@ -426,6 +457,7 @@ impl StateBlock for AnimState {
         sh.locks = saved.locks;
         sh.springs = saved.springs;
         sh.recompute_outputs();
+        sh.serial += 1;
     }
 
     /// Foot locks and world-space spring tails move with the world's zero,
@@ -436,7 +468,8 @@ impl StateBlock for AnimState {
     }
 
     /// Per skeleton entity a `pose` record (the skeleton, skin and mesh
-    /// handles, the final pose, weights and visible flags), a `player`
+    /// handles, the final pose, weights and visible flags, and the ticks
+    /// and seconds it has been held), a `player`
     /// record and a `layer` record per graph layer (by index, the graph's
     /// handle in the `pose` record); per og.FootLock entity a `lock`, per
     /// og.SpringBone entity a `spring`, each naming its skeleton entity.
@@ -460,7 +493,9 @@ impl StateBlock for AnimState {
                     .field("graph", Field::of(&s.graph.asset))
                     .field("pose", Field::of(&pose))
                     .field("weights", Field::of(&&s.weights[..]))
-                    .field("visible", Field::of(&s.visible)),
+                    .field("visible", Field::of(&s.visible))
+                    .field("held", Field::of(&s.held))
+                    .field("skipped", Field::of(&s.skipped)),
             );
             let p = &s.player;
             entities.push(

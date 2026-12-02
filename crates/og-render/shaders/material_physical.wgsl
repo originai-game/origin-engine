@@ -30,9 +30,12 @@ struct PhysicalFactors {
 
 // One layer of the pack at `uv`, white where the material has none. Explicit
 // gradients let unused layers skip the texture fetch while remaining in
-// uniform control flow for derivatives.
-fn pack_sample(layer: f32, uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> {
+// uniform control flow for derivatives; scaled by the frame's
+// texture_grad_scale, as material_stochastic.wgsl's reads.
+fn pack_sample(layer: f32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
   if (layer < 0.0) { return vec4<f32>(1.0); }
+  let gx = dx * texture_grad_scale();
+  let gy = dy * texture_grad_scale();
   let texel = textureSampleGrad(material_pack, material_sampler, uv, i32(layer), gx, gy);
   let amount = stochastic_amount(textureDimensions(material_pack), gx, gy);
   if (amount <= 0.0) { return texel; }

@@ -1,8 +1,10 @@
 //! The frame's sprite and strip arenas: the strips (trails, ribbons,
 //! beams), the light map's slots, the 2D fluids, and the sprites, 2D
 //! particles and text of the main camera, each view and each due probe
-//! face, appended in that order to the frame's strip and sprite buffers,
-//! so the passes that draw them read their ranges.
+//! face in the frame's strip and sprite buffers, so the passes that draw
+//! them read their ranges: the sprite instances made once for the main
+//! camera and the views (and once, unlit, for the probe faces), then what
+//! each pass places for its own eye.
 
 use super::*;
 
@@ -28,6 +30,8 @@ pub(super) struct SpriteArenas {
     pub fluids: usize,
     pub gpu_sprites: sprites::GpuSprites,
     pub sprite_frame: sprites::SpriteFrame,
+    /// The instances every pass's sprite runs read (sprites.rs).
+    pub sprite_instances: Vec<sprites::SpriteInstance>,
     pub view_sprites: Vec<Vec<sprites::SpriteRun>>,
     pub view_glow_runs: Vec<Vec<sprites::SpriteRun>>,
     pub view_boards: Vec<sprites::Billboards>,
@@ -182,17 +186,29 @@ impl Renderer {
             tiles: self.sprite.tiles_gpu_supported.then(Vec::new),
             ..Default::default()
         };
+        // The frame's sprites, 2D particles and text, made once into the
+        // sprite buffer for the main camera and every view (sprites.rs
+        // `prepare`); each takes its ranges of them (`select`).
+        let mut sprite_instances: Vec<sprites::SpriteInstance> = Vec::new();
+        let shared = sprites::prepare(
+            scene,
+            self.cache.textures.len(),
+            array_layers,
+            &particle_frame.sprites,
+            particle_frame.sprite_systems.len(),
+            lit,
+            &mut sprite_instances,
+        )?;
         // The main camera's sprites into the cull record (cull_record.rs).
         let mut record = self
             .visibility
             .records
             .as_mut()
             .and_then(|r| r.frame.take());
-        let mut sprite_frame = sprites::build(
+        let sprite_frame = sprites::select(
+            &shared,
             scene,
-            self.cache.textures.len(),
             array_layers,
-            &particle_frame.sprites,
             (&particle_frame.sprite_systems, &mut gpu_sprites),
             lit,
             view,
@@ -204,13 +220,13 @@ impl Renderer {
                 frustum: Some(view_frustum),
             },
             record.as_mut().map(|f| &mut f.record.sprites[..]),
+            &mut sprite_instances,
         )?;
         if let Some(records) = self.visibility.records.as_mut() {
             records.frame = record;
         }
         // Each view's world sprites, 2D particles and text on its layers
-        // (views.rs), their instances after the main camera's in the
-        // sprite buffer, lit by the view's own 2D light map, its 2D fluids
+        // (views.rs), lit by the view's own 2D light map, its 2D fluids
         // composited from its own fields, its glowing sprites into its own
         // glow buffer.
         let mut view_sprites: Vec<Vec<sprites::SpriteRun>> = Vec::new();
@@ -247,11 +263,10 @@ impl Renderer {
                         }),
                 )
                 .collect();
-            let f = sprites::build(
+            let f = sprites::select(
+                &shared,
                 scene,
-                self.cache.textures.len(),
                 array_layers,
-                &particle_frame.sprites,
                 (&particle_frame.sprite_systems, &mut gpu_sprites),
                 lit,
                 None,
@@ -263,90 +278,52 @@ impl Renderer {
                     frustum: Some(&Frustum::from_view_proj(p.frame.view_proj)),
                 },
                 None,
+                &mut sprite_instances,
             )?;
-            let in_buffer = |r: &sprites::SpriteRun| {
-                !matches!(
-                    r.source,
-                    RunSource::Strip(..)
-                        | RunSource::Mesh(_)
-                        | RunSource::Tiles(_)
-                        | RunSource::Metaballs(_)
-                        | RunSource::Particles(_)
-                )
-            };
-            // Its glow instances follow every run's (its glow pass reads them).
-            let base = sprite_frame.instances.len() as u32;
-            sprite_frame.instances.extend_from_slice(&f.instances);
-            view_boards.push(sprites::billboards_at(&f, base));
-            view_glow_runs.push(
-                f.glow_runs
-                    .into_iter()
-                    .map(|mut r| {
-                        r.first += base;
-                        r
-                    })
-                    .collect(),
-            );
-            view_sprites.push(
-                f.runs
-                    .into_iter()
-                    .map(|mut r| {
-                        if in_buffer(&r) {
-                            r.first += base;
-                        }
-                        r
-                    })
-                    .collect(),
-            );
+            view_boards.push((f.billboards, f.billboard_shadows));
+            view_glow_runs.push(f.glow_runs);
+            view_sprites.push(f.runs);
         }
         // The due probe faces' world sprites, 2D particles and text (every
-        // layer, unlit, without glow: probes.rs), after the views' in the
-        // sprite buffer; built for each face, its billboards sorted by the
-        // face camera's depth from the capture point among the face's
-        // transparent meshes and culled to the face.
+        // layer, unlit, without glow: probes.rs), made once for them all
+        // after the views' in the sprite buffer; each face's billboards
+        // sorted by the face camera's depth from the capture point among the
+        // face's transparent meshes, and culled to the face.
         let mut face_sprites: Vec<Vec<sprites::SpriteRun>> = Vec::new();
         let mut face_boards: Vec<sprites::Billboards> = Vec::new();
-        for (d, &(_, i)) in probe_frame.due.iter().enumerate() {
-            for cam in &probe_faces[d] {
-                let frustum = Frustum::from_view_proj(cam.view_proj);
-                let f = sprites::build(
-                    scene,
-                    self.cache.textures.len(),
-                    array_layers,
-                    &particle_frame.sprites,
-                    (&particle_frame.sprite_systems, &mut gpu_sprites),
-                    |_, _| 0.0,
-                    None,
-                    &[],
-                    u32::MAX,
-                    &sprites::SpriteEye {
-                        position: active_probes[i].position,
-                        forward: Some(cam.forward),
-                        frustum: Some(&frustum),
-                    },
-                    None,
-                )?;
-                let base = sprite_frame.instances.len() as u32;
-                sprite_frame.instances.extend_from_slice(&f.instances);
-                face_boards.push(sprites::billboards_at(&f, base));
-                face_sprites.push(
-                    f.runs
-                        .into_iter()
-                        .map(|mut r| {
-                            if !matches!(
-                                r.source,
-                                RunSource::Strip(..)
-                                    | RunSource::Mesh(_)
-                                    | RunSource::Tiles(_)
-                                    | RunSource::Metaballs(_)
-                                    | RunSource::Particles(_)
-                            ) {
-                                r.first += base;
-                            }
-                            r
-                        })
-                        .collect(),
-                );
+        if !probe_frame.due.is_empty() {
+            let unlit = sprites::prepare(
+                scene,
+                self.cache.textures.len(),
+                array_layers,
+                &particle_frame.sprites,
+                particle_frame.sprite_systems.len(),
+                |_, _| 0.0,
+                &mut sprite_instances,
+            )?;
+            for (d, &(_, i)) in probe_frame.due.iter().enumerate() {
+                for cam in &probe_faces[d] {
+                    let frustum = Frustum::from_view_proj(cam.view_proj);
+                    let f = sprites::select(
+                        &unlit,
+                        scene,
+                        array_layers,
+                        (&particle_frame.sprite_systems, &mut gpu_sprites),
+                        |_, _| 0.0,
+                        None,
+                        &[],
+                        u32::MAX,
+                        &sprites::SpriteEye {
+                            position: active_probes[i].position,
+                            forward: Some(cam.forward),
+                            frustum: Some(&frustum),
+                        },
+                        None,
+                        &mut sprite_instances,
+                    )?;
+                    face_boards.push((f.billboards, f.billboard_shadows));
+                    face_sprites.push(f.runs);
+                }
             }
         }
         Ok(SpriteArenas {
@@ -357,6 +334,7 @@ impl Renderer {
             fluids,
             gpu_sprites,
             sprite_frame,
+            sprite_instances,
             view_sprites,
             view_glow_runs,
             view_boards,

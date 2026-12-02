@@ -7,11 +7,11 @@
 //! and without one.
 
 use crate::atmo_scenes::{colonnade, colonnade_camera};
-use crate::kit;
+use crate::stage::kit;
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_render::{
-    Aurora, Background, Bloom, Camera, Clouds, Environment, Exposure, Fog, PhysicalAtmosphere,
-    ProceduralSky, RenderScene, StandardMaterial, SurfaceWeather, day_night, shapes,
+    Aurora, Background, Camera, CirrusLayer, CloudKind, CloudLayer, Clouds, Environment, Fog,
+    PhysicalAtmosphere, ProceduralSky, RenderScene, SurfaceWeather, day_night,
 };
 
 /// The scenes of this module, in `SCENES` order.
@@ -109,56 +109,35 @@ fn physical_look(
         sky: 0.0,
         ..Default::default()
     });
-    scene.look.post.bloom = Some(Bloom::default());
     look
 }
 
-/// `live-sky`: a mirrored orb 2.8 m across sunk to its middle in the
-/// colonnade's road at 14:00 under the physical sky, seen from above, under
-/// broken rose-tinted cloud lit as the runtime lights a clouded scene;
-/// without `clouds` the same layer at no coverage, so the two differ only
-/// in the clouds. No probe or screen-space reflection is on: the dome
-/// reflects the image-based light alone, and it faces the sky over and
-/// behind the camera, out of the frame, so only the live sky capture can
-/// bring those clouds, in their tint, into it (its rim shows the capture's
-/// ground). 150 s into the wind's drift, where the road stands in a gap of
-/// the clouds' shadows (as `clouds-fair`).
-pub fn live_sky_scene(clouds: bool) -> RenderScene {
-    let mut scene = RenderScene::new();
-    colonnade(&mut scene);
-    // The air is lit from below by the road the orb lies on (its cobbles'
-    // mean colour), not Earth's mean grey: the orb's lower half shows it.
-    let air = PhysicalAtmosphere {
-        ground_albedo: Vec3::new(0.167, 0.145, 0.102),
-        ..PhysicalAtmosphere::EARTH
-    };
-    physical_light(&mut scene, 14.0, air);
-    let sphere = scene.add_mesh(shapes::sphere(64, 32));
-    let chrome = scene.add_standard_material(StandardMaterial {
-        color: Vec3::splat(0.95),
-        metalness: 1.0,
-        roughness: 0.02,
-        ..Default::default()
-    });
-    let at = Vec3::new(0.0, 0.0, -1.0);
-    scene.add_instance(
-        sphere,
-        chrome,
-        Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(2.8)),
-    );
-    scene.frame.camera = colonnade_camera();
-    scene.frame.camera.position = Vec3::new(1.6, 3.4, 4.6);
-    scene.frame.camera.target = at + Vec3::new(0.0, 1.3, -1.5);
-    let cover = Clouds {
-        coverage: if clouds { 0.55 } else { 0.0 },
-        color: Vec3::new(1.0, 0.6, 0.62),
-        layer: 0.0,
+/// Clouds of the one low layer `low`, nothing over it.
+pub fn low_clouds(low: CloudLayer) -> Clouds {
+    Clouds {
+        low,
+        middle: CloudLayer {
+            coverage: 0.0,
+            ..CloudLayer::middle()
+        },
+        high: CirrusLayer {
+            coverage: 0.0,
+            ..CirrusLayer::default()
+        },
         ..Clouds::default()
-    };
-    cover.light_scene(&mut scene);
-    scene.atmosphere.clouds = Some(cover);
-    scene.frame.tick = 9000;
-    scene
+    }
+}
+
+/// A deck of stratocumulus `coverage` over the sky, its base `base` metres
+/// up: dark cores and light seams under it.
+pub fn deck_of(coverage: f32, base: f32) -> Clouds {
+    low_clouds(CloudLayer {
+        kind: CloudKind::Stratocumulus,
+        mix: 0.0,
+        coverage,
+        base,
+        ..CloudLayer::default()
+    })
 }
 
 /// `scene` under `clouds`, the light dimmed by their cover as the runtime
@@ -166,35 +145,13 @@ pub fn live_sky_scene(clouds: bool) -> RenderScene {
 pub(crate) fn clouded(mut scene: RenderScene, clouds: Clouds) -> RenderScene {
     clouds.light_scene(&mut scene);
     scene.atmosphere.clouds = Some(clouds);
-    scene = metered(scene);
     scene.frame.camera.target += Vec3::Y * 14.0;
     scene
 }
 
-/// `scene` with its camera opened up for the cover over it. A camera
-/// opens up under a deck that hides the sun by day, as a photographer's
-/// meter does (1.5 stops for a closed overcast at noon, as the deck closes
-/// over 0.6 to 0.95 cover): at the clear sky's exposure a noon overcast
-/// read as dusk (its sky 0.32 in sRGB).
-fn metered(scene: RenderScene) -> RenderScene {
-    let cover = scene.atmosphere.clouds.map_or(0.0, |c| c.coverage);
-    let t = ((cover - 0.6) / 0.35).clamp(0.0, 1.0);
-    if scene.lighting.environment.sky.sun_direction.y > 0.0 {
-        exposed(scene, 1.5 * t * t * (3.0 - 2.0 * t))
-    } else {
-        scene
-    }
-}
-
 /// The grey overcast over the weathered colonnade.
 fn deck() -> Clouds {
-    Clouds {
-        coverage: 0.9,
-        color: Vec3::splat(0.75),
-        base: 900.0,
-        layer: 0.0,
-        ..Clouds::default()
-    }
+    deck_of(0.9, 900.0)
 }
 
 /// The weathered colonnade's camera, lowered to look along the ground.
@@ -227,7 +184,7 @@ fn raining(hours: f32, lying: SurfaceWeather, wind: Vec3) -> RenderScene {
     scene.atmosphere.surface_weather = Some(lying);
     along_the_ground(&mut scene);
     crate::atmo_scenes::add_weather(&mut scene, og_render::WEATHER_RAIN, 1.0, wind, 18.0);
-    metered(scene)
+    scene
 }
 
 /// A market stall: its flat plank roof 8 m wide (x -4 to 4) and 6 m deep
@@ -238,7 +195,7 @@ fn raining(hours: f32, lying: SurfaceWeather, wind: Vec3) -> RenderScene {
 /// `clustered`: its slab and posts are clustered meshes, drawn through
 /// the meshlet path (one level, a cluster per 64 triangles).
 pub fn canopy(scene: &mut RenderScene, clustered: bool) {
-    use crate::kit;
+    use crate::stage::kit;
     let mesh = |scene: &mut RenderScene, data: og_render::MeshData| {
         let clusters = clustered.then(|| one_level(&data));
         let m = scene.add_mesh(data);
@@ -347,14 +304,6 @@ fn one_level(data: &og_render::MeshData) -> og_render::meshlet::MeshClusters {
     }
 }
 
-/// `scene` with its camera's exposure opened by `ev` stops.
-fn exposed(mut scene: RenderScene, ev: f32) -> RenderScene {
-    if let Exposure::Manual { ev: e } = &mut scene.frame.camera.exposure {
-        *e += ev;
-    }
-    scene
-}
-
 /// The wet colonnade in the rain at night, 0.03 s after a strike 300 m
 /// down the way (`strike`), or the same night without it.
 pub fn storm(strike: bool) -> RenderScene {
@@ -448,14 +397,11 @@ pub fn storm_update(scene: &mut RenderScene, frame: u32) {
 /// The colonnade on a clear moonless night under `aurora` (its arcs out
 /// along -z, where the camera looks down the road), the camera's target
 /// 44 m out raised by `lift` metres (9: 13° up, so the road, the arch at
-/// its end and the hills keep the frame's lower third) and opened up three
-/// stops for the night. No moon stands in the sky and none lights the
-/// land: it lies in the light of the sky as drawn, the aurora's with it.
+/// its end and the hills keep the frame's lower third). No moon stands in
+/// the sky and none lights the land: it lies in the light of the sky as
+/// drawn, the aurora's with it.
 fn auroral(aurora: Aurora, lift: f32) -> RenderScene {
-    let mut scene = exposed(
-        physical_sky_scene(23.5, PhysicalAtmosphere::EARTH, false),
-        3.0,
-    );
+    let mut scene = physical_sky_scene(23.5, PhysicalAtmosphere::EARTH, false);
     if let Some(look) = scene.lighting.environment.sky.look.as_mut() {
         look.moon_size = 0.0;
     }
@@ -469,8 +415,7 @@ fn auroral(aurora: Aurora, lift: f32) -> RenderScene {
 /// under the physical sky, the sun 28° below the horizon and a moon of
 /// `size` degrees (0: none) at `phase` 28° up opposite it, a little right
 /// of the camera's view along -z, tilted 14° up so the hills lie low in
-/// the frame, opened 1.5 stops for the night (more makes a full moon's sky
-/// read as evening). A new moon gives no light. The moon lights the land and
+/// the frame. A new moon gives no light. The moon lights the land and
 /// its light scatters in the air as the sun's does (Jensen et al. 2001):
 /// a dim blue sky, brightest round the moon, against the hills' line.
 pub fn moon_sky_scene(size: f32, phase: f32) -> RenderScene {
@@ -494,20 +439,19 @@ pub fn moon_sky_scene(size: f32, phase: f32) -> RenderScene {
         position: eye,
         target: eye + Vec3::new(0.0, 40.0 * 14f32.to_radians().tan(), -40.0),
         far: 3000.0,
-        exposure: Exposure::linear(0.8),
         ..Default::default()
     };
-    exposed(scene, 1.5)
+    scene
 }
 
 /// The scene called `name` of [`SKY_SCENES`].
 pub fn sky_scene(name: &str) -> RenderScene {
     let earth = PhysicalAtmosphere::EARTH;
     match name {
-        "live-sky" => live_sky_scene(true),
+        "live-sky" => crate::review::ibl::live_sky_scene(true),
         // live-sky with its clouds cleared (no reference; the live-sky
         // check compares against it).
-        "live-sky-clear" => live_sky_scene(false),
+        "live-sky-clear" => crate::review::ibl::live_sky_scene(false),
         "weather-wet" => raining(
             11.0,
             SurfaceWeather {
@@ -569,11 +513,10 @@ pub fn sky_scene(name: &str) -> RenderScene {
         // compares against it).
         "clouds-fair-clear" => clouded(
             physical_sky_scene(11.0, earth, false),
-            Clouds {
+            low_clouds(CloudLayer {
                 coverage: 0.0,
-                layer: 0.0,
-                ..Clouds::default()
-            },
+                ..CloudLayer::default()
+            }),
         ),
         // 150 s into the wind's drift: the colonnade stands in a gap of
         // the clouds' shadows there, sunlit under a half-covered sky (at
@@ -582,29 +525,30 @@ pub fn sky_scene(name: &str) -> RenderScene {
             let mut scene = clouded(
                 physical_sky_scene(11.0, earth, false),
                 Clouds {
-                    coverage: 0.5,
+                    low: CloudLayer {
+                        coverage: 0.5,
+                        ..CloudLayer::default()
+                    },
                     ..Clouds::default()
                 },
             );
             scene.frame.tick = 9000;
             scene
         }
-        "clouds-overcast" => clouded(
-            physical_sky_scene(13.0, earth, false),
-            Clouds {
-                coverage: 0.95,
-                density: 0.06,
-                color: Vec3::splat(0.8),
-                base: 900.0,
-                layer: 0.0,
-                ..Clouds::default()
-            },
-        ),
+        "clouds-overcast" => clouded(physical_sky_scene(13.0, earth, false), {
+            deck_of(0.95, 900.0)
+        }),
         "clouds-sunset" => clouded(
             physical_sky_scene(17.7, earth, true),
             Clouds {
-                coverage: 0.5,
-                layer: 0.6,
+                low: CloudLayer {
+                    coverage: 0.5,
+                    ..CloudLayer::default()
+                },
+                high: CirrusLayer {
+                    coverage: 0.6,
+                    ..CirrusLayer::default()
+                },
                 ..Clouds::default()
             },
         ),
@@ -617,22 +561,19 @@ pub fn sky_scene(name: &str) -> RenderScene {
         // and the farther low over the hills. Opened half a stop more, for
         // a quiet display's light on the land. And their night without
         // them (no reference; the check compares against it).
-        "aurora-arcs" => exposed(
-            auroral(
-                Aurora {
-                    activity: 0.3,
-                    intensity: 1.6,
-                    curtains: 2,
-                    distance: 280_000.0,
-                    spread: 200_000.0,
-                    ..Aurora::default()
-                },
-                9.0,
-            ),
-            0.5,
+        "aurora-arcs" => auroral(
+            Aurora {
+                activity: 0.3,
+                intensity: 1.6,
+                curtains: 2,
+                distance: 280_000.0,
+                spread: 200_000.0,
+                ..Aurora::default()
+            },
+            9.0,
         ),
         "aurora-arcs-clear" => {
-            let mut scene = exposed(auroral(Aurora::default(), 9.0), 0.5);
+            let mut scene = auroral(Aurora::default(), 9.0);
             scene.atmosphere.aurora = None;
             scene
         }
@@ -654,12 +595,10 @@ pub fn sky_scene(name: &str) -> RenderScene {
         "sky-physical-moon-full" => moon_sky_scene(1.6, 0.5),
         "sky-physical-moon-half" => moon_sky_scene(1.6, 0.25),
         "sky-physical-moon-none" => moon_sky_scene(0.0, 0.0),
-        // A camera opens up for the low light as an eye adapts: half a stop
-        // into the setting sun (more bleaches its glow yellow-white), 3.5
-        // in twilight (the sky's light is ten stops below noon: opened
-        // less, it still reads as dusk).
-        "sky-physical-sunset" => exposed(physical_sky_scene(17.85, earth, true), 0.5),
-        "sky-physical-twilight" => exposed(physical_sky_scene(18.45, earth, true), 3.5),
+        // Into the setting sun, and in twilight (the sky's light ten stops
+        // below noon's).
+        "sky-physical-sunset" => physical_sky_scene(17.85, earth, true),
+        "sky-physical-twilight" => physical_sky_scene(18.45, earth, true),
         _ => physical_sky_scene(
             15.5,
             PhysicalAtmosphere {

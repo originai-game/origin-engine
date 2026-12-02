@@ -9,11 +9,13 @@
 //! 1. `og.physics.queries`: initializes the live simulation once, so `og.physics.castRay`
 //!    and friends answer from inside the game's systems;
 //! 2. `og.ui.begin`: opens the UI frame from `og.Input` and the viewport;
-//! 3. the game's systems (declaration order, then `after`/`before`);
+//! 3. the game's update systems (declaration order, then `after`/`before`);
 //! 4. `og.physics`: steps the simulation and writes the dynamic bodies back;
-//! 5. `og.camera`, then `og.ui.end`: reads the stepped world and lays out anchored UI;
-//! 6. `og.ui.sound`: starts a voice for each UI event of the tick;
-//! 7. `og.audio`: turns the tick's AudioSource changes into commands.
+//! 5. the game's late systems (`SystemDesc.phase`), which read the stepped
+//!    world: the camera controllers and what follows a body;
+//! 6. `og.camera`, then `og.ui.end`: reads the stepped world and lays out anchored UI;
+//! 7. `og.ui.sound`: starts a voice for each UI event of the tick;
+//! 8. `og.audio`: turns the tick's AudioSource changes into commands.
 //!
 //! The UI's interaction state is the `og.ui` state block, so snapshots and
 //! the world hash carry it with the physics world (`og.physics`) and the
@@ -162,8 +164,11 @@ pub(crate) fn mount_front(
     Ok((physics, actions))
 }
 
-/// The modules' systems that run after the game's: the UI's end, the
-/// physics step and audio. UI state belongs to the presentation checkpoint.
+/// The modules' systems that run after the game's update systems: the
+/// physics step, then the game's late systems (`late` schedules them), the
+/// camera, the UI's end and audio. UI state belongs to the presentation
+/// checkpoint.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn mount_back(
     world: &mut World,
     engine_id: u32,
@@ -172,11 +177,13 @@ pub(crate) fn mount_back(
     actions: og_input::SharedActions,
     feel: &crate::present::feel::Feel,
     feel_records: &crate::present::feel::Records,
+    late: impl FnOnce(&mut World) -> Result<(), String>,
 ) -> Result<Mounted, String> {
     crate::bind::physics_ext::schedule_ragdoll_targets(world, engine_id, &physics)?;
     crate::bind::garment::schedule(world, engine_id, &physics)?;
     crate::bind::physics_ext::schedule_env(world, engine_id, &physics)?;
     physics.schedule(world).map_err(err)?;
+    late(world)?;
     crate::present::feel::install_camera(world, engine_id, feel, feel_records, &physics)?;
     let feed = ui_world::Feed::of(world);
     let zones_to = actions.clone();

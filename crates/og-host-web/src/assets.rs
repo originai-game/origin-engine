@@ -74,17 +74,25 @@ fn job_key(name: &str) -> Option<TextureKey> {
     Some((id.to_string(), u64::from_str_radix(hash, 16).ok()?))
 }
 
+/// Whether `texture` is decoded at once rather than by the Worker's
+/// transcoders: an RGBA8-coded one.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn decoded_at_once(texture: &og_bundle::runtime::CookedTexture) -> bool {
+    texture.meta.codec == og_bundle::format::codec::RGBA8 || texture.ktx2.is_empty()
+}
+
 /// The texture hook (`Hooks::texture`): the one way a cooked texture is
 /// prepared on the web, as the native cache prepares one. An RGBA8-coded
 /// texture is decoded at once. A Basis one is answered from what the
 /// Worker's transcoders prepared for its key, or handed to them
 /// (`og_web_set_transcoder`, a pool of Workers) and `Pending` until they
 /// answer. Whichever bundle the runtime read it from, the key is its own.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn texture(
     texture: &og_bundle::runtime::CookedTexture,
     formats: Option<&og_render::TextureFormats>,
 ) -> Fetch<og_render::TextureSource> {
-    if texture.meta.codec == og_bundle::format::codec::RGBA8 || texture.ktx2.is_empty() {
+    if decoded_at_once(texture) {
         return match texture.to_texture_data() {
             Ok(t) => Fetch::Ready(og_render::TextureSource::Rgba(t)),
             Err(e) => Fetch::Failed(format!("{}: {e}", texture.id)),
@@ -114,6 +122,40 @@ pub(crate) fn texture(
         }
         return Fetch::Ready(t);
     }
+    transcode(texture, formats, key)
+}
+
+/// The pending query (`Hooks::texture_pending`): whether [`texture`] would
+/// answer `Pending`, the transcode started if it had none, without copying
+/// a prepared texture or decoding an RGBA8 one.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn texture_pending(
+    texture: &og_bundle::runtime::CookedTexture,
+    formats: Option<&og_render::TextureFormats>,
+) -> bool {
+    if decoded_at_once(texture) {
+        return false;
+    }
+    let key = (texture.id.clone(), texture.prepared_key(formats));
+    if TRANSCODING.with(|t| t.borrow().contains(&key)) {
+        return true;
+    }
+    if UNTRANSCODED.with(|u| u.borrow().contains_key(&key))
+        || TEXTURES.with(|t| t.borrow().contains_key(&key))
+    {
+        return false;
+    }
+    matches!(transcode(texture, formats, key), Fetch::Pending)
+}
+
+/// `texture` handed to the Worker's transcoders under `key`: `Pending`, or
+/// why it could not be.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn transcode(
+    texture: &og_bundle::runtime::CookedTexture,
+    formats: Option<&og_render::TextureFormats>,
+    key: TextureKey,
+) -> Fetch<og_render::TextureSource> {
     TRANSCODER.with(|f| {
         let Some(transcode) = f.borrow().clone() else {
             return Fetch::Failed(format!(

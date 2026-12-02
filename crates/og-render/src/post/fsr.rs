@@ -4,7 +4,9 @@
 //! atomics, no device-wide coherence, so it runs on every host the same.
 //! It takes the place of the TAA resolve ([`crate::Upscaler::Fsr3`]):
 //! the frame graph's `taa` pass dispatches its passes in turn and writes
-//! the same history target TAA writes, and `taa-sharpen` runs its RCAS.
+//! the same history target TAA writes; [`crate::RenderDesc::taa_sharpen`]
+//! is the tonemap's contrast-adaptive sharpening after it, as under TAA
+//! (post.wgsl `sharpened`), not FSR's RCAS.
 //! Everything else FSR keeps between frames (its own history with locks,
 //! the accumulation, the luma history, the frame info) lives here, sized
 //! for the output so a render scale that moves (dynamic resolution) keeps
@@ -31,10 +33,14 @@ const SHADERS: [(&str, &str); 5] = [
 const COMMON: &str = wgsl!("fsr_common.wgsl");
 const LUMA_PYRAMID_SG: &str = wgsl!("fsr_luma_pyramid_sg.wgsl");
 
-/// A pass's module: fullscreen.wgsl (for `sample_exact`), fsr_common.wgsl
-/// and its body.
+/// A pass's module: fullscreen.wgsl (for `sample_exact`), fsr_common.wgsl,
+/// the reactive target's reading (reactive.wgsl) and its body.
 fn source(body: &str) -> String {
-    format!("{}{COMMON}{body}", crate::post::FULLSCREEN_WGSL)
+    format!(
+        "{}{COMMON}{}{body}",
+        crate::post::FULLSCREEN_WGSL,
+        super::reactive::WGSL
+    )
 }
 
 /// Tier::Full (`Caps::SUBGROUP`) WG=256 luma pyramid module.
@@ -71,11 +77,6 @@ struct FsrUniform {
     extra: [f32; 4],
     misc: [f32; 4],
 }
-
-/// The most reactivity the OIT revealage gives a pixel: AMD's guidance
-/// keeps reactive values near 1 for what has no history at all, and
-/// glass, smoke and particles keep some (`fsr_prepare_reactivity.wgsl`).
-const REACTIVE_CAP: f32 = 0.9;
 
 /// What one binding of a compute pass is (also the contact-shadow pass's,
 /// `contact.rs`).
@@ -565,9 +566,8 @@ pub(crate) struct FsrFrame<'a> {
     pub depth: &'a wgpu::TextureView,
     /// The prepass's gbuffer and view depth, when it drew.
     pub prepass: Option<(&'a wgpu::TextureView, &'a wgpu::TextureView)>,
-    pub reveal: &'a wgpu::TextureView,
-    /// True when `reveal` is an active OIT/reactive target rather than the 1x1 placeholder.
-    pub has_reactive: bool,
+    /// The reactive target (reactive.rs; black without it).
+    pub reactive: &'a wgpu::TextureView,
     /// The engine's history this frame writes and the one it read.
     pub output: &'a wgpu::TextureView,
     pub previous_output: &'a wgpu::TextureView,
@@ -789,12 +789,7 @@ impl FsrPasses {
                 f32::from(u8::from(f.prepass.is_some())),
                 0.0,
             ],
-            misc: [
-                (luma_groups.0 * luma_groups.1) as f32,
-                REACTIVE_CAP,
-                f32::from(u8::from(f.has_reactive)),
-                0.0,
-            ],
+            misc: [(luma_groups.0 * luma_groups.1) as f32, 0.0, 0.0, 0.0],
         };
         crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::bytes_of(&u));
 
@@ -844,7 +839,7 @@ impl FsrPasses {
         let g2 = s.bg_luma_finish[cur].clone();
         let g3 = s.bg_scp[cur].clone();
         let g4 = s.cache_reactivity[cur]
-            .get_or_insert_with(f.reveal.clone(), || {
+            .get_or_insert_with(f.reactive.clone(), || {
                 make_group(
                     device,
                     uniform,
@@ -853,7 +848,7 @@ impl FsrPasses {
                         t(&s.dilated_motion),
                         t(&s.dilated_depth),
                         buf(&s.reconstructed_depth),
-                        t(f.reveal),
+                        t(f.reactive),
                         t(&s.spd_mips),
                         t(&s.accumulation[prev]),
                         t(&s.luma[cur]),

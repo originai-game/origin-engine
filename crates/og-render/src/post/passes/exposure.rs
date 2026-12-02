@@ -4,33 +4,21 @@ use super::*;
 
 impl PostPasses {
     /// The post uniform's exposure row (`Post.exposure` in post.wgsl: the
-    /// manual EV, the mode, the metered range) and the compensation, which
-    /// the flare passes read as well.
-    pub fn exposure_rows(exposure: Exposure) -> ([f32; 4], f32) {
-        let adapted = exposure.adaptation().is_some();
+    /// manual EV, the mode, the metered range), which the flare passes and
+    /// TAA read as well. Auto exposure always reads the adapted exposure
+    /// (exposure.wgsl, at once at adaptation speed 0).
+    pub fn exposure_rows(exposure: Exposure) -> [f32; 4] {
         match exposure {
-            Exposure::Manual { ev } => ([ev, 0.0, 0.0, 0.0], 0.0),
-            Exposure::Auto {
-                compensation,
-                min_ev,
-                max_ev,
-                ..
-            } => (
-                [
-                    0.0,
-                    if adapted { 2.0 } else { 1.0 },
-                    min_ev,
-                    max_ev.max(min_ev),
-                ],
-                compensation,
-            ),
+            Exposure::Manual { ev } => [ev, 0.0, 0.0, 0.0],
+            Exposure::Auto { min_ev, max_ev, .. } => [0.0, 1.0, min_ev, max_ev.max(min_ev)],
         }
     }
 
     /// Advances the adapted exposure's clock to this frame's tick and writes
-    /// the adaptation uniform. `exposure` adapts ([`Exposure::adaptation`]);
-    /// `slot` is the texture this frame writes. Returns nothing: the frame's
-    /// adapt pass does the rest. A frame that does not adapt calls
+    /// the adaptation uniform. `exposure` is auto (at once in a direction
+    /// whose speed is 0, [`Exposure::adaptation`]); `slot` is the texture
+    /// this frame writes. Returns nothing: the frame's adapt pass does the
+    /// rest. A frame without auto exposure calls
     /// [`PostPasses::forget_exposure`] instead.
     pub fn advance_exposure(
         &mut self,
@@ -75,12 +63,17 @@ impl PostPasses {
         self.exposure.last = (tick > 0).then_some((tick, slot, false));
         let u = AdaptUniform {
             speed: [dt, up, down, snap as u32 as f32],
-            meter: [compensation, min_ev, max_ev.max(min_ev), 0.0],
+            meter: [
+                compensation,
+                min_ev,
+                max_ev.max(min_ev),
+                crate::scene::ADAPT_EASE_EV,
+            ],
         };
         crate::traffic::write_buffer(queue, &self.adapt_buffer, 0, bytemuck::bytes_of(&u));
     }
 
-    /// A frame without adaptation: the next adapted frame starts afresh.
+    /// A frame without auto exposure: the next one starts afresh.
     pub fn forget_exposure(&mut self) {
         self.exposure.last = None;
     }

@@ -19,7 +19,8 @@ pub(super) struct PlanCx<'a> {
     /// water.rs `draw_ao_depth`), which the prepass pass writes after its
     /// own targets: the AO reads it when the water darkens
     /// (`GraphConfig::water_ao`), the volumetric fog's apply in the main
-    /// pass when the fog is over water (`GraphConfig::water_fog`).
+    /// pass when the fog is over water (`GraphConfig::water_fog`), the
+    /// clouds' and the air's (aerial.rs) apply over a frame with water.
     pub(super) front_depth: bool,
     /// The passes after the tonemap ([`chain_passes`]).
     pub(super) chain: Vec<FramePass>,
@@ -60,7 +61,7 @@ impl<'a> PlanCx<'a> {
             front_depth: prepass
                 && ((cfg.water_ao && has(FramePass::Ao))
                     || cfg.water_fog
-                    || (cfg.water && has(FramePass::Clouds))
+                    || (cfg.water && (has(FramePass::Clouds) || has(FramePass::Aerial)))
                     || (cfg.scene_water
                         && (has(FramePass::DepthRange(0))
                             || has(FramePass::DepthBands)
@@ -85,6 +86,21 @@ impl<'a> PlanCx<'a> {
             },
             metered,
         }
+    }
+
+    /// TAAU with the prepass's velocity: TAA marks the scene's tiles near
+    /// what moves on its own first (`taa.moving`, taa.wgsl `fs_moving_tiles`).
+    pub(super) fn taau_moving(&self) -> bool {
+        self.has(FramePass::Taa)
+            && self.prepass
+            && self.cfg.post != (self.cfg.width, self.cfg.height)
+    }
+
+    /// TAA resolves the prepass's view depth beside the colour
+    /// (`depth.resolved`, taa.wgsl `fs_resolve_depth`), which the passes
+    /// after it read in place of the jittered one.
+    pub(super) fn resolved_depth(&self) -> bool {
+        self.has(FramePass::Taa) && self.prepass
     }
 
     pub(super) fn has(&self, pass: FramePass) -> bool {

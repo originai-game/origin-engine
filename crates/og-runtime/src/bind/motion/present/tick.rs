@@ -297,6 +297,7 @@ pub(crate) fn step_goals(
                 skeleton: 0,
                 rig: u64::MAX,
                 target: None,
+                retarget: None,
                 failure: None,
                 last_position: a.position,
                 velocity: Vec3::ZERO,
@@ -324,6 +325,7 @@ pub(crate) fn step_goals(
             s.skeleton = a.skeleton;
             s.rig = a.settings.rig;
             s.failure = None;
+            s.retarget = None;
             s.target = sys.and_then(|sys| {
                 match crate::bind::anim::humanoid_of(eng, sys, a.skeleton, a.settings.rig, "agent")
                 {

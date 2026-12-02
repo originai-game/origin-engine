@@ -62,6 +62,7 @@ export interface SystemDescIn {
   readonly reads?: readonly Token[];
   readonly writes?: readonly Token[];
   readonly without?: readonly Token[];
+  readonly phase?: "update" | "late";
   readonly after?: readonly string[];
   readonly before?: readonly string[];
   readonly changed?: readonly Token[];
@@ -120,6 +121,7 @@ export function defineSystem(name: string, desc: SystemDescIn, run: Function): S
     reads: reads.map(tokenRef),
     writes: writes.map(tokenRef),
     without: (desc.without ?? []).map(tokenRef),
+    phase: desc.phase ?? "update",
     after: desc.after ?? [],
     before: desc.before ?? [],
     changed: (desc.changed ?? []).map(tokenRef),

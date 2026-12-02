@@ -263,6 +263,9 @@ struct Grid {
 }
 
 const NONE: u32 = u32::MAX;
+/// The half width, in cluster noise, of the band a cluster's edge thins out
+/// over: og.TerrainScatter's (og-render scatter/placement.rs `CLUSTER_BAND`).
+const CLUSTER_BAND: f32 = 0.1;
 
 impl Grid {
     /// The cells within `d` of `(x, z)`, as a range of columns and rows.
@@ -440,7 +443,9 @@ pub fn place(ground: &Ground, layers: &[Layer]) -> Result<Vec<Placed>, String> {
                         let s = f64::from(k.scale);
                         let p = og_core::glam::Vec2::new((x / s) as f32, (z / s) as f32);
                         let n = og_core::noise::value_fbm2(cluster_seed, p);
-                        if patch >= smoothstep(k.threshold - 0.04, k.threshold + 0.04, n) {
+                        if patch
+                            >= smoothstep(k.threshold - CLUSTER_BAND, k.threshold + CLUSTER_BAND, n)
+                        {
                             continue;
                         }
                     }
@@ -710,7 +715,7 @@ pub fn chance(ground: &Ground, l: &Layer, x: f64, z: f64) -> f32 {
         let s = f64::from(k.scale);
         let p = og_core::glam::Vec2::new((x / s) as f32, (z / s) as f32);
         let n = og_core::noise::value_fbm2((layer_seed(l) >> 32) as u32, p);
-        smoothstep(k.threshold - 0.04, k.threshold + 0.04, n)
+        smoothstep(k.threshold - CLUSTER_BAND, k.threshold + CLUSTER_BAND, n)
     });
     d * edge
 }

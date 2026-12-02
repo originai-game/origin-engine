@@ -1,6 +1,7 @@
 // Order-independent transparency's resolve (oit.rs): a full-screen pass
 // over the opaque scene, before the additive effects, the sprites and the
-// post chain (TAA reads the revealage as its reactive mask). After
+// post chain; under TAA it marks the reactive target with the coverage
+// (post/reactive.rs, `Resolved`) where the pass has one. After
 // fullscreen.wgsl and the bindings oit.rs `resolve_source` declares:
 // `oit_accum_at`, `oit_reveal_at` and `oit_front_at` (each sample's weighted
 // sums and front layer), and
@@ -39,3 +40,10 @@ fn oit_resolve(p: vec2<i32>, sample: u32) -> vec4<f32> {
   if (c.a <= 0.0) { discard; }
   return c;
 }
+
+// The resolve at one sample: its colour and its coverage, the mark in the
+// reactive target a pass with one keeps (post/reactive.rs).
+struct Resolved {
+  @location(0) color: vec4<f32>,
+  @location(1) reactive: vec4<f32>,
+};

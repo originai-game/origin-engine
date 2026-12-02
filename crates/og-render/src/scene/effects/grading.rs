@@ -17,7 +17,10 @@ pub struct ColorGrading {
 /// saturation, vibrance, greyscale, invert and threshold. Every field at
 /// zero leaves the image unchanged (`preserve_luminosity` acts only with a
 /// colour balance). Each acts on the sRGB-encoded display colour (the
-/// white balance on its linear light) and clamps it to 0..1.
+/// white balance on its linear light). Those that move the hue or the
+/// chroma (the colour balance keeping luminosity, hue, saturation and
+/// vibrance) bring a colour they push out of 0..1 back by its chroma,
+/// keeping its luminance and hue; the others clamp each channel to 0..1.
 ///
 /// They cost no pass: the renderer bakes them, after the grading table at
 /// its intensity, into one 32³ table on the CPU ([`ColorAdjust::apply`] of
@@ -49,7 +52,10 @@ pub struct ColorAdjust {
     /// The colour balance of the highlights (luminance above 0.5, fading in from it).
     pub highlights: Vec3,
     /// Whether the colour balance keeps each pixel's luminance, so it moves
-    /// only the hue (Photoshop's Preserve Luminosity).
+    /// only the hue (Photoshop's Preserve Luminosity): the shift's own
+    /// luminance comes off every channel, and the hue moves only as far
+    /// as the gamut allows at that luminance (none at black or white).
+    /// Without it the shift is added as it is (a shadow shift lifts black).
     pub preserve_luminosity: bool,
     /// Hue rotation about the grey axis, in degrees.
     pub hue: f32,
@@ -145,6 +151,25 @@ fn srgb_encode(c: Vec3) -> Vec3 {
     )
 }
 
+/// `c` brought into 0..1 by its chroma: its luminance (clamped to 0..1)
+/// kept and its distance from that grey scaled down until no channel
+/// leaves the range, so the hue holds where a clamp per channel would turn
+/// it (a dark red pushed below zero in green and blue stays a dark red; at
+/// black and white no chroma is left). Never divides by less than the
+/// overshoot itself.
+fn fit_chroma(c: Vec3) -> Vec3 {
+    let l = c.dot(LUMA).clamp(0.0, 1.0);
+    let (lo, hi) = (c.min_element(), c.max_element());
+    let mut k = 1.0f32;
+    if lo < 0.0 {
+        k = k.min(l / (l - lo));
+    }
+    if hi > 1.0 {
+        k = k.min((1.0 - l) / (hi - l));
+    }
+    (Vec3::splat(l) + (c - l) * k).clamp(Vec3::ZERO, Vec3::ONE)
+}
+
 /// Linear sRGB to LMS cone response (Unity's `LIN_2_LMS_MAT`, CAT02 over
 /// the sRGB primaries), in columns.
 const LIN_TO_LMS: glam::Mat3 = glam::Mat3::from_cols(
@@ -219,7 +244,7 @@ impl ColorAdjust {
         let unit = |c: Vec3| c.clamp(Vec3::ZERO, Vec3::ONE);
         let towards_luma = move |c: Vec3, k: f32| {
             let l = c.dot(LUMA);
-            unit(Vec3::splat(l) + (c - l) * k)
+            fit_chroma(Vec3::splat(l) + (c - l) * k)
         };
         // The white balance in linear light: to LMS, scaled, back.
         let balance = (self.temperature != 0.0 || self.tint != 0.0).then(|| {
@@ -261,17 +286,20 @@ impl ColorAdjust {
                 let shadow = 1.0 - smooth(0.0, 0.5, l);
                 let highlight = smooth(0.5, 1.0, l);
                 let mid = 1.0 - shadow - highlight;
-                let shifted =
-                    c + self.shadows * shadow + self.midtones * mid + self.highlights * highlight;
-                let after = shifted.dot(LUMA);
-                c = unit(if self.preserve_luminosity && after > 0.0 {
-                    shifted * (l / after)
+                let shift =
+                    self.shadows * shadow + self.midtones * mid + self.highlights * highlight;
+                c = if self.preserve_luminosity {
+                    // Only the shift's chroma: its luminance taken off every
+                    // channel alike, so the luminance stays and the hue
+                    // moves, never further than the gamut allows at it
+                    // (black stays black).
+                    fit_chroma(c + shift - shift.dot(LUMA))
                 } else {
-                    shifted
-                });
+                    unit(c + shift)
+                };
             }
             if let Some(m) = hue {
-                c = unit(m * c);
+                c = fit_chroma(m * c);
             }
             if self.saturation != 0.0 {
                 c = towards_luma(c, 1.0 + self.saturation.max(-1.0));

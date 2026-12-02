@@ -149,7 +149,7 @@ pub fn light_campfire(scene: &mut RenderScene, fire: &Campfire, at: Vec3, id: u6
     }
 }
 
-pub(super) fn logs(scene: &mut RenderScene, at: Vec3) {
+pub(crate) fn logs(scene: &mut RenderScene, at: Vec3) {
     let log = scene.add_mesh(shapes::cuboid(Vec3::new(0.9, 0.12, 0.12)));
     let wood = scene.add_material(Material {
         base_color: [0.16, 0.09, 0.05, 1.0],
@@ -184,7 +184,9 @@ pub(super) fn logs(scene: &mut RenderScene, at: Vec3) {
     }
 }
 
-fn night(scene: &mut RenderScene) {
+/// A moonlit night under the plain sky (no look), a faint ambient: the
+/// campfires carry the shot.
+pub(crate) fn camp_night(scene: &mut RenderScene) {
     let moon = Vec3::new(-0.3, 0.6, -0.6);
     scene.lighting.light = DirectionalLight {
         direction_to_light: moon,
@@ -210,7 +212,7 @@ fn night(scene: &mut RenderScene) {
 pub fn particles_scene() -> RenderScene {
     let mut scene = RenderScene::new();
     terrain(&mut scene, 40.0);
-    night(&mut scene);
+    camp_night(&mut scene);
     let fire = campfire(&mut scene);
     logs(&mut scene, Vec3::ZERO);
     light_campfire(&mut scene, &fire, Vec3::ZERO, 10);
@@ -349,213 +351,6 @@ pub fn particles_scene() -> RenderScene {
     scene.frame.camera = Camera {
         position: Vec3::new(0.4, 2.6, 6.5),
         target: Vec3::new(0.0, 0.9, -0.5),
-        exposure: Exposure::linear(1.4),
-        ..Default::default()
-    };
-    scene
-}
-
-/// Twenty campfires on a 5 × 4 grid at night, 60 particle systems in all
-/// (additive flame sheets, soft alpha smoke, embers bouncing on the depth),
-/// framed so every one is in view as a frame-time baseline. Perf only.
-pub fn effects_busy_scene() -> RenderScene {
-    let mut scene = RenderScene::new();
-    terrain(&mut scene, 40.0);
-    night(&mut scene);
-    let fire = campfire(&mut scene);
-    for i in 0..20u64 {
-        let at = Vec3::new((i % 5) as f32 * 3.0 - 6.0, 0.0, (i / 5) as f32 * -3.0 + 2.0);
-        light_campfire(&mut scene, &fire, at, 100 + i * 10);
-    }
-    scene.look.post.bloom = Some(Bloom {
-        threshold: 1.0,
-        knee: 0.6,
-        intensity: 0.7,
-    });
-    scene.frame.camera = Camera {
-        position: Vec3::new(0.0, 6.5, 11.0),
-        target: Vec3::new(0.0, 0.8, -2.5),
-        exposure: Exposure::linear(1.4),
-        ..Default::default()
-    };
-    scene
-}
-
-/// R7's particle looks under a low sun: lit smoke (left), lit mesh debris
-/// tumbling out of a crater that bounces on the ground and kicks a dust
-/// puff at each bounce (a collision sub-emitter, so the CPU path), and a
-/// heat haze over a glowing brazier that bends the checker wall behind it.
-pub fn particles_lit_scene() -> RenderScene {
-    let mut scene = RenderScene::new();
-    terrain(&mut scene, 40.0);
-    let smoke_tex = smoke_texture(&mut scene);
-    // The checker wall the haze bends.
-    let checker = scene.add_texture(shapes::checker(512, 16));
-    let wall = scene.add_mesh(shapes::cuboid(Vec3::new(9.0, 3.5, 0.3)));
-    let tiles = scene.add_material(Material {
-        base_color_texture: Some(checker),
-        roughness: 0.8,
-        ..Default::default()
-    });
-    scene.add_instance(
-        wall,
-        tiles,
-        Mat4::from_translation(Vec3::new(0.0, 1.75, -2.6)),
-    );
-    // Lit smoke: an alpha puff column the sun shades from the right.
-    let smoke = scene.add_emitter(ParticleEmitter {
-        max_particles: 200,
-        shape: EmitterShape::Cone {
-            angle_degrees: 10.0,
-            radius: 0.3,
-        },
-        rate: 30.0,
-        lifetime: [2.5, 3.2],
-        speed: [0.5, 0.8],
-        size: [0.7, 1.0],
-        size_over_life: Curve::new(&[(0.0, 0.5), (1.0, 1.6)]),
-        color_over_life: ColorCurve::new(&[
-            (0.0, [1.0, 1.0, 1.0, 0.0]),
-            (0.15, [1.0, 1.0, 1.0, 0.9]),
-            (1.0, [1.0, 1.0, 1.0, 0.0]),
-        ]),
-        color: [0.85, 0.85, 0.85, 1.0],
-        rotation_degrees: [0.0, 360.0],
-        gravity: Vec3::new(0.0, 0.3, 0.0),
-        drag: 0.4,
-        texture: Some(smoke_tex),
-        blend: Some(ParticleBlend::Alpha),
-        lit: true,
-        ..Default::default()
-    });
-    scene.effects.particles.push(ParticleSystem::new(
-        50,
-        smoke,
-        Mat4::from_translation(Vec3::new(-2.8, 0.0, -0.6)),
-        11,
-        0,
-    ));
-    // Debris: lit tetrahedra thrown up, bouncing; dust at each bounce.
-    let dust = scene.add_emitter(ParticleEmitter {
-        max_particles: 400,
-        shape: EmitterShape::Point,
-        spread_degrees: 80.0,
-        rate: 0.0,
-        lifetime: [0.5, 0.8],
-        speed: [0.2, 0.5],
-        size: [0.15, 0.25],
-        color_over_life: ColorCurve::new(&[
-            (0.0, [1.0, 1.0, 1.0, 0.7]),
-            (1.0, [1.0, 1.0, 1.0, 0.0]),
-        ]),
-        // Linear: a dry earth tan (sRGB about 140, 120, 95).
-        color: [0.26, 0.19, 0.12, 1.0],
-        gravity: Vec3::new(0.0, 0.2, 0.0),
-        texture: Some(smoke_tex),
-        blend: Some(ParticleBlend::Alpha),
-        lit: true,
-        ..Default::default()
-    });
-    let shard = scene.add_mesh(shapes::tetrahedron());
-    let debris = scene.add_emitter(ParticleEmitter {
-        max_particles: 120,
-        shape: EmitterShape::Point,
-        spread_degrees: 35.0,
-        rate: 0.0,
-        // Forty every second (the emitter loops its one-second cycle).
-        bursts: vec![Burst::once(0.0, 40)],
-        duration: 1.0,
-        lifetime: [1.6, 2.0],
-        speed: [3.5, 5.0],
-        size: [0.12, 0.22],
-        color_over_life: ColorCurve::new(&[(0.0, [1.0; 4]), (1.0, [1.0; 4])]),
-        // Linear: a rock brown (sRGB about 120, 85, 60), as dark as the dirt.
-        color: [0.19, 0.09, 0.045, 1.0],
-        rotation_degrees: [0.0, 360.0],
-        angular_velocity_degrees: [-540.0, 540.0],
-        gravity: Vec3::new(0.0, -9.8, 0.0),
-        collision: Some(ParticleCollision {
-            bounce: 0.35,
-            friction: 0.4,
-            ..Default::default()
-        }),
-        render: ParticleRender::Mesh { mesh: shard },
-        lit: true,
-        sub_emitters: vec![og_render::SubEmitter {
-            trigger: og_render::SubTrigger::Event(og_render::ParticleEventKind::Collision),
-            emitter: dust,
-            count: 2,
-            inherit_velocity: 0.1,
-        }],
-        ..Default::default()
-    });
-    scene.effects.particles.push(ParticleSystem::new(
-        51,
-        debris,
-        Mat4::from_translation(Vec3::new(0.0, 0.1, 0.4)),
-        23,
-        0,
-    ));
-    scene.world.colliders.push(og_render::SceneCollider::Plane {
-        normal: Vec3::Y,
-        offset: 0.0,
-    });
-    // A brazier and the haze over it.
-    let brazier = scene.add_mesh(shapes::cuboid(Vec3::new(0.7, 0.5, 0.7)));
-    let coals = scene.add_material(Material {
-        base_color: [0.1, 0.08, 0.07, 1.0],
-        emissive: [3.0, 0.9, 0.2],
-        roughness: 0.9,
-        ..Default::default()
-    });
-    scene.add_instance(
-        brazier,
-        coals,
-        Mat4::from_translation(Vec3::new(2.8, 0.25, -1.2)),
-    );
-    let haze = scene.add_emitter(ParticleEmitter {
-        max_particles: 120,
-        shape: EmitterShape::Box {
-            half_extents: Vec3::new(0.3, 0.05, 0.3),
-        },
-        rate: 30.0,
-        lifetime: [1.4, 1.8],
-        speed: [0.6, 0.9],
-        size: [0.6, 0.9],
-        size_over_life: Curve::new(&[(0.0, 0.6), (1.0, 1.4)]),
-        color_over_life: ColorCurve::new(&[
-            (0.0, [1.0, 1.0, 1.0, 0.0]),
-            (0.25, [1.0, 1.0, 1.0, 1.0]),
-            (1.0, [1.0, 1.0, 1.0, 0.0]),
-        ]),
-        rotation_degrees: [0.0, 360.0],
-        gravity: Vec3::ZERO,
-        // About 4 px at 720 rows: a waver, not a lens.
-        distortion: 0.006,
-        ..Default::default()
-    });
-    scene.effects.particles.push(ParticleSystem::new(
-        52,
-        haze,
-        Mat4::from_translation(Vec3::new(2.8, 0.55, -1.2)),
-        31,
-        0,
-    ));
-    let sun = Vec3::new(0.85, 0.4, 0.3);
-    scene.lighting.light = DirectionalLight {
-        direction_to_light: sun,
-        intensity: 3.0,
-        cast_shadows: true,
-        ..Default::default()
-    };
-    scene.lighting.environment.sky.sun_direction = sun;
-    // A low, clear sun over a dimmer sky, so the lit particles' sun side
-    // reads against the sky's fill.
-    scene.lighting.environment.intensity = 0.5;
-    scene.frame.camera = Camera {
-        position: Vec3::new(0.0, 2.4, 6.4),
-        target: Vec3::new(0.0, 1.0, -0.8),
-        exposure: Exposure::linear(0.9),
         ..Default::default()
     };
     scene
@@ -565,7 +360,3 @@ pub fn particles_lit_scene() -> RenderScene {
 pub fn tick_update(scene: &mut RenderScene, frame: u32) {
     tick_all(scene, frame as u64);
 }
-
-// ---------------------------------------------------------------------------
-// Trails, ribbons, beams.
-// ---------------------------------------------------------------------------

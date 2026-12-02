@@ -4,7 +4,7 @@
 //! output.
 use glam::Vec3;
 use og_render::paint::{PaintEffect, PaintGroup, PaintKind, PaintQuad};
-use og_render::{Background, Overlay, RenderDesc, RenderScene, RenderTarget, Renderer, Tonemap};
+use og_render::{Background, Overlay, RenderDesc, RenderScene, RenderTarget, Renderer};
 
 const W: u32 = 128;
 
@@ -33,8 +33,9 @@ fn render_to(to: To, quads: impl FnOnce(&mut RenderScene) -> Vec<PaintQuad>) -> 
     (p.width, p.height) = (W as f32, W as f32);
     p.quads = made;
     p.generation = 1;
+    // Colours read as authored: the flat look.
+    scene.flat();
     scene.lighting.environment.background = Background::Color(Vec3::ZERO);
-    scene.look.post.tonemap = Tonemap::None;
     let mut renderer = Renderer::new_blocking(&RenderDesc {
         width: W,
         height: W,
@@ -139,6 +140,7 @@ fn solid(rect: [f32; 4], [r, g, b]: [u8; 3], alpha: f32) -> PaintQuad {
         filter: 0,
         round: 0,
         blend: 0,
+        alpha: 0,
     }
 }
 

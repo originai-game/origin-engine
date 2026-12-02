@@ -81,10 +81,7 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
         "stochastic histogram",
         crate::shading::stochastic::WGSL.to_string(),
     );
-    add(
-        "meshlet cull",
-        crate::meshlet_gpu::MESHLET_CULL_WGSL.to_string(),
-    );
+    add("meshlet cull", crate::meshlet_gpu::cull_source());
     add(
         "meshlet compact",
         crate::meshlet_gpu::compact::WGSL.to_string(),
@@ -171,6 +168,7 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
         crate::shading::physical::volume::depth_source(true),
     );
     add("video fold", crate::gpu::video::fold_source());
+    add("video yuv", crate::gpu::video::yuv_source());
     // Compute: GPU particles and GPU culling.
     add("particle sim", crate::particles_gpu::sim_source());
     add("particle compact", crate::particles_gpu::compact_source());
@@ -235,11 +233,6 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
         "exposure hist (subgroup)",
         crate::post::exposure_hist::source_sg(),
         crate::Caps::SUBGROUP,
-    ));
-    out.push(ShaderSource::with_caps(
-        "bloom spd (f16)",
-        crate::post::bloom_spd::source_f16(),
-        crate::Caps::SHADER_F16,
     ));
     for (planars, planar) in planar_variants() {
         out.push(ShaderSource {

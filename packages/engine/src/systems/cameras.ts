@@ -5,8 +5,11 @@
 // them and nothing moves the camera unless the game asked. Each drives
 // og.Camera (or its `vcam` entity's og.Transform when set, so og.CameraBrain
 // blends it) from the first entity in query order that carries its component.
+// The ones that follow an entity run in the late phase, after og.physics, so
+// they place the camera at the tick's final pose; og.panCamera, which follows
+// only input, runs with the update systems.
 //
-// The engine's og.camera system (Rust, after the game's systems) adds what
+// The engine's og.camera system (Rust, after the late systems) adds what
 // needs more than one query: og.CameraRail, og.CameraZone (on the frame),
 // og.VirtualCamera / og.CameraBrain, and the decay of shake, punch and kick.
 //
@@ -209,7 +212,7 @@ interface OrbitValue {
 /** og.orbitCamera: third-person action/mouse-look orbit with shoulder offset, smoothing and spring-arm collision, or OrbitControls pointer drag. */
 export const orbitCamera = defineSystem(
   "og.orbitCamera",
-  { reads: [Input], writes: [Transform, OrbitCamera, Camera] },
+  { phase: "late", reads: [Input], writes: [Transform, OrbitCamera, Camera] },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
       if (a.count === 0) continue;
@@ -331,7 +334,7 @@ interface FollowValue {
 /** og.followCamera: a smoothed 3D chase / isometric camera with optional spring-arm collision. */
 export const followCamera = defineSystem(
   "og.followCamera",
-  { reads: [], writes: [Transform, FollowCamera, Camera] },
+  { phase: "late", reads: [], writes: [Transform, FollowCamera, Camera] },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
       if (a.count === 0) continue;
@@ -407,7 +410,7 @@ interface Follow2DValue {
 /** og.follow2D: a dead-zone follower in the xy plane, with look-ahead, focusOffset and per-axis smoothing. */
 export const follow2D = defineSystem(
   "og.follow2D",
-  { reads: [Transform], writes: [Follow2D, Camera] },
+  { phase: "late", reads: [Transform], writes: [Follow2D, Camera] },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
       if (a.count === 0) continue;
@@ -492,7 +495,7 @@ interface FirstPersonValue {
 /** og.firstPersonCamera: first-person eye camera with lookAction yaw/pitch and optional body yaw sync. */
 export const firstPersonCamera = defineSystem(
   "og.firstPersonCamera",
-  { reads: [Input], writes: [Transform, FirstPersonCamera, Camera] },
+  { phase: "late", reads: [Input], writes: [Transform, FirstPersonCamera, Camera] },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
       if (a.count === 0) continue;
@@ -769,7 +772,7 @@ function frameArea(c: V3, width: number, depth: number, sy: number, cy: number, 
 /** og.framingCamera: the subject's height and place in the frame, and the view's yaw and pitch, per beat. */
 export const framingCamera = defineSystem(
   "og.framingCamera",
-  { reads: [], writes: [Transform, FramingCamera, Camera] },
+  { phase: "late", reads: [], writes: [Transform, FramingCamera, Camera] },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
       if (a.count === 0) continue;

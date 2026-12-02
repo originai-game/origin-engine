@@ -20,16 +20,16 @@ pub(crate) fn prepare_texture_with(
     texture: &og_bundle::runtime::CookedTexture,
     formats: Option<&og_render::TextureFormats>,
 ) -> Fetch<og_render::TextureSource> {
-    let Some(host) = hooks() else {
-        return Fetch::Failed("no host is installed to decode textures".into());
-    };
     let start = crate::author::trace::start();
     #[cfg(not(target_arch = "wasm32"))]
-    let answer = decoded.native.prepare(host.as_ref(), texture, formats);
+    let answer = decoded.native.prepare(texture, formats);
     #[cfg(target_arch = "wasm32")]
     let answer = {
         let _ = decoded;
-        host.texture(texture, formats)
+        match hooks() {
+            Some(host) => host.texture(texture, formats),
+            None => Fetch::Failed("no host is installed to decode textures".into()),
+        }
     };
     crate::author::trace::preparation(&texture.id, start);
     answer
@@ -42,15 +42,12 @@ pub(crate) fn texture_pending(
     texture: &og_bundle::runtime::CookedTexture,
     formats: Option<&og_render::TextureFormats>,
 ) -> bool {
-    let Some(host) = hooks() else {
-        return false;
-    };
     #[cfg(not(target_arch = "wasm32"))]
-    let pending = (eng.render.borrow_mut().decoded.native).pending(host.as_ref(), texture, formats);
+    let pending = (eng.render.borrow_mut().decoded.native).pending(texture, formats);
     #[cfg(target_arch = "wasm32")]
     let pending = {
         let _ = eng;
-        matches!(host.texture(texture, formats), Fetch::Pending)
+        hooks().is_some_and(|host| host.texture_pending(texture, formats))
     };
     pending
 }
@@ -59,22 +56,22 @@ pub(crate) fn texture_pending(
 /// place and asks no more, or `Pending` with none consumed while any is
 /// being prepared. Natively each is moved out of the cache, not copied (a
 /// 1024² chain is megabytes a copy, on the tick that loads a cell), unless
-/// its flag says another user wants it after this one; a host that
-/// prepares textures itself answers as [`prepare_texture`] does.
+/// its flag says another user wants it after this one; the web host
+/// answers as [`prepare_texture`] does.
 pub(crate) fn take_textures(
     eng: &Engine,
     textures: &[(&og_bundle::runtime::CookedTexture, bool)],
     formats: Option<&og_render::TextureFormats>,
 ) -> Fetch<Vec<og_render::TextureSource>> {
-    let Some(host) = hooks() else {
-        return Fetch::Failed("no host is installed to decode textures".into());
-    };
     let start = crate::author::trace::start();
     #[cfg(not(target_arch = "wasm32"))]
-    let answer = (eng.render.borrow_mut().decoded.native).take(host.as_ref(), textures, formats);
+    let answer = (eng.render.borrow_mut().decoded.native).take(textures, formats);
     #[cfg(target_arch = "wasm32")]
     let answer = {
         let _ = eng;
+        let Some(host) = hooks() else {
+            return Fetch::Failed("no host is installed to decode textures".into());
+        };
         let mut out = Vec::with_capacity(textures.len());
         let mut answer = None;
         for (t, _) in textures {
@@ -659,6 +656,13 @@ pub(crate) fn texture_array_data(
                 .texture(l, bytes.bytes())
                 .map_err(|e| e.to_string())?;
             pixel = tex.is_pixel_art();
+            // Natively a layer is transcoded here, at once.
+            #[cfg(not(target_arch = "wasm32"))]
+            layers.push(
+                tex.to_texture_source(formats.as_ref())
+                    .map_err(|e| format!("{l}: {e}"))?,
+            );
+            #[cfg(target_arch = "wasm32")]
             match hooks().map(|h| h.texture(&tex, formats.as_ref())) {
                 Some(Fetch::Ready(d)) => layers.push(d),
                 Some(Fetch::Pending) => {

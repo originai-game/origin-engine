@@ -18,12 +18,19 @@
 //! receiver samples its strip ([`LightSlots`]). Mask 1 (layer 0, every
 //! receiver without a mask) is always strip 0, so a frame without masks
 //! draws one strip, as before there were any.
+//!
+//! Budget ([`select`]): a frame draws the lights whose radius reaches a
+//! camera that takes the light map (the main one and every view), and the
+//! occluders that reach one of their shadows; past [`MAX_LIGHTS_2D`] and
+//! [`MAX_OCCLUDERS_2D`] it keeps those that light the screen most (ties by
+//! submission order), counts the rest in `FrameStats` and warns once.
 
 use crate::HDR_FORMAT;
 use crate::deferred::{AsModule, Deferred};
 use crate::effects::{
     Light2d, Light2dKind, MAX_LIGHT_MASKS_2D, MAX_LIGHTS_2D, MAX_OCCLUDERS_2D, Occluder2d,
 };
+use crate::frame::Frustum;
 use glam::{Mat4, Vec2, Vec3};
 use std::cell::Cell;
 
@@ -137,6 +144,146 @@ pub(crate) fn shadow_edges(lights: &[Light2d], occluders: &[Occluder2d]) -> Shad
         ));
     }
     out
+}
+
+/// The 2D lights and occluders a frame draws ([`select`]), in submission
+/// order, and how many in view the budget left out.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Selected2d {
+    pub lights: Vec<Light2d>,
+    pub occluders: Vec<Occluder2d>,
+    pub lights_dropped: u32,
+    pub occluders_dropped: u32,
+}
+
+/// What [`Light2dRenderer::write`] drew: the lights and occluders, and
+/// those in view past the budget.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Written2d {
+    pub lights: u32,
+    pub occluders: u32,
+    pub lights_dropped: u32,
+    pub occluders_dropped: u32,
+}
+
+/// A light's radius as drawn.
+fn reach(l: &Light2d) -> f32 {
+    l.radius.max(1e-3)
+}
+
+/// How much of the screen a light lights, at its brightest over `cameras`
+/// (clip from world): its brightest channel times the square of its
+/// radius on screen (in NDC, at most the screen's). A global light lights
+/// all of it. Not finite: 0.
+fn screen_weight(l: &Light2d, cameras: &[Mat4]) -> f32 {
+    let bright = (l.color * l.intensity).max_element().max(0.0);
+    let area = if l.kind == Light2dKind::Global {
+        4.0
+    } else {
+        let r = reach(l);
+        let p = l.position.extend(0.0);
+        cameras
+            .iter()
+            .map(|m| {
+                let ndc = |q: Vec3| {
+                    let c = *m * q.extend(1.0);
+                    (c.w > 1e-6).then(|| c.truncate().truncate() / c.w)
+                };
+                let (Some(c), Some(x), Some(y)) = (
+                    ndc(p),
+                    ndc(p + Vec3::new(r, 0.0, 0.0)),
+                    ndc(p + Vec3::new(0.0, r, 0.0)),
+                ) else {
+                    // At or behind the eye: as large as the screen.
+                    return 4.0;
+                };
+                let side = c.distance(x).max(c.distance(y)).min(2.0);
+                side * side
+            })
+            .fold(0.0, f32::max)
+    };
+    let w = bright * area;
+    if w.is_finite() { w } else { 0.0 }
+}
+
+/// The indices of `weights` the budget keeps when more than `max` are
+/// given: the heaviest (ties by index), in index order.
+fn heaviest(weights: &[(usize, f32)], max: usize) -> Vec<usize> {
+    let mut order: Vec<(usize, f32)> = weights.to_vec();
+    if order.len() > max {
+        og_core::sort::sort_by(&mut order, |a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        order.truncate(max);
+        og_core::sort::sort_by_key(&mut order, |w| w.0);
+    }
+    order.into_iter().map(|w| w.0).collect()
+}
+
+/// The lights and occluders a frame draws for `cameras` (clip from world:
+/// the main camera's, then each view's). A light is drawn when it is
+/// global or its radius reaches a camera's frustum (on the plane: what it
+/// lights is inside its radius, so one that reaches none adds nothing to
+/// any light map); past [`MAX_LIGHTS_2D`] those that light the screen most
+/// ([`screen_weight`]). An occluder is drawn when it reaches a drawn
+/// shadow-casting light's radius on a layer it blocks (no other shades a
+/// pixel); past [`MAX_OCCLUDERS_2D`] those nearest the brightest of those
+/// lights. Both keep submission order, so a frame within the budget draws
+/// what it would with every light and occluder; equal input, equal choice.
+pub(crate) fn select(lights: &[Light2d], occluders: &[Occluder2d], cameras: &[Mat4]) -> Selected2d {
+    let frusta: Vec<Frustum> = cameras
+        .iter()
+        .map(|m| Frustum::from_view_proj(*m))
+        .collect();
+    let seen: Vec<(usize, f32)> = lights
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| {
+            l.kind == Light2dKind::Global
+                || frusta
+                    .iter()
+                    .any(|f| f.intersects_sphere(l.position.extend(0.0), reach(l)))
+        })
+        .map(|(i, l)| (i, screen_weight(l, cameras)))
+        .collect();
+    let kept = heaviest(&seen, MAX_LIGHTS_2D);
+    let lights_dropped = (seen.len() - kept.len()) as u32;
+    let lights: Vec<Light2d> = kept.iter().map(|&i| lights[i]).collect();
+    let casters: Vec<(&Light2d, f32)> = lights
+        .iter()
+        .filter(|l| l.cast_shadows && l.kind != Light2dKind::Global)
+        .map(|l| (l, screen_weight(l, cameras)))
+        .collect();
+    let near: Vec<(usize, f32)> = occluders
+        .iter()
+        .enumerate()
+        .filter_map(|(i, o)| {
+            // A circle round its outline.
+            let bound = if o.point_count >= 3 {
+                o.points[..o.point_count as usize]
+                    .iter()
+                    .map(|p| p.length())
+                    .fold(0.0, f32::max)
+            } else {
+                o.half_size.length()
+            };
+            let mut weight: Option<f32> = None;
+            for (l, w) in &casters {
+                let r = reach(l);
+                let gap = o.center.distance(l.position) - bound;
+                if o.layers & l.layers != 0 && gap < r {
+                    let k = w * (1.0 - (gap / r).clamp(0.0, 1.0));
+                    weight = Some(weight.map_or(k, |m| m.max(k)));
+                }
+            }
+            weight.map(|w| (i, if w.is_finite() { w } else { 0.0 }))
+        })
+        .collect();
+    let kept = heaviest(&near, MAX_OCCLUDERS_2D);
+    Selected2d {
+        lights,
+        occluders: kept.iter().map(|&i| occluders[i]).collect(),
+        lights_dropped,
+        occluders_dropped: (near.len() - kept.len()) as u32,
+    }
 }
 
 /// The polar shadow map and its pass.
@@ -259,6 +406,8 @@ pub(crate) struct Light2dRenderer {
     /// A uniform and group per view (`views.rs`), by its place in the
     /// frame's plans.
     views: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
+    /// Whether the lights' and the occluders' budget was said to be passed.
+    warned: (bool, bool),
 }
 
 impl Light2dRenderer {
@@ -394,23 +543,25 @@ impl Light2dRenderer {
             ranges: Vec::new(),
             written: bytemuck::Zeroable::zeroed(),
             views: Vec::new(),
+            warned: (false, false),
         }
     }
 
-    /// Writes the frame's lights and occluders (beyond the limits they are
-    /// dropped) for the strips of `slots`, with shadow rows `angles` wide;
-    /// returns (lights, occluders) drawn.
+    /// Writes the frame's lights and occluders as [`select`] keeps them for
+    /// `view_proj` (the main camera) and `views` (each view's camera) for
+    /// the strips of `slots`, with shadow rows `angles` wide.
     #[allow(clippy::too_many_arguments)]
     pub fn write(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         view_proj: Mat4,
+        views: &[Mat4],
         lights: &[Light2d],
         occluders: &[Occluder2d],
         slots: &LightSlots,
         angles: u32,
-    ) -> (u32, u32) {
+    ) -> Written2d {
         let angles = angles.clamp(64, 4096);
         if self.shadows.map.0 != angles {
             self.shadows.map = shadow_map(device, angles, self.shadows.format);
@@ -418,8 +569,29 @@ impl Light2dRenderer {
             // The views' groups name the old map: made again by write_view.
             self.views.clear();
         }
-        let lights = &lights[..lights.len().min(MAX_LIGHTS_2D)];
-        let occ = &occluders[..occluders.len().min(MAX_OCCLUDERS_2D)];
+        let cameras: Vec<Mat4> = std::iter::once(view_proj)
+            .chain(views.iter().copied())
+            .collect();
+        let selected = select(lights, occluders, &cameras);
+        if selected.lights_dropped > 0 && !self.warned.0 {
+            self.warned.0 = true;
+            log::warn!(
+                "og-render: {} 2D lights reach the view, past the {MAX_LIGHTS_2D} a frame draws: \
+                 the {MAX_LIGHTS_2D} that light the screen most are drawn \
+                 (FrameStats.lights_2d_dropped counts the rest)",
+                selected.lights.len() + selected.lights_dropped as usize
+            );
+        }
+        if selected.occluders_dropped > 0 && !self.warned.1 {
+            self.warned.1 = true;
+            log::warn!(
+                "og-render: {} 2D occluders shade the drawn lights, past the {MAX_OCCLUDERS_2D} \
+                 a frame draws: those nearest the brightest lights are drawn \
+                 (FrameStats.occluders_2d_dropped counts the rest)",
+                selected.occluders.len() + selected.occluders_dropped as usize
+            );
+        }
+        let (lights, occ) = (&selected.lights[..], &selected.occluders[..]);
         let mut u: Lights2dUniform = bytemuck::Zeroable::zeroed();
         u.view_proj = view_proj.to_cols_array_2d();
         u.info = [angles as f32, 0.0, 0.0, 0.0];
@@ -452,7 +624,12 @@ impl Light2dRenderer {
             );
         }
         self.count = instances.len() as u32;
-        (lights.len() as u32, occ.len() as u32)
+        Written2d {
+            lights: lights.len() as u32,
+            occluders: occ.len() as u32,
+            lights_dropped: selected.lights_dropped,
+            occluders_dropped: selected.occluders_dropped,
+        }
     }
 
     /// Writes view `k`'s uniform: the frame's lights and occluders seen

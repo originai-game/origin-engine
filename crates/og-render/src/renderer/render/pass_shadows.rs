@@ -51,8 +51,8 @@ impl<'a> Casters<'a> {
         // local face draws this frame. A layer needs its dynamic casters
         // drawn over the cached static ones when one reaches its frustum:
         // moving static batches, skinned instances, scattered copies,
-        // clustered casters, terrain levels in its volume, and grass (the
-        // first cascades).
+        // clustered casters that sway, and grass (the first cascades).
+        // Terrains are static casters (`ShadowCache::terrain`).
         let dynamic = crate::shadow_cache::DynamicFirsts::new(
             seen.batches
                 .iter()

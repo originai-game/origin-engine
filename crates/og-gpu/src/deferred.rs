@@ -12,7 +12,9 @@
 //!
 //! - **Queued**: asked for in the background, held until the renderer's
 //!   second frame has been submitted ([`Priority::Background`],
-//!   [`release_background`]): the full lit variants (pipeline_features.rs).
+//!   [`release_background`]): a lit pipeline's narrower variant for
+//!   features a ready one already covers (og-render's
+//!   pipeline_features.rs).
 //!   A renderer that draws one frame never compiles them, and its drop
 //!   waits for none.
 //! - **Creating**: the host's compiler has it. Natively that is the
@@ -1127,7 +1129,6 @@ pub enum Priority {
     /// Ahead of a need that may come: held until the renderer's second frame
     /// has been submitted ([`release_background`]), then compiled while no
     /// frame's work is queued.
-    #[allow(dead_code)]
     Background,
 }
 
@@ -1249,9 +1250,9 @@ pub fn release_background() {
 }
 
 /// Waits until every pipeline compile started so far has finished, in
-/// every renderer of the process, the full lit variants compiling in the
-/// background included (pipeline_features.rs): from then on the frames
-/// draw with the full variants of every pipeline met so far. Display
+/// every renderer of the process, those held for the background included
+/// (released now): from then on the frames draw with the variants made
+/// for the features they use (og-render's pipeline_features.rs). Display
 /// frames drawn while a variant compiles may differ from later ones in
 /// their last bit (docs/design.md §2.4), so a test that compares display
 /// frames byte for byte settles them first. Natively; nothing on the web,
@@ -1555,9 +1556,17 @@ pub fn start_all(items: &[&dyn Start]) {
 /// [`crate::MSAA_SAMPLES`]), so going back costs nothing.
 pub struct Sampled<T> {
     samples: Cell<u32>,
-    cells: [OnceCell<Deferred<T>>; 2],
+    /// One sample, [`crate::MSAA_SAMPLES`], and one sample with
+    /// [`EXTRA_TARGET`].
+    cells: [OnceCell<Deferred<T>>; 3],
     make: SampledMake<T>,
 }
+
+/// Added to the sample count a [`Sampled`] maker is handed for its entry
+/// with one more colour target than its own ([`Sampled::extra`]): one
+/// sample, its targets and the frame's extra one (og-render's reactive
+/// target, post/reactive.rs).
+pub const EXTRA_TARGET: u32 = 1 << 16;
 
 enum SampledMake<T> {
     Here(std::rc::Rc<dyn Fn(u32) -> T>, &'static str),
@@ -1588,7 +1597,7 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
     fn with(samples: u32, make: SampledMake<T>) -> Sampled<T> {
         Sampled {
             samples: Cell::new(samples),
-            cells: [OnceCell::new(), OnceCell::new()],
+            cells: [OnceCell::new(), OnceCell::new(), OnceCell::new()],
             make,
         }
     }
@@ -1596,7 +1605,17 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
     /// The entry at the current count.
     pub fn cell(&self) -> &Deferred<T> {
         let samples = self.samples.get();
-        self.cells[(samples > 1) as usize].get_or_init(|| match &self.make {
+        self.cell_at(samples, (samples > 1) as usize)
+    }
+
+    /// The entry with one more colour target, at one sample
+    /// ([`EXTRA_TARGET`]).
+    pub fn extra(&self) -> &Deferred<T> {
+        self.cell_at(1 | EXTRA_TARGET, 2)
+    }
+
+    fn cell_at(&self, samples: u32, slot: usize) -> &Deferred<T> {
+        self.cells[slot].get_or_init(|| match &self.make {
             SampledMake::Here(make, asker) => {
                 let (make, asker) = (make.clone(), *asker);
                 Deferred::with(Make::Here(Box::new(move || {

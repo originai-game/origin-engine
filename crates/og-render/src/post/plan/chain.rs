@@ -103,6 +103,11 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                     "lindepth"
                 };
                 reads.extend([sdepth, "gbuffer", "outline-id"]);
+                // After TAA, its resolve of the view depth
+                // (`BindCx::after_depth`).
+                if cx.resolved_depth() {
+                    reads.push("depth.resolved");
+                }
                 if cfg.object_space {
                     reads.push("object-space");
                 }

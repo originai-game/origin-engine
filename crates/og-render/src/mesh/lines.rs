@@ -497,6 +497,18 @@ impl LineRenderer {
             };
             Sampled::new(samples, move |samples| {
                 use crate::deferred::AsModule;
+                let blend = Some(wgpu::BlendState::ALPHA_BLENDING);
+                // In the main pass's part with the reactive target beside
+                // the HDR one: lines keep their history (post/reactive.rs).
+                let (samples, reactive) = crate::post::reactive::split(samples, blend);
+                let targets = [
+                    Some(wgpu::ColorTargetState {
+                        format,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    reactive.clone(),
+                ];
                 crate::traffic::create_render_pipeline(
                     &device,
                     &wgpu::RenderPipelineDescriptor {
@@ -524,11 +536,7 @@ impl LineRenderer {
                             module: module.module(),
                             entry_point: Some(fs),
                             compilation_options: Default::default(),
-                            targets: &[Some(wgpu::ColorTargetState {
-                                format,
-                                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                                write_mask: wgpu::ColorWrites::ALL,
-                            })],
+                            targets: &targets[..1 + usize::from(reactive.is_some())],
                         }),
                         multiview_mask: None,
                         cache: crate::pipeline_cache::of(&device).as_ref(),
@@ -799,14 +807,16 @@ impl LineRenderer {
     /// pass (its groups 0 and 1 are rebound: the caller sets its own again
     /// after), the wireframes with their material's standard group
     /// (`material(index)`). Answers the draws made.
+    /// `marked`: in its part with the reactive target (post/reactive.rs).
     pub fn draw_scene<'a>(
         &self,
         pass: &mut wgpu::RenderPass,
         frame: &LineFrame,
         mask: u32,
         material: &dyn Fn(usize) -> &'a wgpu::BindGroup,
+        marked: bool,
     ) -> u32 {
-        self.draw_scene_with(pass, frame, &self.scene_group, mask, material)
+        self.draw_scene_with(pass, frame, &self.scene_group, mask, material, marked)
     }
 
     /// The scene's sets on a camera's layers (`mask`) with that camera's
@@ -819,7 +829,9 @@ impl LineRenderer {
         group: &wgpu::BindGroup,
         mask: u32,
         material: &dyn Fn(usize) -> &'a wgpu::BindGroup,
+        marked: bool,
     ) -> u32 {
+        use crate::post::reactive::pick;
         if frame.scene_empty() {
             return 0;
         }
@@ -839,7 +851,7 @@ impl LineRenderer {
             if ranges.is_empty() {
                 continue;
             }
-            let Some(pipeline) = pipeline.get() else {
+            let Some(pipeline) = pick(pipeline, marked) else {
                 continue;
             };
             pass.set_pipeline(pipeline);
@@ -854,7 +866,7 @@ impl LineRenderer {
                 continue;
             }
             if !wire_set {
-                let Some(wire) = self.wire.get() else {
+                let Some(wire) = pick(&self.wire, marked) else {
                     break;
                 };
                 pass.set_pipeline(wire);

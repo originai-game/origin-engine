@@ -6,11 +6,15 @@
 //! and HDRP's mixed cached shadows: casters that stood still for
 //! [`QUIET_FRAMES`] frames are *static* and drawn into a layer once; the
 //! frame restores that and draws the *dynamic* casters over it (moving
-//! instances, swaying foliage, skinned casters, terrain, scattered copies,
-//! grass, the clustered casters). A static caster that appears, goes,
+//! instances, swaying foliage, skinned casters, scattered copies, grass,
+//! the clustered casters that sway). A static caster that appears, goes,
 //! starts or stops moving invalidates only the layers its sphere reaches
 //! (Unreal's per-primitive invalidation), and a layer whose view changed
 //! (its light, its cascade's fit) draws everything at once as before.
+//! Terrains are static casters by part (each clipmap level and stamp,
+//! [`ShadowCache::terrain`]): an edit, a streamed page, lying snow or a
+//! level that moved with the camera invalidates the layers the part
+//! reaches.
 //!
 //! Instances are tracked by submission index and batches are the unit of
 //! the split: an instance that moves makes its whole batch (mesh and
@@ -239,6 +243,9 @@ pub(crate) struct ShadowCache {
     /// The last split, when every instance it drew had stood still
     /// [`QUIET_FRAMES`] frames.
     settled: Option<Settled>,
+    /// The terrains' shadow parts as last seen ([`ShadowCache::terrain`]),
+    /// sorted by their hash.
+    terrain: Vec<(u64, Vec3, f32)>,
 }
 
 /// A split whose every drawn instance had stood still [`QUIET_FRAMES`]
@@ -514,6 +521,34 @@ impl ShadowCache {
             });
         }
         split
+    }
+
+    /// Brings the terrains' shadow parts to this frame's (each what its
+    /// shadow is drawn from, hashed, and its world sphere): a part that
+    /// changed, came or went invalidates the layers its old or new sphere
+    /// reaches. Between [`ShadowCache::split`] and the frame's plans.
+    pub(crate) fn terrain(&mut self, mut parts: Vec<(u64, Vec3, f32)>) {
+        parts.sort_unstable_by_key(|p| p.0);
+        let (mut a, mut b) = (0, 0);
+        let (old, new) = (&self.terrain, &parts);
+        while a < old.len() || b < new.len() {
+            match (old.get(a), new.get(b)) {
+                (Some(o), Some(n)) if o.0 == n.0 => {
+                    a += 1;
+                    b += 1;
+                }
+                (Some(o), n) if n.is_none_or(|n| o.0 < n.0) => {
+                    self.dirty.push((o.1, o.2));
+                    a += 1;
+                }
+                (_, Some(n)) => {
+                    self.dirty.push((n.1, n.2));
+                    b += 1;
+                }
+                (_, None) => unreachable!("one list is left"),
+            }
+        }
+        self.terrain = parts;
     }
 
     /// The frame's plans were encoded and submitted: its layers hold what

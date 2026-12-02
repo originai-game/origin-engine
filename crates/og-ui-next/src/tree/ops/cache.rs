@@ -403,16 +403,45 @@ impl Classes {
     pub(super) fn reresolve(&mut self) {
         self.stated.clear();
         self.class_meta.clear();
-        for i in 0..self.keys.len() {
-            if self.keys[i].is_empty() {
-                continue;
-            }
-            let key = self.keys[i].clone();
-            let (c, s) = Self::split(&key);
-            let meta = self.class_meta(c);
-            (self.records[i], self.presence[i]) = resolved_with(self.resolve.as_ref(), c, s, meta);
-            self.tracked[i] = meta.tracked;
+        for i in 0..self.keys.len() as u32 {
+            self.resolve_again(i);
         }
+    }
+
+    /// Resolves again the entries whose records read what `deps` names
+    /// (NSH's `tailwind::deps` bits), with what they read under states
+    /// and data and of their presence; every other entry keeps what it
+    /// resolved to. Whether each entry was resolved again, by entry.
+    pub(super) fn reresolve_reading(&mut self, deps: u16) -> Vec<bool> {
+        let again: Vec<bool> = (0..self.keys.len())
+            .map(|i| !self.keys[i].is_empty() && self.records[i].deps & deps != 0)
+            .collect();
+        self.stated.retain(|&(i, _, _), _| !again[i as usize]);
+        for i in 0..self.keys.len() {
+            if again[i] {
+                let (c, _) = Self::split(&self.keys[i]);
+                self.class_meta.remove(c);
+            }
+        }
+        for i in 0..self.keys.len() as u32 {
+            if again[i as usize] {
+                self.resolve_again(i);
+            }
+        }
+        again
+    }
+
+    /// Entry `i`'s records and the states it reads, resolved again.
+    fn resolve_again(&mut self, i: u32) {
+        let i = i as usize;
+        if self.keys[i].is_empty() {
+            return;
+        }
+        let key = self.keys[i].clone();
+        let (c, s) = Self::split(&key);
+        let meta = self.class_meta(c);
+        (self.records[i], self.presence[i]) = resolved_with(self.resolve.as_ref(), c, s, meta);
+        self.tracked[i] = meta.tracked;
     }
 }
 
@@ -421,21 +450,7 @@ impl Tree {
     /// Tailwind), and resolves the ones in use again: a pack change calls
     /// it too.
     pub fn set_resolver(&mut self, resolve: Resolve) {
-        let mut shadow = resolve("bg-bg", "", 0, "").skin.fill;
-        shadow[3] *= 0.45;
-        let fg = resolve("text-fg bg-focus", "", 0, "");
-        self.cursor_colors = [shadow, fg.skin.ink, fg.skin.fill];
-        // The root passes down the theme's body text in its ink, as the
-        // page's body does.
-        let mut root = resolve("text-fg text-body font-body", "", 0, "");
-        root.text.set = 0;
-        self.root = Inherit {
-            size: root.font_size,
-            ink: root.skin.ink,
-            text: root.text,
-            opacity: 1.0,
-            ..self.root
-        };
+        self.take_root(&resolve);
         self.classes.resolve = Some(resolve);
         self.tone_colors.borrow_mut().clear();
         self.restyle_all();
@@ -446,6 +461,57 @@ impl Tree {
             }
         }
         self.paint = true;
+    }
+
+    /// Gives op nodes' classes the records of `resolve`, which resolves as
+    /// the last resolver did but for what `deps` names (NSH's
+    /// `tailwind::deps` bits: the pointer, a breakpoint, the window's exact
+    /// size): only the entries whose classes read that are resolved again,
+    /// and only the nodes that use them restyle. A resolver that changed
+    /// more (a pack, a scheme, the direction) is [`Tree::set_resolver`]'s.
+    pub fn set_resolver_reading(&mut self, resolve: Resolve, deps: u16) {
+        if self.classes.resolve.is_none() {
+            return self.set_resolver(resolve);
+        }
+        let root = self.root;
+        self.take_root(&resolve);
+        self.classes.resolve = Some(resolve);
+        let again = self.classes.reresolve_reading(deps);
+        for e in 0..self.els.len() as u32 {
+            let el = &self.els[e as usize];
+            if el.js != NONE && !el.dead && again.get(el.class as usize) == Some(&true) {
+                self.restyle(e);
+                self.paint = true;
+            }
+        }
+        if self.root != root {
+            for e in 0..self.els.len() as u32 {
+                let el = &self.els[e as usize];
+                if !el.dead && el.parent == NONE {
+                    self.reapply(e);
+                }
+            }
+            self.paint = true;
+        }
+    }
+
+    /// What `resolve` makes of the page: the virtual cursor's colours and
+    /// the theme's body text in its ink, which the root passes down as the
+    /// page's body does.
+    fn take_root(&mut self, resolve: &Resolve) {
+        let mut shadow = resolve("bg-bg", "", 0, "").skin.fill;
+        shadow[3] *= 0.45;
+        let fg = resolve("text-fg bg-focus", "", 0, "");
+        self.cursor_colors = [shadow, fg.skin.ink, fg.skin.fill];
+        let mut root = resolve("text-fg text-body font-body", "", 0, "");
+        root.text.set = 0;
+        self.root = Inherit {
+            size: root.font_size,
+            ink: root.skin.ink,
+            text: root.text,
+            opacity: 1.0,
+            ..self.root
+        };
     }
 
     /// Whether it holds any op node.

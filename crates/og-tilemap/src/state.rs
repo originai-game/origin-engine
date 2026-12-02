@@ -9,6 +9,7 @@ use glam::Vec2;
 use og_core::{Error, ErrorKind, Result};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 mod outlines;
 pub use outlines::{MapOutline, chunk_outline, chunk_polygons};
@@ -22,8 +23,17 @@ struct LayerState {
     /// What is drawn: (tile id + 1) | flips, 0 empty.
     resolved: Vec<u32>,
     terrain: Option<Terrain>,
+    /// The generation of the layer's and each chunk's drawn tiles
+    /// ([`MapState::chunk_version`]).
     version: u64,
     chunk_versions: Vec<u64>,
+}
+
+/// A generation no drawn tiles had before: process-wide, so no two
+/// changes, in any states, share one.
+fn generation() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// The current cells of a placed map. Equal edit sequences from the same
@@ -173,6 +183,9 @@ impl MapState {
                         s.resolve(i, x, y);
                     }
                 }
+                // The asset's tiles: generation 0, whatever resolving bumped.
+                s.layers[i].version = 0;
+                s.layers[i].chunk_versions.fill(0);
             }
         }
         Ok(s)
@@ -180,8 +193,8 @@ impl MapState {
 
     /// This state on `asset`, a [`TilemapAsset::resized`] copy of its own
     /// moved by (dx, dy): every cell as set (edits included) moves with the
-    /// asset's, terrain layers re-tile, and every chunk's version moves past
-    /// any it had, so whatever was drawn from it is redrawn.
+    /// asset's, terrain layers re-tile, and every chunk takes a new
+    /// generation, so whatever was drawn from it is redrawn.
     pub fn resize(&self, asset: &TilemapAsset, dx: i32, dy: i32) -> Result<MapState> {
         if asset.layers.len() != self.layers.len() {
             return Err(invalid("a resized map keeps its layers"));
@@ -210,8 +223,6 @@ impl MapState {
             if l.terrain.is_none() {
                 l.resolved.clone_from(&l.cells);
             }
-            l.version = old.version + 1;
-            l.chunk_versions.fill(l.version);
         }
         for i in 0..s.layers.len() {
             if s.layers[i].terrain.is_some() {
@@ -221,16 +232,10 @@ impl MapState {
                         s.resolve(i, x, y);
                     }
                 }
-                // Resolving bumped some chunks again; keep them all equal.
-                let v = s.layers[i]
-                    .chunk_versions
-                    .iter()
-                    .copied()
-                    .max()
-                    .unwrap_or(0);
-                s.layers[i].version = v;
-                s.layers[i].chunk_versions.fill(v);
             }
+            let g = generation();
+            s.layers[i].version = g;
+            s.layers[i].chunk_versions.fill(g);
         }
         Ok(s)
     }
@@ -291,8 +296,9 @@ impl MapState {
     fn bump(&mut self, layer: usize, x: u32, y: u32) {
         let c = ((y / CHUNK) * self.chunks_x + x / CHUNK) as usize;
         let l = &mut self.layers[layer];
-        l.chunk_versions[c] += 1;
-        l.version += 1;
+        let g = generation();
+        l.chunk_versions[c] = g;
+        l.version = g;
     }
 
     /// The tile id at (x, y), -1 when empty: a terrain layer's tile as
@@ -440,12 +446,17 @@ impl MapState {
         Ok(())
     }
 
-    /// How many times layer `layer`'s drawn tiles changed.
+    /// The generation of layer `layer`'s drawn tiles: 0 as the asset
+    /// draws them; each change (an edit, a resize, a restored edit) takes
+    /// one no drawn tiles had before, so equal generations of one asset's
+    /// layer draw equal tiles.
     pub fn layer_version(&self, layer: usize) -> u64 {
         self.layers.get(layer).map_or(0, |l| l.version)
     }
 
-    /// How many times chunk (cx, cy) of `layer` changed.
+    /// The generation of chunk (cx, cy) of `layer`'s drawn tiles, as
+    /// [`MapState::layer_version`]'s: it changes only when a cell of the
+    /// chunk draws differently.
     pub fn chunk_version(&self, layer: usize, cx: u32, cy: u32) -> u64 {
         if cx >= self.chunks_x {
             return 0;
@@ -523,8 +534,9 @@ impl MapState {
                 return Err(bad("an edit is outside the map"));
             }
             s.layers[l].cells[i] = v;
-            if s.layers[l].terrain.is_none() {
+            if s.layers[l].terrain.is_none() && s.layers[l].resolved[i] != v {
                 s.layers[l].resolved[i] = v;
+                s.bump(l, i as u32 % asset.width, i as u32 / asset.width);
             }
         }
         for li in 0..s.layers.len() {

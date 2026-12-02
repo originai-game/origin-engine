@@ -67,10 +67,11 @@ impl PostPasses {
         flare: Option<(&crate::LensFlare, f32)>,
         hdr: [f32; 4],
     ) {
-        let (exposure, compensation) = Self::exposure_rows(exposure);
+        let exposure = Self::exposure_rows(exposure);
         self.untonemapped
             .store(untonemapped, std::sync::atomic::Ordering::Relaxed);
-        self.exposure_hist.write_params(queue, untonemapped);
+        self.exposure_hist
+            .write_params(queue, untonemapped, post.exposure_meter);
         let lit_bloom = post.bloom.filter(|b| b.intensity > 0.0);
         let bloom = match (lit_bloom, post.glow.filter(|_| glow)) {
             // UnrealBloomPass: the mips are stored weighted, so the top
@@ -84,12 +85,7 @@ impl PostPasses {
                             f + (1.2 - 2.0 * f) * r
                         })
                         .sum();
-                    [
-                        b.threshold,
-                        b.knee,
-                        b.intensity * b.intensity * sum,
-                        compensation,
-                    ]
+                    [b.threshold, b.knee, b.intensity * b.intensity * sum, 0.0]
                 }
                 // Every normalized blur level contributes the same DC
                 // energy to the additive pyramid. Divide that sum once:
@@ -99,15 +95,15 @@ impl PostPasses {
                     b.threshold,
                     b.knee,
                     b.intensity / super::super::bloom_levels(size.0, size.1) as f32,
-                    compensation,
+                    0.0,
                 ],
             },
-            (None, Some(g)) => [1.0, 0.5, g.intensity.max(0.0), compensation],
+            (None, Some(g)) => [1.0, 0.5, g.intensity.max(0.0), 0.0],
             // The lens flare alone reads the chain's first level: the lit
             // image unthresholded (the flare's own thresholds decide), and
             // the tone curve adds none of it as bloom.
-            (None, None) if flare.is_some() => [0.0, 0.0, 0.0, compensation],
-            (None, None) => [1.0, 0.5, 0.0, compensation],
+            (None, None) if flare.is_some() => [0.0, 0.0, 0.0, 0.0],
+            (None, None) => [1.0, 0.5, 0.0, 0.0],
         };
         // The lit image feeds the chain with bloom, or for the flare alone
         // (with the 2D glow and no bloom, the flare reads the glow).
@@ -140,8 +136,8 @@ impl PostPasses {
             (None, Some(g)) if g.intensity > 0.0 => 1.0,
             _ => 0.0,
         };
-        // Fuse RenderDesc::taa_sharpen / FSR RCAS directly into Tonemap CAS
-        // to eliminate the standalone full-res `hdr.sharp` pass and target.
+        // RenderDesc::taa_sharpen (under TAA or FSR) is the tonemap's
+        // contrast-adaptive sharpening, as PostEffects::sharpen is.
         let taa_sharpen = if taa { self.taa_sharpen } else { 0.0 };
         let sharpen = post.sharpen.unwrap_or(0.0).clamp(0.0, 1.0).max(taa_sharpen);
         let uniform = PostUniform {

@@ -395,10 +395,6 @@ impl Renderer {
             if gpu.revision == revision {
                 continue;
             }
-            if let Some(k) = &scene.skins()[i] {
-                let positions: Vec<[f32; 3]> = source.vertices.iter().map(|v| v.position).collect();
-                self.cache.joint_boxes[i] = skin::joint_boxes(&positions, k);
-            }
             let compact = scene.mesh_encodings()[i] == VertexEncoding::Compact
                 && scene.skins()[i].is_none()
                 && scene.morphs()[i].is_none();

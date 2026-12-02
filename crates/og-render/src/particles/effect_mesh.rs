@@ -5,7 +5,7 @@
 
 use crate::RenderError;
 use crate::deferred::Deferred;
-use crate::particles::{ParticleBlend, hash_seed};
+use crate::particles::{ALPHA_OVER, KEEP_ALPHA, ParticleBlend, hash_seed};
 use crate::particles_gpu::{MESH_LAYOUT, ParticlePart};
 use crate::scene::RenderScene;
 use glam::Vec3;
@@ -79,13 +79,6 @@ pub(crate) const EFFECT_MESH_INSTANCE_LAYOUT: wgpu::VertexBufferLayout<'static> 
 pub(crate) const EFFECT_MESH_BUFFERS: &[Option<wgpu::VertexBufferLayout<'static>>] =
     &[Some(EFFECT_MESH_INSTANCE_LAYOUT), Some(MESH_LAYOUT)];
 
-/// Leaves the HDR target's alpha (`tonemapped` mask) untouched.
-const KEEP_ALPHA: wgpu::BlendComponent = wgpu::BlendComponent {
-    src_factor: wgpu::BlendFactor::Zero,
-    dst_factor: wgpu::BlendFactor::One,
-    operation: wgpu::BlendOperation::Add,
-};
-
 /// One instanced draw batch of effect meshes sharing state.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct EffectMeshBatch {
@@ -141,6 +134,9 @@ pub(crate) struct EffectMeshRenderer {
     pub(crate) module: crate::deferred::Module,
     hook_modules: HashMap<usize, wgpu::ShaderModule>,
     pipelines: HashMap<(ParticleBlend, u32, bool, Option<usize>), Deferred<wgpu::RenderPipeline>>,
+    /// Their marks in the reactive target (post/reactive.rs), by sides and
+    /// hook (the blend is each instance's).
+    reactive: crate::post::reactive::Pipelines<(bool, Option<usize>)>,
     reachable: Vec<(ParticleBlend, bool)>,
     instances: wgpu::Buffer,
     scratch: Vec<EffectMeshInstance>,
@@ -165,6 +161,7 @@ impl EffectMeshRenderer {
             module,
             hook_modules: HashMap::new(),
             pipelines: HashMap::new(),
+            reactive: Default::default(),
             reachable: Vec::new(),
             instances: instance_buffer(device, INSTANCE_STRIDE * 64),
             scratch: Vec::new(),
@@ -405,10 +402,7 @@ impl EffectMeshRenderer {
                 },
                 alpha: KEEP_ALPHA,
             },
-            ParticleBlend::Alpha => wgpu::BlendState {
-                color: wgpu::BlendComponent::OVER,
-                alpha: KEEP_ALPHA,
-            },
+            ParticleBlend::Alpha => ALPHA_OVER,
             ParticleBlend::Subtractive => wgpu::BlendState {
                 color: wgpu::BlendComponent {
                     src_factor: wgpu::BlendFactor::SrcAlpha,
@@ -450,12 +444,52 @@ impl EffectMeshRenderer {
         self.pipelines.insert(key, p);
     }
 
+    /// The reactive pipeline of a batch with `double_sided` faces and
+    /// `hook` (post/reactive.rs), made on first use.
+    fn reactive_pipeline(
+        &self,
+        device: &wgpu::Device,
+        layout: &wgpu::PipelineLayout,
+        double_sided: bool,
+        hook: Option<usize>,
+    ) -> Option<wgpu::RenderPipeline> {
+        let module = match hook {
+            None => self.module.get().clone(),
+            Some(h) => self.hook_modules.get(&h)?.clone(),
+        };
+        let layout = layout.clone();
+        self.reactive
+            .get(device, (double_sided, hook), move |device| {
+                crate::post::reactive::pipeline(
+                    device,
+                    &[],
+                    crate::HdrPipeline {
+                        alpha_to_coverage: false,
+                        label: "effect meshes",
+                        layout: &layout,
+                        module: &module,
+                        vs: "vs_effect_mesh",
+                        fs: "fs_effect_mesh",
+                        buffers: EFFECT_MESH_BUFFERS,
+                        cull: (!double_sided).then_some(wgpu::Face::Back),
+                        depth_write: false,
+                        depth_compare: wgpu::CompareFunction::GreaterEqual,
+                        blend: None,
+                        samples: 1,
+                    },
+                )
+            })
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw<'b>(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         frame: &EffectMeshFrame,
         samples: u32,
+        // The device and the particles' draw layout the reactive pipelines
+        // are made with.
+        (device, layout): (&wgpu::Device, &wgpu::PipelineLayout),
         group: &wgpu::BindGroup,
         white_sprite: &'b wgpu::BindGroup,
         effects: &crate::effect::EffectRenderer,
@@ -483,6 +517,7 @@ impl EffectMeshRenderer {
                 ParticlePart::Before | ParticlePart::Half | ParticlePart::Distort => false,
                 ParticlePart::Oit => b.in_oit(),
                 ParticlePart::After { .. } => !b.in_oit(),
+                ParticlePart::Reactive { oit, .. } => !(oit && b.in_oit()),
             };
             if !wants {
                 continue;
@@ -490,8 +525,13 @@ impl EffectMeshRenderer {
             let Some((vertices, indices, index_count)) = mesh(b.mesh) else {
                 continue;
             };
+            let reactive;
             let pipeline = match part {
                 ParticlePart::Oit => oit_lookup(b.oit_source()),
+                ParticlePart::Reactive { .. } => {
+                    reactive = self.reactive_pipeline(device, layout, b.double_sided, b.hook);
+                    reactive.as_ref()
+                }
                 _ => self
                     .pipelines
                     .get(&(b.blend, samples, b.double_sided, b.hook))

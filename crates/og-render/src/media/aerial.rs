@@ -1,0 +1,404 @@
+//! The physical sky's air between the eye and the scene (aerial
+//! perspective): the same scattering the sky is drawn with, along each
+//! view ray to what it meets, so far land fades towards the sky's horizon
+//! behind it, reddened and dimmed by the sun the sky has (Hillaire, "A
+//! Scalable and Production Ready Sky and Atmosphere Rendering Technique",
+//! EGSR 2020, §5.5). Only under og.PhysicalSky (a procedural background with
+//! a physical look): a gradient, a colour or an environment map holds no
+//! air to put in front of the scene, and og.Fog is the haze a game adds
+//! there. An orthographic view and the underwater view see none.
+//!
+//! aerial.wgsl marches it (`air_to`: sky_scatter.wgsl's `air_path` at the
+//! sky's lights, under the clouds' cover as the sky is) and media.wgsl puts
+//! it under the fog: a surface's colour times what the air lets through,
+//! plus the light it scatters, then the fog in front. Every lit surface
+//! takes it at the end of its shading, through no binding of its own.
+//!
+//! The main camera's opaque surfaces take it from a volume instead where the
+//! device has compute and the frame a depth prepass (which the air asks
+//! for): `AIR_ACROSS`² columns through the frustum by
+//! [`RenderQuality::air_slices`] slices, quadratically deeper to
+//! aerial.wgsl's `AIR_RANGE` (128 km, where a ray's march stops), each the air from the eye to its far edge
+//! (aerial_volume.wgsl `fill`, a compute pass before the main pass,
+//! `FramePass::Aerial`). The main pass blends it over the opaque surfaces and
+//! the water by the front depth (`fs_aerial`, with the fog over it) before
+//! the clouds in front of them and the lit fog, so the lit pipelines spend
+//! no texture slot on it (WebGPU's compatibility mode has sixteen, all
+//! taken). Those surfaces then leave both to it (`frame.aerial.x` 2); the
+//! blended ones drawn after it march their own. Without compute or a
+//! prepass (the mini-game and GL tiers), in planar reflections, probe faces
+//! and views, every surface marches its own ([`RenderQuality::air_steps`]
+//! samples at most).
+//!
+//! What the volume holds per texel is the same march at the column's
+//! direction and the slice's distance; it is filled every frame (the camera
+//! and the sun move it), at about a thousandth of the frame's pixels.
+
+use crate::frame::quality::RenderQuality;
+use crate::scene::{Background, RenderScene};
+
+/// The volume's columns across and down the frustum.
+pub(crate) const AIR_ACROSS: u32 = 32;
+
+/// The volume's format: the air's light, and what it lets through.
+const AIR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// Whether the air is drawn at all. Off: the volume's apply is not yet
+/// verified on a GPU, so no view has the air and every surface keeps the
+/// fog alone.
+const DRAWN: bool = false;
+
+/// Whether the scene's view has the physical sky's air: a procedural
+/// background drawn with a physical look, in a frame that draws no
+/// diagnostic view.
+pub(crate) fn wanted(scene: &RenderScene) -> bool {
+    DRAWN
+        && matches!(scene.lighting.background(), Background::Procedural { .. })
+        && scene
+            .lighting
+            .environment
+            .sky
+            .look
+            .as_ref()
+            .is_some_and(|l| l.physical.is_some())
+        && scene.frame.debug == crate::DebugView::None
+}
+
+/// The frame uniform's row (frame.wgsl `aerial`) for a view whose surfaces
+/// take the air themselves: x 1 with the air, y the most samples a march
+/// takes. The main camera's copy sets x 2 when the volume's pass runs.
+pub(crate) fn frame_row(on: bool, quality: &RenderQuality) -> [f32; 4] {
+    [
+        f32::from(u8::from(on)),
+        quality.air_steps() as f32,
+        0.0,
+        0.0,
+    ]
+}
+
+/// The module of the volume's fill and apply: the frame group's text, then
+/// aerial_volume.wgsl.
+pub(crate) fn source() -> String {
+    format!("{}{}", crate::FRAME_WGSL, wgsl!("aerial_volume.wgsl"))
+}
+
+/// The volume, its passes and their bindings.
+pub(crate) struct Aerial {
+    /// The fill's group 0 (the frame uniform alone, as the compute stage
+    /// sees it) and group 1 (the volume it writes).
+    fill_frame_layout: wgpu::BindGroupLayout,
+    fill_layout: wgpu::BindGroupLayout,
+    apply_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    module: Option<wgpu::ShaderModule>,
+    fill: Option<wgpu::ComputePipeline>,
+    /// The apply pipeline and the sample count it is made for.
+    apply: Option<(u32, wgpu::RenderPipeline)>,
+    volume: Option<Volume>,
+    apply_cache: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<wgpu::TextureView>>,
+}
+
+struct Volume {
+    view: wgpu::TextureView,
+    size: [u32; 3],
+    frame_group: wgpu::BindGroup,
+    fill_group: wgpu::BindGroup,
+}
+
+impl Aerial {
+    pub(crate) fn new(device: &wgpu::Device) -> Aerial {
+        let fill_frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("aerial fill frame"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let fill_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("aerial fill"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::StorageTexture {
+                    access: wgpu::StorageTextureAccess::WriteOnly,
+                    format: AIR_FORMAT,
+                    view_dimension: wgpu::TextureViewDimension::D3,
+                },
+                count: None,
+            }],
+        });
+        let fragment = wgpu::ShaderStages::FRAGMENT;
+        let apply_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("aerial apply"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: fragment,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D3,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: fragment,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: fragment,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("aerial"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        Aerial {
+            fill_frame_layout,
+            fill_layout,
+            apply_layout,
+            sampler,
+            module: None,
+            fill: None,
+            apply: None,
+            volume: None,
+            apply_cache: Default::default(),
+        }
+    }
+
+    /// GPU bytes of the volume, when made.
+    pub(crate) fn bytes(&self) -> u64 {
+        self.volume
+            .as_ref()
+            .map_or(0, |v| crate::gpu::texture::view_bytes(&v.view))
+    }
+
+    /// Makes the module, the pipelines (the apply's for `samples`, the main
+    /// pass's before its reactive part) and the volume of `quality`'s
+    /// slices, filled from the main camera's frame uniform `frame`.
+    pub(crate) fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        frame_layout: &wgpu::BindGroupLayout,
+        frame: &wgpu::Buffer,
+        quality: &RenderQuality,
+        samples: u32,
+    ) {
+        let module = self.module.get_or_insert_with(|| {
+            crate::gpu::shader_module(
+                device,
+                wgpu::ShaderModuleDescriptor {
+                    label: Some("aerial volume"),
+                    source: wgpu::ShaderSource::Wgsl(source().into()),
+                },
+            )
+        });
+        if self.fill.is_none() {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("aerial fill"),
+                bind_group_layouts: &[Some(&self.fill_frame_layout), Some(&self.fill_layout)],
+                immediate_size: 0,
+            });
+            self.fill = Some(crate::traffic::create_compute_pipeline(
+                device,
+                &wgpu::ComputePipelineDescriptor {
+                    label: Some("aerial fill"),
+                    layout: Some(&layout),
+                    module,
+                    entry_point: Some("fill"),
+                    compilation_options: Default::default(),
+                    cache: crate::pipeline_cache::of(device).as_ref(),
+                },
+            ));
+        }
+        let samples = samples & !crate::post::reactive::MARKED;
+        if self.apply.as_ref().is_none_or(|(s, _)| *s != samples) {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("aerial apply"),
+                bind_group_layouts: &[Some(frame_layout), Some(&self.apply_layout)],
+                immediate_size: 0,
+            });
+            self.apply = Some((samples, apply_pipeline(device, module, &layout, samples)));
+        }
+        let size = [AIR_ACROSS, AIR_ACROSS, quality.air_slices()];
+        if self.volume.as_ref().is_none_or(|v| v.size != size) {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("aerial volume"),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: size[2],
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D3,
+                format: AIR_FORMAT,
+                usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            let view = texture.create_view(&Default::default());
+            let frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("aerial fill frame"),
+                layout: &self.fill_frame_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: frame.as_entire_binding(),
+                }],
+            });
+            let fill_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("aerial fill"),
+                layout: &self.fill_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                }],
+            });
+            self.apply_cache.borrow_mut().clear();
+            self.volume = Some(Volume {
+                view,
+                size,
+                frame_group,
+                fill_group,
+            });
+        }
+    }
+
+    /// Fills the volume from the frame uniform as it is this frame.
+    pub(crate) fn encode_fill(&self, encoder: &mut crate::Encoder) {
+        let (Some(fill), Some(v)) = (&self.fill, &self.volume) else {
+            return;
+        };
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("aerial fill"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(fill);
+        pass.set_bind_group(0, &v.frame_group, &[]);
+        pass.set_bind_group(1, &v.fill_group, &[]);
+        pass.dispatch_workgroups(
+            v.size[0].div_ceil(4),
+            v.size[1].div_ceil(4),
+            v.size[2].div_ceil(4),
+        );
+    }
+
+    /// Blends the air (and the fog over it) over the open main pass's HDR
+    /// target at the depths of `depth` (the prepass's view depth, with the
+    /// water's surfaces in front when there are), the frame group bound as
+    /// group 0.
+    pub(crate) fn draw_apply(
+        &self,
+        device: &wgpu::Device,
+        pass: &mut wgpu::RenderPass<'_>,
+        frame_group: &wgpu::BindGroup,
+        depth: &wgpu::TextureView,
+    ) -> u32 {
+        let (Some((_, pipeline)), Some(v)) = (&self.apply, &self.volume) else {
+            return 0;
+        };
+        let mut cache = self.apply_cache.borrow_mut();
+        let group = cache.get_or_insert_with(depth.clone(), || {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("aerial apply"),
+                layout: &self.apply_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&v.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(depth),
+                    },
+                ],
+            })
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, frame_group, &[]);
+        pass.set_bind_group(1, group, &[]);
+        pass.draw(0..3, 0..1);
+        1
+    }
+}
+
+/// The apply's pipeline: colour × what the air lets through + its light, in
+/// the main pass (its depth attachment, untested), at `samples`.
+fn apply_pipeline(
+    device: &wgpu::Device,
+    module: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    samples: u32,
+) -> wgpu::RenderPipeline {
+    let blend = Some(wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::SrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    });
+    crate::traffic::create_render_pipeline(
+        device,
+        &wgpu::RenderPipelineDescriptor {
+            label: Some("aerial apply"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module,
+                entry_point: Some("vs_aerial"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: crate::DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: samples,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module,
+                entry_point: Some("fs_aerial"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: crate::HDR_FORMAT,
+                    blend,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: crate::pipeline_cache::of(device).as_ref(),
+        },
+    )
+}

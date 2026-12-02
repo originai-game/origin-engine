@@ -12,7 +12,9 @@
 //! on the rest bone lengths (the model's own joint positions agree with them
 //! within its error, and a skeleton cannot stretch).
 
-use crate::{Channel, ChannelPath, ClipAsset, NONE, SkeletonAsset, SkeletonNode, Trs, two_bone};
+use crate::{
+    Channel, ChannelPath, ClipAsset, NONE, Samples, SkeletonAsset, SkeletonNode, Trs, two_bone,
+};
 use og_core::glam::{Mat3 as GMat3, Quat, Vec3 as GVec3};
 
 use crate::motion::bundle::{Bundle, BundleError};
@@ -566,36 +568,51 @@ fn peel(hip: GVec3, target: GVec3, length: f32) -> GVec3 {
 /// A run of local poses (consecutive frames at 30 Hz) as a clip of the
 /// skeleton: the hips' translation and every joint's rotation.
 pub fn clip(name: &str, skeleton: &SkeletonAsset, poses: &[Vec<Trs>]) -> ClipAsset {
-    assert!(!poses.is_empty(), "a clip needs a frame");
-    let duration = (poses.len() - 1) as f32 / SAMPLE_RATE;
-    let frames = ClipAsset::frames_for(duration, SAMPLE_RATE);
-    let at = |i: u32| &poses[(i as usize).min(poses.len() - 1)];
-    let channel = |node: usize, path: ChannelPath| {
-        let lanes = if path == ChannelPath::Rotation { 4 } else { 3 };
-        let samples: Vec<f32> = (0..frames)
-            .flat_map(|i| match path {
-                ChannelPath::Rotation => at(i)[node].rotation.to_array().to_vec(),
-                _ => at(i)[node].translation.to_array().to_vec(),
-            })
-            .collect();
-        Channel {
-            node: node as u32,
-            node_name: skeleton.nodes[node].name.clone(),
-            path,
-            step: false,
-            lanes,
-            samples: samples.into(),
-        }
+    let channel = |node: usize, path: ChannelPath| Channel {
+        node: node as u32,
+        node_name: skeleton.nodes[node].name.clone(),
+        path,
+        step: false,
+        lanes: if path == ChannelPath::Rotation { 4 } else { 3 },
+        samples: Samples::F32(Vec::new()),
     };
     let mut channels = vec![channel(0, ChannelPath::Translation)];
     channels.extend((0..JOINTS).map(|j| channel(j, ChannelPath::Rotation)));
-    ClipAsset {
+    let mut out = ClipAsset {
         name: name.into(),
-        duration,
+        duration: 0.0,
         rate: SAMPLE_RATE,
         source_rate: SAMPLE_RATE,
-        frames,
+        frames: 0,
         channels,
         events: Vec::new(),
+    };
+    refill(&mut out, poses);
+    out
+}
+
+/// Rewrites a [`clip`] for another run of poses, keeping its channels.
+pub fn refill(clip: &mut ClipAsset, poses: &[Vec<Trs>]) {
+    assert!(!poses.is_empty(), "a clip needs a frame");
+    clip.duration = (poses.len() - 1) as f32 / SAMPLE_RATE;
+    clip.frames = ClipAsset::frames_for(clip.duration, SAMPLE_RATE);
+    let at = |i: u32| &poses[(i as usize).min(poses.len() - 1)];
+    for c in &mut clip.channels {
+        if !matches!(c.samples, Samples::F32(_)) {
+            c.samples = Samples::F32(Vec::new());
+        }
+        let Samples::F32(samples) = &mut c.samples else {
+            unreachable!()
+        };
+        samples.clear();
+        let node = c.node as usize;
+        for i in 0..clip.frames {
+            match c.path {
+                ChannelPath::Rotation => {
+                    samples.extend_from_slice(&at(i)[node].rotation.to_array())
+                }
+                _ => samples.extend_from_slice(&at(i)[node].translation.to_array()),
+            }
+        }
     }
 }

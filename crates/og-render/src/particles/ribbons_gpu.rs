@@ -43,6 +43,8 @@ const RING_BYTES: u64 = 16;
 struct JobGpu {
     head: [f32; 4],
     shift: [f32; 4],
+    /// xyz: [`Trail::drawn`]; w: 1 when it is not zero.
+    drawn: [f32; 4],
     base: u32,
     cap: u32,
     tick: u32,
@@ -476,6 +478,7 @@ impl GpuTrails {
             jobs.push(JobGpu {
                 head: t.position.extend(0.0).to_array(),
                 shift: shift.extend(0.0).to_array(),
+                drawn: t.drawn.extend(f32::from(t.drawn != Vec3::ZERO)).to_array(),
                 base: slot.base,
                 cap: slot.cap,
                 tick: t.tick as u32,

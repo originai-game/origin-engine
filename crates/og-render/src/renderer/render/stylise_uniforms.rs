@@ -20,7 +20,7 @@ impl Renderer {
             // reads map to the scene's pixels, stylise.wgsl `prepass_px`).
             let (w, h) = self.history_size();
             let (w, h) = (w as f32, h as f32);
-            let bg = match scene.lighting.environment.background {
+            let bg = match scene.lighting.background() {
                 Background::Color(c) => c,
                 _ => Vec3::ZERO,
             };
@@ -80,6 +80,7 @@ impl Renderer {
             };
             let u = post::StyliseUniform {
                 screen: [w, h, 1.0 / w, 1.0 / h],
+                jitter: self.prepass_jitter(cam),
                 output: [
                     self.out_width as f32,
                     self.out_height as f32,

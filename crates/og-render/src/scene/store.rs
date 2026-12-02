@@ -71,10 +71,7 @@ impl RenderScene {
     /// clouds are then in that light already ([`crate::Clouds::light_scene`]).
     pub fn sky_captured(&self) -> bool {
         self.lighting.environment_map.is_none()
-            && matches!(
-                self.lighting.environment.background,
-                Background::Procedural { .. }
-            )
+            && matches!(self.lighting.background(), Background::Procedural { .. })
     }
 
     pub fn new() -> Self {

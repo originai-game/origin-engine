@@ -1,6 +1,6 @@
-// The bloom chain's two filters, shared by the frame's bloom (post.wgsl)
-// and a view's glow (views_glow.wgsl), so the two chains spread light
-// alike. Each reads its module's `source` through `linear_sampler`, a tap
+// The bloom chain's filters, shared by the frame's bloom (post.wgsl, and
+// in compute bloom_spd.wgsl) and a view's glow (views_glow.wgsl), so the
+// chains spread light alike. Each reads its module's `source` through `linear_sampler`, a tap
 // at a time through its module's `bloom_tap`, and takes the source's size
 // in pixels from its module's `bloom_source_size`: a glow level is sampled
 // through its view's base mip level, whose textureDimensions is not the
@@ -66,6 +66,16 @@ fn downsample13_karis(uv: vec2<f32>, scale: f32) -> vec3<f32> {
     norm += w;
   }
   return sum / norm;
+}
+
+// What of the exposed colour `c` blooms: its brightest channel past
+// `threshold`, eased in over a quadratic knee `knee` wide round it.
+fn bloom_threshold(c: vec3<f32>, threshold: f32, knee: f32) -> vec3<f32> {
+  let brightness = max(c.r, max(c.g, c.b));
+  let k = max(knee, 1e-4);
+  var soft = clamp(brightness - threshold + k, 0.0, 2.0 * k);
+  soft = soft * soft / (4.0 * k);
+  return c * (max(soft, brightness - threshold) / max(brightness, 1e-4));
 }
 
 // A 3x3 tent over the smaller level, `radius` texels wide, which the

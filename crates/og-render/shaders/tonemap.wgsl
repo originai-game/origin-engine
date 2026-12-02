@@ -9,13 +9,27 @@ fn aces(x: vec3<f32>) -> vec3<f32> {
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
-// AgX, base look: the fit Blender 4, Filament and three.js's AgXToneMapping
-// use. Linear sRGB in and out; the curve works in an inset Rec.2020 log
-// space from -12.47 to +4.03 EV around middle grey.
+// AgX: the fit Blender 4, Filament and three.js's AgXToneMapping use, with
+// Blender's Punchy look (`agx_punchy`). Linear sRGB in and out; the curve
+// works in an inset Rec.2020 log space from -12.47 to +4.03 EV around
+// middle grey.
 fn agx_contrast(x: vec3<f32>) -> vec3<f32> {
   let x2 = x * x;
   let x4 = x2 * x2;
   return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+}
+
+// Blender's AgX Punchy look on the curve's output (an ASC CDL of power 1.35
+// and saturation 1.4, before the outset): the base look's contrast and
+// colour are those of a log image, flat and grey on lit scenes; this gives
+// them a film's contrast and colour while highlights still go to white
+// without the hue skews of ACES. Middle grey comes out at 0.124 (0.213 in
+// the base look; ACES's 0.267), which the meter's key is calibrated to
+// (fullscreen.wgsl KEY_SCALE).
+fn agx_punchy(c: vec3<f32>) -> vec3<f32> {
+  let p = pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.35));
+  let l = dot(p, vec3<f32>(0.2126, 0.7152, 0.0722));
+  return l + 1.4 * (p - l);
 }
 
 fn agx_ev(x: vec3<f32>, max_ev: f32) -> vec3<f32> {
@@ -38,7 +52,7 @@ fn agx_ev(x: vec3<f32>, max_ev: f32) -> vec3<f32> {
   let min_ev = -12.47393;
   var c = inset * (srgb_to_2020 * x);
   c = clamp((log2(max(c, vec3<f32>(1e-10))) - min_ev) / (max_ev - min_ev), vec3<f32>(0.0), vec3<f32>(1.0));
-  c = outset * agx_contrast(c);
+  c = outset * agx_punchy(agx_contrast(c));
   c = pow(max(c, vec3<f32>(0.0)), vec3<f32>(2.2));
   return clamp(rec2020_to_srgb * c, vec3<f32>(0.0), vec3<f32>(1.0));
 }

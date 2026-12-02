@@ -118,7 +118,7 @@ pub struct TerrainStamp {
     pub castShadows: bool,
 }
 
-/// Scatters copies of a mesh (grass, flowers, stones) over a loaded terrain near the camera, where one of its layers shows: on a jittered grid fixed to the terrain, each cell growing one with the probability of the layer's weight there; or draws the copies of an InstanceSet (`instances`). Over the outer `fade` of `distance` copies shrink and thin out. The renderer places them a chunk at a time, once. They grow over the og.Terrain drawing the same data, placed as it is. Drawn only: no colliders, and the copies are not entities.
+/// Scatters copies of a mesh (grass, flowers, stones) over a loaded terrain near the camera, where one of its layers shows: on a jittered grid fixed to the terrain, each cell growing one with the chance of the layer's presence there (see `layer`); or draws the copies of an InstanceSet (`instances`). Over the outer `fade` of `distance` copies shrink and thin out. The renderer places them a chunk at a time, once. They grow over the og.Terrain drawing the same data, placed as it is. Drawn only: no colliders, and the copies are not entities.
 #[og::component]
 pub struct TerrainScatter {
     /// The terrain (og.terrain.load's TerrainInfo.data).
@@ -127,7 +127,7 @@ pub struct TerrainScatter {
     pub geometry: Geometry,
     /// Its material.
     pub material: Material,
-    /// The terrain layer that places it, 0 to 15. With a height blend it grows where the layer is drawn, the layers taken as standing level: a layer whose texture stands higher shows a little past that edge.
+    /// The terrain layer that places it, 0 to 15. A copy grows with the chance of the layer's presence: its weight's lead over the strongest other layer's, 0 from 0.45 behind to 1 from 0.25 ahead, averaged over two points up to 1.25 m either side of the copy, about where a slow noise moves the edge by a metre or two. So the layer's plants thin out and shrink (to 0.45 of their size) over a couple of metres across its edge, in uneven tongues, a few straying past where its texture gives way, and none grows on ground where a trace of the layer underlies another.
     #[og::max(15)]
     pub layer: u32,
     /// Grow on every layer, `layer` unread: densityMap and the other rules say where (a cooked file.scatter GPU layer).
@@ -230,7 +230,7 @@ pub struct TerrainScatter {
     #[og::unit(m)]
     #[og::tunable]
     pub noiseScale: f32,
-    /// Gathers the copies into patches: a cell grows its copy only where a smooth noise of noiseScale patches (0 to 1, about half of it past 0.5) rises past this, the patches' edges thinning over a short band. 0: everywhere.
+    /// Gathers the copies into patches: a cell grows its copy only where a smooth noise of noiseScale patches (0 to 1, about half of it past 0.5) rises past this, the patches' edges thinning out and their copies shrinking (as at a layer's edge) over the 0.1 either side of it. 0: everywhere.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
@@ -269,7 +269,7 @@ pub struct TerrainScatter {
 pub struct Grass {
     /// The terrain (og.terrain.load's TerrainInfo.data).
     pub data: TerrainData,
-    /// The terrain layer that places it, 0 to 15. With a height blend it grows where the layer is drawn, the layers taken as standing level: a layer whose texture stands higher shows a little past that edge.
+    /// The terrain layer that places it, 0 to 15. Blades grow by the layer's presence: its weight's lead over the strongest other layer's, 0 from 0.45 behind to 1 from 0.25 ahead (as og.TerrainScatter's), so the field thins and shortens across the layer's edge, and none grows where a trace of the layer underlies another.
     #[og::max(15)]
     pub layer: u32,
     /// Blades per square metre near the camera where the layer's weight is 1.
@@ -715,7 +715,7 @@ pub struct TerrainLayerDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub cover: f32,
-    /// A slow drift over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint: its brightness moves by up to 30 % either way, and its patches lean towards `macroColor` by as much. 0: none. On by default, for the same reason as antiTiling.
+    /// A slow drift over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint: its brightness moves by up to 30 % either way, and its patches lean towards `macroColor` by as much. On slopes it also lays gullies and spurs of 3 to 96 m over the ground (its normal bent and its shade lighter on the spurs, darker in the gullies, by this share), each size coming in as it spans a few pixels, so a mountain far off keeps its relief where the layer's own maps have filtered down to their mean. 0: none. On by default, for the same reason as antiTiling.
     #[og::default(0.35)]
     #[og::min(0)]
     #[og::max(1)]

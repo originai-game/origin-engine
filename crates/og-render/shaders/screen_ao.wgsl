@@ -63,11 +63,16 @@ fn screen_occlusion(frag: vec2<f32>) -> ScreenOcclusion {
 // a contact light's shadow slot carries a quarter, a half or
 // three quarters past its layer (render.rs). Sampling at `frag * fx.screen.zw`
 // matches the jittered prepass depth that `cs_contact` traced and avoids a
-// per-light matrix multiply. 1 for every other light, in a reflection probe's
-// face (no clusters: the mask is the camera's), where the AO texture is the
-// white placeholder (views, reflections), and for a blended surface in the
-// order-independent passes (oit.wgsl `oit_pass`), which the opaque surface's
-// mask behind it would darken.
+// per-light matrix multiply. A light without a shadow map (its slot -1) has
+// nothing else between it and the surface: the screen's ambient occlusion,
+// the share of the directions round the point its neighbours hide, stands
+// in for its visibility, so what stands under an unshadowed lamp meets the
+// ground it stands on instead of floating over it. 1 for every other
+// light, in a reflection probe's face (no clusters: the mask is the
+// camera's), where the AO texture is the white placeholder (views,
+// reflections), and for a blended surface in the order-independent passes
+// (oit.wgsl `oit_pass`), which the opaque surface's mask behind it would
+// darken.
 // The sun's screen-space contact shadow at fragment coordinate `frag` (contact.wgsl, its mask in ssao_tex layer
 // one's r): what its cascades cannot resolve within their bias of a caster, where a ceiling meets a wall or a stone
 // sits on the ground. 1 where the camera's mask is not drawn (fx.motion.y 0: views, reflections, no contact pass) and
@@ -79,8 +84,13 @@ fn sun_contact(frag: vec2<f32>) -> f32 {
 
 fn contact_shadow(light: LocalLight, frag: vec2<f32>) -> f32 {
   let w = light.direction_slot.w;
-  let c = i32(round(fract(max(w, 0.0)) * 4.0)) - 1;
-  if (c < 0 || frame.cluster.x <= 0.0 || oit_pass) { return 1.0; }
+  if (frame.cluster.x <= 0.0 || oit_pass) { return 1.0; }
+  if (w < 0.0) {
+    if (fx.ao.x < 0.5) { return 1.0; }
+    return textureSampleLevel(ssao_tex, fx_sampler, frag * fx.screen.zw, 0, 0.0).r;
+  }
+  let c = i32(round(fract(w) * 4.0)) - 1;
+  if (c < 0) { return 1.0; }
   let m = textureSampleLevel(ssao_tex, fx_sampler, frag * fx.screen.zw, 1, 0.0);
   return select(select(m.a, m.b, c == 1), m.g, c == 0);
 }

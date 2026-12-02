@@ -2,7 +2,8 @@
 // one instance per live slot of the system's slab in `particles_pool`
 // (`SpriteInstance` in sprites.rs, written word by word: 31 words), sized,
 // coloured, turned (or aligned along velocity), hue-shifted and framed as the
-// CPU path does; a dead slot an empty quad. Prepended by LIBRARY_WGSL,
+// CPU path does, at the frame's instant (`drawn_particle`); a dead or not yet
+// born slot an empty quad. Prepended by LIBRARY_WGSL,
 // particle_common.wgsl and particle_draw_common.wgsl.
 
 struct SpriteParams {
@@ -47,15 +48,16 @@ fn expand(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) l
   let slot = select(params.r1_start + (i - params.r0_len), params.r0_start + i, i < params.r0_len);
   let p = particles[params.particle_base + slot];
   let at = (params.first + i) * WORDS;
-  let age = p.pos_age.w;
-  let alive = age < p.vel_life.w;
+  let d = drawn_particle(p.pos_age, p.vel_life);
+  let age = d.age;
+  let alive = d.alive;
   let t = clamp(age / max(p.vel_life.w, 1e-6), 0.0, 1.0);
   var size = particle_size(p.misc.x, t);
   var color = color_curve(t, p.misc.w) * emitter.color;
   if (emitter.counts2.y != 0.0) {
     color = vec4<f32>(hue_rotate(color.rgb, emitter.counts2.y), color.a);
   }
-  var pos = p.pos_age.xyz;
+  var pos = d.pos;
   var vel = p.vel_life.xyz;
   if (emitter.sheet2.w > 0.5) {
     pos = (emitter.transform * vec4<f32>(pos, 1.0)).xyz;

@@ -114,7 +114,7 @@ fn apply_positions(
     weight: f32,
     limits: &[Option<JointLimit>],
 ) {
-    let mut model = skeleton.model_space(pose);
+    let mut model = chain_model(skeleton, pose, chain);
     for i in 0..chain.len() - 1 {
         let (j, c) = (chain[i] as usize, chain[i + 1] as usize);
         let from = model[c].translation - model[j].translation;
@@ -145,8 +145,34 @@ fn apply_positions(
 }
 
 fn tip_error(skeleton: &SkeletonAsset, pose: &[Trs], tip: u32, target: Vec3) -> f32 {
-    let model = skeleton.model_space(pose);
+    let model = chain_model(skeleton, pose, &[tip]);
     (model[tip as usize].translation - target).length()
+}
+
+/// Model-space transforms of `nodes` and their ancestors, bit for bit as
+/// [`SkeletonAsset::model_space`] gives them; every other node is left at
+/// identity (never read): a chain's solve composes only its own path.
+fn chain_model(skeleton: &SkeletonAsset, pose: &[Trs], nodes: &[u32]) -> Vec<Trs> {
+    let mut model = vec![Trs::IDENTITY; skeleton.nodes.len()];
+    let mut done = vec![false; skeleton.nodes.len()];
+    let mut path = Vec::new();
+    for &n in nodes {
+        let mut cur = n;
+        while cur != NONE && !done[cur as usize] {
+            path.push(cur);
+            cur = skeleton.nodes[cur as usize].parent;
+        }
+        for &m in path.iter().rev() {
+            let m = m as usize;
+            model[m] = match skeleton.nodes[m].parent {
+                NONE => pose[m],
+                p => model[p as usize].mul(&pose[m]),
+            };
+            done[m] = true;
+        }
+        path.clear();
+    }
+    model
 }
 
 /// The analytic two-bone solve of `chain` (three nodes: upper, middle,
@@ -164,7 +190,7 @@ pub fn two_bone(
     limits: &[Option<JointLimit>],
 ) -> IkResult {
     debug_assert_eq!(chain.len(), 3);
-    let model = skeleton.model_space(pose);
+    let model = chain_model(skeleton, pose, chain);
     let a = model[chain[0] as usize].translation;
     let b = model[chain[1] as usize].translation;
     let c = model[chain[2] as usize].translation;
@@ -302,7 +328,7 @@ pub fn fabrik(
             skeleton, pose, chain, target, iterations, tolerance, weight, limits,
         );
     }
-    let model = skeleton.model_space(pose);
+    let model = chain_model(skeleton, pose, chain);
     let mut p: Vec<Vec3> = chain
         .iter()
         .map(|&n| model[n as usize].translation)
@@ -388,7 +414,7 @@ fn fabrik_limited(
 ) -> IkResult {
     let animated: Vec<Quat> = chain.iter().map(|&n| pose[n as usize].rotation).collect();
     let positions = |pose: &[Trs]| -> Vec<Vec3> {
-        let model = skeleton.model_space(pose);
+        let model = chain_model(skeleton, pose, chain);
         chain
             .iter()
             .map(|&n| model[n as usize].translation)
@@ -504,7 +530,29 @@ pub fn look_at(
         });
     let right = up_axis.cross(forward);
     let animated: Vec<Quat> = chain.iter().map(|&n| pose[n as usize].rotation).collect();
-    let mut model = skeleton.model_space(pose);
+    // The chain's joints and their ancestors, in node order: every model
+    // transform the turns below read, composed as `model_space` does.
+    let mut path: Vec<usize> = Vec::with_capacity(chain.len() + 8);
+    let mut seen = vec![false; skeleton.nodes.len()];
+    for &n in chain {
+        let mut c = n;
+        while c != NONE && !seen[c as usize] {
+            seen[c as usize] = true;
+            path.push(c as usize);
+            c = skeleton.nodes[c as usize].parent;
+        }
+    }
+    path.sort_unstable();
+    let compose = |model: &mut [Trs], pose: &[Trs], m: usize| {
+        model[m] = match skeleton.nodes[m].parent {
+            NONE => pose[m],
+            p => model[p as usize].mul(&pose[m]),
+        };
+    };
+    let mut model = vec![Trs::IDENTITY; skeleton.nodes.len()];
+    for &m in &path {
+        compose(&mut model, pose, m);
+    }
     let m = model[j];
     let d = target - m.translation;
     if direction(d).is_none() {
@@ -560,14 +608,9 @@ pub fn look_at(
             local = l.clamp(skeleton.nodes[k].rest.rotation, local);
         }
         pose[k].rotation = local;
-        // Rebuild descendants only; the full model allocation lives outside the loop.
-        for node in 0..skeleton.nodes.len() {
-            let p = skeleton.nodes[node].parent;
-            model[node] = if p == NONE {
-                pose[node]
-            } else {
-                model[p as usize].mul(&pose[node])
-            };
+        // Only nodes after k (node order is topological) can be below it.
+        for &m in path.iter().filter(|&&m| m >= k) {
+            compose(&mut model, pose, m);
         }
     }
     let weight = look.weight.clamp(0.0, 1.0);

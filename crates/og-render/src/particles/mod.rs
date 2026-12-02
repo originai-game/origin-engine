@@ -44,6 +44,25 @@ pub(crate) mod ribbons;
 pub(crate) mod ribbons_gpu;
 pub use og_render_data::particles::*;
 
+/// Leaves the HDR target's alpha (its `tonemapped` mask) as it is.
+pub(crate) const KEEP_ALPHA: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::Zero,
+    dst_factor: wgpu::BlendFactor::One,
+    operation: wgpu::BlendOperation::Add,
+};
+
+/// An alpha-blended particle, distortion, effect mesh or strip over the
+/// HDR target: their shaders write unpremultiplied colour, weighted here
+/// by its alpha; the target's alpha kept.
+pub(crate) const ALPHA_OVER: wgpu::BlendState = wgpu::BlendState {
+    color: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::SrcAlpha,
+        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        operation: wgpu::BlendOperation::Add,
+    },
+    alpha: KEEP_ALPHA,
+};
+
 /// Where particle systems simulate ([`crate::RenderDesc::particles`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ParticleSimulation {

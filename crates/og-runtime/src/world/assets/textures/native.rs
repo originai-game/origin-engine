@@ -1,8 +1,9 @@
-//! Per-engine texture preparation. A bounded multi-worker pool (sized to
-//! `og_lanes::threads()`, clamped to 1..=4); dropping the engine closes its
+//! Per-engine texture preparation: every cooked texture is decoded and
+//! transcoded (og-bundle's transcoder, feature `transcode`) once, on a
+//! bounded multi-worker pool (sized to `og_lanes::threads()`, clamped to
+//! 1..=4), never on the engine's thread. Dropping the engine closes its
 //! queue and discards unfinished answers.
 
-use crate::{Hooks, TextureWork};
 use og_bundle::runtime::CookedTexture;
 use og_render::{TextureFormats, TextureSource};
 use std::collections::HashMap;
@@ -48,15 +49,6 @@ impl Entry {
     }
 }
 
-/// What [`Textures::start`] found or made for a texture.
-enum Started {
-    /// Its entry is in the cache, its work queued or done.
-    Entry,
-    /// The host prepares it itself (`Hooks::texture`): no worker, no entry.
-    Host,
-    Failed(String),
-}
-
 #[derive(Default)]
 pub(super) struct Textures {
     worker: Option<Sender<Job>>,
@@ -88,7 +80,6 @@ impl Textures {
 
     pub(super) fn prepare(
         &mut self,
-        host: &dyn Hooks,
         texture: &CookedTexture,
         formats: Option<&TextureFormats>,
     ) -> super::Fetch<TextureSource> {
@@ -96,10 +87,8 @@ impl Textures {
         // Runtime bundles may use the same id for different maps at once.
         // They must not continually cancel each other's preparation.
         let key = key(texture, formats);
-        match self.start(host, texture, formats, &key) {
-            Started::Entry => {}
-            Started::Host => return host.texture(texture, formats),
-            Started::Failed(e) => return Fetch::Failed(e),
+        if let Err(e) = self.start(texture, formats, &key) {
+            return Fetch::Failed(e);
         }
         let entry = self.entries.get_mut(&key).unwrap();
         if !entry.poll(&texture.id) {
@@ -113,19 +102,16 @@ impl Textures {
 
     /// Whether `texture` is still being prepared, its work started if it
     /// had none. It copies no prepared source: [`Self::prepare`] answers
-    /// a ready one with a copy of its whole chain. A host that prepares
-    /// textures itself is asked.
+    /// a ready one with a copy of its whole chain.
     pub(super) fn pending(
         &mut self,
-        host: &dyn Hooks,
         texture: &CookedTexture,
         formats: Option<&TextureFormats>,
     ) -> bool {
         let key = key(texture, formats);
-        match self.start(host, texture, formats, &key) {
-            Started::Entry => !self.entries.get_mut(&key).unwrap().poll(&texture.id),
-            Started::Host => matches!(host.texture(texture, formats), super::Fetch::Pending),
-            Started::Failed(_) => false,
+        match self.start(texture, formats, &key) {
+            Ok(()) => !self.entries.get_mut(&key).unwrap().poll(&texture.id),
+            Err(_) => false,
         }
     }
 
@@ -136,32 +122,16 @@ impl Textures {
     /// `Pending` and no ready one is taken, and a failure takes none.
     pub(super) fn take(
         &mut self,
-        host: &dyn Hooks,
         textures: &[(&CookedTexture, bool)],
         formats: Option<&TextureFormats>,
     ) -> super::Fetch<Vec<TextureSource>> {
         use super::Fetch;
         let failed = |t: &CookedTexture, e: &str| Fetch::Failed(format!("{}: {e}", t.id));
         let keys: Vec<_> = textures.iter().map(|(t, _)| key(t, formats)).collect();
-        let mut hosted = false;
         for ((t, _), key) in textures.iter().zip(&keys) {
-            match self.start(host, t, formats, key) {
-                Started::Entry => {}
-                Started::Host => hosted = true,
-                Started::Failed(e) => return failed(t, &e),
+            if let Err(e) = self.start(t, formats, key) {
+                return failed(t, &e);
             }
-        }
-        if hosted {
-            // The host's own: it keeps what it made.
-            let mut out = Vec::with_capacity(textures.len());
-            for (t, _) in textures {
-                match host.texture(t, formats) {
-                    Fetch::Ready(source) => out.push(source),
-                    Fetch::Pending => return Fetch::Pending,
-                    Fetch::Failed(e) => return failed(t, &e),
-                }
-            }
-            return Fetch::Ready(out);
         }
         let mut pending = false;
         for ((t, _), key) in textures.iter().zip(&keys) {
@@ -197,14 +167,19 @@ impl Textures {
     /// Queues `texture`'s work on the worker unless it has an entry.
     fn start(
         &mut self,
-        host: &dyn Hooks,
         texture: &CookedTexture,
         formats: Option<&TextureFormats>,
         key: &(String, u64),
-    ) -> Started {
+    ) -> Result<(), String> {
         if !self.entries.contains_key(key) {
-            let Some(work): Option<TextureWork> = host.texture_work(texture, formats) else {
-                return Started::Host;
+            let texture = texture.clone();
+            let formats = formats.cloned();
+            // basis-universal initializes its process-wide tables through a
+            // once guard; that first initialization runs on a worker too.
+            let work = move || {
+                texture
+                    .to_texture_source(formats.as_ref())
+                    .map_err(|e| e.to_string())
             };
             if self.worker.is_none() {
                 let (send, receive) = mpsc::channel::<Job>();
@@ -235,7 +210,7 @@ impl Textures {
                 if spawned > 0 {
                     self.worker = Some(send);
                 } else {
-                    return Started::Failed("texture worker: failed to spawn pool".into());
+                    return Err("texture worker: failed to spawn pool".into());
                 }
             }
             let (send, receiver) = mpsc::channel();
@@ -257,7 +232,7 @@ impl Textures {
             });
             if self.worker.as_ref().unwrap().send(job).is_err() {
                 self.worker = None;
-                return Started::Failed("texture worker stopped".into());
+                return Err("texture worker stopped".into());
             }
             self.entries.insert(
                 key.clone(),
@@ -269,7 +244,7 @@ impl Textures {
                 },
             );
         }
-        Started::Entry
+        Ok(())
     }
 }
 

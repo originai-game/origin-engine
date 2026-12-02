@@ -130,10 +130,14 @@ pub struct Skeleton {
     /// Written: the number of joints in the palette (0 until the first tick).
     #[og::readonly]
     pub jointCount: u32,
+    /// Poses the skeleton every this many ticks (1: every tick), for crowds and distant characters: the game picks the period (by distance, importance or budget). Between posed ticks clip times, markers (og.AnimationEvent) and root motion still advance every tick and an og.Hang still places the Transform, while the pose, joint palette, blendshape weights and the IK, look-at, foot lock and spring bone results hold what the last posed tick left; spring bones and foot-lock releases then step by the time since it. Which ticks pose is fixed by the tick and the entity, spread across the period, so it replays and restores alike; a new skeleton, skin or blendshape mesh poses at once.
+    #[og::min(1)]
+    #[og::default(1)]
+    pub updateEvery: u32,
 }
 
 /// An entity parented to an animated bone, as a child of a three.js Bone. Its og.Parent must name an entity with og.Skeleton. Its og.Transform is the offset in that bone's frame; the engine composes MatrixWorld as the parent's world matrix times the posed node's model matrix times that offset. Children use the normal parent chain. Dynamic rigid bodies cannot own an attached transform; use a kinematic body instead.
-/// Game systems read the previous completed tick's final FootLock/IK/LookAt/spring pose, not the interpolated draw. Before tick 1: rest bone frame, but no MatrixWorld; use getNodeMatrix.
+/// Update systems read the previous completed tick's final FootLock/IK/LookAt/spring pose, late ones (SystemDesc.phase) this tick's; never the interpolated draw. Before tick 1: rest bone frame, but no MatrixWorld; use getNodeMatrix.
 #[og::aliases(
     "attach to bone, bone socket, Unreal socket, Unity parent to bone, three.js bone.add"
 )]
@@ -731,7 +735,7 @@ pub struct Animation {
     pub morphTargets: u32,
 }
 
-/// A node's matrix in the skeleton entity's frame, including node ancestors, as three.js Bone.matrixWorld relative to its SkinnedMesh; no entity/parent transforms. Game systems run before og.anim: reads see the previous completed animation tick's final FootLock/IK/LookAt/spring pose, never the interpolated draw or this tick's new inputs. Rest before the first tick or after an asset change. Reads never advance animation; snapshot restore is immediate. Declare read access to og.Skeleton.
+/// A node's matrix in the skeleton entity's frame, including node ancestors, as three.js Bone.matrixWorld relative to its SkinnedMesh; no entity/parent transforms. Update systems run before og.anim and see the previous completed animation tick's final FootLock/IK/LookAt/spring pose; late ones (SystemDesc.phase) see this tick's; never the interpolated draw. Rest before the first tick or after an asset change. Reads never advance animation; snapshot restore is immediate. Declare read access to og.Skeleton.
 #[og::returns(
     "Refused for an invalid entity, missing og.Skeleton, unloaded asset or out-of-range node."
 )]

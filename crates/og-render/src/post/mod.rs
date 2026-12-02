@@ -13,11 +13,13 @@ pub(crate) mod display;
 pub(crate) mod exposure_hist;
 mod flare;
 pub(crate) mod fsr;
+pub(crate) mod gi_denoise;
 pub(crate) mod glass;
 mod graph;
 mod passes;
 mod plan;
 pub(crate) mod post_custom;
+pub(crate) mod reactive;
 pub(crate) mod sight;
 mod smaa;
 mod targets;
@@ -29,7 +31,7 @@ pub(crate) use targets::*;
 use crate::deferred::{AsModule, Deferred};
 use crate::graph::{GraphError, GraphPlan, RenderGraph, TargetDesc};
 use crate::scene::{Exposure, PostEffects, Tonemap};
-use crate::{Antialias, DEPTH_FORMAT, HDR_FORMAT, TaaHistory, target_texture};
+use crate::{Antialias, DEPTH_FORMAT, HDR_FORMAT, TemporalResolve, target_texture};
 use std::collections::HashMap;
 
 pub(crate) const FULLSCREEN_WGSL: &str = wgsl_library!("fullscreen.wgsl");
@@ -40,13 +42,18 @@ const POST_WGSL: &str = concat!(
     wgsl!("post.wgsl"),
     wgsl!("bloom_chain.wgsl")
 );
-const TAA_WGSL: &str = concat!(wgsl!("taa_uniform.wgsl"), wgsl!("taa.wgsl"));
-const LUMINANCE_WGSL: &str = wgsl!("luminance.wgsl");
+const TAA_WGSL: &str = concat!(
+    wgsl!("taa_uniform.wgsl"),
+    wgsl!("reactive.wgsl"),
+    wgsl!("taa.wgsl")
+);
+const LUMINANCE_WGSL: &str = concat!(wgsl!("exposure_meter.wgsl"), wgsl!("luminance.wgsl"));
 const EXPOSURE_WGSL: &str = wgsl!("exposure.wgsl");
 // Screen-space global illumination (ssgi.rs) is more effect passes of the
 // module.
 const FXPOST_WGSL: &str = concat!(
     wgsl!("fxpost_uniform.wgsl"),
+    wgsl!("line_geometry.wgsl"),
     wgsl!("fxpost.wgsl"),
     wgsl!("motion_blur.wgsl"),
     wgsl!("gi_common.wgsl"),
@@ -62,17 +69,18 @@ fn fx_source() -> String {
     format!("{FXPOST_WGSL}{FX_GATHER_WGSL}")
 }
 const FXAA_WGSL: &str = wgsl!("fxaa.wgsl");
-const STYLISE_WGSL: &str = wgsl!("stylise.wgsl");
+const STYLISE_WGSL: &str = concat!(wgsl!("line_geometry.wgsl"), wgsl!("stylise.wgsl"));
 
-/// The tonemapped image FXAA reads (sRGB-encoded 8 bits, as the output).
+/// The post chain's targets under an exact look at standard range
+/// ([`PostPasses::chain_format`]): sRGB-encoded 8 bits, as the output.
 pub(crate) const LDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+/// SMAA T2x's two blended frames (targets.rs `smaa_history`).
+pub(crate) const SMAA_HISTORY_FORMAT: wgpu::TextureFormat = HDR_FORMAT;
 
-/// TAA's refinements ([`crate::RenderDesc::taa_history`],
-/// [`crate::RenderDesc::taa_sharpen`]).
+/// TAA's refinement ([`crate::RenderDesc::taa_sharpen`]).
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct AaOptions {
-    pub taa_history: TaaHistory,
-    /// 0 (no pass) to 1.
+    /// 0 (none) to 1.
     pub taa_sharpen: f32,
 }
 
@@ -97,8 +105,10 @@ pub(crate) const OBJECT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba3
 /// The view depth the prepass clears to (sky).
 pub(crate) const FAR_DEPTH: f32 = 1.0e9;
 
-/// The metering grid of auto exposure (reduced to 1x1 by 8x8 averages).
-const METER_SIZE: u32 = 64;
+/// The fragment meter's targets (luminance.wgsl), in order: the grid of
+/// auto exposure, its log2 luminance bins over eight slices of its rows,
+/// and the metered texel.
+const METER_TARGETS: [(u32, u32); 3] = [(64, 64), (64, 8), (1, 1)];
 const LUMINANCE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 /// The adapted exposure (EV) of temporal adaptation: full precision, so a
 /// step of a fraction of a stop per tick is not lost to rounding.
@@ -106,10 +116,15 @@ const EXPOSURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 /// Adapted exposures kept for [`PostPasses::save_exposure`] (a ring: the
 /// probe keeps 16 snapshots, a sweep one more).
 const EXPOSURE_SAVES: u32 = 64;
-/// The most bloom levels (the first at half resolution).
-const MAX_BLOOM_LEVELS: u32 = 6;
+/// The most bloom levels (the first at half resolution): enough for the
+/// smallest level to stay 8 to 16 texels high up to 4K ([`bloom_levels`]),
+/// so the widest glow is the same share of the frame at every size.
+const MAX_BLOOM_LEVELS: u32 = 8;
 /// The weight of the current frame in the TAA blend.
 const TAA_CURRENT_WEIGHT: f32 = 0.1;
+/// The scene pixels across a tile of TAAU's moving tiles (taa.wgsl
+/// `MOVING_TILE`).
+pub(crate) const TAA_MOVING_TILE: u32 = 8;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -202,6 +217,9 @@ pub(crate) struct FxPostUniform {
     /// Maps current camera view-space points to previous-frame unjittered clip
     /// space (`prev_view_proj * inv_view`) for sky and water camera-pan blur.
     pub prev_from_view: [[f32; 4]; 4],
+    /// xy: the jitter the prepass was drawn at (scene pixels, y down) in
+    /// the passes after TAA, which read the image it resolved; 0 before it.
+    pub jitter: [f32; 4],
 }
 
 /// `struct Stylise` in stylise.wgsl: the post-tonemap stylisation passes'
@@ -275,6 +293,9 @@ pub(crate) struct StyliseUniform {
     pub wash2: [f32; 4],
     /// x: the brush strokes (`Paint::strokes`).
     pub strokes: [f32; 4],
+    /// xy: the jitter the prepass was drawn at (scene pixels, y down;
+    /// stylise.wgsl `prepass_px`).
+    pub jitter: [f32; 4],
 }
 
 /// The grid the surface patterns are measured from (metres): a whole
@@ -310,6 +331,9 @@ pub(crate) struct TaaUniform {
     pub previous_jitter: [f32; 4],
     /// Inverse projection rows 2 and 3 to convert hardware depth to positive view metres.
     pub device_to_view: [f32; 4],
+    /// The post uniform's exposure row ([`PostPasses::exposure_rows`]): with
+    /// the previous frame's adapted exposure, TAA's pre-exposure.
+    pub exposure: [f32; 4],
 }
 
 pub(crate) fn layout_entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
@@ -345,7 +369,82 @@ pub(crate) fn fullscreen_pipeline(
     format: wgpu::TextureFormat,
     blend: Option<wgpu::BlendState>,
 ) -> wgpu::RenderPipeline {
-    crate::deferred::note(|| format!("{label} vs/{entry}"));
+    fullscreen_pipeline_with(device, label, module, entry, layout, format, blend, &[])
+}
+
+/// How a pass that draws into the frame's output writes it
+/// (fullscreen.wgsl `to_output`, its pipeline's override constants).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OutputEncode {
+    /// The sRGB curve in the shader: an 8-bit target the hardware does not
+    /// encode (a web canvas).
+    pub encode: bool,
+    /// An 8-bit target: dithered by one step where the pass allows it.
+    pub dither: bool,
+}
+
+impl OutputEncode {
+    /// The output of `format`: a float one ([`HDR_FORMAT`], the display
+    /// pass after it encodes and dithers) as it is, an sRGB one dithered,
+    /// any other 8-bit one encoded and dithered.
+    pub fn of(format: wgpu::TextureFormat) -> OutputEncode {
+        OutputEncode {
+            encode: !(format.is_srgb() || format == HDR_FORMAT),
+            dither: format != HDR_FORMAT,
+        }
+    }
+
+    /// The output's override constants.
+    pub fn constants(self) -> [(&'static str, f64); 2] {
+        [
+            ("OUTPUT_ENCODE", f64::from(u8::from(self.encode))),
+            ("OUTPUT_DITHER", f64::from(u8::from(self.dither))),
+        ]
+    }
+}
+
+/// [`fullscreen_pipeline`] writing `encode`'s output (fullscreen.wgsl
+/// `to_output`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn output_pipeline(
+    device: &wgpu::Device,
+    label: &str,
+    module: &wgpu::ShaderModule,
+    entry: &str,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+    encode: OutputEncode,
+) -> wgpu::RenderPipeline {
+    fullscreen_pipeline_with(
+        device,
+        label,
+        module,
+        entry,
+        layout,
+        format,
+        None,
+        &encode.constants(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fullscreen_pipeline_with(
+    device: &wgpu::Device,
+    label: &str,
+    module: &wgpu::ShaderModule,
+    entry: &str,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+    blend: Option<wgpu::BlendState>,
+    constants: &[(&str, f64)],
+) -> wgpu::RenderPipeline {
+    crate::deferred::note(|| {
+        if constants.is_empty() {
+            format!("{label} vs/{entry}")
+        } else {
+            format!("{label} vs/{entry} {constants:?}")
+        }
+    });
     crate::traffic::create_render_pipeline(
         device,
         &wgpu::RenderPipelineDescriptor {
@@ -363,7 +462,10 @@ pub(crate) fn fullscreen_pipeline(
             fragment: Some(wgpu::FragmentState {
                 module,
                 entry_point: Some(entry),
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants,
+                    ..Default::default()
+                },
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
                     blend,
@@ -455,7 +557,12 @@ pub(crate) struct PostPasses {
     /// is the fraction to tone map), as the last `write_uniform` said: the
     /// meter then weighs by it.
     untonemapped: std::sync::atomic::AtomicBool,
-    reduce: Deferred<wgpu::RenderPipeline>,
+    /// The fragment meter's group: its source, the sampler and the meters'
+    /// parameters.
+    meter_layout: wgpu::BindGroupLayout,
+    /// The fragment meter's reductions ([`FramePass::Reduce`]): the grid
+    /// into its bins, the bins into the metered texel (luminance.wgsl).
+    reduce: [Deferred<wgpu::RenderPipeline>; 2],
     adapt_layout: wgpu::BindGroupLayout,
     adapt: Deferred<wgpu::RenderPipeline>,
     adapt_buffer: wgpu::Buffer,
@@ -467,14 +574,29 @@ pub(crate) struct PostPasses {
     taa: Option<Deferred<wgpu::RenderPipeline>>,
     /// The current-frame-only resolve when no history is valid yet.
     taa_fresh: Option<Deferred<wgpu::RenderPipeline>>,
+    /// TAAU's moving tiles' group and passes: the farthest reach of what
+    /// moves on its own in each tile, then the tiles within its reach
+    /// (taa.wgsl `fs_moving_tiles`, `fs_moving_near`).
+    taa_moving_layout: wgpu::BindGroupLayout,
+    taa_moving: Option<[Deferred<wgpu::RenderPipeline>; 2]>,
+    /// The view depth's resolve after TAA's (taa.wgsl `fs_resolve_depth`):
+    /// its group (the uniform, the velocity, the view depth and the last
+    /// resolve) and its pass.
+    taa_depth_layout: wgpu::BindGroupLayout,
+    taa_depth: Option<Deferred<wgpu::RenderPipeline>>,
     /// TAA/FSR sharpening strength (`RenderDesc::taa_sharpen`), fused into Tonemap CAS.
     pub taa_sharpen: f32,
-    /// The tonemap into [`LDR_FORMAT`], for a frame with passes after it
-    /// (FXAA, the stylisation chain); made on first use.
-    tonemap_ldr: Option<wgpu::RenderPipeline>,
+    /// The tonemap into the chain's first target, for a frame with passes
+    /// after it (FXAA, the stylisation chain), by whether the look is exact
+    /// ([`PostPasses::chain_format`]); made on first use.
+    tonemap_ldr: [Option<wgpu::RenderPipeline>; 2],
     /// The passes after the tonemap ([`chain_passes`]), each as (into the
-    /// next LDR target, into the output); made on first use.
-    chain: HashMap<FramePass, (wgpu::RenderPipeline, wgpu::RenderPipeline)>,
+    /// chain's next target, into the output), by pass and whether the look
+    /// is exact; made on first use.
+    chain: HashMap<(FramePass, bool), (wgpu::RenderPipeline, wgpu::RenderPipeline)>,
+    /// Whether this frame's look keeps exact colours (`ensure_chain`): its
+    /// chain's targets are 8-bit and its output undithered.
+    chain_exact: bool,
     stylise_layout: wgpu::BindGroupLayout,
     stylise_pl: wgpu::PipelineLayout,
     source_pl: wgpu::PipelineLayout,
@@ -484,7 +606,9 @@ pub(crate) struct PostPasses {
     fxaa_shader: Option<wgpu::ShaderModule>,
     smaa: Option<smaa::Smaa>,
     output_format: wgpu::TextureFormat,
-    pub chain_format: wgpu::TextureFormat,
+    /// The chain's targets under an exact look: [`LDR_FORMAT`], or
+    /// [`HDR_FORMAT`] at an extended range.
+    exact_chain_format: wgpu::TextureFormat,
     /// Format for alpha-free HDR post targets (bloom chain, god rays):
     /// `Rg11b10Ufloat` when `Caps::RG11B10_RENDERABLE`, else `HDR_FORMAT`.
     pub rgb_hdr_format: wgpu::TextureFormat,
@@ -515,10 +639,9 @@ pub(crate) struct PostPasses {
     pub white: wgpu::TextureView,
     /// Neutral AO/contact array for views without screen-space effects.
     pub white_ao: wgpu::TextureView,
-    /// TAA's reactive mask without OIT: both revealages 1 (`oit.reveal`
-    /// is two channels, tail and front; the one-channel `white` reads 0
-    /// in the second and would drop the history).
-    pub no_reactive: wgpu::TextureView,
+    /// The order-independent pass's mark in the reactive target
+    /// (`reactive.rs`).
+    pub oit_reactive: reactive::OitStamp,
     post_buffer: wgpu::Buffer,
     pub taa_buffer: wgpu::Buffer,
     fx_layout: wgpu::BindGroupLayout,
@@ -538,9 +661,11 @@ pub(crate) struct PostPasses {
     pub depth_mips: depth_mips::DepthMipsPass,
     /// Prefiltered colour MIP pyramid compute pass for SSGI (`depth_mips.rs`).
     pub color_mips: depth_mips::ColorMipsPass,
+    /// The screen-space GI's denoiser and its history (`gi_denoise.rs`).
+    pub gi_denoise: gi_denoise::GiDenoisePasses,
     /// Compute 256-bin luminance histogram auto-exposure (`exposure_hist.rs`).
     pub exposure_hist: exposure_hist::ExposureHistPass,
-    /// Compute LDS SPD bloom downsample & tent upsample (`bloom_spd.rs`).
+    /// The bloom chain in compute (`bloom_spd.rs`).
     pub bloom_spd: bloom_spd::BloomSpdPass,
 }
 
@@ -655,6 +780,7 @@ const FX_PASSES: &[(&str, wgpu::TextureFormat)] = &[
     ("fs_outline_wide", HDR_FORMAT),
     ("fs_dof_coc", HDR_FORMAT),
     ("fs_dof_blur", HDR_FORMAT),
+    ("fs_dof_fill", HDR_FORMAT),
     ("fs_dof_composite", HDR_FORMAT),
     ("fs_motion_tile_x", MOTION_TILE_FORMAT),
     ("fs_motion_tile_y", MOTION_TILE_FORMAT),
@@ -714,8 +840,10 @@ pub(crate) fn post_sources() -> Vec<(&'static str, String)> {
         ("contact", contact::source()),
         ("depth mips", depth_mips::source()),
         ("color mips", depth_mips::color_source()),
+        ("gi denoise", gi_denoise::source()),
         ("exposure hist", exposure_hist::source()),
         ("bloom spd", bloom_spd::source()),
+        ("oit reactive", reactive::oit_source()),
     ])
     .collect()
 }

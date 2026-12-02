@@ -7,6 +7,7 @@ use sprite_pipelines::{SpritePipelinesInputs, SpritePipelinesOutputs};
 mod layouts;
 use layouts::{LayoutsInputs, LayoutsOutputs};
 mod samplers;
+pub(crate) use samplers::material_sampler;
 use samplers::{SamplersAndShadowMapsInputs, SamplersAndShadowMapsOutputs};
 mod uniforms;
 use uniforms::{UniformBuffersInputs, UniformBuffersOutputs};
@@ -455,6 +456,8 @@ impl Renderer {
         // What the OIT state could make (oit.rs), read by the frame.
         info.transparency = oit.mode;
         // Samplers and shadow maps (init/samplers.rs).
+        let material_anisotropy =
+            crate::RenderQuality::default().anisotropy(info.sprite_anisotropy);
         let SamplersAndShadowMapsOutputs {
             material_sampler,
             sprite_sampler,
@@ -465,6 +468,7 @@ impl Renderer {
         } = Self::samplers_and_shadow_maps(SamplersAndShadowMapsInputs {
             device: &device,
             info: &info,
+            material_anisotropy,
             shadow_size,
             cascades,
         });
@@ -537,6 +541,8 @@ impl Renderer {
             sky_pl: &sky_pl,
             sky_shader: &sky_shader,
             samples,
+            mrt: caps.contains(Caps::MRT),
+            cloud_depth: clouds::cloud_depth_format(caps),
         });
         // The world's simulations, water and fluids (init/world_sims.rs).
         let sims = Self::world_sims(WorldSimsInputs {
@@ -659,7 +665,6 @@ impl Renderer {
             rgb_hdr_format,
             antialias,
             post::AaOptions {
-                taa_history: desc.taa_history,
                 taa_sharpen: desc.taa_sharpen.clamp(0.0, 1.0),
             },
             display.as_ref().map_or([0.0; 4], |d| d.curve),
@@ -725,8 +730,7 @@ impl Renderer {
             height,
             output_format,
             offscreen_linear.or(offscreen_encoded),
-            antialias,
-            post.chain_format,
+            TemporalResolve::of(antialias, false),
         );
         let surface_linear = surface
             .as_ref()
@@ -751,6 +755,7 @@ impl Renderer {
 
         let lost = LostFlag::watch(&device);
         let ssr = ssr::SsrRenderer::new(&device);
+        let aerial = aerial::Aerial::new(&device);
         Ok(Renderer {
             adapter: adapter.clone(),
             device,
@@ -779,6 +784,7 @@ impl Renderer {
             persistent,
             graph: post::FrameGraph::default(),
             clock: None,
+            surface_wait_ms: std::cell::Cell::new(0.0),
             pass_ms: Vec::new(),
             stage_ms: Vec::new(),
             gpu_timer: None,
@@ -796,6 +802,7 @@ impl Renderer {
             custom_posts: post_custom::CustomPosts::default(),
             post,
             material_sampler,
+            material_anisotropy,
             sprite: SpriteState::new(
                 sprite_pipelines,
                 (sprite_sampler, sprite_sampler_nearest),
@@ -830,6 +837,7 @@ impl Renderer {
                 off,
             ),
             volumetric,
+            aerial,
             reflections: ReflectionTargets::new(
                 reflection_buffer,
                 reflection_fx_buffer,
@@ -839,6 +847,7 @@ impl Renderer {
             lit: LitPipelines::new(pbr_layout, pbr_skinned_layout, pbr_shader),
             shadow_bind_layout,
             frame_features: crate::pipeline_features::Features::ALL,
+            marking: crate::post::reactive::Marking::None,
             capturing: false,
             uploads_whole: false,
             prepass: PrepassState::new(),

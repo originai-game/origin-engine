@@ -31,6 +31,9 @@ pub(super) struct WriteFrameUniformsInputs<'a> {
     pub reflections: &'a [camera::PlanarReflection],
     pub ssr: Option<&'a ssr::ScreenSpaceReflections>,
     pub volumetric_froxels: bool,
+    /// The air's volume pass runs (pass_aerial.rs): the main camera's opaque
+    /// surfaces take the air and the fog from it.
+    pub aerial_volume: bool,
 }
 
 pub(super) struct WriteFrameUniformsOutputs {
@@ -67,6 +70,7 @@ impl Renderer {
             reflections,
             ssr,
             volumetric_froxels,
+            aerial_volume,
         }: WriteFrameUniformsInputs<'_>,
     ) -> WriteFrameUniformsOutputs {
         // The dither's turn (common.wgsl `dither_cut`): the frames drawn
@@ -101,7 +105,7 @@ impl Renderer {
             local_view_proj: [[[0.0; 4]; 4]; LOCAL_SHADOW_LAYERS],
             atmosphere: atmosphere::AtmosphereGpu::new(
                 frame_fog.as_ref(),
-                match scene.lighting.environment.background {
+                match scene.lighting.background() {
                     Background::Procedural {
                         sun_direction,
                         sun_color,
@@ -122,7 +126,7 @@ impl Renderer {
                     .atmosphere
                     .clouds
                     .as_ref()
-                    .map(|c| (c, scene.sky_captured())),
+                    .map(|c| (c, scene.sky_captured(), &scene.frame.quality)),
                 scene.atmosphere.aurora.as_ref(),
                 scene.atmosphere.surface_weather.as_ref(),
                 scene.frame.tick,
@@ -218,6 +222,8 @@ impl Renderer {
                 [0.0; 4]
             },
             shore_mask: water::shore_wet_mask(scene_water),
+            texture_lod: [1.0, 0.0, 0.0, 0.0],
+            aerial: crate::aerial::frame_row(crate::aerial::wanted(scene), &scene.frame.quality),
         };
         if let Some(light) = underwater {
             uniform.atmosphere.underwater(light);
@@ -271,11 +277,11 @@ impl Renderer {
         }
         // The clouds' shadow this frame casts (clouds/shadow.rs), in the
         // clouds' block: only with clouds the sky draws.
-        if let Some((run, row)) = self.sky.cloud_shadow.rows()
-            && uniform.atmosphere.clouds[3][3] > 0.0
+        if let Some((row, held)) = self.sky.cloud_shadow.rows()
+            && crate::clouds::on(&uniform.atmosphere.clouds)
         {
-            uniform.atmosphere.clouds[10][2..].copy_from_slice(&run);
-            uniform.atmosphere.clouds[11][..3].copy_from_slice(&row);
+            uniform.atmosphere.clouds[crate::clouds::SHADOW_ROW] = row;
+            uniform.atmosphere.clouds[crate::clouds::MARCH_ROW][0] = held;
         }
         // The weather occlusion map: its view and its layer, the array's
         // last (never a constant: cascades or cached layers may come first).
@@ -286,7 +292,6 @@ impl Renderer {
                 .surface_weather
                 .as_ref()
                 .expect("filtered above");
-            let texel = w.shelter.clamp(4.0, 1024.0) / side;
             uniform.atmosphere.shelter = [
                 view_proj.x_axis.to_array(),
                 view_proj.y_axis.to_array(),
@@ -294,7 +299,7 @@ impl Renderer {
                 view_proj.w_axis.to_array(),
                 [
                     self.shadows.cascade_map.layers.len() as f32,
-                    weather::DRIP_EDGE / texel,
+                    weather::drip_edge_texels(w.shelter, side),
                     side,
                     // 5 cm along the fall, in the map's depth.
                     0.05 / (2.0 * weather::SHELTER_REACH),
@@ -323,11 +328,23 @@ impl Renderer {
                 foliage_wind: uniform.foliage_wind[0],
             };
         }
+        // The main camera's own copy reads its material maps for the output
+        // it resolves into; every other copy (the live sky's, the probe
+        // faces', the planar reflections', the views') at its own size.
+        let main = frame::FrameUniform {
+            texture_lod: texture_lod((self.width, self.height), self.history_size(), taa),
+            aerial: if aerial_volume {
+                [2.0, uniform.aerial[1], 0.0, 0.0]
+            } else {
+                uniform.aerial
+            },
+            ..uniform
+        };
         crate::traffic::write_buffer(
             &self.queue,
             &self.lights.frame_buffer,
             0,
-            bytemuck::bytes_of(&uniform),
+            bytemuck::bytes_of(&main),
         );
         // The live sky's faces due this frame see the sky as it is drawn.
         LiveSkyPass::write(
@@ -342,12 +359,22 @@ impl Renderer {
             .iter()
             .map(|&(_, i)| active_probes[i].position)
             .collect();
+        // Each due face's own light list (a probe's capture has no clusters).
+        let face_lights = self.lights.clusters.face_lights(
+            &scene.lighting.lights,
+            probe_faces
+                .iter()
+                .flatten()
+                .map(|f| Frustum::from_view_proj(f.view_proj)),
+        );
+        clusters::write_face_lights(&self.queue, &self.lights.light_tables, &face_lights);
         self.probes.write(
             &self.queue,
             &uniform,
             probe_frame,
             probe_faces,
             &probe_positions,
+            &face_lights,
         );
         for (k, (_, mirrored, f, view_proj, _)) in reflections.iter().enumerate() {
             let mut u = uniform;
@@ -400,4 +427,21 @@ impl Renderer {
         crate::traffic::write_buffer(&self.queue, &self.shadows.shadow_buffer, 0, &slots);
         WriteFrameUniformsOutputs { uniform, time: t }
     }
+}
+
+/// The main camera's material-map level of detail (`FrameUniform::texture_lod`):
+/// under a temporal upscale (TAA or FSR resolving a `render`-sized scene into
+/// a larger `history`) the gradients scaled by the render-to-output ratio, so
+/// the maps are read at the level the output's pixels need, and half a level
+/// sharper again, ramped in over the first quarter of the drop (FSR's advice
+/// is a whole level), which the jittered history resolves. 1 (no bias)
+/// otherwise: at full scale, supersampled, or without a temporal resolve.
+fn texture_lod(render: (u32, u32), history: (u32, u32), taa: bool) -> [f32; 4] {
+    let area = |(w, h): (u32, u32)| w.max(1) as f32 * h.max(1) as f32;
+    let ratio = (area(render) / area(history)).sqrt();
+    if !taa || ratio >= 1.0 {
+        return [1.0, 0.0, 0.0, 0.0];
+    }
+    let bias = ratio.log2() - 0.5 * ((1.0 - ratio) * 4.0).min(1.0);
+    [bias.exp2(), bias, 0.0, 0.0]
 }

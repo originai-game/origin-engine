@@ -33,6 +33,7 @@ struct GpuParts {
     taa_depth: Option<GpuCopy>,
     smaa: Option<GpuCopy>,
     gi: Option<((u32, u32), GpuCopy)>,
+    gi_denoise: Option<post::gi_denoise::GiDenoiseSave>,
     gi_probes: Option<gi_probes::GiSave>,
     ssr: Option<ssr::SsrSave>,
     clouds: Option<clouds::CloudsSave>,
@@ -47,6 +48,10 @@ impl GpuParts {
             + self.taa_depth.as_ref().map_or(0, GpuCopy::bytes)
             + self.smaa.as_ref().map_or(0, GpuCopy::bytes)
             + self.gi.as_ref().map_or(0, |(_, c)| c.bytes())
+            + self
+                .gi_denoise
+                .as_ref()
+                .map_or(0, post::gi_denoise::GiDenoiseSave::bytes)
             + self.gi_probes.as_ref().map_or(0, gi_probes::GiSave::bytes)
             + self.ssr.as_ref().map_or(0, ssr::SsrSave::bytes)
             + self.clouds.as_ref().map_or(0, clouds::CloudsSave::bytes)
@@ -154,6 +159,7 @@ impl Renderer {
                         GpuCopy::of(device, e, &[a.texture(), b.texture()], &[]),
                     )
                 }),
+                gi_denoise: self.post.gi_denoise.save(device, e, self.frame_index),
                 gi_probes: self
                     .gi_probes
                     .as_ref()
@@ -289,6 +295,10 @@ impl Renderer {
                 self.gi_history = Some(self.frame_index - 1);
             }
             whole &= gi;
+            whole &= self
+                .post
+                .gi_denoise
+                .restore(e, g.gi_denoise.as_ref(), self.frame_index);
             whole &= match &mut self.gi_probes {
                 Some(probes) => {
                     probes.restore(e, &self.lights.lightmaps.probe_buffer, g.gi_probes.as_ref())

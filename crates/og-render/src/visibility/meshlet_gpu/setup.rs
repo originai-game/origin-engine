@@ -40,6 +40,7 @@ impl MeshletGpu {
                 storage(7, false, c),
                 pyramid_entry,
                 storage(10, false, c),
+                storage(11, false, c),
             ],
         });
         let cluster_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -95,7 +96,7 @@ impl MeshletGpu {
             device,
             wgpu::ShaderModuleDescriptor {
                 label: Some("meshlet cull"),
-                source: wgpu::ShaderSource::Wgsl(MESHLET_CULL_WGSL.into()),
+                source: wgpu::ShaderSource::Wgsl(cull_source().into()),
             },
         );
         let inst_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -200,6 +201,8 @@ impl MeshletGpu {
             vis_half: 0,
             vis_parity: false,
             vis_clear: true,
+            levels: buffer(device, "meshlet drawn levels", 0, storage_usage()),
+            levels_n: 0,
             depth_module,
             depth_pipeline_layout,
             depth_group,

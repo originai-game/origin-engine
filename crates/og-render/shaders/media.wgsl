@@ -1,9 +1,10 @@
 // What the air and the water between the eye and a point do to its light,
-// for every pass that draws into the HDR target: the frame's fog (distance
-// and height, og.Fog), the underwater view's water body (the sun's
-// shafts in it are the water volume's) and the phase function of what
-// scatters in them. Part of the frame group's text (shader_source.rs FRAME_WGSL),
-// after frame.wgsl, whose `frame` uniform it reads.
+// for every pass that draws into the HDR target: the physical sky's air
+// (aerial.wgsl), the frame's fog (distance and height, og.Fog) over it, the
+// underwater view's water body (the sun's shafts in it are the water
+// volume's) and the phase function of what scatters in them. Part of the
+// frame group's text (shader_source.rs FRAME_WGSL), after frame.wgsl and
+// aerial.wgsl.
 
 // Fog: distance (exponential from start, or a linear ramp start..end) and
 // exponential height fog integrated along the view ray, mixed towards the
@@ -73,17 +74,41 @@ fn underwater_body(origin: vec3<f32>, dir: vec3<f32>, d: f32, amount: f32, sun: 
   return frame.fog_color.rgb * exp(-k * depth0) * reach * c / (slant * max(amount, 1e-4)) * (1.0 - sun);
 }
 
+// The air and the fog between the eye and an opaque surface at `p` (one the
+// prepass draws, and the water, which the front depth holds): in the main
+// camera's view with the air's volume (frame.aerial.x 2, aerial.rs) its pass
+// draws both over the surfaces by their depth, so the colour is returned as
+// it came; elsewhere `apply_fog_over`'s.
 fn apply_fog(color: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
-  if (frame.fog_color.w < 0.5) { return color; }
-  let f = fog_amount(p);
-  return mix(color, f.rgb, f.a);
+  if (frame.aerial.x > 1.5) { return color; }
+  return apply_fog_over(color, p);
 }
 
-// How much of something blended (particles, strips) still shows through
-// the fog: it fades into the fogged scene behind it. 1 without fog.
+// The air and the fog between the eye and a surface at `p` drawn over the
+// opaque scene (blended and transmissive surfaces, particles, sprites): the
+// air (aerial.wgsl `air_to`), then the fog in front of it.
+fn apply_fog_over(color: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
+  let air = air_to(p);
+  let c = color * air.a + air.rgb;
+  if (frame.fog_color.w < 0.5) { return c; }
+  let f = fog_amount(p);
+  return mix(c, f.rgb, f.a);
+}
+
+// `apply_fog_over` for a surface drawn over the opaque scene (`over`: a
+// blended or transmissive material), else `apply_fog`.
+fn apply_fog_as(color: vec3<f32>, p: vec3<f32>, over: bool) -> vec3<f32> {
+  if (over) { return apply_fog_over(color, p); }
+  return apply_fog(color, p);
+}
+
+// How much of something blended that adds or takes away light (particles,
+// strips) still shows through the air and the fog: it fades into the scene
+// behind it. 1 without either.
 fn fog_keep(p: vec3<f32>) -> f32 {
-  if (frame.fog_color.w < 0.5) { return 1.0; }
-  return 1.0 - fog_amount(p).a;
+  var keep = air_to(p).a;
+  if (frame.fog_color.w > 0.5) { keep *= 1.0 - fog_amount(p).a; }
+  return keep;
 }
 
 // The Henyey-Greenstein phase function: the share of light scattered by

@@ -14,7 +14,10 @@
 //! - **The display's interval**, automatic quality's budget where the cap
 //!   is the display's rate: the median of the display frames' intervals,
 //!   unless the host read the display's refresh itself
-//!   (`og_present_refresh`, a window's monitor).
+//!   (`og_present_refresh`): the desktop shell from its window's monitor,
+//!   the web shell from the page's own display frames on the main thread
+//!   (`web/shell/display.ts`), which an overloaded engine Worker does not
+//!   slow.
 //! - **The frame-time record**: a drawn frame's interval is the host's (its
 //!   timestamps), which `author/perf.rs` takes.
 //! - **Fullscreen**: the frame answer's `fullscreen` is the player's ask,

@@ -2,7 +2,9 @@
 // collapse), camera-facing or stretched along the velocity, sized and
 // coloured by the emitter's curves, animated through a sprite sheet, and
 // softened against the depth prepass. The instance data is the simulation's
-// storage buffer or the CPU path's upload. Prepended by frame.wgsl, the
+// storage buffer or the CPU path's upload as the tick left it; a frame
+// between ticks draws each particle where it was at the frame's instant
+// (`drawn_particle`) from the emitter's drawn transform. Prepended by frame.wgsl, the
 // light tables, lighting.wgsl and area.wgsl (renderer::fluid_shared_source:
 // lit particles), noise.wgsl and particle_common.wgsl.
 //
@@ -38,7 +40,9 @@ struct ParticleOut {
   @location(0) uv: vec2<f32>,
   @location(1) local: vec2<f32>,
   @location(2) color: vec4<f32>,
-  @location(3) depth: f32,
+  // x: its view depth; y: the radius of the ball a billboard stands for
+  // (half its larger side; a trail's half width; 0 for meshes).
+  @location(3) depth: vec2<f32>,
   @location(4) world: vec3<f32>,
   @location(5) normal: vec3<f32>,
   // Where the fragment lies on a billboard as drawn (turned by the
@@ -55,8 +59,10 @@ struct ParticleOut {
   @location(10) @interpolate(flat, either) fx_c1: vec4<f32>,
   @location(11) @interpolate(flat, either) fx_c2: vec4<f32>,
   @location(12) shape_uv: vec2<f32>,
-  // A blended sheet's next frame (xy) and how far into it (z; 0 without).
-  @location(13) uv_next: vec3<f32>,
+  // A blended sheet's next frame (xy) and how far into it (z; 0 without);
+  // w the frame `uv` is in on a sheet of more than one (`sheet_frame`), -1
+  // elsewhere.
+  @location(13) uv_next: vec4<f32>,
 };
 
 // Corner `c` (-0.5 to 0.5) of frame `f` on a sheet of `columns` × `rows`.
@@ -64,6 +70,16 @@ fn sheet_uv(f: f32, c: vec2<f32>, columns: f32, rows: f32) -> vec2<f32> {
   let col = f % columns;
   let row = floor(f / columns);
   return vec2<f32>((col + c.x + 0.5) / columns, (row + 0.5 - c.y) / rows);
+}
+
+// The rectangle (min xy, max zw) of the emitter's sheet frame a fragment
+// lies in (ParticleOut's uv_next.w), none (zero) off a sheet.
+fn sheet_frame(in: ParticleOut) -> vec4<f32> {
+  if (in.uv_next.w < 0.0) { return vec4<f32>(0.0); }
+  let size = vec2<f32>(max(emitter.sheet.x, 1.0), max(emitter.sheet.y, 1.0));
+  let f = round(in.uv_next.w);
+  let at = vec2<f32>(f % size.x, floor(f / size.x)) / size;
+  return vec4<f32>(at, at + 1.0 / size);
 }
 
 // The particle's texture where the fragment is: a blended sheet's frame
@@ -101,7 +117,8 @@ fn particle_driven(in: ParticleOut) -> EffectDriven {
 
 fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
   var o: ParticleOut;
-  if (p.pos_age.w >= p.vel_life.w) {
+  let d = drawn_particle(p.pos_age, p.vel_life);
+  if (!d.alive) {
     o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     return o;
   }
@@ -112,10 +129,10 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
   );
   let corner = c - emitter.pivot.xy;
   o.oit_key = oit_key4(p.pos_age, vec3<f32>(f32(vi / 3u), p.misc.x, 0.0));
-  let age = p.pos_age.w;
+  let age = d.age;
   let t = clamp(age / max(p.vel_life.w, 1e-6), 0.0, 1.0);
   let size = particle_size(p.misc.x, t);
-  var center = p.pos_age.xyz;
+  var center = d.pos;
   var vel = p.vel_life.xyz;
   if (emitter.sheet2.w > 0.5) {
     center = (emitter.transform * vec4<f32>(center, 1.0)).xyz;
@@ -191,7 +208,7 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
     fade = fract(played);
     if (mode == 1u && played >= total - 1.0) { fade = 0.0; }
   }
-  o.uv_next = vec3<f32>(sheet_uv((f + 1.0) % frames, c, columns, rows), fade);
+  o.uv_next = vec4<f32>(sheet_uv((f + 1.0) % frames, c, columns, rows), fade, select(-1.0, f, frames > 1.0));
   // A streak drawn wider than it is keeps its own width's place across
   // it (its round fall-off across a pixel-wide quad left it dashed), and
   // along it: a drop crossing the exposure at its speed is as bright all
@@ -202,7 +219,7 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
   particle_effect(&o, t, p.misc.w);
   o.color = color_curve(t, p.misc.w) * emitter.color;
   o.color.a *= coverage;
-  o.depth = dot(world - view.cam_pos.xyz, view.cam_forward.xyz);
+  o.depth = vec2<f32>(dot(world - view.cam_pos.xyz, view.cam_forward.xyz), 0.5 * max(size.x, size.y));
   o.world = world;
   o.normal = -view.cam_forward.xyz;
   return o;
@@ -218,11 +235,8 @@ fn vs_half(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
   return vs_billboard(vi, p, 2.0);
 }
 
-// The light a particle at `p` with normal `n` receives (emitter.look.x),
-// sent out along `v`: the sun with its cascades, the image-based light,
-// the cluster's local lights, on a rough white surface, plus optional
-// Henyey-Greenstein backlit sun transmittance for lit smoke billboards.
-fn particle_light(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, scatter: f32) -> vec3<f32> {
+// A rough white surface: what a lit particle's light falls on.
+fn particle_surface(n: vec3<f32>) -> Surface {
   var s: Surface;
   s.albedo = vec3<f32>(1.0);
   s.metallic = 0.0;
@@ -231,19 +245,83 @@ fn particle_light(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, sca
   s.coat = 0.0;
   s.coat_roughness = 1.0;
   s.coat_normal = n;
+  return s;
+}
+
+// The light a particle at `p` with normal `n` receives (emitter.look.x),
+// sent out along `v`: the sun with its cascades, the image-based light,
+// the cluster's local lights, on a rough white surface.
+fn particle_light(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
+  let s = particle_surface(n);
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = max(dot(n, l), 0.0);
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5) { shadow = cascade_shadow(p, n, n_dot_l); }
   // The caustics, the local lights and the diffuse light around it, as
   // every lit surface's (surface_shade.wgsl).
-  let at = ShadeAt(p, n, v, frag, false, false, false);
-  var lit = surface_matte(s, at, brdf(s, n, v, l) * frame.light_color.rgb * shadow, n_dot_l * shadow);
-  if (scatter > 0.0) {
-    let cos_t = clamp(dot(-v, l), -1.0, 1.0);
-    lit += sun_radiance_at(p) * shadow * (1.5 * hg_phase(cos_t, 0.55) * scatter);
-  }
-  return lit;
+  let at = ShadeAt(p, n, n, v, frag, false, false, false);
+  return surface_matte(s, at, brdf(s, n, v, l) * frame.light_color.rgb * shadow, n_dot_l * shadow);
+}
+
+// How forwards a lit puff scatters (Henyey-Greenstein's g): smoke, dust
+// and steam send most of the light they scatter on along its way.
+const PUFF_G: f32 = 0.55;
+
+// The share of a Henyey-Greenstein phase of asymmetry `g` that scatters
+// into the forward hemisphere (its integral over it).
+fn hg_forward_share(g: f32) -> f32 {
+  if (abs(g) < 1e-3) { return 0.5; }
+  return (1.0 + g) / (2.0 * g) * (1.0 - (1.0 - g) / sqrt(1.0 + g * g));
+}
+
+// The sun's visibility over a lit puff (`p` a point on it, `n` its
+// normal there, `r` its ball's radius): the cascades' shadow averaged over
+// three points round it at half its radius, square to the light (the
+// first towards the eye's up). A puff is a volume: a shadow's edge
+// shades the share of it the edge crosses, instead of slicing every puff
+// at one hard line.
+fn puff_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, l: vec3<f32>, r: f32) -> f32 {
+  if (frame.light_dir.w <= 0.5) { return 1.0; }
+  var up = view.cam_up.xyz - l * dot(view.cam_up.xyz, l);
+  if (dot(up, up) < 1e-4) { up = view.cam_right.xyz - l * dot(view.cam_right.xyz, l); }
+  up = normalize(up) * (0.5 * r);
+  let across = cross(l, up);
+  // cos and sin of 90°, 210° and 330°.
+  let side = 0.8660254;
+  return (cascade_shadow(p + up, n, n_dot_l)
+    + cascade_shadow(p - 0.5 * up - side * across, n, n_dot_l)
+    + cascade_shadow(p - 0.5 * up + side * across, n, n_dot_l)) / 3.0;
+}
+
+// The light a lit puff (a billboard that is not a streak) sends to the
+// eye along `v` at `p`: a ball of scattering medium of radius `r`, `n` its
+// normal there (`ball_normal`), `a` its opacity along the view there.
+// Opaque, it is a matte ball (`particle_light`'s light); thinner, light
+// passes through it, so it also takes what arrives on its far side,
+// scattered forwards (PUFF_G):
+// - the sun through its body, Beer-Lambert along the chord from the point
+//   to the light (2r(-n.l) of the 2r it is thick along the view, at the
+//   optical depth its opacity gives), so a backlit puff's thin rim glows
+//   and its thick middle shades itself;
+// - the diffuse light around it from beyond it as well as from the eye's
+//   side, so in a shadow it keeps the sky behind it.
+// The sun reaches it as `puff_shadow` lets it.
+fn puff_light(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, a: f32, r: f32) -> vec3<f32> {
+  let s = particle_surface(n);
+  let l = normalize(frame.light_dir.xyz);
+  let n_dot_l = max(dot(n, l), 0.0);
+  let shadow = puff_shadow(p, n, n_dot_l, l, r);
+  let at = ShadeAt(p, n, n, v, frag, false, false, false);
+  let sun = frame.light_color.rgb * shadow;
+  let direct = surface_direct(s, at, brdf(s, n, v, l) * sun, n_dot_l * shadow);
+  let thin = 1.0 - clamp(a, 0.0, 1.0);
+  let through = pow(max(thin, 1e-4), max(-dot(n, l), 0.0));
+  let forward = sun_cloud_restore(p) * sun * hg_phase(clamp(dot(-v, l), -1.0, 1.0), PUFF_G) * through;
+  let front = surface_irradiance(at, n, gi_sample_at(p, n));
+  let behind = ShadeAt(p, -n, -n, v, frag, false, false, false);
+  let back = surface_irradiance(behind, -n, gi_sample_at(p, -n));
+  let f = hg_forward_share(PUFF_G) * thin;
+  return direct + forward + front * (1.0 - f) + back * f;
 }
 
 // A smooth lit mesh particle (emitter.look.w, its roughness, below 1):
@@ -264,7 +342,7 @@ fn particle_gloss(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, c: vec4<f32>, rou
   let n_dot_l = max(dot(n, l), 0.0);
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5) { shadow = cascade_shadow(p, n, n_dot_l); }
-  let at = ShadeAt(p, n, v, frag, false, false, false);
+  let at = ShadeAt(p, n, n, v, frag, false, false, false);
   let sun_total = brdf(s, n, v, l) * frame.light_color.rgb * shadow;
   let lit = surface_shade(s, at, StyleSun(sun_total, 1.0), n_dot_l * shadow, vec3<f32>(0.0), 1.0, 1.0);
   var spec_s = s;
@@ -296,14 +374,23 @@ struct TrailIn {
 
 const TRAIL_POINTS: u32 = 8u;
 
-// Point `k` of a particle's trail: 0 where it is (`head`), then its
+// Point `k` of a particle's trail: 0 where it is drawn (`head`), then its
 // samples newest first (emitter.trail.w the newest's ring index); xyz its
-// place in the simulation space, w its age in seconds.
+// place in the simulation space, w its age in seconds at the drawn instant.
+// A sample taken since the drawn instant (between ticks) lies ahead of the
+// head: it is drawn at the head.
 fn trail_point(ring: ptr<function, array<vec4<f32>, 8>>, head: vec3<f32>, k: u32) -> vec4<f32> {
   if (k == 0u) { return vec4<f32>(head, 0.0); }
   let newest = u32(emitter.trail.w + 0.5);
   let i = (newest + TRAIL_POINTS - (k - 1u) % TRAIL_POINTS) % TRAIL_POINTS;
-  return vec4<f32>((*ring)[i].xyz, emitter.counts2.z + f32(k - 1u) * emitter.trail.z);
+  let age = emitter.counts2.z + f32(k - 1u) * emitter.trail.z;
+  let back = emitter.pivot.z;
+  if (back < 0.0) {
+    let drawn_age = age + back;
+    if (drawn_age < 0.0) { return vec4<f32>(head, 0.0); }
+    return vec4<f32>((*ring)[i].xyz, drawn_age);
+  }
+  return vec4<f32>((*ring)[i].xyz, age);
 }
 
 // A particle's trail: a camera-facing strip through where it is and its
@@ -316,12 +403,13 @@ fn trail_point(ring: ptr<function, array<vec4<f32>, 8>>, head: vec3<f32>, k: u32
 fn vs_trail(@builtin(vertex_index) vi: u32, p: ParticleIn, h: TrailIn) -> ParticleOut {
   var o: ParticleOut;
   o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
-  if (p.pos_age.w >= p.vel_life.w) { return o; }
+  let d = drawn_particle(p.pos_age, p.vel_life);
+  if (!d.alive) { return o; }
   var ring = array<vec4<f32>, 8>(h.s0, h.s1, h.s2, h.s3, h.s4, h.s5, h.s6, h.s7);
   let life = emitter.trail.x;
   let c = quad_corner(vi);
   let seg = vi / 6u;
-  let head = p.pos_age.xyz;
+  let head = d.pos;
   let a = trail_point(&ring, head, seg);
   var b = trail_point(&ring, head, seg + 1u);
   if (a.w >= life) { return o; }
@@ -342,7 +430,7 @@ fn vs_trail(@builtin(vertex_index) vi: u32, p: ParticleIn, h: TrailIn) -> Partic
     pos = (emitter.transform * vec4<f32>(pos, 1.0)).xyz;
     tangent = (emitter.transform * vec4<f32>(tangent, 0.0)).xyz;
   }
-  let t = clamp(p.pos_age.w / max(p.vel_life.w, 1e-6), 0.0, 1.0);
+  let t = clamp(d.age / max(p.vel_life.w, 1e-6), 0.0, 1.0);
   let fade = 1.0 - clamp(at.w / life, 0.0, 1.0);
   let width = particle_size(p.misc.x, t).x * emitter.trail.y * fade;
   let side = cross(tangent, toward_eye(pos));
@@ -350,7 +438,7 @@ fn vs_trail(@builtin(vertex_index) vi: u32, p: ParticleIn, h: TrailIn) -> Partic
   let world = pos + across * ((c.x - 0.5) * width);
   o.clip = frame.view_proj * vec4<f32>(world, 1.0);
   o.uv = vec2<f32>(at.w / life, c.x);
-  o.uv_next = vec3<f32>(0.0);
+  o.uv_next = vec4<f32>(0.0, 0.0, 0.0, -1.0);
   o.local = vec2<f32>(c.x - 0.5, 0.0);
   o.facing = o.local;
   o.shape_uv = o.uv;
@@ -358,7 +446,7 @@ fn vs_trail(@builtin(vertex_index) vi: u32, p: ParticleIn, h: TrailIn) -> Partic
   particle_effect(&o, t, p.misc.w);
   o.color = color_curve(t, p.misc.w) * emitter.color;
   o.color.a *= fade;
-  o.depth = dot(world - view.cam_pos.xyz, view.cam_forward.xyz);
+  o.depth = vec2<f32>(dot(world - view.cam_pos.xyz, view.cam_forward.xyz), 0.5 * width);
   o.world = world;
   o.normal = toward_eye(world);
   return o;
@@ -414,14 +502,15 @@ fn rotate(v: vec3<f32>, axis: vec3<f32>, angle: f32) -> vec3<f32> {
 @vertex
 fn vs_mesh(p: ParticleIn, m: MeshIn) -> ParticleOut {
   var o: ParticleOut;
-  if (p.pos_age.w >= p.vel_life.w) {
+  let d = drawn_particle(p.pos_age, p.vel_life);
+  if (!d.alive) {
     o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     return o;
   }
-  let age = p.pos_age.w;
+  let age = d.age;
   let t = clamp(age / max(p.vel_life.w, 1e-6), 0.0, 1.0);
   let size = particle_size(p.misc.x, t);
-  var center = p.pos_age.xyz;
+  var center = d.pos;
   var vel = p.vel_life.xyz;
   if (emitter.sheet2.w > 0.5) {
     center = (emitter.transform * vec4<f32>(center, 1.0)).xyz;
@@ -461,26 +550,29 @@ fn vs_mesh(p: ParticleIn, m: MeshIn) -> ParticleOut {
   let world = center + pos;
   o.clip = frame.view_proj * vec4<f32>(world, 1.0);
   o.uv = m.uv;
-  o.uv_next = vec3<f32>(0.0);
+  o.uv_next = vec4<f32>(0.0, 0.0, 0.0, -1.0);
   o.local = vec2<f32>(0.0);
   o.shape_uv = m.uv;
   o.oit_key = oit_key4(p.pos_age, vec3<f32>(p.misc.x, p.misc.w, 2.0));
   particle_effect(&o, t, p.misc.w);
   o.color = color_curve(t, p.misc.w) * emitter.color * m.color;
-  o.depth = dot(world - view.cam_pos.xyz, view.cam_forward.xyz);
+  o.depth = vec2<f32>(dot(world - view.cam_pos.xyz, view.cam_forward.xyz), 0.0);
   o.world = world;
   o.normal = normalize(nrm);
   return o;
 }
 
 // The scene's view depth behind a fragment minus its own, through the
-// soft distance (1 where the emitter has none).
-fn particle_soft(in: ParticleOut) -> f32 {
-  if (emitter.render.z <= 0.0) { return 1.0; }
+// soft distance. Where the emitter has none: 1 in a pass that tests the
+// depth itself (`depth_tested`), else 0 behind the scene and 1 before it
+// (the half-resolution pass, which has no depth attachment).
+fn particle_soft(in: ParticleOut, depth_tested: bool) -> f32 {
+  if (emitter.render.z <= 0.0 && depth_tested) { return 1.0; }
   // Clamped: a pass without a depth of its own binds a 1x1 far plane.
   let at = min(vec2<i32>(in.clip.xy), vec2<i32>(textureDimensions(scene_depth)) - vec2<i32>(1));
   let scene = textureLoad(scene_depth, at, 0).r;
-  return clamp((scene - in.depth) / emitter.render.z, 0.0, 1.0);
+  if (emitter.render.z <= 0.0) { return select(0.0, 1.0, scene >= in.depth.x); }
+  return clamp((scene - in.depth.x) / emitter.render.z, 0.0, 1.0);
 }
 
 // The effect material's colour for a particle fragment (`shape` its
@@ -489,6 +581,7 @@ fn particle_effect_color(in: ParticleOut, shape: f32, normal: vec3<f32>) -> vec4
   var f: EffectFragment;
   f.uv = in.uv;
   f.shape_uv = in.shape_uv;
+  f.frame = sheet_frame(in);
   f.color = in.color;
   f.shape = shape;
   f.profile = 1.0;
@@ -523,18 +616,18 @@ fn mesh_fragment(in: ParticleOut) -> vec4<f32> {
     }
     c = particle_hue(base);
   }
-  c.a *= particle_soft(in);
+  c.a *= particle_soft(in, true);
   let albedo = c.rgb;
   if (emitter.look.x > 0.5 && emitter.look.w < 1.0) {
     c = particle_gloss(in.clip.xy, in.world, n, c, emitter.look.w);
   } else if (emitter.look.x > 0.5) {
-    c = vec4<f32>(c.rgb * particle_light(in.clip.xy, in.world, n, toward_eye(in.world), 0.0), c.a);
+    c = vec4<f32>(c.rgb * particle_light(in.clip.xy, in.world, n, toward_eye(in.world)), c.a);
   }
   // Translucency: the share of the light on the far side (the sun with its
   // shadow, the sky, local lights) that passes through a thin piece.
   let through = emitter.counts2.w;
   if (emitter.look.x > 0.5 && through > 0.0) {
-    c = vec4<f32>(c.rgb + albedo * through * particle_light(in.clip.xy, in.world, -n, toward_eye(in.world), 0.0), c.a);
+    c = vec4<f32>(c.rgb + albedo * through * particle_light(in.clip.xy, in.world, -n, toward_eye(in.world)), c.a);
   }
   c = fx_fog(c, in.world, in.clip.xy, is_alpha_blend());
   if (c.a <= 0.0) { discard; }
@@ -543,8 +636,8 @@ fn mesh_fragment(in: ParticleOut) -> vec4<f32> {
 }
 
 @fragment
-fn fs_mesh(in: ParticleOut) -> @location(0) vec4<f32> {
-  return mesh_fragment(in);
+fn fs_mesh(in: ParticleOut) -> Marked {
+  return marked(mesh_fragment(in), particle_blend());
 }
 
 @fragment
@@ -577,7 +670,7 @@ fn fs_mesh_oit_mark(in: ParticleOut) {
       a *= tex.a;
     }
   }
-  a *= particle_soft(in);
+  a *= particle_soft(in, true);
   if (a <= 0.0) { discard; }
   oit_front_mark(in.clip, a);
 }
@@ -588,7 +681,11 @@ fn fs_mesh_oit_mark(in: ParticleOut) {
 // Samples the scene copy bilinearly and rejects shifted taps that lie on a
 // foreground surface in front of the distortion particle.
 @fragment
-fn fs_distort(in: ParticleOut) -> @location(0) vec4<f32> {
+fn fs_distort(in: ParticleOut) -> Marked {
+  return marked(distort_fragment(in), 1u);
+}
+
+fn distort_fragment(in: ParticleOut) -> vec4<f32> {
   let tex = particle_tex(in);
   let r = length(in.local) * 2.0;
   let soft_dot = smoothstep(0.0, 0.6, clamp(1.0 - r, 0.0, 1.0));
@@ -614,7 +711,7 @@ fn fs_distort(in: ParticleOut) -> @location(0) vec4<f32> {
     let q = vec3<f32>(cells.x, cells.y + frame.time.x * 1.2, frame.time.x * 0.6);
     bend = vec2<f32>(value_noise3(q, 11u), value_noise3(q, 23u)) * 2.0 - 1.0;
   }
-  w *= particle_soft(in);
+  w *= particle_soft(in, true);
   if (w <= 0.0) { discard; }
   if (frame.light_color.w > 0.5) { return debug_unsupported(in.clip.xy); }
   // Screen rows run down: the bend's +y is up.
@@ -627,41 +724,88 @@ fn fs_distort(in: ParticleOut) -> @location(0) vec4<f32> {
     max(d_size - vec2<i32>(1), vec2<i32>(0)),
   );
   let refracted_depth = textureLoad(scene_depth, d_at, 0).r;
-  let safe_px = select(in.clip.xy, target_px, refracted_depth + 0.05 >= in.depth);
+  let safe_px = select(in.clip.xy, target_px, refracted_depth + 0.05 >= in.depth.x);
   let half_tex = vec2<f32>(0.5) / size_f;
   let uv = clamp(safe_px / size_f, half_tex, vec2<f32>(1.0) - half_tex);
   return vec4<f32>(textureSampleLevel(scene_color, sprite_sampler, uv, 0.0).rgb, clamp(w, 0.0, 1.0));
 }
 
+// The colour and, in the main pass under TAA, the mark in the reactive
+// target of its blend (oit.wgsl `marked`).
 @fragment
-fn fs(in: ParticleOut) -> @location(0) vec4<f32> {
-  return particle_fragment(in, in.clip.xy);
+fn fs(in: ParticleOut) -> Marked {
+  return marked(particle_fragment(in, in.clip.xy, true), particle_blend());
 }
 
-// Half-resolution soft particle pass: scene_depth is bound at half resolution
+// Its blend as oit.wgsl `reactive_of` numbers it.
+fn particle_blend() -> u32 {
+  return u32(emitter.render.w + 0.5);
+}
+
+// A system's mark in the reactive pass (post/reactive.rs) on a device
+// without a second colour target, cheaply: its texture's and colour's
+// alpha, its unlit colour's light, its soft fade; no lighting, no effect
+// shading, no fog (oit.wgsl `reactive_of` by its blend).
+fn particle_mark(in: ParticleOut) -> vec4<f32> {
+  var c = in.color;
+  if (emitter.sheet2.y > 0.5) {
+    c *= particle_tex(in);
+  } else {
+    let dot_d = clamp(1.0 - length(in.local) * 2.0, 0.0, 1.0);
+    c.a *= dot_d * dot_d;
+  }
+  c.a *= particle_soft(in, true);
+  return reactive_of(blend_out(c), particle_blend());
+}
+
+@fragment
+fn fs_reactive(in: ParticleOut) -> @location(0) vec4<f32> {
+  return particle_mark(in);
+}
+
+@fragment
+fn fs_mesh_reactive(in: ParticleOut) -> @location(0) vec4<f32> {
+  var c = in.color;
+  if (emitter.sheet2.y > 0.5) {
+    c *= particle_tex(in);
+  }
+  c.a *= particle_soft(in, true);
+  return reactive_of(blend_out(c), particle_blend());
+}
+
+// A distortion's mark: how much it bends, as the scene drawn over it.
+@fragment
+fn fs_distort_reactive(in: ParticleOut) -> @location(0) vec4<f32> {
+  let r = length(in.local) * 2.0;
+  let soft_dot = smoothstep(0.0, 0.6, clamp(1.0 - r, 0.0, 1.0));
+  return reactive_of(vec4<f32>(0.0, 0.0, 0.0, in.color.a * soft_dot * particle_soft(in, true)), 1u);
+}
+
+// The half-resolution particle pass: scene_depth is bound at half resolution
 // (matching in.clip.xy), while clustered lighting and froxel UVs expect
-// full-resolution pixel coordinates.
+// full-resolution pixel coordinates. No depth attachment: the scene hides
+// a particle through `particle_soft`.
 @fragment
 fn fs_half(in: ParticleOut) -> @location(0) vec4<f32> {
-  return particle_fragment(in, in.clip.xy * 2.0);
+  return particle_fragment(in, in.clip.xy * 2.0, false);
 }
 
 // An alpha system in the main camera's order-independent passes (oit.rs).
 @fragment
 fn fs_oit(in: ParticleOut) -> OitOutput {
-  return oit_weighted(particle_fragment(in, in.clip.xy), in.clip.z);
+  return oit_weighted(particle_fragment(in, in.clip.xy, true), in.clip.z);
 }
 
 @fragment
 fn fs_oit_list(in: ParticleOut, @builtin(sample_mask) mask: u32) -> OitOutput {
-  let c = particle_fragment(in, in.clip.xy);
+  let c = particle_fragment(in, in.clip.xy, true);
   oit_store(in.clip, c, mask, in.oit_key);
   return oit_weighted(c, in.clip.z);
 }
 
 @fragment
 fn fs_oit_front(in: ParticleOut) -> OitOutput {
-  let c = particle_fragment(in, in.clip.xy);
+  let c = particle_fragment(in, in.clip.xy, true);
   return oit_hybrid(c, in.clip);
 }
 
@@ -677,12 +821,15 @@ fn fs_oit_mark(in: ParticleOut) {
   } else {
     a *= dot_d * dot_d;
   }
-  a *= particle_soft(in);
+  a *= particle_soft(in, true);
   if (a <= 0.0) { discard; }
   oit_front_mark(in.clip, a);
 }
 
-fn particle_fragment(in: ParticleOut, light_frag: vec2<f32>) -> vec4<f32> {
+// A billboard's or trail's colour (`depth_tested`: as `particle_soft`).
+// What shows of it is known before its light: a fragment that shows
+// nothing ends there, before a lit system's light is computed.
+fn particle_fragment(in: ParticleOut, light_frag: vec2<f32>, depth_tested: bool) -> vec4<f32> {
   let tex = particle_tex(in);
   // No texture: a soft round dot.
   let dot_d = clamp(1.0 - length(in.local) * 2.0, 0.0, 1.0);
@@ -697,6 +844,8 @@ fn particle_fragment(in: ParticleOut, light_frag: vec2<f32>) -> vec4<f32> {
     c.a *= dot_d * dot_d;
   }
   c = particle_hue(c);
+  let soft = particle_soft(in, depth_tested);
+  if (c.a * soft <= 0.0) { discard; }
   if (emitter.look.x > 0.5) {
     // A streak along its velocity is a drop drawn through the exposure: a
     // lens that shows the eye what lies beyond it, the light of the wide
@@ -705,20 +854,20 @@ fn particle_fragment(in: ParticleOut, light_frag: vec2<f32>) -> vec4<f32> {
     // its normal. (Graded towards the eye it would be a surface seen from
     // behind, and Fresnel's grazing term would turn away the very light
     // behind it: the sun and the lamps it passes.)
-    var n = ball_normal(in.facing);
-    var v = toward_eye(in.world);
-    var scatter = 1.0 - 0.65 * clamp(c.a, 0.0, 1.0);
+    let v = toward_eye(in.world);
+    var light: vec3<f32>;
     if (particle_align() == 1u) {
-      n = -v;
-      v = n;
-      scatter = 0.0;
+      light = particle_light(light_frag, in.world, -v, -v);
+    } else {
+      light = puff_light(light_frag, in.world, ball_normal(in.facing), v, c.a * soft, in.depth.y);
     }
-    c = vec4<f32>(c.rgb * particle_light(light_frag, in.world, n, v, scatter), c.a);
+    c = vec4<f32>(c.rgb * light, c.a);
   }
-  c.a *= particle_soft(in);
+  c.a *= soft;
+  // Fog can only thin it further: a fragment fogged to nothing blends to
+  // nothing (alpha 0 under every particle blend).
   c = fx_fog(c, in.world, light_frag, is_alpha_blend());
-  if (c.a <= 0.0) { discard; }
-  if (frame.light_color.w > 0.5) { return debug_unsupported(in.clip.xy); }
+  if (frame.light_color.w > 0.5 && c.a > 0.0) { return debug_unsupported(in.clip.xy); }
   return blend_out(c);
 }
 
@@ -728,3 +877,4 @@ fn blend_out(c: vec4<f32>) -> vec4<f32> {
   if (emitter.render.w < 2.5) { return c; }
   return vec4<f32>(mix(vec3<f32>(1.0), c.rgb, clamp(c.a, 0.0, 1.0)), c.a);
 }
+

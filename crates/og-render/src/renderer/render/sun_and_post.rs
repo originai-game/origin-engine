@@ -137,7 +137,7 @@ impl Renderer {
                 .as_ref()
                 .map_or([0.0; 4], |d| d.curve(scene.look.range_limit)),
         );
-        if camera.exposure.adaptation().is_some() {
+        if matches!(camera.exposure, Exposure::Auto { .. }) {
             self.post.advance_exposure(
                 &self.queue,
                 camera.exposure,
@@ -187,21 +187,15 @@ fn drawn_sun(
         .look
         .as_ref()
         .unwrap_or(&SkyLook::DEFAULT);
-    // The procedural sky's sun, the sky cube's when it is the procedural
-    // one, else the light's direction with no disc.
-    let (direction, radius_degrees) = match scene.lighting.environment.background {
+    // The procedural sky's sun, else the light's direction with no disc.
+    let (direction, radius_degrees) = match scene.lighting.background() {
         Background::Procedural { sun_direction, .. } => (sun_direction, look.sun_size),
-        Background::Sky if scene.lighting.environment_map.is_none() => {
-            (scene.lighting.environment.sky.sun_direction, look.sun_size)
-        }
         _ => (to_light, 0.0),
     };
-    let clouded = scene.atmosphere.clouds.filter(|_| {
-        matches!(
-            scene.lighting.environment.background,
-            Background::Procedural { .. }
-        )
-    });
+    let clouded = scene
+        .atmosphere
+        .clouds
+        .filter(|_| matches!(scene.lighting.background(), Background::Procedural { .. }));
     let mut irradiance = light.color * light.intensity;
     let mut disc = 0.0;
     if let Some(c) = clouded {

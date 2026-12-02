@@ -15,7 +15,11 @@ use oit::{Oit, Source};
 pub(super) enum BlendedPart {
     Transmissive,
     Oit(Oit),
-    Rest,
+    /// `marked`: in the main pass's part with the reactive target
+    /// (post/reactive.rs).
+    Rest {
+        marked: bool,
+    },
 }
 
 impl Renderer {
@@ -38,7 +42,7 @@ impl Renderer {
             (false, Some(sh)) => LitModule::Shader(sh),
             (false, None) => LitModule::Standard,
         };
-        Source::Lit(module, b.faces, skinned, b.effects)
+        Source::Lit(module, b.faces, skinned)
     }
 
     /// The OIT source of a billboard run (or its drop shadow): tone-mapped
@@ -86,6 +90,11 @@ impl Renderer {
                 .map_or(oit::DEFAULT_TRANSPARENCY_LAYERS, |a| a.size.nodes_per_pixel)
         });
         self.oit.resolver.ensure(&self.device, samples, list_limit);
+        // And its twin with the reactive target (post/reactive.rs).
+        if self.marking.attached() {
+            let marked = self.marking.samples(samples);
+            self.oit.resolver.ensure(&self.device, marked, list_limit);
+        }
         // The weighted mode's front layer is marked by a pass of its own.
         let modes: &[Oit] = if mode == Oit::Front {
             &[Oit::Front, Oit::Mark]
@@ -97,7 +106,7 @@ impl Renderer {
             let physical = b.physical && self.lit.physical.is_some();
             wanted.push(Self::oit_lit_source(b, false, physical));
             if let Some(f) = Self::lightmap_family(&self.lights.lightmaps, b, physical) {
-                wanted.push(Source::Lightmap(f, b.faces, b.effects));
+                wanted.push(Source::Lightmap(f, b.faces));
             }
         }
         for b in skinned.iter().filter(|b| b.transparent && b.blend) {
@@ -128,7 +137,7 @@ impl Renderer {
             // the frame's features and the full one (pipeline_features.rs).
             let none = crate::pipeline_features::Features::NONE;
             let (declared, job) = match source {
-                Source::Lit(module, faces, skinned, effects) => {
+                Source::Lit(module, faces, skinned) => {
                     use oit::LitModule;
                     let physical =
                         matches!(module, LitModule::Physical | LitModule::PhysicalShader(_));
@@ -193,11 +202,9 @@ impl Renderer {
                         Some(skin::SKIN_VERTEX_LAYOUT),
                     ];
                     let job = variant_job(move |off| {
-                        let mut constants = vec![("EFFECTS", effects as u32 as f64)];
-                        constants.extend_from_slice(off);
                         Made::Pipeline(oit::pipeline(
                             &device,
-                            &constants,
+                            off,
                             faces.front(),
                             HdrPipeline {
                                 alpha_to_coverage: false,
@@ -223,7 +230,7 @@ impl Renderer {
                     });
                     (declared, job)
                 }
-                Source::Lightmap(family, faces, effects) => {
+                Source::Lightmap(family, faces) => {
                     use lightmap::Family;
                     let lightmap_fx = self.fx_lean_layout.as_ref().unwrap_or(&self.fx_layout);
                     let (name, groups, shader, declared): (
@@ -275,14 +282,7 @@ impl Renderer {
                     let shader = shader.clone();
                     let job = variant_job(move |off| {
                         Made::Pipeline(lightmap::Lightmaps::oit_pipeline(
-                            &device,
-                            family,
-                            &layout,
-                            &shader,
-                            (faces, effects),
-                            samples,
-                            mode,
-                            off,
+                            &device, family, &layout, &shader, faces, samples, mode, off,
                         ))
                     });
                     (declared, job)
@@ -545,13 +545,24 @@ impl Renderer {
     }
 
     /// Draws Weighted/Front OIT resolve directly inside the open Main render
-    /// pass (avoiding a separate MSAA HDR load/store spill).
-    pub(super) fn draw_oit_resolve(&self, pass: &mut wgpu::RenderPass<'_>, mode: Oit) -> u32 {
+    /// pass (avoiding a separate MSAA HDR load/store spill); `marked`: the
+    /// pass carries the reactive target, where it marks its coverage.
+    pub(super) fn draw_oit_resolve(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        mode: Oit,
+        marked: bool,
+    ) -> u32 {
         debug_assert!(
             mode != Oit::List,
             "Oit::List binds depth and uses encode_oit_resolve"
         );
-        let Some((layout, pipeline)) = self.oit.resolver.get(self.samples, None) else {
+        let samples = if marked {
+            self.marking.samples(self.samples)
+        } else {
+            self.samples
+        };
+        let Some((layout, pipeline)) = self.oit.resolver.get(samples, None) else {
             return 0;
         };
         let resources = [
@@ -568,8 +579,15 @@ impl Renderer {
 
     /// The resolve of the linked-list OIT pass over the HDR target (per sample
     /// under MSAA, into `hdr-msaa`): its own pass, which reads the depth the
-    /// linked lists test their nodes against.
-    pub(super) fn encode_oit_resolve(&self, encoder: &mut crate::Encoder, mode: Oit) -> u32 {
+    /// linked lists test their nodes against. With `reactive`, the reactive
+    /// target (post/reactive.rs) beside it, cleared and marked with the
+    /// coverage.
+    pub(super) fn encode_oit_resolve(
+        &self,
+        encoder: &mut crate::Encoder,
+        mode: Oit,
+        reactive: Option<&wgpu::TextureView>,
+    ) -> u32 {
         let list = mode == Oit::List;
         let list_limit = list.then(|| {
             self.oit
@@ -577,7 +595,12 @@ impl Renderer {
                 .as_ref()
                 .map_or(oit::DEFAULT_TRANSPARENCY_LAYERS, |a| a.size.nodes_per_pixel)
         });
-        let Some((layout, pipeline)) = self.oit.resolver.get(self.samples, list_limit) else {
+        let samples = if reactive.is_some() {
+            self.marking.samples(self.samples)
+        } else {
+            self.samples
+        };
+        let Some((layout, pipeline)) = self.oit.resolver.get(samples, list_limit) else {
             return 0;
         };
         let mut resources = vec![
@@ -596,9 +619,8 @@ impl Renderer {
         } else {
             self.graph.view("hdr")
         };
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("oit resolve"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+        let attachments = [
+            Some(wgpu::RenderPassColorAttachment {
                 view,
                 depth_slice: None,
                 resolve_target: None,
@@ -606,7 +628,20 @@ impl Renderer {
                     load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
                 },
-            })],
+            }),
+            reactive.map(|view| wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            }),
+        ];
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("oit resolve"),
+            color_attachments: &attachments[..1 + usize::from(reactive.is_some())],
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,

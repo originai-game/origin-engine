@@ -43,6 +43,14 @@ fn a_subfroxel_spot_beam_does_not_disappear_between_columns() {
         range: 4.0,
         ..Default::default()
     });
+    // Frames compared pixel for pixel with the beam on and off: a fixed
+    // exposure, and nothing that spreads the beam's light past it (bloom,
+    // GI, reflections).
+    scene.frame.camera.exposure = og_render::Exposure::Manual { ev: 0.0 };
+    scene.look.post.bloom = None;
+    scene.look.post.gi = None;
+    scene.look.post.gi_probes = None;
+    scene.look.post.ssr = None;
     let desc = RenderDesc {
         width: 640,
         height: 360,

@@ -272,6 +272,9 @@ impl TerrainRenderer {
             let corner_count = (n + 1) * (n + 1);
             let mut level_bytes = vec![0u8; LEVEL_STRIDE as usize * list.len().max(1)];
             let mut out = Vec::with_capacity(list.len());
+            // Each level's layout as its shadow sees it: not the camera's
+            // continuous position, which moves its morph and relief alone.
+            let mut layouts = Vec::with_capacity(list.len());
             let (hmin, hmax) = data.range;
             let resident = resident_boxes(data);
             for (k, l) in list.iter().enumerate() {
@@ -302,6 +305,12 @@ impl TerrainRenderer {
                 let at = k * LEVEL_STRIDE as usize;
                 level_bytes[at..at + std::mem::size_of::<LevelGpu>()]
                     .copy_from_slice(bytemuck::bytes_of(&g));
+                layouts.push(hash_bytes(&[
+                    bytemuck::bytes_of(&g.center),
+                    bytemuck::bytes_of(&g.grid),
+                    bytemuck::bytes_of(&g.corners),
+                    bytemuck::bytes_of(&[g.camera[2]]),
+                ]));
                 let ring = match l.hole {
                     None => &ranges.variants[0],
                     Some((ox, oz)) => &ranges.variants[1 + (ox + 2 * oz) as usize],
@@ -437,10 +446,12 @@ impl TerrainRenderer {
                 slot.corners_key = None;
                 continue;
             }
-            // Fingerprint everything `terrain_corners.wgsl` reads (excluding
-            // view_proj/prev_view_proj/grass so camera rotation alone does not
-            // invalidate the cache).
-            let corners_fp = {
+            // Fingerprint the terrain's content: everything
+            // `terrain_corners.wgsl` reads but its levels (and not
+            // view_proj/prev_view_proj/grass, so camera rotation alone does
+            // not invalidate the cache): heights, edits, streamed pages,
+            // layers, snow and flood.
+            let content = {
                 use std::hash::{Hash, Hasher};
                 let mut h = std::hash::DefaultHasher::new();
                 di.hash(&mut h);
@@ -460,14 +471,31 @@ impl TerrainRenderer {
                 bytemuck::bytes_of(&gpu.pyramid).hash(&mut h);
                 bytemuck::bytes_of(&gpu.layers).hash(&mut h);
                 bytemuck::bytes_of(&gpu.water).hash(&mut h);
-                level_bytes.hash(&mut h);
-                corner_count.hash(&mut h);
-                needed.hash(&mut h);
                 h.finish()
             };
+            let corners_fp = hash_bytes(&[
+                bytemuck::bytes_of(&content),
+                &level_bytes,
+                bytemuck::bytes_of(&[corner_count, needed]),
+            ]);
             let corners_dirty =
                 corners_reallocated || group_changed || slot.corners_key != Some(corners_fp);
             slot.corners_key = Some(corners_fp);
+            let shadow_parts = if t.cast_shadows {
+                out.iter()
+                    .zip(&layouts)
+                    .map(|(l, &layout)| {
+                        let sphere = l.center.extend(l.radius).to_array();
+                        let key = hash_bytes(&[
+                            bytemuck::bytes_of(&[content, layout]),
+                            bytemuck::bytes_of(&sphere),
+                        ]);
+                        (key, l.center, l.radius)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
             let (_, corners, corners_write) = slot.corners.as_ref().expect("made above");
             draws.push(TerrainDraw {
                 group: slot.group.as_ref().expect("made above").1.clone(),
@@ -479,6 +507,8 @@ impl TerrainRenderer {
                 features: self.features,
                 levels: out,
                 cast_shadows: t.cast_shadows,
+                shadow_parts,
+                content,
                 mirrored: crate::mirrors(&t.transform),
                 terrain: ti,
                 stamps: Vec::new(),
@@ -488,6 +518,16 @@ impl TerrainRenderer {
         self.prepare_stamps(device, queue, scene, &mut draws);
         Ok(draws)
     }
+}
+
+/// A hash of `parts`, in order.
+pub(super) fn hash_bytes(parts: &[&[u8]]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    for p in parts {
+        p.hash(&mut h);
+    }
+    h.finish()
 }
 
 /// A layer's `mapping.w` (terrain.wgsl `TerrainLayerGpu`): which maps it

@@ -2,11 +2,13 @@
 // (`post/exposure_hist.rs`, `Caps::SUBGROUP`): exposure_hist.wgsl's meter
 // with a doubled histogram tile (32x32 pixels per 16x16 workgroup = 2x
 // fewer global atomics, 1 thread per bin) and `cs_average`'s 256-iteration
-// serial loops as parallel 256-wide subgroup reductions. Prepended by
-// `enable subgroups;` and `common.wgsl`.
+// serial loops as parallel 256-wide subgroup reductions where the window is
+// whole. Prepended by `enable subgroups;`, `common.wgsl` and
+// exposure_meter.wgsl.
 
 struct HistParams {
   flags: vec4<f32>,
+  window: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> params: HistParams;
@@ -14,21 +16,21 @@ struct HistParams {
 @group(0) @binding(2) var<storage, read_write> histogram: array<atomic<u32>, 256>;
 @group(0) @binding(3) var metered_out: texture_storage_2d<rgba16float, write>;
 
-// exposure_hist.wgsl's range, the fragment meter's floor: the three meters
-// take the same mean, so a scene exposes alike on every host.
-const MIN_LOG_LUM: f32 = -16.609640474;
-const MAX_LOG_LUM: f32 = 16.0;
-const LOG_RANGE: f32 = MAX_LOG_LUM - MIN_LOG_LUM;
 const INV_LOG_RANGE: f32 = 1.0 / LOG_RANGE;
 
 var<workgroup> local_hist: array<atomic<u32>, 256>;
 var<workgroup> sg_u32: array<u32, 64>;
 var<workgroup> sg_f32: array<f32, 64>;
+// The bins, for a window that is not whole (taken in order by one thread).
+var<workgroup> window_bins: array<u32, 256>;
 
 fn accumulate_pixel(px: vec2<i32>, dims: vec2<i32>, untonemapped: bool) {
   if (px.x >= dims.x || px.y >= dims.y) { return; }
   let c = textureLoad(source, px, 0);
-  let w = select(4u, u32(round(clamp(c.a, 0.0, 1.0) * 4.0)), untonemapped);
+  // exposure_hist.wgsl's weight.
+  let a = select(4.0, round(clamp(c.a, 0.0, 1.0) * 4.0), untonemapped);
+  let uv = (vec2<f32>(px) + 0.5) / vec2<f32>(dims);
+  let w = u32(round(a * 4.0 * meter_centre_weight(uv, params.window.z)));
   if (w == 0u) { return; }
   let lum = dot(max(c.rgb, vec3<f32>(0.0)), LUMA);
   let t = clamp((log2(max(lum, 1e-5)) - MIN_LOG_LUM) * INV_LOG_RANGE, 0.0, 1.0);
@@ -58,13 +60,12 @@ fn cs_histogram(
   if (c > 0u) { atomicAdd(&histogram[li], c); }
 }
 
-// Single-workgroup reduction: the weighted mean log2 luminance over every
-// bin, as exposure_hist.wgsl's `cs_average` (no trimming: a meter that
-// dropped the darkest tenth and the brightest twentieth exposed a scene
-// otherwise here than on a host without subgroups), written as (mean, 1,
-// 0, 1) for `metered_log` in fullscreen.wgsl; zeros `histogram` in place
-// for the next frame. Each subgroup sums its bins' weights and weighted
-// logs, then the first sums the subgroups'.
+// Single-workgroup reduction: the weighted mean log2 luminance over the
+// window's share of each bin, as exposure_hist.wgsl's `cs_average`,
+// written as (mean, 1, 0, 1) for `metered_log` in fullscreen.wgsl; zeros
+// `histogram` in place for the next frame. With the whole window each
+// subgroup sums its bins' weights and weighted logs, then the first sums
+// the subgroups'; otherwise one thread takes the bins in order.
 @compute @workgroup_size(256, 1, 1)
 fn cs_average(
   @builtin(local_invocation_index) li: u32,
@@ -72,6 +73,7 @@ fn cs_average(
   @builtin(subgroup_invocation_id) sg_lane: u32,
 ) {
   let count = atomicExchange(&histogram[li], 0u);
+  window_bins[li] = count;
   let sg_id = li / sg_size;
   let num_sgs = (256u + sg_size - 1u) / sg_size;
 
@@ -92,7 +94,21 @@ fn cs_average(
     weighted += subgroupAdd(select(0.0, sg_f32[idx], idx < num_sgs));
   }
   if (li == 0u) {
-    let avg_log = select(MIN_LOG_LUM, weighted / f32(max(total, 1u)), total > 0u);
+    var avg_log = select(MIN_LOG_LUM, weighted / f32(max(total, 1u)), total > 0u);
+    let window = params.window.xy;
+    if (!meter_window_whole(window)) {
+      var taken = 0.0;
+      var weight = 0.0;
+      var below = 0.0;
+      for (var i = 0u; i < 256u; i++) {
+        let w = f32(window_bins[i]);
+        let share = meter_window_share(below, w, f32(total), window);
+        taken += share * (MIN_LOG_LUM + (f32(i) / 255.0) * LOG_RANGE);
+        weight += share;
+        below += w;
+      }
+      avg_log = select(MIN_LOG_LUM, taken / max(weight, 1e-6), weight > 0.0);
+    }
     textureStore(metered_out, vec2<i32>(0, 0), vec4<f32>(avg_log, 1.0, 0.0, 1.0));
   }
 }

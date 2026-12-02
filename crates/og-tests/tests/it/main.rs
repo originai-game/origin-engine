@@ -4,6 +4,10 @@ use og_render::wgpu as gpu_wgpu;
 #[path = "../../../../tests/gpu.rs"]
 mod gpu_tests;
 
+#[path = "../capture_png.rs"]
+mod capture_png;
+#[path = "../device_formats.rs"]
+mod device_formats;
 #[path = "../effects.rs"]
 mod effects;
 #[path = "../exposure.rs"]

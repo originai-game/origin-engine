@@ -409,14 +409,16 @@ pub struct TileChunk {
     pub animated: Vec<TileAnimation>,
 }
 
-/// A layer of tiles drawn through the sprite batch: the chunks inside the
-/// (orthographic) view, placed at `origin`, before the sprites of `layer`.
-/// The chunks are shared (`Arc`), so a frame that resubmits an unchanged
-/// layer copies no tiles.
+/// A layer of tiles drawn through the sprite batch: the chunks inside each
+/// camera's view, placed at `origin`, before the sprites of `layer`. The
+/// list and each chunk are shared (`Arc`): a frame that resubmits an
+/// unchanged layer copies no tiles, and the renderer keeps each chunk's
+/// device copy for as long as the same chunk (`Arc`) is submitted, so an
+/// edit that rebuilds one chunk uploads that chunk alone.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TileLayer {
     pub texture: TextureHandle,
-    pub chunks: std::sync::Arc<Vec<TileChunk>>,
+    pub chunks: std::sync::Arc<Vec<std::sync::Arc<TileChunk>>>,
     /// Where the layer's local origin is drawn (parallax already applied).
     pub origin: Vec3,
     /// World vectors for one local x and y unit, including parent scale,

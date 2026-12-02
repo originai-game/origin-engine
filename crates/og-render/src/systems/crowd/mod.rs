@@ -75,23 +75,24 @@ use crate::skin::{BakedClip, BakedPose, JointBox, SkinnedInstanceGpu};
 use glam::{Mat4, Vec3};
 
 /// The crowd cull (`shaders/crowd_cull.wgsl`) with the instance helpers and
-/// the shared depth pyramid test it reads.
-pub(crate) const CROWD_CULL_WGSL: &str = concat!(
+/// the shared depth pyramid test it reads; [`crowd_cull_source`] adds the
+/// level rule.
+const CROWD_CULL_WGSL: &str = concat!(
     wgsl!("instance.wgsl"),
     wgsl!("crowd_cull.wgsl"),
     wgsl!("cull_scan.wgsl"),
     wgsl!("cull_compact.wgsl"),
     wgsl!("cull_plane.wgsl"),
     wgsl!("cull_box.wgsl"),
-    wgsl!("cull_hiz.wgsl"),
-    wgsl!("lod.wgsl")
+    wgsl!("cull_hiz.wgsl")
 );
 
 pub(crate) fn crowd_cull_source(subgroup: bool) -> String {
+    let source = format!("{CROWD_CULL_WGSL}{}", crate::lod::wgsl_source());
     if subgroup {
-        crate::cull_gpu::subgroup_scan_source(CROWD_CULL_WGSL)
+        crate::cull_gpu::subgroup_scan_source(&source)
     } else {
-        CROWD_CULL_WGSL.to_string()
+        source
     }
 }
 
@@ -857,7 +858,7 @@ pub(crate) fn cpu_records(
 
 /// The system's modules for [`crate::shader_sources`]: a label and its WGSL.
 pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
-    add("crowd cull", crate::crowd::CROWD_CULL_WGSL.to_string());
+    add("crowd cull", crowd_cull_source(false));
     add("crowd bake", crate::crowd_bake_source());
 }
 

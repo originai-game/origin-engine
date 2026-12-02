@@ -128,7 +128,8 @@ fn aces(x: f32) -> f32 {
     ((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0)
 }
 
-/// tonemap.wgsl's `agx` on a grey with highlight ceiling `max_ev`.
+/// tonemap.wgsl's `agx` on a grey with highlight ceiling `max_ev` (its
+/// Punchy look's saturation leaves a grey as it is; its power does not).
 fn agx_ev(x: f32, max_ev: f32) -> f32 {
     let min_ev = -12.47393f32;
     let c = ((x.max(1e-10).log2() - min_ev) / (max_ev - min_ev)).clamp(0.0, 1.0);
@@ -136,7 +137,7 @@ fn agx_ev(x: f32, max_ev: f32) -> f32 {
     let curve =
         15.5 * x4 * x2 - 40.14 * x4 * c + 31.96 * x4 - 6.868 * x2 * c + 0.4298 * x2 + 0.1191 * c
             - 0.00232;
-    curve.max(0.0).powf(2.2).clamp(0.0, 1.0)
+    curve.max(0.0).powf(1.35).powf(2.2).clamp(0.0, 1.0)
 }
 
 fn paper_white(desc: &RenderDesc) -> f32 {

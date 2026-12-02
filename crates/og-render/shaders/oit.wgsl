@@ -100,3 +100,41 @@ fn oit_key4(draw: vec4<f32>, local: vec3<f32>) -> vec2<u32> {
   }
   return vec2<u32>(d, primitive);
 }
+
+// What a blended surface drawn outside the order-independent pass leaves
+// in the reactive target (post/reactive.rs), as it draws (`marked`) or,
+// on a device without a second colour target, from its module's cheap
+// `*_reactive` entry in a pass of its own: the share of the
+// pixel it covers (r) and the light it adds or takes away (g, Rec. 709
+// luminance, as reactive.wgsl weighs it), both kept by `max`. `c` is the
+// colour its blend draws, `blend` that blend as the particles number it:
+// 0 added (its colour times its alpha), 1 over the scene (its alpha), 2
+// taken away (as added), 3 multiplied (the scene darkened by its colour).
+fn reactive_of(c: vec4<f32>, blend: u32) -> vec4<f32> {
+  let a = clamp(c.a, 0.0, 1.0);
+  switch blend {
+    case 0u, 2u: {
+      let light = dot(max(c.rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
+      return vec4<f32>(0.0, light * a, 0.0, 0.0);
+    }
+    case 3u: {
+      return vec4<f32>(1.0 - clamp(min(c.r, min(c.g, c.b)), 0.0, 1.0), 0.0, 0.0, 0.0);
+    }
+    default: {
+      return vec4<f32>(a, 0.0, 0.0, 0.0);
+    }
+  }
+}
+
+// A fragment drawn in the main pass under TAA, where the reactive target
+// lies beside the HDR one (post/reactive.rs): its colour and its mark
+// (`reactive_of` for `blend`), which the pipeline writes as its blend asks
+// (reactive.rs `mask`). Elsewhere the mark has no target and is left.
+struct Marked {
+  @location(0) color: vec4<f32>,
+  @location(1) reactive: vec4<f32>,
+};
+
+fn marked(c: vec4<f32>, blend: u32) -> Marked {
+  return Marked(c, reactive_of(c, blend));
+}

@@ -1,5 +1,5 @@
-//! The ambient occlusion (or the screen-space GI in its place) and the
-//! contact shadows in a separate layer of its final array.
+//! The ambient occlusion (or the screen-space GI and its denoiser in its
+//! place) and the contact shadows in a separate layer of its final array.
 
 use super::*;
 use crate::post::depth_mips::DEPTH_MIPS_TARGET;
@@ -29,6 +29,15 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             g.pass(name, &["ao.raw", "lindepth", "gbuffer"], &["ao.blur"])
         }
         FramePass::AoBlur => g.pass(name, &["ao.raw", "lindepth", "gbuffer"], &["ao"]),
+        FramePass::GiDenoise => g.pass(
+            name,
+            &[ao_reads[0], "ao.raw", "gbuffer"],
+            &[if has(FramePass::AoUpsample) {
+                "ao.blur"
+            } else {
+                "ao"
+            }],
+        ),
         FramePass::AoUpsample => g.pass(name, &["ao.blur", "lindepth"], &["ao"]),
         FramePass::Contact => g.pass(name, &["lindepth", "gbuffer"], &["ao"]),
         _ => unreachable!("{p:?} is not an AO pass"),

@@ -108,7 +108,20 @@ impl QuantizedKeys {
 
     /// Lane `l` of frame `i` of a channel of `lanes` lanes (not a rotation).
     pub(crate) fn lane(&self, lanes: usize, step: bool, i: usize, l: usize) -> f32 {
-        match self.locate(i) {
+        self.lane_at(&self.locate(i), lanes, step, l)
+    }
+
+    /// Lanes `0..out.len()` of frame `i` of a channel of `lanes` lanes (not
+    /// a rotation), the frame located once.
+    pub(crate) fn lanes(&self, lanes: usize, step: bool, i: usize, out: &mut [f32]) {
+        let pos = self.locate(i);
+        for (l, v) in out.iter_mut().enumerate() {
+            *v = self.lane_at(&pos, lanes, step, l);
+        }
+    }
+
+    fn lane_at(&self, pos: &KeyPos, lanes: usize, step: bool, l: usize) -> f32 {
+        match *pos {
             KeyPos::On(k) => self.lane_of_key(k, lanes, l),
             KeyPos::Between(k, u) => {
                 let a = self.lane_of_key(k, lanes, l);

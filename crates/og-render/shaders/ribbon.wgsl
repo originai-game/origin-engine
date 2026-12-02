@@ -144,13 +144,39 @@ fn vs_strip(@builtin(vertex_index) vi: u32) -> RibbonOut {
 }
 
 @fragment
-fn fs(in: RibbonOut) -> @location(0) vec4<f32> {
-  return ribbon_fragment(in, false);
+fn fs(in: RibbonOut) -> Marked {
+  return marked(ribbon_fragment(in, false), 0u);
 }
 
 @fragment
-fn fs_alpha(in: RibbonOut) -> @location(0) vec4<f32> {
-  return ribbon_fragment(in, true);
+fn fs_alpha(in: RibbonOut) -> Marked {
+  return marked(ribbon_fragment(in, true), 1u);
+}
+
+// A strip's mark in the reactive pass (post/reactive.rs) on a device
+// without a second colour target, cheaply: its texture's and colour's
+// alpha across its width, its unlit colour's light; no effect shading
+// (oit.wgsl `reactive_of`): an added one's light, an alpha one's coverage.
+fn ribbon_mark(in: RibbonOut) -> vec4<f32> {
+  let tex = textureSample(ribbon_tex, ribbon_sampler, in.uv);
+  let e = 1.0 - abs(in.uv.y * 2.0 - 1.0);
+  var c = in.color;
+  if (in.textured > 0.5) {
+    c *= tex;
+  } else {
+    c.a *= e * e * (3.0 - 2.0 * e);
+  }
+  return c;
+}
+
+@fragment
+fn fs_reactive(in: RibbonOut) -> @location(0) vec4<f32> {
+  return reactive_of(ribbon_mark(in), 0u);
+}
+
+@fragment
+fn fs_alpha_reactive(in: RibbonOut) -> @location(0) vec4<f32> {
+  return reactive_of(ribbon_mark(in), 1u);
 }
 
 // An alpha strip in the main camera's order-independent passes (oit.rs).

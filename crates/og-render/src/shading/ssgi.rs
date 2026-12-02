@@ -14,12 +14,15 @@
 //! nothing nearer covered take the light that surface sent towards the
 //! camera on the previous frame, where it faces the pixel. That light is
 //! read from the previous frame's lit image, where the prepass velocity
-//! says the tap's pixel was then: TAA's history under TAA (so GI noise,
-//! moved per frame, is averaged by TAA's own accumulation), else a copy
-//! of the lit image the main pass leaves. Reading last frame's light
-//! makes each frame one more bounce: light converges over a few frames to
-//! many bounces, and a surface lit this frame lights its neighbours the
-//! next.
+//! says the tap's pixel was then: TAA's history under TAA, else a copy of
+//! the lit image the main pass leaves. Reading last frame's light makes
+//! each frame one more bounce: light converges over a few frames to many
+//! bounces, and a surface lit this frame lights its neighbours the next.
+//!
+//! Its few rays a pixel are noise, moved every frame; the denoiser
+//! (`post/gi_denoise.rs`, a compute pass in the AO blur's place, so a
+//! device without compute draws no screen GI) accumulates it over frames
+//! and filters it across the surface by its measured variance.
 //!
 //! The sectors' sum is the light a diffuse surface receives from what
 //! the screen shows around it: the lit passes add it times the albedo
@@ -36,6 +39,12 @@
 //! [`GI_FORMAT`] instead of the AO's R8: r the occlusion (what every lit
 //! pass reads as the AO), gba the bounce. So the lit passes read it through
 //! the effect group's AO texture and no binding is added to them.
+//!
+//! Cost: the gather's [`ScreenSpaceGlobalIllumination::rays`] ×
+//! [`ScreenSpaceGlobalIllumination::steps`] depth taps a texel at the
+//! GI's resolution, then the denoiser's reprojection and four 5 x 5
+//! iterations on the same texels. The quality presets set the resolution
+//! (half at medium, full at high) and the low preset draws none.
 
 /// The AO targets' format while the frame draws screen-space GI: r the
 /// ambient occlusion, gba the bounced light (linear, before exposure).
@@ -99,7 +108,9 @@ impl ScreenSpaceGlobalIllumination {
     /// `FxPost`'s `gi0` and `gi1` rows: (max distance, thickness,
     /// intensity, steps), (rays, the noise's frame, 1 when the
     /// previous frame's lit image is there to read, where the occlusion
-    /// comes from: 0 the rays, 1 GTAO, 2 SSAO), and `gi2`: (occlusion).
+    /// comes from: 0 the rays, 1 GTAO, 2 SSAO), and `gi2`: (occlusion;
+    /// the frame filling y, z, and w, whether the denoiser's history is
+    /// last frame's).
     pub(crate) fn rows(
         g: Option<&ScreenSpaceGlobalIllumination>,
         frame: u64,
@@ -131,10 +142,9 @@ impl ScreenSpaceGlobalIllumination {
     }
 }
 
-/// How many steps along the R2 sequence frame `frame` moves the pixels'
-/// noise (`ssgi.wgsl` `gi_noise`), so a pixel's slices, taps and sector
-/// dither over the frames TAA averages stay evenly spread; repeating
-/// every 64 frames so the f32 stays exact.
+/// The frame the pixels' noise is stepped to (`ssgi.wgsl` `gi_noise`),
+/// so a pixel's slices, taps and sector dither differ over the frames the
+/// denoiser accumulates; repeating every 64 frames so the f32 stays exact.
 pub(crate) fn noise_offset(frame: u64) -> f32 {
     (frame % 64) as f32
 }

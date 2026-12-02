@@ -1,5 +1,7 @@
 //! The AV1 decoder: rav1d (BSD-2-Clause) through its dav1d C ABI, one
-//! temporal unit in, one RGBA8 picture out.
+//! temporal unit in, one picture out: as its 8-bit 4:2:0 planes (what
+//! plays; the renderer converts them on the GPU) or as RGBA8 (the cook's
+//! poster).
 
 use crate::yuv::{self, Matrix, Plane};
 use rav1d::include::dav1d::data::Dav1dData;
@@ -12,25 +14,38 @@ use rav1d::src::lib::{
 };
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
+use std::sync::Arc;
 
 /// A decoded picture as RGBA8 rows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picture {
     pub width: u32,
     pub height: u32,
-    /// Shared with the texture it is written to, not copied.
-    pub rgba: std::sync::Arc<Vec<u8>>,
+    pub rgba: Vec<u8>,
 }
 
 /// A decoded picture as packed 8-bit 4:2:0 planes: Y (`width` x
-/// `height`), then U and V (each half the size, rounded up), BT.709
-/// limited range as the cook encodes it. The web fallback hands these to
-/// the browser (a `VideoFrame` of format I420), which converts on the GPU.
+/// `height`), then U and V (each half the size, rounded up), limited
+/// range. A packed-alpha picture (`alpha true`) is whole: twice the
+/// frame's height, the matte as luma below the colour. The native
+/// renderer uploads the planes as they are and converts them on the GPU
+/// (og-render's `write_stream_planes`); the web fallback hands them to the
+/// browser (a `VideoFrame` of format I420), which converts them as it
+/// copies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Planes {
     pub width: u32,
     pub height: u32,
     pub i420: Vec<u8>,
+    /// The colour matrix its sequence names (BT.709 unless BT.601).
+    pub matrix: Matrix,
+    pub packed_alpha: bool,
+}
+
+impl AsRef<[u8]> for Planes {
+    fn as_ref(&self) -> &[u8] {
+        &self.i420
+    }
 }
 
 /// One rav1d context.
@@ -40,6 +55,40 @@ pub struct Decoder {
     /// half, the matte as luma in its lower; [`Decoder::decode`] answers the
     /// upper half with the matte as its alpha.
     packed_alpha: bool,
+    /// The planes its pictures were written to.
+    frames: Frames,
+}
+
+/// The most picture buffers a decoder keeps: those a player's queue, the
+/// frame being shown and the one being written hold.
+const KEPT_FRAMES: usize = 8;
+
+/// A decoder's picture buffers, each written again once no picture, queue
+/// or texture holds it any more, so a playing video allocates none a frame.
+#[derive(Default)]
+struct Frames(Vec<Arc<Planes>>);
+
+impl Frames {
+    /// The place of a buffer of `len` bytes that nothing else holds: one
+    /// kept, or a new one (in place of the oldest when it keeps its most).
+    fn free(&mut self, len: usize) -> usize {
+        let free = |b: &Arc<Planes>| Arc::strong_count(b) == 1 && Arc::weak_count(b) == 0;
+        self.0.retain(|b| b.i420.len() == len || !free(b));
+        if let Some(i) = self.0.iter().position(|b| b.i420.len() == len && free(b)) {
+            return i;
+        }
+        if self.0.len() >= KEPT_FRAMES {
+            self.0.remove(0);
+        }
+        self.0.push(Arc::new(Planes {
+            width: 0,
+            height: 0,
+            i420: vec![0; len],
+            matrix: Matrix::Bt709,
+            packed_alpha: false,
+        }));
+        self.0.len() - 1
+    }
 }
 
 // SAFETY: a dav1d context is used from one thread at a time (it is owned
@@ -73,6 +122,7 @@ impl Decoder {
         Ok(Decoder {
             ctx,
             packed_alpha: false,
+            frames: Frames::default(),
         })
     }
 
@@ -90,21 +140,26 @@ impl Decoder {
         }
     }
 
-    /// Decodes one temporal unit: the picture it shows as RGBA8, or `None`
+    /// Decodes one temporal unit: the picture it shows as RGBA8 (a
+    /// packed-alpha picture's colour with its matte as alpha), or `None`
     /// for a unit that shows none.
     pub fn decode(&mut self, unit: &[u8]) -> Result<Option<Picture>, String> {
-        self.decode_with(unit, convert)
+        self.decode_with(unit, &mut convert)
     }
 
-    /// [`Decoder::decode`] as packed I420 planes, unconverted.
-    pub fn decode_i420(&mut self, unit: &[u8]) -> Result<Option<Planes>, String> {
-        self.decode_with(unit, pack)
+    /// [`Decoder::decode`] as its packed planes, unconverted, in a buffer
+    /// the decoder writes a later picture into once nothing else holds it.
+    pub fn decode_planes(&mut self, unit: &[u8]) -> Result<Option<Arc<Planes>>, String> {
+        let mut frames = std::mem::take(&mut self.frames);
+        let planes = self.decode_with(unit, &mut |pic, packed| pack(pic, packed, &mut frames));
+        self.frames = frames;
+        planes
     }
 
     fn decode_with<T>(
         &mut self,
         unit: &[u8],
-        out: fn(&Dav1dPicture, bool) -> Result<T, String>,
+        out: &mut dyn FnMut(&Dav1dPicture, bool) -> Result<T, String>,
     ) -> Result<Option<T>, String> {
         let c = self.ctx.ok_or("the decoder is closed")?;
         if unit.is_empty() {
@@ -143,7 +198,7 @@ impl Decoder {
     fn picture<T>(
         &mut self,
         c: Dav1dContext,
-        out: fn(&Dav1dPicture, bool) -> Result<T, String>,
+        out: &mut dyn FnMut(&Dav1dPicture, bool) -> Result<T, String>,
     ) -> Result<Option<T>, String> {
         let mut pic = MaybeUninit::<Dav1dPicture>::zeroed();
         // SAFETY: `c` is open; `pic` is valid to write.
@@ -197,31 +252,9 @@ fn planes(pic: &Dav1dPicture) -> Result<[Plane<'_>; 3], String> {
     ])
 }
 
-/// Packs a picture's planes row after row, without their strides' padding
-/// (a packed-alpha picture whole: the web folds it on the GPU).
-fn pack(pic: &Dav1dPicture, _: bool) -> Result<Planes, String> {
-    let [y, u, v] = planes(pic)?;
-    let (w, h) = (pic.p.w as usize, pic.p.h as usize);
-    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
-    let mut i420 = Vec::with_capacity(w * h + 2 * cw * ch);
-    for (p, cols, rows) in [(y, w, h), (u, cw, ch), (v, cw, ch)] {
-        for r in 0..rows {
-            i420.extend_from_slice(&p.data[r * p.stride..r * p.stride + cols]);
-        }
-    }
-    Ok(Planes {
-        width: w as u32,
-        height: h as u32,
-        i420,
-    })
-}
-
-fn convert(pic: &Dav1dPicture, packed_alpha: bool) -> Result<Picture, String> {
-    let (w, coded) = (pic.p.w as usize, pic.p.h as usize);
-    let h = if packed_alpha { coded / 2 } else { coded };
-    let [y, u, v] = planes(pic)?;
-    let matrix = pic
-        .seq_hdr
+/// The colour matrix a picture's sequence names.
+fn matrix(pic: &Dav1dPicture) -> Matrix {
+    pic.seq_hdr
         // SAFETY: a picture's sequence header lives as long as the picture.
         .map(|s| unsafe { s.as_ref().mtrx })
         .map_or(Matrix::Bt709, |m| {
@@ -230,9 +263,41 @@ fn convert(pic: &Dav1dPicture, packed_alpha: bool) -> Result<Picture, String> {
             } else {
                 Matrix::Bt709
             }
-        });
+        })
+}
+
+/// Packs a picture's planes row after row, without their strides' padding
+/// (a packed-alpha picture whole: the GPU folds it), into a free buffer.
+fn pack(
+    pic: &Dav1dPicture,
+    packed_alpha: bool,
+    frames: &mut Frames,
+) -> Result<Arc<Planes>, String> {
+    let [y, u, v] = planes(pic)?;
+    let (w, h) = (pic.p.w as usize, pic.p.h as usize);
+    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    let at = frames.free(w * h + 2 * cw * ch);
+    let out = Arc::get_mut(&mut frames.0[at]).expect("a free buffer is held by nothing else");
+    let mut to = 0;
+    for (p, cols, rows) in [(y, w, h), (u, cw, ch), (v, cw, ch)] {
+        for r in 0..rows {
+            out.i420[to..to + cols].copy_from_slice(&p.data[r * p.stride..r * p.stride + cols]);
+            to += cols;
+        }
+    }
+    out.width = w as u32;
+    out.height = h as u32;
+    out.matrix = matrix(pic);
+    out.packed_alpha = packed_alpha;
+    Ok(frames.0[at].clone())
+}
+
+fn convert(pic: &Dav1dPicture, packed_alpha: bool) -> Result<Picture, String> {
+    let (w, coded) = (pic.p.w as usize, pic.p.h as usize);
+    let h = if packed_alpha { coded / 2 } else { coded };
+    let [y, u, v] = planes(pic)?;
     let mut rgba = vec![0u8; w * h * 4];
-    yuv::i420_to_rgba(y, u, v, w, h, matrix, &mut rgba);
+    yuv::i420_to_rgba(y, u, v, w, h, matrix(pic), &mut rgba);
     if packed_alpha {
         // The cook packs at an even height, so the matte starts on a row
         // of its own and the colour's chroma rows end above it.
@@ -245,7 +310,7 @@ fn convert(pic: &Dav1dPicture, packed_alpha: bool) -> Result<Picture, String> {
     Ok(Picture {
         width: w as u32,
         height: h as u32,
-        rgba: std::sync::Arc::new(rgba),
+        rgba,
     })
 }
 

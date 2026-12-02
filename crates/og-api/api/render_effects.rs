@@ -135,9 +135,9 @@ pub struct AoResolution;
 
 /// How many taps depth of field gathers per pixel.
 pub enum DofQuality {
-    /// 16 taps at half resolution.
+    /// 16 taps at half resolution, their pattern filled by a 3x3 post-filter: softer bokeh for a third of the taps.
     low,
-    /// 48 taps at half resolution: rounder, smoother bokeh.
+    /// 48 taps at half resolution and the same post-filter: rounder, crisper-edged bokeh.
     high,
 }
 
@@ -359,7 +359,7 @@ pub struct PostEffects {
     pub lutIntensity: f32,
     #[og::group(
         "Colour adjustments",
-        "Applied in field order to the display colour after the tone curve and the LUT, each clamping it to 0..1 (white balance in linear light, the rest on the sRGB-encoded colour), baked with the LUT into one 32³ table."
+        "Applied in field order to the display colour after the tone curve and the LUT (white balance in linear light, the rest on the sRGB-encoded colour), baked with the LUT into one 32³ table. Those that move hue or chroma (a colour balance keeping luminosity, hue, saturation, vibrance) bring a colour they push out of 0..1 back by its chroma, keeping luminance and hue; the rest clamp each channel to 0..1."
     )]
     /// White balance: towards warm orange (positive) or cool blue (negative), Unity's Temperature divided by 100 (a von Kries scaling in LMS from a white point moved along the daylight locus); 0 is off.
     #[og::min(-1)]
@@ -390,7 +390,7 @@ pub struct PostEffects {
     /// The colour balance of the highlights (luminance above 0.5, fading in from it), as balanceShadows.
     #[og::tunable]
     pub balanceHighlights: Vector3,
-    /// The colour balance keeps each pixel's luminance, so it moves only the hue (Photoshop's Preserve Luminosity).
+    /// The colour balance keeps each pixel's luminance, so it moves only the hue (Photoshop's Preserve Luminosity), as far as the gamut allows at that luminance (black and white stay); off, the shift is added as it is (a shadow shift lifts black).
     #[og::default(true)]
     pub preserveLuminosity: bool,
     /// Turns every hue about the grey axis (red towards green at 120); 0 is off.

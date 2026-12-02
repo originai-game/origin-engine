@@ -65,7 +65,9 @@ impl Renderer {
         // irradiance and prefiltered cubes; per due capture face, the
         // frame's own cubes under the face camera's uniform.
         // With the linked lists (oit.rs) the OIT pass binds the frame's and
-        // its probes' groups again with the arena at binding 13.
+        // its probes' groups again with the arena at binding 13. Each is
+        // made once and kept while what it binds is the same
+        // (`Lights::frame_groups`).
         let oit_arena = self
             .oit
             .frame_list_layout
@@ -84,14 +86,42 @@ impl Renderer {
                             uniform: wgpu::BindingResource,
                             a: &wgpu::TextureView,
                             b: &wgpu::TextureView| {
-                let mut entries = self.frame_entries(FrameGroupParts {
-                    uniform,
-                    lights,
-                    cubes: [a, b],
-                    ssr: ssr_view,
+                let wgpu::BindingResource::Buffer(at) = &uniform else {
+                    unreachable!("a frame uniform is a buffer binding")
+                };
+                let key = (
+                    frame_bind_group.clone(),
+                    layout.clone(),
+                    (at.buffer.clone(), at.offset),
+                    [
+                        a,
+                        b,
+                        ssr_view,
+                        &self.sky.cloud_shadow.view,
+                        &self.shadows.cascade_map.array_view,
+                        &self.shadows.local_map.array_view,
+                    ]
+                    .map(Clone::clone),
+                    [
+                        lights,
+                        &self.lights.lightmaps.probe_buffer,
+                        &self.lights.caustic_grid,
+                    ]
+                    .map(Clone::clone),
+                    arena.cloned(),
+                );
+                let mut groups = self.lights.frame_groups.borrow_mut();
+                let group = groups.get_or_insert_with(key, || {
+                    let mut entries = self.frame_entries(FrameGroupParts {
+                        uniform,
+                        lights,
+                        cubes: [a, b],
+                        ssr: ssr_view,
+                    });
+                    entries.extend(arena.map(|a| a.as_entire_binding()));
+                    bind_group(&self.device, label, layout, &entries)
                 });
-                entries.extend(arena.map(|a| a.as_entire_binding()));
-                bind_group(&self.device, label, layout, &entries)
+                group.clone()
             };
             let oit_frame_group = oit_arena.map(|(layout, arena)| {
                 group_in(
@@ -105,16 +135,13 @@ impl Renderer {
             });
             let mut oit_probe_groups: Vec<wgpu::BindGroup> = Vec::new();
             let group = |k: usize, a: &wgpu::TextureView, b: &wgpu::TextureView| {
-                bind_group(
-                    &self.device,
-                    "frame (reflection probe)",
+                group_in(
                     &self.frame_layout,
-                    &self.frame_entries(FrameGroupParts {
-                        uniform: self.probes.binding(k),
-                        lights,
-                        cubes: [a, b],
-                        ssr: ssr_view,
-                    }),
+                    None,
+                    "frame (reflection probe)",
+                    self.probes.binding(k),
+                    a,
+                    b,
                 )
             };
             let probe_groups: Vec<wgpu::BindGroup> = probe_frame.active[..probe_frame.sampled]

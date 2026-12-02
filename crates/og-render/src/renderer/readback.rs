@@ -209,7 +209,8 @@ impl Renderer {
 
     /// The full variants of the lit, depth and OIT pipelines that a frame
     /// has drawn with a specialization only (pipeline_features.rs): made
-    /// here, a feature that turns on later draws without another compile.
+    /// here, a feature that turns on later draws with them while the
+    /// variant for its features compiles.
     fn warm_full_lit(&mut self) -> bool {
         use crate::deferred::Warm;
         let lit = &self.lit;
@@ -224,17 +225,10 @@ impl Renderer {
 
     /// The plain material's lit and shadow pipelines (front faces, opaque),
     /// which batches otherwise make when one first draws; true when this
-    /// call made one.
+    /// call made one. The lit one is made with every feature (the effect
+    /// shader's too) and stands for each of its variants.
     fn warm_plain_lit(&mut self) -> bool {
-        // With the effect shader when the frame puts it on every batch:
-        // the variant without it would be made for nothing.
-        let key = (
-            Side::Front.into(),
-            false,
-            false,
-            self.lit.plain_effects,
-            false,
-        );
+        let key = (Side::Front.into(), false, false, false);
         if !self.lit.pbr_pipelines.contains_key(&key) {
             let p = pbr_pipeline(
                 &self.device,
@@ -347,7 +341,7 @@ impl Renderer {
 
     /// Reads back the capture of reflection probe `id` (blocking): `None`
     /// before its first capture (or for a probe sampling a baked map),
-    /// else its face size and [`ENVIRONMENT_MAP_LEVELS`] prefiltered
+    /// else its prefiltered cube's face size and [`ENVIRONMENT_MAP_LEVELS`] prefiltered
     /// levels, each six faces of linear RGB floats (`og bake probes`).
     pub fn read_reflection_probe(&self, id: u64) -> Option<Result<ProbeCapture, String>> {
         let slot = self
@@ -355,7 +349,7 @@ impl Renderer {
             .slots
             .iter()
             .find(|s| s.id == id && s.captured.is_some())?;
-        Some(probes::read_back(&self.device, &self.queue, slot).map(|l| (slot.size, l)))
+        Some(probes::read_back(&self.device, &self.queue, slot))
     }
 
     /// The linked lists' fragment counts of the last frame (blocking;
@@ -384,6 +378,7 @@ impl Renderer {
     pub fn reset_history(&mut self) {
         self.history.taa_history = None;
         self.gi_history = None;
+        self.post.gi_denoise.reset();
         self.ssr.reset();
         self.sky.clouds_low.temporal.reset();
     }

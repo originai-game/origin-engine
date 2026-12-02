@@ -57,6 +57,7 @@ struct Stylise {
   hatching_paper: vec4<f32>,  // rgb: paper (linear); w: aerial-perspective half-distance in metres (0 off)
   wash2: vec4<f32>,           // x: the wash's dilution (0 as painted, towards 1 thinned to the paper), y: 1 with an active under- or over-scene video plate
   strokes: vec4<f32>,         // x: the brush strokes (Paint::strokes; 0 none), y: 1 when ink is bridged from MaterialStyle.outlineWidth for plate pixels only
+  jitter: vec4<f32>,          // xy: the jitter the prepass was drawn at (scene pixels, y down; `prepass_px`)
 };
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var clamp_sampler: sampler;
@@ -116,33 +117,25 @@ fn print_filter(in: VsOut, vertical: bool) -> vec4<f32> {
 
 @fragment
 fn fs_print_tone_x(in: VsOut) -> @location(0) vec4<f32> {
-  return print_filter(in, false);
+  let c = print_filter(in, false);
+  return vec4<f32>(to_output(c.rgb, in.pos.xy, true), c.a);
 }
 
 @fragment
 fn fs_print_tone_y(in: VsOut) -> @location(0) vec4<f32> {
-  return print_filter(in, true);
-}
-
-@fragment
-fn fs_print_tone_x_srgb(in: VsOut) -> @location(0) vec4<f32> {
-  let c = print_filter(in, false);
-  return vec4<f32>(srgb_encode(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0))), c.a);
-}
-
-@fragment
-fn fs_print_tone_y_srgb(in: VsOut) -> @location(0) vec4<f32> {
   let c = print_filter(in, true);
-  return vec4<f32>(srgb_encode(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0))), c.a);
+  return vec4<f32>(to_output(c.rgb, in.pos.xy, true), c.a);
 }
 
 // --- surfaces -------------------------------------------------------------
 
-// The prepass texel under logical pixel `px` (`st.screen`): the same, or
-// under TAAU, where this chain runs at the output's size, the scene pixel
-// it lies in.
+// The prepass texel under logical pixel `px` (`st.screen`): the one whose
+// sample, drawn at the jitter (`st.jitter`), lies nearest the pixel's
+// centre in the image TAA resolved, as TAA itself takes it: the same pixel,
+// or under TAAU, where this chain runs at the output's size, the scene
+// pixel round it.
 fn prepass_px(px: vec2<i32>, size: vec2<i32>) -> vec2<i32> {
-  let p = vec2<i32>((vec2<f32>(px) + 0.5) * vec2<f32>(size) * st.screen.zw);
+  let p = vec2<i32>(floor((vec2<f32>(px) + 0.5) * vec2<f32>(size) * st.screen.zw + st.jitter.xy));
   return clamp(p, vec2<i32>(0), size - 1);
 }
 
@@ -154,6 +147,26 @@ fn view_depth(px: vec2<i32>) -> f32 {
 fn normal_at(px: vec2<i32>) -> vec3<f32> {
   let size = vec2<i32>(textureDimensions(pre_normal));
   return oct_decode(textureLoad(pre_normal, prepass_px(px, size), 0).xy);
+}
+
+// The surface's facing under logical pixel `px` as the contours compare
+// it, and whether the one under `q` turns from it past `threshold`
+// (line_geometry.wgsl).
+fn facing_at(px: vec2<i32>) -> LineFacing {
+  let size = vec2<i32>(textureDimensions(pre_depth));
+  return line_facing(pre_depth, pre_normal, st.inv_proj, prepass_px(px, size));
+}
+
+fn turned_at(f: LineFacing, q: vec2<i32>, threshold: f32) -> bool {
+  let size = vec2<i32>(textureDimensions(pre_depth));
+  return line_turned(f, pre_depth, pre_normal, st.inv_proj, prepass_px(q, size), threshold);
+}
+
+// The shape's own facing under logical pixel `px` (view space,
+// line_geometry.wgsl shape_normal), without the normal maps.
+fn shape_at(px: vec2<i32>) -> vec3<f32> {
+  let size = vec2<i32>(textureDimensions(pre_depth));
+  return shape_normal(pre_depth, st.inv_proj, prepass_px(px, size));
 }
 
 // The point at view depth `d` under the logical pixel position `p`, from
@@ -716,12 +729,7 @@ fn canvas_surface(p: vec2<f32>) -> f32 {
 
 @fragment
 fn fs_paint(in: VsOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(paint(in), 1.0);
-}
-
-@fragment
-fn fs_paint_srgb(in: VsOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(srgb_encode(clamp(paint(in), vec3<f32>(0.0), vec3<f32>(1.0))), 1.0);
+  return vec4<f32>(to_output(paint(in), in.pos.xy, true), 1.0);
 }
 
 // --- watercolour -----------------------------------------------------------
@@ -976,12 +984,7 @@ fn watercolor(in: VsOut) -> vec3<f32> {
 
 @fragment
 fn fs_watercolor(in: VsOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(watercolor(in), 1.0);
-}
-
-@fragment
-fn fs_watercolor_srgb(in: VsOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(srgb_encode(clamp(watercolor(in), vec3<f32>(0.0), vec3<f32>(1.0))), 1.0);
+  return vec4<f32>(to_output(watercolor(in), in.pos.xy, true), 1.0);
 }
 
 // --- lines ---------------------------------------------------------------
@@ -1019,7 +1022,7 @@ fn depth_band(px: vec2<i32>) -> f32 {
 fn contour_at(px: vec2<i32>, r: f32) -> f32 {
   let d0 = view_depth(px);
   if (d0 >= st.ink_depth.x * 0.999) { return 0.0; }
-  let n0 = normal_at(px);
+  let f0 = facing_at(px);
   let t = line_texel(px);
   let clump = (t.y & 32u) != 0u;
   for (var i = 0; i < 4; i++) {
@@ -1032,10 +1035,10 @@ fn contour_at(px: vec2<i32>, r: f32) -> f32 {
       continue;
     }
     if (d0 / dp + d0 / dm - 2.0 < -st.ink_depth.y) { return 1.0; }
-    if (abs(dp - d0) < d0 * st.ink_depth.y * 4.0 && 1.0 - dot(normal_at(px + o), n0) > st.ink_depth.z) {
+    if (abs(dp - d0) < d0 * st.ink_depth.y * 4.0 && turned_at(f0, px + o, st.ink_depth.z)) {
       return 1.0;
     }
-    if (abs(dm - d0) < d0 * st.ink_depth.y * 4.0 && 1.0 - dot(normal_at(px - o), n0) > st.ink_depth.z) {
+    if (abs(dm - d0) < d0 * st.ink_depth.y * 4.0 && turned_at(f0, px - o, st.ink_depth.z)) {
       return 1.0;
     }
   }
@@ -1060,7 +1063,7 @@ fn clump_edge(t: vec4<u32>, d0: f32, q: vec2<i32>, d: f32) -> bool {
 fn depth_edge_at(px: vec2<i32>, r: f32) -> f32 {
   let d0 = view_depth(px);
   if (d0 >= st.ink_depth.x * 0.999) { return 0.0; }
-  let n0 = normal_at(px);
+  let f0 = facing_at(px);
   let t = line_texel(px);
   let clump = (t.y & 32u) != 0u;
   for (var i = 0; i < 8; i++) {
@@ -1075,7 +1078,7 @@ fn depth_edge_at(px: vec2<i32>, r: f32) -> f32 {
     // a plane, so a floor receding to the horizon never counts however far
     // its neighbours step.
     if (d0 / d + d0 / view_depth(2 * px - q) - 2.0 < -st.ink_depth.y) { return 1.0; }
-    if (abs(d - d0) < d0 * st.ink_depth.y * 4.0 && 1.0 - dot(normal_at(q), n0) > st.ink_depth.z) {
+    if (abs(d - d0) < d0 * st.ink_depth.y * 4.0 && turned_at(f0, q, st.ink_depth.z)) {
       return 1.0;
     }
   }
@@ -1247,15 +1250,18 @@ fn cmyk(p: vec2<f32>, surf: Surf, osurf: Surf, c: vec3<f32>, paper: vec3<f32>, r
 const BEN_DAY_REACH: f32 = 0.55;
 
 // Under a region the dots fade on surfaces turned away from the camera,
-// their normal more than about 30 to 55 degrees off the view ray (the
-// prepass's): a floor's cast shadow seen from a game camera's height keeps
-// flat ink, where dots squeezed into its few rows read as a checker. Where
-// no surface lies (the sky, a 2D scene) the dots print.
+// their face more than about 30 to 55 degrees off the view ray (the
+// shape's, shape_at, so a normal map does not speckle it): a floor's cast
+// shadow seen from a game camera's height keeps flat ink, where dots
+// squeezed into its few rows read as a checker. Where no surface lies (the
+// sky, a 2D scene) the dots print.
 fn facing(p: vec2<f32>) -> f32 {
   let px = vec2<i32>(p);
   let d = view_depth(px);
   if (!(d > 0.0 && d < st.ink_depth.x * 0.999)) { return 1.0; }
-  return smoothstep(0.6, 0.85, abs(dot(normal_at(px), view_dir(p))));
+  // The view ray in view space, where shape_at lies.
+  let ray = (transpose(st.view_rotation) * vec4<f32>(view_dir(p), 0.0)).xyz;
+  return smoothstep(0.6, 0.85, abs(dot(shape_at(px), ray)));
 }
 
 fn halftone_region(p: vec2<f32>, t: f32) -> f32 {
@@ -1462,12 +1468,7 @@ fn lines(in: VsOut) -> vec3<f32> {
 
 @fragment
 fn fs_lines(in: VsOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(lines(in), 1.0);
-}
-
-@fragment
-fn fs_lines_srgb(in: VsOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(srgb_encode(clamp(lines(in), vec3<f32>(0.0), vec3<f32>(1.0))), 1.0);
+  return vec4<f32>(to_output(lines(in), in.pos.xy, true), 1.0);
 }
 
 // --- quantize ------------------------------------------------------------
@@ -1686,6 +1687,10 @@ fn quantize(in: VsOut) -> vec3<f32> {
     }
   }
   let d = (dither_at(in.pos.xy) - 0.5) * st.quantize.z;
+  // With a palette the dither mixes its colours (palette_dither); the
+  // posterise before it steps the colour without one, so the frame is
+  // dithered once.
+  let step_d = select(d, 0.0, count > 0);
   if (st.quantize.x >= 2.0) {
     // Steps in display space, the dither spread across one step.
     let n = st.quantize.x - 1.0;
@@ -1703,20 +1708,39 @@ fn quantize(in: VsOut) -> vec3<f32> {
       let m = max(max(lin.r, lin.g), lin.b);
       let tint = srgb_encode(select(vec3<f32>(1.0), lin / m, m > 1e-6));
       let v = max(max(e.r, e.g), e.b);
-      let vq = clamp(floor(v * n + 0.5 + d) / n, 0.0, 1.0);
+      let vq = clamp(floor(v * n + 0.5 + step_d) / n, 0.0, 1.0);
       let tn = 2.0 * n;
       c = srgb_decode(vec3<f32>(vq)) * srgb_decode(floor(tint * tn + 0.5) / tn);
     } else {
-      c = srgb_decode(clamp(floor(e * n + 0.5 + d) / n, vec3<f32>(0.0), vec3<f32>(1.0)));
+      c = srgb_decode(clamp(floor(e * n + 0.5 + step_d) / n, vec3<f32>(0.0), vec3<f32>(1.0)));
     }
   }
   if (count > 0) {
-    // The nearest palette colour of the dithered colour (the dither moves
-    // it by a share of a palette step, so neighbours alternate).
-    let shifted = clamp(c + vec3<f32>(d * 0.12), vec3<f32>(0.0), vec3<f32>(1.0));
-    c = nearest_palette(shifted, count).rgb;
+    c = palette_dither(c, d, count);
   }
   return c;
+}
+
+// The palette colour a pixel of colour `c` takes under the dither offset
+// `d` (its threshold less a half, times the strength): of the two palette
+// colours round `c` in lightness (the nearest, and the nearest to `c` moved
+// as far past its lightness as the nearest lies before it, in Oklab), the
+// second where `c` lies far enough towards it, as posterise rounds a
+// channel up. So a shade between two of the palette's values alternates
+// them in the share it lies between, at any lightness and whatever the
+// palette's spacing there; the dither carries the value and never mixes a
+// hue from its complements (a grey between a warm and a cool colour of
+// one lightness takes the nearer, flat); and a colour on or near a palette
+// colour keeps that colour flat instead of scattering to unrelated ones.
+fn palette_dither(c: vec3<f32>, d: f32, count: i32) -> vec3<f32> {
+  let a = nearest_palette(c, count).rgb;
+  let la = oklab_encode(a);
+  let lc = oklab_encode(c);
+  let past = clamp(oklab_decode(vec3<f32>(2.0 * lc.x - la.x, lc.yz)), vec3<f32>(0.0), vec3<f32>(1.0));
+  let b = nearest_palette(past, count).rgb;
+  let ab = oklab_encode(b) - la;
+  let t = clamp(dot(lc - la, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
+  return select(a, b, t + d >= 0.5);
 }
 
 // Lens distortion (effects.rs `LensDistortion`): each pixel shows the image
@@ -1741,22 +1765,12 @@ fn lens(in: VsOut) -> vec3<f32> {
 
 @fragment
 fn fs_lens(in: VsOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(lens(in), 1.0);
-}
-
-@fragment
-fn fs_lens_srgb(in: VsOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(srgb_encode(clamp(lens(in), vec3<f32>(0.0), vec3<f32>(1.0))), 1.0);
+  return vec4<f32>(to_output(lens(in), in.pos.xy, true), 1.0);
 }
 
 @fragment
 fn fs_quantize(in: VsOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(quantize(in), 1.0);
-}
-
-@fragment
-fn fs_quantize_srgb(in: VsOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(srgb_encode(clamp(quantize(in), vec3<f32>(0.0), vec3<f32>(1.0))), 1.0);
+  return vec4<f32>(to_output(quantize(in), in.pos.xy, true), 1.0);
 }
 
 // --- upscale -------------------------------------------------------------
@@ -1777,10 +1791,6 @@ fn upscale(in: VsOut) -> vec3<f32> {
 
 @fragment
 fn fs_upscale(in: VsOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(upscale(in), 1.0);
+  return vec4<f32>(to_output(upscale(in), in.pos.xy, true), 1.0);
 }
 
-@fragment
-fn fs_upscale_srgb(in: VsOut) -> @location(0) vec4<f32> {
-  return vec4<f32>(srgb_encode(clamp(upscale(in), vec3<f32>(0.0), vec3<f32>(1.0))), 1.0);
-}

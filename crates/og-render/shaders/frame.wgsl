@@ -73,7 +73,7 @@ struct Frame {
   // towards the light)
   cascade_bias: array<vec4<f32>, CASCADES>,
   cascade_anchor: vec4<f32>,  // xyz: the point the cascades are nested round (shadow_fit.rs), the same in every view
-  cluster: vec4<f32>,         // x, y: clusters per pixel across and down, z, w: depth slice scale and bias (of log2 depth in perspective)
+  cluster: vec4<f32>,         // x, y: clusters per pixel across and down, z, w: depth slice scale and bias (of log2 depth in perspective); x -1 in a cube face with a light list, y and z its first reference and count (clusters.rs frame_lights)
   local_view_proj: array<mat4x4<f32>, LOCAL_SHADOW_LAYERS>,  // per layer: a spot's view or a cube face (paraboloid layers: unused)
   // The atmosphere (`AtmosphereGpu` in atmosphere.rs).
   fog_color: vec4<f32>,       // rgb: colour, w: 1 when fog is on, 2 under water (`underwater_light`: fog_height is x the surface's height, y the daylight's attenuation per metre; fog_sun.w the shafts' strength)
@@ -90,7 +90,7 @@ struct Frame {
   sky_moon_look: vec4<f32>,   // rgb: the lit moon's colour, w: phase (0 new, 0.5 full)
   time: vec4<f32>,            // x: seconds, y: tick, z: ticks per second, w: previous drawn seconds
   sky_scatter: array<vec4<f32>, 38>,  // the physical sky (sky_scatter.wgsl; [0].w 0: the gradient)
-  clouds: array<vec4<f32>, 15>,  // the clouds (clouds.rs Clouds::gpu; [3].w 0: none; [4].w 1: captured in IBL; [6..10] the clear sky's light; [10].zw, [11] their shadow; [12] to [14].xy their kind, [14].zw the high layer's place)
+  clouds: array<vec4<f32>, 47>,  // the clouds (clouds.rs Clouds::gpu; rows CLOUD_* below)
   aurora: array<vec4<f32>, 5>,  // the aurora (aurora.rs Aurora::gpu; [0].y 0: none)
   weather: vec4<f32>,         // weather_surface.wgsl: x wetness, y puddles, z snow cover, w rain ripples
   weather_look: vec4<f32>,    // rgb: snow colour, w: puddle size (m)
@@ -146,7 +146,26 @@ struct Frame {
   vol_froxel: vec4<f32>,
   // Ocean-connected coastal proximity mask (64x64 4-bit texels, water/caustics.rs shore_wet_mask).
   shore_mask: array<vec4<u32>, 128>,
+  // The material maps' level of detail (texture_grad_scale below): x the scale on their sampling gradients, y its
+  // log2; 1 and 0 but in the main camera's own copy under a temporal upscale (frame_uniform.rs texture_lod).
+  texture_lod: vec4<f32>,
+  // The physical sky's air between the eye and the scene (aerial.wgsl): x 0 none, 1 every surface takes it itself,
+  // 2 the air's volume pass takes it for the opaque surfaces (aerial.rs); y the most samples a surface's own march takes.
+  aerial: vec4<f32>,
 };
+
+// What the material maps' sampling gradients are scaled by (material_stochastic.wgsl, the terrain's layers): under
+// a temporal upscale the scene is drawn smaller than the history it resolves into, and its maps are read at the
+// level the output's pixels need, as the jittered history resolves that detail. 1 otherwise; the casters' modules
+// define it 1 (shadow_pass.wgsl).
+fn texture_grad_scale() -> f32 {
+  return frame.texture_lod.x;
+}
+
+// texture_grad_scale as a level bias, for the samples that take implicit gradients (the scattered copies' maps).
+fn texture_lod_bias() -> f32 {
+  return frame.texture_lod.y;
+}
 
 // The unit world direction of the view ray through `ndc` (the view's own in orthographic). From the view's rotation
 // and projection alone: unprojecting a near and a far point through inv_view_proj rounds both at the camera's
@@ -192,9 +211,10 @@ fn params_moved(stamp: u32) -> bool {
 // share of the lobe the screen resolved, a that share. A storage texture, so it takes none of the lit pipelines'
 // sixteen texture slots.
 @group(0) @binding(11) var ssr_tex: texture_storage_2d<rgba16float, read>;
-// The clouds' shadow (clouds/shadow.rs, cloud_shadow_bake.wgsl): how much of the sun's beam the layer lets through,
-// over one period of the cloud field. A storage texture as the reflections are, read by lighting.wgsl `cloud_shadow`.
-@group(0) @binding(12) var cloud_shadow_map: texture_storage_2d<r32float, read>;
+// The clouds' shadow (clouds/shadow.rs, cloud_shadow_bake.wgsl): how much of the sun's beam each layer lets through
+// (the array's layers: low, middle, high), over one period of the cloud field. A storage texture as the reflections
+// are, read by `cloud_through`.
+@group(0) @binding(12) var cloud_shadow_map: texture_storage_2d_array<r32float, read>;
 
 // The radiance a surface at `p` drawn at fragment `clip` reflects:
 // `prefiltered` (the probes, the probe GI and the environment) with the
@@ -273,7 +293,16 @@ fn ambient_light_level(n: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
   return mix(env, probe, probe_weight(p));
 }
 
-// The environment reflected along `r` at `p` at prefiltered level `mip`:
+// The prefiltered level holding perceptual roughness `roughness`: r (2 - r)
+// of the last level (og-render-data's ibl.rs prefilter_lod, the mapping
+// every prefiltered cube is baked with).
+fn prefilter_lod(roughness: f32) -> f32 {
+  let r = saturate(roughness);
+  return r * (2.0 - r) * frame.params.y;
+}
+
+// The environment reflected along `r` at `p` at prefiltered level `mip`
+// (prefilter_lod of its roughness):
 // with a probe its box-projected capture blended with the environment.
 // Where the environment is looked up for the ray from `eye` along unit
 // `dir`: along it, or on a grounded dome (three.js GroundedSkybox) from the
@@ -315,6 +344,84 @@ fn reflectivity_bits(roughness: f32, metalness: f32) -> f32 {
   return round((1.0 - clamp(roughness, 0.0, 1.0)) * 255.0) + 256.0 * round(clamp(metalness, 0.0, 1.0) * 255.0);
 }
 
+// The clouds' block (clouds.rs `Clouds::gpu`), by row. Global rows:
+// x 1 when drawn, y the planet's radius, z and w the sun's and the sky's
+// dimming by the cover (Clouds::light, which the scene's light carries).
+const CLOUD_ON: u32 = 0u;
+// rgb the albedo, w the detail.
+const CLOUD_LOOK: u32 = 1u;
+// A lightning flash inside the clouds: xyz where (frame coordinates), w how bright.
+const CLOUD_FLASH: u32 = 2u;
+// x the scale (a quarter of the field's period), y 1 when the live sky
+// captures the clouds into the image-based light, z the clouds' life
+// phase (the clock over Clouds::lifetime), w 1 when they live and die.
+const CLOUD_FIELD: u32 = 3u;
+// Four rows of the clear sky's light: overhead, then level towards the
+// key's bearing, away from it and across; [CLOUD_CLEAR].w the sea-level
+// height of world y 0, the other three's w the light from under the horizon.
+const CLOUD_CLEAR: u32 = 4u;
+// Their shadow (clouds/shadow.rs): xy the ray's run per metre it rises, z
+// the shadow maps' side (0: none on the world), w its strength.
+const CLOUD_SHADOW: u32 = 8u;
+// x 1 when the baked maps hold the frame's clouds, y the march's steps a
+// layer, z 1 for the fine detail and light march (RenderQuality), w the
+// rain shafts' steps.
+const CLOUD_MARCH: u32 = 9u;
+// 1 for each layer drawn: x the low, y the middle, z the high; w the
+// lowest volumetric layer drawn (0 or 1; -1 none).
+const CLOUD_LAYERS: u32 = 10u;
+// The volumetric layers' blocks, CLOUD_LAYER_ROWS each (low, middle):
+//   +0 coverage, density, base, thickness;
+//   +1 xy the layer's place in its field under the eye, zw what is added
+//      to a world point's xz for its place (the drift: wind and salt);
+//   +2 xy the shear (horizontal metres per metre up), z the second
+//      kind's share, w the rain;
+//   +3 x the world height of its tallest clouds' tops, yz the rain's run
+//      per metre it falls;
+//   +4 xy its waves: whole waves across the wind to the field's period;
+//   +5..+9 its kind's numbers (cloud_kind), +10..+14 its second kind's.
+const CLOUD_LAYER: u32 = 11u;
+const CLOUD_LAYER_ROWS: u32 = 15u;
+// The high layer's block: +0 coverage, optical depth, altitude, the second
+// kind's share; +1 as a volumetric layer's +1; +2 xy the wind's heading as
+// a whole-number turn of the field (clouds_cirrus.wgsl); +3, +4 its two
+// kinds' numbers: the weights of its fibres, its veil and its ripples, and
+// its halo.
+const CLOUD_HIGH: u32 = 41u;
+// The key's samples from a point of cloud (clouds_light.wgsl
+// cloud_key_depth, RenderQuality): x how many, y the first's length (m), z
+// how much longer each is than the last, w their reach (m).
+const CLOUD_LIGHT: u32 = 46u;
+
+// A row of volumetric layer `layer`'s block.
+fn cloud_row(layer: u32, k: u32) -> vec4<f32> {
+  return frame.clouds[CLOUD_LAYER + layer * CLOUD_LAYER_ROWS + k];
+}
+
+fn clouds_on() -> bool {
+  return frame.clouds[CLOUD_ON].x > 0.5;
+}
+
+// Whether layer `layer` (0 low, 1 middle, 2 high) is drawn.
+fn cloud_layer_on(layer: u32) -> bool {
+  return frame.clouds[CLOUD_LAYERS][layer] > 0.5;
+}
+
+// The lowest volumetric layer drawn: the one whose base the sky's far deck,
+// the air under the clouds and the eye's place among them follow.
+fn cloud_lowest() -> u32 {
+  return u32(max(frame.clouds[CLOUD_LAYERS].w, 0.0));
+}
+
+// How much of the sky the volumetric layers cover, the most of the two.
+fn cloud_cover() -> f32 {
+  var cover = 0.0;
+  for (var l = 0u; l < 2u; l++) {
+    if (cloud_layer_on(l)) { cover = max(cover, cloud_row(l, 0u).x); }
+  }
+  return cover;
+}
+
 // Signed world height, including a floating origin: world y 0 need not
 // be sea level. Planar reflections (`drawn.z == 2u`) evaluate sky and clouds
 // from the mirror plane's world height (`origin.w`) so a reflected camera
@@ -324,42 +431,56 @@ fn cloud_viewer() -> f32 {
 }
 
 fn cloud_layer_active() -> bool {
-  let c = frame.clouds;
-  return c[3].w > 0.5 && c[0].x > 0.0 && c[0].y > 0.0 && c[0].w > 0.0;
+  return clouds_on() && frame.clouds[CLOUD_LAYERS].w >= 0.0;
 }
 
-// World height (metres) of the active volumetric layer's top for its CloudKind.
+// World height (metres) of the lowest volumetric layer's tallest tops.
 fn cloud_active_top() -> f32 {
-  let c = frame.clouds;
-  return c[0].z + c[0].w * max(c[12].y, 0.1);
+  return cloud_row(cloud_lowest(), 3u).x;
 }
 
-// Smooth 0..1 transition as the viewer rises from below the cloud base into
-// and above the active cloud layer, removing discontinuities at y == base.
+// Smooth 0..1 transition as the viewer rises from below the lowest layer's
+// base into and above it, removing discontinuities at y == base.
 fn cloud_above_factor() -> f32 {
   if (!cloud_layer_active()) { return 0.0; }
-  let c = frame.clouds;
-  let active_thick = c[0].w * max(c[12].y, 0.1);
+  let base = cloud_row(cloud_lowest(), 0u).z;
+  let active_thick = max(cloud_active_top() - base, 1.0);
   let pad = min(active_thick * 0.15, 120.0);
-  return smoothstep(c[0].z - pad, c[0].z + active_thick * 0.45, cloud_viewer());
+  return smoothstep(base - pad, base + active_thick * 0.45, cloud_viewer());
 }
 
-// Smooth 0..1 transition across [base, active_top] for a world height `world_y`.
+// Smooth 0..1 transition across the lowest layer's [base, top] for a world height `world_y`.
 fn cloud_over_top_factor(world_y: f32) -> f32 {
   if (!cloud_layer_active()) { return 0.0; }
-  let c = frame.clouds;
-  return smoothstep(c[0].z, cloud_active_top(), world_y);
+  return smoothstep(cloud_row(cloud_lowest(), 0u).z, cloud_active_top(), world_y);
 }
 
 // Multiplier restoring direct sunlight dimmed by an overcast cover
-// (`Clouds::light_scene`, `frame.clouds[4].y`) as a surface rises above the
-// active cloud layer. Returns 1.0 below the cloud base.
+// (`Clouds::light_scene`, CLOUD_ON.z) as a surface rises above the
+// lowest layer. Returns 1.0 below its base.
 fn sun_cloud_restore(p: vec3<f32>) -> f32 {
-  let c = frame.clouds;
-  if (!cloud_layer_active() || c[4].y >= 0.999) { return 1.0; }
+  let dim = frame.clouds[CLOUD_ON].z;
+  if (!cloud_layer_active() || dim >= 0.999) { return 1.0; }
   let above = cloud_over_top_factor(p.y + frame.origin.y);
   if (above <= 0.0) { return 1.0; }
-  return mix(1.0, 1.0 / max(c[4].y, 9.1e-4), above);
+  return mix(1.0, 1.0 / max(dim, 9.1e-4), above);
+}
+
+// How much of the sun's beam layer `layer` (0 low, 1 middle, 2 high) lets
+// through along the baked ray that leaves it at its field point `at` (in
+// metres; clouds/shadow.rs): its shadow map between texels. The maps tile.
+// Read only where they hold a bake (CLOUD_SHADOW.z, CLOUD_MARCH.x).
+fn cloud_through(layer: u32, at: vec2<f32>) -> f32 {
+  let side = i32(textureDimensions(cloud_shadow_map).x);
+  let texel = at / (4.0 * frame.clouds[CLOUD_FIELD].x) * f32(side) - 0.5;
+  let cell = floor(texel);
+  let f = texel - cell;
+  let a = ((vec2<i32>(cell) % side) + side) % side;
+  let b = (a + 1) % side;
+  return mix(
+    mix(textureLoad(cloud_shadow_map, a, layer).r, textureLoad(cloud_shadow_map, vec2<i32>(b.x, a.y), layer).r, f.x),
+    mix(textureLoad(cloud_shadow_map, vec2<i32>(a.x, b.y), layer).r, textureLoad(cloud_shadow_map, b, layer).r, f.x),
+    f.y);
 }
 
 fn sun_radiance_at(p: vec3<f32>) -> vec3<f32> {

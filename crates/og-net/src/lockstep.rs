@@ -59,15 +59,18 @@
 //!   before its departure, so all agree on that tick.
 //! - **Hashes.** Each peer hashes its world after every confirmed tick
 //!   ([`crate::state::Snapshot::shared_hash`]: everything but the peer's
-//!   own session) and keeps the snapshot; every `hashEveryTicks` ticks it sends
-//!   the hashes since its last batch. The first tick whose hashes differ is
-//!   the first divergent tick, exactly: og.Desync, and both peers ask each
-//!   other for their snapshot of that tick, whose component-level diff
+//!   own session); every `hashEveryTicks` ticks it sends the hashes since its
+//!   last batch. It keeps a snapshot only where one is needed: in rollback
+//!   every tick's (a rewind returns to it), in lockstep each batch's last
+//!   tick's. The first tick whose hashes differ is the first divergent
+//!   tick, exactly: og.Desync, and both peers ask each other for their
+//!   first snapshot kept at or after it (that tick's in rollback, its
+//!   batch's last in lockstep), whose component-level diff
 //!   ([`crate::state::diff`]) is the probe's `desync` dump. Only the first
 //!   desync of a session is reported.
 //!
 //! The machine never touches a world and reads no clock: og-runtime gives
-//! it snapshots and hashes, restores what [`Gate::Restore`] and
+//! it snapshots and hashes ([`TickWorld`]), restores what [`Gate::Restore`] and
 //! [`Gate::Rewind`] hand back and applies [`Lockstep::input`] to
 //! og.PlayerInput.
 
@@ -254,19 +257,37 @@ impl Run {
 /// The first desync of the session.
 #[derive(Clone, Debug)]
 struct Desync {
+    /// The first divergent tick (by the hashes).
     tick: u64,
     peer: u32,
     local_hash: u64,
     remote_hash: u64,
-    local: Rc<Vec<u8>>,
+    /// The snapshot the diff compares: this peer's first kept one at or
+    /// after `tick` (its tick and bytes), once it is final.
+    local: Option<(u64, Rc<Vec<u8>>)>,
     remote: Option<Vec<u8>>,
     diff: Option<Value>,
 }
 
+/// The world after a tick, as [`Lockstep::after_tick`] reads it: the hash
+/// alone on most ticks, the snapshot too only where one is kept (each tick
+/// a rollback may return to, and each hash batch's last tick, for a desync's
+/// diff).
+pub trait TickWorld {
+    /// The world's shared hash ([`crate::state::shared_hash`] of its
+    /// snapshot); no snapshot is kept.
+    fn hash(&mut self) -> u64;
+    /// The world's snapshot and its shared hash.
+    fn snapshot(&mut self) -> (u64, Vec<u8>);
+}
+
 /// How many of its own past inputs a peer keeps for a newcomer.
 const KEEP_OWN: u64 = 256;
-/// The most per-tick snapshots kept waiting for the other peers' hashes.
+/// The most per-tick hashes kept waiting for the other peers' hashes.
 const MAX_KEPT: usize = 2048;
+/// The most snapshots kept with them, for a desync's diff (past it the
+/// oldest goes, and a desync there is diffed at the next one kept).
+const MAX_KEPT_SNAPSHOTS: usize = 64;
 /// The most of its own inputs one input message carries.
 const MAX_RESEND: u64 = 64;
 /// The final worlds' hashes kept for [`Lockstep::final_hash`].
@@ -278,6 +299,9 @@ const CONFIRM_AHEAD: u64 = 4096;
 /// A message to send: to one peer or all, its data, and whether the room
 /// may drop or reorder it (input messages, which the next one repeats).
 pub type Out = (Option<u32>, Value, bool);
+
+/// A world's hash at a tick, with its snapshot where one was kept.
+type Kept = (u64, Option<Rc<Vec<u8>>>);
 
 /// One engine's lockstep.
 #[derive(Debug, Default)]
@@ -319,16 +343,18 @@ pub struct Lockstep {
     hashed: u64,
     /// The world before each tick from `hashed` on: (hash, snapshot) of
     /// the world at that tick, this process's own. A snapshot is taken
-    /// once and shared with `mine`, a rewind and a desync.
-    ring: IdMap<u64, (u64, Rc<Vec<u8>>)>,
+    /// (in rollback every tick, in lockstep each hash batch's last) once
+    /// and shared with `mine`, a rewind and a desync.
+    ring: IdMap<u64, Kept>,
     /// The first tick that ran with an input that turned out wrong.
     rewind_to: Option<u64>,
     /// Per other peer, the tick it has every input through (its ack).
     acks: IdMap<u32, u64>,
     rollbacks: u64,
     resimulated: u64,
-    /// This peer's hash and snapshot by tick, until every peer compared.
-    mine: IdMap<u64, (u64, Rc<Vec<u8>>)>,
+    /// This peer's hash by tick, with the snapshot where one was kept,
+    /// until every peer compared.
+    mine: IdMap<u64, Kept>,
     /// Other peers' hashes by tick, until compared.
     theirs: IdMap<u32, IdMap<u64, u64>>,
     /// The last tick compared with each peer.
@@ -538,6 +564,15 @@ mod tests {
         fn restore(&mut self, b: &[u8]) {
             self.tick = u64::from_le_bytes(b[..8].try_into().unwrap());
             self.state = u64::from_le_bytes(b[8..16].try_into().unwrap());
+        }
+    }
+
+    impl TickWorld for World {
+        fn hash(&mut self) -> u64 {
+            self.state
+        }
+        fn snapshot(&mut self) -> (u64, Vec<u8>) {
+            (self.state, self.bytes())
         }
     }
 
@@ -775,8 +810,7 @@ mod tests {
                 }
                 p.world.state = state;
                 p.world.tick += 1;
-                let w = p.world.clone();
-                p.ls.after_tick(p.world.tick, &mut || (w.state, w.bytes()));
+                p.ls.after_tick(p.world.tick, &mut p.world);
                 taken += 1;
             }
             self.route();

@@ -5,14 +5,14 @@ use og_render::{
     FrameStats, ParticleSimulation, RenderDesc, RenderScene, RenderTarget, Renderer, RgbaImage,
 };
 use og_tests::fx_scenes as fx;
-use og_tests::harness::save;
-use og_tests::scenes;
+use og_tests::harness::pixels::save;
+use og_tests::registry;
 
 fn small() -> RenderDesc {
     RenderDesc {
         width: 320,
         height: 180,
-        ..scenes::base_desc()
+        ..registry::default_desc()
     }
 }
 

@@ -273,33 +273,23 @@ pub(crate) fn text_glyphs(
     shift: f32,
     color: [f32; 4],
 ) -> Vec<og_render::TextGlyph> {
-    let mut out = Vec::new();
     let glyphs = rs.scene.ui.glyphs.clone();
     let mut atlas = glyphs.lock().unwrap_or_else(|e| e.into_inner());
-    let style = og_text::layout::Style {
-        family,
-        size: TEXT_EM_PX,
-        wrap: false,
-        align: if shift >= 0.75 {
-            og_text::layout::Alignment::End
-        } else if shift >= 0.25 {
-            og_text::layout::Alignment::Center
-        } else {
-            og_text::layout::Alignment::Start
-        },
-        ..Default::default()
-    };
     let ink = [color[0], color[1], color[2]].map(og_core::color::linear_to_srgb);
-    og_text::strike::text_glyphs(
-        &mut rs.text_strikes,
-        &mut rs.ui_faces.collection,
-        &mut atlas,
-        &mut rs.text_layout,
-        text,
-        &style,
-        shift,
-        ink,
-        &mut out,
-    );
-    out
+    // The list of a text drawn again (a nameplate, a number still floating)
+    // is the one made when it first showed.
+    rs.text_cache
+        .glyphs(
+            &mut rs.text_strikes,
+            &mut rs.ui_faces.collection,
+            &mut atlas,
+            &mut rs.text_layout,
+            family,
+            text,
+            TEXT_EM_PX,
+            shift,
+            ink,
+        )
+        .0
+        .to_vec()
 }

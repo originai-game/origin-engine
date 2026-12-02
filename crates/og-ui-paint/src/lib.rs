@@ -11,7 +11,11 @@
 //! a glyph quad is resolved against its font's pages then (its first page
 //! with the glyph), and the quads draw in runs of one page each, in the
 //! arena's order, where the UI's layer lies among the overlay's runs
-//! (og-render's `OverlayFrame::ui_at`).
+//! (og-render's `OverlayFrame::ui_at`). A paint that only moved
+//! transforms and opacities of the uploaded one
+//! ([`og_draw::paint::Paint::same_quads_as`]) writes those tables and the
+//! quads whose opacity moved, and resolves nothing. A quad's colour is
+//! drawn at its entry of [`og_draw::paint::Paint::alphas`].
 //!
 //! A raster quad ([`PaintKind::Raster`]) reads the glyph atlas
 //! ([`og_draw::glyphs::Atlas`]), whose pages are textures here: one made
@@ -22,7 +26,9 @@
 //! group's quads draw into a layer of its own (innermost first, a nested
 //! group's composite in its parent's), [`FilterRunner`] runs its blur and
 //! drop shadows over it, and its composite quad ([`PaintKind::Group`])
-//! reads the result where it lands. A backdrop group ends the pass it is
+//! reads the result where it lands; a filter group whose quads stayed as
+//! they were keeps its result across frames
+//! ([`PaintRenderer::record_groups`]). A backdrop group ends the pass it is
 //! drawn in where it stands: what is under it (the target as drawn so
 //! far, or its group's layer) is captured, blurred and colour-filtered,
 //! and its composite draws that under the element. Every layer and
@@ -147,8 +153,10 @@ struct GroupLayer {
     /// Programmable blend mode (`Overlay`, `SoftLight`, `ColorDodge`) when
     /// this filter group composites over the target using a shader blend pass.
     prog_blend: Option<og_draw::ui::UiBlend>,
-    /// The GPU instance index of this group's composite quad in `self.gpu`.
+    /// The GPU instance index of this group's composite quad in `self.gpu`,
+    /// and the end of the instances it holds (a backdrop's: the next).
     quad_inst: u32,
+    end_inst: u32,
     rect: [i32; 4],
     /// Alignment unit (power of two device px) required by the blur pyramid.
     unit: i32,
@@ -178,6 +186,12 @@ struct Fx {
     results: Vec<Option<wgpu::BindGroup>>,
     views: Vec<Option<wgpu::TextureView>>,
     binds: Vec<(wgpu::TextureView, wgpu::BindGroup)>,
+    /// Each filter group whose result still shows what it holds: drawn
+    /// and filtered since its quads, the tables they read and its target
+    /// last changed ([`PaintRenderer::record_groups`] keeps it), and what
+    /// each was drawn from ([`PaintRenderer::print`]).
+    kept: Vec<bool>,
+    prints: Vec<u64>,
 }
 
 /// What the main draw's backdrops read: the target itself (its view,
@@ -329,6 +343,15 @@ pub struct PaintRenderer {
     transforms: DataTexture,
     group: Option<wgpu::BindGroup>,
     uploaded: Option<Uploaded>,
+    /// The serial of the paint whose quads are uploaded
+    /// ([`Paint::same_quads_as`]), and the transforms and opacities as
+    /// last written.
+    quads_of: Option<u64>,
+    transform_rows: Vec<[f32; 8]>,
+    alphas: Vec<f32>,
+    /// The four-colour borders' first stops and opacities, which their
+    /// stops' rows are drawn times.
+    stop_fades: Vec<(u32, f32)>,
     /// The icon table uploaded (its address and length).
     icons: (usize, usize),
     /// The glyph atlas's pages by tier, what binds one, and the atlas
@@ -574,6 +597,15 @@ fn filter_of(
     }
 }
 
+/// Instance `g` of quad `q` at the opacity `fade` of its entry of
+/// [`Paint::alphas`]: its colour's alpha, and a border's side colour's.
+fn faded(g: &mut PaintGpu, q: &og_draw::paint::PaintQuad, fade: f32) {
+    g.color[3] = q.color[3] * fade;
+    if q.kind == PaintKind::Border as u32 {
+        g.uv[3] = q.uv[3] * fade;
+    }
+}
+
 /// Writes `rows` to `buffer`, growing it (to the next power of two)
 /// when they do not fit; whether it grew.
 fn write<T: Pod>(
@@ -764,6 +796,10 @@ impl PaintRenderer {
             ),
             group: None,
             uploaded: None,
+            quads_of: None,
+            transform_rows: Vec::new(),
+            alphas: Vec::new(),
+            stop_fades: Vec::new(),
             icons: (0, 0),
             glyph_pages: Default::default(),
             glyph_sides: [0; 3],
@@ -805,13 +841,17 @@ impl PaintRenderer {
                 results: Vec::new(),
                 views: Vec::new(),
                 binds: Vec::new(),
+                kept: Vec::new(),
+                prints: Vec::new(),
             }),
         }
     }
 
     /// Uploads `paint` for an output of `width`×`height` device pixels
     /// and the plots of `glyphs` whose pixels changed, when it or the
-    /// target changed since the last upload, and the frame uniform.
+    /// target changed since the last upload (only its transforms,
+    /// opacities and the quads they fade when it shares the uploaded
+    /// one's quads), and the frame uniform.
     #[allow(clippy::too_many_arguments)]
     pub fn upload(
         &mut self,
@@ -855,7 +895,20 @@ impl PaintRenderer {
         if self.uploaded == Some(now) {
             return;
         }
+        // The same target and quads as uploaded, only its transforms and
+        // opacities moved: those tables and the quads they fade.
+        let same_quads = self.uploaded.is_some_and(|u| {
+            Uploaded {
+                generation: now.generation,
+                ..u
+            } == now
+        }) && paint.same_quads_as.is_some()
+            && paint.same_quads_as == self.quads_of;
         self.uploaded = Some(now);
+        if same_quads && self.retable(device, queue, paint) {
+            return;
+        }
+        self.quads_of = (paint.serial != 0).then(|| paint.same_quads_as.unwrap_or(paint.serial));
         self.resolve(paint, texture, scale);
         for m in 1..4 {
             if self.used_blends[m] {
@@ -876,6 +929,59 @@ impl PaintRenderer {
             "ui paint quads fs",
             &self.gpu,
         );
+        grew |= self.write_tables(device, queue, paint);
+        if let Some(icons) = &paint.icons {
+            let at = (icons.as_ptr() as usize, icons.len());
+            if at != self.icons {
+                self.icons = at;
+                grew |= write(device, queue, &mut self.segments, "ui paint icons", icons);
+            }
+        }
+        if grew {
+            self.group = Some(self.group0(device, &self.uniform));
+        }
+        self.upload_layers(device, queue, scale);
+        // A filter group keeps its drawn result when it is drawn from what
+        // the last one was: the same layer and filter, the same instances
+        // and the same tables they read. Every other is drawn again.
+        let prints: Vec<u64> = (0..self.layers.len()).map(|k| self.print(k)).collect();
+        let fx = self.fx.get_mut();
+        let kept = (0..prints.len())
+            .map(|k| fx.kept.get(k) == Some(&true) && fx.prints.get(k) == Some(&prints[k]))
+            .collect();
+        fx.kept = kept;
+        fx.prints = prints;
+    }
+
+    /// What filter group `k`'s drawn result is made from, hashed: its
+    /// layer, filter and material, its instances and what they bind, and
+    /// the tables they read.
+    fn print(&self, k: usize) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let l = &self.layers[k];
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        if l.backdrop {
+            return 0;
+        }
+        l.rect.hash(&mut h);
+        (l.level, l.unit, self.scale.to_bits()).hash(&mut h);
+        format!("{:?}{:?}", l.filter, l.material).hash(&mut h);
+        let span = l.quad_inst as usize + 1..l.end_inst as usize;
+        bytemuck::cast_slice::<PaintGpu, u8>(&self.gpu[span.clone()]).hash(&mut h);
+        format!("{:?}", &self.binds[span.clone()]).hash(&mut h);
+        self.blends[span].hash(&mut h);
+        bytemuck::cast_slice::<[f32; 4], u8>(&self.gradient_rows).hash(&mut h);
+        bytemuck::cast_slice::<[f32; 4], u8>(&self.stop_rows).hash(&mut h);
+        bytemuck::cast_slice::<[f32; 8], u8>(&self.transform_rows).hash(&mut h);
+        h.finish()
+    }
+
+    /// Writes what `paint`'s quads read beside them: its gradients, colour
+    /// matrices and rounded clips (with their transforms' inverses), its
+    /// stops (a four-colour border's at its opacity) and its transforms.
+    /// Whether a buffer was made again.
+    fn write_tables(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, paint: &Paint) -> bool {
+        let mut grew = false;
         self.gradient_rows.clear();
         let inverse = |xf: u32| {
             let [a, b, c, d, e, f, _, _] = paint
@@ -942,6 +1048,13 @@ impl PaintRenderer {
             self.stop_rows.push(s.color);
             self.stop_rows.push([s.offset, 0.0, 0.0, 0.0]);
         }
+        for &(first, fade) in &self.stop_fades {
+            for side in 0..4 {
+                if let Some(row) = self.stop_rows.get_mut(2 * (first + side) as usize) {
+                    row[3] *= fade;
+                }
+            }
+        }
         grew |= write(
             device,
             queue,
@@ -961,17 +1074,112 @@ impl PaintRenderer {
             "ui paint transforms",
             bytemuck::cast_slice(transforms),
         );
-        if let Some(icons) = &paint.icons {
-            let at = (icons.as_ptr() as usize, icons.len());
-            if at != self.icons {
-                self.icons = at;
-                grew |= write(device, queue, &mut self.segments, "ui paint icons", icons);
+        self.transform_rows.clone_from(&paint.transforms);
+        self.alphas.clone_from(&paint.alphas);
+        grew
+    }
+
+    /// Uploads a paint whose quads are the uploaded ones' and whose
+    /// transforms and opacities alone moved ([`Paint::same_quads_as`]):
+    /// those tables, and the quads whose opacity moved. A group whose
+    /// layer that leaves where it was keeps its drawn result unless what
+    /// it holds faded. False, writing nothing, when a moved transform
+    /// places a group's layer or a backdrop (the whole paint is resolved
+    /// again).
+    fn retable(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, paint: &Paint) -> bool {
+        if paint.quads.len() + 1 != self.at.len()
+            || paint.transforms.len() != self.transform_rows.len()
+            || paint.alphas.len() != self.alphas.len()
+        {
+            return false;
+        }
+        let moved: Vec<bool> = paint
+            .transforms
+            .iter()
+            .zip(&self.transform_rows)
+            .map(|(a, b)| a != b)
+            .collect();
+        let moved_at = |xf: u32| moved.get(xf as usize).copied().unwrap_or(false);
+        if moved.iter().any(|&m| m)
+            && paint.groups.iter().any(|g| {
+                g.backdrop
+                    || moved_at(g.xf)
+                    || paint.quads[g.quad as usize + 1..g.end as usize]
+                        .iter()
+                        .any(|q| moved_at(q.xf))
+            })
+        {
+            return false;
+        }
+        // The quads whose opacity moved, as runs of instances.
+        let mut dirty: Vec<Range<u32>> = Vec::new();
+        let mut stops = false;
+        for (i, q) in paint.quads.iter().enumerate() {
+            let k = q.alpha as usize;
+            let fade = paint.alphas.get(k).copied().unwrap_or(1.0);
+            if self.alphas.get(k).is_none_or(|&was| was == fade) {
+                continue;
+            }
+            let (a, b) = (self.at[i], self.at[i + 1]);
+            for g in &mut self.gpu[a as usize..b as usize] {
+                faded(g, q, fade);
+            }
+            if q.kind == PaintKind::Border as u32 && q.b & og_draw::paint::BORDER_FOUR_COLORS != 0 {
+                stops = true;
+            }
+            match dirty.last_mut() {
+                Some(r) if r.end == a => r.end = b,
+                _ if a < b => dirty.push(a..b),
+                _ => {}
             }
         }
-        if grew {
-            self.group = Some(self.group0(device, &self.uniform));
+        if stops {
+            self.stop_fades.clear();
+            for q in &paint.quads {
+                if q.kind == PaintKind::Border as u32
+                    && q.b & og_draw::paint::BORDER_FOUR_COLORS != 0
+                {
+                    let fade = paint.alphas.get(q.alpha as usize).copied().unwrap_or(1.0);
+                    self.stop_fades.push((q.a, fade));
+                }
+            }
         }
-        self.upload_layers(device, queue, scale);
+        // A filter group whose quads faded draws its layer again; nothing
+        // in one moved (checked above).
+        {
+            let fx = self.fx.get_mut();
+            for (k, l) in self.layers.iter().enumerate() {
+                if l.backdrop {
+                    continue;
+                }
+                let end = l.end_inst;
+                if dirty
+                    .iter()
+                    .any(|r| r.start < end && l.quad_inst + 1 < r.end)
+                    && let Some(kept) = fx.kept.get_mut(k)
+                {
+                    *kept = false;
+                }
+            }
+        }
+        let texel = std::mem::size_of::<PaintGpu>();
+        for r in &dirty {
+            let rows = &self.gpu[r.start as usize..r.end as usize];
+            let bytes: &[u8] = bytemuck::cast_slice(rows);
+            self.quads
+                .write(queue, r.start * (texel / 16) as u32, bytes);
+            og_gpu::traffic::write_buffer(
+                queue,
+                &self.quads_fs,
+                u64::from(r.start) * texel as u64,
+                bytes,
+            );
+        }
+        if self.write_tables(device, queue, paint) {
+            self.group = Some(self.group0(device, &self.uniform));
+            self.upload_layers(device, queue, self.scale);
+        }
+        true
     }
 
     /// Group 0 of a pass whose frame uniform is `uniform`.
@@ -1108,9 +1316,11 @@ impl PaintRenderer {
                         &self.glyph_sampler,
                         [0.0; 4],
                     );
+                    // sprite.wgsl's params: a colour page's w of -1 decodes
+                    // its premultiplied sRGB texels (`color_glyph`).
                     let params = match tier {
                         GlyphTier::Coverage => None,
-                        GlyphTier::Color => Some([0.0, side as f32, side as f32, 0.0]),
+                        GlyphTier::Color => Some([0.0, side as f32, side as f32, -1.0]),
                         GlyphTier::Field => {
                             Some([og_draw::glyphs::FIELD_RANGE, side as f32, side as f32, 0.0])
                         }
@@ -1182,9 +1392,14 @@ impl PaintRenderer {
         self.layer_of.clear();
         self.layer_of.resize(paint.groups.len(), None);
         self.order.clear();
+        self.stop_fades.clear();
         self.missing = 0;
         for (i, q) in paint.quads.iter().enumerate() {
             self.at.push(self.gpu.len() as u32);
+            let fade = paint.alphas.get(q.alpha as usize).copied().unwrap_or(1.0);
+            if q.kind == PaintKind::Border as u32 && q.b & og_draw::paint::BORDER_FOUR_COLORS != 0 {
+                self.stop_fades.push((q.a, fade));
+            }
             let blend_raw = og_draw::paint::unpack_blend(q.blend);
             let fx_flags = og_draw::paint::unpack_fx(q.blend);
             let blend = if og_draw::paint::PaintBlend::is_programmable(blend_raw) {
@@ -1228,6 +1443,7 @@ impl PaintRenderer {
                     fx_flags,
                 ],
             };
+            faded(&mut g, q, fade);
             if q.kind == PaintKind::Line as u32 {
                 let from = self.gpu.len();
                 self.segments_of(q, &paint.points, g);
@@ -1264,9 +1480,10 @@ impl PaintRenderer {
                 g.uv = [q.uv[0] / s, q.uv[1] / s, q.uv[2] / s, q.uv[3] / s];
                 // Carry `bg-clip-text` gradient index + 1 in `w[0]`.
                 g.w[0] = q.wipe[0];
-                if q.a == 0 {
-                    // Precompute Skia's 3-bit preblend luminance row on the CPU
-                    // (g.k[2] is unread by raster glyph shaders).
+                if q.a != GlyphTier::Color as u32 {
+                    // Skia's 3-bit preblend luminance row, which a coverage
+                    // raster's and a distance field's coverage both go
+                    // through (g.k[2], the page, is bound, not read).
                     g.k[2] = preblend_row([q.color[0], q.color[1], q.color[2]]);
                 }
                 wants = Some(PaintBind::Glyphs(q.a as u8, q.b as u16));
@@ -1353,6 +1570,8 @@ impl PaintRenderer {
                     material: group.material,
                     prog_blend,
                     quad_inst,
+                    // Its quads' end, once they are resolved.
+                    end_inst: quad_inst + 1,
                     rect,
                     unit,
                     level,
@@ -1370,6 +1589,12 @@ impl PaintRenderer {
             self.blends.push(blend);
         }
         self.at.push(self.gpu.len() as u32);
+        for (g, k) in paint.groups.iter().zip(&self.layer_of) {
+            if let Some(k) = *k {
+                let end = (g.end as usize).min(paint.quads.len());
+                self.layers[k].end_inst = self.at[end].max(self.layers[k].quad_inst + 1);
+            }
+        }
         self.main = self.steps(paint, 0..paint.quads.len());
     }
 
@@ -1774,11 +1999,45 @@ impl PaintRenderer {
     /// Draws each filter group's layer, innermost first, and runs its
     /// filter over it, so its composite reads the result; a backdrop in a
     /// group reads that group's layer as drawn so far. Runs every frame
-    /// before the main draw (it frees the last frame's filter targets).
-    /// Returns the draws.
+    /// before the main draw (it frees the last frame's filter targets but
+    /// the results it keeps). A filter group's result is kept while what
+    /// it holds is as it was drawn (no upload changed its quads or the
+    /// tables they read, and every group in it is kept) and its material,
+    /// if any, reads no time and is the shader it was drawn with: its
+    /// layer is neither drawn nor filtered again. Returns the draws.
     pub fn record_groups(&self, encoder: &mut dyn Passes, cx: &GroupCx<'_>) -> u32 {
         let mut fx = self.fx.borrow_mut();
         fx.filters.begin();
+        let n = self.layers.len();
+        fx.kept.resize(n, false);
+        fx.results.resize(n, None);
+        fx.views.resize(n, None);
+        // Innermost first, so a group sees whether the ones in it keep.
+        for &k in &self.order {
+            let l = &self.layers[k];
+            let still = l.material.is_none_or(|m| {
+                cx.materials
+                    .get(m.shader.index())
+                    .is_some_and(|s| !s.code.contains("time") && fx.materials.drawn_with(s, m))
+            });
+            let inner_kept = self.layers.iter().enumerate().all(|(j, inner)| {
+                inner.backdrop
+                    || j == k
+                    || !(l.quad_inst < inner.quad_inst && inner.quad_inst < l.end_inst)
+                    || fx.kept[j]
+            });
+            let keep = fx.kept[k] && still && inner_kept && fx.results[k].is_some();
+            fx.kept[k] = keep;
+        }
+        for k in 0..n {
+            if !fx.kept[k] || self.layers[k].backdrop {
+                fx.kept[k] = false;
+                fx.results[k] = None;
+                fx.views[k] = None;
+            } else if let Some(view) = fx.views[k].clone() {
+                fx.filters.hold(&view);
+            }
+        }
         // A result's binding lives as long as its target.
         let Fx {
             filters,
@@ -1791,10 +2050,6 @@ impl PaintRenderer {
                 || materials.holds(v)
                 || self.targets.iter().flatten().any(|t| t.view == *v)
         });
-        fx.results.clear();
-        fx.results.resize(self.layers.len(), None);
-        fx.views.clear();
-        fx.views.resize(self.layers.len(), None);
         let mut draws = 0;
         let Some(normal) = self.layer_pipelines[0].get() else {
             return 0;
@@ -1806,6 +2061,9 @@ impl PaintRenderer {
             self.layer_pipelines[3].get().unwrap_or(normal),
         ];
         for &k in &self.order {
+            if fx.kept[k] {
+                continue;
+            }
             let (Some(target), Some(Some(group0))) = (&self.targets[k], self.layer_groups.get(k))
             else {
                 continue;
@@ -1831,6 +2089,9 @@ impl PaintRenderer {
                 &l.filter,
                 Source::Drawn(&target.view, l.level),
             );
+            // Kept from the next frame on, if it drew.
+            let drew = fx.results[k].is_some();
+            fx.kept[k] = drew;
         }
         draws
     }

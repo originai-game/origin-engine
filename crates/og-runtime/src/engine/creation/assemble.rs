@@ -2,8 +2,11 @@
 
 use super::*;
 
-/// Declaration order, then `after`/`before`: among the systems whose
-/// predecessors have all been placed, the earliest declared goes next.
+/// Phase, then declaration order, then `after`/`before`: among the systems
+/// whose predecessors have all been placed, the earliest declared update
+/// system goes next, else the earliest declared late one. So every update
+/// system comes first; a constraint that would run an update system after a
+/// late one is refused.
 pub(super) fn order(systems: &[SystemDecl]) -> Result<Vec<usize>, String> {
     let index: BTreeMap<&str, usize> = og_core::sort::map(
         systems
@@ -35,11 +38,20 @@ pub(super) fn order(systems: &[SystemDecl]) -> Result<Vec<usize>, String> {
             preds[j].insert(i);
         }
     }
+    for (i, p) in preds.iter().enumerate() {
+        if let Some(&j) = p.iter().find(|&&j| systems[j].late && !systems[i].late) {
+            return Err(format!(
+                "system '{}' runs in the update phase, after '{}', which runs late (after og.physics): give '{}' phase \"late\" too, or drop the constraint",
+                systems[i].name, systems[j].name, systems[i].name
+            ));
+        }
+    }
     let mut placed = vec![false; systems.len()];
     let mut out = Vec::with_capacity(systems.len());
     while out.len() < systems.len() {
         let next = (0..systems.len())
-            .find(|&i| !placed[i] && preds[i].iter().all(|&p| placed[p]))
+            .filter(|&i| !placed[i] && preds[i].iter().all(|&p| placed[p]))
+            .min_by_key(|&i| (systems[i].late, i))
             .ok_or_else(|| {
                 let stuck: Vec<&str> = (0..systems.len())
                     .filter(|&i| !placed[i])
@@ -51,6 +63,27 @@ pub(super) fn order(systems: &[SystemDecl]) -> Result<Vec<usize>, String> {
         out.push(next);
     }
     Ok(out)
+}
+
+/// Schedules game system `index` (its SystemEntry) on `world`, with its run
+/// condition when it has one.
+fn schedule_system(
+    world: &mut World,
+    engine_id: u32,
+    desc: SystemDesc,
+    index: usize,
+    conditional: bool,
+) -> Result<(), String> {
+    let added = if conditional {
+        world.add_system_if(
+            desc,
+            move |ctx| run_condition(engine_id, index, ctx),
+            move |ctx| run_system(engine_id, index, ctx),
+        )
+    } else {
+        world.add_system(desc, move |ctx| run_system(engine_id, index, ctx))
+    };
+    added.map_err(err)
 }
 
 /// A world assembled from a game's declarations, with the runtime's view of
@@ -94,8 +127,8 @@ pub(super) const REGISTERED_BY_MODULES: &[&str] = &[
 
 /// Builds a world from game `game` and every declaration so far: the
 /// engine's records (IDL order), the game's records (declaration order), the
-/// probe (which registers `og.Input`), then the systems (declared order with
-/// `after`/`before`).
+/// probe (which registers `og.Input`), then the systems (phase, declared
+/// order and `after`/`before`).
 pub(crate) fn assemble(
     game: u32,
     seed: Option<u32>,
@@ -297,7 +330,8 @@ pub(crate) fn assemble(
     }
 
     // The modules' systems before the game's (physics' collider recording,
-    // the UI's begin), then the game's, then the modules' after them. Every
+    // the UI's begin), then the game's update systems, then the modules'
+    // after them, the game's late systems among those after og.physics. Every
     // module is mounted from here, by the registry's lists (FRONT, MIDDLE,
     // BACK): their order is the order its systems run in, written out there.
     let (physics, actions) = super::modules::mount_front(&mut world, engine_id, profile)?;
@@ -383,7 +417,13 @@ pub(crate) fn assemble(
             }
         }
     }
+    // The engine wasm modules holding the records the game names, asked of
+    // the host now so they are in place before its first tick rather than
+    // loaded at their first call (presentation only, as world::needs).
+    crate::world::needs::fetch(&split_modules(&ours, profile));
     let mut systems = Vec::new();
+    // The late phase's systems, scheduled after og.physics by mount_back.
+    let mut late = Vec::new();
     for i in order(&systems_decl)? {
         let s = &systems_decl[i];
         let is_component = |t: &Token| t.kind == "component";
@@ -445,15 +485,12 @@ pub(crate) fn assemble(
             }),
         };
         let index = systems.len();
-        let added = match s.condition {
-            Some(_) => world.add_system_if(
-                desc,
-                move |ctx| run_condition(engine_id, index, ctx),
-                move |ctx| run_system(engine_id, index, ctx),
-            ),
-            None => world.add_system(desc, move |ctx| run_system(engine_id, index, ctx)),
-        };
-        added.map_err(err)?;
+        let conditional = s.condition.is_some();
+        if s.late {
+            late.push((desc, index, conditional));
+        } else {
+            schedule_system(&mut world, engine_id, desc, index, conditional)?;
+        }
         systems.push(SystemEntry {
             name: s.name.clone(),
             callback: s.run,
@@ -553,6 +590,12 @@ pub(crate) fn assemble(
         actions,
         &feel,
         &feel_records,
+        |world| {
+            for (desc, index, conditional) in late {
+                schedule_system(world, engine_id, desc, index, conditional)?;
+            }
+            Ok(())
+        },
     )?;
     super::feel::install_back(&mut world, &feel, &feel_records)?;
     for name in lazy_named {
@@ -575,6 +618,26 @@ pub(crate) fn assemble(
         feel,
         feel_records,
     })
+}
+
+/// The split engine modules whose code runs once a world holds records
+/// `names` (the IDL's `split`, og_api's `RECORDS`); `physics` brings the
+/// simulation of `profile`, `physics2d` or `physics3d`, as the cook's
+/// `modules` lines do.
+fn split_modules(names: &BTreeSet<String>, profile: u32) -> Vec<String> {
+    let mut out: BTreeSet<&'static str> = og_api::host::RECORDS
+        .iter()
+        .filter(|d| names.contains(d.schema))
+        .flat_map(|d| d.split.iter().copied())
+        .collect();
+    if out.contains("physics") {
+        out.insert(if profile == og_physics::PROFILE_2D {
+            "physics2d"
+        } else {
+            "physics3d"
+        });
+    }
+    out.into_iter().map(String::from).collect()
 }
 
 /// Every record name game `g` declares it uses: its resources and what its

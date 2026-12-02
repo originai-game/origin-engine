@@ -17,6 +17,7 @@ use glam::{Mat4, Vec3, Vec4};
 
 use crate::ShadowMap;
 use crate::deferred::{self, Deferred, Sampled};
+use std::sync::Mutex;
 
 /// The largest half side of the map's square, in metres: it covers the
 /// ground out to this far from the dome's ground point (less when the dome
@@ -46,8 +47,9 @@ pub(crate) fn wanted(scene: &crate::RenderScene) -> bool {
 /// and their layouts, all made when first used; and the maps, made by the
 /// first frame that grounds an environment whose ground takes shadows.
 pub(crate) struct GroundCatcher {
-    /// The sky pipeline's group 2: the openness.
-    pub(crate) layout: wgpu::BindGroupLayout,
+    /// The sky pipeline's group 2: the cloud pass's clouds and the
+    /// openness.
+    layout: wgpu::BindGroupLayout,
     pub(crate) pipeline: Sampled<wgpu::RenderPipeline>,
     bake_layout: wgpu::BindGroupLayout,
     bake: Deferred<wgpu::RenderPipeline>,
@@ -61,8 +63,8 @@ pub(crate) struct GroundMaps {
     uniform: wgpu::Buffer,
     open: wgpu::TextureView,
     bake_group: wgpu::BindGroup,
-    /// The sky pipeline's group 2.
-    pub(crate) group: wgpu::BindGroup,
+    /// The sky pipeline's group 2 over the clouds it was last made with.
+    group: Mutex<Option<(wgpu::TextureView, wgpu::BindGroup)>>,
     /// What the heights were last drawn from (`ground_key`; `None`: not
     /// drawn yet).
     pub(crate) key: Option<u64>,
@@ -77,7 +79,10 @@ impl GroundCatcher {
         use crate::gpu::layout::texture_entry;
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sky ground"),
-            entries: &[texture_entry(0, true, wgpu::TextureViewDimension::D2)],
+            entries: &[
+                texture_entry(0, true, wgpu::TextureViewDimension::D2),
+                texture_entry(8, true, wgpu::TextureViewDimension::D2),
+            ],
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("sky ground"),
@@ -219,20 +224,42 @@ impl GroundCatcher {
                 uniform.as_entire_binding(),
             ],
         );
-        let group = crate::bind_group(
-            device,
-            "sky ground",
-            &self.layout,
-            &[wgpu::BindingResource::TextureView(&open)],
-        );
         self.maps = Some(GroundMaps {
             heights,
             uniform,
             open,
             bake_group,
-            group,
+            group: Mutex::new(None),
             key: None,
         });
+    }
+
+    /// The sky pipeline's group 2 once the maps are made: `clouds`, the
+    /// cloud pass's target (a placeholder in a frame without it, whose
+    /// clouds are off), and the openness.
+    pub(crate) fn group(
+        &self,
+        device: &wgpu::Device,
+        clouds: &wgpu::TextureView,
+    ) -> Option<wgpu::BindGroup> {
+        let m = self.maps.as_ref()?;
+        let mut group = m.group.lock().expect("sky ground group");
+        if let Some((made, g)) = &*group
+            && made == clouds
+        {
+            return Some(g.clone());
+        }
+        let g = crate::volumetric::bind_at(
+            device,
+            "sky ground",
+            &self.layout,
+            &[
+                (0, wgpu::BindingResource::TextureView(clouds)),
+                (8, wgpu::BindingResource::TextureView(&m.open)),
+            ],
+        );
+        *group = Some((clouds.clone(), g.clone()));
+        Some(g)
     }
 
     /// The bake's uniform for `g` (written with the frame's).

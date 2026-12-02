@@ -4,9 +4,9 @@
 //!
 //! A map is prefiltered ahead of time (og-cook's environment declaration, or
 //! [`bake`] with the `bake` feature): a cube whose level `m` is the
-//! radiance GGX-prefiltered at roughness `m / (ENVIRONMENT_MAP_LEVELS - 1)`
-//! (level 0 the radiance itself), the convention of the procedural sky's
-//! own prefiltered cube, in RGB9E5; and the diffuse irradiance as nine
+//! radiance GGX-prefiltered at roughness [`crate::ibl::prefilter_roughness`]
+//! `(m)` (level 0 the radiance itself), the convention of the procedural
+//! sky's own prefiltered cube, in RGB9E5; and the diffuse irradiance as nine
 //! spherical-harmonic coefficients. When a frame sets one
 //! ([`crate::RenderScene::environment_map`]) the IBL passes copy it, turned
 //! and scaled, into the renderer's own sky, irradiance and prefiltered
@@ -14,7 +14,7 @@
 //! based light reads the map unchanged.
 
 /// Levels of a cooked environment map: the procedural sky's prefiltered
-/// cube's, so level `m` holds roughness `m / (ENVIRONMENT_MAP_LEVELS - 1)`.
+/// cube's, so level `m` holds roughness [`crate::ibl::prefilter_roughness`]`(m)`.
 pub const ENVIRONMENT_MAP_LEVELS: u32 = crate::ibl::PREFILTER_MIPS;
 
 /// The smallest and largest face size of an environment map's level 0.
@@ -326,7 +326,7 @@ fn window_irradiance(coefficients: [[f32; 3]; 9]) -> [[f32; 3]; 9] {
 /// An equirectangular HDR image the renderer prefilters itself, on the GPU
 /// when the map is uploaded ([`crate::RenderScene::add_environment_equirect`]:
 /// uncooked environments loaded at run time). The same levels as a cooked
-/// map's (level `m` GGX-prefiltered at roughness `m / 4`, by the passes the
+/// map's (level `m` GGX-prefiltered at roughness [`crate::ibl::prefilter_roughness`]`(m)`, by the passes the
 /// procedural sky's own prefilter runs), in RGBA16F instead of RGB9E5.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnvironmentEquirect {
@@ -467,8 +467,9 @@ pub mod bake {
     /// A cube map with its own prefiltered mip chain (cmgen's, IBLBaker's,
     /// the glTF IBL sampler's): `levels[k]` holds six faces of
     /// `max(1, size >> k)` texels in [`CubeFaces`]'s layout, the radiance
-    /// GGX-prefiltered at roughness `k / (levels.len() - 1)` (level 0 the
-    /// radiance itself).
+    /// GGX-prefiltered at the roughness `r` with `k / (levels.len() - 1) =
+    /// r (2 - r)` (cmgen's and [`crate::ibl::prefilter_lod`]'s mapping;
+    /// level 0 the radiance itself).
     pub struct PrefilteredCube<'a> {
         /// Level 0's face size.
         pub size: u32,
@@ -817,7 +818,8 @@ pub mod bake {
     }
 
     /// Bakes `src` into a prefiltered map: level 0 the radiance at
-    /// `desc.size`, level `m` GGX-prefiltered at roughness `m / 4`, and the
+    /// `desc.size`, level `m` GGX-prefiltered at roughness
+    /// [`crate::ibl::prefilter_roughness`]`(m)`, and the
     /// irradiance projected from level 0 onto order-2 harmonics (each
     /// texel weighted by its solid angle) and convolved with the cosine lobe.
     pub fn bake(src: &Equirect, desc: &BakeDesc) -> Result<EnvironmentMapData, String> {
@@ -881,12 +883,14 @@ pub mod bake {
     }
 
     /// A map from a cube's own prefiltered levels, without filtering them
-    /// again: level `m` of the map (roughness `m / 4`) reads the source at
-    /// lod `m / 4 * (levels - 1)`, trilinearly between its two nearest
-    /// levels, at each texel's centre, turned by `desc.rotation_degrees`
-    /// and times `desc.intensity`; a level whose lod is a whole level of
-    /// the source's size, unturned, is copied texel for texel (so a chain
-    /// of five levels from `desc.size` is taken exactly). The irradiance
+    /// again: level `m` of the map reads the source at lod
+    /// `m / (ENVIRONMENT_MAP_LEVELS - 1) * (levels - 1)` (the same
+    /// roughness, both chains sharing one mapping), trilinearly between its
+    /// two nearest levels, at each texel's centre, turned by
+    /// `desc.rotation_degrees` and times `desc.intensity`; a level whose
+    /// lod is a whole level of the source's size, unturned, is copied texel
+    /// for texel (so a chain of [`ENVIRONMENT_MAP_LEVELS`] levels from
+    /// `desc.size` is taken exactly). The irradiance
     /// is projected from level 0 as [`bake`]'s. `desc.size` is the source's
     /// level 0 size and `desc.samples` is not used.
     pub fn from_prefiltered(
@@ -1005,7 +1009,7 @@ pub mod bake {
             .collect();
         for level in 1..ENVIRONMENT_MAP_LEVELS {
             let n = size >> level;
-            let roughness = level as f32 / (ENVIRONMENT_MAP_LEVELS - 1) as f32;
+            let roughness = crate::ibl::prefilter_roughness(level);
             let faces = per_face(|face| {
                 let mut out = Vec::with_capacity((n * n) as usize);
                 for j in 0..n {

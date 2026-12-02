@@ -82,7 +82,7 @@ impl Lockstep {
             && m < tick
         {
             match self.ring.get(&m) {
-                Some((_, bytes)) => {
+                Some((_, Some(bytes))) => {
                     self.rollbacks += 1;
                     // The ticks from m run again: what they ran with goes,
                     // so an input arriving meanwhile marks nothing stale.
@@ -92,7 +92,7 @@ impl Lockstep {
                         tick: m,
                     };
                 }
-                None => self.notes.push(format!(
+                _ => self.notes.push(format!(
                     "lockstep: no snapshot of tick {m} to roll back to (the ring holds {:?}); the worlds will differ",
                     self.ring.keys().next()
                 )),
@@ -121,15 +121,22 @@ impl Lockstep {
                 .collect();
             if !newcomers.is_empty() {
                 // A newcomer gets a confirmed world: this one when every
-                // tick run so far is, else the last final snapshot.
-                let (at, bytes) = if self.confirmed + 1 >= tick && self.rewind_to.is_none() {
-                    (tick, Rc::new(snapshot()))
+                // tick run so far is, else the last final snapshot (the
+                // ring's base: in rollback, where a tick runs unconfirmed,
+                // every ring entry has one; without one the newcomers wait
+                // for the next boundary).
+                let world = if self.confirmed + 1 >= tick && self.rewind_to.is_none() {
+                    Some((tick, Rc::new(snapshot())))
                 } else {
-                    let (t, (_, b)) = self.ring.iter().next().expect("the ring's base");
-                    (*t, b.clone())
+                    self.ring
+                        .iter()
+                        .next()
+                        .and_then(|(t, (_, b))| Some((*t, b.clone()?)))
                 };
-                for p in newcomers {
-                    self.admit(p, tick, at, &bytes);
+                if let Some((at, bytes)) = world {
+                    for p in newcomers {
+                        self.admit(p, tick, at, &bytes);
+                    }
                 }
             }
         }
@@ -307,9 +314,11 @@ impl Lockstep {
 
     /// After tick `tick_after - 1` ran (the world's tick is `tick_after`):
     /// on a tick run for the first time, this peer's input for the tick
-    /// `inputDelayTicks` on; then the world's hash and snapshot (`hash` gives
-    /// both), kept for a rollback, and the hashes of every tick now final.
-    pub fn after_tick(&mut self, tick_after: u64, hash: &mut dyn FnMut() -> (u64, Vec<u8>)) {
+    /// `inputDelayTicks` on; then the world's hash (from `world`), with its
+    /// snapshot where one is kept: in rollback every tick's, for a rewind;
+    /// in lockstep only each hash batch's last tick's, for a desync's diff.
+    /// Then the hashes of every tick now final.
+    pub fn after_tick(&mut self, tick_after: u64, world: &mut dyn TickWorld) {
         let Some(run) = &self.run else { return };
         let ran = tick_after.saturating_sub(1);
         let (delay, every, rollback) = (run.delay, run.hash_every, run.max_prediction > 0);
@@ -327,9 +336,11 @@ impl Lockstep {
             self.own.retain(|t, _| *t >= keep_own);
             self.send_inputs(None);
         }
-        if every > 0 || rollback {
-            let (hash, bytes) = hash();
-            self.ring.insert(tick_after, (hash, Rc::new(bytes)));
+        if rollback || (every > 0 && tick_after.is_multiple_of(every)) {
+            let (hash, bytes) = world.snapshot();
+            self.ring.insert(tick_after, (hash, Some(Rc::new(bytes))));
+        } else if every > 0 {
+            self.ring.insert(tick_after, (world.hash(), None));
         }
         self.advance_confirmed();
         // Every tick whose world is final now: confirmed, run with its
@@ -353,6 +364,9 @@ impl Lockstep {
             if self.finals.len() > KEEP_FINALS {
                 let first = *self.finals.keys().next().expect("non-empty");
                 self.finals.remove(&first);
+            }
+            if let Some(s) = &snapshot {
+                self.keep_for_desync(h, s);
             }
             self.mine.insert(h, (hv, snapshot));
             self.batch.push(json!(hex(hv)));
@@ -406,11 +420,45 @@ impl Lockstep {
             let first = *self.mine.keys().next().expect("non-empty");
             self.mine.remove(&first);
         }
+        // Past the cap the oldest snapshots go, but not the one a desync's
+        // diff compares (the other peer asks for it).
+        let mut kept = self.mine.values().filter(|(_, s)| s.is_some()).count();
+        if kept > MAX_KEPT_SNAPSHOTS {
+            let diffed = self.desync.as_ref().and_then(|d| {
+                self.mine
+                    .range(d.tick..)
+                    .find(|(_, (_, s))| s.is_some())
+                    .map(|(t, _)| *t)
+            });
+            for (t, (_, s)) in self.mine.iter_mut() {
+                if kept <= MAX_KEPT_SNAPSHOTS {
+                    break;
+                }
+                if Some(*t) != diffed && s.take().is_some() {
+                    kept -= 1;
+                }
+            }
+        }
+    }
+
+    /// A pending desync's diff takes the first snapshot kept at or after
+    /// its tick: `snapshot`, of final tick `h`.
+    fn keep_for_desync(&mut self, h: u64, snapshot: &Rc<Vec<u8>>) {
+        if let Some(d) = self.desync.as_mut()
+            && d.local.is_none()
+            && h >= d.tick
+        {
+            d.local = Some((h, snapshot.clone()));
+            let peer = d.peer;
+            self.out
+                .push((Some(peer), json!({ "k": "snap?", "t": h }), false));
+        }
     }
 
     /// The probe's `desync` dump: the first divergent tick, the hashes and
-    /// the component-level diff of the two snapshots (`null` before any
-    /// desync).
+    /// the component-level diff of the two snapshots of `snapshotTick`, the
+    /// first tick at or after it whose snapshot is kept (in lockstep its
+    /// hash batch's last; `null` before any desync).
     pub fn dump(&self) -> Value {
         let Some(d) = &self.desync else {
             return json!({
@@ -424,12 +472,21 @@ impl Lockstep {
                 .as_ref()
                 .and_then(|r| r.seat_of(peer, d.tick).or_else(|| r.open_seat(peer)))
         };
+        let at = d.local.as_ref().map(|(t, _)| *t);
+        let pending = match at {
+            Some(t) => format!("waiting for peer {}'s snapshot of tick {t}", d.peer),
+            None => format!(
+                "waiting for this peer's first snapshot kept at or after tick {}",
+                d.tick
+            ),
+        };
         json!({
             "desync": true,
             "tick": d.tick,
+            "snapshotTick": at,
             "local": { "peer": self.me, "player": self.me.and_then(player), "hash": hex(d.local_hash) },
             "remote": { "peer": d.peer, "player": player(d.peer), "hash": hex(d.remote_hash) },
-            "diff": d.diff.clone().unwrap_or_else(|| json!({ "pending": format!("waiting for peer {}'s snapshot of tick {}", d.peer, d.tick) })),
+            "diff": d.diff.clone().unwrap_or_else(|| json!({ "pending": pending })),
         })
     }
 
@@ -457,7 +514,7 @@ impl Lockstep {
             "predictedTicks": run.map(|_| self.frontier.saturating_sub(1).saturating_sub(self.confirmed)),
             "rollbacks": self.rollbacks,
             "resimulatedTicks": self.resimulated,
-            "snapshotBytes": self.ring.values().map(|(_, b)| b.len()).sum::<usize>(),
+            "snapshotBytes": self.ring.values().filter_map(|(_, b)| b.as_ref()).map(|b| b.len()).sum::<usize>(),
             "stalled": self.silent,
             "drops": self.drops,
             "compared": self.compared.iter().map(|(p, t)| json!({ "peer": p, "tick": t })).collect::<Vec<_>>(),

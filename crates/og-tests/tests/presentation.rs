@@ -8,7 +8,7 @@
 //! frame differs.
 
 use og_render::{RenderError, RenderScene, RenderTarget, Renderer, RgbaImage};
-use og_tests::scenes;
+use og_tests::registry;
 
 /// `frames` frames of `scene` (TAA's history, as the reference harness
 /// draws), the last read back.
@@ -28,7 +28,7 @@ fn draw(renderer: &mut Renderer, scene: &RenderScene, frames: u32) -> RgbaImage 
 #[test]
 #[ignore = "requires GPU"]
 fn a_renderer_made_again_after_a_lost_device_draws_the_same_frame() {
-    let mut g = scenes::build("materials").expect("scene");
+    let mut g = registry::build("materials").expect("scene");
     let mut renderer = Renderer::new_blocking(&g.desc).expect("renderer");
     let before = draw(&mut renderer, &g.scene, g.frames);
     assert!(renderer.lost().is_none());
@@ -79,7 +79,7 @@ fn gi_reference_captures_are_pure_and_preserve_display_history() {
     let desc = og_render::RenderDesc {
         width: 320,
         height: 180,
-        ..scenes::base_desc()
+        ..registry::default_desc()
     };
     let mut renderer = Renderer::new_blocking(&desc).expect("renderer");
     renderer

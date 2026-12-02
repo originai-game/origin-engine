@@ -306,36 +306,40 @@ fn cascade_shadow_lookup(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) -
 }
 
 // How much of the sun's beam the clouds over `p` (frame coordinates) let
-// through: the map of one period of the cloud field (cloud_shadow_bake.wgsl),
-// read where the ray from `p` to the sun leaves the layer's base. The
+// through: each layer's map of one period of the cloud field
+// (cloud_shadow_bake.wgsl), read where the ray from `p` to the sun leaves
+// that layer's base (frame.wgsl `cloud_through`), their product. The
 // clouds stand over the world and go with the wind, and so do their
-// shadows: `p`'s place in the world less the wind's offset is its place in
-// the noise (clouds_shape.wgsl), the same from every camera. frame.clouds[10].zw is the ray's run per
-// metre it rises, [11].x the map's side (0: no map, all open) and [11].y
-// how much of the shadow falls (Clouds::shadows), its transmittance on the
-// scene's sun as Clouds::light has dimmed it by what a closing deck hides.
-// Past the cascades as within them: a cloud's shadow reaches the horizon.
+// shadows: `p`'s place in the world and the layer's drift (its wind) are
+// its place in the layer's field (clouds_shape.wgsl), the same from every
+// camera. CLOUD_SHADOW: the ray's run per metre it rises, the maps' side
+// (0: no shadow on the world) and how much of the shadow falls
+// (Clouds::shadows), its transmittance on the scene's sun as Clouds::light
+// has dimmed it by what a closing deck hides. Past the cascades as within
+// them: a cloud's shadow reaches the horizon.
 fn cloud_shadow(p: vec3<f32>) -> f32 {
   let c = frame.clouds;
-  let side = i32(c[11].x);
-  if (side == 0) { return 1.0; }
+  let row = c[CLOUD_SHADOW];
+  if (row.z < 0.5) { return 1.0; }
   let y = p.y + frame.origin.y;
-  let top = cloud_active_top();
-  if (y >= top) { return 1.0; }
-  let at = p.xz + frame.origin.xz - c[1].xz + c[10].zw * max(c[0].z - y, 0.0);
-  let texel = at / (4.0 * c[1].w) * f32(side) - 0.5;
-  let cell = floor(texel);
-  let f = texel - cell;
-  // The map tiles.
-  let a = ((vec2<i32>(cell) % side) + side) % side;
-  let b = (a + 1) % side;
-  let through = mix(
-    mix(textureLoad(cloud_shadow_map, a).r, textureLoad(cloud_shadow_map, vec2<i32>(b.x, a.y)).r, f.x),
-    mix(textureLoad(cloud_shadow_map, vec2<i32>(a.x, b.y)).r, textureLoad(cloud_shadow_map, b).r, f.x),
-    f.y);
-  // Nothing shades what stands above the active layer top.
-  let under = 1.0 - smoothstep(c[0].z, top, y);
-  return 1.0 - c[11].y * under * (1.0 - through);
+  let world = p.xz + frame.origin.xz;
+  var through = 1.0;
+  for (var l = 0u; l < 3u; l++) {
+    if (!cloud_layer_on(l)) { continue; }
+    var base = c[CLOUD_HIGH].z;
+    var top = base + 1.0;
+    var drift = c[CLOUD_HIGH + 1u].zw;
+    if (l < 2u) {
+      base = cloud_row(l, 0u).z;
+      top = cloud_row(l, 3u).x;
+      drift = cloud_row(l, 1u).zw;
+    }
+    if (y >= top) { continue; }
+    // Nothing shades what stands above a layer's top.
+    let under = 1.0 - smoothstep(base, top, y);
+    through *= mix(1.0, cloud_through(l, world + drift + row.xy * max(base - y, 0.0)), under);
+  }
+  return 1.0 - row.w * (1.0 - through);
 }
 
 fn cascade_occlusion(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) -> f32 {
@@ -442,15 +446,6 @@ fn local_shadow(light: LocalLight, p: vec3<f32>, n: vec3<f32>) -> f32 {
 // the tent's. The light has no size: the widening is in texels, an
 // antialiasing filter of the map, not a penumbra. 64 reads a shadowed
 // light per pixel, against the tent's 16.
-// Geometric Specular Anti-Aliasing (Kaplanyan & Hill, SIGGRAPH 2016):
-// widens microfacet roughness from screen-space normal curvature so curved
-// edges and distant normal maps stay shimmer-free.
-fn specular_aa(n: vec3<f32>, roughness: f32, dnx: vec3<f32>, dny: vec3<f32>) -> f32 {
-  let variance = min(0.5 * (dot(dnx, dnx) + dot(dny, dny)), 0.18);
-  let a2 = roughness * roughness;
-  return sqrt(clamp(a2 + variance, 0.0016, 1.0));
-}
-
 // Adaptive 12-tap IGN-rotated Vogel disc local shadow filter with contact
 // hardening (replacing the former 64-tap 8x8 grid for 5.3x lower bandwidth).
 fn local_wide(uv: vec2<f32>, layer: u32, ref_depth: f32, slope: vec2<f32>) -> f32 {
@@ -588,6 +583,44 @@ struct Surface {
   translucency: f32,
 };
 
+// Geometric specular antialiasing (Kaplanyan and Hill, "Filtering
+// Distributions of Normals for Shading Antialiasing", HPG 2016; Tokuyoshi
+// and Kaplanyan, "Improved Geometric Specular Antialiasing", I3D 2019): the
+// normal's change across the pixel (`dnx`, `dny`) under a screen filter of
+// variance σ² = 1/4 pixel², 2σ²(|dnx|² + |dny|²), added to α² and held to
+// κ = 0.18; perceptual roughness in and out. The lit meshes pass their
+// geometric normal's change ([`normal_dx`] in pbr_fs.wgsl): the one input
+// the forward, bindless and visibility-buffer paths all have, so a
+// material's highlight is the same on each. A normal map's own spread
+// under minification is its texture's, not taken here.
+fn specular_aa(roughness: f32, dnx: vec3<f32>, dny: vec3<f32>) -> f32 {
+  let kernel = min(0.5 * (dot(dnx, dnx) + dot(dny, dny)), 0.18);
+  let a = roughness * roughness;
+  return sqrt(sqrt(min(a * a + kernel, 1.0)));
+}
+
+// Multi-scattering GGX energy compensation (Turquin 2019, as Filament):
+// the energy single-scattering GGX loses, restored as 1 + f0 (1 / E - 1),
+// E the BRDF table's directional albedo at n·v and the roughness. It
+// depends on the surface and the view alone: taken once per fragment
+// and handed to every light's [`source_brdf_kept`].
+fn multiscatter(f0: vec3<f32>, n_dot_v: f32, roughness: f32) -> vec3<f32> {
+  let dfg = textureSampleLevel(brdf_lut, ibl_sampler, vec2<f32>(n_dot_v, roughness), 0.0).rg;
+  let ess = max(dfg.x + dfg.y, 1e-4);
+  return vec3<f32>(1.0) + f0 * (1.0 / ess - 1.0);
+}
+
+// [`multiscatter`] for `s` seen along `v` from a surface of normal `n`.
+fn surface_multiscatter(s: Surface, n: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
+  return multiscatter(s.f0, max(dot(n, v), 1e-4), s.roughness);
+}
+
+// The sun's disc as a sphere light one unit away: the tangent of its
+// angular radius (16′, `SkyLook::PHYSICAL_SUN_SIZE`). Its highlight is the
+// representative point's ([`source_brdf`]), so a smooth surface's peak is
+// bounded by the disc instead of a point's.
+const SUN_RADIUS: f32 = 0.004653;
+
 // SeedThree leaf-cards.js, Copyright (c) 2026 SkyeShark, MIT
 // (third_party/vegetation/SeedThree.LICENSE): distorted back-light lobe.
 // This is direct light, not emission: the caller applies its shadow/cookie.
@@ -626,14 +659,17 @@ fn sphere_energy(roughness: f32, radius: f32, distance: f32) -> f32 {
   return ratio * ratio;
 }
 
+// A spherical source of `radius` at `to_light` (its centre from the
+// surface; `l` towards it) on `s`: its highlight from the representative
+// point with Karis's normalization, a point light's at radius 0.
 fn source_brdf(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_light: vec3<f32>, radius: f32) -> vec3<f32> {
-  return source_brdf_kept(s, n, v, l, to_light, radius, 1.0);
+  return source_brdf_kept(s, n, v, l, to_light, radius, 1.0, surface_multiscatter(s, n, v));
 }
 
 // source_brdf with `kept` of its diffuse light (and what passes through a
 // leaf): a static light's past its reach is the far field's
-// (static_far.wgsl).
-fn source_brdf_kept(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_light: vec3<f32>, radius: f32, kept: f32) -> vec3<f32> {
+// (static_far.wgsl). `ms`: the surface's [`multiscatter`] along `n`.
+fn source_brdf_kept(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_light: vec3<f32>, radius: f32, kept: f32, ms: vec3<f32>) -> vec3<f32> {
   var ls = l;
   var energy = 1.0;
   if (radius > 0.0) {
@@ -649,12 +685,7 @@ fn source_brdf_kept(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_lig
   let a = s.roughness * s.roughness;
   let d = d_ggx(n_dot_h, a);
   let f = f_schlick(h_dot_v, s.f0);
-  // Multi-scattering GGX energy compensation (Turquin 2019 / Filament): restore
-  // energy lost by single-scatter microfacet GGX on rough metals and dielectrics.
-  let dfg = textureSampleLevel(brdf_lut, ibl_sampler, vec2<f32>(n_dot_v, s.roughness), 0.0).rg;
-  let ess = max(dfg.x + dfg.y, 1e-4);
-  let energy_comp = vec3<f32>(1.0) + s.f0 * (1.0 / ess - 1.0);
-  let spec = d * v_ggx(n_dot_v, n_dot_ls, a) * f * energy_comp * energy;
+  let spec = d * v_ggx(n_dot_v, n_dot_ls, a) * f * ms * energy;
   let kd = (vec3<f32>(1.0) - f) * (1.0 - s.metallic);
   var base = (kd * s.albedo / PI * kept + spec) * n_dot_l + leaf_transmission(s, n, v, l) * kept;
   if (radius > 0.0) {
@@ -682,8 +713,9 @@ fn source_brdf_kept(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, to_lig
   return base * (1.0 - fc) + vec3<f32>(dc * vc * fc * c_dot_l * coat_energy);
 }
 
+// The sun on `s` (`l` towards it): its disc, [`SUN_RADIUS`].
 fn brdf(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
-  return source_brdf(s, n, v, l, l, 0.0);
+  return source_brdf(s, n, v, l, l, SUN_RADIUS);
 }
 
 // The frame's material style (og.MaterialStyle; frame.toon,
@@ -818,11 +850,11 @@ fn style_irradiance(irradiance: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
   return mix(flat_env * frame.params.x + flat_hemi, irradiance, frame.toon.y);
 }
 
-// A point or spot light's light along `l` under the style: the BRDF, or
-// under toon the bands, hard-edged.
-fn style_local(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, shadow: f32) -> vec3<f32> {
+// A point or spot light's light along `l` under the style: the BRDF (`ms`
+// the surface's [`multiscatter`]), or under toon the bands, hard-edged.
+fn style_local(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, shadow: f32, ms: vec3<f32>) -> vec3<f32> {
   if (style_toon()) {
     return mix(s.albedo, s.f0, s.metallic) / PI * style_bands(max(dot(n, l), 0.0) * shadow, 0.0);
   }
-  return brdf(s, n, v, l) * shadow;
+  return source_brdf_kept(s, n, v, l, l, 0.0, 1.0, ms) * shadow;
 }

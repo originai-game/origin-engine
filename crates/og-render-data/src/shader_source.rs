@@ -14,15 +14,19 @@ pub const LIBRARY_WGSL: &str = concat!(
     wgsl!("noise.wgsl")
 );
 /// The frame group (frame.wgsl) after the library ([`LIBRARY_WGSL`]), with
-/// what the air and the water do to a point's light (media.wgsl), the sky
-/// of a chosen look (sky_look.wgsl), the light volumes' buffer and the
-/// probe GI's sampling that `ambient_light` reads (gi_probes.rs).
+/// the physical sky's scattering (sky_scatter.wgsl) and the air it puts
+/// between the eye and the scene (aerial.wgsl), what the air, the fog and
+/// the water do to a point's light (media.wgsl), the sky of a chosen look
+/// (sky_look.wgsl), the light volumes' buffer and the probe GI's sampling
+/// that `ambient_light` reads (gi_probes.rs).
 pub const FRAME_WGSL: &str = concat!(
     wgsl!("hash.wgsl"),
     wgsl!("common.wgsl"),
     wgsl!("color.wgsl"),
     wgsl!("noise.wgsl"),
     wgsl!("frame.wgsl"),
+    wgsl!("sky_scatter.wgsl"),
+    wgsl!("aerial.wgsl"),
     wgsl!("media.wgsl"),
     wgsl!("sky_look.wgsl"),
     wgsl!("gi_common.wgsl"),
@@ -62,12 +66,15 @@ pub const LIGHTING_WGSL: &str = concat!(
     wgsl!("lighting.wgsl"),
     wgsl!("caustics.wgsl")
 );
-/// Rain, puddles and snow on lit surfaces (weather.rs), after
-/// lighting.wgsl, in the standard, physical and terrain lit modules.
 /// The weather's noise, its shelter test and the rain's rings: before
 /// [`WEATHER_SURFACE_WGSL`] in the lit modules, and the water's.
 pub const WEATHER_RAIN_WGSL: &str = wgsl!("weather_rain.wgsl");
-pub const WEATHER_SURFACE_WGSL: &str = wgsl!("weather_surface.wgsl");
+/// Rain, puddles, snow and dust on lit surfaces (weather.rs): what the
+/// weather lays on them (weather_layers.wgsl: snow, sand), then what lays
+/// those and the rest on a surface (weather_surface.wgsl), after
+/// lighting.wgsl, in the standard, physical and terrain lit modules.
+pub const WEATHER_SURFACE_WGSL: &str =
+    concat!(wgsl!("weather_layers.wgsl"), wgsl!("weather_surface.wgsl"));
 
 /// Rect lights and cookies (area.rs), after lighting.wgsl.
 pub const AREA_WGSL: &str = wgsl!("area.wgsl");

@@ -2,7 +2,9 @@
 //! rune-taffy's dense store. An element's layout style is a typed
 //! `CompactStyle` set when its record is applied; a write that changes
 //! nothing marks nothing. A frame with nothing dirty returns at once: no
-//! traversal, no layout and no allocation.
+//! traversal, no layout and no allocation. When elements come, go or move,
+//! the store is reconciled along the paths to what changed: an unchanged
+//! subtree keeps its slots as they are, unread.
 
 use rune_taffy::{BoxLayout, CompactStyle, LayoutStore, SlotId};
 use taffy::{AvailableSpace, LayoutInput, Size};
@@ -25,8 +27,15 @@ struct Node {
     /// Whether this node is a `@container` / `@container/<name>` query container
     /// (applies Taffy layout containment and zero auto min-inline-size).
     container: bool,
-    /// A text leaf's text and how it runs.
+    /// A text leaf's text and how it runs, and the hash of both: what the
+    /// store's measure key is, made when either changes.
     text: Option<(String, Run)>,
+    measure: Option<u64>,
+    /// What changed in it or under it since the last reconcile ([`WALK`],
+    /// [`KIDS`], [`REMEASURE`]).
+    walk: u8,
+    /// The reconcile that last reached it.
+    reached: u64,
     /// A text leaf's recent measures (min, max and constrained widths), by the
     /// width given ([`Avail::key`]; `EMPTY`: unused): layout asks the same sizes
     /// many times, and a measure breaks lines. Cleared when its text or run
@@ -35,6 +44,23 @@ struct Node {
     slot: SlotId,
     /// Released back to [`Arena::free`], awaiting reuse.
     dead: bool,
+}
+
+/// [`Node::walk`]: it or a node under it changed; a reconcile syncs it.
+const WALK: u8 = 1;
+/// Its children came, went or moved: each syncs its own style again (its
+/// parent's `space-*` margin depends on which child is last).
+const KIDS: u8 = 2;
+/// Its text measures again though its text and run are the same.
+const REMEASURE: u8 = 4;
+
+/// The hash of a text leaf's text and run: its measure key in the store.
+fn measure_key(text: &str, run: &Run) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = rustc_hash::FxHasher::default();
+    text.hash(&mut h);
+    run.hash(&mut h);
+    h.finish()
 }
 
 const EMPTY: u32 = u32::MAX - 1;
@@ -168,9 +194,12 @@ pub struct Arena {
     root_slot: SlotId,
     /// Something changed since the last layout.
     dirty: bool,
-    /// An element was added or taken out: the store is reconciled whole.
-    /// Else only `touched` is patched into it.
+    /// An element was added or taken out: the store is reconciled along
+    /// the marked paths ([`Node::walk`]). Else only `touched` is patched
+    /// into it.
     structure: bool,
+    /// Reconciles so far.
+    commits: u64,
     /// Elements whose style (true) or text (false) changed since the
     /// last layout, each once.
     touched: Vec<(Id, bool)>,
@@ -204,6 +233,7 @@ impl Arena {
             retexted: Vec::new(),
             next_key: 0,
             rev: 0,
+            commits: 0,
         };
         a.push(NONE);
         a
@@ -221,6 +251,7 @@ impl Arena {
             n.orbit = None;
             n.container = false;
             n.text = None;
+            n.measure = None;
             n.memo.set(NO_MEMO);
             n.slot = DETACHED;
             n.dead = false;
@@ -236,6 +267,9 @@ impl Arena {
                 orbit: None,
                 container: false,
                 text: None,
+                measure: None,
+                walk: 0,
+                reached: 0,
                 memo: std::cell::Cell::new(NO_MEMO),
                 // Not laid out yet: an empty box until a reconcile reaches it.
                 slot: DETACHED,
@@ -245,10 +279,23 @@ impl Arena {
         };
         if parent != NONE {
             self.nodes[parent as usize].children.push(id);
+            self.mark(parent, KIDS);
         }
+        self.mark(id, 0);
         self.dirty = true;
         self.structure = true;
         id
+    }
+
+    /// Marks `id` changed (`bits` of [`Node::walk`] beside [`WALK`]) and
+    /// every node above it on the way to its root.
+    fn mark(&mut self, id: Id, bits: u8) {
+        self.nodes[id as usize].walk |= WALK | bits;
+        let mut p = self.nodes[id as usize].parent;
+        while p != NONE {
+            self.nodes[p as usize].walk |= WALK;
+            p = self.nodes[p as usize].parent;
+        }
     }
 
     /// A new element, the last child of `parent`.
@@ -261,16 +308,19 @@ impl Arena {
     /// A new text leaf, the last child of `parent`.
     pub fn text(&mut self, parent: Id, text: &str, size: f32) -> Id {
         let id = self.push(parent);
-        self.nodes[id as usize].text = Some((text.into(), Run::sized(size)));
+        let run = Run::sized(size);
+        self.nodes[id as usize].measure = Some(measure_key(text, &run));
+        self.nodes[id as usize].text = Some((text.into(), run));
         id
     }
 
     /// Sets how a text leaf runs; the same run marks nothing.
     pub fn set_run(&mut self, id: Id, run: Run) {
-        if let Some((_, r)) = &mut self.nodes[id as usize].text
+        if let Some((t, r)) = &mut self.nodes[id as usize].text
             && *r != run
         {
             *r = run;
+            self.nodes[id as usize].measure = Some(measure_key(t, &run));
             self.nodes[id as usize].memo.set(NO_MEMO);
             self.touch(id, false);
         }
@@ -379,11 +429,12 @@ impl Arena {
     /// Sets a text leaf's text; the same text marks nothing.
     pub fn set_text(&mut self, id: Id, text: &str) {
         let n = &mut self.nodes[id as usize];
-        if let Some((t, _)) = &mut n.text
+        if let Some((t, run)) = &mut n.text
             && &**t != text
         {
             t.clear();
             t.push_str(text);
+            n.measure = Some(measure_key(t, run));
             self.dirty = true;
             self.rev += 1;
             if !self.retexted.contains(&id) {
@@ -421,6 +472,7 @@ impl Arena {
 
     fn touch(&mut self, id: Id, style: bool) {
         self.dirty = true;
+        self.mark(id, if style { 0 } else { REMEASURE });
         if self.structure {
             return;
         }
@@ -435,6 +487,7 @@ impl Arena {
     pub fn detach(&mut self, id: Id) {
         let p = self.nodes[id as usize].parent;
         if p != NONE {
+            self.mark(p, KIDS);
             self.nodes[p as usize].children.retain(|&c| c != id);
             self.nodes[id as usize].parent = NONE;
             self.dirty = true;
@@ -459,6 +512,7 @@ impl Arena {
         n.dead = true;
         n.slot = DETACHED;
         n.text = None;
+        n.measure = None;
         n.memo.set(NO_MEMO);
         n.style = CompactStyle::default();
         n.space = crate::record::Spacing::default();
@@ -479,6 +533,8 @@ impl Arena {
             .unwrap_or(kids.len());
         kids.insert(at, id);
         self.nodes[id as usize].parent = parent;
+        self.mark(parent, KIDS);
+        self.mark(id, 0);
         self.dirty = true;
         self.structure = true;
     }
@@ -621,17 +677,22 @@ impl Arena {
         true
     }
 
-    /// Reconciles every element into the store (an element came or went).
+    /// Reconciles the elements into the store (an element came, went or
+    /// moved): the marked paths synced, every other subtree kept.
     fn reconcile(&mut self) {
-        // A node the walk below does not reach (taken out, released) has no
-        // slot once the store compacts: it is marked detached, not left
-        // pointing at a slot that may be another node's or past the end.
-        for n in &mut self.nodes {
-            n.slot = DETACHED;
-        }
+        self.commits += 1;
+        let commit = self.commits;
         self.store.begin_commit();
-        let (slot, _) = sync(&mut self.store, &mut self.nodes, 0);
+        let (slot, _) = sync(&mut self.store, &mut self.nodes, 0, commit, false);
         self.root_slot = slot;
+        // A node the walk did not reach (taken out, released) has no slot
+        // once the store compacts: it is marked detached, not left pointing
+        // at a slot that may be another node's or past the end.
+        for n in &mut self.nodes {
+            if n.reached != commit {
+                n.slot = DETACHED;
+            }
+        }
         // Slots move only when the store compacts.
         let nodes = &mut self.nodes;
         self.store
@@ -735,33 +796,55 @@ fn spaced(nodes: &[Node], i: Id) -> CompactStyle {
 }
 
 /// Reconciles `i`'s subtree into the store, post-order; its slot and
-/// whether anything in it changed.
-fn sync(store: &mut LayoutStore, nodes: &mut [Node], i: Id) -> (SlotId, bool) {
+/// whether anything in it changed. A subtree nothing in which changed
+/// ([`Node::walk`]), whose own style its parent's change of children
+/// leaves (`resync` false), keeps its slots ([`keep`]).
+fn sync(
+    store: &mut LayoutStore,
+    nodes: &mut [Node],
+    i: Id,
+    commit: u64,
+    resync: bool,
+) -> (SlotId, bool) {
+    let n = &nodes[i as usize];
+    if n.walk == 0 && !resync && n.slot != DETACHED && store.can_reuse(n.key, n.slot) {
+        let slot = n.slot;
+        keep(store, nodes, i, commit);
+        return (slot, false);
+    }
+    let kids = n.walk & KIDS != 0;
     let mark = store.begin_children();
     let mut children_dirty = false;
     for k in 0..nodes[i as usize].children.len() {
         let c = nodes[i as usize].children[k];
-        let (s, d) = sync(store, nodes, c);
+        let (s, d) = sync(store, nodes, c, commit, kids);
         store.push_child(s);
         children_dirty |= d;
     }
     let n = &nodes[i as usize];
-    let measure = n.text.as_ref().map(|(t, run)| {
-        use std::hash::{Hash, Hasher};
-        let mut h = rustc_hash::FxHasher::default();
-        t.hash(&mut h);
-        run.hash(&mut h);
-        h.finish()
-    });
     let (slot, dirty) = store.sync_node(
         n.key,
         i,
         spaced(nodes, i),
-        measure,
-        false,
+        n.measure,
+        n.walk & REMEASURE != 0,
         mark,
         children_dirty,
     );
-    nodes[i as usize].slot = slot;
+    let n = &mut nodes[i as usize];
+    n.slot = slot;
+    n.walk = 0;
+    n.reached = commit;
     (slot, dirty)
+}
+
+/// Keeps `i`'s unchanged subtree in the store as the last reconcile left
+/// it: each slot claimed again with its children, its layout cache warm.
+fn keep(store: &mut LayoutStore, nodes: &mut [Node], i: Id, commit: u64) {
+    store.reuse_slot(nodes[i as usize].slot, i);
+    nodes[i as usize].reached = commit;
+    for k in 0..nodes[i as usize].children.len() {
+        let c = nodes[i as usize].children[k];
+        keep(store, nodes, c, commit);
+    }
 }

@@ -195,14 +195,12 @@ fn camera(rs: &mut RenderState, b: &Begun) -> View {
     scene.frame.camera_cut = false;
     let (mut origin, mut look_along) = (Vec3::ZERO, None);
     if let Some(c) = camera {
+        // Pose and optics blended with the tick before's between ticks.
+        let (drawn, cut) = super::interpolate::drawn_camera(&rs.interp, c);
+        let c = drawn.as_ref().unwrap_or(c);
         let (position, rot) = super::interpolate::camera_pose(c);
-        let (position, rot, cut) = super::interpolate::camera(&rs.interp, position, rot);
         scene.frame.camera_cut = cut;
-        let cam = &mut scene.frame.camera;
-        *cam = super::super::lens::view(c, size.0 as f32 / size.1.max(1) as f32);
-        cam.position = position;
-        cam.target = position + og_core::facing::camera_forward(rot);
-        cam.up = og_core::facing::up(rot);
+        scene.frame.camera = super::super::lens::view(c, size.0 as f32 / size.1.max(1) as f32);
         origin = render_origin(position, zero);
         look_along = Some(og_core::facing::camera_forward(rot));
         exposure = c.exposure.max(0.0);
@@ -220,114 +218,107 @@ fn camera(rs: &mut RenderState, b: &Begun) -> View {
 }
 
 /// RenderSettings: environment, sky, bloom, exposure, tone mapping and
-/// the quality fields.
+/// the quality fields; a world without the resource draws its defaults.
 // Rendering only: the exposure's log.
 #[allow(clippy::disallowed_methods)]
 fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
-    let settings = b.settings.as_ref();
+    let s = &b.settings.clone().unwrap_or_default();
     let mut exposure = exposure;
     let layouts = &rs.draw;
     let scene = &mut rs.scene;
-    // Settings: environment, sky, bloom, exposure, tone mapping.
-    if let Some(s) = settings {
-        // RenderSettings.exposure scales every camera's, as three.js
-        // toneMappingExposure does the whole frame's.
-        exposure *= s.exposure.max(0.0);
-        scene.lighting.environment.intensity = s.environment_intensity;
-        scene.lighting.static_reach = s.static_light_reach.max(0.0);
-        if s.sky {
-            scene.lighting.environment.background = og_render::Background::Sky;
-        }
-        scene.look.post.bloom = s.bloom.then_some(og_render::Bloom {
-            threshold: s.bloom_threshold,
-            knee: s.bloom_knee,
-            intensity: s.bloom_intensity,
-        });
-        let radius = s.bloom_radius;
-        scene.look.post.bloom_unreal = (radius >= 0.0).then(|| radius.min(1.0));
-        scene.look.post.bloom_contrast = s.bloom_contrast.clamp(0.5, 2.0);
-        scene.look.post.tonemap = if s.tone_mapped {
-            match s.tone_mapping {
-                crate::host::wire::ToneMapping::Agx => og_render::Tonemap::Agx,
-                crate::host::wire::ToneMapping::None => og_render::Tonemap::None,
-                crate::host::wire::ToneMapping::Neutral => og_render::Tonemap::Neutral,
-                crate::host::wire::ToneMapping::Aces => og_render::Tonemap::Aces,
-            }
-        } else {
-            og_render::Tonemap::None
-        };
-        scene.frame.camera.exposure = if s.auto_exposure {
-            og_render::Exposure::Auto {
-                compensation: exposure.max(1e-6).log2(),
-                min_ev: s.auto_exposure_min,
-                max_ev: s.auto_exposure_max.max(s.auto_exposure_min),
-                adapt_speed_up: s.adapt_speed_up.max(0.0),
-                adapt_speed_down: s.adapt_speed_down.max(0.0),
-            }
-        } else {
-            og_render::Exposure::linear(exposure)
-        };
-        // The quality fields, one to one (og.render.applyQuality writes a
-        // preset's row of them; RenderSettings.quality is only its record).
-        // The counts go through f32 as the hand read took them.
-        scene.frame.quality = og_render::RenderQuality {
-            rect_shadows: s.rect_shadows,
-            bloom: s.bloom_enabled,
-            shadowed_lights: s.shadowed_lights as f32 as u32,
-            shadow_cascades: (s.shadow_cascades as f32).max(1.0) as u32,
-            shadow_map_scale: s.shadow_map_scale,
-            volumetric_fog: s.volumetric_fog,
-            sky_capture_sliced: s.sky_capture_sliced,
-            soft_particles: s.soft_particles,
-            particle_emission: s.particle_emission.clamp(0.0, 1.0),
-            max_vfx: s.max_vfx,
-            max_vfx_particles: s.max_vfx_particles,
-            ssr: s.screen_space_reflections,
-            contact_shadows: s.contact_shadows,
-            ssr_resolution: match s.ssr_resolution {
-                crate::host::wire::AoResolutionSetting::PostEffects => None,
-                crate::host::wire::AoResolutionSetting::Full => Some(og_render::AoResolution::Full),
-                crate::host::wire::AoResolutionSetting::Half => Some(og_render::AoResolution::Half),
-            },
-            ambient_occlusion: s.ambient_occlusion,
-            // On the lazy og.GlobalIllumination's `allowed` (crate::present::fx).
-            global_illumination: crate::present::fx::gi_allowed(
-                read_resource::<crate::host::wire::record::GlobalIllumination>(
-                    world,
-                    layouts.fx.global_illumination.as_ref(),
-                )
-                .as_ref(),
-                rs.fx.gi_preset,
-            ),
-            ao_resolution: match s.ao_resolution {
-                crate::host::wire::AoResolutionSetting::PostEffects => None,
-                crate::host::wire::AoResolutionSetting::Full => Some(og_render::AoResolution::Full),
-                crate::host::wire::AoResolutionSetting::Half => Some(og_render::AoResolution::Half),
-            },
-            ssr_step_scale: s.ssr_step_scale,
-            volumetric_step_scale: s.volumetric_step_scale,
-            msaa_samples: (s.msaa_samples as f32).max(1.0) as u32,
-            upscaler: match s.upscaler {
-                crate::host::wire::Upscaler::Taau => og_render::Upscaler::Taau,
-                crate::host::wire::Upscaler::Fsr3 => og_render::Upscaler::Fsr3,
-                crate::host::wire::Upscaler::Auto => og_render::Upscaler::Auto,
-            },
-        };
-    } else {
-        scene.lighting.static_reach = 0.0;
-        scene.frame.camera.exposure = og_render::Exposure::linear(exposure);
-        scene.frame.quality = og_render::RenderQuality {
-            global_illumination: crate::present::fx::gi_allowed(
-                read_resource::<crate::host::wire::record::GlobalIllumination>(
-                    world,
-                    layouts.fx.global_illumination.as_ref(),
-                )
-                .as_ref(),
-                rs.fx.gi_preset,
-            ),
-            ..og_render::RenderQuality::default()
-        };
+    // RenderSettings.exposure scales every camera's, as three.js
+    // toneMappingExposure does the whole frame's.
+    exposure *= s.exposure.max(0.0);
+    scene.lighting.environment.intensity = s.environment_intensity;
+    scene.lighting.static_reach = s.static_light_reach.max(0.0);
+    if s.sky {
+        scene.lighting.environment.background = og_render::Background::Sky;
     }
+    scene.look.post.bloom = s.bloom.then_some(og_render::Bloom {
+        threshold: s.bloom_threshold,
+        knee: s.bloom_knee,
+        intensity: s.bloom_intensity,
+    });
+    let radius = s.bloom_radius;
+    scene.look.post.bloom_unreal = (radius >= 0.0).then(|| radius.min(1.0));
+    scene.look.post.bloom_contrast = s.bloom_contrast.clamp(0.5, 2.0);
+    scene.look.post.tonemap = if s.tone_mapped {
+        match s.tone_mapping {
+            crate::host::wire::ToneMapping::Agx => og_render::Tonemap::Agx,
+            crate::host::wire::ToneMapping::None => og_render::Tonemap::None,
+            crate::host::wire::ToneMapping::Neutral => og_render::Tonemap::Neutral,
+            crate::host::wire::ToneMapping::Aces => og_render::Tonemap::Aces,
+        }
+    } else {
+        og_render::Tonemap::None
+    };
+    scene.look.post.exposure_meter = og_render::ExposureMeter {
+        low: s.auto_exposure_low,
+        high: s.auto_exposure_high,
+        centre: s.auto_exposure_centre,
+    };
+    scene.frame.camera.exposure = if s.auto_exposure {
+        og_render::Exposure::Auto {
+            compensation: exposure.max(1e-6).log2(),
+            min_ev: s.auto_exposure_min,
+            max_ev: s.auto_exposure_max.max(s.auto_exposure_min),
+            adapt_speed_up: s.adapt_speed_up.max(0.0),
+            adapt_speed_down: s.adapt_speed_down.max(0.0),
+        }
+    } else {
+        og_render::Exposure::linear(exposure)
+    };
+    // The quality fields, one to one (og.render.applyQuality writes a
+    // preset's row of them; RenderSettings.quality is only its record).
+    // The counts go through f32 as the hand read took them.
+    scene.frame.quality = og_render::RenderQuality {
+        rect_shadows: s.rect_shadows,
+        bloom: s.bloom_enabled,
+        shadowed_lights: s.shadowed_lights as f32 as u32,
+        shadow_cascades: (s.shadow_cascades as f32).max(1.0) as u32,
+        shadow_map_scale: s.shadow_map_scale,
+        volumetric_fog: s.volumetric_fog,
+        sky_capture_sliced: s.sky_capture_sliced,
+        soft_particles: s.soft_particles,
+        particle_emission: s.particle_emission.clamp(0.0, 1.0),
+        max_vfx: s.max_vfx,
+        max_vfx_particles: s.max_vfx_particles,
+        ssr: s.screen_space_reflections,
+        contact_shadows: s.contact_shadows,
+        ssr_resolution: match s.ssr_resolution {
+            crate::host::wire::AoResolutionSetting::PostEffects => None,
+            crate::host::wire::AoResolutionSetting::Full => Some(og_render::AoResolution::Full),
+            crate::host::wire::AoResolutionSetting::Half => Some(og_render::AoResolution::Half),
+        },
+        ambient_occlusion: s.ambient_occlusion,
+        // On the lazy og.GlobalIllumination's `allowed` (crate::present::fx).
+        global_illumination: crate::present::fx::gi_allowed(
+            read_resource::<crate::host::wire::record::GlobalIllumination>(
+                world,
+                layouts.fx.global_illumination.as_ref(),
+            )
+            .as_ref(),
+            rs.fx.gi_preset,
+        ),
+        ao_resolution: match s.ao_resolution {
+            crate::host::wire::AoResolutionSetting::PostEffects => None,
+            crate::host::wire::AoResolutionSetting::Full => Some(og_render::AoResolution::Full),
+            crate::host::wire::AoResolutionSetting::Half => Some(og_render::AoResolution::Half),
+        },
+        ssr_step_scale: s.ssr_step_scale,
+        volumetric_step_scale: s.volumetric_step_scale,
+        msaa_samples: (s.msaa_samples as f32).max(1.0) as u32,
+        upscaler: match s.upscaler {
+            crate::host::wire::Upscaler::Taau => og_render::Upscaler::Taau,
+            crate::host::wire::Upscaler::Fsr3 => og_render::Upscaler::Fsr3,
+            crate::host::wire::Upscaler::Auto => og_render::Upscaler::Auto,
+        },
+        max_anisotropy: s.max_anisotropy,
+        cloud_step_scale: s.cloud_step_scale,
+        cloud_layers: s.cloud_layers.clamp(1, 2),
+        cloud_detail: s.cloud_detail,
+        air_step_scale: s.air_step_scale,
+    };
 }
 
 /// Whether the frame has terrain work to extract: a terrain loaded, one
@@ -362,8 +353,6 @@ fn effects(
     crate::present::vfx::extract(world, rs, h, tick, true);
     rs.fx.reclaim_trail_styles();
     rs.scene.effects.particle_history = rs.particle_history.clone();
-    // The pixel grid's snap: after the sprites and the camera are in.
-    super::fx::snap_to_grid(rs);
     // Extract authored Environment before atmosphere so Clouds/Weather/lightning
     // dimming modulates environment.intensity rather than being overwritten.
     super::environment::extract(world, rs);
@@ -491,6 +480,9 @@ fn finish(
         let framed = super::review::bounds(rs, &h, &ids);
         super::review::apply(&mut rs.scene.frame.camera, rs.review.as_ref(), size, framed);
     }
+    // The pixel grid's snap: after every sprite, tile layer and world text
+    // is in and the camera's feel and review have moved it.
+    super::fx::snap_to_grid(rs);
     // Lines, points and debug draw (after every instance is in, for the
     // bounds view).
     super::geometry::extract(world, rs, &mut h, vp);

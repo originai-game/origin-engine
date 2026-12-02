@@ -60,7 +60,7 @@ impl Pass for VolumetricPass {
             (&scene.atmosphere.fog_volumes, scene.frame.camera.position),
             scene.atmosphere.fog.map_or(1.0, |f| f.sky),
             (r.width, r.height),
-            r.samples,
+            r.marking.samples(r.samples),
             r.frame_index,
             &scene.frame.quality,
             prev_view_proj,

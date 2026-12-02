@@ -26,6 +26,12 @@ fn params_moved(stamp: u32) -> bool {
   return false;
 }
 
+// A caster reads its maps at the shadow map's own gradients (frame.wgsl's `texture_grad_scale` in the modules that
+// draw the camera's view).
+fn texture_grad_scale() -> f32 {
+  return 1.0;
+}
+
 // How far behind its hemisphere (as a fraction of the distance) a point is
 // still drawn: the map holds up to 96° from the axis.
 const PARABOLOID_MARGIN: f32 = 0.1;

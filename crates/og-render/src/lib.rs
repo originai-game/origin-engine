@@ -73,6 +73,7 @@ pub use wind_field::{WindMotor, WindMotorKind};
 
 use debug::capture;
 use frame::auto_quality;
+use media::aerial;
 use media::atmosphere;
 use media::aurora;
 use media::clouds;
@@ -185,18 +186,26 @@ pub use ui::{
     oklab_to_linear, polylines, square_to_quad, ui_material_module_source, ui_scrim,
 };
 
-/// Fork s63: the texture bytes a frame uploads at most (0: no limit, the
-/// default). A texture past it is drawn from a 1x1 stand-in (mid grey and
-/// transparent for colour, a flat normal for a two-channel map, white
-/// occlusion and roughness for another linear one) and uploaded by a later
-/// frame, as a replaced texture is; a frame always uploads at least one.
-static UPLOAD_BUDGET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Fork s63: the bytes a display frame uploads at most before it defers
+/// textures ([`DEFAULT_UPLOAD_BUDGET`] until a host sets another; 0: no
+/// limit). The meshes, environment maps and texture arrays the frame
+/// uploads count against it first. A texture past it is drawn from a 1x1
+/// stand-in (mid grey and transparent for colour, a flat normal for a
+/// two-channel map, white occlusion and roughness for another linear one)
+/// and uploaded by a later frame, as a replaced texture is; a frame always
+/// uploads at least one texture. Captures, scripted and recorded frames
+/// upload every texture they draw.
+static UPLOAD_BUDGET: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(DEFAULT_UPLOAD_BUDGET);
+/// The per-frame upload budget every host starts with: 16 MiB, a few
+/// milliseconds of copies and mip generation on a desktop GPU.
+pub const DEFAULT_UPLOAD_BUDGET: u64 = 16 * 1024 * 1024;
 /// Fork s63: the textures still drawn from their stand-ins after the last frame.
 static TEXTURES_DEFERRED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// The revision a deferred texture's slot holds: never a scene's.
 const DEFERRED_REVISION: u64 = u64::MAX;
 
-/// Set fork s63's per-frame texture upload budget in bytes (0: none).
+/// Set fork s63's per-frame upload budget in bytes (0: none).
 pub fn set_upload_budget(bytes: u64) {
     UPLOAD_BUDGET.store(bytes, std::sync::atomic::Ordering::Relaxed);
 }
@@ -320,7 +329,7 @@ pub use auto_quality::{AutoQuality, AutoQualityBounds, FrameSample, Rung, step_p
 pub use capture::{
     BACKLOG_TIMEOUT, CAPTURE_TIMEOUT, CaptureRequest, capture_timeouts, png, png_best,
 };
-pub use clouds::{CloudKind, Clouds};
+pub use clouds::{CirrusKind, CirrusLayer, CloudKind, CloudLayer, Clouds};
 pub use clusters::{CLUSTER_GRID, MAX_CLUSTER_LIGHTS};
 pub use custom::{FULL_SHADER_ENTRIES, example as example_full_shader};
 pub use debris::{
@@ -418,11 +427,11 @@ pub use texture::{TextureCompression, TextureDesc, TextureFormat, TextureFormats
 pub use texture_array::{TextureArrayData, TextureArrayHandle, TextureArrayInfo};
 pub(crate) use timing::Encoder;
 pub use timing::{GpuFrame, GpuPass, GpuUntimed, PassTiming, gpu_timing_absent};
-pub use video::FrameTexture;
+pub use video::{FrameTexture, StreamPlanes};
 pub use views::{MirrorQuad, View, ViewTarget};
 pub use volumetric::{
-    FOG_VOLUMES, FROXELS, FogVolume, RAYMARCH_LIGHTS, RAYMARCH_STEPS, VolumetricFog,
-    VolumetricMethod,
+    FOG_VOLUMES, FROXEL_SLICES, FROXEL_TILE, FogVolume, RAYMARCH_LIGHTS, RAYMARCH_STEPS,
+    VolumetricFog, VolumetricMethod,
 };
 pub use water::{WAKE_TICKS, Water, Water2d, WaterCut, WaterHeights, WaterShore, WaterWakes};
 pub use weather::{
@@ -496,6 +505,9 @@ pub struct Renderer {
     graph: post::FrameGraph,
     /// Measures each graph pass's encoding (`set_clock`); measurement only.
     clock: Option<fn() -> f64>,
+    /// The frame's milliseconds blocked on the display's swapchain so far,
+    /// with a clock (`FrameStats::present_wait_us`).
+    surface_wait_ms: std::cell::Cell<f64>,
     /// The last frame's passes in execution order, each with the start and
     /// length of its encoding (`pass_timings`).
     pass_ms: Vec<PassTiming>,
@@ -521,6 +533,10 @@ pub struct Renderer {
     shadows: renderer::Shadows,
     post: post::PostPasses,
     material_sampler: wgpu::Sampler,
+    /// The anisotropy `material_sampler` filters with (the frame quality's,
+    /// `RenderQuality::anisotropy`): another one makes it, and the
+    /// materials' groups, again.
+    material_anisotropy: u16,
     /// The sprites' resources: their samplers and layouts, pipelines (plain, additive, untonemapped, cover, glow, text), effects uniform and instance buffer, the white group, and the optional array, mesh, normal, hook and GPU tile renderers.
     sprite: renderer::SpriteState,
     /// The font atlases', the decal atlas's and the 2D lightmap's:
@@ -536,6 +552,9 @@ pub struct Renderer {
     lights: renderer::Lights,
     /// Volumetric fog (made on first use).
     volumetric: volumetric::Volumetric,
+    /// The physical sky's air between the eye and the scene: its volume and
+    /// passes (made on first use).
+    aerial: aerial::Aerial,
     /// The planar reflections' per-slot buffers and clusters: their frame and effects uniforms, their light tables and the clusters the mirrored cameras build, and whether a missing planar slot was reported.
     reflections: renderer::ReflectionTargets,
     /// The lit passes' pipelines: the standard, lean and physical ones by key,
@@ -549,6 +568,9 @@ pub struct Renderer {
     /// The features this frame's lit passes draw with
     /// (`pipeline_features::Features::of`; every one in a capture).
     frame_features: pipeline_features::Features,
+    /// How this frame's main pass marks the reactive target
+    /// (post/reactive.rs), decided as the frame starts.
+    marking: post::reactive::Marking,
     /// Drawing a capture ([`Renderer::render_capture`]): its lit pipelines
     /// are the full variants, waited for, so its bytes never depend on
     /// which variants a compile worker has finished.

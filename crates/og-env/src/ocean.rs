@@ -29,13 +29,32 @@
 //! renderer adds its origin, the simulation og.WorldOrigin's zero), so a
 //! sea that follows the camera keeps its waves where they are.
 //!
+//! A sea of a [`SeaState`] ([`Ocean::of`]) samples its [`SeaSpectrum`]: the
+//! wind sea limited by its fetch (JONSWAP) and a swell. Forty waves sample
+//! the wind sea from 1.6 times its peak's length down to a 32nd of it or
+//! [`DETAIL_LENGTH`], whichever is longer, eight the swell, round, about
+//! its direction (all 48 one of them when the other is absent); each set
+//! carries all of its component's height up to the shortest wave summed.
+//! Only the wind sea's crests lean. The waves shorter than the sum's
+//! shortest ([`SeaSpectrum::cut_length`]) are a renderer's detail, drawn
+//! from the same spectrum: the contract is that the surface a renderer
+//! draws stands within [`DETAIL_HEIGHT`] of the one this module gives the
+//! tick.
+//!
+//! Near a shore ([`Ocean::surface_near`]) the seabed shoals every wave, the
+//! shore trains roll in on it, and their swash runs up and back down the
+//! beach ([`ShoreTrains::run_up`]).
+//!
 //! Everything is deterministic: the transcendentals are [`og_core::math`]'s,
 //! and the time and the place enter as each wave's phase,
 //! `(φ - ω t + k d · o) mod 2π` at a point `o`, computed in `f64`, so long
 //! games and far places keep their precision.
 
+mod spectrum;
+
 pub use crate::shore::{Shore, ShorePoint, ShoreTrains};
 use og_core::math::{self, DVec2, Vec2, Vec3};
+pub use spectrum::{SeaComponent, SeaSource, SeaSpectrum};
 
 /// How many waves a sea sums: eight to twelve to each factor of e in
 /// length over its span (from 1.6 times the peak's length down to a 32nd
@@ -60,6 +79,20 @@ const SHORTEST: f32 = 32.0;
 /// whole). Shorter waves stand a centimetre or so even in a gale.
 const SHORTEST_LENGTH: f32 = 1.0;
 
+/// The shortest wave of a sea's sum (m), at least: shorter waves of its
+/// spectrum are a renderer's detail ([`Ocean::of`]).
+pub const DETAIL_LENGTH: f32 = 4.0;
+
+/// The most a renderer's detail moves the surface it draws up or down (m):
+/// the drawn sea stands within this of the one [`Ocean::surface`] gives the
+/// tick (`og.physics.waterHeight`, og.Buoyancy), which feels none of it.
+pub const DETAIL_HEIGHT: f32 = 0.25;
+
+/// How many of a sea's waves sample its wind sea and its swell when it has
+/// both ([`Ocean::of`]).
+const WIND_WAVES: usize = 40;
+const SWELL_WAVES: usize = OCEAN_WAVES - WIND_WAVES;
+
 /// One Gerstner wave of a sea.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct OceanWave {
@@ -75,6 +108,34 @@ pub struct OceanWave {
     pub lean: f32,
     /// Its phase at time zero (rad).
     pub phase: f32,
+}
+
+/// What raises a sea: the wind over it, how far it has blown over open
+/// water, and a swell from elsewhere.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SeaState {
+    /// The wind 10 m over the sea: its direction in the surface's xz and its
+    /// speed (m/s) as its length.
+    pub wind: Vec2,
+    /// How far it has blown over open water (m); 0: far enough that the sea
+    /// is fully developed.
+    pub fetch: f32,
+    /// A swell from a distant storm, if any.
+    pub swell: Option<Swell>,
+    /// How far the wind sea's crests lean and sharpen, 0 (round) to 1 (the
+    /// most that never folds).
+    pub choppiness: f32,
+}
+
+/// A swell: long, regular waves raised far away.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Swell {
+    /// The unit direction it travels in the surface's xz.
+    pub direction: Vec2,
+    /// Its significant height (m).
+    pub height: f32,
+    /// Its peak period (s).
+    pub period: f32,
 }
 
 /// A sea: its waves. See the module documentation.
@@ -193,6 +254,35 @@ impl Ocean {
         Some(Ocean { waves })
     }
 
+    /// The sea `state` raises (see the module documentation): its wind sea's
+    /// waves, then its swell's. `None` with no wave to sum (a calm, or a
+    /// breeze whose waves are all shorter than [`DETAIL_LENGTH`], and no
+    /// swell).
+    pub fn of(state: &SeaState) -> Option<Ocean> {
+        let spectrum = SeaSpectrum::of(state);
+        let wind = spectrum.wind.zip(spectrum.wind_band());
+        let swell = spectrum.swell.zip(spectrum.swell_band());
+        let (n_wind, n_swell) = match (wind.is_some(), swell.is_some()) {
+            (true, true) => (WIND_WAVES, SWELL_WAVES),
+            (true, false) => (OCEAN_WAVES, 0),
+            (false, true) => (0, OCEAN_WAVES),
+            (false, false) => return None,
+        };
+        let cut = spectrum::frequency(spectrum.cut_length());
+        let mut waves = [OceanWave::default(); OCEAN_WAVES];
+        let (wind_waves, swell_waves) = waves.split_at_mut(n_wind);
+        if let Some((c, band)) = wind {
+            // Wider about the wind the shorter the wave: ±0.9 rad for the
+            // longest to ±2 for the shortest (Hasselmann et al. 1980).
+            sample_band(&c, band, cut, 0, |at| 0.9 + 1.1 * at, wind_waves);
+            lean(wind_waves, state.choppiness);
+        }
+        if let Some((c, band)) = swell {
+            sample_band(&c, band, cut, 64, |_| 0.25, &mut swell_waves[..n_swell]);
+        }
+        Some(Ocean { waves })
+    }
+
     /// Each wave's phase at `seconds` and the absolute world point `at`,
     /// `(φ - ω t + k d · at) mod 2π`, in `f64`: [`Ocean::displacement`]
     /// then takes points relative to `at` (the renderer's uniform holds
@@ -226,6 +316,7 @@ impl Ocean {
             d.y += shoal.amplitude * s;
             d.z += shoal.inshore.y * shoal.lean * c;
         }
+        d.y += shoal.swash;
         d
     }
 
@@ -235,7 +326,13 @@ impl Ocean {
     /// deeper than half its length, all of it on the beach), the trains
     /// risen in the shallows, and the whole capped at the breaking height,
     /// a significant height of 0.78 d (McCowan's limit, which the surf zone
-    /// saturates at). Near the seabed grid's edge it fades to the open sea.
+    /// saturates at). The trains' swash raises the water's level by their
+    /// run-up over the beach's slope there ([`ShoreTrains::run_up`], the
+    /// slope the mean from the waterline, depth over distance), up the
+    /// beach and back each period ([`ShoreTrains::swash`]), fading seaward
+    /// over the inner surf zone (where the water is shallower than the
+    /// trains are high), where the bores that drive it are still waves.
+    /// Near the seabed grid's edge it all fades to the open sea.
     /// `trains_phase` is their (φ - ω t) mod 2π now ([`Ocean::train_phase`]).
     pub fn shoaling(
         &self,
@@ -279,6 +376,16 @@ impl Ocean {
             // Their crests are the lines of equal distance to the waterline,
             // travelling inshore (down the distance).
             out.phase = trains_phase - trains.k * sp.distance;
+        }
+        let height = 2.0 * trains.amplitude * sp.coherence * sp.inside;
+        if height > 0.0 {
+            let slope = (sp.depth.abs() / sp.distance.abs().max(0.5)).clamp(0.01, 1.0);
+            let t = (sp.depth / height).clamp(0.0, 1.0);
+            let reach = trains.run_up(height, slope) * (1.0 - t * t * (3.0 - 2.0 * t));
+            let (level, rate, accel) = trains.swash(trains_phase);
+            out.swash = reach * level;
+            out.swash_rate = reach * rate;
+            out.swash_accel = reach * accel;
         }
         out
     }
@@ -384,6 +491,8 @@ impl Ocean {
                 1.0,
             );
         }
+        point.velocity.y += shoal.swash_rate;
+        point.acceleration.y += shoal.swash_accel;
         point
     }
 
@@ -395,6 +504,89 @@ impl Ocean {
             .map(|w| w.amplitude * w.amplitude * 0.5)
             .sum::<f32>())
         .sqrt()
+    }
+}
+
+/// Fills `out` with waves of component `c` over `band` (its longest and
+/// shortest, m): one in each of `out.len()` bands even in the logarithm of
+/// the length, anywhere in its band but its edges (so no two keep a fixed
+/// ratio and the sum never settles into a lattice), deep water's
+/// dispersion, a triangular spread of `spread(at)` radians either side of
+/// its direction (`at` 0 at the longest, 1 at the shortest) and fixed
+/// phases. Their amplitudes share the variance of every wave of the
+/// component under the angular frequency `cut` by the spectrum's density
+/// over each one's band; they are round. `salt` sets their hashes apart.
+fn sample_band(
+    c: &SeaComponent,
+    (long, short): (f32, f32),
+    cut: f32,
+    salt: u32,
+    spread: impl Fn(f32) -> f32,
+    out: &mut [OceanWave],
+) {
+    let n = out.len() as f32;
+    let heading = math::atan2(c.direction.y, c.direction.x);
+    let mut total = 0.0;
+    for (i, w) in out.iter_mut().enumerate() {
+        let id = i as u32 + salt;
+        let at = (i as f32 + 0.5 + 0.4 * fixed(id, 3)) / n;
+        let length = long * math::pow(short / long, at);
+        let k = std::f32::consts::TAU / length;
+        let omega = (GRAVITY * k).sqrt();
+        let angle = heading + spread(at) * 0.5 * (fixed(id, 0) + fixed(id, 2));
+        let (sin, cos) = math::sin_cos(angle);
+        // The bands widen with ω (even in the logarithm): each wave's share
+        // is S(ω) ω, held here until the shares are summed.
+        let share = c.density(omega) * omega;
+        total += share;
+        *w = OceanWave {
+            direction: Vec2::new(cos, sin),
+            k,
+            omega,
+            amplitude: share,
+            lean: 0.0,
+            phase: std::f32::consts::PI * fixed(id, 1),
+        };
+    }
+    let variance = c.variance_under(cut);
+    for w in out.iter_mut() {
+        w.amplitude = if total > 0.0 {
+            (2.0 * variance * w.amplitude / total).sqrt()
+        } else {
+            0.0
+        };
+    }
+}
+
+/// Leans the crests of `waves` (in order of wavenumber) by Gerstner's
+/// steepness, their steepnesses `Q k a` summing to `choppiness` (0 to 1) so
+/// the sum's Jacobian stays above zero: each leans its amplitude times
+/// `min(1, λ / k)` (`Q` at most 1, its own amplitude across), `λ` the
+/// wavenumber at which the sum comes to `choppiness`, so the long waves
+/// that make the crests lean whole.
+fn lean(waves: &mut [OceanWave], choppiness: f32) {
+    let choppiness = if choppiness.is_finite() {
+        choppiness.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let mut whole = 0.0; // Σ k a of the waves at Q 1.
+    let mut rest: f32 = waves.iter().map(|w| w.amplitude).sum();
+    let mut lambda = f32::INFINITY;
+    for w in waves.iter() {
+        if rest <= 0.0 {
+            break;
+        }
+        let l = (choppiness - whole) / rest;
+        if l <= w.k {
+            lambda = l;
+            break;
+        }
+        whole += w.k * w.amplitude;
+        rest -= w.amplitude;
+    }
+    for w in waves {
+        w.lean = w.amplitude * (lambda / w.k).min(1.0);
     }
 }
 
@@ -418,8 +610,10 @@ pub struct Coast<'a> {
 }
 
 /// What the seabed under a point does to the sea there ([`Ocean::shoaling`]):
-/// each open wave's factor (amplitude and lean), and the shore train's
-/// amplitude, lean, wavenumber, frequency, direction and phase there.
+/// each open wave's factor (amplitude and lean), the shore train's
+/// amplitude, lean, wavenumber, frequency, direction and phase there, and
+/// the swash's rise of the level there (m) with its rate (m/s) and its
+/// acceleration (m/s²).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shoaling {
     pub open: [f32; OCEAN_WAVES],
@@ -429,6 +623,9 @@ pub struct Shoaling {
     pub omega: f32,
     pub inshore: Vec2,
     pub phase: f32,
+    pub swash: f32,
+    pub swash_rate: f32,
+    pub swash_accel: f32,
 }
 
 impl Shoaling {
@@ -441,6 +638,9 @@ impl Shoaling {
         omega: 0.0,
         inshore: Vec2::ZERO,
         phase: 0.0,
+        swash: 0.0,
+        swash_rate: 0.0,
+        swash_accel: 0.0,
     };
 }
 
@@ -466,4 +666,57 @@ pub fn shortest_wavenumber(speed: f32) -> f32 {
 /// measured from the sun's glitter: the whole of a clean sea's.
 pub fn clean_slopes(speed: f32) -> f32 {
     0.003 + 0.00512 * speed
+}
+
+/// The total mean square slope (both axes) of a clean sea at wind speed
+/// `wind_speed` (m/s), 10 m over it, that Cox and Munk (1954) measured from
+/// the sun's glitter, `0.003 + 0.00512 U`: every wave's, the shortest
+/// included, so what a renderer draws of a sea's slopes falls short of it
+/// by the slopes it leaves unresolved.
+pub fn cox_munk(wind_speed: f32) -> f32 {
+    0.003 + 0.00512 * wind_speed.max(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A digest of every number of a sea: a change in how a state makes its
+    /// waves changes it.
+    fn digest(o: &Ocean) -> u64 {
+        o.waves.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, w| {
+            [
+                w.direction.x,
+                w.direction.y,
+                w.k,
+                w.omega,
+                w.amplitude,
+                w.lean,
+                w.phase,
+            ]
+            .iter()
+            .fold(h, |h, v| {
+                (h ^ u64::from(v.to_bits())).wrapping_mul(0x100_0000_01b3)
+            })
+        })
+    }
+
+    /// The tick floats bodies on these waves on every host: a state makes
+    /// the same sea each time and the same bits everywhere.
+    #[test]
+    fn a_sea_state_makes_one_sea() {
+        let state = SeaState {
+            wind: Vec2::new(9.0, -4.0),
+            fetch: 60_000.0,
+            swell: Some(Swell {
+                direction: Vec2::new(0.6, 0.8),
+                height: 1.4,
+                period: 11.0,
+            }),
+            choppiness: 0.6,
+        };
+        let a = Ocean::of(&state).expect("a sea");
+        assert_eq!(a, Ocean::of(&state).expect("a sea"));
+        assert_eq!(digest(&a), 0xd12c_ffda_c684_6a9e);
+    }
 }

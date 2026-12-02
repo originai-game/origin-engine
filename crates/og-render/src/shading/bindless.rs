@@ -263,19 +263,19 @@ pub(crate) fn bindless_lit_source(standard: &str) -> String {
             "material_surface dh fallback",
         ),
         (
-            "weathered = weather_surface_at(s, n, geo_n, in.world_pos, weather_cavity(uv), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, in.moves != 0u));",
+            "weathered = weather_surface_at(s, n, geo_n, in.world_pos, weather_cavity(ao_texel), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, in.moves != 0u));",
             "weathered = Weathered();",
             "weather_surface_at fallback",
         ),
         (
-            "s.roughness = specular_aa(n, s.roughness, dpdxFine(n), dpdyFine(n));",
-            "s.roughness = s.roughness;",
-            "specular_aa fallback",
+            "fn normal_dx(n_vertex: vec3<f32>) -> vec3<f32> {\n  if (ANALYTIC) { return analytic_dnx; }\n  return dpdxFine(n_vertex);\n}",
+            "fn normal_dx(n_vertex: vec3<f32>) -> vec3<f32> {\n  return analytic_dnx;\n}",
+            "normal_dx",
         ),
         (
-            "s.coat_roughness = specular_aa(s.coat_normal, clamp(material.coat.y, 0.04, 1.0), dpdxFine(s.coat_normal), dpdyFine(s.coat_normal));",
-            "s.coat_roughness = clamp(material.coat.y, 0.04, 1.0);",
-            "coat specular_aa fallback",
+            "fn normal_dy(n_vertex: vec3<f32>) -> vec3<f32> {\n  if (ANALYTIC) { return analytic_dny; }\n  return dpdyFine(n_vertex);\n}",
+            "fn normal_dy(n_vertex: vec3<f32>) -> vec3<f32> {\n  return analytic_dny;\n}",
+            "normal_dy",
         ),
     ] {
         s = replace_once(&s, from, to, what);

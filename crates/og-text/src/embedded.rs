@@ -4,16 +4,23 @@ use crate::raster::Placement;
 use image::{Rgba, RgbaImage};
 use ttf_parser::{Face, GlyphId, RasterImageFormat as Format};
 
-pub fn contains(data: &[u8], index: u32, id: u32, size: f32) -> bool {
-    let Ok(face) = Face::parse(data, index) else {
-        return false;
-    };
-    let Ok(id) = u16::try_from(id) else {
-        return false;
-    };
-    face.glyph_raster_image(GlyphId(id), size.ceil() as u16)
-        .is_some()
-        || face.glyph_svg_image(GlyphId(id)).is_some()
+/// The tables that hold glyph images: a face without any has none to look
+/// up ([`inked`] parses the face).
+pub const TABLES: [[u8; 4]; 5] = [*b"sbix", *b"CBDT", *b"EBDT", *b"bdat", *b"SVG "];
+
+/// Whether glyph `id` has an image at `size` device pixels an em: `None`
+/// none; `Some(true)` a mono or grey bitmap, which [`paint`] fills with the
+/// ink; `Some(false)` an image in its own colours.
+pub fn inked(data: &[u8], index: u32, id: u32, size: f32) -> Option<bool> {
+    let face = Face::parse(data, index).ok()?;
+    let id = GlyphId(u16::try_from(id).ok()?);
+    if let Some(glyph) = face.glyph_raster_image(id, size.ceil() as u16) {
+        return Some(!matches!(
+            glyph.format,
+            Format::PNG | Format::BitmapPremulBgra32
+        ));
+    }
+    face.glyph_svg_image(id).map(|_| false)
 }
 
 pub fn paint(

@@ -38,7 +38,9 @@
 //! normal map; `anti_tiling` hex-tiles each projection (Mikkelsen 2022,
 //! the lattice placed in f64 from the world's zero so it does not move
 //! with the render origin), `macro_variation` drifts its brightness and
-//! leans patches towards its `macro_color`, `far` blends in a coarser
+//! leans patches towards its `macro_color` and, on slopes, lays a
+//! distance-adaptive macro relief over them (gullies and spurs whose
+//! octaves come in as they span a few pixels), `far` blends in a coarser
 //! repeat far off, and `height_contrast`
 //! narrows its height-blend window. The prepass reads only the layers'
 //! weights and heights for its roughness, never their normal maps.
@@ -233,6 +235,14 @@ pub(crate) struct TerrainDraw {
     pub features: Features,
     pub levels: Vec<LevelDraw>,
     pub cast_shadows: bool,
+    /// What its shadow is drawn from, by part (each level, each stamp that
+    /// casts): (a hash of the terrain's content and the part's layout, its
+    /// world sphere). A part whose hash changed reaches the static shadow
+    /// cache's layers as a moved caster (`shadow_cache.rs`).
+    pub shadow_parts: Vec<(u64, Vec3, f32)>,
+    /// Its content's hash: heights, edits, streamed pages, layers, snow,
+    /// flood and transform.
+    pub content: u64,
     /// Its transform mirrors it: it draws with the pipelines that take
     /// clockwise as the front ([`TerrainPasses::lit`]).
     pub mirrored: bool,

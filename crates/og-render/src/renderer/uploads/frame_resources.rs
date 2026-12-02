@@ -125,7 +125,7 @@ impl Renderer {
     /// The sky pass's uniform for this frame: the background's blurriness
     /// and the map it draws (`SkyParams`).
     pub(crate) fn authored_environment(&self, scene: &RenderScene) -> bool {
-        matches!(scene.lighting.environment.background, Background::Sky)
+        matches!(scene.lighting.background(), Background::Sky)
             && self.drawn_environment(scene).is_some_and(|(m, blend)| {
                 !scene.environment_maps()[m.map.index()]
                     .background
@@ -153,8 +153,7 @@ impl Renderer {
                 [levels(m.map.index()), blend.map_or(0, |(i, _)| levels(i))]
             },
         });
-        let mut params =
-            SkyParams::new(&scene.lighting.environment, crate::ibl::PREFILTER_MIPS, map);
+        let mut params = SkyParams::new(&scene.lighting.environment, map);
         params.lut = [
             self.sky.sky_lut.baked_altitude_km(),
             scene.frame.tick as f32,
@@ -176,11 +175,8 @@ impl Renderer {
         let blend = drawn.and_then(|d| d.1);
         // The per-pixel sky without an environment map is live: captured
         // as it is drawn, a slice a frame (sky_capture.rs).
-        let live = map.is_none()
-            && matches!(
-                scene.lighting.environment.background,
-                Background::Procedural { .. }
-            );
+        let live =
+            map.is_none() && matches!(scene.lighting.background(), Background::Procedural { .. });
         if !live {
             self.sky.sky_capture = None;
         }
@@ -214,10 +210,7 @@ impl Renderer {
         // compute: without it the clouds cast none.
         {
             let render_s = scene.frame.render_time_s();
-            let procedural = matches!(
-                scene.lighting.environment.background,
-                Background::Procedural { .. }
-            );
+            let procedural = matches!(scene.lighting.background(), Background::Procedural { .. });
             // The clouds' own shadow is baked under any sky; the world
             // takes it under the procedural one.
             let clouds = scene
@@ -231,6 +224,7 @@ impl Renderer {
                 &self.device,
                 &self.queue,
                 clouds,
+                crate::clouds::CloudQuality::of(&scene.frame.quality),
                 &self.sky.cloud_noise,
                 &self.lights.frame_buffer,
             );

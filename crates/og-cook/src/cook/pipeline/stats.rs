@@ -257,12 +257,16 @@ fn asset_stats(bundle: &Bundle, outputs: &[(String, String, u64)]) -> Value {
                 });
             }),
             "og.Texture" => bundle.load_texture(id).map(|t| {
+                // What it loads as: a block format, or RGBA8 (lossless, or
+                // not in whole 4x4 blocks).
+                let block = t.meta.codec != codec::RGBA8 && t.whole_blocks();
                 textures.push(json!({
                     "id": id,
                     "width": t.meta.width,
                     "height": t.meta.height,
                     "levels": t.meta.levels,
                     "format": codec_name(t.meta.codec),
+                    "gpu": if block { "block" } else { "rgba8" },
                     "kind": kind_name(t.meta.kind),
                     "alpha": t.meta.has_alpha != 0,
                 }));
@@ -890,8 +894,44 @@ pub fn asset_flags(asset: &Value, b: &Budgets) -> Vec<Value> {
 }
 
 /// The warnings of one asset entry of a report: a model whose raycast BVH
-/// is over `bvhShare` percent of its blob and at least [`BVH_WARN_BYTES`].
+/// is over `bvhShare` percent of its blob and at least [`BVH_WARN_BYTES`];
+/// a compressed texture not in whole 4x4 blocks, which loads as RGBA8.
 pub fn asset_warnings(asset: &Value, b: &Budgets) -> Vec<Value> {
+    let mut out = block_warnings(asset);
+    out.extend(bvh_warnings(asset, b));
+    out
+}
+
+/// A Basis texture whose sides are not whole 4x4 blocks loads as RGBA8
+/// (og-bundle's `CookedTexture::whole_blocks`): what that costs. The cook
+/// resamples a mesh's textures to whole blocks; these are the others (a
+/// sprite, a UI image, a `.ktx2` taken as it is, an asset with `conform
+/// off`).
+fn block_warnings(asset: &Value) -> Vec<Value> {
+    asset["textures"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["gpu"] == "rgba8" && t["format"] != "rgba8")
+        .map(|t| {
+            let (w, h) = (
+                t["width"].as_u64().unwrap_or(0),
+                t["height"].as_u64().unwrap_or(0),
+            );
+            let id = t["id"].as_str().unwrap_or("");
+            json!({
+                "kind": "textureBlocks",
+                "message": format!(
+                    "{id}: {w}x{h} is not in whole 4x4 blocks, so it loads uncompressed (RGBA8): {} B on the GPU with its mips, against {} B block-compressed; sides that are multiples of 4 compress",
+                    w * h * 4 * 4 / 3,
+                    w.next_multiple_of(4) * h.next_multiple_of(4) * 4 / 3
+                ),
+            })
+        })
+        .collect()
+}
+
+fn bvh_warnings(asset: &Value, b: &Budgets) -> Vec<Value> {
     let source = asset["source"].as_str().unwrap_or("");
     let m = &asset["model"];
     let (Some(bvh), Some(share)) = (m["bvhBytes"].as_u64(), m["bvhShare"].as_f64()) else {
@@ -941,12 +981,12 @@ pub fn total_flags(report: &Value, b: &Budgets) -> Vec<Value> {
 const GPU_VERTEX_BYTES: u64 = 64;
 
 /// The GPU memory an asset of the report takes loaded (its `textures` and
-/// `model` as `asset_stats` reads them): a Basis texture transcodes to a
-/// block format of one byte a texel (BC7, ASTC 4x4, ETC2: a device without
-/// any takes four), an RGBA8 one four, each with its mip chain (a third
-/// more); a model's vertices and its triangles' 32-bit indices. An
-/// estimate for budgets: the renderer counts what it holds
-/// (ProbeMemory.gpu).
+/// `model` as `asset_stats` reads them): a Basis texture in whole 4x4
+/// blocks transcodes to a block format of one byte a texel (BC7, ASTC 4x4,
+/// ETC2: a device without any takes four), an RGBA8 one or one not in whole
+/// blocks four (its `gpu`), each with its mip chain (a third more); a
+/// model's vertices and its triangles' 32-bit indices. An estimate for
+/// budgets: the renderer counts what it holds (ProbeMemory.gpu).
 pub fn gpu_bytes(asset: &Value) -> u64 {
     let textures: u64 = asset["textures"]
         .as_array()
@@ -954,7 +994,7 @@ pub fn gpu_bytes(asset: &Value) -> u64 {
         .flatten()
         .map(|t| {
             let texels = t["width"].as_u64().unwrap_or(0) * t["height"].as_u64().unwrap_or(0);
-            let per = if t["format"] == "rgba8" { 4 } else { 1 };
+            let per = if t["gpu"] == "rgba8" { 4 } else { 1 };
             texels * per * 4 / 3
         })
         .sum();

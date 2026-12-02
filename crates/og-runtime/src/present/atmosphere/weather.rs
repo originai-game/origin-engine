@@ -74,6 +74,13 @@ pub(super) fn extract(
         }
         scene.atmosphere.fog = Some(fog);
     }
+    // Lightning builds storm towers into the low layer, before the light
+    // is dimmed under the cover.
+    if let Some(st) = read_resource::<record::WeatherState>(world, layouts.weather_state.as_ref())
+        && let Some(c) = scene.atmosphere.clouds.as_mut()
+    {
+        c.storm(st.lightning / 6.0);
+    }
     let weather = read_resource::<record::Weather>(world, layouts.weather.as_ref());
     if weather.is_none()
         && let Some(c) = scene.atmosphere.clouds
@@ -104,7 +111,10 @@ pub(super) fn extract(
         let declared = scene.atmosphere.clouds.is_some();
         look.light_scene(scene);
         if let Some(deck) = scene.atmosphere.clouds.as_mut().filter(|_| !declared) {
-            deck.wind += world_wind.aloft();
+            let aloft = world_wind.aloft();
+            deck.low.wind += glam::Vec2::new(aloft.x, aloft.z);
+            deck.middle.wind += glam::Vec2::new(aloft.x, aloft.z) * 1.5;
+            deck.high.wind += glam::Vec2::new(aloft.x, aloft.z) * 2.5;
         }
         if scene.atmosphere.fog.is_none()
             && let Some(mut fog) = look.fog
@@ -219,6 +229,6 @@ fn lightning_and_surfaces(
     let top = scene
         .atmosphere
         .clouds
-        .map_or(at.y + 600.0, |c| c.base.max(at.y + 50.0));
+        .map_or(at.y + 600.0, |c| c.low_base().max(at.y + 50.0));
     og_render::add_lightning(scene, at, top, strikes, since as f32);
 }

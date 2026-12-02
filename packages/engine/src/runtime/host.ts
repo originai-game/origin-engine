@@ -76,6 +76,12 @@ const uiRegistrationReads = new Set([
 const abiReturns = new Map(bindings.calls.filter(call => "symbol" in call)
   .map(call => [call.symbol, call.returns]));
 
+/**
+ * `abi` as GameDesc.ui's registration sees it: the reads in
+ * `uiRegistrationReads` pass, every other call is refused into
+ * `rt.uiRegistrationErrors` (a Result call answers the refusal, any other
+ * throws). Installed only while a registration runs (`registeringUi`).
+ */
 function registrationBoundary(abi: HostAbi<unknown>): HostAbi<unknown> {
   return new Proxy(abi, {
     get(target, property, receiver) {
@@ -102,7 +108,7 @@ export function bindHost(binding: HostBinding): void {
   }
   // Entity arguments are checked here, so null or undefined is refused
   // naming the call on both hosts alike (generated/abi.ts).
-  rt.host = { ...binding, abi: registrationBoundary(checkEntities(binding.abi)) };
+  rt.host = { ...binding, abi: checkEntities(binding.abi) };
   rt.publishBuild = null;
   // Another host's shared buffer and component numbers are not this one's.
   rt.sharedWords = new Uint32Array(0);
@@ -126,6 +132,27 @@ export function bindUiHost(name: string, calls: Partial<HostAbi<unknown>>): void
   rt.publishBuild = null;
   rt.sharedWords = new Uint32Array(0);
   forgetComponents();
+}
+
+/**
+ * Runs GameDesc.ui's registration `register`: its refusals go to `errors`,
+ * and the bound host's ABI is the registration's restricted one
+ * (`registrationBoundary`) until it returns. A registration inside another
+ * keeps the outer one's ABI, refusing into its own `errors`.
+ */
+export function registeringUi<T>(errors: string[], register: () => T): T {
+  const outer = rt.uiRegistrationErrors;
+  const host = rt.host;
+  const restricted = host && outer === null ? { ...host, abi: registrationBoundary(host.abi) } : null;
+  rt.uiRegistrationErrors = errors;
+  if (restricted) rt.host = restricted;
+  try {
+    return register();
+  } finally {
+    rt.uiRegistrationErrors = outer;
+    // A host bound during the registration stays bound.
+    if (restricted && rt.host === restricted) rt.host = host;
+  }
 }
 
 /** The bound host, for loaders. */

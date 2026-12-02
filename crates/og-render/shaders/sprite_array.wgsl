@@ -139,8 +139,7 @@ fn array_color(in: SpriteOut) -> vec4<f32> {
   return c;
 }
 
-@fragment
-fn fs(in: SpriteOut) -> @location(0) vec4<f32> {
+fn array_fragment(in: SpriteOut) -> vec4<f32> {
   var c = array_color(in);
   if (in.shadow > 0.5) {
     // A drop shadow inside the cascades' shadow (sprite.wgsl).
@@ -152,7 +151,12 @@ fn fs(in: SpriteOut) -> @location(0) vec4<f32> {
     let light = light_at(in.clip.xy, in.fx.y);
     c = vec4<f32>(c.rgb * light, c.a);
   }
-  return vec4<f32>(apply_fog(c.rgb, in.world), c.a);
+  return vec4<f32>(apply_fog_over(c.rgb, in.world), c.a);
+}
+
+@fragment
+fn fs(in: SpriteOut) -> Marked {
+  return marked(array_fragment(in), 0u);
 }
 
 // An untonemapped array sprite (sprite.wgsl `fs_untonemapped`).

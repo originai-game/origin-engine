@@ -52,6 +52,10 @@
 // another DPR resizes the canvas and the UI's viewport before the next
 // frame. The keyboard layout's printed keys reach og.input's glyphs
 // (keyboard-layout.ts).
+//
+// The display (shell/display.ts): the page's own display frames measure the
+// display's refresh, which the engine is told (automatic quality's budget),
+// and pace a Worker that has no requestAnimationFrame of its own.
 
 import type { ProjectStartup } from "../../types/index.d.ts";
 import { writeRing, type InjectedInput } from "./input.ts";
@@ -67,6 +71,7 @@ import type { Start } from "./worker/messages.ts";
 import type { TraceDocument } from "../trace.ts";
 import { bootWorker, type HostError, type Ready } from "./shell/boot.ts";
 import { FrameDeadline } from "./shell/deadline.ts";
+import { DisplayClock } from "./shell/display.ts";
 import { wireInput } from "./shell/input.ts";
 import { PlatformBridge, type RoomHost } from "./shell/platform.ts";
 import type { ServerCall, ServerHost } from "../server-host.ts";
@@ -184,8 +189,8 @@ export interface ShellOptions {
  * the boot (boot.ts), the calls and probe requests waiting for an answer
  * (requests.ts), the frame deadline (deadline.ts), the page's input
  * (input.ts), what a frame's answer asks of the page (presentation.ts),
- * og.platform and the rooms (platform.ts), and what the shell measures of
- * the page (viewport.ts).
+ * og.platform and the rooms (platform.ts), what the shell measures of
+ * the page (viewport.ts), and the display's refresh and frames (display.ts).
  */
 export class Shell {
   readonly worker: Worker;
@@ -201,6 +206,8 @@ export class Shell {
   readonly #presentation: Presentation;
   readonly #platform: PlatformBridge;
   readonly #listeners: Array<() => void> = [];
+  /** The display's refresh and frames, followed once the shell started. */
+  #display: DisplayClock | undefined;
   #onLog: ShellOptions["onLog"];
   #onCrash: ShellOptions["onCrash"];
   #onFirstFrame: ShellOptions["onFirstFrame"];
@@ -245,6 +252,10 @@ export class Shell {
       }
       if (m.type === "load-failure") {
         this.#onLoadFailure?.(m as unknown as { file: string; reason: string });
+        return;
+      }
+      if (m.type === "vsync") {
+        this.#display?.want();
         return;
       }
       if (m.type === "beat") {
@@ -381,6 +392,7 @@ export class Shell {
     });
     shell.#a11y = wired.mirror;
     shell.#text = wired.text;
+    shell.#display = new DisplayClock((message) => shell.worker.postMessage(message), () => shell.#playing && shell.#error === null, shell.#listeners);
     return shell;
   }
 
@@ -495,6 +507,7 @@ export class Shell {
     this.#playing = on;
     this.#deadline.restart();
     this.worker.postMessage({ type: "play", on });
+    this.#display?.wake();
   }
 
   /**

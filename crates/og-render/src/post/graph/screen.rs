@@ -26,7 +26,7 @@ pub(super) fn groups(cx: &BindCx, pass: FramePass) -> Option<Pair> {
         FramePass::DofCoc => cx.pair(|slot| {
             cx.fx_after_depth(
                 cx.stage(names.aa, slot),
-                cx.surface_depth(),
+                cx.after_depth(),
                 &cx.passes.far_depth,
                 black,
             )
@@ -34,15 +34,23 @@ pub(super) fn groups(cx: &BindCx, pass: FramePass) -> Option<Pair> {
         FramePass::DofBlur => cx.pair(|_| {
             cx.fx_after_depth(
                 cx.view("dof.coc"),
-                cx.surface_depth(),
+                cx.after_depth(),
                 &cx.passes.far_depth,
                 black,
+            )
+        }),
+        FramePass::DofFill => cx.pair(|_| {
+            cx.fx_after_depth(
+                cx.view("dof.gather"),
+                cx.after_depth(),
+                &cx.passes.far_depth,
+                cx.view("dof.coc"),
             )
         }),
         FramePass::DofComposite => cx.pair(|slot| {
             cx.fx_after_depth(
                 cx.stage(names.aa, slot),
-                cx.surface_depth(),
+                cx.after_depth(),
                 &cx.passes.far_depth,
                 cx.view("dof.blur"),
             )
@@ -63,7 +71,8 @@ pub(super) fn draw(pass: FramePass) -> Option<fx::Draw> {
         FramePass::DepthRange(2) => ("fs_depth_range_reduce", "depth.range2"),
         FramePass::FogOfWar => ("fs_sight", "hdr.sight"),
         FramePass::DofCoc => ("fs_dof_coc", "dof.coc"),
-        FramePass::DofBlur => ("fs_dof_blur", "dof.blur"),
+        FramePass::DofBlur => ("fs_dof_blur", "dof.gather"),
+        FramePass::DofFill => ("fs_dof_fill", "dof.blur"),
         FramePass::DofComposite => ("fs_dof_composite", "hdr.dof"),
         FramePass::ScreenBlur => ("fs_screen_blur", "hdr.blur"),
         FramePass::GodRaysMask => ("fs_godrays_mask", "god.mask"),

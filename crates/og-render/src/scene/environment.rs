@@ -180,18 +180,22 @@ impl Default for Projection {
 pub enum Exposure {
     /// A fixed exposure: the image is multiplied by `2^ev` (0 leaves it as lit).
     Manual { ev: f32 },
-    /// Metered from the frame being drawn: the log-average luminance is
-    /// brought to the key that suits it (fullscreen.wgsl `metered_key`: 0.18,
-    /// middle grey, for a daylit view, higher for a brighter view and lower
-    /// for a dimmer one), then `compensation` is added and the result is
-    /// clamped to `min_ev..=max_ev`.
+    /// Metered from the frame being drawn: the log-average luminance
+    /// ([`PostEffects::exposure_meter`]) is brought to the key that suits
+    /// it (fullscreen.wgsl `metered_key`: about 0.15 for a clear noon's
+    /// view, higher for a brighter view and lower for a dimmer one, so a
+    /// night stays darker than a day), then `compensation` is added and the
+    /// result is clamped to `min_ev..=max_ev`.
     ///
-    /// With both speeds 0 (the default) that is the exposure: it reads only
-    /// the current frame, so the same frame always gets the same exposure.
-    /// Otherwise the exposure adapts over time like an eye: it moves towards
-    /// the metered one by at most `adapt_speed_up` EV per second while
-    /// rising (the view got darker) and `adapt_speed_down` while falling
-    /// (it got brighter); a speed of 0 is instant in its direction. Time is
+    /// With both speeds 0 that is the exposure: it reads only the current
+    /// frame, so the same frame always gets the same exposure. Otherwise
+    /// the exposure adapts over time like an eye: it moves towards the
+    /// metered one at `adapt_speed_up` EV per second while rising (the
+    /// view got darker) and `adapt_speed_down` while falling (it got
+    /// brighter), easing into it over its last 1.5 stops (an
+    /// exponential approach, so it settles without a visible stop and a
+    /// meter that wavers by a fraction of a stop is followed only in part);
+    /// a speed of 0 is instant in its direction. Time is
     /// the scene's ticks ([`crate::RenderScene::tick`] over
     /// [`crate::RenderScene::tick_rate`]) since the previous adapted frame,
     /// never the wall clock, so the same ticks give the same frames; the
@@ -217,18 +221,6 @@ impl Exposure {
         }
     }
 
-    /// Auto exposure with no compensation over a wide range (-10..=10 EV),
-    /// instant (no adaptation over time).
-    pub fn auto() -> Exposure {
-        Exposure::Auto {
-            compensation: 0.0,
-            min_ev: -10.0,
-            max_ev: 10.0,
-            adapt_speed_up: 0.0,
-            adapt_speed_down: 0.0,
-        }
-    }
-
     /// The adaptation speeds (EV per second up, down) when this exposure
     /// adapts over time: auto with either speed above 0.
     pub fn adaptation(self) -> Option<(f32, f32)> {
@@ -243,9 +235,24 @@ impl Exposure {
     }
 }
 
+/// The stops over which an adapting exposure ([`Exposure::Auto`]) eases
+/// into the metered one: farther it moves at its speed, nearer at its speed
+/// times the share of these stops left (exposure.wgsl `fs_adapt`).
+pub(crate) const ADAPT_EASE_EV: f32 = 1.5;
+
 impl Default for Exposure {
+    /// Auto exposure as a game gets it (the API's RenderSettings defaults):
+    /// no compensation, metered within -10..=10 EV, rising at 1 EV a second
+    /// when the view darkens and falling at 3 when it brightens (an eye
+    /// adapts to the light faster than to the dark).
     fn default() -> Self {
-        Exposure::Manual { ev: 0.0 }
+        Exposure::Auto {
+            compensation: 0.0,
+            min_ev: -10.0,
+            max_ev: 10.0,
+            adapt_speed_up: 1.0,
+            adapt_speed_down: 3.0,
+        }
     }
 }
 
@@ -423,7 +430,11 @@ impl Default for ProceduralSky {
 /// What fills the pixels no geometry covers.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Background {
-    /// The sky cubemap the image-based lighting comes from.
+    /// The environment's sky, the default: its map where one is set
+    /// ([`SceneLighting::environment_map`]); without one, the procedural
+    /// sky ([`Environment::sky`]) drawn per pixel at its sun, as
+    /// [`Background::Procedural`] draws it, clouds, stars and its live
+    /// light included ([`SceneLighting::background`]).
     #[default]
     Sky,
     /// A flat linear HDR colour (exposed and tonemapped like the scene).
@@ -438,6 +449,21 @@ pub enum Background {
         sun_direction: Vec3,
         sun_color: Vec3,
     },
+}
+
+impl SceneLighting {
+    /// The background as the frame draws it: [`Background::Sky`] without
+    /// an environment map is [`Background::Procedural`] at the environment
+    /// sky's sun; any other is itself.
+    pub fn background(&self) -> Background {
+        match self.environment.background {
+            Background::Sky if self.environment_map.is_none() => Background::Procedural {
+                sun_direction: self.environment.sky.sun_direction,
+                sun_color: self.environment.sky.sun_color,
+            },
+            background => background,
+        }
+    }
 }
 
 /// The sky cube drawn on a dome with a flat ground under it instead of at
@@ -526,16 +552,16 @@ pub(crate) struct SkyMap {
 }
 
 impl SkyParams {
-    /// `env`'s background as the sky pass draws it: `levels` the
-    /// prefiltered cube's mip count, `map` the environment map drawn (none:
-    /// the sky cube).
-    pub(crate) fn new(env: &Environment, levels: u32, map: Option<SkyMap>) -> SkyParams {
+    /// `env`'s background as the sky pass draws it: `map` the environment
+    /// map drawn (none: the sky cube).
+    pub(crate) fn new(env: &Environment, map: Option<SkyMap>) -> SkyParams {
         let blur = if env.background_blurriness.is_finite() {
             env.background_blurriness.clamp(0.0, 1.0)
         } else {
             0.0
         };
-        let level = blur * levels.saturating_sub(1) as f32;
+        // The blurriness is the roughness of the prefiltered level read.
+        let level = crate::ibl::prefilter_lod(blur);
         if let Background::Color(color) = env.background {
             return SkyParams {
                 look: [-1.0, 0.0, 1.0, 0.0],
@@ -574,9 +600,10 @@ pub struct Environment {
     pub intensity: f32,
     pub background: Background,
     /// How blurred the sky cube is where it is drawn behind the scene, as
-    /// three.js `scene.backgroundBlurriness`: 0 sharp to 1 the roughest of
-    /// the prefiltered (GGX) levels the light already reads; the light is
-    /// unchanged. For [`Background::Sky`].
+    /// three.js `scene.backgroundBlurriness`: the roughness of the
+    /// prefiltered (GGX) level the light already reads that is drawn, 0
+    /// sharp to 1 the roughest; the light is unchanged. For
+    /// [`Background::Sky`].
     pub background_blurriness: f32,
     /// The sky cube drawn on a grounded dome ([`GroundProjection`]); `None`
     /// at infinity. For [`Background::Sky`].
@@ -599,15 +626,17 @@ impl Default for Environment {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Tonemap {
     /// ACES (the fitted curve).
-    #[default]
     Aces,
     /// None: the exposed linear colour is clamped to 0..1. With exposure 0 EV,
     /// sprite and text colours come out exactly as authored (the 2D choice).
     None,
     /// AgX (Troy Sobotka's; the polynomial fit and Rec.2020 inset and outset
-    /// that Blender 4, Filament and three.js `AgXToneMapping` use, base look,
-    /// no "punchy"): highlights desaturate towards white instead of skewing
-    /// hue, and saturated lights keep their hue further up than under ACES.
+    /// that Blender 4, Filament and three.js `AgXToneMapping` use) with
+    /// Blender's Punchy look (tonemap.wgsl `agx_punchy`): a film's contrast
+    /// and colour, highlights that desaturate towards white instead of
+    /// skewing hue, and saturated lights that keep their hue further up
+    /// than under ACES. The default.
+    #[default]
     Agx,
     /// Khronos PBR Neutral (three.js `NeutralToneMapping`): colours whose
     /// brightest channel stays under 0.76 pass through, less the 0.04 of a
@@ -634,14 +663,20 @@ impl Default for Bloom {
         Bloom {
             threshold: 1.0,
             knee: 0.5,
-            intensity: 0.6,
+            intensity: 0.3,
         }
     }
 }
 
-/// Post-processing around the lit image. Every effect is `None` (off, no
-/// pass recorded) by default. Exposure belongs to the [`Camera`].
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// Post-processing around the lit image. `None` turns an effect off (no
+/// pass recorded). The default is the frame a game gets when it sets
+/// nothing (the API's RenderSettings, PostEffects and GlobalIllumination at
+/// their defaults in a 3D project; og-runtime's `default_look` test holds
+/// the two equal): bloom, ambient occlusion, screen-space reflections and
+/// screen-space and probe global illumination on, at their own defaults,
+/// under AgX; every other effect off. [`crate::RenderScene::flat`] is a 2D
+/// project's. Exposure belongs to the [`Camera`].
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PostEffects {
     /// `None` turns bloom off (no passes run).
     pub bloom: Option<Bloom>,
@@ -691,6 +726,82 @@ pub struct PostEffects {
     /// With [`PostEffects::bloom_unreal`]: the per-channel contrast
     /// `0.18 · (c / 0.18)^k` the high pass sees (1 or 0 = none).
     pub bloom_contrast: f32,
+    /// What auto exposure ([`Exposure::Auto`]) meters.
+    pub exposure_meter: ExposureMeter,
+}
+
+impl Default for PostEffects {
+    fn default() -> Self {
+        PostEffects {
+            bloom: Some(Bloom::default()),
+            tonemap: Tonemap::default(),
+            ao: Some(AmbientOcclusion::default()),
+            outline: None,
+            depth_of_field: None,
+            motion_blur: None,
+            god_rays: None,
+            lens_flare: None,
+            glow: None,
+            color_grading: None,
+            color_adjust: None,
+            vignette: None,
+            chromatic_aberration: None,
+            lens_distortion: None,
+            screen_blur: None,
+            film_grain: None,
+            sharpen: None,
+            flash: None,
+            ssr: Some(crate::ScreenSpaceReflections::default()),
+            gi: Some(crate::ScreenSpaceGlobalIllumination::default()),
+            gi_probes: Some(crate::ProbeGlobalIllumination::default()),
+            bloom_unreal: None,
+            bloom_contrast: 1.0,
+            exposure_meter: ExposureMeter::default(),
+        }
+    }
+}
+
+/// What auto exposure meters ([`PostEffects::exposure_meter`]): the mean
+/// log2 luminance of the frame's pixels, each weighted by its place, over
+/// the part of their weight between `low` and `high`, darkest first. A
+/// window of 0.1 to 0.95 leaves the darkest tenth and the brightest
+/// twentieth out, so a muzzle flash or the sun's disc does not darken the
+/// frame; a centre weight meters the middle of the frame more than its
+/// edges, where a game's subject is, so a wide sky along the top counts
+/// for less. The default leaves the darkest tenth and the brightest
+/// twentieth out and halves the edges' weight. The compute meter and the fragment one (shaders/exposure_meter.wgsl)
+/// take the same mean.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExposureMeter {
+    /// The darkest share of the weight left out, 0 to 1.
+    pub low: f32,
+    /// Where the brightest share left out starts, `low` to 1.
+    pub high: f32,
+    /// How much less the edges count than the middle, 0 (alike) to 1 (the
+    /// edges' midpoints and the corners not at all), falling with the
+    /// square of the distance from the middle.
+    pub centre: f32,
+}
+
+impl Default for ExposureMeter {
+    fn default() -> Self {
+        ExposureMeter {
+            low: 0.1,
+            high: 0.95,
+            centre: 0.5,
+        }
+    }
+}
+
+impl ExposureMeter {
+    /// The window as the meters take it: `low` and `high` within 0 and 1;
+    /// one that holds nothing (`high` not past `low`) takes the whole
+    /// frame.
+    pub fn window(self) -> (f32, f32) {
+        let fraction = |f: f32, or: f32| if f.is_finite() { f.clamp(0.0, 1.0) } else { or };
+        let (low, high) = (fraction(self.low, 0.0), fraction(self.high, 1.0));
+        if high > low { (low, high) } else { (0.0, 1.0) }
+    }
 }
 
 impl PostEffects {

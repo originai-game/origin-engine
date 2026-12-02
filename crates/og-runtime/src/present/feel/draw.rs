@@ -4,8 +4,16 @@ use super::*;
 
 // ── extraction ─────────────────────────────────────────────────────────────
 
-/// A layer's chunks as drawn: the map, the chunk versions they were built at.
-type TileCache = (u64, Vec<u64>, Arc<Vec<og_render::TileChunk>>);
+/// A tile layer's chunks as drawn: the map and tileset texture size they
+/// were built for, each chunk of the grid with the generation it was built
+/// at (`MapState::chunk_version`; `None` empty), and the layer's list of
+/// the non-empty ones, made again only when one of them changed.
+struct TileCache {
+    map: Arc<MapAsset>,
+    size: (u32, u32),
+    chunks: Vec<(Option<u64>, Option<Arc<og_render::TileChunk>>)>,
+    drawn: Arc<Vec<Arc<og_render::TileChunk>>>,
+}
 
 /// What extraction keeps between frames for the feel modules.
 #[derive(Default)]
@@ -13,7 +21,7 @@ pub(crate) struct FeelRender {
     pub feel: Option<(Feel, Records)>,
     /// The soft round texture of blob shadows, made on first use.
     blob: Option<og_render::TextureHandle>,
-    /// Per (entity, layer): the map handle, the chunk versions and the chunks.
+    /// Per (entity, layer): its chunks as drawn.
     tiles: BTreeMap<(u64, usize), TileCache>,
     /// The wind parts of the textures cooked with them (`<id>#sway`), by
     /// the texture's render handle: what og.Sprite.sway draws (`sway.rs`).
@@ -741,55 +749,40 @@ fn tile_layers(
                 continue;
             };
             keep.insert((e, li));
-            let versions: Vec<u64> = (0..ch)
-                .flat_map(|cy| (0..cw).map(move |cx| (cx, cy)))
-                .map(|(cx, cy)| live.state.chunk_version(li, cx, cy))
-                .collect();
-            let fresh = fr
-                .tiles
-                .get(&(e, li))
-                .is_some_and(|(m, vs, _)| *m == map && *vs == versions);
-            if !fresh {
-                let mut chunks = Vec::new();
-                for cy in 0..ch {
-                    for cx in 0..cw {
-                        let q = og_tilemap::chunk_quads(&live.state, li, cx, cy, tw, th);
-                        if q.quads.is_empty() {
-                            continue;
-                        }
-                        let mut min = Vec2::splat(f32::MAX);
-                        let mut max = Vec2::splat(f32::MIN);
-                        for t in &q.quads {
-                            min = min.min(t.min);
-                            max = max.max(t.min + t.size);
-                        }
-                        chunks.push(og_render::TileChunk {
-                            min,
-                            max,
-                            quads: q
-                                .quads
-                                .iter()
-                                .map(|t| og_render::TileQuad {
-                                    min: t.min,
-                                    size: t.size,
-                                    uv: t.uv,
-                                })
-                                .collect(),
-                            animated: q
-                                .animated
-                                .iter()
-                                .map(|a| og_render::TileAnimation {
-                                    quad: a.quad,
-                                    uvs: a.frames.clone(),
-                                    durations: a.durations.clone(),
-                                })
-                                .collect(),
-                        });
-                    }
-                }
-                fr.tiles.insert((e, li), (map, versions, Arc::new(chunks)));
+            let n = (cw * ch) as usize;
+            let cache = fr.tiles.entry((e, li)).or_insert_with(|| TileCache {
+                map: asset.clone(),
+                size: (tw, th),
+                chunks: Vec::new(),
+                drawn: Arc::default(),
+            });
+            // Another map or tileset size: every chunk is built again.
+            if !Arc::ptr_eq(&cache.map, asset) || cache.size != (tw, th) || cache.chunks.len() != n
+            {
+                cache.map = asset.clone();
+                cache.size = (tw, th);
+                cache.chunks = vec![(None, None); n];
             }
-            let chunks = fr.tiles[&(e, li)].2.clone();
+            // Only the chunks whose generation moved are built again.
+            let mut changed = false;
+            for cy in 0..ch {
+                for cx in 0..cw {
+                    let at = (cy * cw + cx) as usize;
+                    let version = live.state.chunk_version(li, cx, cy);
+                    if cache.chunks[at].0 == Some(version) {
+                        continue;
+                    }
+                    cache.chunks[at] = (
+                        Some(version),
+                        tile_chunk(&live.state, li, cx, cy, tw, th).map(Arc::new),
+                    );
+                    changed = true;
+                }
+            }
+            if changed {
+                cache.drawn = Arc::new(cache.chunks.iter().filter_map(|c| c.1.clone()).collect());
+            }
+            let chunks = cache.drawn.clone();
             let p = layer.parallax;
             let at = origin
                 + axes[0] * layer.offset.x
@@ -817,6 +810,50 @@ fn tile_layers(
         }
     }
     fr.tiles.retain(|k, _| keep.contains(k));
+}
+
+/// Chunk (cx, cy) of `state`'s layer `layer` as drawn from a tileset
+/// texture of `tw` x `th` texels (`None` when it has no tiles).
+fn tile_chunk(
+    state: &og_tilemap::MapState,
+    layer: usize,
+    cx: u32,
+    cy: u32,
+    tw: u32,
+    th: u32,
+) -> Option<og_render::TileChunk> {
+    let q = og_tilemap::chunk_quads(state, layer, cx, cy, tw, th);
+    if q.quads.is_empty() {
+        return None;
+    }
+    let mut min = Vec2::splat(f32::MAX);
+    let mut max = Vec2::splat(f32::MIN);
+    for t in &q.quads {
+        min = min.min(t.min);
+        max = max.max(t.min + t.size);
+    }
+    Some(og_render::TileChunk {
+        min,
+        max,
+        quads: q
+            .quads
+            .iter()
+            .map(|t| og_render::TileQuad {
+                min: t.min,
+                size: t.size,
+                uv: t.uv,
+            })
+            .collect(),
+        animated: q
+            .animated
+            .iter()
+            .map(|a| og_render::TileAnimation {
+                quad: a.quad,
+                uvs: a.frames.clone(),
+                durations: a.durations.clone(),
+            })
+            .collect(),
+    })
 }
 
 /// The camera feel on the frame only: trauma shake, punch, kick, and the
@@ -849,7 +886,9 @@ pub(crate) fn camera_frame(world: &World, rs: &mut RenderState, aspect: f32) {
         }
     }
     let (kick, punch, zone_scroll) = match (rs.interp.active, rs.feel.camera_prev) {
-        (Some((alpha, _, started)), Some(p)) if started == tick && p.0 + 1 == tick => (
+        // The frame blends from the tick before this one's, the one the
+        // camera's earlier values were read at.
+        (Some((alpha, _, started)), Some(p)) if started + 1 == tick && p.0 + 1 == tick => (
             p.1.lerp(cam.kick, alpha),
             p.2 + (cam.punch - p.2) * alpha,
             p.3 + (cam.zone_scroll - p.3) * alpha,

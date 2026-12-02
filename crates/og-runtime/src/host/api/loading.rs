@@ -157,6 +157,11 @@ pub fn og_render_apply_quality(world: u32, preset: String) -> Result<(), String>
         "volumetricStepScale": q.volumetric_step_scale,
         "msaaSamples": q.msaa_samples,
         "upscaler": crate::present::extract::upscaler_setting(q.upscaler),
+        "maxAnisotropy": q.max_anisotropy,
+        "cloudStepScale": q.cloud_step_scale,
+        "cloudLayers": q.cloud_layers,
+        "cloudDetail": q.cloud_detail,
+        "airStepScale": q.air_step_scale,
     });
     engine(world).and_then(|eng| {
         super::engine::write_resource_value(eng.id, "og.RenderSettings", &fields)?;

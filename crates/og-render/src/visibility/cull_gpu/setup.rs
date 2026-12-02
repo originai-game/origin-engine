@@ -248,7 +248,9 @@ impl GpuCulling {
             n: 0,
             b: 0,
             skinned_base_batch: 0,
+            volumes: Vec::new(),
             per_draw: per_draw.then(Default::default),
+            eager_copies: false,
             workgroup,
             first_instance: !per_draw
                 && device

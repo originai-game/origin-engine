@@ -39,10 +39,7 @@ impl Renderer {
             effects_layout,
         }: StripPipelinesInputs<'_>,
     ) -> StripPipelinesOutputs {
-        let alpha = wgpu::BlendState {
-            color: wgpu::BlendComponent::OVER,
-            alpha: additive.alpha,
-        };
+        let alpha = crate::particles::ALPHA_OVER;
         let ribbon_state = |fs: &'static str, blend| {
             deferred_hdr(
                 device,

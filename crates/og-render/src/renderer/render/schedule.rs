@@ -24,6 +24,10 @@ pub(crate) struct PassDesc {
     pub needs: Caps,
 }
 
+/// What a pass that reads the prepass's depth and normals needs: the
+/// prepass's own, which a device without leaves out with it.
+pub(super) const PREPASS: Caps = PrepassPass::DESC.needs;
+
 /// Every kind of graph pass that needs a capability; the rest need none.
 pub(crate) const PASSES: &[PassDesc] = &[
     pre_graph::CROWD_CULL,
@@ -50,12 +54,32 @@ pub(crate) const PASSES: &[PassDesc] = &[
     PassDesc {
         pass: FramePass::DepthMips,
         name: "depth-mips",
-        needs: Caps::COMPUTE,
+        needs: Caps::COMPUTE.union(PREPASS),
+    },
+    PassDesc {
+        pass: FramePass::Ao,
+        name: "ao",
+        needs: PREPASS,
+    },
+    PassDesc {
+        pass: FramePass::AoBlur,
+        name: "ao-blur",
+        needs: PREPASS,
+    },
+    PassDesc {
+        pass: FramePass::GiDenoise,
+        name: "gi-denoise",
+        needs: Caps::COMPUTE.union(PREPASS),
+    },
+    PassDesc {
+        pass: FramePass::AoUpsample,
+        name: "ao-upsample",
+        needs: PREPASS,
     },
     PassDesc {
         pass: FramePass::Contact,
         name: "contact",
-        needs: Caps::COMPUTE,
+        needs: Caps::COMPUTE.union(PREPASS),
     },
     ParticlesPass::DESC,
     ProbesPass::DESC,
@@ -66,6 +90,7 @@ pub(crate) const PASSES: &[PassDesc] = &[
     GlowPass::DESC,
     CustomPostPass::DESC,
     VolumetricPass::DESC,
+    AerialPass::DESC,
     SsrPass::DESC,
 ];
 
@@ -175,6 +200,8 @@ pub(crate) struct PassDecisions<'a> {
     pub prepass: bool,
     /// The AO passes' resolution, when they run.
     pub ao: Option<AoResolution>,
+    /// The screen-space GI in their place: its denoiser in the blur's.
+    pub gi: bool,
     /// The view depth's MIP chain before them (GTAO's far taps; not the
     /// screen GI's in its place).
     pub depth_mips: bool,
@@ -187,6 +214,8 @@ pub(crate) struct PassDecisions<'a> {
     pub reflections: u8,
     pub views: u32,
     pub froxels: bool,
+    /// The physical sky's air through the frustum (aerial.rs).
+    pub aerial: bool,
     pub ssr: bool,
     /// The main camera's clouds at half the frame's size.
     pub clouds: bool,
@@ -207,9 +236,8 @@ pub(crate) struct PassDecisions<'a> {
     pub custom_posts: u32,
     pub god_rays: bool,
     pub auto_exposure: bool,
-    pub adapt: bool,
     pub bloom: bool,
-    /// Compute LDS SPD bloom (`bloom_spd.rs`, when Caps::COMPUTE & !unreal).
+    /// The bloom chain in compute (`bloom_spd.rs`, when Caps::COMPUTE & !unreal).
     pub compute_bloom: bool,
     /// The bloom chain's levels (`post::bloom_levels`).
     pub bloom_levels: u32,
@@ -290,7 +318,11 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
             push(FramePass::DepthMips);
         }
         push(FramePass::Ao);
-        push(FramePass::AoBlur);
+        push(if d.gi {
+            FramePass::GiDenoise
+        } else {
+            FramePass::AoBlur
+        });
         if resolution == AoResolution::Half {
             push(FramePass::AoUpsample);
         }
@@ -321,6 +353,9 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
     }
     if d.froxels {
         push(FramePass::Volumetric);
+    }
+    if d.aerial {
+        push(FramePass::Aerial);
     }
     if d.ssr {
         push(FramePass::Ssr);
@@ -360,6 +395,7 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
     if d.dof {
         push(FramePass::DofCoc);
         push(FramePass::DofBlur);
+        push(FramePass::DofFill);
         push(FramePass::DofComposite);
     }
     if d.motion_blur {
@@ -383,9 +419,9 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
                 push(FramePass::Reduce(i));
             }
         }
-        if d.adapt {
-            push(FramePass::Adapt);
-        }
+        // Every auto exposure adapts (at once at speed 0), which the next
+        // frame's TAA reads as its pre-exposure.
+        push(FramePass::Adapt);
     }
     // The lens flare reads the chain's first level before the upsamples
     // add onto it: with bloom off, the prefilter runs for it alone.

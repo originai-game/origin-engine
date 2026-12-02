@@ -1,11 +1,5 @@
 use super::*;
-
-/// A blend that leaves the target's alpha as it is.
-const KEEP_ALPHA: wgpu::BlendComponent = wgpu::BlendComponent {
-    src_factor: wgpu::BlendFactor::Zero,
-    dst_factor: wgpu::BlendFactor::One,
-    operation: wgpu::BlendOperation::Add,
-};
+use crate::particles::{ALPHA_OVER, KEEP_ALPHA};
 
 impl ParticleRenderer {
     /// Makes one compute pipeline not yet made; false when all are
@@ -303,6 +297,8 @@ impl ParticleRenderer {
             frame_wgsl: frame_wgsl.to_string(),
             draw_pl,
             half_draw: HashMap::new(),
+            reactive: Default::default(),
+            device: device.clone(),
             half_res: crate::particles::half_res::HalfResFx::new(device, samples),
             effect_meshes: crate::particles::effect_mesh::EffectMeshRenderer::new(device),
             effects,
@@ -314,6 +310,7 @@ impl ParticleRenderer {
             draw_groups: Mutex::new(Vec::new()),
             cpu_vertices: cpu_vertex_buffer(device, PARTICLE_STRIDE * 256),
             cpu_bytes: Vec::new(),
+            cpu_written: Vec::new(),
             view_buffer,
             colliders: collider_buffer(device, 256),
             colliders_gen: 1,
@@ -739,12 +736,8 @@ impl ParticleRenderer {
         shaders: &[crate::MaterialShader],
     ) {
         let (blend_of, samples, kind_of, look) = key;
-        let alpha_over = wgpu::BlendState {
-            color: wgpu::BlendComponent::OVER,
-            alpha: KEEP_ALPHA,
-        };
         let blend = match blend_of {
-            _ if kind_of == DrawKind::Distort => alpha_over,
+            _ if kind_of == DrawKind::Distort => ALPHA_OVER,
             ParticleBlend::Additive => wgpu::BlendState {
                 color: wgpu::BlendComponent {
                     src_factor: wgpu::BlendFactor::SrcAlpha,
@@ -753,7 +746,7 @@ impl ParticleRenderer {
                 },
                 alpha: KEEP_ALPHA,
             },
-            ParticleBlend::Alpha => alpha_over,
+            ParticleBlend::Alpha => ALPHA_OVER,
             ParticleBlend::Subtractive => wgpu::BlendState {
                 color: wgpu::BlendComponent {
                     src_factor: wgpu::BlendFactor::SrcAlpha,
@@ -819,6 +812,52 @@ impl ParticleRenderer {
         self.draw.insert(key, p);
     }
 
+    /// The reactive pipeline of a system of `kind` and `look`
+    /// (post/reactive.rs): its draw pipeline's vertex state, culling and
+    /// depth test, its `*_reactive` fragment entry, made on first use.
+    fn reactive_pipeline(&self, kind: DrawKind, look: Look) -> Option<wgpu::RenderPipeline> {
+        let module = match look.hook {
+            Some(h) => self.hook_modules.get(&h)?.clone(),
+            None => self.draw_module.get().clone(),
+        };
+        let layout = self.draw_pl.clone();
+        self.reactive
+            .get(&self.device, (kind, look), move |device| {
+                let mesh = kind == DrawKind::Mesh;
+                let buffers = match kind {
+                    DrawKind::Mesh => vec![Some(PARTICLE_LAYOUT), Some(MESH_LAYOUT)],
+                    DrawKind::Trail => vec![Some(PARTICLE_LAYOUT), Some(TRAIL_LAYOUT)],
+                    _ => vec![Some(PARTICLE_LAYOUT)],
+                };
+                crate::post::reactive::pipeline(
+                    device,
+                    &[],
+                    crate::HdrPipeline {
+                        alpha_to_coverage: false,
+                        label: "particles",
+                        layout: &layout,
+                        module: &module,
+                        vs: match kind {
+                            DrawKind::Mesh => "vs_mesh",
+                            DrawKind::Trail => "vs_trail",
+                            _ => "vs",
+                        },
+                        fs: match kind {
+                            DrawKind::Mesh => "fs_mesh",
+                            DrawKind::Distort => "fs_distort",
+                            _ => "fs",
+                        },
+                        buffers: &buffers,
+                        cull: (mesh && !look.double_sided).then_some(wgpu::Face::Back),
+                        depth_write: false,
+                        depth_compare: wgpu::CompareFunction::GreaterEqual,
+                        blend: None,
+                        samples: 1,
+                    },
+                )
+            })
+    }
+
     /// Draws the frame's 3D systems and instanced effect meshes on a camera's
     /// layers (`mask`) that `part` selects, far to near.
     #[allow(clippy::too_many_arguments)]
@@ -850,9 +889,14 @@ impl ParticleRenderer {
                     .zip(s.bound)
                     .is_some_and(|(f, (lo, hi))| !f.intersects_box(lo, hi))
         }) {
+            let reactive;
             let Some(pipeline) = (match part {
                 ParticlePart::Oit => oit_source_of(s).and_then(&oit_lookup),
                 ParticlePart::Half => self.half_draw.get(&s.blend).and_then(|p| p.get()),
+                ParticlePart::Reactive { .. } => {
+                    reactive = self.reactive_pipeline(s.kind, s.look);
+                    reactive.as_ref()
+                }
                 _ => self
                     .draw
                     .get(&(s.blend, samples, s.kind, s.look))
@@ -980,6 +1024,7 @@ impl ParticleRenderer {
             pass,
             &frame.effect_meshes,
             samples,
+            (&self.device, &self.draw_pl),
             group,
             texture_group(None),
             &self.effects,

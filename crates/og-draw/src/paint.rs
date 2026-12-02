@@ -2,7 +2,10 @@
 //! og-render's paint pass draws with one pipeline (`ui_paint.wgsl`). The
 //! tree refills it in place, so a repaint allocates nothing once its
 //! vectors have grown; the renderer uploads it only when its generation
-//! moves.
+//! moves. Quads name their transform ([`Paint::transforms`]) and their
+//! opacity ([`Paint::alphas`]) by index, so a frame that only moves and
+//! fades what it drew rewrites those two tables and keeps its quads
+//! ([`Paint::same_quads_as`]).
 //!
 //! A quad is a box in CSS pixels with its clip and colour and what fills
 //! it ([`PaintKind`]): a solid rounded box, a gradient, a border ring, an
@@ -222,6 +225,10 @@ pub struct PaintQuad {
     pub round: u32,
     /// Its blend mode ([`PaintBlend`]): 0 normal, 1 add, 2 screen, 3 multiply.
     pub blend: u32,
+    /// Its opacity, entry `alpha` of [`Paint::alphas`] (0: entry 0, which
+    /// is 1): what `color`'s alpha is drawn times, and a border's side
+    /// colour's in `uv` and a four-colour border's stops' with it.
+    pub alpha: u32,
 }
 
 /// A rounded clip ([`PaintQuad::round`]): the box `rect` (x0, y0, x1, y1,
@@ -307,11 +314,15 @@ pub struct PaintMaterial {
     pub params: [[f32; 4]; crate::ui::UI_MATERIAL_PARAMS],
 }
 
-/// The most groups a paint draws through layers; past it, the rest draw
-/// unfiltered.
+/// The most groups a paint draws through layers. What an author asked
+/// for (a filter, a drop shadow, a material, a programmable blend, a
+/// backdrop filter) takes them first; a subtree faded as one (opacity
+/// under 1 over more than one child) takes what those leave. A group past
+/// it draws without its layer, and the paint warns of it.
 pub const GROUP_LAYERS: usize = 16;
-/// The most screens of layer a paint's groups cover together; past it,
-/// the rest draw unfiltered.
+/// The most screens of layer the asked-for groups cover together; past
+/// it, the rest draw without their layers. A faded subtree's layer is
+/// never more than the screen and is not counted.
 pub const GROUP_SCREENS: f32 = 1.5;
 
 /// A colour filter as one matrix (CSS Filter Effects' colour functions
@@ -399,7 +410,7 @@ pub type IconSegment = [f32; 4];
 
 /// The UI's paint: the quads in painter's order, their gradients and the
 /// built-in icons' segments.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Paint {
     /// The CSS px size it was laid out in (the overlay's: fitted to the
     /// output's height).
@@ -427,13 +438,55 @@ pub struct Paint {
     pub points: Vec<[f32; 2]>,
     /// Every built-in icon's segments: one table, shared by every paint.
     pub icons: Option<Arc<[IconSegment]>>,
+    /// The opacities [`PaintQuad::alpha`] names; entry 0 is 1.
+    pub alphas: Vec<f32>,
     /// Bumped each time anything above changes.
     pub generation: u64,
+    /// The painter's count of its paints, this one's (0: not counted).
+    pub serial: u64,
+    /// The paint of the same painter this one differs from only in the
+    /// values of `transforms` and `alphas` (same lengths, everything else
+    /// equal): its `serial`. `None` for a paint made afresh. An uploader
+    /// that holds that paint, or one sharing its quads, writes those
+    /// tables and the quads whose opacity moved and nothing else.
+    pub same_quads_as: Option<u64>,
+}
+
+impl Clone for Paint {
+    fn clone(&self) -> Self {
+        let mut p = Paint::default();
+        p.clone_from(self);
+        p
+    }
+
+    /// Copies `source` into its vectors, which allocates nothing once
+    /// they have the room.
+    fn clone_from(&mut self, source: &Self) {
+        self.width = source.width;
+        self.height = source.height;
+        self.time = source.time;
+        self.quads.clone_from(&source.quads);
+        self.gradients.clone_from(&source.gradients);
+        self.stops.clone_from(&source.stops);
+        self.filters.clone_from(&source.filters);
+        self.rounds.clone_from(&source.rounds);
+        self.groups.clone_from(&source.groups);
+        self.effects.clone_from(&source.effects);
+        self.transforms.clone_from(&source.transforms);
+        self.points.clone_from(&source.points);
+        self.icons.clone_from(&source.icons);
+        self.alphas.clone_from(&source.alphas);
+        self.generation = source.generation;
+        self.serial = source.serial;
+        self.same_quads_as = source.same_quads_as;
+    }
 }
 
 impl Paint {
     /// Empties it, keeping every vector's capacity and the icon table.
     pub fn clear(&mut self) {
+        self.alphas.clear();
+        self.alphas.push(1.0);
         self.quads.clear();
         self.gradients.clear();
         self.stops.clear();

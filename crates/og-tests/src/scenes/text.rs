@@ -1,4 +1,4 @@
-//! The test font and the text scene.
+//! The test font the scenes lay text out with.
 
 use super::*;
 use og_render::TextGlyph;
@@ -233,57 +233,4 @@ pub fn load_font(scene: &mut RenderScene) -> Result<TestFont, String> {
     Ok(TestFont {
         atlas: scene.ui.glyphs.clone(),
     })
-}
-
-/// The non-whitespace characters of the text scene, for glyph counts.
-pub const TEXT_LINES: &[(&str, f32, f32, f32, [f32; 4])] = &[
-    // (text, x, y, em size, colour)
-    ("Origin Engine", -9.2, 3.2, 2.4, [1.0, 1.0, 1.0, 1.0]),
-    ("原点引擎 文字渲染", -9.2, 0.4, 1.5, [1.0, 0.8, 0.3, 1.0]),
-    (
-        "Field text: sharp at any size. 0123456789 !?@#&\nThe quick brown fox jumps over the lazy dog.",
-        -9.2,
-        -1.6,
-        0.55,
-        [0.6, 0.85, 1.0, 1.0],
-    ),
-    (
-        "tiny 12px-ish text stays legible",
-        -9.2,
-        -4.2,
-        0.32,
-        [0.8, 0.8, 0.8, 1.0],
-    ),
-];
-
-pub(super) fn text_scene() -> Result<RenderScene, String> {
-    let mut scene = RenderScene::new();
-    let font = load_font(&mut scene)?;
-    for (text, x, y, size, color) in TEXT_LINES {
-        scene.sprite.texts.push(Text {
-            position: Vec3::new(*x, *y, 0.0),
-            size: *size,
-            color: *color,
-            ..font.text(text)
-        });
-    }
-    scene.sprite.texts.push(Text {
-        position: Vec3::new(1.0, -4.5, 0.0),
-        size: 0.9,
-        rotation: 0.35,
-        color: [1.0, 0.4, 0.5, 1.0],
-        layer: 1,
-        ..font.text("rotated")
-    });
-    // A huge glyph: the distance field is magnified ~10x.
-    scene.sprite.texts.push(Text {
-        position: Vec3::new(6.0, -3.0, 0.0),
-        size: 4.5,
-        color: [0.35, 0.9, 0.5, 1.0],
-        ..font.text("&")
-    });
-    scene.frame.camera = Camera::orthographic_2d(Vec2::ZERO, 10.5);
-    scene.lighting.environment.background = Background::Color(Vec3::new(0.015, 0.02, 0.035));
-    scene.look.post.tonemap = Tonemap::None;
-    Ok(scene)
 }

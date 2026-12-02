@@ -12,19 +12,31 @@ pub const MAX_CLUSTER_LIGHTS: usize = 64;
 /// The light references all clusters hold together (one byte each, four to
 /// a word, in a storage buffer): every cluster full.
 pub const LIGHT_REFS: usize = CLUSTERS * MAX_CLUSTER_LIGHTS;
+/// The cube faces a frame draws with a light list of their own instead of
+/// clusters (og-render's probes.rs: six per reflection probe and light
+/// volume probe captured): each list's references follow the clusters', at
+/// [`LIGHT_REFS`] + face × [`MAX_LIGHTS`].
+pub const FACE_LISTS: usize = 96;
 
 /// A light's record in the light tables: five vec4s (frame.wgsl
 /// `LocalLight`).
 pub const LIGHT_VEC4S: usize = 5;
 /// Where the light tables' parts start, in bytes: the lights, then the
 /// cluster table (one word per cluster), then the references (one byte
-/// each, four to a word); and their end.
+/// each, four to a word: the clusters', then the faces' lists,
+/// [`FACE_LISTS`]); and their end.
 pub const LIGHT_TABLES_AT: [u64; 4] = {
     let table = (MAX_LIGHTS * LIGHT_VEC4S * 16) as u64;
     let refs = table + CLUSTERS as u64 * 4;
-    [0, table, refs, refs + LIGHT_REFS as u64]
+    [
+        0,
+        table,
+        refs,
+        refs + (LIGHT_REFS + FACE_LISTS * MAX_LIGHTS) as u64,
+    ]
 };
-const _: () = assert!(LIGHT_TABLES_AT[1] % 16 == 0 && LIGHT_TABLES_AT[2] % 16 == 0);
+const _: () =
+    assert!(LIGHT_TABLES_AT[1] % 16 == 0 && LIGHT_TABLES_AT[2] % 16 == 0 && LIGHT_REFS % 4 == 0);
 
 /// The WGSL declaring the light tables, one read-only storage buffer
 /// (group 0, binding 7: [`LIGHT_TABLES_AT`]), and their accessors, placed
@@ -72,9 +84,10 @@ const CLUSTER_Y: u32 = {gy}u;
 const CLUSTER_Z: u32 = {gz}u;
 {decls}
 // The lights a fragment at pixel `frag` and world position `p` shades: x
-// its cluster's first reference and y their count, or, in a frame without
-// clusters (a reflection probe's capture, probes.rs), x NO_CLUSTER and y
-// every light of the frame. Read the k-th with `frame_light`.
+// its cluster's first reference and y their count; in a cube face drawn
+// with a light list (cluster.x below 0: a probe's capture, probes.rs) the
+// list's (cluster.y, cluster.z); in a frame with neither, x NO_CLUSTER and
+// y every light of the frame. Read the k-th with `frame_light`.
 const NO_CLUSTER: u32 = 0xffffffffu;
 // Whether a pipeline has the local lights' code (pipeline_features.rs).
 override OG_LOCAL_LIGHTS: bool = true;
@@ -85,6 +98,7 @@ fn frame_lights(frag: vec2<f32>, p: vec3<f32>) -> vec2<u32> {{
     let word = cluster_word(cluster_at(frag, p));
     return vec2<u32>(word & 0xffffffu, word >> 24u);
   }}
+  if (frame.cluster.x < 0.0) {{ return vec2<u32>(u32(frame.cluster.y), u32(frame.cluster.z)); }}
   return vec2<u32>(NO_CLUSTER, u32(frame.params.z));
 }}
 

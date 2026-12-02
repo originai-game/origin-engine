@@ -10,6 +10,7 @@
 
 pub(crate) mod effects;
 mod environment;
+mod flat;
 mod groups;
 mod recovery;
 mod resources;
@@ -177,9 +178,9 @@ pub struct RenderScene {
     /// Live slots and generations of the removable kinds.
     mesh_slots: Slots,
     texture_slots: Slots,
-    /// Streamed video textures' newest frames, by texture index: a serial
-    /// (bumped by every write) and the RGBA8 rows ([`crate::video`]).
-    pub(crate) stream_frames: std::collections::BTreeMap<usize, (u64, std::sync::Arc<Vec<u8>>)>,
+    /// Streamed video textures' newest pictures, by texture index: a serial
+    /// (bumped by every write) and the planes ([`crate::video`]).
+    pub(crate) stream_frames: std::collections::BTreeMap<usize, (u64, crate::video::StreamPlanes)>,
     pub(crate) stream_serial: u64,
     /// On the web: each stream texture's newest decoded VideoFrame, copied
     /// on the GPU (copyExternalImageToTexture) and closed before the next

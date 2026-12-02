@@ -68,7 +68,7 @@ impl Renderer {
             (cx.ctx, &mut *cx.stats, &mut *cx.encoder, cx.sky_group);
         // Each due probe's six faces from its position, then
         // its filtering (`probes.rs`).
-        let clear = match scene.lighting.environment.background {
+        let clear = match scene.lighting.background() {
             Background::Color(c) => wgpu::Color {
                 r: c.x as f64,
                 g: c.y as f64,
@@ -77,7 +77,7 @@ impl Renderer {
             },
             Background::Sky | Background::Procedural { .. } => wgpu::Color::BLACK,
         };
-        let sky = match scene.lighting.environment.background {
+        let sky = match scene.lighting.background() {
             _ if scene.atmosphere.clouds.is_some() => self.sky.sky_look_pipeline.get(),
             Background::Sky => self.sky.sky_pipeline.get(),
             Background::Procedural { .. } => self.sky.sky_look_pipeline.get(),
@@ -295,6 +295,7 @@ impl Renderer {
                     None,
                     None,
                     true,
+                    false,
                 );
                 stats.draw_calls += ctx.draw_skinned(
                     &mut pass,
@@ -342,13 +343,14 @@ impl Renderer {
                     &face_line_groups[k],
                     u32::MAX,
                     &|m| &self.cache.materials[m].bind_group,
+                    false,
                 );
                 if n > 0 {
                     stats.draw_calls += n;
                     pass.set_bind_group(0, &face_groups[k], &[]);
                 }
                 stats.draw_calls +=
-                    ctx.draw_sprites(&mut pass, &face_sprites[k], glow_fx_group, &[], true);
+                    ctx.draw_sprites(&mut pass, &face_sprites[k], glow_fx_group, &[], true, false);
             }
             // A light volume probe is projected onto its harmonics
             // (probe_grid.rs); a reflection probe filtered.
@@ -360,7 +362,11 @@ impl Renderer {
                     &s.capture,
                     &self.lights.lightmaps.probe_buffer,
                 ),
-                None => self.lights.ibl.record_probe_filter(encoder, &s.filter),
+                None => {
+                    if let Some(filter) = &s.filter {
+                        self.lights.ibl.record_probe_filter(encoder, filter);
+                    }
+                }
             }
         }
     }

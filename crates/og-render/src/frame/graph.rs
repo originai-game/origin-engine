@@ -63,13 +63,6 @@ impl TargetDesc {
     }
 }
 
-/// A buffer/SSBO resource tracked by the render graph for dependency edges.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct BufferDesc {
-    pub size: u64,
-    pub usage: wgpu::BufferUsages,
-}
-
 /// Why a graph does not compile. Every variant names what is wrong.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GraphError {
@@ -115,40 +108,10 @@ impl fmt::Display for GraphError {
 impl std::error::Error for GraphError {}
 
 #[derive(Clone, Debug)]
-enum ResourceKind {
-    TransientTexture(TargetDesc),
-    ImportedTexture,
-    TransientBuffer(BufferDesc),
-    ImportedBuffer,
-}
-
-impl ResourceKind {
-    fn is_transient(&self) -> bool {
-        matches!(
-            self,
-            ResourceKind::TransientTexture(_) | ResourceKind::TransientBuffer(_)
-        )
-    }
-
-    fn texture_desc(&self) -> Option<TargetDesc> {
-        match *self {
-            ResourceKind::TransientTexture(d) => Some(d),
-            _ => None,
-        }
-    }
-
-    fn buffer_desc(&self) -> Option<BufferDesc> {
-        match *self {
-            ResourceKind::TransientBuffer(d) => Some(d),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
 struct TargetDecl {
     name: String,
-    kind: ResourceKind,
+    /// What the frame allocates for it; `None` for an imported target.
+    transient: Option<TargetDesc>,
 }
 
 #[derive(Clone, Debug)]
@@ -177,7 +140,7 @@ impl RenderGraph {
     pub fn transient(&mut self, name: impl Into<String>, desc: TargetDesc) -> &mut Self {
         self.targets.push(TargetDecl {
             name: name.into(),
-            kind: ResourceKind::TransientTexture(desc),
+            transient: Some(desc),
         });
         self
     }
@@ -187,29 +150,7 @@ impl RenderGraph {
     pub fn import(&mut self, name: impl Into<String>) -> &mut Self {
         self.targets.push(TargetDecl {
             name: name.into(),
-            kind: ResourceKind::ImportedTexture,
-        });
-        self
-    }
-
-    /// Declares a transient GPU buffer (SSBO / indirect args / visibility
-    /// scratch) that participates in pass dependency edges.
-    #[allow(dead_code)]
-    pub fn transient_buffer(&mut self, name: impl Into<String>, desc: BufferDesc) -> &mut Self {
-        self.targets.push(TargetDecl {
-            name: name.into(),
-            kind: ResourceKind::TransientBuffer(desc),
-        });
-        self
-    }
-
-    /// Declares an external GPU buffer owned outside the frame that
-    /// participates in pass dependency edges.
-    #[allow(dead_code)]
-    pub fn import_buffer(&mut self, name: impl Into<String>) -> &mut Self {
-        self.targets.push(TargetDecl {
-            name: name.into(),
-            kind: ResourceKind::ImportedBuffer,
+            transient: None,
         });
         self
     }
@@ -247,7 +188,6 @@ impl RenderGraph {
 
     /// Orders the passes, pruning any pass that cannot reach one of the
     /// `roots` targets (dead-pass culling), then assigns physical slots.
-    #[allow(dead_code)]
     pub fn compile_culled(&self, roots: &[&str]) -> Result<GraphPlan, GraphError> {
         self.compile_with_roots(Some(roots))
     }
@@ -309,7 +249,7 @@ impl RenderGraph {
             if let Some(&after) = w.iter().find(|&&q| q > p) {
                 return Ok(Some(after));
             }
-            if self.targets[t].kind.is_transient() {
+            if self.targets[t].transient.is_some() {
                 return Err(GraphError::NeverWritten {
                     target: self.targets[t].name.clone(),
                     pass: self.passes[p].name.clone(),
@@ -370,8 +310,8 @@ impl RenderGraph {
         }
 
         // Optional dead-pass culling backwards from root target outputs and
-        // side-effect passes (passes with empty `writes` that update external
-        // buffers or persistent GPU state outside the graph).
+        // side-effect passes (passes with empty `writes` that update
+        // persistent GPU state outside the graph).
         if let Some(roots) = roots {
             let mut reverse: Vec<Vec<usize>> = vec![Vec::new(); n];
             for (from, tos) in edges.iter().enumerate() {
@@ -417,7 +357,7 @@ impl RenderGraph {
         for (p, pos) in position.iter().enumerate() {
             let Some(at) = *pos else { continue };
             for &t in reads[p].iter().chain(&writes[p]).chain(&binds[p]) {
-                if !self.targets[t].kind.is_transient() {
+                if self.targets[t].transient.is_none() {
                     continue;
                 }
                 lifetimes[t] = Some(match lifetimes[t] {
@@ -432,50 +372,33 @@ impl RenderGraph {
         og_core::sort::sort_by_key(&mut by_first, |&t| (lifetimes[t].expect("filtered").0, t));
         let mut physical: Vec<(TargetDesc, usize)> = Vec::new(); // (desc, last use)
         let mut slots = vec![None; self.targets.len()];
-        let mut physical_buffers: Vec<(BufferDesc, usize)> = Vec::new();
-        let mut buffer_slots: Vec<Option<usize>> = vec![None; self.targets.len()];
         for t in by_first {
             let (first, last) = lifetimes[t].expect("used");
-            if let Some(desc) = self.targets[t].kind.texture_desc() {
-                // Prefer exact usage match first, otherwise alias any compatible
-                // (width, height, format, samples) slot whose lifetime ended and
-                // union its usage bits.
-                let slot = match physical
-                    .iter()
-                    .position(|&(d, end)| d == desc && end < first)
-                    .or_else(|| {
-                        physical
-                            .iter()
-                            .position(|&(d, end)| d.compatible_with(desc) && end < first)
-                    }) {
-                    Some(s) => {
-                        physical[s].0.usage |= desc.usage;
-                        physical[s].1 = last;
-                        s
-                    }
-                    None => {
-                        physical.push((desc, last));
-                        physical.len() - 1
-                    }
-                };
-                slots[t] = Some(slot);
-            } else if let Some(desc) = self.targets[t].kind.buffer_desc() {
-                // Transient buffers alias across non-overlapping lifetimes as well,
-                // taking the largest required size and the union of usage flags.
-                let slot = match physical_buffers.iter().position(|&(_, end)| end < first) {
-                    Some(s) => {
-                        physical_buffers[s].0.size = physical_buffers[s].0.size.max(desc.size);
-                        physical_buffers[s].0.usage |= desc.usage;
-                        physical_buffers[s].1 = last;
-                        s
-                    }
-                    None => {
-                        physical_buffers.push((desc, last));
-                        physical_buffers.len() - 1
-                    }
-                };
-                buffer_slots[t] = Some(slot);
-            }
+            let desc = self.targets[t]
+                .transient
+                .expect("only transients have lifetimes");
+            // Prefer exact usage match first, otherwise alias any compatible
+            // (width, height, format, samples) slot whose lifetime ended and
+            // union its usage bits.
+            let slot = match physical
+                .iter()
+                .position(|&(d, end)| d == desc && end < first)
+                .or_else(|| {
+                    physical
+                        .iter()
+                        .position(|&(d, end)| d.compatible_with(desc) && end < first)
+                }) {
+                Some(s) => {
+                    physical[s].0.usage |= desc.usage;
+                    physical[s].1 = last;
+                    s
+                }
+                None => {
+                    physical.push((desc, last));
+                    physical.len() - 1
+                }
+            };
+            slots[t] = Some(slot);
         }
         Ok(GraphPlan {
             pass_names: self.passes.iter().map(|p| p.name.clone()).collect(),
@@ -484,8 +407,6 @@ impl RenderGraph {
             lifetimes,
             slots,
             physical: physical.into_iter().map(|(d, _)| d).collect(),
-            buffer_slots,
-            physical_buffers: physical_buffers.into_iter().map(|(d, _)| d).collect(),
         })
     }
 
@@ -522,8 +443,6 @@ pub struct GraphPlan {
     lifetimes: Vec<Option<(usize, usize)>>,
     slots: Vec<Option<usize>>,
     physical: Vec<TargetDesc>,
-    buffer_slots: Vec<Option<usize>>,
-    physical_buffers: Vec<BufferDesc>,
 }
 
 impl GraphPlan {
@@ -547,13 +466,6 @@ impl GraphPlan {
         self.slots[t]
     }
 
-    /// The physical buffer a transient buffer lives in (`None` for an
-    /// imported or unused buffer, or an unknown name).
-    pub fn buffer_slot(&self, target: &str) -> Option<usize> {
-        let t = self.target_names.iter().position(|n| n == target)?;
-        self.buffer_slots[t]
-    }
-
     /// Named transient targets that need views, excluding imports and unused targets.
     pub(crate) fn transients(&self) -> impl Iterator<Item = (&str, usize)> {
         self.target_names
@@ -572,11 +484,6 @@ impl GraphPlan {
     /// The physical textures the frame allocates, by slot.
     pub fn physical(&self) -> &[TargetDesc] {
         &self.physical
-    }
-
-    /// The physical buffers the frame allocates, by slot.
-    pub fn physical_buffers(&self) -> &[BufferDesc] {
-        &self.physical_buffers
     }
 }
 
@@ -626,27 +533,19 @@ mod tests {
     }
 
     #[test]
-    fn supports_buffer_edges_and_dead_pass_culling() {
+    fn culls_passes_that_reach_no_root() {
         let mut g = RenderGraph::new();
-        g.transient_buffer(
-            "cull_buf",
-            BufferDesc {
-                size: 1024,
-                usage: wgpu::BufferUsages::STORAGE,
-            },
-        );
-        g.transient(
-            "dead_tex",
-            desc(wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING),
-        );
+        let tex =
+            desc(wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        g.transient("culled", tex);
+        g.transient("dead_tex", tex);
         g.import("out");
-        g.pass("draw", &["cull_buf"], &["out"]);
-        g.pass("cull", &[], &["cull_buf"]);
+        g.pass("draw", &["culled"], &["out"]);
+        g.pass("cull", &[], &["culled"]);
         g.pass("unused", &[], &["dead_tex"]);
         let plan = g.compile_culled(&["out"]).unwrap();
         assert_eq!(plan.ordered_names(), vec!["cull", "draw"]);
-        assert_eq!(plan.physical().len(), 0);
-        assert_eq!(plan.physical_buffers().len(), 1);
-        assert_eq!(plan.buffer_slot("cull_buf"), Some(0));
+        assert_eq!(plan.physical().len(), 1);
+        assert_eq!(plan.slot("dead_tex"), None);
     }
 }

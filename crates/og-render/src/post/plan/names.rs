@@ -15,8 +15,8 @@ pub(in crate::post) fn bloom_name(i: u32) -> String {
 }
 
 /// The names of the lit image as the effects hand it on: after the main
-/// pass (and outlines), after TAA (`None`: the history; its sharpening:
-/// `hdr.sharp`), after depth of field and motion blur.
+/// pass (and outlines), after TAA (`None`: the history), after depth of
+/// field and motion blur.
 pub(in crate::post) struct LitNames {
     /// The lit image after the main pass and the depth bands (the fog of
     /// war reads it).
@@ -24,7 +24,7 @@ pub(in crate::post) struct LitNames {
     /// The lit image after the bands and the fog of war.
     pub(in crate::post) lit: &'static str,
     pub(in crate::post) main: &'static str,
-    /// `None` when TAA writes the history and nothing sharpens it.
+    /// `None` when TAA writes the history.
     pub(in crate::post) aa: Option<&'static str>,
     pub(in crate::post) after_dof: Option<&'static str>,
     /// The lit image after motion blur (the screen blur reads it).

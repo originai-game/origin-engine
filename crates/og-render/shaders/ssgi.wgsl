@@ -14,8 +14,9 @@
 // surface comes into its view, a few times a slice, and no direction is
 // counted twice. Writes r: the ambient occlusion (the scene's AO term, or
 // the covered sectors' share), gba: the sectors' light (the irradiance
-// over pi a diffuse surface receives), which fs_gi_blur and
-// fs_gi_upsample then filter as the AO's blur does.
+// over pi a diffuse surface receives), which the denoiser
+// (gi_denoise.wgsl) accumulates over frames and filters, and at half
+// resolution fs_gi_upsample brings to the frame's.
 
 // With the probe GI on as well (`method: both`), the gather reaches the
 // near field, one probe spacing, and the sectors it lights replace the
@@ -112,14 +113,16 @@ fn gi_bits(lo: f32, hi: f32, dither: f32) -> u32 {
 }
 
 // The pixel's noise: x turns the slices, y offsets the taps along them,
-// z dithers the sectors. The interleaved 3x3 pattern (fxpost.wgsl ao_noise)
-// gives each of the blur's nine pixels its own of each; under TAA the
-// frame (gi1.y) moves all three along the R2 sequence.
+// z dithers the sectors. Interleaved gradient noise (common.wgsl `ign`),
+// whose every small neighbourhood holds a spread of values (what the
+// denoiser's kernel averages), stepped each frame (gi1.y) by Jimenez's
+// 5.588238 pixels so the frames the accumulation keeps hold others; y on
+// the transposed pattern so the two do not move together, z white.
 fn gi_noise(pos: vec2<f32>) -> vec3<f32> {
-  let cell = floor(ao_noise(pos) * 9.0);
-  let at = vec3<i32>(vec2<i32>(pos), i32(fxp.gi1.y));
-  let white = vec3<f32>(lattice3(at, 1u), lattice3(at, 2u), lattice3(at, 3u));
-  return fract((vec3<f32>(cell, cell * 4.0, 0.0) + white * vec3<f32>(1.0, 1.0, 9.0)) / 9.0 + fxp.gi1.y * vec3<f32>(0.7548776662, 0.5698402910, 0.0));
+  let frame = fxp.gi1.y;
+  let shift = 5.588238 * frame;
+  let at = vec3<i32>(vec2<i32>(pos), i32(frame));
+  return vec3<f32>(ign(pos + shift), ign(pos.yx + vec2<f32>(37.0, 11.0) + shift), lattice3(at, 3u));
 }
 
 @fragment
@@ -390,8 +393,8 @@ fn fs_ssgi(in: VsOut) -> @location(0) vec4<f32> {
   return vec4<f32>(ao, max(light, vec3<f32>(0.0)));
 }
 
-// Symmetric 3x3 bilateral blur over the GI's four channels, weighted by depth
-// and normal alignment (eliminates the half-pixel shift of an asymmetric 4x4).
+// GTAO with its bent normals (fs_gtao_bent): a symmetric 3x3 bilateral
+// blur over the four channels, weighted by depth and normal alignment.
 @fragment
 fn fs_gi_blur(in: VsOut) -> @location(0) vec4<f32> {
   let px = vec2<i32>(in.pos.xy);
@@ -416,14 +419,14 @@ fn fs_gi_blur(in: VsOut) -> @location(0) vec4<f32> {
     }
   }
   // GTAO's visibility (r) overshoots 1 before it is averaged (fxpost.wgsl
-  // gtao_bent); after, it is clamped. Keep `.gba` signed: `fs_gtao_bent`
-  // stores world-space bent normals in [-1, 1], while SSGI bounce inputs are
-  // already non-negative and stay non-negative under positive weights.
+  // gtao_bent); after, it is clamped. `.gba` stays signed: world-space
+  // bent normals in [-1, 1].
   let mean = sum / weight;
   return vec4<f32>(min(mean.r, 1.0), mean.gba);
 }
 
-// Normal- and depth-aware bilateral upsample over the GI's four channels.
+// Normal- and depth-aware bilateral upsample over the GI's (or the bent
+// GTAO's) four channels.
 @fragment
 fn fs_gi_upsample(in: VsOut) -> @location(0) vec4<f32> {
   let px = vec2<i32>(in.pos.xy);

@@ -67,7 +67,7 @@ export function buildCoast(world: World): Coast {
     size: { x: 6000, y: 6000 }, segments: 256, endless: true, seabed: ground,
     // A light breeze off the sea: a long, calm swell that shoals on the
     // reef and breaks white only on the rocks.
-    wind: { x: -5.8, y: 2.9 }, swell: 1.2, choppiness: 0.55, shore: 2, shoreFoam: 0.9, foamWidth: 0.8, foamStreaks: 0.25, spray: 0.3,
+    wind: { x: -5.8, y: 2.9 }, swell: 1.2, choppiness: 0.55, shore: 2, shoreFoam: 0.9, foamWidth: 0.8, foamStreaks: 0.25,
     deep: { r: 0.012, g: 0.05, b: 0.075 }, shallow: { r: 0.12, g: 0.36, b: 0.4 }, depthFade: 10, waveStrength: 0.2, reflectivity: 0.55,
     scattering: { r: 0.002, g: 0.007, b: 0.009 }, absorption: { r: 0.45, g: 0.09, b: 0.06 },
   }));

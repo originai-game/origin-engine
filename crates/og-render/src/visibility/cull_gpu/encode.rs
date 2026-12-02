@@ -88,7 +88,9 @@ impl GpuCulling {
     /// stats carry in their place). With `previous` (the sorted
     /// instances' previous transforms, TAA's object motion) the camera
     /// pass compacts them into [`Self::previous`] beside its own. Foliage
-    /// batches copy them in every pass, carrying their current sway too. Returns
+    /// batches copy them in every pass, carrying their current sway too.
+    /// With `eager_copies` every pass's per-draw args are copied here
+    /// rather than those drawn after ([`Self::draw_copies`]). Returns
     /// the commands to submit before the frame's own and the occluder
     /// depth pass's draws.
     #[allow(clippy::too_many_arguments)]
@@ -109,6 +111,7 @@ impl GpuCulling {
         stats_given: GpuCounts,
         copy_counts: bool,
         content: u64,
+        eager_copies: bool,
     ) -> (wgpu::CommandBuffer, u32) {
         // The skinned instances' boxes after the sorted instances, their
         // batches after the instances' (each `first` moved past them).
@@ -149,6 +152,14 @@ impl GpuCulling {
         self.skinned_n = ns;
         self.skinned_base = base;
         self.skinned_base_batch = batches.iter().take_while(|x| x.first < base).count() as u32;
+        self.volumes = passes
+            .iter()
+            .map(|x| (tested(&x.planes).to_vec(), x.layers))
+            .collect();
+        self.eager_copies = eager_copies;
+        if let Some(own) = &mut self.per_draw {
+            own.begin(device, p * b as usize);
+        }
         let occlusion = passes.iter().any(|x| x.kind == PassKind::Occluders);
         // Occluders draw single-sampled whatever the frame's MSAA.
         let occluder_samples = 1u32;
@@ -339,7 +350,8 @@ impl GpuCulling {
                         // A run fading in hides nothing behind it yet.
                         | ((m.occluder && !x.reveal) as u32 * OCCLUDER)
                         | (x.shader.is_none() as u32 * OCCLUDABLE)
-                        | (x.foliage as u32 * FOLIAGE),
+                        | (x.foliage as u32 * FOLIAGE)
+                        | (!x.cast as u32 * NO_CAST),
                     bounds: [c.x, c.y, c.z, r],
                     extent: [e.x, e.y, e.z],
                     layers: x.layers,
@@ -489,14 +501,27 @@ impl GpuCulling {
                 run(&mut pass, &groups[0], others.len() as u32);
             }
             let occluders = passes.iter().position(|x| x.kind == PassKind::Occluders);
-            if let Some(g) = occluders {
-                Self::copy_per_draw(
-                    (&mut self.per_draw, &self.args, b),
-                    device,
-                    &mut encoder,
-                    p as u32,
-                    g as u32..g as u32 + 1,
-                );
+            // The occluders' draws: their args copied for them first
+            // ([`Self::per_draw`]), the draws after in this command buffer.
+            let occluder_batches: Vec<usize> = occluders.map_or_else(Vec::new, |g| {
+                let seen = tested(&passes[g].planes);
+                (0..batches.len())
+                    .filter(|&i| {
+                        let x = &batches[i];
+                        !skinned_batch(i)
+                            && !x.simulated
+                            && meshes[x.mesh].surface.is_none()
+                            && materials[x.material].occluder
+                            && !x.reveal
+                            && x.reaches(seen)
+                    })
+                    .collect()
+            });
+            if let (Some(g), Some(own)) = (occluders, &self.per_draw) {
+                for &i in &occluder_batches {
+                    let d = (g as u32 * b + i as u32) as u64;
+                    own.copy_now(&mut encoder, &self.args, d * 20, d as usize);
+                }
             }
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -518,7 +543,6 @@ impl GpuCulling {
                     pass.set_bind_group(0, &self.view_group, &[]);
                     let mut kind = None;
                     let mut mesh_bound: Option<(usize, bool)> = None;
-                    let seen = tested(&passes[g].planes);
                     let mdi = self.first_instance
                         && device
                             .features()
@@ -526,21 +550,10 @@ impl GpuCulling {
                     if self.first_instance {
                         pass.set_vertex_buffer(1, self.pass_instances_slice(g as u32));
                     }
-                    let eligible = |idx: usize, x: &Batch| {
-                        !skinned_batch(idx)
-                            && !x.simulated
-                            && meshes[x.mesh].surface.is_none()
-                            && materials[x.material].occluder
-                            && !x.reveal
-                            && x.reaches(seen)
-                    };
-                    let mut i = 0;
-                    while i < batches.len() {
+                    let mut k = 0;
+                    while k < occluder_batches.len() {
+                        let i = occluder_batches[k];
                         let x = &batches[i];
-                        if !eligible(i, x) {
-                            i += 1;
-                            continue;
-                        }
                         if kind != Some((x.faces, x.compact)) {
                             pass.set_pipeline(
                                 &self.depth_pipelines[&(x.faces, x.compact, occluder_samples)],
@@ -564,12 +577,13 @@ impl GpuCulling {
                                     .slice(start..start + x.count as u64 * INSTANCE_STRIDE),
                             );
                         }
+                        // A run of neighbouring batches of the same kind
+                        // and mesh: one multi-draw.
                         let mut run_len = 1u32;
                         if mdi {
-                            while i + (run_len as usize) < batches.len() {
-                                let next_idx = i + run_len as usize;
+                            while let Some(&next_idx) = occluder_batches.get(k + run_len as usize) {
                                 let nx = &batches[next_idx];
-                                if eligible(next_idx, nx)
+                                if next_idx == i + run_len as usize
                                     && nx.faces == x.faces
                                     && nx.compact == x.compact
                                     && nx.mesh == x.mesh
@@ -580,14 +594,17 @@ impl GpuCulling {
                                 }
                             }
                         }
-                        let (args, at) = self.draw_args(g as u32, i as u32);
+                        let (args, at) = match &self.per_draw {
+                            Some(own) => (own.copied((g as u32 * b + i as u32) as usize), 0),
+                            None => (&self.args, self.draw_offset(g as u32, i as u32)),
+                        };
                         if run_len > 1 {
                             pass.multi_draw_indexed_indirect(args, at, run_len);
                         } else {
                             pass.draw_indexed_indirect(args, at);
                         }
                         occluder_draws += 1;
-                        i += run_len as usize;
+                        k += run_len as usize;
                     }
                 }
             }
@@ -613,13 +630,13 @@ impl GpuCulling {
                 run(&mut pass, &groups[1], main.len() as u32);
             }
         }
-        Self::copy_per_draw(
-            (&mut self.per_draw, &self.args, b),
-            device,
-            &mut encoder,
-            p as u32,
-            0..p as u32,
-        );
+        if let (true, Some(own)) = (eager_copies, &self.per_draw) {
+            for g in (0..p).filter(|&g| passes[g].kind != PassKind::Occluders) {
+                for d in g as u32 * b..(g as u32 + 1) * b {
+                    own.copy_now(&mut encoder, &self.args, d as u64 * 20, d as usize);
+                }
+            }
+        }
         self.primed |= !main.is_empty();
         // The counts, when asked for and a readback is free.
         let layout = CountLayout {

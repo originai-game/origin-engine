@@ -33,7 +33,7 @@ const areas: Record<string, string[]> = {
 function walk(dir: string): string[] {
   return readdirSync(join(root, dir), { withFileTypes: true }).flatMap(entry => {
     if (["target", "node_modules", ".git", ".og", "cooked", "og-out", "installs", "references"].includes(entry.name) || entry.isSymbolicLink()) return [];
-    if (dir === "crates" && ["og-tests", "og-tests-cooked", "og-tests-web"].includes(entry.name)) return [];
+    if (dir === "crates" && ["og-tests", "og-tests-web"].includes(entry.name)) return [];
     const path = `${dir}/${entry.name}`;
     if (entry.isDirectory()) return walk(path);
     return /\.(rs|toml|lock|wgsl|ts|tsx|js|json|c|h|cpp|hpp|cxx|inc|inl|css|glsl|html)$/.test(path) && !path.endsWith("og-assets.json") && path !== "packages/engine/src/build-identity.ts" ? [path] : [];

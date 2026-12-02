@@ -92,6 +92,41 @@ pub fn paint(glyph: ColorGlyph, out: &mut Vec<u8>) -> Option<Placement> {
     })
 }
 
+/// Whether colour glyph `id`'s paint takes the text colour anywhere
+/// (palette entry 0xFFFF): only then does its raster depend on the ink.
+/// Walks the paint graph without painting. False when the face has no
+/// colour glyph for it.
+pub fn uses_foreground(font: &FontRef, id: GlyphId, coords: &[NormalizedCoord]) -> bool {
+    let Some(color) = font.color_glyphs().get(id) else {
+        return false;
+    };
+    let mut f = Foreground(false);
+    color.paint(LocationRef::new(coords), &mut f).is_ok() && f.0
+}
+
+/// Notes whether a paint graph names the text colour.
+struct Foreground(bool);
+
+impl ColorPainter for Foreground {
+    fn push_transform(&mut self, _: Transform) {}
+    fn pop_transform(&mut self) {}
+    fn push_clip_glyph(&mut self, _: GlyphId) {}
+    fn push_clip_box(&mut self, _: BoundingBox<f32>) {}
+    fn pop_clip(&mut self) {}
+    fn push_layer(&mut self, _: CompositeMode) {}
+
+    fn fill(&mut self, brush: Brush<'_>) {
+        self.0 |= match brush {
+            Brush::Solid { palette_index, .. } => palette_index == 0xFFFF,
+            Brush::LinearGradient { color_stops, .. }
+            | Brush::RadialGradient { color_stops, .. }
+            | Brush::SweepGradient { color_stops, .. } => {
+                color_stops.iter().any(|s| s.palette_index == 0xFFFF)
+            }
+        };
+    }
+}
+
 /// skrifa's transform as tiny-skia's.
 fn transform(t: Transform) -> ts::Transform {
     ts::Transform::from_row(t.xx, t.yx, t.xy, t.yy, t.dx, t.dy)

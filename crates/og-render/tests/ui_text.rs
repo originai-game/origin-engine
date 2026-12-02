@@ -11,7 +11,7 @@
 use glam::Vec3;
 use og_render::glyphs::{GlyphKey, GlyphTier};
 use og_render::{
-    Background, Overlay, RenderDesc, RenderScene, RenderTarget, Renderer, Text, TextGlyph, Tonemap,
+    Background, Overlay, RenderDesc, RenderScene, RenderTarget, Renderer, Text, TextGlyph,
 };
 
 const W: usize = 128;
@@ -60,8 +60,9 @@ fn overlay_text_draws_its_field_glyph_inside_its_quad() {
         ..Default::default()
     });
     scene.ui.overlay = Some(overlay);
+    // Colours read as authored: the flat look.
+    scene.flat();
     scene.lighting.environment.background = Background::Color(Vec3::ONE);
-    scene.look.post.tonemap = Tonemap::None;
     let mut renderer = Renderer::new_blocking(&RenderDesc {
         width: W as u32,
         height: 64,

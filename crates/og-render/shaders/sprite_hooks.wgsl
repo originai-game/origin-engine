@@ -68,8 +68,7 @@ fn hooked_emissive(in: SpriteOut) -> vec3<f32> {
 }
 
 // sprite.wgsl `fs` with the hooks.
-@fragment
-fn fs_hooked(in: SpriteOut) -> @location(0) vec4<f32> {
+fn hooked_fragment(in: SpriteOut) -> vec4<f32> {
   var c = hooked_color(in);
   if (in.shadow > 0.5) {
     c.a *= drop_shadow_visible(in.world);
@@ -79,7 +78,12 @@ fn fs_hooked(in: SpriteOut) -> @location(0) vec4<f32> {
     c = vec4<f32>(c.rgb * light_at(in.clip.xy, in.fx.y), c.a);
   }
   c = vec4<f32>(c.rgb + hooked_emissive(in), c.a);
-  return vec4<f32>(apply_fog(c.rgb, in.world), c.a);
+  return vec4<f32>(apply_fog_over(c.rgb, in.world), c.a);
+}
+
+@fragment
+fn fs_hooked(in: SpriteOut) -> Marked {
+  return marked(hooked_fragment(in), 0u);
 }
 
 // sprite.wgsl `fs_untonemapped` with the hooks.

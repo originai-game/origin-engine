@@ -15,6 +15,12 @@ pub fn default_path() -> Option<PathBuf> {
     {
         return (!path.is_empty() && path != "off").then(|| PathBuf::from(path));
     }
+    // The shared store's keys are the build's source identities. A binary
+    // without them (a library test) keys every source alike, so it keeps
+    // nothing there.
+    if !og_core::build_identity::registered() {
+        return None;
+    }
     std::env::var_os("HOME")
         .map(|home| PathBuf::from(home).join(".cache/origingame/cook"))
         .or_else(|| {

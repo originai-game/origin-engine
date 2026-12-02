@@ -133,8 +133,18 @@ fn effect_mesh_fragment(in: EffectMeshOut) -> vec4<f32> {
 }
 
 @fragment
-fn fs_effect_mesh(in: EffectMeshOut) -> @location(0) vec4<f32> {
-  return effect_mesh_fragment(in);
+fn fs_effect_mesh(in: EffectMeshOut) -> Marked {
+  return marked(effect_mesh_fragment(in), u32(in.fx_meta.y + 0.5));
+}
+
+// Its mark in the reactive pass (post/reactive.rs) on a device without a
+// second colour target, cheaply: its colour, its soft fade; no effect
+// shading, no fog (oit.wgsl `reactive_of`).
+@fragment
+fn fs_effect_mesh_reactive(in: EffectMeshOut) -> @location(0) vec4<f32> {
+  var c = in.color;
+  c.a *= em_soft(in);
+  return reactive_of(em_blend_out(c, in.fx_meta.y), u32(in.fx_meta.y + 0.5));
 }
 
 @fragment

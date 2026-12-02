@@ -137,6 +137,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
         // materials may sample them.
         FramePass::View(_) => g.pass(name, &["cascades", "local-shadows"], &["views"]),
         FramePass::Volumetric => g.pass(name, &["cascades", "local-shadows"], &["froxels"]),
+        FramePass::Aerial => g.pass(name, &[], &["air"]),
         FramePass::Main => {
             let mut reads = vec!["cascades", "local-shadows"];
             if passes.iter().any(|p| matches!(p, FramePass::View(_))) {
@@ -145,7 +146,10 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if has(FramePass::Volumetric) {
                 reads.push("froxels");
             }
-            if has(FramePass::AoBlur) || contact {
+            if has(FramePass::Aerial) {
+                reads.push("air");
+            }
+            if has(FramePass::Ao) || contact {
                 reads.push("ao");
             }
             if prepass {
@@ -155,8 +159,11 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if shares_prepass_depth(prepass, cfg.samples) {
                 reads.push("depth");
             }
-            // The volumetric fog's apply and depth-aware cloud compositing over water.
-            if front_depth && (cfg.water_fog || (cfg.water && has(FramePass::Clouds))) {
+            // The volumetric fog's and the air's apply and depth-aware cloud compositing over water.
+            if front_depth
+                && (cfg.water_fog
+                    || (cfg.water && (has(FramePass::Clouds) || has(FramePass::Aerial))))
+            {
                 reads.push("front-depth");
             }
             if has(FramePass::Particles) {
@@ -200,9 +207,9 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             }
             if cfg.fx_half {
                 writes.extend(["fx.half_depth", "fx.half"]);
-                if cfg.taa && cfg.oit.is_none() {
-                    writes.push("fx.reactive");
-                }
+            }
+            if cfg.taa {
+                writes.push("reactive");
             }
             g.pass(name, &reads, &writes)
         }

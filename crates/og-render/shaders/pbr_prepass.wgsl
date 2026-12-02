@@ -106,12 +106,19 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
   // mirrors and their ripples, and the normal is the water's.
   if (!unlit) {
     var metalness_factor = material.mr.x;
-    if ((mode & 128u) != 0u && metalness_factor > 0.0) {
-      metalness_factor *= material_sample(metalness_tex, UV_METALNESS, uv, 1u).b;
-    }
     var roughness_factor = material.mr.y;
-    if ((mode & 256u) != 0u) {
-      roughness_factor *= material_sample(roughness_tex, UV_METALNESS, uv, 2u).g;
+    if ((mode & 1024u) != 0u) {
+      // One texture in both slots (a packed ORM map): one read for both.
+      let orm = material_sample(metalness_tex, UV_METALNESS, uv, 1u);
+      metalness_factor *= orm.b;
+      roughness_factor *= orm.g;
+    } else {
+      if ((mode & 128u) != 0u && metalness_factor > 0.0) {
+        metalness_factor *= material_sample(metalness_tex, UV_METALNESS, uv, 1u).b;
+      }
+      if ((mode & 256u) != 0u) {
+        roughness_factor *= material_sample(roughness_tex, UV_METALNESS, uv, 2u).g;
+      }
     }
     var metalness = clamp(surface_metalness(hook, params, metalness_factor), 0.0, 1.0);
     var roughness = clamp(surface_roughness(hook, params, roughness_factor), 0.04, 1.0);
@@ -129,25 +136,21 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
     if (ANALYTIC) {
       let standing = select(WEATHER_STANDS, WEATHER_MOVES, (in.object & 256u) != 0u);
       let grad = analytic_weather_grad(dpx, dpy, standing);
-      g = weather_gloss_grad(wet.w, metalness, wet.xyz, geo_n, in.world_pos, weather_cavity(uv), material.uv[3].w, standing, grad.x, grad.y);
+      g = weather_gloss_grad(wet.w, metalness, wet.xyz, geo_n, in.world_pos, weather_cavity(ao_map(uv)), material.uv[3].w, standing, grad.x, grad.y);
     } else {
-      g = weather_gloss(wet.w, metalness, wet.xyz, geo_n, in.world_pos, weather_cavity(uv), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, (in.object & 256u) != 0u));
+      g = weather_gloss(wet.w, metalness, wet.xyz, geo_n, in.world_pos, weather_cavity(ao_map(uv)), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, (in.object & 256u) != 0u));
     }
     var out_n = g.n;
-    if (ANALYTIC) {
-      roughness = specular_aa(out_n, g.s.roughness, analytic_dnx, analytic_dny);
-    } else {
-      roughness = specular_aa(out_n, g.s.roughness, dpdxFine(out_n), dpdyFine(out_n));
-    }
+    // The lit pass's specular antialiasing (pbr_fs.wgsl normal_dx): the
+    // geometric normal's change, none on a flat-shaded face.
+    let flat_face = (mode & 1u) != 0u;
+    let dnx = select(normal_dx(n_vertex), vec3<f32>(0.0), flat_face);
+    let dny = select(normal_dy(n_vertex), vec3<f32>(0.0), flat_face);
+    roughness = specular_aa(g.s.roughness, dnx, dny);
     metalness = g.s.metallic;
     // Clearcoat top layer: expose smooth coat normal and roughness to SSR.
     if (material.coat.x > 0.0) {
-      var coat_rough = clamp(material.coat.y, 0.04, 1.0);
-      if (ANALYTIC) {
-        coat_rough = specular_aa(geo_n, coat_rough, analytic_dnx, analytic_dny);
-      } else {
-        coat_rough = specular_aa(geo_n, coat_rough, dpdxFine(geo_n), dpdyFine(geo_n));
-      }
+      let coat_rough = specular_aa(clamp(material.coat.y, 0.04, 1.0), dnx, dny);
       let coat_w = clamp(material.coat.x, 0.0, 1.0);
       out_n = normalize(mix(out_n, geo_n, coat_w));
       roughness = mix(roughness, min(roughness, coat_rough), coat_w);

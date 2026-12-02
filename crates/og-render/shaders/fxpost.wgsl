@@ -1,6 +1,7 @@
 // Screen-space effects over the depth-normal prepass: ambient occlusion
 // (GTAO and SSAO, then a depth-aware blur), outlines, bokeh depth of field
-// (circle of confusion, a half-resolution gather, the composite), motion
+// (circle of confusion, a half-resolution gather and its post-filter, the
+// composite), motion
 // blur along the prepass velocity, and god rays (a sky mask around the sun
 // blurred radially). Prepended by fullscreen.wgsl. Every pass binds the same
 // layout; slots a pass does not use hold placeholders.
@@ -14,10 +15,11 @@
 @group(0) @binding(8) var tex_depth_mips: texture_2d<f32>; // half..sixteenth filtered depth pyramid (depth_mips.wgsl)
 
 // The prepass texel under pixel `px` of this pass's frame (`fxp.screen`):
-// the same pixel, or under TAAU, where the passes after TAA run at the
-// output's size, the scene pixel it lies in.
+// the same pixel, or after TAA, which resolved the jittered frame to its
+// pixels (the output's under TAAU), the one whose sample, drawn at the
+// jitter (`fxp.jitter`), lies nearest the pixel's centre, as TAA takes it.
 fn prepass_px(px: vec2<i32>, size: vec2<i32>) -> vec2<i32> {
-  let p = vec2<i32>((vec2<f32>(px) + 0.5) * vec2<f32>(size) * fxp.screen.zw);
+  let p = vec2<i32>(floor((vec2<f32>(px) + 0.5) * vec2<f32>(size) * fxp.screen.zw + fxp.jitter.xy));
   return clamp(p, vec2<i32>(0), size - 1);
 }
 
@@ -69,6 +71,19 @@ fn is_sky(d: f32) -> bool {
 fn gbuffer_normal(px: vec2<i32>) -> vec3<f32> {
   let size = vec2<i32>(textureDimensions(tex_gbuffer));
   return oct_decode(textureLoad(tex_gbuffer, prepass_px(px, size), 0).xy);
+}
+
+// The surface's facing under pixel `px` as the lines compare it, and
+// whether the one under `q` turns from it past `threshold`
+// (line_geometry.wgsl).
+fn facing_at(px: vec2<i32>) -> LineFacing {
+  let size = vec2<i32>(textureDimensions(tex_depth));
+  return line_facing(tex_depth, tex_gbuffer, fxp.inv_proj, prepass_px(px, size));
+}
+
+fn turned_at(f: LineFacing, q: vec2<i32>, threshold: f32) -> bool {
+  let size = vec2<i32>(textureDimensions(tex_depth));
+  return line_turned(f, tex_depth, tex_gbuffer, fxp.inv_proj, prepass_px(q, size), threshold);
 }
 
 // The view-space point at `uv` whose view depth is `d`.
@@ -256,13 +271,22 @@ fn gtao_core(in: VsOut, want_bent: bool) -> vec4<f32> {
     }
   }
   // Not clamped to 1 (fs_gtao): the denoise averages the overshoot out.
+  // The cosine-weighted visibility to XeGTAO's FinalValuePower (2.2) at
+  // intensity 1: the plain visibility leaves a corner or an object's
+  // foot about a sixth darker than open ground, which reads as no
+  // contact at all.
   vis = max(vis / f32(slices), 0.0);
+  let power = GTAO_POWER * max(fxp.ao.y, 0.0);
   if (!want_bent) {
-    return vec4<f32>(pow(vis, max(fxp.ao.y, 0.0)), n);
+    return vec4<f32>(pow(vis, power), n);
   }
   let bl = length(bent);
-  return vec4<f32>(pow(vis, max(fxp.ao.y, 0.0)), select(n, bent / bl, bl > 1e-5));
+  return vec4<f32>(pow(vis, power), select(n, bent / bl, bl > 1e-5));
 }
+
+// XeGTAO's default XE_GTAO_DEFAULT_FINAL_VALUE_POWER: the power GTAO's
+// visibility is raised to at intensity 1 (gtao_core).
+const GTAO_POWER: f32 = 2.2;
 
 // AoMethod::Screen: three.js-era post SSAO. A disc of 14 taps (a Vogel spiral, rotated per pixel) whose radius is a
 // share of the screen width, clamp(1.6 / depth, 0.004, 0.06); a tap occludes by how much nearer the depth buffer is
@@ -426,25 +450,28 @@ fn fs_ao_upsample(in: VsOut) -> @location(0) vec4<f32> {
 
 // Outlines inside silhouettes (a neighbour at the line width farther than
 // the surface would be there) and along creases (a neighbour of about the
-// same depth turned past the threshold), in each object's own colour and
-// width (tex_b: the prepass outline target, lighting.wgsl
-// `outline_bytes`) or the scene's. An object's own outline is a hull
-// outline: a crease is lined only where it meets another object (another
-// id), never between its own faces, so a voxel, flat-shaded or hard-edged
-// mesh (normals split per face) keeps clean faces inside its silhouette.
+// same depth whose surface faces past the threshold away), in each
+// object's own colour and width (tex_b: the prepass outline target,
+// lighting.wgsl `outline_bytes`) or the scene's. An object's own outline
+// is a hull outline: a crease is lined only where it meets another object
+// (another id), never between its own faces, so a voxel, flat-shaded or
+// hard-edged mesh keeps clean faces inside its silhouette.
+//
+// Both tests read the shapes: a crease turns the shape as well as the
+// shading normal (line_geometry.wgsl line_turned), so a normal map, a
+// puddle's ripples or a cobble's relief draws none, and the silhouette
+// test follows the depths alone, so a far, grazing floor stays one face.
 //
 // "Farther than the surface would be": a surface seen at a grazing angle
 // (a large ground plane) recedes fast across the screen, so its neighbour
 // at the line width is farther than the pixel by more than the threshold
-// without any edge between them; compared with the pixel's own depth, the
-// whole plane read as edge near the horizon (a pale band) or everywhere a
-// wide line reached (outlineDistance near the camera). Where the pixel,
-// the neighbour and the one opposite are one object facing one way (one
-// plane), 1/depth is affine in screen space, so the opposite one gives
-// where the surface goes on: 2/d0 - 1/d(opposite); the test is against
-// that depth (never nearer than d0), so a plane is lined only where it
-// ends. A neighbour of another object, facing another way (a step,
-// another face, a curved rim) or the sky is tested against d0 as before.
+// without any edge between them. Where the pixel, the neighbour and the
+// one opposite are one object, the opposite one gives where its surface
+// goes on (surface_ahead: 1/depth is affine across a plane in screen
+// space), and the test is against that depth, so a plane is lined only
+// where it ends however steeply it recedes, and a curved surface only
+// where it turns away faster than the threshold. A neighbour of another
+// object or the sky is tested against the pixel's own depth.
 //
 // MaterialStyle.outlinePlace (fxp.outline.w: 0 inside, 1 outside, 2 both)
 // moves the silhouette's line: inside here; outside on the pixels round
@@ -475,7 +502,7 @@ fn fs_outline(in: VsOut) -> @location(0) vec4<f32> {
   if (width <= 0.0) { return c; }
   let d0 = depth_at(px);
   if (is_sky(d0)) { return c; }
-  let n0 = gbuffer_normal(px);
+  let f0 = facing_at(px);
   let place = u32(fxp.outline.w + 0.5);
   // The silhouette's share inside: all of it, none (outside) or half.
   let inside = select(select(width, 0.5 * width, place == 2u), 0.0, place == 1u);
@@ -495,7 +522,7 @@ fn fs_outline(in: VsOut) -> @location(0) vec4<f32> {
       if (abs(d - d0) < d0 * fxp.outline.y * 4.0
           && !clump && !line_clump((outline_texel(q).x << 8u) | outline_texel(q).y)
           && (!own || outline_texel(q).w != id.w)
-          && 1.0 - dot(gbuffer_normal(q), n0) > fxp.outline.z) {
+          && turned_at(f0, q, fxp.outline.z)) {
         edges += 1.0;
         continue;
       }
@@ -505,13 +532,11 @@ fn fs_outline(in: VsOut) -> @location(0) vec4<f32> {
       let ds = depth_at(qs);
       if (clump && !is_sky(ds) && (outline_texel(qs).w == id.w || clump_gap(px, dir, id.w))) { continue; }
       let back = px - si;
-      let planar = !is_sky(ds)
-          && outline_texel(qs).w == id.w && outline_texel(back).w == id.w
-          && dot(gbuffer_normal(qs), n0) > 0.999 && dot(gbuffer_normal(back), n0) > 0.999;
-      let ahead = select(d0, surface_ahead(d0, depth_at(back)), planar);
-      if (ds > ahead * (1.0 + fxp.outline.y)) {
-        edges += 1.0;
-      }
+      let one = !is_sky(ds) && outline_texel(qs).w == id.w && outline_texel(back).w == id.w;
+      let ahead = select(d0, surface_ahead(d0, depth_at(back)), one);
+      // Full past twice the threshold, so a step that hovers about it (a
+      // balcony on a far facade) fades instead of breaking into dashes.
+      edges += clamp((ds / ahead - 1.0) / fxp.outline.y - 1.0, 0.0, 1.0);
     }
     cover += 0.5 * clamp(edges, 0.0, 1.0);
   }
@@ -552,8 +577,9 @@ fn jfa_field(px: vec2<i32>) -> vec4<f32> {
 }
 
 // The seeds: the pixels of an outlined object on its silhouette (a
-// neighbour farther by the depth threshold, or the sky), each carrying its
-// line (its own, else the scene's).
+// neighbour farther by the depth threshold than its surface would be there,
+// as fs_outline tests it, another object behind or the sky), each carrying
+// its line (its own, else the scene's).
 @fragment
 fn fs_outline_seed(in: VsOut) -> @location(0) vec4<f32> {
   let px = vec2<i32>(in.pos.xy);
@@ -575,10 +601,13 @@ fn fs_outline_seed(in: VsOut) -> @location(0) vec4<f32> {
     let o = select(select(vec2<i32>(0, -1), vec2<i32>(0, 1), i == 2), select(vec2<i32>(-1, 0), vec2<i32>(1, 0), i == 0), i < 2);
     let q = clamp(px + o, vec2<i32>(0), vec2<i32>(fxp.screen.xy) - 1);
     let d = depth_at(q);
-    // Farther past the threshold, or another object behind at all (a near
-    // hill over a far one, whose depths differ by less than the threshold
-    // along much of the overlap: the line came out dashed).
-    if (is_sky(d) || (!clump && d > d0 * (1.0 + fxp.outline.y)) || (d > d0 && outline_texel(q).w != id.w)) { silhouette = true; }
+    let back = clamp(px - o, vec2<i32>(0), vec2<i32>(fxp.screen.xy) - 1);
+    let ahead = select(d0, surface_ahead(d0, depth_at(back)), outline_texel(back).w == id.w);
+    // Farther past the threshold than the surface goes on, or another
+    // object behind at all (a near hill over a far one, whose depths differ
+    // by less than the threshold along much of the overlap: the line came
+    // out dashed).
+    if (is_sky(d) || (!clump && d > ahead * (1.0 + fxp.outline.y)) || (d > d0 && outline_texel(q).w != id.w)) { silhouette = true; }
   }
   if (!silhouette) { return none; }
   let line = f32(packed) + 65536.0 * round(clamp(width, 0.0, 31.875) * 8.0);
@@ -891,6 +920,35 @@ fn fs_dof_blur(in: VsOut) -> @location(0) vec4<f32> {
   let near_cover = clamp(near * inv_taps * 3.0, 0.0, 1.0);
   let a = max(clamp(abs(c0) - 0.5, 0.0, 1.0), near_cover);
   return vec4<f32>(sum / weight, a);
+}
+
+// The gather's post-filter (half resolution): its taps lie about
+// `max_r sqrt(pi / taps)` apart, so a small bright source reaches a pixel
+// through a few of them and shows as the tap pattern. A 1-2-1 tent of taps
+// half that spacing apart cancels the pattern's frequency (less where the
+// pixel's own disc, its circle of confusion or the near field's cover over
+// it, is smaller), and leaves a smooth disc. Taps weigh by how blurred they
+// are, so a sharp neighbour does not bleed into the blur.
+@fragment
+fn fs_dof_fill(in: VsOut) -> @location(0) vec4<f32> {
+  let inv_size = 1.0 / vec2<f32>(textureDimensions(tex_a));
+  let center = sample_exact(tex_a, fx_linear, in.uv);
+  let max_r = fxp.dof.z * 0.5;
+  let spacing = max_r * sqrt(PI / max(fxp.dof2.x, 1.0));
+  let own = max(abs(sample_exact(tex_b, fx_linear, in.uv).a), center.a * max_r);
+  let d = 0.5 * min(spacing, own);
+  if (d < 0.25) { return center; }
+  var sum = vec3<f32>(0.0);
+  var weight = 0.0;
+  for (var j = -1; j <= 1; j++) {
+    for (var i = -1; i <= 1; i++) {
+      let s = textureSampleLevel(tex_a, fx_linear, in.uv + vec2<f32>(f32(i), f32(j)) * (d * inv_size), 0.0);
+      let w = f32((2 - abs(i)) * (2 - abs(j))) * max(s.a, 1e-3);
+      sum += s.rgb * w;
+      weight += w;
+    }
+  }
+  return vec4<f32>(sum / weight, center.a);
 }
 
 @fragment

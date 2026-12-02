@@ -70,6 +70,13 @@ impl Renderer {
             if batch.crowd.is_some() && crowds.is_none() {
                 continue;
             }
+            // A pass that keeps none of its instances (off its layers, out
+            // of its planes) is not drawn.
+            if let (None, Some((gc, g))) = (batch.crowd, indirect)
+                && !gc.may_keep(g, batch)
+            {
+                continue;
+            }
             // Not ready yet (a display frame, gpu/deferred.rs).
             let Some(pipeline) = *pipeline else {
                 continue;

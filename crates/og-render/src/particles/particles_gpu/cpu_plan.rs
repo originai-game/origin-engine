@@ -45,13 +45,24 @@ pub(super) fn child_live(c: &crate::particles::ChildParticles) -> (u32, std::ops
     (alive, oldest..c.born)
 }
 
-/// A host's own simulation of a system moved to the scene's render origin.
+/// A host's own simulation of a system moved to the scene's render origin,
+/// copied when the host hands a new one (a tick stepped it): a frame that
+/// hands the same keeps the copy, which the origin's moves since carried.
 pub(super) fn take_hosted(
-    cpu: &mut CpuParticles,
-    hosted: &CpuParticles,
+    state: &mut SystemState,
+    hosted: &std::sync::Arc<CpuParticles>,
     space: SimulationSpace,
     origin: Vec3,
 ) {
+    if state
+        .hosted
+        .as_ref()
+        .is_some_and(|h| std::sync::Arc::ptr_eq(h, hosted))
+    {
+        return;
+    }
+    state.hosted = Some(hosted.clone());
+    let cpu = &mut state.cpu;
     cpu.clone_from(hosted);
     let back = |slots: &mut [ParticleState]| {
         for p in slots {
@@ -75,11 +86,14 @@ pub(super) fn take_hosted(
     }
 }
 
-/// Sprite-mode particles as sprites (alive slots, in slot order).
+/// Sprite-mode particles as sprites (alive slots, in slot order), as the
+/// frame draws them: `drawn` the emitter's drawn transform, `present` the
+/// drawn instant ([`ParticleState::drawn_at`]).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn push_sprites(
     e: &ParticleEmitter,
     sys: &ParticleSystem,
+    (drawn, present): (Mat4, f32),
     slots: &[ParticleState],
     (layer, layers): (i32, u32),
     array: Option<(crate::TextureArrayHandle, u32)>,
@@ -92,13 +106,13 @@ pub(super) fn push_sprites(
         ParticleBlend::Additive => crate::SpriteBlend::Additive,
         _ => crate::SpriteBlend::Alpha,
     };
-    let z = sys.transform.w_axis.z;
+    let z = drawn.w_axis.z;
     let frames = array.map_or_else(|| sheet_frames(&e.sheet), |(_, n)| n);
     let soft = e.round || (e.texture.is_none() && array.is_none());
     let local = !world_override && e.space == SimulationSpace::Local;
     let anchor = Vec2::new(0.5 + e.pivot[0], 0.5 + e.pivot[1]);
-    for p in slots.iter().filter(|p| p.alive()) {
-        let (mut size, mut color, mut rotation, frame) = appearance(e, p, frames);
+    for p in slots.iter().filter_map(|p| p.drawn_at(present)) {
+        let (mut size, mut color, mut rotation, frame) = appearance(e, &p, frames);
         let tinted = Vec3::new(
             color[0] * sys.tint.x,
             color[1] * sys.tint.y,
@@ -109,8 +123,8 @@ pub(super) fn push_sprites(
         let mut pos = Vec3::from_slice(&p.pos_age[..3]);
         let mut vel = Vec3::from_slice(&p.vel_life[..3]);
         if local {
-            pos = sys.transform.transform_point3(pos);
-            vel = sys.transform.transform_vector3(vel);
+            pos = drawn.transform_point3(pos);
+            vel = drawn.transform_vector3(vel);
         }
         if let ParticleAlign::Velocity { stretch } = e.align {
             let speed = Vec2::new(vel.x, vel.y).length();
@@ -159,7 +173,7 @@ pub(super) fn plan_cpu_sprites(
     sys: &ParticleSystem,
     e: &ParticleEmitter,
     subs: &[Option<&ParticleEmitter>],
-    hosted: Option<&CpuParticles>,
+    hosted: Option<&std::sync::Arc<CpuParticles>>,
     history: Option<&crate::particles::ParticleHistory>,
     shape_pts: &[[f32; 4]],
     colliders: &[crate::particles::SceneCollider],
@@ -171,8 +185,9 @@ pub(super) fn plan_cpu_sprites(
     out: &mut ParticleFrame,
 ) -> Result<(), RenderError> {
     match hosted {
-        Some(h) => take_hosted(&mut state.cpu, h, e.space, scene.frame.origin),
+        Some(h) => take_hosted(state, h, e.space, scene.frame.origin),
         None => {
+            state.hosted = None;
             out.ticks += state.cpu.advance_scaled(
                 e,
                 sys,
@@ -188,9 +203,11 @@ pub(super) fn plan_cpu_sprites(
         }
     }
     out.cpu_alive += state.cpu.alive() as u32;
+    let drawn = (sys.drawn_transform(), sys.present_seconds(tick_rate));
     push_sprites(
         e,
         sys,
+        drawn,
         &state.cpu.slots,
         (layer, layers),
         array,
@@ -220,6 +237,7 @@ pub(super) fn plan_cpu_sprites(
         push_sprites(
             ce,
             sys,
+            drawn,
             &c.slots,
             (child_layer, layers),
             child_array,
@@ -236,7 +254,7 @@ pub(super) struct CpuSystemCtx<'a> {
     pub sys: &'a ParticleSystem,
     pub e: &'a ParticleEmitter,
     pub subs: &'a [Option<&'a ParticleEmitter>],
-    pub hosted: Option<&'a CpuParticles>,
+    pub hosted: Option<&'a std::sync::Arc<CpuParticles>>,
     pub history: Option<&'a crate::particles::ParticleHistory>,
     pub shape_pts: &'a [[f32; 4]],
     pub shape_radius: f32,
@@ -244,6 +262,10 @@ pub(super) struct CpuSystemCtx<'a> {
     pub tick_rate: f32,
     pub quality_thinning: f32,
     pub seed: u32,
+    /// The emitter's drawn transform and the drawn instant
+    /// ([`ParticleSystem::drawn_transform`], [`ParticleSystem::present_seconds`]).
+    pub drawn: Mat4,
+    pub present: f32,
     pub depth: f32,
     pub layers: u32,
     pub interval: Option<f32>,
@@ -272,8 +294,9 @@ pub(super) fn plan_cpu_system(
     let e = cx.e;
     let sys = cx.sys;
     match cx.hosted {
-        Some(h) => take_hosted(&mut state.cpu, h, e.space, cx.scene.frame.origin),
+        Some(h) => take_hosted(state, h, e.space, cx.scene.frame.origin),
         None => {
+            state.hosted = None;
             out.ticks += state.cpu.advance_scaled(
                 e,
                 sys,
@@ -288,7 +311,8 @@ pub(super) fn plan_cpu_system(
             );
         }
     }
-    out.cpu_alive += state.cpu.alive() as u32;
+    let alive = state.cpu.alive() as u32;
+    out.cpu_alive += alive;
     let stepped = state.cpu.last_tick == Some(sys.tick);
     let slots = drawn(
         state.cpu.slots.len() as u32,
@@ -316,7 +340,8 @@ pub(super) fn plan_cpu_system(
         let draw_entry = draw_entries.len() as u32;
         let mut draw = emitter_draw_gpu(
             e,
-            sys.transform,
+            cx.drawn,
+            cx.present,
             sys.tint,
             sys.hue,
             cx.seed,
@@ -332,7 +357,8 @@ pub(super) fn plan_cpu_system(
             cx.kind,
             cx.blend,
             cx.look,
-            cx.soft,
+            e.align,
+            cover(cx.scene, e, sys.transform, cx.depth, alive),
             cx.main_oit_capable,
         );
         out.systems.push(FrameSystem {
@@ -345,7 +371,7 @@ pub(super) fn plan_cpu_system(
             child: None,
             slots,
             source: VertexSource::Cpu(packed),
-            bound: parent_bound,
+            bound: parent_bound.map(|b| drawn_bound(e, sys, cx.drawn, b)),
             kind: cx.kind,
             mesh: cx.mesh,
             effect: cx.effect,
@@ -385,9 +411,11 @@ pub(super) fn plan_cpu_system(
                 child_idx: k,
                 ce,
                 seed: cx.seed,
+                present: cx.present,
                 depth: cx.depth,
                 layers: cx.layers,
                 slots: cslots,
+                count: alive,
                 source: VertexSource::Cpu(packed),
                 bound: cbound,
                 main_oit_capable: cx.main_oit_capable,

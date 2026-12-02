@@ -16,11 +16,16 @@
 //! (the probe GI's where it reaches, the hemisphere light's), evenly.
 //!
 //! - [`VolumetricMethod::Froxel`] (the default): the graph pass `volumetric`
-//!   (two compute dispatches after the shadow passes) lights a 160 × 90 ×
-//!   64 froxel grid over the view by the sun through its cascades and by
-//!   the clustered point and rect lights through their shadows and
-//!   cookies, then sums it front to back. Each froxel's light is the mean
-//!   of eight depth-stratified samples, jittered per froxel and per frame.
+//!   (two compute dispatches after the shadow passes) lights a froxel grid
+//!   over the view by the sun through its cascades and by the clustered
+//!   point and rect lights through their shadows and cookies, then sums it
+//!   front to back. The grid is one froxel per [`froxel_tile`] pixels of
+//!   the frame each way ([`FROXEL_TILE`] at the quality's volumetric step
+//!   scale 1: 160 × 90 over 1920 × 1080) and [`FROXEL_SLICES`] slices deep,
+//!   made again when the frame's size or the quality changes it. Each
+//!   froxel's light is the mean of two depth-stratified samples, jittered
+//!   per froxel and per frame, blended into the grid's history (90% kept,
+//!   clamped to the neighbouring froxels').
 //!   Spots resolve on the pixel ray, with sixteen samples clipped to the
 //!   finite cone and drawn equi-angularly about the light (Kulla and
 //!   Fajardo 2012), taking extinction from the grid. A subfroxel beam
@@ -216,9 +221,40 @@ pub enum VolumetricMethod {
     Raymarch,
 }
 
-/// The froxel grid: across, down, deep (the depth at
-/// [`crate::RenderQuality::volumetric_step_scale`] 1).
-pub const FROXELS: [u32; 3] = [160, 90, 64];
+/// The froxel grid's slices deep at
+/// [`crate::RenderQuality::volumetric_step_scale`] 1.
+pub const FROXEL_SLICES: u32 = 64;
+/// The frame's pixels one froxel spans across and down at
+/// [`crate::RenderQuality::volumetric_step_scale`] 1 ([`froxel_tile`]): 160
+/// × 90 froxels over 1920 × 1080.
+pub const FROXEL_TILE: u32 = 12;
+
+/// The frame's pixels one froxel spans each way at `step_scale`
+/// ([`crate::RenderQuality::volumetric_step_scale`]): [`FROXEL_TILE`] over
+/// the scale's square root (the slices deep take the scale itself), within
+/// 10 to 24.
+pub(crate) fn froxel_tile(step_scale: f32) -> u32 {
+    let scale = if step_scale.is_finite() && step_scale > 0.0 {
+        step_scale
+    } else {
+        1.0
+    };
+    (FROXEL_TILE as f32 / scale.sqrt())
+        .round()
+        .clamp(10.0, 24.0) as u32
+}
+
+/// The froxel grid over a frame of `size` at `quality`: across, down
+/// ([`froxel_tile`] pixels each) and deep
+/// ([`crate::RenderQuality::froxel_slices`]).
+fn froxel_grid((width, height): (u32, u32), quality: &crate::RenderQuality) -> [u32; 3] {
+    let tile = froxel_tile(quality.volumetric_step_scale);
+    [
+        width.div_ceil(tile).max(1),
+        height.div_ceil(tile).max(1),
+        quality.froxel_slices(),
+    ]
+}
 /// The raymarch's steps per pixel (at
 /// [`crate::RenderQuality::volumetric_step_scale`] 1).
 pub const RAYMARCH_STEPS: u32 = 24;
@@ -370,8 +406,8 @@ struct Froxels {
     prev_water: bool,
     prev_frame: Option<u64>,
     frame_cache: std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<FroxelFrameKey>>,
-    /// The volumes' slices deep ([`crate::RenderQuality::froxel_slices`]).
-    slices: u32,
+    /// The volumes' size ([`froxel_grid`]).
+    grid: [u32; 3],
     sampler: wgpu::Sampler,
 }
 
@@ -385,6 +421,29 @@ fn apply_pipeline(
     constants: &[(&str, f64)],
     samples: u32,
 ) -> wgpu::RenderPipeline {
+    // colour × transmittance + in-scattered light.
+    let blend = Some(wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::SrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    });
+    // Beside the reactive target, which the fog leaves (post/reactive.rs).
+    let (samples, reactive) = crate::post::reactive::split(samples, blend);
+    let targets = [
+        Some(wgpu::ColorTargetState {
+            format: crate::HDR_FORMAT,
+            blend,
+            write_mask: wgpu::ColorWrites::ALL,
+        }),
+        reactive.clone(),
+    ];
     crate::traffic::create_render_pipeline(
         device,
         &wgpu::RenderPipelineDescriptor {
@@ -417,23 +476,7 @@ fn apply_pipeline(
                     constants,
                     ..Default::default()
                 },
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: crate::HDR_FORMAT,
-                    // colour × transmittance + in-scattered light.
-                    blend: Some(wgpu::BlendState {
-                        color: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::SrcAlpha,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                        alpha: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::Zero,
-                            dst_factor: wgpu::BlendFactor::One,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                    }),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: &targets[..1 + usize::from(reactive.is_some())],
             }),
             multiview_mask: None,
             cache: crate::pipeline_cache::of(device).as_ref(),
@@ -469,7 +512,12 @@ fn compute_pipeline(
 impl Froxels {
     /// The grid's layouts, volumes and the integrate pipeline (the inject
     /// pipelines are each medium's: [`Volumetric::ensure`]).
-    fn new(device: &wgpu::Device, module: &wgpu::ShaderModule, uniform: &wgpu::Buffer) -> Froxels {
+    fn new(
+        device: &wgpu::Device,
+        module: &wgpu::ShaderModule,
+        uniform: &wgpu::Buffer,
+        grid: [u32; 3],
+    ) -> Froxels {
         let compute = wgpu::ShaderStages::COMPUTE;
         let table_ty = wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Storage { read_only: true },
@@ -561,10 +609,10 @@ impl Froxels {
             ..Default::default()
         });
         let scatter = [
-            froxel_volume(device, "froxel scatter 0", FROXELS[2]),
-            froxel_volume(device, "froxel scatter 1", FROXELS[2]),
+            froxel_volume(device, "froxel scatter 0", grid),
+            froxel_volume(device, "froxel scatter 1", grid),
         ];
-        let sum = froxel_volume(device, "froxel sum", FROXELS[2]);
+        let sum = froxel_volume(device, "froxel sum", grid);
         let (inject_group, integrate_group) = Self::build_groups(
             device,
             &inject_layout,
@@ -590,7 +638,7 @@ impl Froxels {
             prev_water: false,
             prev_frame: None,
             frame_cache: Default::default(),
-            slices: FROXELS[2],
+            grid,
             sampler,
         }
     }
@@ -633,15 +681,15 @@ impl Froxels {
     }
 }
 
-/// A froxel volume `slices` deep.
-fn froxel_volume(device: &wgpu::Device, label: &str, slices: u32) -> wgpu::TextureView {
+/// A froxel volume of `grid` (across, down, deep).
+fn froxel_volume(device: &wgpu::Device, label: &str, grid: [u32; 3]) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d {
-                width: FROXELS[0],
-                height: FROXELS[1],
-                depth_or_array_layers: slices,
+                width: grid[0],
+                height: grid[1],
+                depth_or_array_layers: grid[2],
             },
             mip_level_count: 1,
             sample_count: 1,
@@ -838,17 +886,19 @@ impl Volumetric {
     /// the froxel grid is available for forward volumetric fog sampling in FX.
     pub(crate) fn froxel_info(&self) -> Option<(&wgpu::TextureView, f32, u32)> {
         let f = self.froxels.as_ref()?;
-        (self.froxel_distance > 0.0).then_some((&f.sum, self.froxel_distance, f.slices))
+        (self.froxel_distance > 0.0).then_some((&f.sum, self.froxel_distance, f.grid[2]))
     }
 
-    /// Makes the module, the froxel volumes and the pipelines of the
-    /// medium (`water`) on first use; `frame_layout`: the lit frame group's.
+    /// Makes the module, the froxel volumes (of `grid`) and the pipelines
+    /// of the medium (`water`) on first use; `frame_layout`: the lit frame
+    /// group's.
     fn ensure(
         &mut self,
         device: &wgpu::Device,
         frame_layout: &wgpu::BindGroupLayout,
         water: bool,
         samples: u32,
+        grid: [u32; 3],
     ) {
         let froxel = self.method == VolumetricMethod::Froxel;
         if self.module.is_none() {
@@ -864,12 +914,20 @@ impl Volumetric {
                 immediate_size: 0,
             });
             if froxel {
-                self.froxels = Some(Froxels::new(device, &module, &self.uniform));
+                self.froxels = Some(Froxels::new(device, &module, &self.uniform, grid));
             }
             self.module = Some((module, layout));
         }
         let Some((module, layout)) = &self.module else {
             return;
+        };
+        // The raymarch's apply draws in the main pass's part with the
+        // reactive target when the frame marks it (post/reactive.rs); the
+        // grid's before it.
+        let samples = if froxel {
+            samples & !crate::post::reactive::MARKED
+        } else {
+            samples
         };
         if self.apply_samples != samples {
             self.apply = [None, None];
@@ -898,8 +956,8 @@ impl Volumetric {
     /// Writes the frame's medium, with the fog volumes of `local` nearest
     /// `eye` in the scene's fog; `sky`: how much of the air past the
     /// volume covers the sky ([`crate::Fog::sky`]); `size`: the HDR
-    /// target's. Another depth of the froxel grid at `quality` makes its
-    /// volumes again.
+    /// target's. Another froxel grid at `size` and `quality` ([`froxel_grid`])
+    /// makes its volumes again.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
@@ -918,8 +976,8 @@ impl Volumetric {
         spot_list: &[u8],
     ) {
         self.water = matches!(medium, Medium::Water { .. });
-        self.ensure(device, frame_layout, self.water, samples);
-        let slices = quality.froxel_slices();
+        let grid = froxel_grid(size, quality);
+        self.ensure(device, frame_layout, self.water, samples, grid);
         let (scatter, fog, distance, own) = medium.uniform();
         self.froxel_distance = distance;
         let mut temporal_blend = 0.0f32;
@@ -928,12 +986,12 @@ impl Volumetric {
             let mut reset = !temporal_ok
                 || f.prev_water != self.water
                 || f.prev_frame != Some(frame.wrapping_sub(1));
-            if f.slices != slices {
+            if f.grid != grid {
                 f.scatter = [
-                    froxel_volume(device, "froxel scatter 0", slices),
-                    froxel_volume(device, "froxel scatter 1", slices),
+                    froxel_volume(device, "froxel scatter 0", grid),
+                    froxel_volume(device, "froxel scatter 1", grid),
                 ];
-                f.sum = froxel_volume(device, "froxel sum", slices);
+                f.sum = froxel_volume(device, "froxel sum", grid);
                 let (inject_group, integrate_group) = Froxels::build_groups(
                     device,
                     &f.inject_layout,
@@ -945,7 +1003,7 @@ impl Volumetric {
                 );
                 f.inject_group = inject_group;
                 f.integrate_group = integrate_group;
-                f.slices = slices;
+                f.grid = grid;
                 reset = true;
             }
             if !reset {
@@ -994,9 +1052,9 @@ impl Volumetric {
                 size.1 as f32,
             ],
             grid: [
-                FROXELS[0] as f32,
-                FROXELS[1] as f32,
-                slices as f32,
+                grid[0] as f32,
+                grid[1] as f32,
+                grid[2] as f32,
                 (frame % 64) as f32,
             ],
             local: [near.len() as f32, sky.clamp(0.0, 1.0), start, end],
@@ -1068,10 +1126,11 @@ impl Volumetric {
         pass.set_bind_group(0, frame_group, &[]);
         pass.set_pipeline(inject_pipeline);
         pass.set_bind_group(1, &f.inject_group[f.phase], &[]);
-        pass.dispatch_workgroups(FROXELS[0].div_ceil(8), FROXELS[1].div_ceil(8), f.slices);
+        let [x, y, slices] = f.grid;
+        pass.dispatch_workgroups(x.div_ceil(8), y.div_ceil(8), slices);
         pass.set_pipeline(&f.integrate);
         pass.set_bind_group(1, &f.integrate_group[f.phase], &[]);
-        pass.dispatch_workgroups(FROXELS[0].div_ceil(8), FROXELS[1].div_ceil(8), 1);
+        pass.dispatch_workgroups(x.div_ceil(8), y.div_ceil(8), 1);
     }
 
     /// Blends the volume over the open Main pass's HDR attachment at the

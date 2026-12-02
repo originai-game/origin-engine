@@ -9,7 +9,8 @@
 //! [`CAPTURE_SIZE`]² cube with the same shader and the frame's uniform
 //! under each face camera (stars off), then filtered as a reflection
 //! probe is (`ibl.rs`'s probe filter: the mip chain, the irradiance
-//! convolution and the GGX-prefiltered levels) into cubes of its own, and
+//! convolution and the GGX-prefiltered levels, the latter at the bound
+//! cube's [`crate::ibl::PREFILTER_SIZE`]) into cubes of its own, and
 //! copied into the cubes the frame binds when they are complete, so a
 //! frame never samples a half-made sky and no binding is added. The work
 //! completes in the current frame by default: delayed daylight otherwise
@@ -21,13 +22,16 @@
 //! so their lighting does not feed back into itself.
 
 use crate::frame::FrameUniform;
-use crate::ibl::{IblGenerator, PREFILTER_MIPS, PREFILTER_SIZE, ProbeFilter};
+use crate::ibl::{IblGenerator, PREFILTER_MIPS, ProbeFilter};
 use crate::scene::Camera;
 use crate::{Encoder, HDR_FORMAT};
 use std::ops::Range;
 
-/// The face size of the capture (the prefiltered cube's, which it fills).
-pub(crate) const CAPTURE_SIZE: u32 = PREFILTER_SIZE;
+/// The face size of the capture: its sky shader is drawn over six of
+/// them whenever it is due (every fourth tick under moving clouds), so it
+/// stays a quarter of the prefiltered cube's level 0, which is resampled
+/// from it.
+pub(crate) const CAPTURE_SIZE: u32 = 128;
 /// The frames one capture is spread over (6 single-face capture frames from
 /// one frozen snapshot + 6 filter frames + 1 copy frame).
 pub(crate) const STEPS: usize = 13;
@@ -46,6 +50,7 @@ pub(crate) struct Step {
 /// irradiance: 6 copies, 6 per lower level, 6 irradiance, 6 per
 /// prefiltered level ([`ProbeFilter::len`]).
 pub(crate) fn step(k: Option<usize>, mips: u32) -> Step {
+    const { assert!(PREFILTER_MIPS >= 3) };
     let p = 6 * (mips as usize + 1);
     let all = p + 6 * PREFILTER_MIPS as usize;
     let s = |faces: Range<u32>, filter: Range<usize>, copy| Step {
@@ -63,12 +68,13 @@ pub(crate) fn step(k: Option<usize>, mips: u32) -> Step {
         Some(6) => s(0..0, 0..6 * mips as usize, false),
         // Irradiance convolution (6 faces).
         Some(7) => s(0..0, 6 * mips as usize..p, false),
-        // The sharpest prefiltered level over two frames, the next alone,
-        // the three smallest together (each a quarter of the one above).
-        Some(8) => s(0..0, p..p + 3, false),
-        Some(9) => s(0..0, p + 3..p + 6, false),
-        Some(10) => s(0..0, p + 6..p + 12, false),
-        Some(11) => s(0..0, p + 12..all, false),
+        // The prefiltered levels by their GGX samples (`prefilter_samples`):
+        // level 0 (one sample a texel) with half of level 1, the other half
+        // of level 1, level 2 alone, the four smallest together.
+        Some(8) => s(0..0, p..p + 9, false),
+        Some(9) => s(0..0, p + 9..p + 12, false),
+        Some(10) => s(0..0, p + 12..p + 18, false),
+        Some(11) => s(0..0, p + 18..all, false),
         Some(_) => s(0..0, 0..0, true),
     }
 }
@@ -178,8 +184,12 @@ impl SkyCapture {
         let radiance = crate::ibl::cube_texture(device, "live sky radiance", CAPTURE_SIZE, mips);
         let irradiance =
             crate::ibl::cube_texture(device, "live sky irradiance", ibl.bound().0.width(), 1);
-        let prefiltered =
-            crate::ibl::cube_texture(device, "live sky prefiltered", CAPTURE_SIZE, PREFILTER_MIPS);
+        let prefiltered = crate::ibl::cube_texture(
+            device,
+            "live sky prefiltered",
+            ibl.bound().1.width(),
+            PREFILTER_MIPS,
+        );
         let filter = ibl.probe_filter(
             device,
             queue,
@@ -273,22 +283,17 @@ impl SkyCapture {
         }
         // Aurora evolves rapidly; steady cloud wind drifts slowly and refreshes
         // on a deterministic 4-tick cadence once complete (skipping paused frames),
-        // while sun, weather, flash, altitude (10 m bands) or large horizontal
-        // travel refresh immediately with zero temporal latency.
+        // while sun, weather, flash, altitude (10 m bands) or, under clouds,
+        // large horizontal travel refresh immediately with zero temporal
+        // latency.
         let mut atmosphere = base.atmosphere;
-        let clouds_on = atmosphere.clouds[3][3] > 0.5;
+        let clouds_on = crate::clouds::on(&atmosphere.clouds);
         let aurora_on = atmosphere.aurora[0][1] > 0.5;
         let seconds = atmosphere.time[0];
         let tick = atmosphere.time[1].max(0.0) as u64;
         atmosphere.time = [0.0; 4];
         if clouds_on {
-            atmosphere.clouds[1][0] = 0.0;
-            atmosphere.clouds[1][1] = 0.0;
-            atmosphere.clouds[1][2] = 0.0;
-            atmosphere.clouds[10][0] = 0.0;
-            atmosphere.clouds[10][1] = 0.0;
-            atmosphere.clouds[14][2] = 0.0;
-            atmosphere.clouds[14][3] = 0.0;
+            crate::clouds::still(&mut atmosphere.clouds);
         }
         let mut key = bytemuck::bytes_of(&atmosphere).to_vec();
         if clouds_on {
@@ -301,9 +306,22 @@ impl SkyCapture {
             key.extend_from_slice(&wx.to_le_bytes());
             key.extend_from_slice(&wy.to_le_bytes());
             key.extend_from_slice(&wz.to_le_bytes());
-        } else {
+        } else if base.env_dome[0][3] > 0.0 {
+            // A ground-projected map is looked up from where the eye is.
             key.extend_from_slice(bytemuck::bytes_of(&base.view_pos));
             key.extend_from_slice(bytemuck::bytes_of(&base.origin));
+        } else {
+            // A clear sky reads the eye's height alone: the physical sky's
+            // altitude and the height fog's in 10 m bands, the depth the
+            // water's light falls off with (underwater fog) in finer ones.
+            let band = if atmosphere.fog_color[3] > 1.5 {
+                0.5
+            } else {
+                10.0
+            };
+            let y =
+                ((f64::from(base.view_pos[1]) + f64::from(base.origin[1])) / band).floor() as i64;
+            key.extend_from_slice(&y.to_le_bytes());
         }
         let changed = *self.clear_key.borrow() != key;
         let time_moved = (seconds - self.last_seconds.get()).abs() > 1e-6;

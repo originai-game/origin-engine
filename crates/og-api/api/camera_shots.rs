@@ -97,7 +97,7 @@ pub struct VirtualCamera {
     #[og::default(power2.inOut)]
     pub blendEase: Ease,
     #[og::group("Collision")]
-    /// Keep a sphere of `radius` clear of colliders between the look point and where it sits: it pulls in towards the look point at once and eases back out over recoverTime. Against the colliders as the tick started (og.physics' query view): it never moves a body.
+    /// Keep a sphere of `radius` clear of colliders between the look point and where it sits: it pulls in towards the look point at once and eases back out over recoverTime. Against this tick's stepped colliders (og.camera runs after og.physics): it never moves a body.
     pub collide: bool,
     /// The sphere collision keeps clear.
     #[og::default(0.2)]

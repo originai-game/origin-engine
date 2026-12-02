@@ -134,7 +134,7 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
 // mesh's (pbr_fs.wgsl weather_cavity): from its AO map, 0.5 without one.
 fn scatter_cavity(uv: vec2<f32>) -> f32 {
   if (material.flags.y < 0.0) { return 0.5; }
-  return 0.2 + 0.6 * textureSample(ao_tex, material_sampler, material_uv(UV_AO, uv)).r;
+  return 0.2 + 0.6 * textureSampleBias(ao_tex, material_sampler, material_uv(UV_AO, uv), texture_lod_bias()).r;
 }
 
 @fragment
@@ -143,7 +143,7 @@ fn fs(in: ScatterOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
   let mode = u32(material.flags.w);
   var base_sample = vec4<f32>(1.0);
   if ((mode & 64u) != 0u) {
-    base_sample = textureSample(base_color_tex, material_sampler, material_uv(UV_MAP, in.uv));
+    base_sample = textureSampleBias(base_color_tex, material_sampler, material_uv(UV_MAP, in.uv), texture_lod_bias());
   }
   let base = surface_color(h, shader_params(), season_mix(material.base_color * in.color, in.season) * base_sample);
   let dpx = dpdxFine(in.world);
@@ -171,7 +171,7 @@ fn fs_equal(in: ScatterOut, @builtin(front_facing) front: bool) -> @location(0) 
   let mode = u32(material.flags.w);
   var base_sample = vec4<f32>(1.0);
   if ((mode & 64u) != 0u) {
-    base_sample = textureSample(base_color_tex, material_sampler, material_uv(UV_MAP, in.uv));
+    base_sample = textureSampleBias(base_color_tex, material_sampler, material_uv(UV_MAP, in.uv), texture_lod_bias());
   }
   let base = surface_color(h, shader_params(), season_mix(material.base_color * in.color, in.season) * base_sample);
   return scatter_lit(in, h, base, 1.0, dpdxFine(in.world), dpdyFine(in.world), dpdxFine(in.local), dpdyFine(in.local));
@@ -189,7 +189,7 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
   let params = shader_params();
   var emissive_in = material.emissive.rgb;
   if ((mode & 512u) != 0u && any(emissive_in != vec3<f32>(0.0))) {
-    emissive_in *= textureSample(emissive_tex, material_sampler, material_uv(UV_EMISSIVE, in.uv)).rgb;
+    emissive_in *= textureSampleBias(emissive_tex, material_sampler, material_uv(UV_EMISSIVE, in.uv), texture_lod_bias()).rgb;
   }
   let emissive = surface_emissive(h, params, emissive_in);
   if ((mode & 2u) != 0u) {
@@ -198,11 +198,11 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
   }
   var metalness_factor = material.mr.x;
   if ((mode & 128u) != 0u && metalness_factor > 0.0) {
-    metalness_factor *= textureSample(metalness_tex, material_sampler, material_uv(UV_METALNESS, in.uv)).b;
+    metalness_factor *= textureSampleBias(metalness_tex, material_sampler, material_uv(UV_METALNESS, in.uv), texture_lod_bias()).b;
   }
   var roughness_factor = material.mr.y;
   if ((mode & 256u) != 0u) {
-    roughness_factor *= textureSample(roughness_tex, material_sampler, material_uv(UV_METALNESS, in.uv)).g;
+    roughness_factor *= textureSampleBias(roughness_tex, material_sampler, material_uv(UV_METALNESS, in.uv), texture_lod_bias()).g;
   }
   var s: Surface;
   s.metallic = clamp(surface_metalness(h, params, metalness_factor), 0.0, 1.0);
@@ -241,7 +241,7 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
   // stop shadowing themselves) nor smooth enough for the tent, which
   // averaged their own shadows away (probe-outdoor's meadow went flat).
   if (frame.light_dir.w > 0.5 && (n_dot_l > 0.0 || s.translucency > 0.0)) {
-    shadow = cascade_shadow_lookup(in.world, leaf_shadow_normal(s, n, l), abs(dot(n, l)), false);
+    shadow = cascade_shadow_lookup(in.world, leaf_shadow_normal(s, n_geo, l), abs(dot(n_geo, l)), false);
   }
   // Inside its crown, what the crown's leaves let through (crown_sun).
   let map_shadow = shadow;
@@ -261,13 +261,13 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
   // What the material's AO map keeps of the light around the copy.
   var ao = 1.0;
   if (material.flags.y >= 0.0) {
-    ao = mix(1.0, textureSample(ao_tex, material_sampler, material_uv(UV_AO, in.uv)).r, material.flags.y);
+    ao = mix(1.0, textureSampleBias(ao_tex, material_sampler, material_uv(UV_AO, in.uv), texture_lod_bias()).r, material.flags.y);
   }
   let keep = clamp(surface_ao(h, params, ao), 0.0, 1.0);
   // The caustics, the local lights and the light around the copy, as every
   // lit surface's (surface_shade.wgsl); the screen-space reflections unless
   // blended: then it lies over the surface they were traced for.
-  let at = ShadeAt(in.world, n, v, in.clip.xy, true, (mode & 4u) == 0u, styled);
+  let at = ShadeAt(in.world, n, n_geo, v, in.clip.xy, true, (mode & 4u) == 0u, styled);
   // The light around a leaf inside its crown (crown_ambient), as a model's.
   let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow);
   var around = crown_ambient(surface_ambient(s, at, n), s, clamp(dot(n_geo, v), 1e-4, 1.0), in.crown.x);
@@ -291,7 +291,7 @@ struct ScatterPrepass {
 fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> ScatterPrepass {
   let h = scatter_hook(in, front);
   let params = shader_params();
-  let base = surface_color(h, params, season_mix(material.base_color * in.color, in.season) * textureSample(base_color_tex, material_sampler, material_uv(UV_MAP, in.uv)));
+  let base = surface_color(h, params, season_mix(material.base_color * in.color, in.season) * textureSampleBias(base_color_tex, material_sampler, material_uv(UV_MAP, in.uv), texture_lod_bias()));
   let flat_n = normalize(cross(dpdxFine(in.world), dpdyFine(in.world)));
   if ((material.emissive.w >= 0.0 && base.a < material.emissive.w) || scatter_cut(in.fade, in.keep, in.clip.xy, frame.drawn.w)) {
     discard;
@@ -308,15 +308,15 @@ fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> ScatterPrep
   o.motion_depth = in.prev_clip.z / max(in.prev_clip.w, 1e-6);
   // The reflectivity screen-space reflections read, as the lit pass shades
   // the copy (none unlit).
-  var metalness = clamp(surface_metalness(h, params, material.mr.x * textureSample(metalness_tex, material_sampler, material_uv(UV_METALNESS, in.uv)).b), 0.0, 1.0);
-  var roughness = clamp(surface_roughness(h, params, material.mr.y * textureSample(roughness_tex, material_sampler, material_uv(UV_METALNESS, in.uv)).g), 0.04, 1.0);
+  var metalness = clamp(surface_metalness(h, params, material.mr.x * textureSampleBias(metalness_tex, material_sampler, material_uv(UV_METALNESS, in.uv), texture_lod_bias()).b), 0.0, 1.0);
+  var roughness = clamp(surface_roughness(h, params, material.mr.y * textureSampleBias(roughness_tex, material_sampler, material_uv(UV_METALNESS, in.uv), texture_lod_bias()).g), 0.04, 1.0);
   // Wet copies and the puddles on them as the lit pass shades them
   // (weather_surface.wgsl weather_gloss), so reflections see them.
   let unlit = (u32(material.flags.w) & 2u) != 0u;
   if (!unlit) {
     let wet = wet_decal_gloss(in.clip.xy, in.world, n, geo_n, roughness);
     let g = weather_gloss(wet.w, metalness, wet.xyz, geo_n, in.world, scatter_cavity(in.uv), material.uv[3].w, WEATHER_STANDS);
-    roughness = specular_aa(g.n, g.s.roughness, dpdxFine(g.n), dpdyFine(g.n));
+    roughness = specular_aa(g.s.roughness, dpdxFine(geo_n), dpdyFine(geo_n));
     metalness = g.s.metallic;
     o.gbuffer = vec4<f32>(oct_encode(g.n), (cur - prev) * vec2<f32>(0.5, -0.5));
   }

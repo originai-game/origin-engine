@@ -134,6 +134,21 @@ fn gate_active(engine: u32, world: &mut World) -> bool {
     }
 }
 
+/// The world lockstep hashes after a tick, and snapshots on the ticks it
+/// keeps one of (og-net's `TickWorld`).
+struct Kept<'a>(&'a World);
+
+impl og_net::TickWorld for Kept<'_> {
+    fn hash(&mut self) -> u64 {
+        shared_hash(&self.0.snapshot()).unwrap_or(0)
+    }
+
+    fn snapshot(&mut self) -> (u64, Vec<u8>) {
+        let bytes = self.0.snapshot();
+        (shared_hash(&bytes).unwrap_or(0), bytes)
+    }
+}
+
 /// After every tick: this peer's input for the tick inputDelayTicks on, and the
 /// world's hash.
 pub(crate) fn after_tick(engine: u32, world: &mut World) {
@@ -162,12 +177,9 @@ fn after_tick_active(engine: u32, world: &mut World) {
                 n.ls.push_commands(c);
             }
         }
-        n.ls.after_tick(tick, &mut || {
-            let bytes = world.snapshot();
-            (shared_hash(&bytes).unwrap_or(0), bytes)
-        });
-        // A re-simulated tick pays for its snapshot and hash too, so the
-        // budget counts them.
+        n.ls.after_tick(tick, &mut Kept(world));
+        // A re-simulated tick pays for its hash, and its snapshot where one
+        // is kept, so the budget counts them.
         let kept = crate::author::probe::now_ms();
         Cost::note(&mut n.cost.keep_ms, kept - ran);
         if let Some(t0) = n.cost.started.take() {

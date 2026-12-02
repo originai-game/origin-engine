@@ -45,12 +45,12 @@ bundle() {
   build_env="$(bun scripts/build-env.ts native 1 perf)" || die "bundle: machine sizing failed"
   eval "$build_env"
   cargo run -q -p og-idl --bin og-idl-gen || die "bundle: API generation failed"
-  cargo build --profile perf -q -p og-cli -p og-host-node -p og-tests-cooked --bin og --bin og-gfx --lib || die "bundle: cargo build failed"
+  cargo build --profile perf -q -p og-cli -p og-host-node -p og-tests --bin og --bin og-gfx --lib || die "bundle: cargo build failed"
   cp "$target/perf/og" "$target/perf/og-gfx" "$b/bin/"
   cp "$target/perf/libog_host_node.so" "$b/bin/og-addon.node"
   # The GPU test binaries; the run finds them by name.
   local pkg exe
-  for pkg in og-render og-runtime og-tests og-tests-cooked; do
+  for pkg in og-render og-runtime og-tests; do
     exe="$(cargo test --profile perf -q -p "$pkg" --test tests --no-run --message-format=json 2>/dev/null \
       | bun -e 'for (const line of (await Bun.stdin.text()).trim().split("\n").filter(Boolean)) {
   const m = JSON.parse(line);

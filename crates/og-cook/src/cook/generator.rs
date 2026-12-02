@@ -133,6 +133,51 @@ enum Export {
     Records,
 }
 
+/// The start of an action key, the same for every program of one export: the
+/// evaluator's own sources, the engine's schema modules, the generated wire
+/// and the lockfile. Megabytes of constants, hashed once a process; a
+/// program's key continues from a copy of that state with its own modules,
+/// inputs and parameters.
+fn engine_hash(export: Export) -> Result<blake3::Hasher, String> {
+    static ENGINE: std::sync::OnceLock<Result<[blake3::Hasher; 3], String>> =
+        std::sync::OnceLock::new();
+    let hashers = ENGINE
+        .get_or_init(|| {
+            let start = |tag: &[u8]| -> Result<blake3::Hasher, String> {
+                let mut hash = blake3::Hasher::new();
+                hash.update(tag);
+                hash.update(include_bytes!("generator.rs"));
+                hash.update(include_bytes!("generator_value.js"));
+                hash.update(include_bytes!("generator/value.rs"));
+                hash.update(include_bytes!("generator/author.rs"));
+                hash.update(include_bytes!("generator/content.rs"));
+                hash.update(include_bytes!("generator/records.rs"));
+                for (path, code) in records::modules()? {
+                    hash.update(&(path.len() as u64).to_le_bytes());
+                    hash.update(path.as_bytes());
+                    hash.update(blake3::hash(code.as_bytes()).as_bytes());
+                }
+                hash.update(author::SOURCE.as_bytes());
+                hash.update(&serde_json::to_vec(&author::kinds()).expect("kind names serialize"));
+                hash.update(include_bytes!("../../../og-core/src/rng.rs"));
+                hash.update(include_bytes!(
+                    "../../../../crates/og-generation/src/lib.rs"
+                ));
+                hash.update(include_bytes!(
+                    "../../../../crates/og-api/src/generated/wire.rs"
+                ));
+                hash.update(og_generation::MODULE_SOURCE.as_bytes());
+                hash.update(include_bytes!("../../../../Cargo.lock"));
+                hash.update(&crate::format::identities(&crate::format::Area::ALL).to_le_bytes());
+                Ok(hash)
+            };
+            Ok([start(b"call")?, start(b"data")?, start(b"records")?])
+        })
+        .as_ref()
+        .map_err(Clone::clone)?;
+    Ok(hashers[export as usize].clone())
+}
+
 #[derive(Default)]
 struct Synchronous {
     forbidden: Option<(u32, &'static str)>,
@@ -420,35 +465,7 @@ impl Program {
             }
         }
         let entry = relative(source, &spec.script)?;
-        let mut hash = blake3::Hasher::new();
-        hash.update(match export {
-            Export::Call => b"call",
-            Export::Value => b"data",
-            Export::Records => b"records",
-        });
-        hash.update(include_bytes!("generator.rs"));
-        hash.update(include_bytes!("generator_value.js"));
-        hash.update(include_bytes!("generator/value.rs"));
-        hash.update(include_bytes!("generator/author.rs"));
-        hash.update(include_bytes!("generator/content.rs"));
-        hash.update(include_bytes!("generator/records.rs"));
-        for (path, code) in records::modules()? {
-            hash.update(&(path.len() as u64).to_le_bytes());
-            hash.update(path.as_bytes());
-            hash.update(blake3::hash(code.as_bytes()).as_bytes());
-        }
-        hash.update(author::SOURCE.as_bytes());
-        hash.update(&serde_json::to_vec(&author::kinds()).expect("kind names serialize"));
-        hash.update(include_bytes!("../../../og-core/src/rng.rs"));
-        hash.update(include_bytes!(
-            "../../../../crates/og-generation/src/lib.rs"
-        ));
-        hash.update(include_bytes!(
-            "../../../../crates/og-api/src/generated/wire.rs"
-        ));
-        hash.update(og_generation::MODULE_SOURCE.as_bytes());
-        hash.update(include_bytes!("../../../../Cargo.lock"));
-        hash.update(&crate::format::identities(&crate::format::Area::ALL).to_le_bytes());
+        let hash = engine_hash(export)?;
         let mut modules = BTreeMap::from([
             (
                 BUILTIN.to_string(),

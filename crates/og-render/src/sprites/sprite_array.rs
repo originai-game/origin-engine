@@ -20,8 +20,9 @@ pub(crate) const OVERLAY_ARRAY_WGSL: &str = wgsl_library!("overlay_array.wgsl");
 /// The module's source as the renderer compiles it.
 pub(crate) fn source() -> String {
     format!(
-        "{}{}{SPRITE_ARRAY_WGSL}",
+        "{}{}{}{SPRITE_ARRAY_WGSL}",
         crate::FRAME_WGSL,
+        crate::oit::OIT_WGSL,
         crate::LIGHTING_WGSL
     )
 }
@@ -177,15 +178,21 @@ impl SpriteArrayPipelines {
     }
 
     /// The pipeline of a run of `blend`; `tone_mapped` false: the
-    /// untonemapped one (alpha-blended runs only, `sprites::build`).
+    /// untonemapped one (alpha-blended runs only, `sprites::build`); with
+    /// the reactive target (`marked`, post/reactive.rs) or without.
     /// `None` while it is not ready (gpu/deferred.rs).
-    pub fn pipeline(&self, blend: SpriteBlend, tone_mapped: bool) -> Option<&wgpu::RenderPipeline> {
-        match (blend, tone_mapped) {
+    pub fn pipeline(
+        &self,
+        blend: SpriteBlend,
+        tone_mapped: bool,
+        marked: bool,
+    ) -> Option<&wgpu::RenderPipeline> {
+        let p = match (blend, tone_mapped) {
             (SpriteBlend::Alpha, false) => &self.untonemapped,
             (SpriteBlend::Alpha, true) => &self.alpha,
             (SpriteBlend::Additive, _) => &self.additive,
-        }
-        .get()
+        };
+        crate::post::reactive::pick(p, marked)
     }
 
     /// Makes the overlay's pipelines once: `overlay_layout` is the

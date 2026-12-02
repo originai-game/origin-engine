@@ -68,6 +68,21 @@ impl TerrainRenderer {
             let m = &self.stamp_meshes[&index];
             let terrain = &scene.world.terrains[st.terrain];
             let (center, radius) = world_sphere(st.transform, m.bounds.0, m.bounds.1);
+            let gpu = StampGpu::new(
+                st.transform,
+                terrain.transform,
+                st.blend,
+                st.layer,
+                st.strata,
+            );
+            if st.cast_shadows && terrain.cast_shadows {
+                let key = super::prepare::hash_bytes(&[
+                    bytemuck::bytes_of(&[draws[k].content, index as u64, revision]),
+                    bytemuck::bytes_of(&gpu),
+                    bytemuck::bytes_of(&center.extend(radius).to_array()),
+                ]);
+                draws[k].shadow_parts.push((key, center, radius));
+            }
             placed.push((
                 k,
                 StampDraw {
@@ -81,13 +96,7 @@ impl TerrainRenderer {
                     mirrored: crate::mirrors(&st.transform),
                 },
             ));
-            slots.push(StampGpu::new(
-                st.transform,
-                terrain.transform,
-                st.blend,
-                st.layer,
-                st.strata,
-            ));
+            slots.push(gpu);
         }
         if slots.is_empty() {
             return;

@@ -519,8 +519,9 @@ pub trait ArchetypeView {
     /// The tick this view belongs to.
     #[og::prop]
     const tick: u32;
-    /// The entities as (index, generation) pairs: entity i is at 2i and 2i + 1. These are not handles: for a handle use entity(i) (world.despawn, get, set, insert and remove refuse a bare index, naming the call).
+    /// The entities as (index, generation) pairs: entity i is at 2i and 2i + 1. These are not handles: for a handle use entity(i) (world.despawn, get, set, insert and remove refuse a bare index, naming the call). A view of the engine's own list, like a column: read it, never write it.
     #[og::prop]
+    #[og::host(false)]
     const entities: Uint32Array;
     /// The rows the query's change filters pass (SystemDesc.changed, added, removed; QueryDesc's), in row order; every row, 0 to count - 1, for a query without them. Columns still hold every row: loop over rows and index the columns with them.
     #[og::prop]

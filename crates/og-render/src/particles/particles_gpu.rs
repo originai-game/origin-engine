@@ -158,6 +158,9 @@ struct SystemState {
     max: u32,
     gpu: Option<GpuSystem>,
     cpu: CpuParticles,
+    /// The host's simulation `cpu` is a copy of (`take_hosted`): the same
+    /// one again is not copied again.
+    hosted: Option<std::sync::Arc<CpuParticles>>,
     seen: u64,
     /// The render origin's moves since the system last simulated
     /// ([`ParticleRenderer::shift`]): added to its world-space particles.
@@ -416,6 +419,11 @@ pub(crate) struct ParticleRenderer {
     draw_pl: wgpu::PipelineLayout,
     /// Half-resolution soft-particle draw pipelines (Additive and Alpha, sample_count = 1).
     half_draw: HashMap<ParticleBlend, crate::deferred::Deferred<wgpu::RenderPipeline>>,
+    /// The systems' marks in the reactive target (post/reactive.rs), by
+    /// kind and look (the blend is the system's uniform's).
+    reactive: crate::post::reactive::Pipelines<(DrawKind, Look)>,
+    /// The device the reactive pipelines are made on.
+    device: wgpu::Device,
     /// Half-res depth downsample and depth-aware bilateral upsample composite.
     pub(crate) half_res: crate::particles::half_res::HalfResFx,
     /// Standalone instanced effect mesh renderer sharing `draw_pl` and `effects`.
@@ -435,6 +443,8 @@ pub(crate) struct ParticleRenderer {
     /// after another ([`Packed`]): one write a frame, not one a system.
     cpu_vertices: wgpu::Buffer,
     cpu_bytes: Vec<u8>,
+    /// What `cpu_vertices` holds: the bytes last written to it.
+    cpu_written: Vec<u8>,
     pub view_buffer: wgpu::Buffer,
     /// The scene's colliders as `scene_colliders.rs` packs them.
     colliders: wgpu::Buffer,
@@ -509,6 +519,10 @@ pub(crate) enum ParticlePart {
     After { skip_half: bool, skip_distort: bool },
     /// Distortion particles drawn after the post-transparent `scene-copy`.
     Distort,
+    /// Their marks in the reactive target (post/reactive.rs): every draw
+    /// but the debris, which writes depth, and those the OIT pass (`oit`)
+    /// and the half-resolution pass (`skip_half`) mark for themselves.
+    Reactive { oit: bool, skip_half: bool },
 }
 
 impl ParticlePart {
@@ -532,6 +546,9 @@ impl ParticlePart {
                     && !(skip_distort && s.kind == DrawKind::Distort)
             }
             ParticlePart::Distort => s.kind == DrawKind::Distort,
+            ParticlePart::Reactive { oit, skip_half } => {
+                !solid_mesh(s) && !(oit && in_oit(s)) && !(skip_half && s.half_res)
+            }
         }
     }
 }

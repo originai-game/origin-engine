@@ -9,9 +9,9 @@
 // each output pixel takes the scene sample nearest its centre this frame
 // (the jitter walks those samples over it), weighted by how near it lies,
 // so the history converges to the full resolution over the jitter's
-// phases. The history is read with one bilinear tap (fs) or a 9-tap
-// Catmull-Rom (fs_catmull_rom, `TaaHistory::CatmullRom`), which keeps it
-// sharp under motion; fs_sharpen is the optional sharpening after it. The
+// phases. A moving history is read with a 5-tap Catmull-Rom
+// (history_catmull_rom), which keeps it sharp under motion; the tonemap
+// sharpens after it (RenderDesc::taa_sharpen, post.wgsl `sharpened`). The
 // alpha (the tone-mapped fraction of a pixel where untonemapped sprites
 // lowered it, post.wgsl `tonemapped`) is blended with the colour's
 // weights, the history's clamped to the neighbourhood's range as the
@@ -31,16 +31,29 @@
 // far where the prepass drew nothing); placeholders without a prepass.
 @group(0) @binding(6) var velocity_tex: texture_2d<f32>;
 @group(0) @binding(7) var view_depth_tex: texture_2d<f32>;
-// The order-independent transparency's revealage (oit.rs): how much of
-// the opaque scene its blended surfaces let through. They have no depth
-// or motion of their own, so under them the history is trusted less: its
-// weight scaled by the revealage (a reactive mask; white without OIT).
+// The reactive target (post/reactive.rs): what the frame drew with no
+// depth or motion of its own (blended surfaces, particles, strips) marked
+// its coverage and light there, so under it the history is trusted less:
+// its weight scaled by one minus the reactivity (reactive.wgsl; black,
+// none, without it).
 @group(0) @binding(8) var reactive_tex: texture_2d<f32>;
 // The previous frame's scene depth. Unlike colour clipping, visibility
 // can distinguish an uncovered surface from the occluder in its history.
 @group(0) @binding(9) var previous_depth: texture_2d<f32>;
 // The previous clip depth of the same surface as the prepass's XY motion.
 @group(0) @binding(10) var motion_depth: texture_2d<f32>;
+// The previous frame's adapted exposure (exposure.wgsl, its EV). With
+// `taa.exposure` it is the pre-exposure: the HDR compression of the
+// neighbourhood clip and the anti-flicker weights judge a colour at the
+// brightness it is shown at, as the tone curve will expose it, not as lit
+// (a night scene's highlights are compressed as a day's are).
+@group(0) @binding(11) var previous_exposure: texture_2d<f32>;
+
+// The exposure the frame is judged at: the manual one, or the previous
+// frame's adapted one (this frame's is metered after TAA).
+fn pre_exposure() -> f32 {
+  return exposure_from(taa.exposure, previous_exposure);
+}
 
 fn to_ycocg(c: vec3<f32>) -> vec3<f32> {
   return vec3<f32>(
@@ -54,7 +67,7 @@ fn from_ycocg(c: vec3<f32>) -> vec3<f32> {
 }
 
 // Reversible Karis tonemap in YCoCg so HDR fireflies do not inflate the
-// neighbourhood variance box during temporal clipping.
+// neighbourhood variance box during temporal clipping; `c` pre-exposed.
 fn tonemap_ycocg(c: vec3<f32>) -> vec3<f32> {
   let yc = to_ycocg(max(c, vec3<f32>(0.0)));
   return yc / (1.0 + max(yc.x, 0.0));
@@ -182,12 +195,7 @@ fn fs_fresh(in: VsOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs(in: VsOut) -> @location(0) vec4<f32> {
-  return resolve(in, false, false);
-}
-
-@fragment
-fn fs_catmull_rom(in: VsOut) -> @location(0) vec4<f32> {
-  return resolve(in, true, false);
+  return resolve(in, false);
 }
 
 // SMAA T2x's two-frame mean (Jimenez et al., MIT:
@@ -196,16 +204,11 @@ fn fs_catmull_rom(in: VsOut) -> @location(0) vec4<f32> {
 // Both inputs are raw SMAA frames; the result never feeds the history.
 @fragment
 fn fs_smaa(in: VsOut) -> @location(0) vec4<f32> {
-  return resolve(in, false, true);
+  let c = resolve(in, true);
+  return vec4<f32>(to_output(c.rgb, in.pos.xy, true), c.a);
 }
 
-@fragment
-fn fs_smaa_srgb(in: VsOut) -> @location(0) vec4<f32> {
-  let c = resolve(in, false, true);
-  return vec4<f32>(srgb_encode(c.rgb), c.a);
-}
-
-fn resolve(in: VsOut, catmull_rom: bool, smaa: bool) -> vec4<f32> {
+fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   if (taa.params.x >= 1.0) { return fresh(in); }
   let size = vec2<i32>(taa.params.yz);
   let inv_size = 1.0 / vec2<f32>(size);
@@ -226,6 +229,7 @@ fn resolve(in: VsOut, catmull_rom: bool, smaa: bool) -> vec4<f32> {
   }
   let cur4 = textureLoad(current, at, 0);
   let cur = cur4.rgb;
+  let k = pre_exposure();
   let center_depth = textureSampleLevel(depth, depth_sampler, (vec2<f32>(at) + 0.5) * inv_size, 0.0).r;
 
   // Single 3x3 sweep computes:
@@ -250,7 +254,7 @@ fn resolve(in: VsOut, catmull_rom: bool, smaa: bool) -> vec4<f32> {
     for (var x = -1; x <= 1; x++) {
       let q = clamp(at + vec2<i32>(x, y), vec2<i32>(0), size - 1);
       let t = textureLoad(current, q, 0);
-      let c = tonemap_ycocg(t.rgb);
+      let c = tonemap_ycocg(t.rgb * k);
       lo = min(lo, c);
       hi = max(hi, c);
       m1 += c;
@@ -324,13 +328,10 @@ fn resolve(in: VsOut, catmull_rom: bool, smaa: bool) -> vec4<f32> {
     }
     if (own_motion && depth_valid) {
       hist4 = surface_history(prev_uv, textureLoad(motion_depth, own_motion_at, 0).r, fallback);
-    } else if (catmull_rom || upscale) {
-      // Repeated bilinear reprojection diffuses thin geometry during a
-      // subpixel pan (the fractional-pan TAAU contract). Reconstruct the
-      // upscaled history; 1x TAA keeps the caller's history-filter choice.
-      hist4 = history_catmull_rom(prev_uv);
     } else {
-      hist4 = sample_exact(history, linear_sampler, prev_uv);
+      // Repeated bilinear reprojection diffuses thin geometry during a
+      // subpixel pan (the fractional-pan TAAU contract).
+      hist4 = history_catmull_rom(prev_uv);
     }
   }
 
@@ -347,7 +348,7 @@ fn resolve(in: VsOut, catmull_rom: bool, smaa: bool) -> vec4<f32> {
   let box_min = max(lo, mean - gamma * sigma);
   let box_max = min(hi, mean + gamma * sigma);
 
-  let hist_tm = tonemap_ycocg(hist4.rgb);
+  let hist_tm = tonemap_ycocg(hist4.rgb * k);
   let clipped_tm = clip_aabb(box_min, box_max, mean, hist_tm);
   // Under static TAAU, ease clipping far from this frame's jitter sample so
   // subpixel thin geometry survives between jitter hits; disable relaxation
@@ -356,26 +357,27 @@ fn resolve(in: VsOut, catmull_rom: bool, smaa: bool) -> vec4<f32> {
   // Background a moving object uncovered over the jitter cycle shows
   // through on alternate jitter phases as a checker in its wake unless
   // clipped: no relaxation near anything moving on its own.
-  if (relax > 0.0 && taa.still.y > 0.5 && moving_nearby(at, size, out_size)) {
+  if (relax > 0.0 && taa.still.y > 0.5 && moving_near(at)) {
     relax = 0.0;
   }
-  let hist = untonemap_ycocg(mix(clipped_tm, hist_tm, relax));
+  let hist = untonemap_ycocg(mix(clipped_tm, hist_tm, relax)) / k;
   let hist_a = mix(clamp(hist4.a, a_lo, a_hi), hist4.a, relax);
 
   // Drop stale bright transients (vanished flash/lightning/light off) whose
   // history luminance exceeds 2x the brightest current neighbour.
   let top = untonemap_ycocg(hi).r * 0.25 + untonemap_ycocg(hi).g * 0.5 + untonemap_ycocg(hi).b * 0.25;
-  let gone = clamp((to_ycocg(hist4.rgb).x - top) / max(top, 1e-4) - 1.0, 0.0, 1.0);
+  let gone = clamp((to_ycocg(hist4.rgb * k).x - top) / max(top, 1e-4) - 1.0, 0.0, 1.0);
 
   if (smaa) { return mix(cur4, vec4<f32>(hist, hist_a), 0.5 * (1.0 - gone)); }
   let reactive_size = vec2<i32>(textureDimensions(reactive_tex));
-  let reactive = textureLoad(reactive_tex, min(at, reactive_size - 1), 0);
-  let reveal = clamp(reactive.r * reactive.g, 0.0, 1.0);
-  let a = mix(1.0 - (1.0 - taa.params.x * near) * reveal, 1.0, gone);
+  let mask = textureLoad(reactive_tex, min(at, reactive_size - 1), 0).rg;
+  let react = reactivity(mask, max(dot(cur, LUMA), 0.0));
+  let a = mix(1.0 - (1.0 - taa.params.x * near) * (1.0 - react), 1.0, gone);
   // Compressed-luma anti-flicker weights (Tardif): preserve HDR specular
-  // energy while keeping bright subpixel flicker bounded to 2:1.
-  let lc = max(dot(cur, LUMA), 0.0);
-  let lh = max(dot(hist, LUMA), 0.0);
+  // energy while keeping bright subpixel flicker bounded to 2:1, on the
+  // pre-exposed luma.
+  let lc = max(dot(cur, LUMA), 0.0) * k;
+  let lh = max(dot(hist, LUMA), 0.0) * k;
   let wc = a / (1.0 + lc / (1.0 + lc));
   let wh = (1.0 - a) / (1.0 + lh / (1.0 + lh));
   return vec4<f32>((cur * wc + hist * wh) / (wc + wh), (cur4.a * wc + hist_a * wh) / (wc + wh));
@@ -411,28 +413,74 @@ fn camera_reprojection(q: vec2<i32>, size: vec2<i32>, d: f32) -> vec3<f32> {
   return vec3<f32>(motion, prev_clip.z / prev_clip.w);
 }
 
-// Whether a sample moving on its own motion vectors (an object, a skinned
-// mesh) lies near scene pixel `at`: within reach of the background it
-// uncovered over the last jitter cycle (eight frames of its motion, and
-// two pixels more), searched in rings of 1, 3, 7 and 15 scene pixels.
-fn moving_nearby(at: vec2<i32>, size: vec2<i32>, out_size: vec2<f32>) -> bool {
-  let inv_size = 1.0 / vec2<f32>(size);
-  let dirs = array<vec2<i32>, 8>(
-    vec2<i32>(1, 0), vec2<i32>(-1, 0), vec2<i32>(0, 1), vec2<i32>(0, -1),
-    vec2<i32>(1, 1), vec2<i32>(-1, 1), vec2<i32>(1, -1), vec2<i32>(-1, -1));
-  let rings = array<i32, 4>(1, 3, 7, 15);
-  for (var r = 0; r < 4; r++) {
-    for (var k = 0; k < 8; k++) {
-      let q = clamp(at + dirs[k] * rings[r], vec2<i32>(0), size - 1);
-      let hw_d = textureSampleLevel(depth, depth_sampler, (vec2<f32>(q) + 0.5) * inv_size, 0.0).r;
-      if (!prepass_matches_hw(q, hw_d)) { continue; }
-      let own = textureLoad(velocity_tex, q, 0).zw - camera_reprojection(q, size, hw_d).xy;
-      let moving = any(abs(own) * out_size > vec2<f32>(0.5));
-      let reach = 2.0 + 8.0 * length(own * vec2<f32>(size));
-      if (moving && f32(rings[r]) <= reach) { return true; }
+// TAAU's guard on its static relaxation: background a moving object
+// uncovered over the jitter cycle shows through on alternate jitter phases
+// unless clipped. Two passes over MOVING_TILE x MOVING_TILE tiles of the
+// scene before the resolve mark the tiles that something moving on its own
+// (an object, a skinned mesh: its motion vectors past the camera's) may
+// have uncovered: `fs_moving_tiles` the farthest reach of such a sample in
+// each tile (eight frames of its motion and two pixels more), then
+// `fs_moving_near` each tile within that reach of one, every pixel of it
+// counted. The resolve reads the one texel of its pixel (`moving_near`).
+const MOVING_TILE: i32 = 8;
+// The moving tiles: their reach (the second pass's input), or whether one
+// reaches the tile (the resolve's); black without TAAU.
+@group(0) @binding(12) var moving_tex: texture_2d<f32>;
+
+// How far round scene pixel `q` the background its sample uncovered over
+// the jitter cycle reaches, in scene pixels; 0 where it does not move on
+// its own.
+fn own_reach(q: vec2<i32>, size: vec2<i32>, out_size: vec2<f32>) -> f32 {
+  let hw_d = textureSampleLevel(depth, depth_sampler, (vec2<f32>(q) + 0.5) / vec2<f32>(size), 0.0).r;
+  if (!prepass_matches_hw(q, hw_d)) { return 0.0; }
+  let own = textureLoad(velocity_tex, q, 0).zw - camera_reprojection(q, size, hw_d).xy;
+  if (!any(abs(own) * out_size > vec2<f32>(0.5))) { return 0.0; }
+  return 2.0 + 8.0 * length(own * vec2<f32>(size));
+}
+
+@fragment
+fn fs_moving_tiles(in: VsOut) -> @location(0) vec4<f32> {
+  let size = vec2<i32>(taa.params.yz);
+  let base = vec2<i32>(in.pos.xy) * MOVING_TILE;
+  var reach = 0.0;
+  for (var y = 0; y < MOVING_TILE; y++) {
+    for (var x = 0; x < MOVING_TILE; x++) {
+      let q = base + vec2<i32>(x, y);
+      if (all(q < size)) { reach = max(reach, own_reach(q, size, taa.upscale.xy)); }
     }
   }
-  return false;
+  return vec4<f32>(reach, 0.0, 0.0, 1.0);
+}
+
+// How many tiles away a moving sample counts: the guard looks 15 scene
+// pixels round a pixel at most, and a tile 3 away starts 17 off.
+const MOVING_REACH_TILES: i32 = 2;
+
+@fragment
+fn fs_moving_near(in: VsOut) -> @location(0) vec4<f32> {
+  let tiles = vec2<i32>(textureDimensions(moving_tex));
+  let t = vec2<i32>(in.pos.xy);
+  for (var y = -MOVING_REACH_TILES; y <= MOVING_REACH_TILES; y++) {
+    for (var x = -MOVING_REACH_TILES; x <= MOVING_REACH_TILES; x++) {
+      let n = t + vec2<i32>(x, y);
+      if (any(n < vec2<i32>(0)) || any(n >= tiles)) { continue; }
+      // The nearest two pixels of the tiles lie this far apart (the
+      // larger of the two axes'): the reach a sample of `n` needs.
+      let gap = max(abs(vec2<i32>(x, y)) - 1, vec2<i32>(0)) * MOVING_TILE + select(vec2<i32>(0), vec2<i32>(1), vec2<i32>(x, y) != vec2<i32>(0));
+      let reach = textureLoad(moving_tex, n, 0).r;
+      if (reach > 0.0 && reach >= f32(max(gap.x, gap.y))) {
+        return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+      }
+    }
+  }
+  return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+}
+
+// Whether something moving on its own may have uncovered the background at
+// scene pixel `at` over the jitter cycle (`fs_moving_near`).
+fn moving_near(at: vec2<i32>) -> bool {
+  let tiles = vec2<i32>(textureDimensions(moving_tex));
+  return textureLoad(moving_tex, min(at / MOVING_TILE, tiles - 1), 0).r > 0.5;
 }
 
 fn was_occluded(uv: vec2<f32>, expected: f32) -> bool {
@@ -449,4 +497,49 @@ fn was_occluded(uv: vec2<f32>, expected: f32) -> bool {
     }
   }
   return expected < farthest - DEPTH_ROUNDOFF;
+}
+
+// The view depth the passes after the resolve read (`depth.resolved`,
+// post/graph/temporal.rs): the prepass's (`view_depth_tex`, the visible
+// surface's), resolved over the jitter's frames as the colour is, so that
+// what those passes find on depth (ink on depth edges, the depth of
+// field's focus, the god rays' sky) stands still where the frame does.
+// Each pixel takes the sample TAA takes this frame and blends it into the
+// last frame's resolved depth (`resolved_depth`) moved along the prepass's
+// velocity and clamped to the 3x3 round the sample, in inverse depth (a
+// pixel half over the sky is nearer half the sky than half way to it);
+// the green channel (the prepass's material bits) is the sample's own.
+@group(0) @binding(13) var resolved_depth: texture_2d<f32>;
+
+@fragment
+fn fs_resolve_depth(in: VsOut) -> @location(0) vec4<f32> {
+  let size = vec2<i32>(taa.params.yz);
+  let out_size = taa.upscale.xy;
+  var at = vec2<i32>(in.pos.xy);
+  if (taa.upscale.z > 0.5) {
+    let s = in.pos.xy / out_size * vec2<f32>(size);
+    at = clamp(vec2<i32>(floor(s + taa.still.zw)), vec2<i32>(0), size - 1);
+  }
+  let cur = textureLoad(view_depth_tex, at, 0);
+  if (taa.params.x >= 1.0) { return vec4<f32>(cur.rg, 0.0, 1.0); }
+  var lo = 1e30;
+  var hi = 0.0;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let q = clamp(at + vec2<i32>(x, y), vec2<i32>(0), size - 1);
+      let inv = 1.0 / max(textureLoad(view_depth_tex, q, 0).r, 1e-6);
+      lo = min(lo, inv);
+      hi = max(hi, inv);
+    }
+  }
+  let prev_uv = in.pos.xy / out_size - textureLoad(velocity_tex, at, 0).zw;
+  let inv_cur = 1.0 / max(cur.r, 1e-6);
+  if (any(prev_uv < vec2<f32>(0.0)) || any(prev_uv >= vec2<f32>(1.0))) {
+    return vec4<f32>(cur.rg, 0.0, 1.0);
+  }
+  let prev_size = vec2<i32>(textureDimensions(resolved_depth));
+  let prev_at = min(vec2<i32>(prev_uv * vec2<f32>(prev_size)), prev_size - 1);
+  let inv_hist = clamp(1.0 / max(textureLoad(resolved_depth, prev_at, 0).r, 1e-6), lo, hi);
+  let inv = mix(inv_hist, inv_cur, taa.params.x);
+  return vec4<f32>(1.0 / max(inv, 1e-12), cur.g, 0.0, 1.0);
 }

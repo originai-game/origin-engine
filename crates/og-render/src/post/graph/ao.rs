@@ -1,6 +1,7 @@
 //! The ambient occlusion's passes, and in their place the screen-space
-//! GI's (ssgi.rs) or GTAO with its bent normals: the trace, its blur and
-//! at half resolution its upsample.
+//! GI's (ssgi.rs; its denoiser, `gi_denoise.rs`, is a compute pass of its
+//! own) or GTAO with its bent normals: the trace, its blur and at half
+//! resolution its upsample.
 
 use super::*;
 
@@ -48,7 +49,7 @@ pub(super) fn draw(cx: &PostCx, pass: FramePass) -> Option<fx::Draw> {
         FramePass::Ao if gi => ("fs_ssgi", "ao.raw"),
         FramePass::Ao if bent => ("fs_gtao_bent", "ao.raw"),
         FramePass::Ao => (if cx.gtao { "fs_gtao" } else { "fs_ssao" }, "ao.raw"),
-        FramePass::AoBlur if gi || bent => ("fs_gi_blur", if half { "ao.blur" } else { ao }),
+        FramePass::AoBlur if bent => ("fs_gi_blur", if half { "ao.blur" } else { ao }),
         // Half resolution: the blur's depth is at twice its texel, which
         // gathers do not read.
         FramePass::AoBlur if half => ("fs_ao_blur", "ao.blur"),

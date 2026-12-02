@@ -15,9 +15,12 @@
 
 // Where and how a surface is shaded.
 struct ShadeAt {
-  // The world point, the shading normal and the unit vector to the eye.
+  // The world point, the shading normal, the geometric normal (what its
+  // shadows are looked up along: an offset along a normal map's bumps
+  // shadows the bumps) and the unit vector to the eye.
   p: vec3<f32>,
   n: vec3<f32>,
+  geo: vec3<f32>,
   v: vec3<f32>,
   // The fragment's pixel.
   frag: vec2<f32>,
@@ -41,9 +44,12 @@ struct Gathered {
   lut: vec2<f32>,
   // The screen's occlusion at the pixel.
   occlusion: ScreenOcclusion,
-  // The probe GI's share of the diffuse light (its gather's weight, 0
-  // without it), which traced what stands around the point.
-  probes: f32,
+  // The probe GI's gather at the point (gi_sample_at): its weight `w` is
+  // its share of the diffuse light (0 without it), which traced what
+  // stands around the point. A coat over the surface reads its
+  // reflections' occlusion from it too, along its own ray (the harmonics
+  // are linear in the direction).
+  gi: GiSample,
 };
 
 // The static lights' far field (static_far.wgsl) is in a pipeline only
@@ -56,9 +62,12 @@ override OG_STATIC_FAR: bool = true;
 // probe GI's gather `gi` there.
 fn surface_irradiance(at: ShadeAt, ambient_n: vec3<f32>, gi: GiSample) -> vec3<f32> {
   // The baked lightmap or the light volumes where there are; sky env is
-  // already scaled by frame.params.x inside ambient_light_from, and the
-  // hemisphere light adds at its own intensity.
-  var irradiance = ambient_irradiance(ambient_light_from(ambient_n, at.p, gi), at.p, at.n) + hemi_irradiance(at.n);
+  // already scaled by frame.params.x inside ambient_light_from. The
+  // hemisphere light is sky light: where the probe GI gathers, its probes
+  // saw it in their sky (gi_trace.wgsl `gi_sky`) and their light holds it,
+  // occluded; elsewhere it adds at its own intensity.
+  var irradiance = ambient_irradiance(ambient_light_from(ambient_n, at.p, gi), at.p, at.n)
+    + hemi_irradiance(at.n) * (1.0 - clamp(gi.w, 0.0, 1.0));
   // The static lights' far field, here alone, so the lit shaders carry
   // one copy of its gather.
   if (OG_STATIC_FAR) { irradiance += static_far_irradiance(at.p, at.n); }
@@ -89,14 +98,14 @@ fn surface_gather(at: ShadeAt, around: vec3<f32>, facet: vec3<f32>, roughness: f
   // The probe GI's one gather, for the diffuse light along the ambient
   // normal and the reflections' occlusion.
   let gi = gi_sample_at(at.p, ambient_n);
-  o.probes = gi.w;
+  o.gi = gi;
   o.irradiance = surface_irradiance(at, ambient_n, gi);
   // three.js's getIBLRadiance (r170): the reflection bent towards the
   // normal by roughness squared before the prefiltered map is read (a
   // rough surface reflects around its normal, not the mirror direction;
   // a back-facing leaf card otherwise mirrors the bright sky behind it).
   let r = normalize(mix(reflect(-at.v, around), around, roughness * roughness));
-  o.prefiltered = surface_reflected(reflected_light(r, at.p, roughness * frame.params.y) * frame.params.x, at, r, roughness, gi);
+  o.prefiltered = surface_reflected(reflected_light(r, at.p, prefilter_lod(roughness)) * frame.params.x, at, r, roughness, gi);
   // The screen-space reflections over it, for the surface they were traced for.
   if (at.opaque) { o.prefiltered = ssr_reflected(o.prefiltered, at.p, at.frag); }
   o.lut = textureSampleLevel(brdf_lut, ibl_sampler, vec2<f32>(clamp(dot(facet, at.v), 1e-4, 1.0), roughness), 0.0).rg;
@@ -115,13 +124,15 @@ struct Ambient {
   specular: vec3<f32>,
   // The screen's occlusion at the pixel.
   occlusion: ScreenOcclusion,
-  // The probe GI's share of the diffuse light (Gathered's).
-  probes: f32,
+  // The probe GI's gather (Gathered's).
+  gi: GiSample,
 };
 
-// Lagarde & de Rousiers 2014 specular occlusion from diffuse AO, N.V and roughness.
+// Lagarde & de Rousiers 2014 specular occlusion from diffuse AO, N.V and
+// the perceptual `roughness`: their fit takes α, its square.
 fn specular_occlusion(n_dot_v: f32, ao: f32, roughness: f32) -> f32 {
-  return clamp(pow(n_dot_v + ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + ao, 0.0, 1.0);
+  let a = roughness * roughness;
+  return clamp(pow(n_dot_v + ao, exp2(-16.0 * a - 1.0)) - 1.0 + ao, 0.0, 1.0);
 }
 
 // Lagarde & de Rousiers 2014 horizon occlusion: attenuates specular IBL when
@@ -159,7 +170,7 @@ fn surface_ambient(s: Surface, at: ShadeAt, facet: vec3<f32>) -> Ambient {
   let spec_ao = specular_occlusion(n_dot_v, g.occlusion.ambient, s.roughness);
   o.specular *= spec_ao / max(g.occlusion.ambient, 1e-4);
   o.occlusion = g.occlusion;
-  o.probes = g.probes;
+  o.gi = g.gi;
   return o;
 }
 
@@ -271,7 +282,7 @@ fn surface_direct(s: Surface, at: ShadeAt, sun: vec3<f32>, sunlit: f32) -> vec3<
   direct += s.albedo * frame.light_color.rgb * restore * sunlit * caustics(at.p);
   // Point, spot and rect lights: this fragment's cluster's, or every light
   // in a reflection probe's face.
-  direct += local_lights_on(at.frag, s, at.p, at.n, at.v, at.styled);
+  direct += local_lights_on(at.frag, s, at.p, at.n, at.geo, at.v, at.styled);
   return direct;
 }
 

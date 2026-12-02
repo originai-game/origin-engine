@@ -17,17 +17,22 @@ pub(super) struct Open {
     pub(super) composite: PaintQuad,
 }
 
-/// The layers a paint may still draw ([`og_draw::paint::GROUP_LAYERS`])
-/// and the area they may cover (CSS px²).
+/// The layers a paint may still draw ([`og_draw::paint::GROUP_LAYERS`]):
+/// the layers taken, the area the asked-for ones cover (CSS px²) of the
+/// most they may, and the asked-for layers the frame's elements not
+/// painted yet may still take, which a faded subtree leaves them.
 pub(super) struct Room {
     pub(super) layers: usize,
     pub(super) area: f32,
     pub(super) limit: f32,
+    pub(super) asked: usize,
 }
 
 impl Room {
-    /// Takes a layer of `area`, when there is room for it.
+    /// Takes an asked-for layer (a filter group's or a backdrop's) of
+    /// `area`, when there is room for it.
     pub(super) fn take(&mut self, area: f32) -> bool {
+        self.asked = self.asked.saturating_sub(1);
         if self.layers >= og_draw::paint::GROUP_LAYERS || self.area + area > self.limit {
             return false;
         }
@@ -35,6 +40,37 @@ impl Room {
         self.area += area;
         true
     }
+
+    /// Takes a faded subtree's layer, when the asked-for layers still to
+    /// come leave one. Its area, never more than the screen, is not
+    /// counted.
+    pub(super) fn fade(&mut self) -> bool {
+        if self.layers + self.asked >= og_draw::paint::GROUP_LAYERS {
+            return false;
+        }
+        self.layers += 1;
+        true
+    }
+}
+
+/// Whether transform `m` only moves (its linear part the identity, to
+/// within float noise).
+pub(super) fn moves(m: &[f32; 8]) -> bool {
+    const NOISE: f32 = 1e-5;
+    let [a, b, c, d, ..] = *m;
+    (a - 1.0).abs() < NOISE && b.abs() < NOISE && c.abs() < NOISE && (d - 1.0).abs() < NOISE
+}
+
+/// The move of transform `xf` of `p` when that is all it does: what a
+/// box's edges and a text's pen are put on device pixels under (a move
+/// of whole device pixels, [`compose`]). `None` when it turns, scales or
+/// skews.
+pub(super) fn moves_only(p: &Paint, xf: u32) -> Option<[f32; 2]> {
+    let m = match xf {
+        0 => og_draw::paint::IDENTITY,
+        k => p.transforms[k as usize],
+    };
+    moves(&m).then_some([m[4], m[5]])
 }
 
 /// How far `effects` spread what they filter, CSS px of the space they
@@ -61,6 +97,26 @@ pub(super) fn reached(rect: [f32; 4], effects: &[PaintEffect], screen: [f32; 4])
     let w = (x + w + r).min(screen[2] + r) - (x - r).max(screen[0] - r);
     let h = (y + h + r).min(screen[3] + r) - (y - r).max(screen[1] - r);
     w.max(0.0) * h.max(0.0)
+}
+
+/// Whether `area` (x0, y0, x1, y1, CSS px before transform `xf` of
+/// `transforms`) lands wholly outside `clip` (screen CSS px), where
+/// nothing of it is drawn; an empty clip shows nothing.
+pub(super) fn outside(area: [f32; 4], transforms: &[[f32; 8]], xf: u32, clip: [f32; 4]) -> bool {
+    if clip[0] >= clip[2] || clip[1] >= clip[3] {
+        return true;
+    }
+    let [a, b, c, d, e, f, _, _] = match xf {
+        0 => og_draw::paint::IDENTITY,
+        k => transforms[k as usize],
+    };
+    let [x0, y0, x1, y1] = area;
+    let mut s = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for [x, y] in [[x0, y0], [x1, y0], [x0, y1], [x1, y1]] {
+        let (sx, sy) = (a * x + c * y + e, b * x + d * y + f);
+        s = [s[0].min(sx), s[1].min(sy), s[2].max(sx), s[3].max(sy)];
+    }
+    s[2] <= clip[0] || s[0] >= clip[2] || s[3] <= clip[1] || s[1] >= clip[3]
 }
 
 /// Whether element `e` is drawn under element `a` (its arena descendant).
@@ -371,18 +427,19 @@ pub(super) fn quad(
         filter: 0,
         round: 0,
         blend: 0,
+        alpha: 0,
     }
 }
 
 /// Adds the transform of a box `rect` (x, y, w, h) composed onto its
-/// parent's `parent` to `p.transforms`: its index, or `parent` when its own
-/// is the identity. CSS's order: move to the origin, translate (its
-/// percentages of the box's own size), rotate, scale, move back.
+/// parent's `parent` to `p.transforms` ([`compose`]): its index, or
+/// `parent` when its own is the identity.
 pub(super) fn transformed(
     p: &mut Paint,
     parent: u32,
     t: &crate::record::Transform,
     rect: [f32; 4],
+    scale: f32,
 ) -> u32 {
     if t.is_identity() {
         return parent;
@@ -390,9 +447,25 @@ pub(super) fn transformed(
     if p.transforms.is_empty() {
         p.transforms.push(og_draw::paint::IDENTITY);
     }
+    let m = compose(&p.transforms[parent as usize], t, rect, scale);
+    p.transforms.push(m);
+    p.transforms.len() as u32 - 1
+}
+
+/// Transform `t` of a box `rect` (x, y, w, h) composed onto `parent`, in
+/// CSS's order: move to the origin, translate (its percentages of the
+/// box's own size), rotate, scale, move back. One that only moves moves
+/// by whole device pixels (`scale` a CSS px), so what it carries lies
+/// on them where its own space puts it there.
+pub(super) fn compose(
+    parent: &[f32; 8],
+    t: &crate::record::Transform,
+    rect: [f32; 4],
+    scale: f32,
+) -> [f32; 8] {
     let [a, b, c, d, e, f] = affine(t, rect);
-    let [pa, pb, pc, pd, pe, pf, _, _] = p.transforms[parent as usize];
-    p.transforms.push([
+    let [pa, pb, pc, pd, pe, pf, _, _] = *parent;
+    let mut m = [
         pa * a + pc * b,
         pb * a + pd * b,
         pa * c + pc * d,
@@ -401,8 +474,12 @@ pub(super) fn transformed(
         pb * e + pd * f + pf,
         0.0,
         0.0,
-    ]);
-    p.transforms.len() as u32 - 1
+    ];
+    if moves(&m) {
+        m[4] = (m[4] * scale).round() / scale;
+        m[5] = (m[5] * scale).round() / scale;
+    }
+    m
 }
 
 /// `t` on a box at `rect` as a 2D affine map (a, b, c, d, e, f): a point

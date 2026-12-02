@@ -1,8 +1,10 @@
 // The engine Worker's frame loop (worker.ts): a display frame at a time
-// (requestAnimationFrame in the Worker, a timer where the display sends
-// none), each pumping input and the probe's requests and, while the clock
-// plays, handed to the engine (`engine.present`), which keeps the frame cap,
-// measures the display and records the frame's time
+// (requestAnimationFrame in the Worker; where the Worker has none, the
+// page's, which the shell sends when asked: `vsync`, shell/display.ts; a
+// timer where the display sends none), each pumping input and the probe's
+// requests and, while the clock plays, handed to the engine
+// (`engine.present`), which keeps the frame cap, measures the display
+// (unless the shell told its refresh) and records the frame's time
 // (crates/og-runtime/src/present/pacing.rs); and the loop that answers the
 // probe's requests between frames whether the clock plays or not.
 
@@ -25,6 +27,8 @@ export class FrameLoop {
   #scheduled: ((t: number) => void) | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #lastBeat = 0;
+  /** The page answers this Worker's `vsync` asks (it has no requestAnimationFrame): its display frames pace the loop. */
+  #pageFrames = false;
 
   constructor(run: Run, gate: Gate) {
     this.#run = run;
@@ -88,11 +92,14 @@ export class FrameLoop {
   }
 
   /**
-   * The next frame on the display (requestAnimationFrame in the Worker); a
-   * display that stops sending frames (a hidden page) gets a timer instead,
-   * so a capture still lands.
+   * The next frame on the display: requestAnimationFrame in the Worker, else
+   * the page's next display frame, asked of the shell (`vsync`). A display
+   * that stops sending frames (a hidden page) gets a timer instead, so a
+   * capture still lands; so does a Worker whose asks no page answers yet
+   * (a display frame's interval, 16 ms).
    */
   schedule(): void {
+    const display = !!self.requestAnimationFrame || this.#pageFrames;
     if (!this.#scheduled) {
       const run = (t: number) => {
         if (this.#scheduled !== run) return;
@@ -100,12 +107,23 @@ export class FrameLoop {
       };
       this.#scheduled = run;
       if (self.requestAnimationFrame) self.requestAnimationFrame(run);
+      else self.postMessage({ type: "vsync" });
     }
     // Also arm an already scheduled display callback: a capture may arrive
     // after it was requested, and a hidden/loaded canvas need not deliver it.
-    if (this.#timer === undefined && (!this.#run.playing || this.#run.probes.waiting > 0 || !self.requestAnimationFrame)) {
-      this.#timer = setTimeout(() => this.#scheduled?.(performance.now()), self.requestAnimationFrame ? 100 : 16);
+    if (this.#timer === undefined && (!this.#run.playing || this.#run.probes.waiting > 0 || !display)) {
+      this.#timer = setTimeout(() => this.#scheduled?.(performance.now()), display ? 100 : 16);
     }
+  }
+
+  /**
+   * The page's display frame this Worker asked for, at `now` on this
+   * Worker's clock; never before the last frame, which a timer may have
+   * run while the ask crossed.
+   */
+  vsync(now: number): void {
+    this.#pageFrames = true;
+    this.#scheduled?.(Math.max(now, this.#run.last));
   }
 
   /** Start or stop the clock (the shell's `play`): the next drawn frame is handed no time from before. */

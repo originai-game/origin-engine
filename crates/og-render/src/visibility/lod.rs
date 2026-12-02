@@ -23,6 +23,9 @@
 //! passed the threshold by [`LOD_HYSTERESIS`] of it, so a model resting on
 //! a boundary does not alternate between levels from frame to frame; the
 //! caller keeps the level each model drew last ([`select`]'s `previous`).
+//! The GPU's choice (`shaders/lod.wgsl`, after [`wgsl_source`]'s
+//! constants) keeps it for the camera's clustered instances, per sorted
+//! slot (meshlet_gpu.rs).
 //! The choice reads the camera and the model's transform alone, never the
 //! simulation, and nothing it decides feeds back.
 
@@ -79,6 +82,15 @@ pub fn select(errors: &[f32], pixels_per_unit: f32, bias: f32, previous: Option<
         }
     }
     level
+}
+
+/// `shaders/lod.wgsl` after this rule's constants, for a cull that picks
+/// levels on the GPU.
+pub(crate) fn wgsl_source() -> String {
+    format!(
+        "const LOD_PIXEL_ERROR: f32 = {LOD_PIXEL_ERROR:?};\nconst LOD_HYSTERESIS: f32 = {LOD_HYSTERESIS:?};\n{}",
+        wgsl!("lod.wgsl")
+    )
 }
 
 /// The colour `RenderOptions.debugView lod` gives a level: green the full

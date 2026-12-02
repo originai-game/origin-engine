@@ -28,7 +28,7 @@ pub const ROOT_MOTION_FULL: u32 = 2;
 /// A posed skeleton: the entity is drawn skinned by the joint palette the
 /// animation system writes each tick. The pose itself (every node's local
 /// transform) is world state kept by the `og.anim` state block.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
+#[derive(Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(name = "og.Skeleton")]
 pub struct Skeleton {
     /// The skeleton asset (the rig of a loaded glTF); 0 is none.
@@ -54,6 +54,32 @@ pub struct Skeleton {
     /// Written: the number of joints in the palette (0 until the first tick).
     #[reflect(name = "jointCount")]
     pub joint_count: u32,
+    /// Poses the skeleton every this many ticks (1: every tick; 0 counts
+    /// as 1). Between those ticks clip times, markers and root motion still
+    /// advance every tick and an og.Hang still places the Transform, while
+    /// the pose, palette, blendshape weights, IK, look-at, foot lock and
+    /// spring bone results hold what the last posed tick left; spring
+    /// bones and foot-lock releases then step by the time since it. Which
+    /// ticks pose is fixed by the tick and the entity, spread across the
+    /// period, and a new skeleton, skin or blendshape mesh poses at once.
+    #[reflect(name = "updateEvery", min = 1, default = 1)]
+    pub update_every: u32,
+}
+
+impl Default for Skeleton {
+    fn default() -> Self {
+        Skeleton {
+            asset: 0,
+            skin: 0,
+            root_motion: 0,
+            root_motion_mode: 0,
+            root_delta: Vec3::ZERO,
+            root_yaw_delta: 0.0,
+            root_joint: 0,
+            joint_count: 0,
+            update_every: 1,
+        }
+    }
 }
 
 /// Selects the posed node frame between og.Parent and og.Transform.

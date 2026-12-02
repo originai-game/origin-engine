@@ -133,6 +133,17 @@ pub(crate) struct FrameUniform {
     /// `water::shore_wet_mask`), preventing inland depressions below sea level
     /// from picking up coastal surf wetness.
     pub shore_mask: [[u32; 4]; 128],
+    /// The material maps' level of detail (frame.wgsl `texture_grad_scale`,
+    /// `texture_lod_bias`): x the scale on their sampling gradients, y its
+    /// log2, the level bias of the samples that take none; zw unused. 1 and
+    /// 0 but in the main camera's own copy under a temporal upscale
+    /// (frame_uniform.rs `texture_lod`).
+    pub texture_lod: [f32; 4],
+    /// The physical sky's air between the eye and the scene (aerial.wgsl,
+    /// `aerial::frame_row`): x 0 none, 1 every surface takes it itself, 2 the
+    /// air's volume pass takes it for the main camera's opaque surfaces; y
+    /// the most samples a surface's own march takes; zw unused.
+    pub aerial: [f32; 4],
 }
 
 /// The frame uniform's `view_rays` for `view_proj`: the world direction of

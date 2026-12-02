@@ -424,8 +424,9 @@ pub fn og_web_frame_skipped() -> u32 {
     skipped
 }
 
-/// Fork s63: the texture bytes a frame uploads at most (0: no limit); a
-/// texture past it is drawn from a stand-in and uploaded by a later frame.
+/// Fork s63: the bytes a display frame uploads at most (0: no limit;
+/// og-render's `set_upload_budget`); a texture past it is drawn from a
+/// stand-in and uploaded by a later frame.
 #[wasm_bindgen]
 pub fn og_web_upload_budget(bytes: f64) {
     og_render::set_upload_budget(bytes as u64);

@@ -24,6 +24,8 @@ fn init_project(root: &std::path::Path) {
     }
 }
 
+#[path = "../default_look.rs"]
+mod default_look;
 #[path = "../flow_acceptance.rs"]
 mod flow_acceptance;
 #[path = "../mid_tick_save.rs"]

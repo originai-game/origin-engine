@@ -249,11 +249,6 @@ macro_rules! __og_host_bindings_world {
             fn og_archetype_view_get_tick(&self, archetype_view: u32) -> u32 {
                 $crate::og_archetype_view_get_tick(archetype_view)
             }
-            fn og_archetype_view_get_entities(&self, archetype_view: u32) -> Self::Bytes {
-                $crate::host_impl::value::<Self, _>($crate::wire::WireValue::U32(
-                    $crate::view_entities(archetype_view),
-                ))
-            }
             fn og_archetype_view_get_rows(&self, archetype_view: u32) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::wire::WireValue::U32(
                     $crate::view_rows(archetype_view),

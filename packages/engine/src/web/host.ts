@@ -15,7 +15,7 @@ import { fetchModuleHost, instantiateSplit, type ModuleHost } from "./split.ts";
 import { fetchResource } from "./fetch.js";
 import { ENGINE_BUILD } from "../build-identity.ts";
 
-export { fetchModuleHost, loadEngineModules, loadedEngineModules, type ModuleHost } from "./split.ts";
+export { fetchModuleHost, loadEngineModules, loadedEngineModules, settleEngineModules, type ModuleHost } from "./split.ts";
 
 interface CallDecl {
   readonly symbol: string;

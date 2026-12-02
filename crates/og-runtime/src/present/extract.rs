@@ -29,7 +29,7 @@ use crate::{
 };
 pub(crate) use frame::extract;
 pub use hierarchy::Hierarchy;
-pub(crate) use hierarchy::{Blend, blend};
+pub(crate) use hierarchy::{Blend, PacedFrame, blend};
 pub(crate) use kept::KeptModels;
 
 use crate::host::codec::{Cells, Col, ColRow, Layout, Rec, Slot as FieldSlot};

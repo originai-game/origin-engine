@@ -62,8 +62,9 @@ pub use graph2d::SpriteGraph;
 pub use ik::{IkResult, chain as ik_chain, fabrik, look_at, two_bone};
 pub use pose::{Pose, sample, stepped};
 pub use retarget::{
-    FootPlants, HUMAN_BONE_COUNT, HUMAN_BONES, HumanoidMap, PLANT_HEIGHT, RetargetOptions,
-    Retargeted, RigAsset, SCHEMES, human_bone, mirror, mirror_name, mirror_pairs, retarget,
+    FootPlants, HUMAN_BONE_COUNT, HUMAN_BONES, HumanoidMap, PLANT_HEIGHT, PreparedRetarget,
+    RetargetOptions, Retargeted, RigAsset, SCHEMES, human_bone, mirror, mirror_name, mirror_pairs,
+    retarget,
 };
 pub use rig2d::{
     Affine2, Armature2d, Attachment2d, AttachmentKind, Bone2d, BoneTimeline, BoundingBox2d, Clip2d,

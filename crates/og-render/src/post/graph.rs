@@ -27,6 +27,8 @@ struct Bindings {
     fx: fx::Fx,
     motion: Option<motion::Motion>,
     contact: Option<contact_shadows::ContactShadows>,
+    /// The screen-space GI's denoiser (`gi_denoise.rs`).
+    gi_denoise: Option<gi_denoise::GiDenoiseBind>,
     temporal: temporal::Temporal,
     exposure: exposure::Exposure,
     bloom: bloom::Bloom,
@@ -55,6 +57,18 @@ impl Bindings {
             fx: fx::Fx::bind(cx),
             motion: motion::Motion::bind(cx),
             contact: contact_shadows::ContactShadows::bind(cx),
+            gi_denoise: cx.has(FramePass::GiDenoise).then(|| {
+                cx.passes.gi_denoise.bind(
+                    cx.device,
+                    &cx.passes.fx_buffer,
+                    cx.view("ao.raw"),
+                    cx.ao_depth(),
+                    cx.gbuffer(),
+                    cx.graph
+                        .try_view("ao.blur")
+                        .unwrap_or_else(|| cx.view("ao.layer.0")),
+                )
+            }),
             temporal: temporal::Temporal::bind(cx),
             exposure: exposure::Exposure::bind(cx),
             bloom: bloom::Bloom::bind(cx),
@@ -84,6 +98,10 @@ impl Bindings {
             let contact = self.contact.as_ref().expect("contact bound");
             return Some(contact.encode(encoder, cx));
         }
+        if pass == FramePass::GiDenoise {
+            let bind = self.gi_denoise.as_ref().expect("gi denoise bound");
+            return Some(cx.passes.gi_denoise.encode(encoder, bind, cx.slot));
+        }
         if pass == FramePass::MotionBlur {
             return Some(
                 self.motion
@@ -103,8 +121,42 @@ impl Bindings {
     }
 }
 
-/// Frames an unused pooled transient texture is kept before LRU eviction.
+/// Frames an unused pooled transient texture of a size the frame still
+/// draws at is kept before LRU eviction (one of another size goes as soon
+/// as a plan realizes without it).
 const POOL_KEEP_FRAMES: u64 = 120;
+
+/// Whether no post pass's bindings depend on `pass` being in the frame: it
+/// writes no transient target (the compute before the frame's draws, the
+/// shadow layers, the weather and ground maps, the live sky, the probe GI,
+/// the reflection probes, the particles' simulation). Such a pass coming
+/// or going reorders the frame but leaves the bindings as they are while
+/// the transients realize to the same textures ([`FrameGraph::prepare`]).
+fn binds_nothing(pass: FramePass) -> bool {
+    matches!(
+        pass,
+        FramePass::CrowdCull
+            | FramePass::CullCounts
+            | FramePass::Wind
+            | FramePass::WaterFields
+            | FramePass::Trails
+            | FramePass::Aurora
+            | FramePass::CloudShadow
+            | FramePass::Visual
+            | FramePass::Surfaces
+            | FramePass::TerrainCorners
+            | FramePass::Grass
+            | FramePass::Scatter
+            | FramePass::Cascade(_)
+            | FramePass::LocalFace(_)
+            | FramePass::Shelter
+            | FramePass::GroundHeights
+            | FramePass::LiveSky
+            | FramePass::GiProbes
+            | FramePass::Probes
+            | FramePass::Particles
+    )
+}
 
 /// The frame's render graph: the compiled plan for the current pass list,
 /// the transient textures realized from it (kept in an LRU pool across frames
@@ -121,12 +173,15 @@ pub(crate) struct FrameGraph {
     plan: Option<GraphPlan>,
     pool: Vec<(TargetDesc, u64, wgpu::TextureView)>,
     views: HashMap<String, wgpu::TextureView>,
+    /// Each transient target's texture as the plan realized it, by name:
+    /// what the bindings were made over.
+    realized: Vec<(String, wgpu::TextureView)>,
     /// The view depth's MIP chain at the frame's size, while the frame has
     /// its pass.
     depth_mips: Option<depth_mips::DepthMips>,
     /// Prefiltered colour MIP pyramid of the previous frame's lit image for SSGI.
     color_mips: Option<depth_mips::ColorMips>,
-    /// Compute LDS SPD bloom pyramids (`bloom_spd.rs`).
+    /// The compute bloom's pyramids (`bloom_spd.rs`).
     bloom_spd: Option<bloom_spd::BloomSpd>,
     bindings: Option<Bindings>,
     /// The fog of war texture the bindings hold (`SightTexture::generation`).
@@ -153,14 +208,15 @@ impl FrameGraph {
         self.generation = generation;
     }
 
-    /// Invalidates the compiled plan and bindings while keeping the LRU
-    /// texture pool warm (dynamic resolution switches between rungs with zero
-    /// GPU texture reallocations).
+    /// Forgets the compiled plan and bindings, keeping the pooled textures:
+    /// the next [`FrameGraph::prepare`] reuses those that fit its plan and
+    /// lets go of those of another size (a render scale's other rung).
     pub fn invalidate_plan(&mut self) {
         self.plan = None;
         self.cfg = None;
         self.bindings = None;
         self.views.clear();
+        self.realized.clear();
         self.generation += 1;
     }
 
@@ -206,13 +262,12 @@ impl FrameGraph {
 
     /// What FSR 3.1 reads and writes in the `taa` pass's place (fsr.rs):
     /// the lit image TAA would read, the depth, the prepass's gbuffer and
-    /// view depth, the OIT revealage (white without OIT), the history slot
-    /// TAA would write and the one it would read, and the sharpening's
-    /// target.
+    /// view depth, the reactive target (reactive.rs; `none` without it),
+    /// the history slot TAA would write and the one it would read.
     #[allow(clippy::type_complexity)]
     pub fn fsr_views<'a>(
         &'a self,
-        no_reactive: &'a wgpu::TextureView,
+        none: &'a wgpu::TextureView,
         persistent: &'a Persistent,
         slot: usize,
     ) -> Option<(
@@ -232,9 +287,7 @@ impl FrameGraph {
             self.view(lit_names(&self.passes).main),
             self.view("depth"),
             prepass,
-            self.try_view("oit.reveal")
-                .or_else(|| self.try_view("fx.reactive"))
-                .unwrap_or(no_reactive),
+            self.try_view("reactive").unwrap_or(none),
             &history[slot],
             &history[1 - slot],
         ))
@@ -251,7 +304,7 @@ impl FrameGraph {
         self.color_mips.as_ref()
     }
 
-    /// Compute LDS SPD bloom pyramids when compute bloom is active.
+    /// The compute bloom's pyramids when compute bloom is active.
     pub fn bloom_spd(&self) -> Option<&bloom_spd::BloomSpd> {
         self.bloom_spd.as_ref()
     }
@@ -266,6 +319,20 @@ impl FrameGraph {
             .flatten()
     }
 
+    /// Whether a pass after `pass` uses transient `target` in the current
+    /// plan (its lifetime reaches past `pass`): what `pass` writes there is
+    /// read. True without a plan, or when either is not in it.
+    pub fn used_after(&self, pass: FramePass, target: &str) -> bool {
+        let Some(plan) = &self.plan else {
+            return true;
+        };
+        let name = pass.name();
+        let Some(at) = plan.ordered_names().iter().position(|n| *n == name) else {
+            return true;
+        };
+        plan.lifetime(target).is_none_or(|(_, last)| last > at)
+    }
+
     /// The view of `name` when the current graph has it.
     pub fn try_view(&self, name: &str) -> Option<&wgpu::TextureView> {
         self.views.get(name)
@@ -273,6 +340,10 @@ impl FrameGraph {
 
     /// Compiles the graph for `passes` and realizes its transient targets,
     /// unless the previous frame had the same passes, configuration and LUT.
+    /// The bindings (and [`FrameGraph::generation`]) are made again only
+    /// when what they read changed: the configuration, the LUT, the
+    /// stylise and sight inputs, a pass a binding depends on
+    /// ([`binds_nothing`]) or the texture a transient realized to.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
@@ -292,13 +363,11 @@ impl FrameGraph {
     ) -> Result<(), GraphError> {
         self.epoch = self.epoch.wrapping_add(1);
         let epoch = self.epoch;
-        if self.plan.is_some()
-            && passes == self.passes
-            && self.cfg.as_ref() == Some(cfg)
+        let same_inputs = self.cfg.as_ref() == Some(cfg)
             && self.lut_key == lut.0
             && self.stylise_key == stylise.3
-            && self.sight_key == post.sight.generation
-        {
+            && self.sight_key == post.sight.generation;
+        if self.plan.is_some() && same_inputs && passes == self.passes {
             // Touch active pooled entries and evict textures idle for > POOL_KEEP_FRAMES.
             let cutoff = epoch.saturating_sub(POOL_KEEP_FRAMES);
             for (_, last, v) in &mut self.pool {
@@ -365,8 +434,35 @@ impl FrameGraph {
             self.pool[index].1 = epoch;
             slot_views.push(self.pool[index].2.clone());
         }
+        // Idle entries of a size this plan draws at stay for
+        // POOL_KEEP_FRAMES (a pass toggled back); the others go now.
         let cutoff = epoch.saturating_sub(POOL_KEEP_FRAMES);
-        self.pool.retain(|(_, last, _)| *last >= cutoff);
+        let sizes: Vec<(u32, u32)> = plan
+            .physical()
+            .iter()
+            .map(|d| (d.width, d.height))
+            .collect();
+        self.pool.retain(|(d, last, _)| {
+            *last == epoch || (*last >= cutoff && sizes.contains(&(d.width, d.height)))
+        });
+        let mut realized: Vec<(String, wgpu::TextureView)> = plan
+            .transients()
+            .map(|(name, slot)| (name.to_string(), slot_views[slot].clone()))
+            .collect();
+        realized.sort_by(|a, b| a.0.cmp(&b.0));
+        let post_passes = |p: &[FramePass]| -> Vec<FramePass> {
+            p.iter().copied().filter(|&p| !binds_nothing(p)).collect()
+        };
+        if self.bindings.is_some()
+            && same_inputs
+            && realized == self.realized
+            && post_passes(&passes) == post_passes(&self.passes)
+        {
+            // Reordered only: the bindings read the same textures.
+            self.passes = passes;
+            self.plan = Some(plan);
+            return Ok(());
+        }
         let size = (cfg.width.max(16), cfg.height.max(16));
         self.depth_mips =
             passes
@@ -433,6 +529,7 @@ impl FrameGraph {
             names: lit_names(&passes),
         }));
         self.generation += 1;
+        self.realized = realized;
         self.passes = passes;
         self.cfg = Some(*cfg);
         self.lut_key = lut.0;

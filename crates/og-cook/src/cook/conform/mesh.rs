@@ -898,7 +898,7 @@ fn primitive_spans(
 
 /// An area resample of `img` to `w` × `h`: colour in linear light weighted
 /// by alpha, normals renormalised, linear data averaged.
-fn resample(img: &Image, w: u32, h: u32, k: u32) -> Image {
+pub(in crate::cook) fn resample(img: &Image, w: u32, h: u32, k: u32) -> Image {
     let (sw, sh) = (img.width as usize, img.height as usize);
     // To floats: colour linear and premultiplied, normals -1..1.
     let mut f: Vec<[f32; 4]> = img

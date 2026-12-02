@@ -46,8 +46,9 @@ const GHOST_APERTURE: f32 = 0.08;
 /// brightness of a ghost of the largest radius (a smaller ghost is as bright
 /// and carries less light): the sun's and a light's, set against the
 /// reference frames so a ghost's excess over its ground is 5 to 15 % of its
-/// source's bloom halo's (the sun's up to 20 %; art direction).
-const SUN_GHOST_GAIN: f32 = 0.0056;
+/// source's bloom halo's (the sun's about 10 %, so a sun ghost over the sky
+/// stays a tinted veil and its coating's colour shows; art direction).
+const SUN_GHOST_GAIN: f32 = 0.0018;
 const LIGHT_GHOST_GAIN: f32 = 0.0028;
 /// How far a source's ghost keeps off the source's own glare, as a fraction
 /// of the frame's height: a ghost whose centre lies within this and its own
@@ -231,12 +232,11 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
 }
 
 /// The flare passes' uniform: `flare`'s parameters, `sources`, the post
-/// uniform's exposure rows (`exposure`, and the compensation) and the frame
-/// after TAA's size.
+/// uniform's exposure row (`exposure`) and the frame after TAA's size.
 pub(crate) fn flare_uniform(
     flare: &crate::LensFlare,
     sources: &FlareSources,
-    exposure: ([f32; 4], f32),
+    exposure: [f32; 4],
     post_size: (u32, u32),
     far: f32,
 ) -> FlareUniform {
@@ -257,8 +257,8 @@ pub(crate) fn flare_uniform(
             flare.halo_threshold.max(0.0),
             far,
         ],
-        exposure: exposure.0,
-        meter: [exposure.1, sources.count as f32, 0.0, 0.0],
+        exposure,
+        meter: [0.0, sources.count as f32, 0.0, 0.0],
         mask: [
             SUN_MASK_RADII,
             LIGHT_MASK_RADII,

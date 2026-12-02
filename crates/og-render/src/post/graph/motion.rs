@@ -9,7 +9,7 @@ pub(super) struct Motion {
 
 impl Motion {
     pub fn bind(cx: &BindCx) -> Option<Self> {
-        let surface = cx.surface_depth();
+        let surface = cx.after_depth();
         let opaque = if cx.graph.try_view("front-depth").is_some() {
             cx.depth()
         } else {

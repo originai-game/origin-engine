@@ -91,6 +91,32 @@ pub(crate) fn write_tables(
     );
 }
 
+/// The light lists of cube faces drawn without clusters (probes.rs: the
+/// reflection probes' and the light volume probes' captures).
+pub(crate) struct FaceLights {
+    /// Each face's frame uniform `cluster`: -1, its list's first reference
+    /// and its count (clusters.rs `frame_lights`); zero, every light, for
+    /// a face past the lists' room ([`FACE_LISTS`]).
+    pub cluster: Vec<[f32; 4]>,
+    /// The lists' references, from [`LIGHT_REFS`] on.
+    refs: Vec<u8>,
+}
+
+/// Writes the faces' lists after the clusters' references in `buffer`.
+pub(crate) fn write_face_lights(queue: &wgpu::Queue, buffer: &wgpu::Buffer, lists: &FaceLights) {
+    if lists.refs.is_empty() {
+        return;
+    }
+    let mut bytes = lists.refs.clone();
+    bytes.resize(bytes.len().next_multiple_of(4), 0);
+    crate::traffic::write_buffer(
+        queue,
+        buffer,
+        LIGHT_TABLES_AT[2] + LIGHT_REFS as u64,
+        &bytes,
+    );
+}
+
 /// What the camera looks like to the cluster build.
 pub(crate) struct ClusterView<'a> {
     pub camera: &'a CameraFrame,
@@ -164,6 +190,46 @@ impl ClusterBuilder {
         self.kept.clear();
         self.kept.extend_from_slice(kept);
         self.assign(lights, view);
+    }
+
+    /// The light list of each of `faces` (cube faces' frustums): the kept
+    /// lights whose sphere it touches, in scene order, so a face shades
+    /// what it shaded walking every light and skips only lights that add
+    /// exactly zero in it (as a cluster skips them).
+    pub fn face_lights(
+        &self,
+        lights: &[LightDesc],
+        faces: impl Iterator<Item = Frustum>,
+    ) -> FaceLights {
+        let spheres: Vec<(Vec3, f32)> = self
+            .kept
+            .iter()
+            .map(|&i| light_bounding_sphere(&lights[i]))
+            .collect();
+        let room = FACE_LISTS * MAX_LIGHTS;
+        let mut refs = Vec::new();
+        let cluster = faces
+            .map(|frustum| {
+                let first = refs.len();
+                if first + spheres.len() > room {
+                    return [0.0; 4];
+                }
+                refs.extend(
+                    spheres
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, (c, r))| frustum.intersects_sphere(*c, r.max(1e-3)))
+                        .map(|(k, _)| k as u8),
+                );
+                [
+                    -1.0,
+                    (LIGHT_REFS + first) as f32,
+                    (refs.len() - first) as f32,
+                    0.0,
+                ]
+            })
+            .collect();
+        FaceLights { cluster, refs }
     }
 
     /// The visible lights, then the most important [`MAX_LIGHTS`] of them.

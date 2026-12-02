@@ -36,5 +36,5 @@ pub mod http;
 #[cfg(all(feature = "ws", not(target_arch = "wasm32")))]
 pub mod relay;
 
-pub use lockstep::{Config, Gate, Lockstep};
+pub use lockstep::{Config, Gate, Lockstep, TickWorld};
 pub use state::Snapshot;

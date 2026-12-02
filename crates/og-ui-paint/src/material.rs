@@ -26,6 +26,14 @@ impl Materials {
         self.targets.iter().flatten().any(|t| t.view == *view)
     }
 
+    /// Whether `binding`'s pipeline is made from `shader`: a result drawn
+    /// through it is what that shader draws.
+    pub(super) fn drawn_with(&self, shader: &UiMaterialShader, binding: PaintMaterial) -> bool {
+        self.pipelines
+            .get(&binding.shader.index())
+            .is_some_and(|(made, _)| made == shader)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn record(
         &mut self,

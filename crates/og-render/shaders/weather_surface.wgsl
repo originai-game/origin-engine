@@ -46,6 +46,14 @@ fn weather_flood(puddles: f32) -> f32 {
   return 0.48 * smoothstep(0.0, 0.5, puddles);
 }
 
+// How porous a surface is to water, 0 sealed (metal, paint, glass,
+// polished stone) to 1 (raw stone, plaster, earth): a dielectric as matte
+// as weathered stone (roughness 0.6) or rougher takes water into its
+// pores, one as smooth as paint (0.1) none.
+fn weather_porosity(s: Surface) -> f32 {
+  return (1.0 - s.metallic) * smoothstep(0.1, 0.6, s.roughness);
+}
+
 struct Weathered {
   s: Surface,
   n: vec3<f32>,
@@ -151,6 +159,9 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   // is blown in under it, thinner. The surf's wet reaches under one.
   var open = 1.0;
   if (max(max(max(w.x, w.y), w.z), dust) > 0.0) { open = weather_open(p_frame, geo); }
+  // (How much snow the weather has laid, open to the sky or not: the snow
+  // thins towards the drip line, snow_layer.)
+  let fall = w.z;
   w *= open;
   dust *= mix(0.45, 1.0, open);
   w.x = max(w.x, surf_wet);
@@ -166,36 +177,36 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     cover = weather_fbm(p.xz * 0.6 + p.y * 0.7) * 0.6 + weather_noise(p.xz * 7.1 + p.y * 5.3 + 7.0) * 0.4;
   }
 
-  // Dust and sand settle on what faces up, in the low parts first; the
-  // wind leaves the crests bare. Lying sand covers the tops whole and
-  // thins out down steeper faces; a fine film reaches every face it can
-  // and dulls even polished metal (the grains scatter what the metal
-  // would mirror: rougher, its f0 dropping towards the sand's).
+  // Dust and sand: lying sand on what faces up (weather_layers.wgsl
+  // sand_layer), and a fine film on every face it can reach, which tints
+  // the surface and dulls even polished metal (the grains scatter what the
+  // metal would mirror: rougher, its f0 dropping towards the sand's).
   if (dust > 0.0) {
-    let lying = smoothstep(0.42, 0.88, up + (cover - 0.5) * 0.5 + low * 0.6) * min(dust * 1.6, 1.0);
+    let sand = sand_layer(o.s, o.n, geo, p, dust, up, low, cover, footprint);
     let film = dust * (0.45 + 0.4 * up) * mix(0.7, 1.3, cover) * (1.0 - 0.6 * max(-geo.y, 0.0));
-    let d = max(lying, film);
+    let d = max(sand.cover, film);
     // The bare metal between the grains is scattered too: fully rough
     // where a film lies, its share (metallic, f0) the grains' cover.
     let dull = max(d, min(film * 3.0, 1.0));
-    o.s.albedo = mix(o.s.albedo, frame.weather_dust.rgb * (0.9 + 0.2 * cover), d);
+    o.s.albedo = mix(o.s.albedo, frame.weather_dust.rgb * (0.9 + 0.2 * cover), film * 0.6);
+    o.s.albedo = mix(o.s.albedo, sand.albedo, sand.cover);
     o.s.metallic = mix(o.s.metallic, 0.0, d);
     o.s.roughness = mix(o.s.roughness, 0.95, dull);
     o.s.f0 = mix(o.s.f0, vec3<f32>(0.04), d);
-    o.n = normalize(mix(o.n, geo, d * 0.6));
-    o.lying = lying;
+    o.n = normalize(mix(normalize(mix(o.n, geo, film * 0.6)), sand.n, sand.cover));
+    o.lying = sand.cover;
   }
 
-  // Snow settles on what faces up, deeper cover reaching steeper faces
-  // and the hollows filling first; the noise breaks its edge. Snow keeps
-  // the surface under it dry.
+  // Snow (weather_layers.wgsl snow_layer): a dusting on what moves, a
+  // layer on the rest. `snow` is how much of the surface it hides; it
+  // keeps the surface under it dry.
   var snow = 0.0;
+  var layer: Deposit;
   if (w.z > 0.0 && standing < -0.5) {
     snow = 0.7 * w.z * smoothstep(0.25, 1.0, up);
   } else if (w.z > 0.0) {
-    let reach = mix(1.05, 0.15, w.z);
-    snow = smoothstep(reach, reach + 0.04, up + (cover - 0.5) * 0.7 * (1.0 - w.z * 0.5) + low * 0.25);
-    snow *= smoothstep(0.0, 0.08, w.z);
+    layer = snow_layer(o.s, o.n, geo, p_frame, p, fall, open, up, low, cover, footprint, standing > 0.5);
+    snow = layer.cover;
   }
 
   // How wet this point is. In the rain all of it soaks alike; once the
@@ -208,22 +219,26 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     let damp = clamp(0.6 * damp_noise + 0.6 * (0.5 - cavity) + 0.15 * (1.0 - up) + 0.2, 0.0, 1.0);
     wet_raw = smoothstep(1.0 - w.x - 0.08, 1.0 - w.x + 0.08, damp);
   }
-  var wet = wet_raw * mix(0.55, 1.0, up) * (1.0 - snow);
+  // (A face turned from the sky takes less of the rain, but in a steady
+  // rain the run-off and the splashes soak a stone wall too.)
+  var wet = wet_raw * mix(0.7, 1.0, up) * (1.0 - snow);
 
   // Rain runs down what faces sideways in streaks, flowing while it rains.
   let wall = 1.0 - smoothstep(0.35, 0.75, abs(geo.y));
   if (wall > 0.0 && w.x > 0.0) {
     let streak = weather_streaks(p, geo, frame.time.x * select(0.0, 1.0, raining), footprint) * wall * w.x;
-    // Between the rivulets the wall is only damp. A rivulet soaks into
-    // porous stone (darker, barely glossier) and runs as a film down a
-    // sealed one (paint, metal, glass: a gloss).
-    wet = mix(wet * 0.6, 1.0, streak);
-    let sealed = 1.0 - (1.0 - o.s.metallic) * smoothstep(0.15, 0.85, o.s.roughness);
+    // Between the rivulets the wall is less wet, as much less as it is a
+    // wall. A rivulet soaks into porous stone (darker, barely glossier) and
+    // runs as a film down a sealed one (paint, metal, glass: a gloss).
+    wet = mix(wet * mix(1.0, 0.8, wall), 1.0, streak);
+    let sealed = 1.0 - weather_porosity(o.s);
     o.s.roughness = mix(o.s.roughness, min(o.s.roughness, 0.12), streak * sealed * select(0.6, 1.0, raining));
   }
 
   // Puddles: where the noise's hollows and the surface's own lie lowest
-  // on level ground; the ground round their shore is soaked.
+  // on level ground. From the dry ground in, the shore is soaked, then a
+  // film of water glosses the surface without hiding it, then the water
+  // stands deep enough to hide it under a flat mirror.
   var puddle = 0.0;
   var shore = 0.0;
   // How much of the puddle is deep enough to hide the surface under it (a
@@ -231,13 +246,27 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   // and clear over the wet stone or mortar.
   var deep = 0.0;
   if (w.y > 0.0 && standing > 0.0) {
-    let hollow = 1.0 - weather_fbm(p.xz / max(frame.weather_look.w, 0.05) + 41.0) + low * 0.8;
+    let size = max(frame.weather_look.w, 0.05);
+    // The shore's line: the broad hollows, the surface's own relief (its
+    // AO map, a little less than it weighs elsewhere: thresholded, its
+    // texels are steps where a pixel magnifies them) and a finer noise
+    // that frays it, which fades where a pixel covers a quarter of its
+    // size.
+    let fray = 1.0 - smoothstep(size * 0.01, size * 0.025, footprint);
+    let hollow = 1.0 - weather_fbm(p.xz / size + 41.0) + low * 0.6
+      + (mix(0.5, weather_noise(p.xz * (5.3 / size) + 7.0), fray) - 0.5) * 0.12;
+    // How far the line moves across a pixel: each ramp is at least that
+    // wide, so the shore never steps from pixel to pixel.
+    let aa = footprint / size * 2.5;
     let level = smoothstep(0.93, 0.985, up);
     let edge = 1.0 - w.y * 0.65;
     let flat_enough = 1.0 - smoothstep(0.08, 0.35, bend);
-    let broad = smoothstep(edge, edge + 0.1, hollow);
-    var pooled = broad;
-    var lapped = smoothstep(edge - 0.12, edge, hollow);
+    // Puddles a few pixels across give way to wet ground with distance: a
+    // far slope's level facets each caught one, a speckle of the sky.
+    let near = 1.0 - smoothstep(size * 0.06, size * 0.2, footprint);
+    let broad = smoothstep(edge - aa, edge + 0.12 + aa, hollow) * near;
+    var pooled = smoothstep(edge - 0.05 - aa, edge + aa, hollow) * near;
+    var lapped = smoothstep(edge - 0.18 - aa, edge - 0.04, hollow);
     // On the ground the water also fills the relief up to the flood level
     // (its drawn surface raised to it): the joints and cracks hold water
     // between the stones, wherever the broad puddles lie.
@@ -260,7 +289,7 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   // and catches the lamps, but is no mirror: the standing water's gloss is
   // the puddles'); sealed surfaces (smooth or metal: no pores to fill)
   // gloss under a film instead.
-  let porosity = (1.0 - o.s.metallic) * smoothstep(0.15, 0.85, o.s.roughness);
+  let porosity = weather_porosity(o.s);
   // The film drains off what stands proud of the relief (a sett's crown
   // keeps only its pores' gloss, its low edges stay sheeted) and off
   // whatever the shading normal tilts away from the surface (a stone's
@@ -313,7 +342,10 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
     // the surface: across its shore the surface is partly drowned, and a
     // half-smooth, half-tilted normal there drew a bright seam along the
     // foot of each stone (the steep face sharply mirroring the ground).
+    // Before that, the thin film over the shore glosses the surface it
+    // follows, so wet ground runs into water without a seam.
     let covered = smoothstep(0.5, 0.9, puddle);
+    o.s.roughness = mix(o.s.roughness, min(o.s.roughness, 0.12), smoothstep(0.0, 0.5, puddle));
     o.s.roughness = mix(o.s.roughness, 0.03, covered);
     var flat_n = geo;
     if (raining) {
@@ -324,21 +356,24 @@ fn weather_surface_grad(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame:
   }
 
   if (snow > 0.0) {
-    let sparkle = 0.92 + 0.08 * weather_noise(p.xz * 9.0);
-    o.s.albedo = mix(o.s.albedo, frame.weather_look.rgb * sparkle, snow);
+    // A dusting is the snow's colour over a smoothed face; a layer brings
+    // its own (snow_layer).
+    var albedo = frame.weather_look.rgb * (0.92 + 0.08 * weather_noise(p.xz * 9.0));
+    var n_snow = normalize(mix(o.n, geo, 0.85));
+    var rough = 0.8;
+    if (standing >= -0.5) {
+      albedo = layer.albedo;
+      n_snow = layer.n;
+      rough = layer.roughness;
+    }
+    o.s.albedo = mix(o.s.albedo, albedo, snow);
     o.s.metallic = mix(o.s.metallic, 0.0, snow);
-    o.s.roughness = mix(o.s.roughness, 0.8, snow);
+    o.s.roughness = mix(o.s.roughness, rough, snow);
     o.s.f0 = mix(o.s.f0, vec3<f32>(0.04), snow);
-    o.n = normalize(mix(o.n, geo, snow * 0.85));
+    o.n = normalize(mix(o.n, n_snow, snow));
     o.lying = max(o.lying, snow);
   }
   return o;
-}
-
-// The weather on a surface with no relief known and every material's
-// share (the terrain's call until its layers pass their height).
-fn weather_surface(s_in: Surface, n_in: vec3<f32>, geo: vec3<f32>, p_frame: vec3<f32>) -> Weathered {
-  return weather_surface_at(s_in, n_in, geo, p_frame, 0.5, 1.0, WEATHER_STANDS);
 }
 
 // What the depth-normal prepass writes of the weather: the gloss, metalness
@@ -384,12 +419,4 @@ fn weather_grass(s_in: Surface, n_in: vec3<f32>, p_frame: vec3<f32>, t: f32) -> 
     o.s.f0 = mix(o.s.f0, vec3<f32>(0.04), buried);
   }
   return o;
-}
-
-// How much lying snow weighs a blade down at `p_frame`, 0..1 (grass
-// droop): the snow's cover where the sky reaches.
-fn weather_snow_weight(p_frame: vec3<f32>) -> f32 {
-  let w = frame.weather.z;
-  if (w <= 0.0) { return 0.0; }
-  return smoothstep(0.0, 0.6, w) * weather_open(p_frame, vec3<f32>(0.0, 1.0, 0.0));
 }

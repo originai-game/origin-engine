@@ -14,8 +14,10 @@ impl Renderer {
 
     /// The environment maps, texture arrays and palettes the scene added,
     /// refilled or removed since the last frame: each slot whose revision
-    /// moved is uploaded again, or freed when the scene removed it.
-    fn sync_assets(&mut self, scene: &RenderScene) -> Result<(), RenderError> {
+    /// moved is uploaded again, or freed when the scene removed it. Answers
+    /// the bytes uploaded, which the frame's texture budget counts.
+    fn sync_assets(&mut self, scene: &RenderScene) -> Result<u64, RenderError> {
+        let mut uploaded = 0u64;
         let revisions = scene.environment_map_revisions();
         for (i, &revision) in revisions.iter().enumerate() {
             let fresh = i >= self.cache.environment_maps.len();
@@ -56,6 +58,7 @@ impl Renderer {
             } else {
                 None
             };
+            uploaded += gpu.as_ref().map_or(0, |m| m.bytes);
             if fresh {
                 self.cache.environment_maps.push(gpu);
                 self.cache.environment_map_revisions.push(revision);
@@ -83,6 +86,7 @@ impl Renderer {
                 let mut gpu =
                     texture_array::upload(&self.device, &self.queue, data, info).map_err(bad)?;
                 gpu.generation = generation;
+                uploaded += gpu.info.bytes;
                 Some(gpu)
             } else {
                 None
@@ -124,7 +128,7 @@ impl Renderer {
                 self.cache.palette_revisions[i] = revision;
             }
         }
-        Ok(())
+        Ok(uploaded)
     }
 
     /// GPU bytes of the scene's environment maps, texture arrays, palettes
@@ -211,52 +215,29 @@ impl Renderer {
             let module = shader(&self.device, "shadow (material shader)", shadow);
             self.cache.shadow_shaders.push(module);
         }
+        // Skins and blendshapes of slots the scene changed (removed, filled
+        // again, given morph targets), checked before `refresh_meshes`
+        // records their revisions: a bad one fails again next frame.
+        let mut morphs_moved = false;
+        for i in 0..self.cache.meshes.len() {
+            if self.cache.meshes[i].revision != scene.mesh_revisions()[i] {
+                let source = skin_source(scene, i)?;
+                morphs_moved |= self.set_skin(scene, i, source.as_deref());
+            }
+        }
         self.refresh_meshes(scene);
+        // What this frame uploads, counted against the texture budget: the
+        // meshes added since the last frame, then the other assets'.
+        let mut uploaded = 0u64;
         for index in self.cache.meshes.len()..scene.meshes().len() {
             let mesh = &scene.meshes()[index];
-            let n = mesh.vertices.len();
-            // Checked before anything joins the cache: `meshes`, `morph_ranges`
-            // and `skins` stay the same length, and a bad mesh fails again
+            // Checked before anything joins the cache: `meshes`, `skins` and
+            // `joint_boxes` stay the same length, and a bad mesh fails again
             // next frame instead of shifting its neighbours' entries.
-            let morph = scene.morphs()[index].as_ref();
-            if let Some(m) = morph {
-                let targets = m.positions.len();
-                let bad = targets == 0
-                    || targets > MAX_MORPH_TARGETS
-                    || m.positions.iter().any(|t| t.len() != n)
-                    || m.normals
-                        .as_ref()
-                        .is_some_and(|ns| ns.len() != targets || ns.iter().any(|t| t.len() != n));
-                if bad {
-                    return Err(RenderError::InvalidData(format!(
-                        "mesh {index}: {targets} morph targets (1 to {MAX_MORPH_TARGETS}, one delta per vertex each, {n} vertices)"
-                    )));
-                }
-            }
-            // A morphed mesh without a skin: all-zero weights (bind pose).
-            let zero_skin;
-            let source = match &scene.skins()[index] {
-                None if morph.is_some() => {
-                    zero_skin = SkinData {
-                        joints: vec![[0; 4]; n],
-                        weights: vec![[0.0; 4]; n],
-                    };
-                    Some(&zero_skin)
-                }
-                other => other.as_ref(),
-            };
-            if let Some(skin) = source
-                && (skin.joints.len() != n || skin.weights.len() != n)
-            {
-                return Err(RenderError::InvalidData(format!(
-                    "mesh {index}: a skin of {} joints and {} weights for {n} vertices",
-                    skin.joints.len(),
-                    skin.weights.len()
-                )));
-            }
+            let source = skin_source(scene, index)?;
             let compact = scene.mesh_encodings()[index] == VertexEncoding::Compact
                 && source.is_none()
-                && morph.is_none();
+                && scene.morphs()[index].is_none();
             let mut gpu = match scene.mesh_surfaces[index] {
                 Some(kind) => self.upload_surface(
                     mesh,
@@ -266,54 +247,26 @@ impl Renderer {
                 None => self.upload_mesh(mesh, compact, self.pools_vertices(scene, index)),
             };
             gpu.revision = scene.mesh_revisions()[index];
+            uploaded += mesh_upload_bytes(&gpu);
             self.cache.meshes.push(gpu);
-            let mut range = (0u32, 0u32);
-            if let Some(m) = morph {
-                range = (self.cache.morph_data_len, m.positions.len() as u32);
-                self.cache.morph_data_len += packed_morph_len(m, n) as u32;
-                self.cache.morphs_dirty = true;
-            }
-            self.cache.morph_ranges.push(range);
-            let skin = match source {
-                None => None,
-                Some(skin) => {
-                    let data: Vec<skin::SkinVertex> = skin
-                        .joints
-                        .iter()
-                        .zip(&skin.weights)
-                        .map(|(&joints, &weights)| skin::SkinVertex { joints, weights })
-                        .collect();
-                    let mut bytes = bytemuck::cast_slice(&data).to_vec();
-                    if bytes.is_empty() {
-                        bytes = vec![0u8; 24];
-                    }
-                    Some(crate::buffer_init(
-                        &self.device,
-                        &self.queue,
-                        &wgpu::util::BufferInitDescriptor {
-                            label: Some("skin"),
-                            contents: &bytes,
-                            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
-                        },
-                    ))
-                }
-            };
-            self.cache.skins.push(skin);
-            self.cache.joint_boxes.push(
-                scene.skins()[index]
-                    .as_ref()
-                    .map(|k| {
-                        let positions: Vec<[f32; 3]> =
-                            mesh.vertices.iter().map(|v| v.position).collect();
-                        skin::joint_boxes(&positions, k)
-                    })
-                    .unwrap_or_default(),
-            );
+            self.cache.skins.push(None);
+            self.cache.joint_boxes.push(Vec::new());
+            morphs_moved |= self.set_skin(scene, index, source.as_deref());
+        }
+        // Every morphed mesh's deltas sit after the previous one's, so a
+        // change to one moves those after it.
+        if morphs_moved {
+            let (ranges, len) = morph_layout(scene);
+            self.cache.morph_ranges = ranges;
+            self.cache.morph_data_len = len;
+            self.cache.morphs_dirty = true;
+        } else {
+            self.cache.morph_ranges.resize(scene.meshes().len(), (0, 0));
         }
         self.sync_meshlet_pool(scene);
         // Every simulation surface is uploaded, new ones too.
         self.refresh_visual(scene);
-        self.sync_assets(scene)?;
+        uploaded += self.sync_assets(scene)?;
         let revisions = scene.lut_revisions();
         for (i, &revision) in revisions.iter().enumerate() {
             let fresh = i >= self.cache.luts.len();
@@ -337,12 +290,20 @@ impl Renderer {
                 self.cache.lut_revisions[i] = revision;
             }
         }
-        let upload_budget = if self.uploads_whole {
+        // Only a display frame defers: a capture, a scripted or recorded
+        // frame (`SceneFrame::display` false) uploads every texture it
+        // draws, so its bytes never depend on how earlier frames were paced.
+        let upload_budget = if self.uploads_whole || self.capturing || !scene.frame.display {
             0
         } else {
             UPLOAD_BUDGET.load(std::sync::atomic::Ordering::Relaxed)
         };
-        let mut uploaded = 0u64;
+        // Whether a texture was uploaded this frame: the first always is,
+        // whatever the meshes and other assets took.
+        let mut textured = false;
+        let over = |uploaded: u64, bytes: u64, textured: bool| {
+            upload_budget > 0 && bytes > 0 && textured && uploaded + bytes > upload_budget
+        };
         if self.cache.textures.len() < scene.texture_count() {
             // Every texture is checked before any is recorded: an error
             // never drops an encoder holding earlier textures' mip passes.
@@ -365,14 +326,11 @@ impl Renderer {
                 } else {
                     0
                 };
-                let defer = upload_budget > 0
-                    && bytes > 0
-                    && uploaded > 0
-                    && uploaded + bytes > upload_budget;
-                let (gpu, revision) = if defer {
+                let (gpu, revision) = if over(uploaded, bytes, textured) {
                     (self.stand_in(source, &mut encoder), DEFERRED_REVISION)
                 } else {
                     uploaded += bytes;
+                    textured |= bytes > 0;
                     (
                         self.texture_for(scene, index, &mut encoder)?,
                         scene.texture_revisions()[index],
@@ -405,7 +363,7 @@ impl Renderer {
                 return true;
             };
             let bytes = u64::from(w) * u64::from(h) * 4;
-            if upload_budget > 0 && uploaded > 0 && uploaded + bytes > upload_budget {
+            if over(uploaded, bytes, textured) {
                 return false;
             }
             let gpu = &mut self.cache.textures[i];
@@ -430,6 +388,7 @@ impl Renderer {
                 },
             );
             uploaded += bytes;
+            textured |= bytes > 0;
             // Conservative bounds remain correct after either clearing or
             // filling texels, without a full-image CPU alpha scan.
             gpu.alpha_bounds = [0.0, 0.0, 1.0, 1.0];
@@ -446,8 +405,9 @@ impl Renderer {
                 } else {
                     0
                 };
-                if bytes == 0 || uploaded == 0 || uploaded + bytes <= upload_budget {
+                if !over(uploaded, bytes, textured) {
                     uploaded += bytes;
+                    textured |= bytes > 0;
                     kept.push(i);
                 }
             }
@@ -486,45 +446,16 @@ impl Renderer {
                 bt.mark_dirty();
             }
         }
-        // Stream textures' new frames, written in place (no rebinding). A
-        // texture uploaded again (its slot replaced) takes its frame again.
+        // Stream textures' new pictures, converted in place (no rebinding).
+        // A texture uploaded again (its slot replaced) takes its picture
+        // again.
         for &index in &replaced {
             self.cache.stream_serials.remove(&index);
+            self.cache.stream_planes.remove(&index);
             #[cfg(target_arch = "wasm32")]
             self.cache.stream_staging.remove(&index);
         }
-        for (&index, (serial, rgba)) in scene.stream_frames() {
-            if self.cache.stream_serials.get(&index) == Some(serial) {
-                continue;
-            }
-            let Ok(TextureSource::Target(t)) = scene.texture_source(index) else {
-                continue;
-            };
-            let Some(gpu) = self.cache.textures.get(index) else {
-                continue;
-            };
-            crate::traffic::write_texture(
-                &self.queue,
-                wgpu::TexelCopyTextureInfo {
-                    texture: gpu.view.texture(),
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                rgba,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(t.width * 4),
-                    rows_per_image: Some(t.height),
-                },
-                wgpu::Extent3d {
-                    width: t.width,
-                    height: t.height,
-                    depth_or_array_layers: 1,
-                },
-            );
-            self.cache.stream_serials.insert(index, *serial);
-        }
+        self.convert_stream_planes(scene);
         #[cfg(target_arch = "wasm32")]
         self.copy_stream_frames(scene);
         // A pack holding a replaced texture is made again with its materials.
@@ -543,8 +474,20 @@ impl Renderer {
         };
         // The scene's material style: every lit material takes it where it
         // leaves a field at its default, so a change restyles them all.
-        let restyle = self.cache.material_style != scene.look.stylise.material;
+        let mut restyle = self.cache.material_style != scene.look.stylise.material;
         self.cache.material_style = scene.look.stylise.material;
+        // The quality's anisotropy: a new materials' sampler, which every
+        // material's group (and the bindless one) binds.
+        let anisotropy = scene.frame.quality.anisotropy(self.info.sprite_anisotropy);
+        if anisotropy != self.material_anisotropy {
+            self.material_anisotropy = anisotropy;
+            self.material_sampler =
+                crate::renderer::init::material_sampler(&self.device, anisotropy);
+            if let Some(bt) = &mut self.lit.bindless {
+                bt.mark_dirty();
+            }
+            restyle = true;
+        }
         // Every material as it was and its uniform up to date: nothing to do
         // (a pass over thousands of materials costs most of a millisecond
         // on the web, engine s96).
@@ -977,8 +920,409 @@ impl Renderer {
     }
 }
 
+/// A stream texture's planes on the GPU ([`RenderScene::write_stream_planes`]):
+/// Y, U and V as R8 textures of its picture's size, the conversion's
+/// uniform (matrix and packed alpha) and their bind group.
+pub(crate) struct YuvPlanes {
+    size: (u32, u32),
+    planes: [wgpu::Texture; 3],
+    uniform: wgpu::Buffer,
+    group: wgpu::BindGroup,
+}
+
+impl Renderer {
+    /// Each stream texture's new picture: its three planes written to
+    /// their R8 textures (1.5 bytes a pixel), then converted into the
+    /// stream texture by one full-screen draw (`video_yuv.wgsl`), every
+    /// stream's in one submission before the frame draws.
+    fn convert_stream_planes(&mut self, scene: &RenderScene) {
+        let mut encoder: Option<wgpu::CommandEncoder> = None;
+        for (&index, (serial, picture)) in scene.stream_frames() {
+            if self.cache.stream_serials.get(&index) == Some(serial) {
+                continue;
+            }
+            let (Some(planes), Some(gpu)) = (picture.planes(), self.cache.textures.get(index))
+            else {
+                continue;
+            };
+            let target = gpu.view.clone();
+            let (w, h) = (picture.width, picture.height);
+            let sizes = [
+                (w, h),
+                (w.div_ceil(2), h.div_ceil(2)),
+                (w.div_ceil(2), h.div_ceil(2)),
+            ];
+            self.yuv_planes(index, (w, h));
+            let (Some((pipeline, _)), Some(staged)) = (
+                self.cache.stream_yuv.as_ref(),
+                self.cache.stream_planes.get(&index),
+            ) else {
+                continue;
+            };
+            for ((texture, bytes), (pw, ph)) in staged.planes.iter().zip(planes).zip(sizes) {
+                crate::traffic::write_texture(
+                    &self.queue,
+                    wgpu::TexelCopyTextureInfo {
+                        texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    bytes,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(pw),
+                        rows_per_image: Some(ph),
+                    },
+                    wgpu::Extent3d {
+                        width: pw,
+                        height: ph,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+            let mode = [
+                u32::from(picture.bt601),
+                u32::from(picture.packed_alpha),
+                0,
+                0,
+            ];
+            crate::traffic::write_buffer(
+                &self.queue,
+                &staged.uniform,
+                0,
+                bytemuck::cast_slice(&mode),
+            );
+            let encoder = encoder.get_or_insert_with(|| {
+                self.device
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("video yuv"),
+                    })
+            });
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("video yuv"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &staged.group, &[]);
+            pass.draw(0..3, 0..1);
+            drop(pass);
+            self.cache.stream_serials.insert(index, *serial);
+        }
+        if let Some(encoder) = encoder {
+            self.queue.submit(Some(encoder.finish()));
+        }
+    }
+
+    /// Stream texture `index`'s planes for a picture of `size`, made (with
+    /// the conversion's pipeline, on the first) or made again for a new
+    /// size.
+    fn yuv_planes(&mut self, index: usize, size: (u32, u32)) {
+        if self.cache.stream_yuv.is_none() {
+            let module = crate::gpu::shader_module(
+                &self.device,
+                wgpu::ShaderModuleDescriptor {
+                    label: Some("video yuv"),
+                    source: wgpu::ShaderSource::Wgsl(crate::gpu::video::yuv_source().into()),
+                },
+            );
+            let plane = |binding: u32| wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            };
+            let layout = self
+                .device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("video yuv"),
+                    entries: &[
+                        plane(0),
+                        plane(1),
+                        plane(2),
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 3,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Buffer {
+                                ty: wgpu::BufferBindingType::Uniform,
+                                has_dynamic_offset: false,
+                                min_binding_size: None,
+                            },
+                            count: None,
+                        },
+                    ],
+                });
+            let pl = self
+                .device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("video yuv"),
+                    bind_group_layouts: &[Some(&layout)],
+                    immediate_size: 0,
+                });
+            let pipeline = crate::traffic::create_render_pipeline(
+                &self.device,
+                &wgpu::RenderPipelineDescriptor {
+                    label: Some("video yuv"),
+                    layout: Some(&pl),
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some("vs"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    primitive: Default::default(),
+                    depth_stencil: None,
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some("fs"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: crate::pipeline_cache::of(&self.device).as_ref(),
+                },
+            );
+            self.cache.stream_yuv = Some((pipeline, layout));
+        }
+        if self
+            .cache
+            .stream_planes
+            .get(&index)
+            .is_some_and(|p| p.size != size)
+        {
+            self.cache.stream_planes.remove(&index);
+        }
+        let (_, layout) = self.cache.stream_yuv.as_ref().expect("made above");
+        let device = &self.device;
+        self.cache.stream_planes.entry(index).or_insert_with(|| {
+            let (w, h) = size;
+            let plane = |width: u32, height: u32| {
+                device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("video plane"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::R8Unorm,
+                    usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                })
+            };
+            let planes = [
+                plane(w, h),
+                plane(w.div_ceil(2), h.div_ceil(2)),
+                plane(w.div_ceil(2), h.div_ceil(2)),
+            ];
+            let uniform = crate::traffic::create_buffer(
+                device,
+                &wgpu::BufferDescriptor {
+                    label: Some("video yuv"),
+                    size: 16,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                },
+            );
+            let views = planes
+                .each_ref()
+                .map(|t| t.create_view(&Default::default()));
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("video yuv"),
+                layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&views[0]),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&views[1]),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(&views[2]),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: uniform.as_entire_binding(),
+                    },
+                ],
+            });
+            YuvPlanes {
+                size,
+                planes,
+                uniform,
+                group,
+            }
+        });
+    }
+}
+
+/// The bytes a mesh's upload wrote: its own vertex buffers (its range of
+/// the meshlet pool's), the compact vertices and the indices.
+fn mesh_upload_bytes(gpu: &GpuMesh) -> u64 {
+    let vertices = match gpu.pooled {
+        Some((_, bytes)) => bytes,
+        None if gpu.full => gpu.vertices.size(),
+        None => 0,
+    };
+    let positions = if gpu.has_positions {
+        gpu.positions.size()
+    } else {
+        0
+    };
+    let compact = gpu.compact.as_ref().map_or(0, |(b, _)| b.size());
+    vertices + positions + compact + gpu.indices.size()
+}
+
+/// The skin a mesh draws with: its own, all-zero weights for a morphed
+/// mesh without one (its bind pose), none for a plain mesh. An error for a
+/// skin or morph targets that do not fit its vertices.
+fn skin_source(
+    scene: &RenderScene,
+    index: usize,
+) -> Result<Option<std::borrow::Cow<'_, SkinData>>, RenderError> {
+    let n = scene.meshes()[index].vertices.len();
+    let morph = scene.morphs()[index].as_ref();
+    if let Some(m) = morph {
+        let targets = m.positions.len();
+        let bad = targets == 0
+            || targets > MAX_MORPH_TARGETS
+            || m.positions.iter().any(|t| t.len() != n)
+            || m.normals
+                .as_ref()
+                .is_some_and(|ns| ns.len() != targets || ns.iter().any(|t| t.len() != n));
+        if bad {
+            return Err(RenderError::InvalidData(format!(
+                "mesh {index}: {targets} morph targets (1 to {MAX_MORPH_TARGETS}, one delta per vertex each, {n} vertices)"
+            )));
+        }
+    }
+    let source = match &scene.skins()[index] {
+        None if morph.is_some() => Some(std::borrow::Cow::Owned(SkinData {
+            joints: vec![[0; 4]; n],
+            weights: vec![[0.0; 4]; n],
+        })),
+        other => other.as_ref().map(std::borrow::Cow::Borrowed),
+    };
+    if let Some(skin) = &source
+        && (skin.joints.len() != n || skin.weights.len() != n)
+    {
+        return Err(RenderError::InvalidData(format!(
+            "mesh {index}: a skin of {} joints and {} weights for {n} vertices",
+            skin.joints.len(),
+            skin.weights.len()
+        )));
+    }
+    Ok(source)
+}
+
+impl Renderer {
+    /// Uploads mesh `index`'s joints and weights ([`skin_source`]; its old
+    /// buffer is dropped) and its joint boxes. Whether the morph storage's
+    /// layout moved: the mesh has blendshape targets, or had some.
+    fn set_skin(&mut self, scene: &RenderScene, index: usize, source: Option<&SkinData>) -> bool {
+        self.cache.skins[index] = source.map(|skin| {
+            let data: Vec<skin::SkinVertex> = skin
+                .joints
+                .iter()
+                .zip(&skin.weights)
+                .map(|(&joints, &weights)| skin::SkinVertex { joints, weights })
+                .collect();
+            let mut bytes = bytemuck::cast_slice(&data).to_vec();
+            if bytes.is_empty() {
+                bytes = vec![0u8; 24];
+            }
+            crate::buffer_init(
+                &self.device,
+                &self.queue,
+                &wgpu::util::BufferInitDescriptor {
+                    label: Some("skin"),
+                    contents: &bytes,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
+                },
+            )
+        });
+        self.cache.joint_boxes[index] = scene.skins()[index]
+            .as_ref()
+            .map(|k| {
+                let positions: Vec<[f32; 3]> = scene.meshes()[index]
+                    .vertices
+                    .iter()
+                    .map(|v| v.position)
+                    .collect();
+                skin::joint_boxes(&positions, k)
+            })
+            .unwrap_or_default();
+        scene.morphs()[index].is_some()
+            || self
+                .cache
+                .morph_ranges
+                .get(index)
+                .is_some_and(|&(_, targets)| targets > 0)
+    }
+}
+
+/// The scene's morphed meshes in the order their deltas are packed, with
+/// each one's vertex count.
+fn scene_morphs(scene: &RenderScene) -> impl Iterator<Item = (usize, &MorphTargets, usize)> {
+    scene
+        .morphs()
+        .iter()
+        .enumerate()
+        .filter_map(|(i, m)| Some((i, m.as_ref()?, scene.meshes()[i].vertices.len())))
+}
+
+/// Each mesh's (first delta, targets) in the morph storage
+/// [`pack_scene_morphs`] writes, and the storage's length in `vec4`s.
+pub(crate) fn morph_layout(scene: &RenderScene) -> (Vec<(u32, u32)>, u32) {
+    let mut ranges = vec![(0, 0); scene.meshes().len()];
+    let mut len = 0u32;
+    for (i, m, n) in scene_morphs(scene) {
+        ranges[i] = (len, m.positions.len() as u32);
+        len += packed_morph_len(m, n) as u32;
+    }
+    (ranges, len)
+}
+
+/// Every morphed mesh's deltas ([`pack_morphs`]) at its [`morph_layout`]
+/// range.
+pub(crate) fn pack_scene_morphs(scene: &RenderScene, len: u32) -> Vec<[f32; 4]> {
+    let mut out = Vec::with_capacity(len as usize);
+    for (_, m, n) in scene_morphs(scene) {
+        pack_morphs(m, n, &mut out);
+    }
+    debug_assert_eq!(out.len(), len as usize);
+    out
+}
+
 /// Number of `vec4` entries [`pack_morphs`] appends for `m`.
-pub(crate) fn packed_morph_len(m: &MorphTargets, vertices: usize) -> usize {
+fn packed_morph_len(m: &MorphTargets, vertices: usize) -> usize {
     let mut len = vertices;
     for v in 0..vertices {
         for (t, positions) in m.positions.iter().enumerate() {
@@ -996,7 +1340,7 @@ pub(crate) fn packed_morph_len(m: &MorphTargets, vertices: usize) -> usize {
 /// (`skin.rs`, the palette buffer's layout): `vertices` headers (first
 /// entry, entries), then each vertex's entries for the targets that move
 /// it, (position delta, target) and (normal delta, 0).
-pub(crate) fn pack_morphs(m: &MorphTargets, vertices: usize, out: &mut Vec<[f32; 4]>) {
+fn pack_morphs(m: &MorphTargets, vertices: usize, out: &mut Vec<[f32; 4]>) {
     let base = out.len();
     out.resize(base + vertices, [0.0; 4]);
     for v in 0..vertices {
@@ -1010,5 +1354,42 @@ pub(crate) fn pack_morphs(m: &MorphTargets, vertices: usize, out: &mut Vec<[f32;
             }
         }
         out[base + v] = [first as f32, ((out.len() - first) / 2) as f32, 0.0, 0.0];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A released morphed mesh leaves the packed storage, and the meshes
+    /// after it are found where their deltas now are.
+    #[test]
+    fn morph_layout_follows_released_meshes() {
+        let mut scene = RenderScene::new();
+        let morphed = |scene: &mut RenderScene, lift: f32| {
+            let mesh = crate::shapes::plane(1.0, 1.0);
+            let n = mesh.vertices.len();
+            let h = scene.add_mesh(mesh);
+            let targets = MorphTargets {
+                positions: vec![vec![Vec3::Y * lift; n]],
+                normals: None,
+            };
+            assert!(scene.set_morph_targets(h, targets));
+            h
+        };
+        let first = morphed(&mut scene, 1.0);
+        let second = morphed(&mut scene, 2.0);
+        assert!(scene.remove_mesh(first));
+        let third = morphed(&mut scene, 3.0);
+        assert_eq!(third.index(), first.index(), "the released slot is reused");
+        let (ranges, len) = morph_layout(&scene);
+        let packed = pack_scene_morphs(&scene, len);
+        for (h, lift) in [(second, 2.0), (third, 3.0)] {
+            let (first_delta, targets) = ranges[h.index()];
+            assert_eq!(targets, 1);
+            let [entry, count, ..] = packed[first_delta as usize];
+            assert_eq!(count, 1.0);
+            assert_eq!(packed[entry as usize][1], lift);
+        }
     }
 }

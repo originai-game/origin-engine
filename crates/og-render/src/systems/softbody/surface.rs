@@ -136,6 +136,13 @@ pub(crate) struct SurfaceMesh {
     level: u32,
     pub(crate) previous: wgpu::Buffer,
     initialized: std::cell::Cell<bool>,
+    /// `source` has changed since the last refinement ([`SurfaceMesh::update`]).
+    changed: std::cell::Cell<bool>,
+    /// `previous` holds what `output` holds: the surface is still.
+    still: std::cell::Cell<bool>,
+    /// A change was left unrefined while nothing drew the surface:
+    /// `previous` is not last frame's.
+    missed: std::cell::Cell<bool>,
     /// The GPU simulation writing `source` (a visual body), if it is one.
     pub(crate) visual: Option<crate::visual_sim::VisualMesh>,
 }
@@ -262,20 +269,42 @@ impl SurfacePipelines {
             level,
             previous,
             initialized: std::cell::Cell::new(false),
+            changed: std::cell::Cell::new(true),
+            still: std::cell::Cell::new(false),
+            missed: std::cell::Cell::new(false),
             visual: None,
             vertices: mesh.vertices.len() as u32,
             triangles: mesh.indices.len() as u32 / 3,
         }
     }
 
+    /// Refines `mesh` into `output` when its source changed (a visual
+    /// body's GPU simulation writes it every frame) and the frame draws it
+    /// (`drawn`). An unchanged surface is left as it is, its previous
+    /// vertices made its current ones once (no motion); a change while
+    /// nothing draws it waits for a frame that does, which starts its
+    /// motion afresh.
     pub(crate) fn encode(
         &self,
         encoder: &mut crate::Encoder,
         mesh: &SurfaceMesh,
         output: &wgpu::Buffer,
         reset: bool,
+        drawn: bool,
     ) {
-        let history = mesh.initialized.get() && !reset;
+        let changed = !mesh.initialized.get() || mesh.changed.get() || mesh.visual.is_some();
+        if !drawn {
+            mesh.missed.set(mesh.missed.get() || changed);
+            return;
+        }
+        if !changed {
+            if !mesh.still.get() {
+                encoder.copy_buffer_to_buffer(output, 0, &mesh.previous, 0, output.size());
+                mesh.still.set(true);
+            }
+            return;
+        }
+        let history = mesh.initialized.get() && !reset && !mesh.missed.get();
         if history {
             encoder.copy_buffer_to_buffer(output, 0, &mesh.previous, 0, output.size());
         }
@@ -298,6 +327,9 @@ impl SurfacePipelines {
             encoder.copy_buffer_to_buffer(output, 0, &mesh.previous, 0, output.size());
         }
         mesh.initialized.set(true);
+        mesh.changed.set(false);
+        mesh.still.set(!history);
+        mesh.missed.set(false);
     }
 }
 
@@ -310,6 +342,7 @@ impl SurfaceMesh {
 
     pub(crate) fn update(&self, queue: &wgpu::Queue, mesh: &MeshData) {
         crate::traffic::write_buffer(queue, &self.source, 0, bytemuck::cast_slice(&mesh.vertices));
+        self.changed.set(true);
     }
 
     pub(crate) fn bytes(&self) -> u64 {

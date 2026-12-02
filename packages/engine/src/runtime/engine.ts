@@ -5,7 +5,7 @@ import type { A11yUpdate } from "../web/a11y.ts";
 import { type PlatformAnswer, type PlatformCall, type PlatformHost, type PlatformLink, type PlatformNotice, noPlatform } from "../platform-local.ts";
 import { type ServerAnswer, type ServerCall, type ServerHost, type ServerLink, type ServerNoticePayload, noServer } from "../server-host.ts";
 import { type GameToken, callbacks, conditions, engineGames, engineRoots, gameHandles, hookEntries, systems } from "./declare.ts";
-import { abi } from "./host.ts";
+import { abi, registeringUi } from "./host.ts";
 import { checkedProbe } from "./probe-params.ts";
 import { dirtyRecords, flushRecords, forgetRecords } from "./resources.ts";
 import { type CursorImage, type Result, refused } from "./result.ts";
@@ -77,9 +77,7 @@ function dispatchCall(kind: number, engine: number, id: number, query: number, t
     learnBuild(engine);
     if (kind === DISPATCH_UI) {
       const errors: string[] = [];
-      const outerRegistration = rt.uiRegistrationErrors;
-      rt.uiRegistrationErrors = errors;
-      try {
+      return registeringUi(errors, () => {
         // "flow": project.ts's `flow`, drawn by the built-in FlowScreen under the game's own UI
         // (a bundle of a project with the line holds it: node/build.ts).
         const result = uiReactor(world).registerPresentation(() => {
@@ -94,7 +92,7 @@ function dispatchCall(kind: number, engine: number, id: number, query: number, t
         });
         if (!result.ok) errors.push(result.reason);
         return errors.length > 0 ? refused(errors.join("\n")) : { ok: true, value: null };
-      } finally { rt.uiRegistrationErrors = outerRegistration; }
+      });
     }
     if (kind === DISPATCH_SYSTEM) {
       const system = systems.get(id);

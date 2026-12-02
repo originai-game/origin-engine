@@ -481,6 +481,9 @@ impl Next {
         // an empty tree draws it.
         let cover = self.cover.take();
         if cover.is_none() && self.tree.is_none() {
+            // The atlas's frame passes without a UI too: world and overlay
+            // text's plots age by it.
+            atlas.advance();
             return warnings;
         }
         self.build(engine, now);
@@ -493,6 +496,7 @@ impl Next {
         let frame = frame_of(engine);
         self.unit = frame.unit.max(1.0);
         let Some(tree) = &mut self.tree else {
+            atlas.advance();
             return warnings;
         };
         // A texture loaded, replaced or resized in place (a streamed video's
@@ -723,8 +727,8 @@ impl Next {
         atlas.advance();
         let t2 = now();
         if painted {
-            // The tree paints its items afresh each time: the overlay takes
-            // them, and the tree reuses the old ones' capacity.
+            // The tree's paint is a copy of the one it keeps: the overlay
+            // takes it, and the tree reuses the old one's capacity.
             // Numbered here: after `widgets::emit` swaps, `self.paint` is
             // the scene's older arena, whose generation is behind.
             self.generation += 1;

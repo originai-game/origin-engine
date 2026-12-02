@@ -5,19 +5,22 @@
 //! `clouds` (`fs_clouds_resolve`, clouds.rs `CloudsTemporal`), then copies
 //! `clouds` into the history for the next. The main pass's
 //! sky draws them from there over the sky at the frame's own size
-//! (`fs_sky_look_low`): a march is the sky's whole cost, and a cloud has no
+//! (`fs_sky_look_low`, or over a grounded ground that takes shadows
+//! sky_ground.wgsl `fs_sky_ground`): a march is the sky's whole cost, and a cloud has no
 //! edge a pixel wide. No depth test spares the march a covered pixel as the
 //! sky's own draw's did, so in a frame with a prepass it reads the frame's view depth
-//! and skips the texels only covered pixels read (`clouds_covered`). The live sky's faces, the probes, the mirrors and the
-//! views march at their own pixels.
+//! and skips the texels only covered pixels read (`clouds_covered`). Every tier draws it: a device that draws into one
+//! colour target at a time draws each march and resolve twice, once into the colour and once into the depth
+//! (clouds.rs `CloudsDraw`). The live sky's faces, the probes, the mirrors and the views march at their own pixels.
 
 use super::*;
 
 pub(super) struct CloudsPass;
 
 impl CloudsPass {
-    /// Clouds are a layer over any background, except when no sky draws
-    /// (camera plate, flat colour) or a grounded sky draws clouds at full res.
+    /// Clouds are a layer over any background, a grounded one's too
+    /// (sky_ground.wgsl reads them as the sky does), except when no sky
+    /// draws (camera plate, flat colour).
     pub(super) fn runs(scene: &RenderScene) -> bool {
         scene.atmosphere.clouds.is_some()
             && !scene.frame.plate.is_some_and(|p| p.active())
@@ -25,9 +28,7 @@ impl CloudsPass {
                 .frame
                 .plate_over
                 .is_some_and(|p| p.active() && p.is_opaque_cover())
-            && !matches!(scene.lighting.environment.background, Background::Color(_))
-            && !(matches!(scene.lighting.environment.background, Background::Sky)
-                && ground_heights::wanted(scene))
+            && !matches!(scene.lighting.background(), Background::Color(_))
     }
 }
 
@@ -35,7 +36,7 @@ impl Pass for CloudsPass {
     const DESC: PassDesc = PassDesc {
         pass: FramePass::Clouds,
         name: "clouds",
-        needs: Caps::MRT,
+        needs: Caps::NONE,
     };
     type State = crate::clouds::CloudsLow;
     type Frame = ();
@@ -88,59 +89,70 @@ impl Pass for CloudsPass {
         let quarter_depth = r.graph.view("clouds.quarter_depth");
         let (history, history_view) = t.history();
         let (history_depth, history_depth_view) = t.history_depth();
+        // Into the colour and the depth: in one pass with a pipeline that writes both, or one pass a target with a
+        // pipeline for each (clouds.rs `CloudsDraw`).
         let draw = |cx: &mut EncodeCx<'_, 'f>,
                     color_view: &wgpu::TextureView,
                     depth_view: &wgpu::TextureView,
-                    pipeline: &wgpu::RenderPipeline,
+                    pipelines: &[&wgpu::RenderPipeline],
                     bind_sky: bool,
                     group: &wgpu::BindGroup,
                     label: &str| {
-            let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some(label),
-                color_attachments: &[
-                    Some(wgpu::RenderPassColorAttachment {
-                        view: color_view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            // Every pixel is drawn.
-                            load: wgpu::LoadOp::Clear(wgpu::Color {
-                                r: 0.0,
-                                g: 0.0,
-                                b: 0.0,
-                                a: 1.0,
-                            }),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    }),
-                    Some(wgpu::RenderPassColorAttachment {
-                        view: depth_view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color {
-                                r: 0.0,
-                                g: -1.0,
-                                b: 0.0,
-                                a: 0.0,
-                            }),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    }),
-                ],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
+            // Every pixel is drawn.
+            let attachments = [
+                (
+                    color_view,
+                    wgpu::Color {
+                        r: 0.0,
+                        g: 0.0,
+                        b: 0.0,
+                        a: 1.0,
+                    },
+                ),
+                (
+                    depth_view,
+                    wgpu::Color {
+                        r: 0.0,
+                        g: -1.0,
+                        b: 0.0,
+                        a: 0.0,
+                    },
+                ),
+            ]
+            .map(|(view, clear)| {
+                Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(clear),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })
             });
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, cx.frame_bind_group, &[]);
-            if bind_sky {
-                pass.set_bind_group(1, cx.sky_group, &[]);
+            for (k, pipeline) in pipelines.iter().enumerate() {
+                let color_attachments = if pipelines.len() == 1 {
+                    &attachments[..]
+                } else {
+                    &attachments[k..=k]
+                };
+                let mut pass = cx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some(label),
+                    color_attachments,
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, cx.frame_bind_group, &[]);
+                if bind_sky {
+                    pass.set_bind_group(1, cx.sky_group, &[]);
+                }
+                pass.set_bind_group(2, group, &[]);
+                pass.draw(0..3, 0..1);
+                cx.stats.draw_calls += 1;
             }
-            pass.set_bind_group(2, group, &[]);
-            pass.draw(0..3, 0..1);
-            cx.stats.draw_calls += 1;
         };
         let (Some(march), Some(resolve)) = (
             if depth.is_some() {
@@ -159,7 +171,7 @@ impl Pass for CloudsPass {
                 cx,
                 quarter,
                 quarter_depth,
-                march,
+                &march,
                 true,
                 march_group,
                 "clouds",
@@ -205,13 +217,21 @@ impl Pass for CloudsPass {
                 cx,
                 target,
                 target_depth,
-                resolve,
+                &resolve,
                 false,
                 resolve_group,
                 "clouds resolve",
             );
         } else {
-            draw(cx, target, target_depth, march, true, march_group, "clouds");
+            draw(
+                cx,
+                target,
+                target_depth,
+                &march,
+                true,
+                march_group,
+                "clouds",
+            );
         }
         // The next frame's color and depth history.
         cx.encoder.copy_texture_to_texture(

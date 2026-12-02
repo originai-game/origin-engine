@@ -1,6 +1,9 @@
 //! The 2D batch: sprites and text as instanced quads, sorted by (layer,
 //! kind, texture) so each run of one texture (or one glyph atlas page) in
-//! one layer is a single instanced draw.
+//! one layer is a single instanced draw. A frame makes the instances once
+//! ([`prepare`]) and every pass that draws them (the main camera, each
+//! view, each probe face) takes ranges of them ([`select`]); the sprite
+//! buffer is written where it changed (`RetainedUpload`).
 
 pub(crate) mod light2d;
 pub(crate) mod sprite_array;
@@ -276,14 +279,14 @@ pub(crate) struct SpriteRun {
     pub tone_mapped: bool,
 }
 
-/// The sorted instances of a frame's sprites and text.
+/// A pass's sorted runs of the frame's sprites and text ([`select`]), over
+/// the frame's one instance buffer.
 pub(crate) struct SpriteFrame {
-    pub instances: Vec<SpriteInstance>,
     pub runs: Vec<SpriteRun>,
     /// Whether some run is untonemapped ([`SpriteRun::tone_mapped`]).
     pub untonemapped: bool,
-    /// Glowing sprites again, after `instances` in the buffer, by texture
-    /// or array (`RunSource::Sprite` or `RunSource::Array`, additive).
+    /// Glowing sprites again, by texture or array (`RunSource::Sprite` or
+    /// `RunSource::Array`, additive).
     pub glow_runs: Vec<SpriteRun>,
     pub sprites: u32,
     pub glyphs: u32,
@@ -308,20 +311,6 @@ pub(crate) struct SpriteFrame {
 /// A pass's billboards and their drop shadows
 /// ([`SpriteFrame::billboards`], [`SpriteFrame::billboard_shadows`]).
 pub(crate) type Billboards = (Vec<(f32, SpriteRun)>, Vec<SpriteRun>);
-
-/// `frame`'s billboards with their instances moved to `base` in the buffer.
-pub(crate) fn billboards_at(frame: &SpriteFrame, base: u32) -> Billboards {
-    let at = |r: &SpriteRun| SpriteRun {
-        source: r.source,
-        first: r.first + base,
-        count: r.count,
-        tone_mapped: r.tone_mapped,
-    };
-    (
-        frame.billboards.iter().map(|(d, r)| (*d, at(r))).collect(),
-        frame.billboard_shadows.iter().map(at).collect(),
-    )
-}
 
 /// The billboards' depths, far first (`Renderer::sort_transparent`).
 pub(crate) fn depths(billboards: &[(f32, SpriteRun)]) -> Vec<f32> {

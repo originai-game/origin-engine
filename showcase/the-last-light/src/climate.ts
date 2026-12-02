@@ -43,6 +43,10 @@ const KINDS = [
 /** og.Weather.change is per unit of intensity: the storm's 1.6 builds or clears in WEATHER_SECONDS. */
 const CHANGE = WEATHER_SECONDS / KINDS[2].intensity;
 
+// The weathers that draw a sheet of cloud, each with its kind.
+const FOUL = ["rain", "storm", "fog", "snow"] as const;
+const SHEET = { rain: "nimbostratus", storm: "cumulonimbus", fog: "stratus", snow: "nimbostratus" } as const;
+
 // What each weather does to the sky, the air and the sea.
 const AIR = [
   /* clear */ { cover: 0.28, cloud: 0.03, grey: 1, haze: 0.00005, mist: 0.00015, veil: 0.08, wind: 4, sea: 6.5, swell: 1.2, chop: 0.55, lightning: 0, warmth: 0, colour: 0 },
@@ -185,12 +189,14 @@ export const Seasons = defineSystem("Seasons", {
   const air = blend(AIR, WEATHERS.map(name => weights[name]!));
 
   const clouds = must(world.resource(og.Clouds));
-  // Rain, storm, fog and snow draw a flat overcast; fair weather heaps
-  // cumulus. The kind turns as soon as the weather does, while the cover is
-  // still a fair-weather one, so the sheet grows out of a thin cover.
-  clouds.kind = weights.clear! < 0.92 ? "stratus" : "cumulus";
-  clouds.coverage = air.cover;
-  clouds.density = air.cloud;
+  // Fair weather heaps cumulus; rain and snow fall from nimbostratus, a
+  // storm from cumulonimbus, and fog sits under stratus. The kind turns as
+  // soon as the weather does, while the cover is still a fair-weather one,
+  // so the sheet grows out of a thin cover.
+  const foul = FOUL.reduce((a, b) => (weights[b]! > weights[a]! ? b : a));
+  clouds.lowKind = weights.clear! < 0.92 ? SHEET[foul] : "cumulus";
+  clouds.lowCoverage = air.cover;
+  clouds.lowDensity = air.cloud;
   clouds.color = rgb(air.grey, air.grey, air.grey);
   const fog = must(world.resource(og.Fog));
   fog.density = air.haze;

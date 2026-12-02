@@ -314,13 +314,13 @@ impl Bundle {
                 .map_err(|_| invalid(&blob, "its `orientation` section is not 4 bytes"))?,
             None => 1,
         };
-        Ok(CookedTexture {
-            id: asset_id(id).to_string(),
+        Ok(CookedTexture::new(
+            asset_id(id).to_string(),
             meta,
             ktx2,
             mips,
             orientation,
-        })
+        ))
     }
 
     /// The parts of a `#sway` texture blob ([`sway_id`]); `None` for a

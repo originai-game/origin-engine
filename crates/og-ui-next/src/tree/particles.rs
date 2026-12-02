@@ -281,6 +281,7 @@ impl Particles {
                 filter: 0,
                 round: 0,
                 blend,
+                alpha: 0,
             };
             match texture {
                 Some(bits) => {

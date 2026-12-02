@@ -24,6 +24,8 @@ pub(super) struct PreGraphInputs<'a> {
     pub prev_joint_matrices: &'a [[[f32; 4]; 4]],
     pub terrain_draws: &'a [terrain::TerrainDraw],
     pub grass_frame: &'a grass::GrassFrame,
+    /// The frame's batches: which simulated surfaces it draws.
+    pub batches: &'a [Batch],
 }
 
 impl Renderer {
@@ -69,6 +71,7 @@ impl Renderer {
             prev_joint_matrices,
             terrain_draws,
             grass_frame,
+            batches,
         }: &PreGraphInputs<'_>,
     ) -> Vec<(String, std::ops::Range<u32>)> {
         match pass {
@@ -147,13 +150,14 @@ impl Renderer {
             }
             FramePass::Surfaces => {
                 if let Some(pipelines) = &self.world.surfaces {
-                    for mesh in &self.cache.meshes {
+                    for (i, mesh) in self.cache.meshes.iter().enumerate() {
                         if let Some(surface) = &mesh.surface {
                             pipelines.encode(
                                 encoder,
                                 surface,
                                 &mesh.vertices,
                                 scene.frame.camera_cut,
+                                batches.iter().any(|b| b.mesh == i),
                             );
                         }
                     }

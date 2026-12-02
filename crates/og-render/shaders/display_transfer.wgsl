@@ -24,19 +24,16 @@ fn fs(v: VsOut) -> @location(0) vec4f {
   }
   p3 = clamp(p3, vec3f(0.0), vec3f(output.z));
   var color = select(P3_TO_SRGB * p3, p3, output.w > 0.5) * output.x;
-  if (output.y > 0.5) {
+  // An 8-bit surface at standard range: the post chain's dither
+  // (fullscreen.wgsl `dither_srgb8`), sRGB-encoded here or by the hardware.
+  let eight_bit = output.z <= 1.01;
+  if (output.y > 1.5 && eight_bit) {
+    color = dither_srgb8(color, v.pos.xy, true);
+  } else if (output.y > 0.5) {
     // Extended sRGB continues the curve below zero, mirrored.
     color = sign(color) * srgb_encode(abs(color));
-    if (output.y > 1.5 && output.z <= 1.01) {
-      let dither = (ign(v.pos.xy) + ign(v.pos.xy + vec2f(17.0, 31.0)) - 1.0) / 255.0;
-      color = clamp(color + vec3f(dither), vec3f(0.0), vec3f(1.0));
-    }
-  } else if (output.y < -0.5 && output.z <= 1.01) {
-    // Hardware sRGB 8-bit surface: dither in perceptual sRGB space before
-    // converting back to linear for hardware sRGB encoding.
-    let enc = srgb_encode(clamp(color, vec3f(0.0), vec3f(1.0)));
-    let dither = (ign(v.pos.xy) + ign(v.pos.xy + vec2f(17.0, 31.0)) - 1.0) / 255.0;
-    color = srgb_decode(clamp(enc + vec3f(dither), vec3f(0.0), vec3f(1.0)));
+  } else if (output.y < -0.5 && eight_bit) {
+    color = dither_srgb8(color, v.pos.xy, false);
   }
   return vec4f(color, 1.0);
 }

@@ -30,7 +30,8 @@ impl PostPasses {
             &self.tonemap,
             &self.meter,
             &self.meter_tonemapped,
-            &self.reduce,
+            &self.reduce[0],
+            &self.reduce[1],
             &self.adapt,
             &self.prefilter,
             &self.down,
@@ -42,6 +43,12 @@ impl PostPasses {
                 .map(|p| p as &dyn crate::deferred::Warm),
         );
         items.extend(self.taa.iter().map(|p| p as &dyn crate::deferred::Warm));
+        items.extend(
+            self.taa_moving
+                .iter()
+                .flatten()
+                .map(|p| p as &dyn crate::deferred::Warm),
+        );
         for entry in FX_PASSES.iter().map(|(e, _)| e).chain([&AO_BLUR_GATHER]) {
             if let Some(p) = self.fx.get(entry) {
                 items.push(p);
@@ -146,11 +153,45 @@ impl PostPasses {
                 // (placeholders without a prepass).
                 layout_entry(6, float_texture(false)),
                 layout_entry(7, float_texture(false)),
-                // The OIT revealage, TAA's reactive mask (oit.rs; white,
-                // nothing transparent, without it).
+                // The reactive target (reactive.rs; black, no history
+                // distrusted, without it).
                 layout_entry(8, float_texture(false)),
                 layout_entry(9, float_texture(false)),
                 layout_entry(10, float_texture(false)),
+                // The previous frame's adapted exposure, TAA's
+                // pre-exposure under auto exposure (taa.wgsl).
+                layout_entry(11, float_texture(false)),
+                // TAAU's moving tiles (black without them).
+                layout_entry(12, float_texture(false)),
+            ],
+        });
+        // TAAU's moving tiles (taa.wgsl `fs_moving_tiles`, `fs_moving_near`):
+        // the depth, the uniform and the depth's sampler, the velocity and
+        // the view depth, and the tiles the second pass reads.
+        let taa_moving_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("taa moving"),
+            entries: &[
+                layout_entry(2, float_texture(false)),
+                layout_entry(4, UNIFORM),
+                layout_entry(
+                    5,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
+                ),
+                layout_entry(6, float_texture(false)),
+                layout_entry(7, float_texture(false)),
+                layout_entry(12, float_texture(false)),
+            ],
+        });
+        // The view depth's resolve (taa.wgsl `fs_resolve_depth`): the
+        // uniform, the velocity, the visible surface's view depth and the
+        // last frame's resolve.
+        let taa_depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("taa depth"),
+            entries: &[
+                layout_entry(4, UNIFORM),
+                layout_entry(6, float_texture(false)),
+                layout_entry(7, float_texture(false)),
+                layout_entry(13, float_texture(false)),
             ],
         });
         let module = |label: &'static str, body: &str| {
@@ -210,33 +251,34 @@ impl PostPasses {
             ],
         });
         let stylise_pl = pipeline_layout("stylise", &stylise_layout);
-        let meter = deferred_fullscreen(
-            device,
-            "meter",
-            &luminance_shader,
-            "fs_meter",
-            &source_pl,
-            LUMINANCE_FORMAT,
-            None,
-        );
-        let meter_tonemapped = deferred_fullscreen(
-            device,
-            "meter tonemapped",
-            &luminance_shader,
-            "fs_meter_tonemapped",
-            &source_pl,
-            LUMINANCE_FORMAT,
-            None,
-        );
-        let reduce = deferred_fullscreen(
-            device,
-            "meter reduce",
-            &luminance_shader,
-            "fs_reduce",
-            &source_pl,
-            LUMINANCE_FORMAT,
-            None,
-        );
+        // The fragment meter (luminance.wgsl): its source, the sampler and
+        // the meters' parameters (exposure_hist.rs `params`).
+        let meter_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("meter"),
+            entries: &[
+                layout_entry(0, float_texture(true)),
+                layout_entry(1, sampler_ty),
+                layout_entry(2, UNIFORM),
+            ],
+        });
+        let meter_pl = pipeline_layout("meter", &meter_layout);
+        let meter_pipeline = |label: &'static str, entry: &'static str| {
+            deferred_fullscreen(
+                device,
+                label,
+                &luminance_shader,
+                entry,
+                &meter_pl,
+                LUMINANCE_FORMAT,
+                None,
+            )
+        };
+        let meter = meter_pipeline("meter", "fs_meter");
+        let meter_tonemapped = meter_pipeline("meter tonemapped", "fs_meter_tonemapped");
+        let reduce = [
+            meter_pipeline("meter bins", "fs_meter_bins"),
+            meter_pipeline("meter window", "fs_meter_window"),
+        ];
         let adapt_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("exposure adapt"),
             entries: &[
@@ -324,41 +366,30 @@ impl PostPasses {
             rgb_hdr_format,
             Some(additive),
         );
-        // Hardware sRGB 8-bit outputs get perceptual 1-LSB IGN dithering in
-        // `fs_srgb_dither`; HDR_FORMAT stays linear (`fs`); non-sRGB 8-bit
-        // outputs (web canvases) encode and dither in `fs_srgb_encode`.
-        let tonemap_entry = if output_format.is_srgb() {
-            "fs_srgb_dither"
-        } else if output_format == HDR_FORMAT {
-            "fs"
-        } else {
-            "fs_srgb_encode"
+        // Into the output: an 8-bit one dithered by a step (sRGB-encoded in
+        // the shader where the hardware does not encode it), a float one
+        // (HDR_FORMAT, the display pass after it) as it is.
+        let tonemap = {
+            let (device, module, layout) = (device.clone(), post_shader.clone(), post_pl.clone());
+            let encode = OutputEncode::of(output_format);
+            Deferred::anywhere(move || {
+                output_pipeline(
+                    &device,
+                    "tonemap",
+                    module.module(),
+                    "fs",
+                    &layout,
+                    output_format,
+                    encode,
+                )
+            })
         };
-        let tonemap = deferred_fullscreen(
-            device,
-            "tonemap",
-            &post_shader,
-            tonemap_entry,
-            &post_pl,
-            output_format,
-            None,
-        );
-        let taa_on = antialias == Antialias::Taa;
-        let taa_shader = taa_on.then(|| module("taa", TAA_WGSL));
+        // SMAA T2x resolves with TAA where the scene is drawn smaller than
+        // the output (`TemporalResolve::of`).
+        let taa_shader = antialias.temporal().then(|| module("taa", TAA_WGSL));
         let taa_pl = pipeline_layout("taa", &taa_layout);
         let taa = taa_shader.as_ref().map(|taa_shader| {
-            deferred_fullscreen(
-                device,
-                "taa",
-                taa_shader,
-                match aa.taa_history {
-                    TaaHistory::Bilinear => "fs",
-                    TaaHistory::CatmullRom => "fs_catmull_rom",
-                },
-                &taa_pl,
-                HDR_FORMAT,
-                None,
-            )
+            deferred_fullscreen(device, "taa", taa_shader, "fs", &taa_pl, HDR_FORMAT, None)
         });
         let taa_fresh = taa_shader.as_ref().map(|taa_shader| {
             deferred_fullscreen(
@@ -371,7 +402,37 @@ impl PostPasses {
                 None,
             )
         });
-        let taa_sharpen = if taa_on {
+        let taa_moving = taa_shader.as_ref().map(|taa_shader| {
+            let pl = pipeline_layout("taa moving", &taa_moving_layout);
+            [
+                (
+                    "taa moving tiles",
+                    "fs_moving_tiles",
+                    wgpu::TextureFormat::R16Float,
+                ),
+                (
+                    "taa moving near",
+                    "fs_moving_near",
+                    wgpu::TextureFormat::R8Unorm,
+                ),
+            ]
+            .map(|(label, entry, format)| {
+                deferred_fullscreen(device, label, taa_shader, entry, &pl, format, None)
+            })
+        });
+        let taa_depth = taa_shader.as_ref().map(|taa_shader| {
+            let pl = pipeline_layout("taa depth", &taa_depth_layout);
+            deferred_fullscreen(
+                device,
+                "taa depth",
+                taa_shader,
+                "fs_resolve_depth",
+                &pl,
+                LINDEPTH_FORMAT,
+                None,
+            )
+        });
+        let taa_sharpen = if antialias == Antialias::Taa {
             aa.taa_sharpen.clamp(0.0, 1.0)
         } else {
             0.0
@@ -502,7 +563,6 @@ impl PostPasses {
                 &[255; 8],
             )
             .create_view(&Default::default());
-        let no_reactive = one_texel(device, queue, wgpu::TextureFormat::Rg8Unorm, &[255, 255]);
         let no_object = one_texel(device, queue, crate::post::OBJECT_FORMAT, &[0; 16]);
         let blue_noise = texture_with_data(
             device,
@@ -511,7 +571,7 @@ impl PostPasses {
             wgpu::TextureFormat::R8Unorm,
             crate::blue_noise::BLUE_NOISE,
         );
-        let chain_format = if hdr[0] > 0.0 { HDR_FORMAT } else { LDR_FORMAT };
+        let exact_chain_format = if hdr[0] > 0.0 { HDR_FORMAT } else { LDR_FORMAT };
         let smaa = matches!(antialias, Antialias::Smaa | Antialias::SmaaT2x).then(|| {
             smaa::Smaa::new(
                 device,
@@ -519,7 +579,6 @@ impl PostPasses {
                 &source_pl,
                 &taa_layout,
                 antialias == Antialias::SmaaT2x,
-                chain_format,
             )
         });
         PostPasses {
@@ -529,7 +588,7 @@ impl PostPasses {
             far_depth,
             white,
             white_ao,
-            no_reactive,
+            oit_reactive: reactive::OitStamp::new(device),
             no_object,
             fx_layout,
             fx_buffer: uniform("fx post", std::mem::size_of::<FxPostUniform>()),
@@ -540,6 +599,7 @@ impl PostPasses {
             contact: contact::ContactPasses::new(device),
             depth_mips: depth_mips::DepthMipsPass::new(device),
             color_mips: depth_mips::ColorMipsPass::new(device),
+            gi_denoise: gi_denoise::GiDenoisePasses::new(device, queue),
             exposure_hist: exposure_hist::ExposureHistPass::new(device),
             bloom_spd: bloom_spd::BloomSpdPass::new(device),
             source_layout,
@@ -547,6 +607,7 @@ impl PostPasses {
             taa_layout,
             meter,
             meter_tonemapped,
+            meter_layout,
             untonemapped: Default::default(),
             reduce,
             adapt_layout,
@@ -559,9 +620,14 @@ impl PostPasses {
             tonemap,
             taa,
             taa_fresh,
+            taa_moving_layout,
+            taa_moving,
+            taa_depth_layout,
+            taa_depth,
             taa_sharpen,
-            tonemap_ldr: None,
+            tonemap_ldr: [None, None],
             chain: HashMap::new(),
+            chain_exact: false,
             stylise_layout,
             stylise_pl,
             smaa,
@@ -571,7 +637,7 @@ impl PostPasses {
             stylise_shader: None,
             fxaa_shader: None,
             output_format,
-            chain_format,
+            exact_chain_format,
             rgb_hdr_format,
             stylise_buffer: uniform("stylise", std::mem::size_of::<StyliseUniform>()),
             repeat_sampler,
@@ -584,31 +650,52 @@ impl PostPasses {
         }
     }
 
+    /// The format of this frame's chain targets ([`Self::ensure_chain`]):
+    /// under a look that keeps exact colours, the output's 8 bits (as it
+    /// stores them, so its pixel art and palette pass through unchanged);
+    /// otherwise float, so nothing is rounded to 8 bits before the chain's
+    /// last pass writes the output, dithered.
+    pub fn chain_format(&self) -> wgpu::TextureFormat {
+        if self.chain_exact {
+            self.exact_chain_format
+        } else {
+            HDR_FORMAT
+        }
+    }
+
     /// Makes the pipelines of the passes after the tonemap that `passes`
-    /// holds and this renderer lacks ([`chain_passes`]): the tonemap into
-    /// the LDR target, and each pass into the next target and into the
-    /// output (sRGB-encoded in the shader where the output is not sRGB).
-    pub fn ensure_chain(&mut self, device: &wgpu::Device, passes: &[FramePass]) {
+    /// holds and this renderer lacks ([`chain_passes`]) for a look that
+    /// keeps exact colours or not (`exact`: pixel art, a palette or a retro
+    /// look, or no tone curve; [`Self::chain_format`]): the tonemap into the
+    /// chain's first target, and each pass into the next target and into
+    /// the output (fullscreen.wgsl `to_output`: dithered at 8 bits unless
+    /// the look is exact).
+    pub fn ensure_chain(&mut self, device: &wgpu::Device, passes: &[FramePass], exact: bool) {
+        self.chain_exact = exact;
         let chain = chain_passes(passes);
         if chain.is_empty() {
             return;
         }
-        if self.tonemap_ldr.is_none() {
-            // Undithered: the stylise passes after it (quantize, pixel,
-            // lines) would carry the noise into palette flips and blocks.
-            self.tonemap_ldr = Some(fullscreen_pipeline(
+        let format = self.chain_format();
+        let tonemap = &mut self.tonemap_ldr[usize::from(exact)];
+        if tonemap.is_none() {
+            // Linear and undithered: the passes after it read it.
+            *tonemap = Some(fullscreen_pipeline(
                 device,
-                "tonemap (ldr)",
+                "tonemap (chain)",
                 &self.post_shader,
                 "fs",
                 &self.post_pl,
-                self.chain_format,
+                format,
                 None,
             ));
         }
-        let srgb = self.output_format.is_srgb() || self.output_format == HDR_FORMAT;
+        let encode = OutputEncode {
+            dither: !exact && OutputEncode::of(self.output_format).dither,
+            ..OutputEncode::of(self.output_format)
+        };
         for pass in chain {
-            if self.chain.contains_key(&pass) {
+            if self.chain.contains_key(&(pass, exact)) {
                 continue;
             }
             let entry: &str = match pass {
@@ -624,12 +711,6 @@ impl PostPasses {
                 FramePass::Upscale => "fs_upscale",
                 _ => unreachable!("not a pass after the tonemap"),
             };
-            let encoded = if matches!(pass, FramePass::Fxaa | FramePass::SmaaBlend) {
-                "fs_srgb_encode".to_string()
-            } else {
-                format!("{entry}_srgb")
-            };
-            let output_entry = if srgb { entry } else { encoded.as_str() };
             let (shader, layout) = if pass == FramePass::Fxaa {
                 let shader = self.fxaa_shader.get_or_insert_with(|| {
                     crate::gpu::shader_module(
@@ -658,25 +739,25 @@ impl PostPasses {
                 (&*shader, &self.stylise_pl)
             };
             let label = pass.name();
-            let to_ldr = fullscreen_pipeline(
+            let to_chain = fullscreen_pipeline(
                 device,
-                &format!("{label} (ldr)"),
+                &format!("{label} (chain)"),
                 shader,
                 entry,
                 layout,
-                self.chain_format,
+                format,
                 None,
             );
-            let to_output = fullscreen_pipeline(
+            let to_output = output_pipeline(
                 device,
                 &label,
                 shader,
-                output_entry,
+                entry,
                 layout,
                 self.output_format,
-                None,
+                encode,
             );
-            self.chain.insert(pass, (to_ldr, to_output));
+            self.chain.insert((pass, exact), (to_chain, to_output));
         }
     }
 }

@@ -84,7 +84,7 @@ impl Renderer {
                     .array_maps
                     .as_ref()
                     .expect("made with the material");
-                let key = (b.faces, b.blend, is_skinned, b.effects, b.dissolve);
+                let key = (b.faces, b.blend, is_skinned, b.dissolve);
                 add_job!(jobs, Slot::ArrayLit(key), a.lit.contains_key(&key), {
                     let (d, layouts, module) =
                         (device.clone(), a.layouts.clone(), a.module.clone());
@@ -153,7 +153,7 @@ impl Renderer {
             if b.physical {
                 // The physical lit pipeline (the standard ones below draw the
                 // material's reflection).
-                let key = (b.faces, b.blend, is_skinned, b.effects, b.dissolve);
+                let key = (b.faces, b.blend, is_skinned, b.dissolve);
                 let physical = self.lit.physical.as_ref().expect("made with the material");
                 match b.shader {
                     None => {
@@ -180,7 +180,7 @@ impl Renderer {
                         );
                     }
                     Some(sh) => {
-                        let hook_key = (b.faces, b.blend, is_skinned, b.effects, true);
+                        let hook_key = (b.faces, b.blend, is_skinned, true);
                         add_job!(
                             jobs,
                             Slot::PhysicalHook((sh, hook_key)),
@@ -208,8 +208,8 @@ impl Renderer {
                 }
             }
             if let Some(sh) = b.shader {
-                let key = (sh, b.faces, b.blend, b.effects, is_skinned);
-                let lit = (b.faces, b.blend, is_skinned, b.effects, true);
+                let key = (sh, b.faces, b.blend, is_skinned);
+                let lit = (b.faces, b.blend, is_skinned, true);
                 add_job!(
                     jobs,
                     Slot::Hook(key),
@@ -280,7 +280,7 @@ impl Renderer {
             if b.lean && !is_skinned {
                 // A plain material: the lean lit and prepass pipelines (its
                 // shadows take the shadow pipeline below, lean as well).
-                let key = (b.faces, b.effects, b.dissolve, b.compact);
+                let key = (b.faces, b.dissolve, b.compact);
                 add_job!(
                     jobs,
                     Slot::Lean(key),
@@ -351,7 +351,7 @@ impl Renderer {
             let uses_standard_lit =
                 !(b.lean && !is_skinned) && !(b.array && !b.physical) && b.shader.is_none();
             if uses_standard_lit {
-                let key = (b.faces, b.blend, is_skinned, b.effects, b.dissolve);
+                let key = (b.faces, b.blend, is_skinned, b.dissolve);
                 add_job!(
                     jobs,
                     Slot::Pbr(key),
@@ -445,7 +445,7 @@ pub(super) enum Slot {
     ArrayShadow((Faces, bool)),
     Physical(PbrKey),
     PhysicalHook((usize, PbrKey)),
-    Hook((usize, Faces, bool, bool, bool)),
+    Hook((usize, Faces, bool, bool)),
     HookShadow((usize, Faces, bool)),
     HookPrepass((usize, Faces, bool)),
     Lean(LeanKey),

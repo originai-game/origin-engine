@@ -138,6 +138,16 @@ impl<'a> BindCx<'a> {
             .unwrap_or_else(|| self.depth())
     }
 
+    /// The view depth the passes after TAA read: TAA's resolve of the
+    /// visible surface's (`depth.resolved`, temporal.rs) when the frame
+    /// keeps one, which stands still where the frame does; else the
+    /// visible surface's own.
+    pub fn after_depth(&self) -> &'a wgpu::TextureView {
+        self.graph
+            .try_view("depth.resolved")
+            .unwrap_or_else(|| self.surface_depth())
+    }
+
     /// The depth the AO searches: with the water's surfaces in it when
     /// there is one.
     pub fn ao_depth(&self) -> &'a wgpu::TextureView {

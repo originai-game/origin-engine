@@ -23,6 +23,30 @@ impl ParticleState {
     pub fn alive(&self) -> bool {
         self.pos_age[3] < self.vel_life[3]
     }
+
+    /// The particle as a frame `present` seconds of its system's time from
+    /// the tick draws it (0 at the tick, below between ticks): carried back
+    /// along its velocity, its age with it. `None` when it is dead at the
+    /// tick or not yet born at that instant (`drawn_particle` in
+    /// particle_draw_common.wgsl).
+    pub fn drawn_at(&self, present: f32) -> Option<ParticleState> {
+        if !self.alive() {
+            return None;
+        }
+        if present >= 0.0 {
+            return Some(*self);
+        }
+        let age = self.pos_age[3] + present;
+        if age < 0.0 {
+            return None;
+        }
+        let mut p = *self;
+        for k in 0..3 {
+            p.pos_age[k] += self.vel_life[k] * present;
+        }
+        p.pos_age[3] = age;
+        Some(p)
+    }
 }
 
 /// Points and normals on a mesh's surface, area weighted, for

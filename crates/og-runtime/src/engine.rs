@@ -63,11 +63,6 @@ use std::rc::Rc;
 
 // ── host hooks ──────────────────────────────────────────────────────────────
 
-/// Owned texture preparation that may run off the engine thread. The job
-/// touches no engine, world or host state; only its answer returns to a frame.
-pub type TextureWork =
-    Box<dyn FnOnce() -> Result<og_render::TextureSource, String> + Send + 'static>;
-
 /// One call into game code.
 #[derive(Clone, Debug)]
 pub struct Dispatch {
@@ -219,32 +214,26 @@ pub trait Hooks {
     fn prefetch_modules(&self, modules: &[String]) {
         let _ = modules;
     }
-    /// A cooked texture for the renderer, in the device's encoding when
-    /// `formats` (the attached renderer's) names one: og-bundle's transcoder
-    /// (native, feature `transcode`) by default, every mip level; the web
-    /// host takes what its Worker transcoded with Binomial's Basis
-    /// transcoder. RGBA8 without a renderer.
+    /// On the web: a cooked texture for the renderer, in the device's
+    /// encoding when `formats` (the attached renderer's) names one, as the
+    /// host's Worker transcoded it with Binomial's Basis transcoder
+    /// (`Pending` until it answers; asking starts it). RGBA8 without a
+    /// renderer. Natively the runtime transcodes on its engine's texture
+    /// workers itself (og-bundle's transcoder, feature `transcode`).
+    #[cfg(target_arch = "wasm32")]
     fn texture(
         &self,
         texture: &og_bundle::runtime::CookedTexture,
         formats: Option<&og_render::TextureFormats>,
-    ) -> Fetch<og_render::TextureSource> {
-        match texture.to_texture_source(formats) {
-            Ok(t) => Fetch::Ready(t),
-            Err(e) => Fetch::Failed(e.to_string()),
-        }
-    }
-    /// An owned native decode/transcode job. The runtime queues it on its
-    /// engine's texture worker and polls without waiting. `None` uses
-    /// [`Hooks::texture`] (the web host already queues its Worker there).
-    fn texture_work(
+    ) -> Fetch<og_render::TextureSource>;
+    /// On the web: whether [`Hooks::texture`] would answer `Pending`, its
+    /// work started if it had none, without copying a prepared texture.
+    #[cfg(target_arch = "wasm32")]
+    fn texture_pending(
         &self,
         texture: &og_bundle::runtime::CookedTexture,
         formats: Option<&og_render::TextureFormats>,
-    ) -> Option<TextureWork> {
-        let _ = (texture, formats);
-        None
-    }
+    ) -> bool;
     /// Starts inflating zlib bytes away from the engine's thread (the web
     /// host's DecompressionStream), answered later by
     /// [`Hooks::inflate_take`] under `key`. `false`: this host cannot, and
@@ -440,6 +429,8 @@ pub(crate) struct SystemDecl {
     pub reads: Vec<Token>,
     pub writes: Vec<Token>,
     pub without: Vec<String>,
+    /// SystemDesc.phase is late: scheduled after og.physics (bind::modules).
+    pub late: bool,
     pub after: Vec<String>,
     pub before: Vec<String>,
     pub run: u32,
@@ -654,6 +645,7 @@ pub(crate) fn declare_system(name: String, desc: &[u8], run: u32) -> u32 {
         reads: tokens(&d.reads),
         writes: tokens(&d.writes),
         without: names(&d.without),
+        late: d.phase == crate::host::wire::SystemPhase::Late,
         after: d.after,
         before: d.before,
         run,

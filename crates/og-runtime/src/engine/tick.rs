@@ -509,6 +509,8 @@ pub(crate) fn extract_frame(
     alpha: Option<f32>,
     display: bool,
 ) -> Result<(), String> {
+    // An invalid bone attachment refuses the frame here: extraction reads
+    // the same (cached) frames and draws without them on an error.
     world.parent_frames().map_err(err)?;
     let texel_paint = super::art::texel_paint(eng);
     let mut rs = eng.render.borrow_mut();
@@ -581,6 +583,7 @@ fn render(
             passes = b.pass_timings();
             gpu = b.gpu_timings(false);
             frame = b.frame_stats();
+            rs.display.surface_wait_ms = f64::from(frame.present_wait_us) / 1000.0;
             // The decoded models' pairs were started by this frame, and
             // stay asked for until a frame finds their pipelines made: a
             // scene loaded ahead is prepared once the list is empty

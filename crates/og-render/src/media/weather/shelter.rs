@@ -11,7 +11,19 @@ pub(crate) const SHELTER_REACH: f32 = 400.0;
 /// cell redraws it.
 pub(crate) const SHELTER_CELLS: f32 = 8.0;
 /// How wide the drip line's soft edge is, in metres.
-pub(crate) const DRIP_EDGE: f32 = 0.6;
+pub(crate) const DRIP_EDGE: f32 = 0.4;
+
+/// The drip line's soft edge in the shelter map's texels, `side` its
+/// metres and `texels` its texels per side: [`DRIP_EDGE`], rounded so a
+/// third of it, the spacing of the lattice the drip line is filtered over
+/// (weather_rain.wgsl `weather_open`), fits a whole number of times in a
+/// cell of the map's snapping, and the lattice stays put on the ground
+/// when the camera crosses a cell and the map moves with it.
+pub(crate) fn drip_edge_texels(side: f32, texels: f32) -> f32 {
+    let cell = texels / SHELTER_CELLS;
+    let lattice = DRIP_EDGE / 3.0 * texels / side.clamp(4.0, 1024.0);
+    3.0 * cell / (cell / lattice.max(1.0)).round().max(1.0)
+}
 
 /// The weather occlusion map's view (the R4 shelter): an orthographic
 /// projection looking along `w.fall` over the `w.shelter` square around

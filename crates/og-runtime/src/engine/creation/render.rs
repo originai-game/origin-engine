@@ -28,14 +28,13 @@ pub fn render_options(id: u32) -> Value {
 }
 
 /// `base` with the game's RenderOptions applied (GameDesc.render):
-/// antialias, shadowMapSize, pointShadows, taaHistory, taaSharpen,
+/// antialias, shadowMapSize, pointShadows, taaSharpen,
 /// planarReflections, transparency, transparencyLayers and without; antialias left
 /// out (or tier) is 4x MSAA in a 2D project (`create { form "2d" }`). Both hosts
 /// create their renderer from it, so the options mean the same on each.
 pub fn render_desc(id: u32, base: og_render::RenderDesc) -> og_render::RenderDesc {
     use crate::host::wire::{
-        self, Antialias, DisplayOutput, PointShadows, RenderOptions, TaaHistory, Transparency,
-        WireValue,
+        self, Antialias, DisplayOutput, PointShadows, RenderOptions, Transparency, WireValue,
     };
     let given = render_options(id);
     // Options og.game refused (it refuses the engine) read as none given.
@@ -59,9 +58,7 @@ pub fn render_desc(id: u32, base: og_render::RenderDesc) -> og_render::RenderDes
         Antialias::Fxaa => og_render::Antialias::Fxaa,
         Antialias::Smaa => og_render::Antialias::Smaa,
         Antialias::SmaaT2x => og_render::Antialias::SmaaT2x,
-        // A 2D project's default is 4x MSAA: TAA's jitter and history
-        // blend soften nearest-sampled pixel art.
-        Antialias::Tier if profile == og_physics::PROFILE_2D => og_render::Antialias::Msaa4,
+        Antialias::Tier if profile == og_physics::PROFILE_2D => og_render::Antialias::FLAT,
         Antialias::Tier => og_render::Antialias::Tier,
     };
     // Left out, the host's size stays (a phone's is smaller than the
@@ -73,10 +70,6 @@ pub fn render_desc(id: u32, base: og_render::RenderDesc) -> og_render::RenderDes
         PointShadows::Cube => og_render::PointShadows::Cube,
         PointShadows::Paraboloid => og_render::PointShadows::Paraboloid,
         PointShadows::Auto => og_render::PointShadows::Auto,
-    };
-    desc.taa_history = match options.taa_history {
-        TaaHistory::CatmullRom => og_render::TaaHistory::CatmullRom,
-        TaaHistory::Bilinear => og_render::TaaHistory::Bilinear,
     };
     desc.taa_sharpen = number(options.taa_sharpen, 0.0).clamp(0.0, 1.0);
     desc.planar_reflections = options

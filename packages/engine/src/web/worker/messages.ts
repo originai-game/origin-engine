@@ -122,6 +122,10 @@ export type Message =
   | { type: "shared-host"; host: string }
   | { type: "shared-session"; request: number; grant: SessionGrant }
   | { type: "fullscreen"; on: boolean }
+  /** The display's refresh as the page measured it (shell/display.ts), Hz: og_present_refresh. */
+  | { type: "refresh"; hz: number }
+  /** The page's display frame a Worker without requestAnimationFrame asked for (its `vsync`): its time on the shared timeline (performance.timeOrigin + the frame's timestamp). */
+  | { type: "vsync"; time: number }
   | { type: "mouse-report"; active: boolean; unsupported: boolean }
   | { type: "keyboard-layout"; labels: { code: string; label: string }[] }
   | AudioMessage

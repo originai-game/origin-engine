@@ -139,13 +139,35 @@ impl MeshletGpu {
             [slots, soft_first, soft_cap, rows.len() as u32],
             [&self.batches, &pools.meshes, &self.items, &self.draws],
         );
-        let half = (items as u64).max(1);
+        // The camera's cluster slots alone keep a history (its rows come
+        // first): shadow views that come or go leave it as it is.
+        let camera_slots = rows
+            .iter()
+            .filter(|r| r.view == 0)
+            .map(|r| r.first_item + r.instances * r.most)
+            .max()
+            .unwrap_or(0);
+        let half = u64::from(camera_slots).max(1);
         if half != self.vis_half || half * 8 > self.vis.size() {
             if half * 8 > self.vis.size() {
                 self.vis = buffer(device, "meshlet visibility", half * 8, storage_usage());
             }
             self.vis_half = half;
             self.vis_clear = true;
+        }
+        // The camera's levels last frame, at the sorted slots: cleared when
+        // their count changes (the slots then name other instances).
+        let levels_cleared = gc.n != self.levels_n;
+        if levels_cleared {
+            if u64::from(gc.n) * 4 > self.levels.size() {
+                self.levels = buffer(
+                    device,
+                    "meshlet drawn levels",
+                    u64::from(gc.n) * 4,
+                    storage_usage(),
+                );
+            }
+            self.levels_n = gc.n;
         }
         self.vis_parity = !self.vis_parity;
         let (read, write) = if self.vis_parity {
@@ -209,7 +231,7 @@ impl MeshletGpu {
                 Some((first, cap)) => [first, cap, soft_count_word, triangles_word],
                 None => [0, 0, 0, triangles_word],
             },
-            chunks: [chunk_indirect_word, max_chunks, 0, 0],
+            chunks: [chunk_indirect_word, max_chunks, 0, self.levels_n],
         };
         let (first, second) = if depth.is_some() { (1, 2) } else { (0, 0) };
         let mut both = vec![0u8; PARAMS_SLOT as usize + std::mem::size_of::<Params>()];
@@ -255,6 +277,7 @@ impl MeshletGpu {
             pools.clusters.clone(),
             self.vis.clone(),
             self.chunks.clone(),
+            self.levels.clone(),
         ];
         let view = pyramid.map(|p| p.0.clone());
         let sizes_key = (selected_bytes, chunks_bytes);
@@ -295,6 +318,7 @@ impl MeshletGpu {
                         resource: wgpu::BindingResource::TextureView(pyr_view),
                     },
                     chunks_entry.clone(),
+                    entry(11, &self.levels),
                 ],
             });
             let cluster_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -334,6 +358,9 @@ impl MeshletGpu {
             encoder.clear_buffer(&self.vis, 0, None);
         } else {
             encoder.clear_buffer(&self.vis, write * 4, Some(half * 4));
+        }
+        if levels_cleared {
+            encoder.clear_buffer(&self.levels, 0, None);
         }
         let [inst_group, cluster_group] = &self.cull_groups.as_ref().expect("made above").3;
         let inst_wgs = workgroups.div_ceil(64);

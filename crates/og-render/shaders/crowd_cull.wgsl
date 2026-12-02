@@ -138,7 +138,7 @@ fn member_level(c: CrowdGpu, m: mat4x4<f32>) -> u32 {
   var level = 0u;
   var worst = 0.0;
   for (var l = 1u; l < levels; l++) {
-    if (lod_holds(&worst, c.errors[l], per_unit, scale, bias)) { level = l; } else { break; }
+    if (lod_holds(&worst, c.errors[l], per_unit, scale, bias, l, NO_LEVEL)) { level = l; } else { break; }
   }
   return level;
 }

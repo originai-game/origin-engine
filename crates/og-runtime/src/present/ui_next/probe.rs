@@ -359,15 +359,16 @@ impl Next {
         let fills: Vec<og_api::wire::NativeUiFill> = paint
             .quads
             .iter()
-            .filter(|q| {
+            .map(|q| (q, drawn_color(paint, q)))
+            .filter(|(q, color)| {
                 let is_fill = q.kind == og_render::paint::PaintKind::Solid as u32
                     || q.kind == og_render::paint::PaintKind::Gradient as u32
                     || q.kind == og_render::paint::PaintKind::Image as u32;
-                is_fill && q.rect[2] * unit >= 8.0 && q.rect[3] * unit >= 8.0 && q.color[3] > 0.0
+                is_fill && q.rect[2] * unit >= 8.0 && q.rect[3] * unit >= 8.0 && color[3] > 0.0
             })
-            .map(|q| og_api::wire::NativeUiFill {
+            .map(|(q, color)| og_api::wire::NativeUiFill {
                 rect: q.rect.map(|v| v * unit).to_vec(),
-                color: q.color.to_vec(),
+                color: color.to_vec(),
             })
             .collect();
         let Some(tree) = self.tree.as_ref() else {
@@ -571,7 +572,7 @@ impl Next {
             .map(|q| {
                 json!({
                     "x": q.rect[0], "y": q.rect[1], "width": q.rect[2], "height": q.rect[3],
-                    "color": q.color, "clip": q.clip, "tier": q.a, "page": q.b,
+                    "color": drawn_color(p, q), "clip": q.clip, "tier": q.a, "page": q.b,
                 })
             })
             .collect();
@@ -595,4 +596,10 @@ impl Next {
             "generation": p.generation,
         })
     }
+}
+
+/// Quad `q`'s colour as `paint` draws it: at its opacity entry.
+fn drawn_color(paint: &og_render::paint::Paint, q: &og_render::paint::PaintQuad) -> [f32; 4] {
+    let fade = paint.alphas.get(q.alpha as usize).copied().unwrap_or(1.0);
+    [q.color[0], q.color[1], q.color[2], q.color[3] * fade]
 }

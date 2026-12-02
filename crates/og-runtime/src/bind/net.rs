@@ -424,7 +424,7 @@ pub(crate) fn register(probe: &mut og_probe::Probe, engine: u32) {
         "dump_desync",
         og_probe::CommandDesc {
             usage: "dump_desync[:path]".into(),
-            doc: "lockstep's first desync (og.net): the first divergent tick, both peers' hashes and the component-level diff of their snapshots of it".into(),
+            doc: "lockstep's first desync (og.net): the first divergent tick, both peers' hashes and the component-level diff of the first snapshots kept at or after it (`snapshotTick`)".into(),
         },
         0,
         move |_world, _args| Ok(with(engine, |n| n.ls.dump())),

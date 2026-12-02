@@ -4,11 +4,10 @@
 // shading change (with the dilated reactive mask), the motion divergence,
 // the accumulation (how many frames of history it holds, as a fraction
 // stepped a third a frame), and new locks on thin features, scattered to
-// the output pixel the sample lands in. The reactive mask is the order
-// independent transparency's: one minus its revealage (oit.rs), at most
-// `fsr.misc.y` (AMD's guidance: reactive values near 1 are for what has no
-// history at all); none without OIT. There is no transparency and
-// composition mask. The same pass keeps the luma history and its
+// the output pixel the sample lands in. The reactive mask is the frame's
+// reactive target (post/reactive.rs) read against the pixel's own luma
+// (reactive.wgsl `reactivity`); black, none, without one. There is no
+// transparency and composition mask. The same pass keeps the luma history and its
 // instability (ffx_fsr3upscaler_luma_instability.h), which AMD runs as a
 // pass of its own reading these masks back bilinearly at the jittered
 // place; here it takes the pixel's own, a sub-pixel apart, and saves the
@@ -17,7 +16,7 @@
 @group(0) @binding(1) var dilated_motion_tex: texture_2d<u32>;
 @group(0) @binding(2) var dilated_depth_tex: texture_2d<f32>;
 @group(0) @binding(3) var<storage, read> reconstructed_depth: array<u32>;
-@group(0) @binding(4) var reveal_tex: texture_2d<f32>;
+@group(0) @binding(4) var reactive_tex: texture_2d<f32>;
 @group(0) @binding(5) var spd_mips: texture_2d<f32>;
 @group(0) @binding(6) var accumulation_tex: texture_2d<f32>;
 @group(0) @binding(7) var current_luma_tex: texture_2d<f32>;
@@ -49,11 +48,10 @@ fn load_dilated_motion(p: vec2<i32>) -> vec2<f32> {
 }
 
 fn load_reactive_mask(p: vec2<i32>) -> f32 {
-  // Without OIT a 1x1 white placeholder (both revealages 1): no reaction.
-  let size = vec2<i32>(textureDimensions(reveal_tex));
-  let r = textureLoad(reveal_tex, min(p, size - 1), 0);
-  let reveal = saturate(r.r * r.g);
-  return min(1.0 - reveal, fsr.misc.y) * reactiveness_scale();
+  // Without the target a 1x1 black placeholder: no reaction.
+  let size = vec2<i32>(textureDimensions(reactive_tex));
+  let mask = textureLoad(reactive_tex, min(p, size - 1), 0).rg;
+  return reactivity(mask, textureLoad(current_luma_tex, p, 0).r) * reactiveness_scale();
 }
 
 struct Disocclusion {
@@ -124,7 +122,6 @@ fn reactive_at(p: vec2<i32>, x: i32, y: i32) -> f32 {
 }
 
 fn dilate_reactive_masks(p: vec2<i32>) -> f32 {
-  if (fsr.misc.z < 0.5) { return 0.0; }
   return max(max(max(reactive_at(p, -1, -1), reactive_at(p, 0, -1)), max(reactive_at(p, 1, -1), reactive_at(p, -1, 0))),
     max(max(reactive_at(p, 0, 0), reactive_at(p, 1, 0)), max(max(reactive_at(p, -1, 1), reactive_at(p, 0, 1)), reactive_at(p, 1, 1))));
 }

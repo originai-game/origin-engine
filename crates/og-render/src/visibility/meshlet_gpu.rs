@@ -39,12 +39,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 pub(crate) const MESHLET_WGSL: &str = wgsl!("meshlet.wgsl");
-pub(crate) const MESHLET_CULL_WGSL: &str = concat!(
-    wgsl!("meshlet_cull.wgsl"),
-    wgsl!("cull_plane.wgsl"),
-    wgsl!("cull_hiz.wgsl"),
-    wgsl!("lod.wgsl")
-);
+/// The meshlet cull's module.
+pub(crate) fn cull_source() -> String {
+    format!(
+        "{}{}{}{}",
+        wgsl!("meshlet_cull.wgsl"),
+        wgsl!("cull_plane.wgsl"),
+        wgsl!("cull_hiz.wgsl"),
+        crate::lod::wgsl_source()
+    )
+}
 pub(crate) const MESHLET_SHADOW_WGSL: &str = wgsl!("meshlet_shadow.wgsl");
 pub(crate) const MESHLET_DEPTH_WGSL: &str = wgsl!("meshlet_depth.wgsl");
 pub(crate) const MESHLET_RASTER_WGSL: &str = wgsl!("meshlet_raster.wgsl");
@@ -337,13 +341,18 @@ pub(crate) struct MeshletGpu {
     pools: Option<Pools>,
     params: wgpu::Buffer,
     views: wgpu::Buffer,
-    /// Whether each cluster slot was visible, two halves of `vis_half`
-    /// words (last frame's and this frame's, swapped by `vis_parity`);
-    /// `vis_clear`: clear both before the next use.
+    /// Whether each of the camera's cluster slots was visible, two halves
+    /// of `vis_half` words (last frame's and this frame's, swapped by
+    /// `vis_parity`); `vis_clear`: clear both before the next use.
     vis: wgpu::Buffer,
     vis_half: u64,
     vis_parity: bool,
     vis_clear: bool,
+    /// Per sorted slot, the level the camera drew it at last plus one (0:
+    /// none), the LOD hysteresis' history (`meshlet_cull.wgsl`
+    /// `drawn_levels`), for `levels_n` slots: cleared when that changes.
+    levels: wgpu::Buffer,
+    levels_n: u32,
     depth_module: wgpu::ShaderModule,
     depth_pipeline_layout: wgpu::PipelineLayout,
     depth_group: wgpu::BindGroup,

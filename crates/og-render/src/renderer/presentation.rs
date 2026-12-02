@@ -153,9 +153,10 @@ impl Renderer {
     /// Draws the 3D scene at `scale` times the output's size from the next
     /// frame on, scaled to the output by the last post pass (bilinear;
     /// below 1 it is softer and cheaper, above 1 it supersamples), or under
-    /// TAA below 1 by TAA itself (temporal upscaling: the jitter walks the
-    /// scene's samples over every output pixel, and TAA and every pass
-    /// after it run at the output's size); the UI,
+    /// TAA (or SMAA T2x, which resolves as TAA then) below 1 by TAA itself
+    /// (temporal upscaling: the jitter walks the scene's samples over every
+    /// output pixel, and TAA and every pass after it run at the output's
+    /// size); the UI,
     /// the overlay and text over the frame stay at the output's size.
     /// Within [`MIN_RENDER_SCALE`] and [`MAX_RENDER_SCALE`] (not finite:
     /// 1), each side within 1 and the device's largest texture. A
@@ -308,7 +309,8 @@ impl Renderer {
             + self.probes.bytes()
             + self.sky.sky_capture.as_ref().map_or(0, |c| c.bytes())
             + self.gi_probes.as_ref().map_or(0, |g| g.bytes())
-            + self.volumetric.bytes();
+            + self.volumetric.bytes()
+            + self.aerial.bytes();
         let buffers = [
             &self.lights.frame_buffer,
             &self.lights.ltc,

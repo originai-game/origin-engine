@@ -6,8 +6,8 @@
 //! the particles in the air (a changed capacity restarts a system).
 
 use crate::{
-    Background, Clouds, ColorCurve, Curve, EmitterShape, Fog, ParticleAlign, ParticleBlend,
-    ParticleEmitter, ParticleNoise, ParticleRender, SimulationSpace,
+    Background, CirrusLayer, CloudKind, CloudLayer, Clouds, ColorCurve, Curve, EmitterShape, Fog,
+    ParticleAlign, ParticleBlend, ParticleEmitter, ParticleNoise, ParticleRender, SimulationSpace,
 };
 use glam::Vec3;
 
@@ -350,7 +350,7 @@ pub fn weather(
 impl WeatherLook {
     /// Lights `scene` under this weather, as every scene with a weather is
     /// lit (in place of [`Clouds::light_scene`]). The sky closes to
-    /// [`WeatherLook::cover`]: the scene's clouds where they cover less,
+    /// [`WeatherLook::cover`] ([`WeatherLook::close`]): the scene's clouds,
     /// and a deck of the weather's own where a procedural sky has none
     /// (rain never falls from a clear sky). The light dims as under those
     /// clouds, and the weather's own dimming ([`WeatherLook::light`]) takes
@@ -360,13 +360,21 @@ impl WeatherLook {
     /// the weather's dimming alone. Call once, after the scene's light and
     /// declared fog, before the weather's own fog.
     pub fn light_scene(&self, scene: &mut crate::RenderScene) {
-        let procedural = matches!(
-            scene.lighting.environment.background,
-            Background::Procedural { .. }
-        );
+        let procedural = matches!(scene.lighting.background(), Background::Procedural { .. });
         if scene.atmosphere.clouds.is_none() && procedural && self.cover > 0.0 {
             scene.atmosphere.clouds = Some(Clouds {
-                coverage: 0.0,
+                low: CloudLayer {
+                    coverage: 0.0,
+                    ..CloudLayer::default()
+                },
+                middle: CloudLayer {
+                    coverage: 0.0,
+                    ..CloudLayer::middle()
+                },
+                high: CirrusLayer {
+                    coverage: 0.0,
+                    ..CirrusLayer::default()
+                },
                 ..Clouds::default()
             });
         }
@@ -374,7 +382,7 @@ impl WeatherLook {
         // the live sky's capture, is `sky` either way.
         let (sun, sky) = match &mut scene.atmosphere.clouds {
             Some(clouds) => {
-                clouds.coverage = clouds.coverage.max(self.cover);
+                self.close(clouds);
                 let clouds = *clouds;
                 clouds.light_scene(scene);
                 clouds.light()
@@ -383,6 +391,44 @@ impl WeatherLook {
         };
         scene.lighting.light.cover((self.light / sun).min(1.0));
         scene.lighting.environment.intensity *= ((0.5 + 0.5 * self.light) / sky).min(1.0);
+    }
+
+    /// The sky closing over this weather: the low layer covers at least
+    /// [`WeatherLook::cover`], and as it closes it turns to the dark, ragged
+    /// nimbostratus that rain and snow fall from (its second kind, in
+    /// patches, then everywhere), its base lowering to some 700 m and its
+    /// clouds greying; rain falls from it in shafts as hard as it closes;
+    /// the middle layer thickens into a veil of altostratus. The clouds keep
+    /// their albedo: a rain cloud is dark by its depth.
+    pub fn close(&self, clouds: &mut Clouds) {
+        let cover = self.cover.clamp(0.0, 1.0);
+        if cover <= 0.0 {
+            return;
+        }
+        let low = &mut clouds.low;
+        low.coverage = low.coverage.max(cover);
+        let share = ((cover - 0.3) / 0.6).clamp(0.0, 1.0);
+        let share = share * share * (3.0 - 2.0 * share);
+        if low.kind != CloudKind::Nimbostratus {
+            if low.mix_kind != CloudKind::Nimbostratus {
+                low.mix_kind = CloudKind::Nimbostratus;
+                low.mix = 0.0;
+            }
+            low.mix = low.mix.max(share);
+        }
+        low.base = low.base.min(low.base + (700.0 - low.base) * share);
+        low.thickness = low.thickness.max(3500.0);
+        low.density = low.density.max(0.04);
+        low.rain = low.rain.max(cover * share);
+        let middle = &mut clouds.middle;
+        middle.coverage = middle.coverage.max(0.8 * cover);
+        if middle.kind != CloudKind::Altostratus {
+            if middle.mix_kind != CloudKind::Altostratus {
+                middle.mix_kind = CloudKind::Altostratus;
+                middle.mix = 0.0;
+            }
+            middle.mix = middle.mix.max(share);
+        }
     }
 
     /// This weather with `fading`, one thinning out as this one builds (a

@@ -189,6 +189,7 @@ passes! {
     metaballs: pass_metaballs::MetaballsPass => FramePass::Metaballs,
     fluid_3d: pass_fluid_3d::Fluid3dPass => FramePass::Fluid3d,
     volumetric: pass_volumetric::VolumetricPass => FramePass::Volumetric,
+    aerial: pass_aerial::AerialPass => FramePass::Aerial,
     ssr: pass_ssr::SsrPass => FramePass::Ssr,
     probes: pass_probes::ProbesPass => FramePass::Probes,
     reflection: pass_reflection::ReflectionPass => FramePass::Reflection(_),

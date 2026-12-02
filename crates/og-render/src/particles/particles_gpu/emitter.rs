@@ -123,11 +123,14 @@ pub(super) struct EmitterSimGpu {
     pub sub_info: [u32; 4],
 }
 
-/// Builds the lean draw-only uniform for a system or sub-emitter child.
+/// Builds the lean draw-only uniform for a system or sub-emitter child:
+/// `transform` the emitter's as drawn, `present` the drawn instant against
+/// the tick in the system's seconds ([`ParticleSystem::present_seconds`]).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emitter_draw_gpu(
     e: &ParticleEmitter,
     transform: Mat4,
+    present: f32,
     tint: Vec3,
     hue: f32,
     seed: u32,
@@ -220,7 +223,7 @@ pub(super) fn emitter_draw_gpu(
             .trail
             .map_or([0.0, 0.0, 0.0, -1.0], |t| [t.lifetime, t.width, 0.0, -1.0]),
         crop,
-        pivot: [e.pivot[0], e.pivot[1], 0.0, 0.0],
+        pivot: [e.pivot[0], e.pivot[1], present, 0.0],
         info: [e.max_particles, seed, 0, 0],
     }
 }

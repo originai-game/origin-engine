@@ -88,8 +88,6 @@ pub(crate) struct Loaded {
     pub has_emitters: bool,
     /// Whether any element builds simulation history (`Emitter` or `Trail`).
     pub has_sim_elements: bool,
-    /// Whether any element is a single-frame visual (`Mesh`, `Glow`, `Beam`, `Light`, `Decal`).
-    pub has_visual_elements: bool,
 }
 
 /// The effects a world loaded, by load index; shared by the loads, the
@@ -244,16 +242,6 @@ pub(crate) fn load(eng: &crate::engine::Engine, path: &str) -> Result<usize, Str
         .elements
         .iter()
         .any(|e| matches!(e.kind, VfxKind::Emitter { .. } | VfxKind::Trail { .. }));
-    let has_visual_elements = vfx.elements.iter().any(|e| {
-        matches!(
-            e.kind,
-            VfxKind::Mesh { .. }
-                | VfxKind::Glow { .. }
-                | VfxKind::Beam { .. }
-                | VfxKind::Light { .. }
-                | VfxKind::Decal { .. }
-        )
-    });
     let mut r = lock(&registry);
     r.push(Arc::new(Loaded {
         id,
@@ -263,7 +251,6 @@ pub(crate) fn load(eng: &crate::engine::Engine, path: &str) -> Result<usize, Str
         clips,
         has_emitters,
         has_sim_elements,
-        has_visual_elements,
     }));
     eng.render.borrow_mut().effects.vfx = Some(registry.clone());
     Ok(r.len() - 1)

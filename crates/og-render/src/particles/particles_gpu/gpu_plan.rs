@@ -177,6 +177,10 @@ pub(super) struct GpuSystemCtx<'a> {
     pub subs: &'a [Option<&'a ParticleEmitter>],
     pub history: Option<&'a crate::particles::ParticleHistory>,
     pub layers: u32,
+    /// The emitter's drawn transform and the drawn instant
+    /// ([`ParticleSystem::drawn_transform`], [`ParticleSystem::present_seconds`]).
+    pub drawn: Mat4,
+    pub present: f32,
     pub depth: f32,
     pub tick_rate: f32,
     pub seed: u32,
@@ -558,7 +562,8 @@ pub(super) fn plan_gpu_system(
             let draw_entry = draw_entries.len() as u32;
             let mut draw = emitter_draw_gpu(
                 e,
-                sys.transform,
+                cx.drawn,
+                cx.present,
                 sys.tint,
                 sys.hue,
                 cx.seed,
@@ -587,14 +592,15 @@ pub(super) fn plan_gpu_system(
                 columns: e.sheet.columns.max(1),
                 rows: e.sheet.rows.max(1),
                 max: live_count,
-                z: sys.transform.w_axis.z,
+                z: cx.drawn.w_axis.z,
             });
         }
     } else if !cx.invisible_parent && !slots_empty {
         let draw_entry = draw_entries.len() as u32;
         let mut draw = emitter_draw_gpu(
             e,
-            sys.transform,
+            cx.drawn,
+            cx.present,
             sys.tint,
             sys.hue,
             cx.seed,
@@ -650,14 +656,17 @@ pub(super) fn plan_gpu_system(
         } else {
             (cx.effect, cx.look, cx.mesh)
         };
+        let live_count: u32 = slots.iter().map(|r| r.end - r.start).sum();
         let head_half = qualifies_half_res(
             cx.scene,
             actual_kind,
             cx.blend,
             head_look,
-            cx.soft,
+            e.align,
+            cover(cx.scene, e, sys.transform, cx.depth, live_count),
             cx.main_oit_capable,
         );
+        let drawn_box = drawn_bound(e, sys, cx.drawn, bound);
         out.systems.push(FrameSystem {
             id: sys.id,
             draw_entry,
@@ -668,7 +677,7 @@ pub(super) fn plan_gpu_system(
             child: None,
             slots: slots.clone(),
             source: head_source,
-            bound: Some(bound),
+            bound: Some(drawn_box),
             kind: actual_kind,
             mesh: head_mesh,
             effect: head_effect,
@@ -692,7 +701,7 @@ pub(super) fn plan_gpu_system(
                 child: None,
                 slots,
                 source: tsrc,
-                bound: Some(bound),
+                bound: Some(drawn_box),
                 kind: DrawKind::Trail,
                 mesh: None,
                 effect: ef,
@@ -743,9 +752,11 @@ pub(super) fn plan_gpu_system(
                 child_idx: k,
                 ce,
                 seed: cx.seed,
+                present: cx.present,
                 depth: cx.depth,
                 layers: cx.layers,
                 slots: cslots,
+                count: gc.max,
                 source: csource,
                 bound: cbound,
                 main_oit_capable: cx.main_oit_capable,

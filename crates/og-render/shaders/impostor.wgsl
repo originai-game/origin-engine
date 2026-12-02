@@ -281,6 +281,50 @@ fn imp_crown(in: ImpostorOut, world: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> f
   return meshlet_crown(p, transpose(m3) * n, transpose(m3) * l, scatter.card_crown[0], scatter.card_crown[1]).x;
 }
 
+// How far from the model's centre (radii) a surface point the card stands
+// for may lie: the shell the lit pass over the prepass's depth is tested
+// at the front of (vs_impostor_front).
+const IMP_SHELL: f32 = 1.1;
+// imp_owned's `give` for the lit pass over the prepass's depth.
+const IMP_KEPT_GIVE: f32 = 0.25;
+
+// Whether the card stands for the surface point `world` (impostor_kept.wgsl
+// takes it back from the prepass's view depth): inside the shell, covered
+// where each frame sees it along its own direction, and those frames'
+// depths there agreeing that they see that point. Every pass that keeps a
+// pixel of the card asks this of the point it found, so the lit pass over
+// the prepass's depth, which can only ask it of the point rebuilt from
+// that depth, keeps exactly the pixels the prepass did; it asks with
+// `give` (0 for the passes that find the point) a little wider, so the
+// rebuilt point's rounding never drops one. `c`: the frames' coverage
+// there, which that pass shades by.
+struct ImpOwned {
+  owned: bool,
+  c: ImpCoverage,
+};
+
+fn imp_owned(in: ImpostorOut, world: vec3<f32>, give: f32) -> ImpOwned {
+  // In the model's space about its rest pose (the frames' depths are the
+  // unswayed model's), in radii.
+  let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
+  let x = transpose(m3) * (world - (in.world - in.rest) - in.centre) / in.root_extent.w;
+  let uv01 = vec4<f32>(imp_frame_uv(x, in.frames.x), imp_frame_uv(x, in.frames.y));
+  let c = imp_coverage(uv01, imp_frame_uv(x, in.frames.z), in.frames, in.weights);
+  let total = max(c.wa.x + c.wa.y + c.wa.z, 1e-5);
+  let d = vec3<f32>(
+    textureSampleLevel(normal_tex, material_sampler, c.a0, imp_level).a,
+    textureSampleLevel(normal_tex, material_sampler, c.a1, imp_level).a,
+    textureSampleLevel(normal_tex, material_sampler, c.a2, imp_level).a,
+  ) * 2.0 - 1.0;
+  let pd = vec3<f32>(dot(x, imp_frame_dir(in.frames.x)), dot(x, imp_frame_dir(in.frames.y)), dot(x, imp_frame_dir(in.frames.z)));
+  let off = abs(dot(d - pd, c.wa)) / total;
+  let shell = IMP_SHELL * (1.0 + give);
+  var o: ImpOwned;
+  o.c = c;
+  o.owned = c.alpha > 0.01 * (1.0 - give) && off <= IMP_AGREE * (1.0 + give) && dot(x, x) <= shell * shell;
+  return o;
+}
+
 // The surface's depth in the view (written, so the card stands where the
 // model's surface does).
 fn imp_depth(world: vec3<f32>) -> f32 {
@@ -307,7 +351,7 @@ fn fs_impostor(in: ImpostorOut) -> ImpostorLit {
   // Its leaves fallen this year are cut by the one dither (common.wgsl
   // dither_cut), as a fade is.
   let leaf = imp_leaf(in, surface);
-  if (select(imp_cut(alpha, in.clip.xy, frame.drawn.w), coverage <= 0.0, a2c) || dither_cut(in.fade, in.clip.xy, frame.drawn.w) || dither_cut(1.0 - leaf.leaf.kept, in.clip.xy, frame.drawn.w)) {
+  if (select(imp_cut(alpha, in.clip.xy, frame.drawn.w), coverage <= 0.0, a2c) || dither_cut(in.fade, in.clip.xy, frame.drawn.w) || dither_cut(1.0 - leaf.leaf.kept, in.clip.xy, frame.drawn.w) || !imp_owned(in, surface.world, 0.0).owned) {
     discard;
   }
   var o: ImpostorLit;
@@ -388,7 +432,7 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   // The caustics, the local lights and the light around the card, as the
   // model's it stands for (surface_shade.wgsl); the screen-space
   // reflections unless blended.
-  let at = ShadeAt(surface.world, n, v, in.clip.xy, true, (mode & 4u) == 0u, styled);
+  let at = ShadeAt(surface.world, n, n, v, in.clip.xy, true, (mode & 4u) == 0u, styled);
   // The light around it under its own crown, as its mesh's leaves take
   // it (scatter.wgsl crown_ambient): a card lit by the open sky stood a
   // pale band beside the meshes it hands off from.
@@ -415,7 +459,7 @@ fn fs_impostor_prepass(in: ImpostorOut) -> ImpostorPrepass {
   imp_set_level(in.uv01.xy);
   let surface = imp_surface(in);
   let leaf = imp_leaf(in, surface);
-  if (imp_cut(surface.coverage.alpha, in.clip.xy, frame.drawn.w) || dither_cut(in.fade, in.clip.xy, frame.drawn.w) || dither_cut(1.0 - leaf.leaf.kept, in.clip.xy, frame.drawn.w)) {
+  if (imp_cut(surface.coverage.alpha, in.clip.xy, frame.drawn.w) || dither_cut(in.fade, in.clip.xy, frame.drawn.w) || dither_cut(1.0 - leaf.leaf.kept, in.clip.xy, frame.drawn.w) || !imp_owned(in, surface.world, 0.0).owned) {
     discard;
   }
   let v = toward_eye(surface.world);
@@ -450,17 +494,21 @@ fn fs_impostor_prepass(in: ImpostorOut) -> ImpostorPrepass {
   return o;
 }
 
-// vs_impostor's card at its sphere's nearest depth: never behind the
-// surface it stands for, so a LessEqual test without a depth write rejects
-// before shading only the pixels something nearer than the whole model hides.
+// vs_impostor's card at the nearest depth of the shell its kept points lie
+// in (imp_owned, with the lit pass's give): never behind the surface it
+// stands for, so a test for nearer-or-equal without a depth write rejects
+// before shading only the pixels something nearer than the whole model
+// hides. The depth is the view's, along its forward axis, so the shell's
+// nearest point in it is the one along that axis, not the one towards the
+// eye: off the view's centre the two part, and the shell's points between
+// them failed the test, leaving the prepass's depth unshaded.
 @vertex
 fn vs_impostor_front(@builtin(vertex_index) vertex: u32, i: ScatterInstance) -> ImpostorOut {
   var o = imp_vertex(vertex, scatter_placed(i));
-  let ortho = frame.view_pos.w > 0.5;
-  let toward = select(normalize(frame.view_pos.xyz - o.centre), -frame.view_forward.xyz, ortho);
-  let front = mul_point(frame.view_proj, vec4<f32>(o.centre + toward * o.root_extent.w, 1.0));
-  let inside = !ortho && distance(frame.view_pos.xyz, o.centre) <= o.root_extent.w;
-  let z = select(clamp(front.z / max(front.w, 1e-6), 0.0, 1.0), 1.0, inside);
+  let shell = o.root_extent.w * IMP_SHELL * (1.0 + IMP_KEPT_GIVE);
+  let front = mul_point(frame.view_proj, vec4<f32>(o.centre - frame.view_forward.xyz * shell, 1.0));
+  // At or behind the eye (perspective), the shell reaches the near plane.
+  let z = select(clamp(front.z / max(front.w, 1e-6), 0.0, 1.0), 1.0, front.w <= 1e-6);
   if (o.clip.w > 0.0 && o.clip.z >= 0.0) { o.clip.z = z * o.clip.w; }
   return o;
 }

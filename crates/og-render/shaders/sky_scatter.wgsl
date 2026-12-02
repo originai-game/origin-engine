@@ -2,9 +2,10 @@
 // air (Rayleigh) and aerosols (Mie) with ozone absorption in a spherical
 // atmosphere, plus Hillaire's multiple-scattering term from the table the
 // CPU integrated. The same formulas as `PhysicalAtmosphere::radiance`.
-// SCATTER stands for the block (`PhysicalAtmosphere::gpu`): the renderer
-// replaces it with `frame.sky_scatter` in the sky pass and with
-// `params.scatter` in the image-based light's sky.
+// `scatter_row(i)` reads row i of the block (`PhysicalAtmosphere::gpu`),
+// which each module including this file defines: `frame.sky_scatter` with
+// the frame group (aerial.wgsl), the Sky-View LUT's and the image-based
+// light's own uniforms in theirs.
 //   [0] rgb: Rayleigh scattering per km, w: 1 when on
 //   [1] x: Mie scattering per km, y: Mie extinction, z: 1 / Rayleigh height, w: 1 / Mie height
 //   [2] rgb: ozone absorption at its peak, w: Mie g
@@ -15,14 +16,14 @@
 
 const SCATTER_MS: u32 = 16u;
 
-fn scatter_on() -> bool { return SCATTER[0].w > 0.5; }
+fn scatter_on() -> bool { return scatter_row(0).w > 0.5; }
 
 // A ray from altitude `h0` km above the north pole along unit `d`, meeting
 // radius `r`: (near, far, 1), or z 0 on a miss. Keep altitude separate from
 // the planet radius: subtracting two Earth-sized squares lost eye-height
 // precision and moved the limb relative to the LUT's geometric horizon.
 fn scatter_sphere(h0: f32, d: vec3<f32>, r: f32) -> vec3<f32> {
-  let bottom = SCATTER[3].x;
+  let bottom = scatter_row(3).x;
   let b = (bottom + h0) * d.y;
   let c = (bottom - r + h0) * (bottom + r + h0);
   let disc = b * b - c;
@@ -70,17 +71,17 @@ fn scatter_ozone_column(r: f32, mu: f32, bottom: f32) -> f32 {
 
 // The sunlight reaching radius `r` with the sun at zenith cosine `mu`.
 fn scatter_sun_transmittance(r: f32, mu_in: f32) -> vec3<f32> {
-  let bottom = SCATTER[3].x;
+  let bottom = scatter_row(3).x;
   let k = min(bottom / r, 1.0);
   let horizon = -sqrt(max(1.0 - k * k, 0.0));
   let lit = smoothstep(horizon - 0.006, horizon + 0.003, mu_in);
   if (lit <= 0.0) { return vec3<f32>(0.0); }
   let mu = max(mu_in, horizon + 0.003);
-  let hr = 1.0 / SCATTER[1].z;
-  let hm = 1.0 / SCATTER[1].w;
-  let depth = SCATTER[0].rgb * (hr * scatter_chapman(r, mu, hr, bottom))
-    + vec3<f32>(SCATTER[1].y * hm * scatter_chapman(r, mu, hm, bottom))
-    + SCATTER[2].rgb * scatter_ozone_column(r, mu, bottom);
+  let hr = 1.0 / scatter_row(1).z;
+  let hm = 1.0 / scatter_row(1).w;
+  let depth = scatter_row(0).rgb * (hr * scatter_chapman(r, mu, hr, bottom))
+    + vec3<f32>(scatter_row(1).y * hm * scatter_chapman(r, mu, hm, bottom))
+    + scatter_row(2).rgb * scatter_ozone_column(r, mu, bottom);
   return exp(-depth) * lit;
 }
 
@@ -89,15 +90,15 @@ fn scatter_ms(h: f32, mu: f32) -> vec3<f32> {
   let x = (clamp(mu, -1.0, 1.0) * 0.5 + 0.5) * f32(SCATTER_MS - 1u);
   let i = min(u32(floor(x)), SCATTER_MS - 2u);
   let f = x - f32(i);
-  let lo = mix(SCATTER[6u + i], SCATTER[7u + i], f).rgb;
-  let hi = mix(SCATTER[6u + SCATTER_MS + i], SCATTER[7u + SCATTER_MS + i], f).rgb;
+  let lo = mix(scatter_row(6u + i), scatter_row(7u + i), f).rgb;
+  let hi = mix(scatter_row(6u + SCATTER_MS + i), scatter_row(7u + SCATTER_MS + i), f).rgb;
   return mix(lo, hi, clamp(h / 8.0, 0.0, 1.0));
 }
 
 // The Rayleigh and Mie (Cornette–Shanks) phase functions for the cosine
 // `nu` between the view and the sun.
 fn scatter_phases(nu: f32) -> vec2<f32> {
-  let g = SCATTER[2].w;
+  let g = scatter_row(2).w;
   let g2 = g * g;
   let pr = 3.0 / (16.0 * PI) * (1.0 + nu * nu);
   let pm = 3.0 / (8.0 * PI) * (1.0 - g2) * (1.0 + nu * nu)
@@ -112,18 +113,18 @@ fn scatter_phases(nu: f32) -> vec2<f32> {
 struct ScatterSample { sun: vec3<f32>, sky: vec3<f32>, ext: vec3<f32> };
 
 fn scatter_at(p: vec3<f32>, sun: vec3<f32>, phases: vec2<f32>) -> ScatterSample {
-  let bottom = SCATTER[3].x;
+  let bottom = scatter_row(3).x;
   let r = length(p);
   // Never below the ground: the flat world's surfaces sit above the curved
   // planet's, and the sea floor's a little below it.
   let h = max(r - bottom, 0.0);
   let mu = dot(p, sun) / r;
-  let sr = SCATTER[0].rgb * exp(-h * SCATTER[1].z);
-  let dm = exp(-h * SCATTER[1].w);
-  let sm = SCATTER[1].x * dm;
+  let sr = scatter_row(0).rgb * exp(-h * scatter_row(1).z);
+  let dm = exp(-h * scatter_row(1).w);
+  let sm = scatter_row(1).x * dm;
   let oz = max(1.0 - abs(h - 25.0) / 15.0, 0.0);
   var o: ScatterSample;
-  o.ext = max(sr + vec3<f32>(SCATTER[1].y * dm) + SCATTER[2].rgb * oz, vec3<f32>(1e-7));
+  o.ext = max(sr + vec3<f32>(scatter_row(1).y * dm) + scatter_row(2).rgb * oz, vec3<f32>(1e-7));
   o.sun = (sr * phases.x + vec3<f32>(sm * phases.y)) * scatter_sun_transmittance(max(r, bottom), mu);
   o.sky = (sr + vec3<f32>(sm)) * scatter_ms(h, mu);
   return o;
@@ -139,7 +140,7 @@ fn scatter_at(p: vec3<f32>, sun: vec3<f32>, phases: vec2<f32>) -> ScatterSample 
 struct AirPath { sun: vec3<f32>, sky: vec3<f32>, moon: vec3<f32>, through: vec3<f32> };
 
 fn air_path(d: vec3<f32>, sun: vec3<f32>, moon: vec3<f32>, moon_light: vec3<f32>, h0: f32, t: f32, steps: u32) -> AirPath {
-  let o = vec3<f32>(0.0, SCATTER[3].x + max(h0, 0.001), 0.0);
+  let o = vec3<f32>(0.0, scatter_row(3).x + max(h0, 0.001), 0.0);
   let phases = scatter_phases(dot(d, sun));
   let moonlit = max(moon_light.r, max(moon_light.g, moon_light.b)) > 0.0;
   let moon_phases = scatter_phases(dot(d, moon));
@@ -162,9 +163,9 @@ fn air_path(d: vec3<f32>, sun: vec3<f32>, moon: vec3<f32>, moon_light: vec3<f32>
     }
     out.through *= seg;
   }
-  out.sun *= SCATTER[3].w;
-  out.sky *= SCATTER[3].w;
-  out.moon *= moon_light * SCATTER[3].w;
+  out.sun *= scatter_row(3).w;
+  out.sky *= scatter_row(3).w;
+  out.moon *= moon_light * scatter_row(3).w;
   return out;
 }
 
@@ -179,10 +180,10 @@ fn air_path(d: vec3<f32>, sun: vec3<f32>, moon: vec3<f32>, moon_light: vec3<f32>
 // result's units), w the share of the sun and the moon that reaches it. The
 // clear sky's ground, Hillaire's, is (0, 0, 0, 1): the open sun alone.
 fn physical_sky_lit(d: vec3<f32>, sun: vec3<f32>, sun_light: vec3<f32>, moon: vec3<f32>, moon_light: vec3<f32>, ground: vec4<f32>, h0: f32, steps: u32) -> vec3<f32> {
-  let bottom = SCATTER[3].x;
+  let bottom = scatter_row(3).x;
   let height = max(h0, 0.001);
   let o = vec3<f32>(0.0, bottom + height, 0.0);
-  let top = scatter_sphere(height, d, SCATTER[3].y);
+  let top = scatter_sphere(height, d, scatter_row(3).y);
   if (top.z < 0.5) { return vec3<f32>(0.0); }
   let hit = scatter_sphere(height, d, bottom);
   let hits = hit.z > 0.5 && hit.x > 0.0;
@@ -211,7 +212,7 @@ fn physical_sky_lit(d: vec3<f32>, sun: vec3<f32>, sun_light: vec3<f32>, moon: ve
     l += t * scattered * (1.0 - seg) / x.ext;
     t *= seg;
   }
-  l *= SCATTER[3].w;
+  l *= scatter_row(3).w;
   if (hits) {
     let p = o + d * hit.x;
     let up = p / length(p);
@@ -221,12 +222,12 @@ fn physical_sky_lit(d: vec3<f32>, sun: vec3<f32>, sun_light: vec3<f32>, moon: ve
       let mu_moon = dot(up, moon);
       lit += scatter_sun_transmittance(bottom, mu_moon) * max(mu_moon, 0.0) * moon_light;
     }
-    l += t * SCATTER[4].rgb * (lit * (ground.w * SCATTER[3].w / PI) + ground.rgb);
+    l += t * scatter_row(4).rgb * (lit * (ground.w * scatter_row(3).w / PI) + ground.rgb);
   }
   return l;
 }
 
 // The sun's light seen along `d` from `h0` km up (the disc's colour).
 fn physical_sun(d: vec3<f32>, h0: f32) -> vec3<f32> {
-  return scatter_sun_transmittance(SCATTER[3].x + max(h0, 0.001), d.y);
+  return scatter_sun_transmittance(scatter_row(3).x + max(h0, 0.001), d.y);
 }

@@ -27,10 +27,13 @@ impl Renderer {
         let _policy = crate::deferred::FramePolicy::open(
             !scene.frame.display || self.capturing || self.uploads_whole || first,
         );
+        // What the lit variants' use is counted in (pipeline_features.rs).
+        crate::pipeline_features::begin_frame();
         // Where the call's time goes, with a clock (frame_stages.rs).
         let mut stages = Stages::start(self.clock);
         // What this frame waits for compiles (FrameStats::compile_wait_us).
         crate::deferred::take_waited_us();
+        self.surface_wait_ms.set(0.0);
         // A capture draws with the full variants (pipeline_features.rs),
         // the static lights' far field's where the scene draws it: what a
         // display frame draws with depends on what has compiled.
@@ -85,7 +88,16 @@ impl Renderer {
             .prepare(&self.device, &self.queue, scene);
         self.world.trample.prepare(&self.device, &self.queue, scene);
         self.refresh_foliage_bounds(scene);
+        let samples = self.samples;
         let (upscale, grid_offset) = self.prepare_frame_resources(scene);
+        // Another sample count (the quality's MSAA, settings.rs
+        // `set_samples`) made the frame's targets again and forgot every
+        // pipeline drawing into them: none made at the old count can draw
+        // this frame, so natively it waits for those it draws with (the
+        // lean variants, pipeline_features.rs) rather than leave draws out.
+        // The web cannot wait: its frames draw without them until made.
+        let _samples_changed = (cfg!(not(target_arch = "wasm32")) && self.samples != samples)
+            .then(|| crate::deferred::FramePolicy::open(true));
         let (probe_frame, active_probes, probe_boxes) = self.prepare_frame_probes(scene);
         let (mut batches, sorted_instances) = self.build_batches(scene)?;
         let mut ahead = self.ahead_batches(scene, &batches, &sorted_instances.ahead);
@@ -174,8 +186,19 @@ impl Renderer {
 
         let (aspect, temporal, camera, cam, view_frustum) = self.prepare_frame_camera(scene);
         let opaque_over = self.has_opaque_plate_over(scene);
-        let taa = self.info.antialias == Antialias::Taa && !opaque_over;
-        let smaa_t2x = self.info.antialias == Antialias::SmaaT2x && !opaque_over;
+        let taa = self.temporal() == TemporalResolve::Taa && !opaque_over;
+        // Under TAA the main pass marks the reactive target beside the HDR
+        // one where the device blends two targets each its own way, else in
+        // a pass of its own (post/reactive.rs).
+        self.marking = match (
+            taa,
+            self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND),
+        ) {
+            (false, _) => crate::post::reactive::Marking::None,
+            (true, true) => crate::post::reactive::Marking::Attached,
+            (true, false) => crate::post::reactive::Marking::Pass,
+        };
+        let smaa_t2x = self.temporal() == TemporalResolve::SmaaT2x && !opaque_over;
         let (volumetric_fog, frame_fog, underwater, reflections) = self.prepare_frame_reflections(
             scene,
             scene_water,
@@ -221,7 +244,7 @@ impl Renderer {
             skinned_batches.extend(crowd_batches.iter().map(|b| Batch { ..*b }));
             skinned_visible.extend(crowd_batches.iter().map(|b| Batch { ..*b }));
         }
-        let skinned_data = std::mem::take(&mut skinned.data);
+        let mut skinned_data = std::mem::take(&mut skinned.data);
         let joint_matrices = std::mem::take(&mut skinned.matrices);
         let skinned_section = skinned.total_slots as u32;
         let joints_drawn = skinned_section + self.instances.palette.baked_len() as u32;
@@ -327,16 +350,15 @@ impl Renderer {
                     self.sky.clouds_low.march.start();
                 }
                 self.sky.clouds_low.resolve.start();
-                self.sky.clouds_low.sky.start();
                 self.sky.sky_look_pipeline.start();
             }
-            match scene.lighting.environment.background {
+            match scene.lighting.background() {
                 Background::Sky
                     if self.sky.ground.maps.is_some() && ground_heights::wanted(scene) =>
                 {
                     self.sky.ground.pipeline.start()
                 }
-                _ if CloudsPass::runs(scene) => {}
+                _ if CloudsPass::runs(scene) => self.sky.clouds_low.sky.start(),
                 Background::Sky => self.sky.sky_pipeline.start(),
                 Background::Procedural { .. } => self.sky.sky_look_pipeline.start(),
                 Background::Color(_) => {}
@@ -409,6 +431,15 @@ impl Renderer {
             self.samples,
             scene.shaders(),
         );
+        // And their twins with the reactive target (post/reactive.rs).
+        if self.marking.attached() {
+            self.particles.gpu.ensure_pipelines(
+                &self.device,
+                &particle_frame,
+                self.marking.samples(self.samples),
+                scene.shaders(),
+            );
+        }
         let arrays = &self.cache.texture_arrays;
         let array_layers = |a: TextureArrayHandle| {
             scene
@@ -488,13 +519,15 @@ impl Renderer {
             active_probes: &active_probes,
             oit_order_free,
         })?;
-        self.strips.ensure_hook_pipelines(
-            &self.device,
-            &arenas.ribbon_frame.runs,
-            self.samples,
-            scene.frame.debug != DebugView::None,
-            scene.shaders(),
-        );
+        for samples in [self.samples, self.marking.samples(self.samples)] {
+            self.strips.ensure_hook_pipelines(
+                &self.device,
+                &arenas.ribbon_frame.runs,
+                samples,
+                scene.frame.debug != DebugView::None,
+                scene.shaders(),
+            );
+        }
         plans.metaballs = MetaballsPass::bind(self, &mut frames.metaballs, arenas.fluids);
         // Order-independent transparency's frame mode (oit_frame.rs).
         let oit = self.plan_oit_frame(PlanOitFrameInputs {
@@ -729,9 +762,23 @@ impl Renderer {
             ),
         );
         plans.volumetric = VolumetricPass::bind(self, &mut frames.volumetric, ());
+        // The physical sky's air's volume (pass_aerial.rs).
+        frames.aerial = AerialPass::plan(
+            self,
+            (scene, perspective && underwater.is_none(), effects.prepass),
+        );
+        plans.aerial = AerialPass::bind(self, &mut frames.aerial, ());
         self.particles.gpu.effects.set_froxel(
             &self.device,
             self.volumetric.froxel_info().map(|(v, _, _)| v),
+        );
+        // The terrains' shadow parts that changed reach the cached layers.
+        self.shadows.shadow_cache.terrain(
+            world_frame
+                .terrain_draws
+                .iter()
+                .flat_map(|d| d.shadow_parts.iter().copied())
+                .collect(),
         );
         // The shadow passes' plan steps: the cascades, the shelter map and
         // the local faces, in that order (pass_shadows.rs).
@@ -782,6 +829,16 @@ impl Renderer {
         CascadePass::upload(self, &mut frames.cascade, shadow_size);
         LocalFacePass::upload(self, &mut frames.local_face, ());
         stages.end("world, lights, shadows");
+        // Every pass culled on the GPU is registered: the instances none of
+        // them may draw skip their pre-skinning.
+        if cull.skinned_gpu {
+            Self::drop_unseen_pre_skin(
+                &mut skinned,
+                &skinned_batches[..skinned_plain],
+                &mut skinned_data,
+                &frame_cull.vis.cull_passes,
+            );
+        }
         // The GPU culling's encode and the instance records (instances_stage.rs).
         let mut instance_uploads = self.upload_instances(UploadInstancesInputs {
             scene,
@@ -831,7 +888,7 @@ impl Renderer {
             crowd_frame: &crowd_frame,
             scatter_batches: &mut world_frame.scatter_batches,
             ribbon_frame: &arenas.ribbon_frame,
-            sprite_frame: &arenas.sprite_frame,
+            sprite_instances: &arenas.sprite_instances,
             overlay_frame: &overlay_frame,
             overlay_fresh,
             light_slots: &arenas.light_slots,
@@ -851,7 +908,7 @@ impl Renderer {
         Light2dPass::upload(
             self,
             &mut frames.light_2d,
-            (scene, &cam, &arenas.light_slots),
+            (scene, &cam, &view_plans, &arenas.light_slots),
         );
         // The frame uniform, its shadow slots and its copies (frame_uniform.rs).
         let frame_uniforms = self.write_frame_uniforms(WriteFrameUniformsInputs {
@@ -877,6 +934,7 @@ impl Renderer {
             reflections: &reflections,
             ssr: effects.ssr.as_ref(),
             volumetric_froxels: plans.volumetric.is_some(),
+            aerial_volume: plans.aerial.is_some(),
         });
         // The sun on screen, the flare's and the post chain's uniforms (sun_and_post.rs).
         let sun = self.write_sun_and_post(WriteSunAndPostInputs {
@@ -981,10 +1039,6 @@ impl Renderer {
             Some(AoMethod::Ssao | AoMethod::Screen) => false,
             _ => true,
         };
-        self.shadows.shelter_key = shadow_inputs.shelter.as_ref().map(|s| s.2);
-        if let Some(m) = &mut self.sky.ground.maps {
-            m.key = shadow_inputs.ground.as_ref().map(|s| s.2);
-        }
         let lens = post_fx.lens_distortion.filter(|l| l.amount != 0.0);
         // The bind steps of the passes whose plans hold nothing of the
         // frame's: the pass list reads them.
@@ -995,9 +1049,9 @@ impl Renderer {
         let Light2dFrame {
             size: lightmap_size,
             lightdir: lightdir_on,
-            lights: lights_2d,
-            occluders: occluders_2d,
+            written: written_2d,
         } = frames.light_2d;
+        let lights_2d = written_2d.lights;
         // The frame's passes, compiled into the render graph (cached while
         // the pass list stays the same; pass_list.rs). It selects passes by
         // their plans, so every plan it reads is made above.
@@ -1013,6 +1067,7 @@ impl Renderer {
             light_2d: plans.light_2d.is_some(),
             metaballs: plans.metaballs.is_some(),
             froxels: plans.volumetric.is_some(),
+            aerial: plans.aerial.is_some(),
             cascades: frames.cascade.cascades.len() as u32,
             shelter_redraw: shadow_inputs.shelter_redraw,
             ground_redraw: shadow_inputs.ground_redraw,
@@ -1055,13 +1110,16 @@ impl Renderer {
         // The colour adjustments' table and the transmission's scene copy
         // (post_resources.rs).
         let adjusted = self.prepare_colour_lut(scene);
-        // Match TAA history `STORAGE_BINDING` usage to FSR 3.1 activation so
-        // standard fragment TAA keeps hardware DCC compression.
+        // TAA history's `STORAGE_BINDING` follows whether the quality's
+        // upscaler can resolve with FSR 3.1 at any render scale, not this
+        // frame's choice: a dynamic resolution moving between the output's
+        // size (TAAU) and below it (FSR) keeps the history. Without FSR,
+        // fragment TAA keeps hardware DCC compression.
         if self.persistent.ensure_history_storage(
             &self.device,
             self.history_size(),
-            self.info.antialias,
-            self.will_use_fsr(scene, taa),
+            self.temporal(),
+            self.fsr_history(scene),
         ) {
             self.graph.invalidate();
             self.history.taa_history = None;
@@ -1122,7 +1180,14 @@ impl Renderer {
                         "RenderTarget::Surface on a renderer created without one".into(),
                     )
                 })?;
-                match surface.get_current_texture() {
+                // Blocks while the swapchain has no free image (FrameStats::present_wait_us).
+                let asked = self.clock.map(|c| c());
+                let current = surface.get_current_texture();
+                if let (Some(c), Some(t0)) = (self.clock, asked) {
+                    self.surface_wait_ms
+                        .set(self.surface_wait_ms.get() + c() - t0);
+                }
+                match current {
                     wgpu::CurrentSurfaceTexture::Success(t)
                     | wgpu::CurrentSurfaceTexture::Suboptimal(t) => {
                         let view = t.texture.create_view(&wgpu::TextureViewDescriptor {
@@ -1198,6 +1263,7 @@ impl Renderer {
             prev_joint_matrices: &prev_joint_matrices,
             terrain_draws: &world_frame.terrain_draws,
             grass_frame: &world_frame.grass_frame,
+            batches: &batches,
         };
         // Every pass waiting for the one before it (`set_gpu_serial`): the
         // debris' and GPU culling's command buffers, which the frame's
@@ -1276,8 +1342,7 @@ impl Renderer {
             line_frame: &line_frame,
             decals: fx_frame.decals,
             decals_dropped: fx_frame.decals_dropped,
-            lights_2d,
-            occluders_2d,
+            lights_2d: written_2d,
             joints_drawn,
             taa_blend,
             oit_mode: camera_lists.oit_mode,
@@ -1295,6 +1360,8 @@ impl Renderer {
             stats.foam_steps = w.foam_steps;
         }
         // The frame's bind groups (frame_binds.rs).
+        self.lights.frame_groups.get_mut().begin_frame();
+        self.world.metaballs.begin_frame();
         let binds = self.bind_frame(BindFrameInputs {
             batches: &batches,
             oit_mode: camera_lists.oit_mode,
@@ -1532,6 +1599,7 @@ impl Renderer {
                 metaball_groups: &binds.metaball_groups,
                 volumetric_fog,
                 oit: camera_lists.oit_mode,
+                reactive: self.marking,
                 oit_frame_group: binds.oit_frame_group.as_ref(),
                 oit_probe_binding,
                 gi_copy,
@@ -1636,6 +1704,8 @@ impl Renderer {
             t: frame_uniforms.time,
             stats: &mut stats,
             sorted: (sorted_serial, sorted_still),
+            shelter: shadow_inputs.shelter.as_ref().map(|s| (s.2, s.3)),
+            ground: shadow_inputs.ground.as_ref().map(|s| (s.2, s.3)),
         });
         // Its tables' memory for the next frame's crowds.
         self.world.crowd_tables = crowd_frame;

@@ -489,23 +489,23 @@ fn taken(e: Error, component: &str) -> String {
     }
 }
 
-/// The entities of view `view` as (index, generation) pairs; empty for a
-/// stale view.
-pub fn view_entities(view: u32) -> Vec<u32> {
+/// The entity list of view `view` in place, as one read-only column: a
+/// u32 pair a row, index then generation (`Entity` is a little-endian
+/// `u64` in memory). The host retires it with the view's columns
+/// (`Hooks::invalidate_views`). A stale view answers why.
+pub fn view_entities(view: u32) -> Result<Vec<ColumnPtr>, String> {
     HANDLES.with(|t| {
         let t = t.borrow();
         let Some((_, rec)) = t.views.get(view) else {
-            return Vec::new();
+            return Err("stale view: views last for the system call (or, outside systems, until the next structural change) they were handed out in".into());
         };
-        // SAFETY: the record is live, so the archetype's entity list has not
-        // moved since the view was made.
-        let ents = unsafe { std::slice::from_raw_parts(rec.entities, rec.count as usize) };
-        let mut out = Vec::with_capacity(ents.len() * 2);
-        for e in ents {
-            out.push(e.index());
-            out.push(e.generation());
-        }
-        out
+        Ok(vec![ColumnPtr {
+            // The record is live, so the archetype's entity list has not
+            // moved since the view was made; the host only reads it.
+            ptr: rec.entities.cast::<u8>().cast_mut(),
+            len: rec.count as usize * std::mem::size_of::<og_ecs::Entity>(),
+            writable: false,
+        }])
     })
 }
 

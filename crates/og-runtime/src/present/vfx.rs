@@ -17,6 +17,13 @@ use og_render::{
 
 /// A playing og.Vfx expanded for the frame: its asset, start, look, layers,
 /// time scale and draws, and the particle slots its emitters hold.
+///
+/// Its emitters and trails are placed at the tick (the simulation and the
+/// history step from there) and drawn where the entity is drawn: `drawn`
+/// holds, by draw, an emitter's drawn transform in its tick transform's
+/// frame or a trail's drawn head less its tick head (as a translation),
+/// and `behind` how far before the tick the frame is; empty and 0 at the
+/// tick. Every part of one og.Vfx is drawn at the entity's one alpha.
 struct Playing<'a> {
     l: &'a crate::bind::vfx::Loaded,
     start: u64,
@@ -28,6 +35,8 @@ struct Playing<'a> {
     emission: f32,
     hue: f32,
     draws: Vec<og_bundle::vfx::VfxDraw>,
+    drawn: Vec<Mat4>,
+    behind: f32,
     slots: u64,
 }
 
@@ -109,8 +118,9 @@ fn resolve_vfx_emitter_ticks(
 /// Collects playing `og.Vfx` instances directly from packed columns.
 /// When `separate_sim_transforms` is true and display interpolation is active,
 /// simulation-state elements (`Emitter`, `Trail`) evaluate against the
-/// uninterpolated tick transform while single-frame visuals use the blended
-/// world transform.
+/// uninterpolated tick transform, with where the frame draws them beside
+/// ([`Playing::drawn`]), while single-frame visuals use the blended world
+/// transform.
 fn collect_playing<'a>(
     world: &World,
     rs: &RenderState,
@@ -177,55 +187,72 @@ fn collect_playing<'a>(
         v.list_f32(&params_s, &mut params_buf);
         let params = l.vfx.values(&params_buf);
         let scale_m = Mat4::from_scale(Vec3::splat(scale));
-        let (cycle_num, t_in_cycle, draws) =
-            if interpolated && l.has_sim_elements && l.has_visual_elements {
-                let tick_inst = VfxInstance {
-                    id: e,
-                    seed,
-                    transform: h.tick_world_of(e) * scale_m,
-                    scale,
-                    tint,
-                    hue,
-                    params,
-                };
-                let drawn_inst = VfxInstance {
-                    id: e,
-                    seed,
-                    transform: h.world_of(e) * scale_m,
-                    scale,
-                    tint,
-                    hue,
-                    params,
-                };
-                let (cycle_num, t_in_cycle, tick_draws) =
-                    l.vfx.draws_at(&tick_inst, elapsed_now, start, rate);
-                let (_, _, drawn_draws) = l.vfx.draws_at(&drawn_inst, elapsed_now, start, rate);
-                let merged = tick_draws
-                    .into_iter()
-                    .zip(drawn_draws)
-                    .map(|(td, dd)| match td.kind {
-                        VfxDrawKind::Emitter { .. } | VfxDrawKind::Trail { .. } => td,
-                        _ => dd,
-                    })
-                    .collect();
-                (cycle_num, t_in_cycle, merged)
-            } else {
-                let world_m = if interpolated && !l.has_sim_elements {
-                    h.world_of(e)
-                } else {
-                    h.tick_world_of(e)
-                };
-                let instance = VfxInstance {
-                    id: e,
-                    seed,
-                    transform: world_m * scale_m,
-                    scale,
-                    tint,
-                    hue,
-                    params,
-                };
-                l.vfx.draws_at(&instance, elapsed_now, start, rate)
+        // The entity's one alpha for every part (none: drawn at the tick).
+        let alpha = if interpolated { h.blend_alpha(e) } else { None };
+        let mut drawn = Vec::new();
+        let (cycle_num, t_in_cycle, draws) = if alpha.is_some() && l.has_sim_elements {
+            let tick_inst = VfxInstance {
+                id: e,
+                seed,
+                transform: h.tick_world_of(e) * scale_m,
+                scale,
+                tint,
+                hue,
+                params,
             };
+            let drawn_inst = VfxInstance {
+                id: e,
+                seed,
+                transform: h.world_of(e) * scale_m,
+                scale,
+                tint,
+                hue,
+                params,
+            };
+            let (cycle_num, t_in_cycle, tick_draws) =
+                l.vfx.draws_at(&tick_inst, elapsed_now, start, rate);
+            let (_, _, drawn_draws) = l.vfx.draws_at(&drawn_inst, elapsed_now, start, rate);
+            let mut merged = Vec::with_capacity(tick_draws.len());
+            for (td, dd) in tick_draws.into_iter().zip(drawn_draws) {
+                match (td.kind, dd.kind) {
+                    (
+                        VfxDrawKind::Emitter { transform: at, .. },
+                        VfxDrawKind::Emitter { transform: to, .. },
+                    ) => {
+                        drawn.push(crate::present::fx::relative(at, to));
+                        merged.push(td);
+                    }
+                    (
+                        VfxDrawKind::Trail { position: at, .. },
+                        VfxDrawKind::Trail { position: to, .. },
+                    ) => {
+                        drawn.push(Mat4::from_translation(to - at));
+                        merged.push(td);
+                    }
+                    _ => {
+                        drawn.push(Mat4::IDENTITY);
+                        merged.push(dd);
+                    }
+                }
+            }
+            (cycle_num, t_in_cycle, merged)
+        } else {
+            let world_m = if alpha.is_some() {
+                h.world_of(e)
+            } else {
+                h.tick_world_of(e)
+            };
+            let instance = VfxInstance {
+                id: e,
+                seed,
+                transform: world_m * scale_m,
+                scale,
+                tint,
+                hue,
+                params,
+            };
+            l.vfx.draws_at(&instance, elapsed_now, start, rate)
+        };
         if draws.is_empty() {
             continue;
         }
@@ -250,6 +277,12 @@ fn collect_playing<'a>(
             emission,
             hue,
             draws,
+            behind: if drawn.is_empty() {
+                0.0
+            } else {
+                alpha.map_or(0.0, |a| (1.0 - a).clamp(0.0, 1.0))
+            },
+            drawn,
             slots,
         });
     }
@@ -392,10 +425,13 @@ pub(crate) fn extract(
             emission,
             hue,
             draws,
+            drawn,
+            behind,
             ..
         } = p;
-        for d in draws {
+        for (k, d) in draws.into_iter().enumerate() {
             let id = d.id;
+            let moved = drawn.get(k).copied().unwrap_or(Mat4::IDENTITY);
             match (d.kind, &l.links[d.element]) {
                 (
                     VfxDrawKind::Emitter {
@@ -442,6 +478,8 @@ pub(crate) fn extract(
                         stop_tick,
                         start_tick,
                         time_scale,
+                        drawn: moved,
+                        behind,
                         air: air.at(transform.w_axis.truncate()),
                         tint,
                         emission: (emission * amount).clamp(0.0, 1.0),
@@ -499,6 +537,7 @@ pub(crate) fn extract(
                         id,
                         style: handle,
                         position,
+                        drawn: moved.w_axis.truncate(),
                         tick,
                     });
                 }

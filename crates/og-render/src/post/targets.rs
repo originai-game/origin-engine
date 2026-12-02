@@ -22,6 +22,10 @@ pub(crate) struct Persistent {
     /// The previous resolved frame's scene depth, copied after the
     /// resolve has finished reading it. Sized to the scene, not output.
     pub taa_depth: Option<((u32, u32), wgpu::TextureView)>,
+    /// The previous frame's resolve of the view depth (`depth.resolved`,
+    /// copied after the passes after TAA have read it). Sized to the
+    /// post chain's frame, the output's under TAAU.
+    pub resolved_depth: Option<((u32, u32), wgpu::TextureView)>,
     /// T2x stores the two raw, spatially filtered display frames, never
     /// the temporal resolve. sRGB in SDR; float for resolved HDR output.
     pub smaa_history: Option<[wgpu::TextureView; 2]>,
@@ -38,8 +42,7 @@ impl Persistent {
         height: u32,
         output_format: wgpu::TextureFormat,
         twin_format: Option<wgpu::TextureFormat>,
-        antialias: Antialias,
-        chain_format: wgpu::TextureFormat,
+        resolve: TemporalResolve,
     ) -> Persistent {
         let attach_bind =
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
@@ -69,7 +72,7 @@ impl Persistent {
         // an sRGB one.
         let offscreen_linear = twin_format.filter(|f| f.is_srgb()).map(view_as);
         let offscreen_encoded = twin_format.filter(|f| !f.is_srgb()).map(view_as);
-        let history = make_taa_history(device, width, height, antialias, false);
+        let history = make_taa_history(device, width, height, resolve, false);
         Persistent {
             offscreen,
             offscreen_view,
@@ -78,7 +81,8 @@ impl Persistent {
             history,
             history_storage: false,
             taa_depth: None,
-            smaa_history: smaa_history(device, width, height, chain_format, antialias),
+            resolved_depth: None,
+            smaa_history: smaa_history(device, width, height, resolve),
             gi: None,
         }
     }
@@ -107,6 +111,29 @@ impl Persistent {
         true
     }
 
+    /// The view depth's resolve history at `size`, the post chain's; true
+    /// when made anew (the bindings that read it are made again).
+    pub fn ensure_resolved_depth(&mut self, device: &wgpu::Device, size: (u32, u32)) -> bool {
+        if self
+            .resolved_depth
+            .as_ref()
+            .is_some_and(|(made, _)| *made == size)
+        {
+            return false;
+        }
+        let view = target_texture(
+            device,
+            "taa resolved depth",
+            size.0,
+            size.1,
+            LINDEPTH_FORMAT,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        )
+        .create_view(&Default::default());
+        self.resolved_depth = Some((size, view));
+        true
+    }
+
     /// The GI's copies at the scene's size; true when they were made anew
     /// (what they hold is not the previous frame's).
     pub fn ensure_gi(&mut self, device: &wgpu::Device, width: u32, height: u32) -> bool {
@@ -132,18 +159,17 @@ impl Persistent {
 }
 
 impl Persistent {
-    /// The TAA history at a new scene size (the offscreen target keeps the
-    /// output's).
+    /// The temporal history at a new size or resolve (the offscreen target
+    /// keeps the output's).
     pub fn resize_history(
         &mut self,
         device: &wgpu::Device,
         width: u32,
         height: u32,
-        antialias: Antialias,
-        chain_format: wgpu::TextureFormat,
+        resolve: TemporalResolve,
     ) {
-        self.history = make_taa_history(device, width, height, antialias, self.history_storage);
-        self.smaa_history = smaa_history(device, width, height, chain_format, antialias);
+        self.history = make_taa_history(device, width, height, resolve, self.history_storage);
+        self.smaa_history = smaa_history(device, width, height, resolve);
     }
 
     /// Ensures TAA history textures carry `STORAGE_BINDING` if and only if
@@ -153,14 +179,14 @@ impl Persistent {
         &mut self,
         device: &wgpu::Device,
         (width, height): (u32, u32),
-        antialias: Antialias,
+        resolve: TemporalResolve,
         need_storage: bool,
     ) -> bool {
-        if antialias != Antialias::Taa || self.history_storage == need_storage {
+        if resolve != TemporalResolve::Taa || self.history_storage == need_storage {
             return false;
         }
         self.history_storage = need_storage;
-        self.history = make_taa_history(device, width, height, antialias, need_storage);
+        self.history = make_taa_history(device, width, height, resolve, need_storage);
         true
     }
 }
@@ -169,10 +195,10 @@ fn make_taa_history(
     device: &wgpu::Device,
     width: u32,
     height: u32,
-    antialias: Antialias,
+    resolve: TemporalResolve,
     storage: bool,
 ) -> Option<[wgpu::TextureView; 2]> {
-    (antialias == Antialias::Taa).then(|| {
+    (resolve == TemporalResolve::Taa).then(|| {
         let mut usage = wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC
@@ -189,21 +215,22 @@ fn make_taa_history(
     })
 }
 
+/// SMAA T2x's two blended frames, in the post chain's float format
+/// ([`SMAA_HISTORY_FORMAT`]) whatever the frame's look.
 fn smaa_history(
     device: &wgpu::Device,
     width: u32,
     height: u32,
-    format: wgpu::TextureFormat,
-    antialias: Antialias,
+    resolve: TemporalResolve,
 ) -> Option<[wgpu::TextureView; 2]> {
-    (antialias == Antialias::SmaaT2x).then(|| {
+    (resolve == TemporalResolve::SmaaT2x).then(|| {
         [0, 1].map(|_| {
             target_texture(
                 device,
                 "smaa history",
                 width,
                 height,
-                format,
+                SMAA_HISTORY_FORMAT,
                 // Copied for a presentation checkpoint (renderer/history.rs).
                 wgpu::TextureUsages::RENDER_ATTACHMENT
                     | wgpu::TextureUsages::TEXTURE_BINDING
@@ -259,13 +286,7 @@ pub(crate) fn bloom_levels(width: u32, height: u32) -> u32 {
         .clamp(1, MAX_BLOOM_LEVELS)
 }
 
-/// Levels of the auto-exposure metering chain (64, 8, 1).
+/// Levels of the fragment auto-exposure meter ([`METER_TARGETS`]).
 pub(crate) fn meter_levels() -> u32 {
-    let mut n = 1;
-    let mut size = METER_SIZE;
-    while size > 1 {
-        size /= 8;
-        n += 1;
-    }
-    n
+    METER_TARGETS.len() as u32
 }

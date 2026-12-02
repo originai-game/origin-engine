@@ -24,7 +24,8 @@ impl IblGenerator {
     /// The filtering of a probe of face size `size` whose six faces are
     /// drawn into `capture` (one level), into `radiance` (a full chain),
     /// `irradiance` (the live sky's: sky_capture.rs) and `prefiltered`
-    /// ([`PREFILTER_MIPS`] levels).
+    /// ([`PREFILTER_MIPS`] levels, of any level 0 size: its level 0 is
+    /// the radiance's resampled).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn probe_filter(
         &self,
@@ -135,7 +136,6 @@ impl IblGenerator {
             }
         }
         for mip in 0..PREFILTER_MIPS {
-            let roughness = mip as f32 / (PREFILTER_MIPS - 1) as f32;
             for face in 0..6 {
                 push(
                     face_view(prefiltered, face, mip),
@@ -143,8 +143,8 @@ impl IblGenerator {
                     &full,
                     Params {
                         face,
-                        roughness,
-                        sample_count: 64,
+                        roughness: prefilter_roughness(mip),
+                        sample_count: prefilter_samples(mip, 64),
                         ..base
                     },
                 );

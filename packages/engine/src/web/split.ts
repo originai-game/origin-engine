@@ -8,17 +8,20 @@
 // the function's slot in the primary's placeholder table, exported as
 // `%table_<n>` beside the function table `%table`); a
 // module, once instantiated against the primary's exports, writes its
-// functions into those slots. A placeholder called before its module arrived
-// loads the module there and then (the tick waits for it) and calls the
-// function it stood for, so a module that loads late changes no result: the
-// split moves code, never what it does.
+// functions into those slots. The boot loads the modules the game
+// references and those the engine asked for while it started (its bundle's
+// and those of the records the game's systems name,
+// og_web_set_module_prefetcher) before the first tick; a placeholder called
+// before its module arrived loads the module there and then (the tick waits
+// for it) and calls the function it stood for, so a module that loads late
+// changes no result: the split moves code, never what it does.
 //
 // The placeholder protocol itself is src/web/split-protocol.js, shared with
 // the lanes pool Workers' installer (scripts/og-pool-split.js).
 
 /** How a host fetches and instantiates one split module. */
 export interface ModuleHost {
-  /** Instantiates module `name` with `imports`: the prefetch after the first frame, and every load on a host without loadSync. */
+  /** Instantiates module `name` with `imports`: the boot's and the engine's prefetches, and every load on a host without loadSync. */
   load(name: string, imports: WebAssembly.Imports): Promise<WebAssembly.Instance>;
   /**
    * The same, synchronously: an engine call into a module that has not
@@ -59,7 +62,7 @@ import { fetchResource, fetchResourceSync, fetchState } from "./fetch.js";
 interface Split {
   host: ModuleHost | null;
   exports: WebAssembly.Exports | null;
-  /** A module's load: done, or in flight. */
+  /** A module's load: done, or in flight (a failed one is forgotten, so its first call loads it). */
   loads: Map<string, true | Promise<void>>;
 }
 let split: Split | null = null;
@@ -132,13 +135,34 @@ export async function loadEngineModules(names: readonly string[]): Promise<void>
       if (at === true) return;
       if (at) return at;
       if (!s.host) throw new Error(`engine module ${name}: no module host to load it with`);
-      const p = s.host.load(name, imports()).then(() => {
-        s.loads.set(name, true);
-      });
+      const p = s.host.load(name, imports()).then(
+        () => {
+          s.loads.set(name, true);
+        },
+        (e: unknown) => {
+          if (s.loads.get(name) === p) s.loads.delete(name);
+          throw e;
+        },
+      );
       s.loads.set(name, p);
       return p;
     }),
   );
+}
+
+/**
+ * Waits for every module load in flight (the boot's and the engine's
+ * prefetches), those started meanwhile included. A load that fails is left
+ * to its module's first call.
+ */
+export async function settleEngineModules(): Promise<void> {
+  const s = split;
+  if (!s) return;
+  for (;;) {
+    const pending = [...s.loads.values()].filter((v): v is Promise<void> => v !== true);
+    if (pending.length === 0) return;
+    await Promise.allSettled(pending);
+  }
 }
 
 /** The split modules loaded so far, by name (the probe's and a test's view). */
