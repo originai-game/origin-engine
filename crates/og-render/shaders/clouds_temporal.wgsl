@@ -274,7 +274,14 @@ fn clouds_resolve_draw(in: SkyOut) -> CloudsOut {
     let both_trunc = hist_d.y > 0.0 && hist_d.y < 1e8 && fresh_d.y > 0.0 && fresh_d.y < 1e8
       && abs(hist_d.y - fresh_d.y) <= max(fresh_d.y, 80.0) * 0.25;
     if (both_sky || both_trunc) {
-      let seen = clamp(clouds_history_at(uv), clamp_lo, clamp_hi);
+      // The first frame to reproject reads a history of one march at every
+      // texel, as noisy as each new march: it reads it through a tent of
+      // its neighbours (a ninth of the variance), which later marches
+      // sharpen. (Read as it is, that one march's grain was a third of
+      // every texel eight frames on, a game's first picture.)
+      var history = clouds_history_at(uv);
+      if (clouds_temporal.mode.z < 0.5) { history = clouds_history_tent(uv); }
+      let seen = clamp(history, clamp_lo, clamp_hi);
       let seen_d = clamp(hist_d.x, d_lo, d_hi);
       let marched = all((at & vec2<i32>(1)) == vec2<i32>(clouds_temporal.size.zw));
       let marches = 1.0 + floor(clouds_temporal.mode.z / 4.0);
@@ -367,6 +374,17 @@ fn clouds_history_at(uv: vec2<f32>) -> vec4<f32> {
   c += textureSampleLevel(clouds_history, ibl_sampler, vec2<f32>(t3.x, t12.y), 0.0) * wr;
   c += textureSampleLevel(clouds_history, ibl_sampler, vec2<f32>(t12.x, t3.y), 0.0) * wb;
   c /= wt + wl + wc + wr + wb;
+  return vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
+}
+
+// The cloud history at `uv` through a tent over its three by three texels
+// (four reads between texels).
+fn clouds_history_tent(uv: vec2<f32>) -> vec4<f32> {
+  let t = 0.5 / vec2<f32>(textureDimensions(clouds_history));
+  let c = 0.25 * (textureSampleLevel(clouds_history, ibl_sampler, uv + vec2<f32>(t.x, t.y), 0.0)
+    + textureSampleLevel(clouds_history, ibl_sampler, uv + vec2<f32>(-t.x, t.y), 0.0)
+    + textureSampleLevel(clouds_history, ibl_sampler, uv + vec2<f32>(t.x, -t.y), 0.0)
+    + textureSampleLevel(clouds_history, ibl_sampler, uv - t, 0.0));
   return vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
 }
 

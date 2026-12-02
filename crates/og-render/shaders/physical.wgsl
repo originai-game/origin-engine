@@ -124,9 +124,13 @@ fn subsurface_transmitted(s: Surface, k: Lobes, n: vec3<f32>, l: vec3<f32>) -> v
 // What one light gives: the diffuse part (which transmission replaces),
 // the rest, and what comes through the surface from a light behind it,
 // which is shadowed where that light enters: `enters` towards the light
-// (m), on the far side. (A closed caster's far side is what the shadow
-// maps hold, lighting.wgsl `shadow_closed`: a body never shadows what
-// comes through itself, so each lobe says how much does.)
+// (m), on the far side, so a body does not shadow what comes through
+// itself; each lobe says how much does.
+// Whether the surface being shaded is a closed, single-sided one
+// (StandardMaterial side front or back: material mode bit 32), set by the
+// fragment stage.
+var<private> surface_closed: bool = false;
+
 struct Shade {
   diffuse: vec3<f32>,
   specular: vec3<f32>,
@@ -278,13 +282,14 @@ fn physical_source_brdf(s: Surface, k: Lobes, n: vec3<f32>, geo: vec3<f32>, v: v
   if (k.subsurface > 0.0) {
     falloff = mix(falloff, subsurface_cosine(dot(n, l), k.curvature, k.scatter), k.subsurface);
   }
-  o.diffuse = (vec3<f32>(1.0) - f) * (1.0 - s.metallic) * s.albedo / PI * falloff + leaf_transmission(s, n, v, l);
+  let kd = (vec3<f32>(1.0) - f) * (1.0 - s.metallic);
+  o.diffuse = kd * s.albedo / PI * falloff + foliage_transmission(s.albedo, kd, s.translucency, n, v, l);
   o.specular = spec * n_dot_ls * energy * terminator;
   o.through = vec3<f32>(0.0);
   o.enters = k.thickness + subsurface_reach(k);
   if (k.subsurface > 0.0 && k.thickness > 0.0) { o.through = subsurface_transmitted(s, k, n, l); }
   if (k.hair > 0.0) {
-    let path = hair_path(k.thickness, k.curvature, shadow_closed, n, l);
+    let path = hair_path(k.thickness, k.curvature, surface_closed, n, l);
     let hair = hair_lobes(s.albedo, s.roughness, k.strand, v, l, path.x);
     // The hair behind a strand shades it: its light fades past the
     // mesh's terminator.
@@ -747,8 +752,9 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   let base = surface_color(hook, params, look_tint(material.base_color * base_sample * in.color, in.look));
   var dissolve = vec4<f32>(0.0);
   if (DISCARD && EFFECTS) { dissolve = dissolve_at(uv, in.local_pos); }
-  // A closed, single-sided surface (mode 32): its shadows compare past its depth (lighting.wgsl shadow_closed).
-  shadow_closed = (mode & 32u) != 0u;
+  // A closed, single-sided surface (mode 32): a strand of hair on it is a
+  // tube, not a card (hair_path).
+  surface_closed = (mode & 32u) != 0u;
   // Alpha to coverage (mode 16): as pbr_fs.wgsl.
   let a2c = DISCARD && (mode & 16u) != 0u && material.emissive.w >= 0.0;
   var coverage = 1.0;
@@ -964,7 +970,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     let rc = normalize(mix(reflect(-v, s.coat_normal), s.coat_normal, s.coat_roughness * s.coat_roughness));
     // The base's gather, evaluated along the coat's ray.
     let coat_gi = around.gi;
-    var coat_env = surface_reflected(reflected_light(rc, in.world_pos, prefilter_lod(s.coat_roughness)) * frame.params.x, at, rc, s.coat_roughness, coat_gi);
+    var coat_env = surface_reflection(at, rc, s.coat_roughness, coat_gi);
     if (at.opaque) { coat_env = ssr_reflected(coat_env, in.world_pos, in.clip.xy); }
     let coat_lut = textureSampleLevel(brdf_lut, ibl_sampler, vec2<f32>(c_dot_v, s.coat_roughness), 0.0).rg;
     let coat_f = (0.04 * coat_lut.x + coat_lut.y) * s.coat;
@@ -1055,7 +1061,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     var radiance = vec3<f32>(0.0);
     if (confidence > 0.0 && (opaque_confidence > 0.0 || tir)) {
       if (tir) {
-        radiance = reflected_light(tir_dir, in.world_pos, prefilter_lod(s.roughness)) * frame.params.x;
+        radiance = reflected_light(tir_dir, in.world_pos, prefilter_lod(s.roughness));
       } else if (disp > 0.0) {
         let shift = (opaque_uv - base_uv) * disp_scale;
         let uv_r = clamp(opaque_uv - shift, vec2<f32>(0.0), vec2<f32>(1.0));

@@ -62,22 +62,6 @@ impl EnvironmentMap {
     }
 }
 
-/// The IBL passes' uniform block for a map: (cos, sin, scale, the second
-/// map's weight in a blend) then the 27 irradiance floats.
-pub(crate) fn env_params(
-    rotation: f32,
-    scale: f32,
-    blend: f32,
-    irradiance: &[[f32; 3]; 9],
-) -> [[f32; 4]; 8] {
-    let mut out = [[0.0; 4]; 8];
-    out[0] = [rotation.cos(), rotation.sin(), scale, blend];
-    for (k, v) in irradiance.iter().flatten().enumerate() {
-        out[1 + k / 4][k % 4] = *v;
-    }
-    out
-}
-
 /// Uploads lighting's GGX cube or the authored background's own box mips.
 pub(crate) fn upload(
     device: &wgpu::Device,

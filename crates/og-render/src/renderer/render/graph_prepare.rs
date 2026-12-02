@@ -13,9 +13,7 @@ pub(super) struct PrepareGraphInputs<'a> {
     pub lightmap_size: (u32, u32),
     pub lightdir_on: bool,
     pub gtao: bool,
-    pub scene_water: &'a [Water],
-    /// The frame draws volumetric fog.
-    pub volumetric_fog: bool,
+    pub scene_water: &'a [crate::WaterBody],
     pub distortion: bool,
     pub transmission: bool,
     pub fluids: usize,
@@ -42,7 +40,6 @@ impl Renderer {
             lightdir_on,
             gtao,
             scene_water,
-            volumetric_fog,
             distortion,
             transmission,
             fluids,
@@ -57,7 +54,6 @@ impl Renderer {
     ) -> Result<(), RenderError> {
         let st = &scene.look.stylise;
         let FrameEffects {
-            ao,
             gi,
             ssr,
             bent,
@@ -111,9 +107,6 @@ impl Renderer {
                     ssr: ssr.is_some(),
                     bent,
                     water: !scene_water.is_empty() || fluids_3d || distortion,
-                    scene_water: !scene_water.is_empty(),
-                    water_ao: !scene_water.is_empty() && ao.is_some_and(|a| a.direct > 0.0),
-                    water_fog: !scene_water.is_empty() && volumetric_fog,
                     transmission,
                     motion_tile: effects.motion_blur.map_or(1, |m| {
                         (m.max_pixels * 0.5)

@@ -249,8 +249,6 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   let base = surface_color(hook, params, look_tint(season_base(base_sample, in.color, in.season), in.look));
   var dissolve = vec4<f32>(0.0);
   if (DISCARD && EFFECTS) { dissolve = dissolve_at(uv, in.local_pos); }
-  // A closed, single-sided surface (mode 32): its shadows compare past its depth (lighting.wgsl shadow_closed).
-  shadow_closed = (mode & 32u) != 0u;
   // Alpha to coverage (mode 16, an alpha-tested material): alpha past the cut-off over one pixel's change of it is the
   // share of samples covered (three.js's ALPHA_TO_COVERAGE alpha test); it is cut only where nothing is covered.
   let a2c = DISCARD && (mode & 16u) != 0u && material.emissive.w >= 0.0;
@@ -563,13 +561,13 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   let r_base = normalize(mix(reflect(-v, facet), facet, s.roughness * s.roughness));
   around.specular *= specular_horizon_occlusion(r_base, geo_n);
   // A leaf lets the light around it through from behind, as it does the
-  // sun's (lighting.wgsl leaf_transmission): the light arriving on its back
+  // sun's (foliage_bsdf.wgsl foliage_transmission): the light arriving on its back
   // face, the probe GI's gather evaluated along it (its harmonics are
   // linear in the direction) so a leaf indoors lets through the room's
   // light, not the open sky's, tinted by its colour.
   if (material.coat.z > 0.0) {
     let back = -n;
-    let behind = ambient_irradiance(ambient_light_from(back, in.world_pos, around.gi), in.world_pos, back);
+    let behind = ambient_irradiance(ambient_light_from(back, around.gi), in.world_pos, back);
     around.diffuse += behind * s.albedo * s.translucency;
   }
   around = crown_ambient(around, s, clamp(dot(facet, v), 1e-4, 1.0), in.crown.x);
@@ -586,7 +584,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     var flat_sum = vec3<f32>(0.0);
     for (var j = 0u; j < 2u; j++) {
       let d = select(-up, up, j == 0u);
-      flat_sum += ambient_irradiance(ambient_light_from(d, in.world_pos, around.gi), in.world_pos, d);
+      flat_sum += ambient_irradiance(ambient_light_from(d, around.gi), in.world_pos, d);
     }
     let flat_irradiance = 0.5 * flat_sum;
     let flat_diffuse = flat_irradiance * s.albedo;
@@ -594,7 +592,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     // reflection's bands (toon_metal_bands), not the reflection's colour:
     // the ambient's colour and brightness, the metal's hue.
     let flat_specular = mix(
-      reflected_light(up, in.world_pos, frame.params.y) * s.f0 * frame.params.x,
+      reflected_light(up, in.world_pos, frame.params.y) * s.f0,
       flat_irradiance * s.f0 * toon_metal_lit,
       s.metallic);
     around.diffuse = mix(flat_diffuse, around.diffuse, frame.toon.y);
@@ -610,7 +608,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     let rc = normalize(mix(reflect(-v, s.coat_normal), s.coat_normal, s.coat_roughness * s.coat_roughness));
     // The base's gather, evaluated along the coat's ray.
     let coat_gi = around.gi;
-    var coat_env = surface_reflected(reflected_light(rc, in.world_pos, prefilter_lod(s.coat_roughness)) * frame.params.x, at, rc, s.coat_roughness, coat_gi);
+    var coat_env = surface_reflection(at, rc, s.coat_roughness, coat_gi);
     if (at.opaque) { coat_env = ssr_reflected(coat_env, in.world_pos, in.clip.xy); }
     let coat_lut = textureSampleLevel(brdf_lut, ibl_sampler, vec2<f32>(c_dot_v, s.coat_roughness), 0.0).rg;
     let coat_f = (0.04 * coat_lut.x + coat_lut.y) * s.coat;

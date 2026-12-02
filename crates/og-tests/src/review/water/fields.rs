@@ -1,144 +1,207 @@
-//! Water's surface fields side by side: a pool of each in one frame
-//! (`water-fields`), and two planar reflections at once with a material
-//! shader reading the first (`water-planar-two`).
+//! Pools: the default og.Water alone (`water-default`), water's media and
+//! forms side by side, four pools in one frame (`water-fields`), and two
+//! planar reflections at once with a material shader reading the first
+//! (`water-planar-two`).
+//!
+//! `water-default` sets nothing on its body: `WaterBody::default()`.
+//! `water-fields`' pools are og-runtime's for og.Water and og.Lake at
+//! their defaults (`super::forms`) but for what each shows: its medium
+//! (og.Water.medium `glacial`, `murky`), its outline (og.Lake.geometry) or
+//! an og.WaterSurface field. `water-planar-two`'s pools set
+//! og.Water.reflection `planar` (the subject) and og.Lake.exposure 0: the
+//! test reads the mirror image across the hook's card, which waves would
+//! break.
 
-use crate::fork_scenes::{plain_ground, sky};
+use super::forms;
 use crate::registry::GfxScene;
-use crate::scenes::texture;
+use crate::stage::ground::plain_ground;
+use crate::stage::light::physical_light;
+use crate::stage::light::sky;
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{
-    Camera, ColorSpace, MaterialShader, MeshData, StandardMaterial, Vertex, Water, shapes,
+    Camera, LakeForm, LakeOutline, MaterialShader, MeshData, PhysicalAtmosphere, RenderScene,
+    StandardMaterial, Vertex, WaterBody, WaterForm, WaterMedium, WaterReflection, shapes,
 };
+use std::sync::Arc;
 
-/// A flat grid mesh over `[x0, x1] × [z0, z1]` at height 0, facing up,
-/// `n` quads along its longer side; its uv are its metres.
-fn strip(x0: f32, x1: f32, z0: f32, z1: f32, n: u32) -> MeshData {
+/// The pools' basins: their radius at the rim (m), the rim's height over
+/// the water and their depth under it at the middle (m).
+const BASIN: f32 = 3.6;
+const RIM: f32 = 0.3;
+const DEEP: f32 = 3.0;
+/// Where each pool lies (xz): front left, front right, back left, back
+/// right.
+const POOLS: [Vec2; 4] = [
+    Vec2::new(-5.0, -1.0),
+    Vec2::new(5.0, -1.0),
+    Vec2::new(-5.0, -11.0),
+    Vec2::new(5.0, -11.0),
+];
+/// The ground's extent (m) and samples a side (25 cm apart).
+const GROUND: f32 = 48.0;
+const GROUND_SAMPLES: u32 = 193;
+
+/// The ground's height at (x, z): level at [`RIM`] over the water (y = 0)
+/// but for a basin of `radius` round each of `pools`, falling smoothly
+/// from its rim to [`DEEP`] under the water at its middle (its waterline
+/// some 0.84 of the way out).
+fn ground(pools: &[Vec2], radius: f32, x: f32, z: f32) -> f32 {
+    pools.iter().fold(RIM, |h, c| {
+        let t = (Vec2::new(x, z) - *c).length() / radius;
+        let bowl = if t < 1.0 {
+            RIM - (RIM + DEEP) * (1.0 - t * t).powi(2)
+        } else {
+            RIM
+        };
+        h.min(bowl)
+    })
+}
+
+/// The ground with `pools`' basins of `radius` as a sandy terrain.
+fn basins(scene: &mut RenderScene, pools: &[Vec2], radius: f32) {
+    use og_render::{Terrain, TerrainControl, TerrainData};
+    let n = GROUND_SAMPLES;
+    let cell = GROUND / (n - 1) as f32;
+    let heights: Vec<f32> = (0..n * n)
+        .map(|i| {
+            ground(
+                pools,
+                radius,
+                -GROUND * 0.5 + (i % n) as f32 * cell,
+                -GROUND * 0.5 + (i / n) as f32 * cell,
+            )
+        })
+        .collect();
+    let handle = scene.add_terrain(TerrainData {
+        size: Vec2::splat(GROUND),
+        columns: n,
+        rows: n,
+        heights: Arc::from(heights),
+        // Sand (blue) with rock (green) left to its slope rule.
+        control: Some(TerrainControl {
+            width: 2,
+            height: 2,
+            rgba: Arc::from([0u8, 255, 255, 0].repeat(4)),
+        }),
+        holes: None,
+    });
+    let layers = crate::stage::island::island_layers(scene);
+    scene.world.terrains.push(Terrain {
+        layers,
+        height_blend: 0.6,
+        ..Terrain::new(handle)
+    });
+}
+
+/// A disc of `radius` about the origin at height 0, facing up: `n`
+/// triangles round its middle.
+fn disc(radius: f32, n: u32) -> MeshData {
     let mut m = MeshData::default();
-    let (nx, nz) = if (x1 - x0) >= (z1 - z0) {
-        (n, ((n as f32 * (z1 - z0) / (x1 - x0)).ceil() as u32).max(1))
-    } else {
-        (((n as f32 * (x1 - x0) / (z1 - z0)).ceil() as u32).max(1), n)
+    let vertex = |x: f32, z: f32| Vertex {
+        position: [x, 0.0, z],
+        normal: [0.0, 1.0, 0.0],
+        uv: [x, z],
+        color: [1.0; 4],
+        tangent: [1.0, 0.0, 0.0, 1.0],
     };
-    for j in 0..=nz {
-        for i in 0..=nx {
-            let x = x0 + (x1 - x0) * i as f32 / nx as f32;
-            let z = z0 + (z1 - z0) * j as f32 / nz as f32;
-            m.vertices.push(Vertex {
-                position: [x, 0.0, z],
-                normal: [0.0, 1.0, 0.0],
-                uv: [x, z],
-                color: [1.0; 4],
-                tangent: [1.0, 0.0, 0.0, 1.0],
-            });
-        }
+    m.vertices.push(vertex(0.0, 0.0));
+    for i in 0..n {
+        let a = i as f32 * std::f32::consts::TAU / n as f32;
+        m.vertices.push(vertex(a.cos() * radius, a.sin() * radius));
     }
-    for j in 0..nz {
-        for i in 0..nx {
-            let a = j * (nx + 1) + i;
-            let b = a + nx + 1;
-            m.indices.extend([a, b, a + 1, a + 1, b, b + 1]);
-        }
+    for i in 0..n {
+        // Counter-clockwise seen from above.
+        m.indices.extend([0, 1 + (i + 1) % n, 1 + i]);
     }
     m
 }
 
-/// A tiling tangent-space ripple map (linear; red +x, green +z, blue up):
-/// the normals of `sin(2πu·3) · sin(2πv·2)` bumps.
-fn ripple_map(scene: &mut og_render::RenderScene) -> og_render::TextureHandle {
-    let tau = std::f32::consts::TAU;
-    scene.add_texture(texture(128, ColorSpace::Linear, |u, v| {
-        let (a, b) = (3.0 * tau, 2.0 * tau);
-        let dx = a * (a * u).cos() * (b * v).sin() * 0.06;
-        let dz = b * (a * u).sin() * (b * v).cos() * 0.06;
-        let n = Vec3::new(-dx, -dz, 1.0).normalize();
-        let e = |c: f32| ((c * 0.5 + 0.5) * 255.0).round() as u8;
-        [e(n.x), e(n.y), e(n.z), 255]
-    }))
+/// A lake over `mesh` (its outline) at `at`: og.Lake.geometry, the field
+/// og-runtime makes of the mesh's triangles placed in the world.
+fn outlined(scene: &mut RenderScene, at: Vec3, mesh: MeshData) -> WaterBody {
+    let placed = Mat4::from_translation(at);
+    let p = |i: u32| placed.transform_point3(Vec3::from(mesh.vertices[i as usize].position));
+    let field = og_env::WaterMesh::new(
+        mesh.indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|t| [p(t[0]), p(t[1]), p(t[2])]),
+    )
+    .expect("an outline");
+    let handle = scene.add_mesh(mesh);
+    WaterBody {
+        transform: placed,
+        form: WaterForm::Lake(LakeForm {
+            outline: LakeOutline::Mesh {
+                mesh: handle,
+                field: Arc::new(field),
+            },
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
 }
 
-/// The pools' water level, their half size, and where each stands (xz).
-const LEVEL: f32 = 0.4;
-const HALF: f32 = 3.0;
-const MESH_POOL: Vec2 = Vec2::new(-3.5, 1.5);
-const RIPPLE_POOL: Vec2 = Vec2::new(3.5, 1.5);
-const FRESNEL_POOL: Vec2 = Vec2::new(-3.5, -6.0);
-const GLINT_POOL: Vec2 = Vec2::new(3.5, -6.0);
-/// The camera of `water-fields`.
-const FIELDS_EYE: Vec3 = Vec3::new(0.0, 7.0, 9.0);
-
-/// The sun of `water-fields` (towards it): low ahead, placed so that its
-/// mirror image in the glint pool's surface falls on that pool's middle as
-/// seen from [`FIELDS_EYE`].
-fn fields_sun() -> Vec3 {
-    let h = FIELDS_EYE.y - LEVEL;
-    let out = GLINT_POOL - Vec2::new(FIELDS_EYE.x, FIELDS_EYE.z);
-    Vec3::new(out.x, h, out.y).normalize()
+/// `water-default`: og.Water alone, every field its default
+/// (`WaterBody::default()`: the default og.Lake, 16 m square, the lake
+/// medium, open to the wind at 0.6 under no og.Wind), in a basin 3 m deep
+/// in a sandy ground under the afternoon sun, seen from its shore.
+pub fn default(g: &mut GfxScene) -> Result<(), String> {
+    let scene = &mut g.scene;
+    physical_light(scene, 15.0, PhysicalAtmosphere::EARTH);
+    // The basin's rim just outside the square's corners' reach along its
+    // sides: the ground closes over the square's corners.
+    basins(scene, &[Vec2::ZERO], 9.0);
+    scene.world.water.push(WaterBody::default());
+    scene.frame.camera = Camera {
+        position: Vec3::new(0.0, 4.0, 13.0),
+        target: Vec3::new(0.0, -0.5, -2.0),
+        ..Default::default()
+    };
+    scene.frame.tick = 90;
+    scene.frame.tick_rate = 60.0;
+    Ok(())
 }
 
-/// `water-fields`: four pools on a sand floor, one per way og.Water's
-/// surface can be drawn, under one low sun ahead.
-/// - Front left, `Water.mesh`: the water drawn over a 2 m stream's mesh
-///   across the pool instead of its rectangle; sand either side of it.
-/// - Front right, `Water.normal_map` with `normal_scale` and `flow`: three.js
-///   Water2's two sliding layers of a ripple map, no sun highlight.
-/// - Back left, `Water.f0` 0.3 and `reflection_bias` 0.1: dark, opaque,
-///   still water mirroring the sky strongly even looking down into it.
-/// - Back right, `Water.glint` 2: three.js Water.js's body (`deep` its
-///   water colour), the light's mirror image a bright glint in its middle.
-///   The sky's own sun disk is set high behind the camera so the glint is
-///   the light's image, not the disk's reflection.
+/// `water-fields`: four pools 3 m deep in a sandy ground, one per medium
+/// or form, under the afternoon sun:
+/// - Front left: a lake over its outline mesh (og.Lake.geometry, a disc
+///   over the basin), the lake medium: clear, green-brown where deep.
+/// - Front right: og.Water.medium `glacial`: rock flour scattering it a
+///   milky turquoise, the bed lost within a metre or two.
+/// - Back left: `murky`: a swamp's brown, opaque within a metre.
+/// - Back right: the lake medium with an og.WaterSurface field displacing
+///   it (three drops' rings).
 pub fn fields(g: &mut GfxScene) -> Result<(), String> {
     let scene = &mut g.scene;
-    let sun = fields_sun();
-    sky(scene, sun, 3.0);
-    scene.lighting.environment.sky.sun_direction = Vec3::new(0.2, 0.8, 0.6);
-    plain_ground(scene, 60.0, Vec3::new(0.62, 0.5, 0.32));
-    let at = |p: Vec2| Mat4::from_translation(Vec3::new(p.x, LEVEL, p.y));
-    let pool = Water {
-        size: Vec2::splat(2.0 * HALF),
-        segments: 1,
-        foam_width: 0.0,
-        ..Default::default()
-    };
-    let stream = scene.add_mesh(strip(-HALF, HALF, -1.0, 1.0, 24));
-    scene.world.water.push(Water {
-        transform: at(MESH_POOL),
-        mesh: Some(stream),
-        ..pool.clone()
-    });
-    let map = ripple_map(scene);
-    scene.world.water.push(Water {
-        transform: at(RIPPLE_POOL),
-        wave_strength: 1.0,
-        normal_map: Some(map),
-        normal_scale: 0.25,
-        flow: Vec2::new(0.2, 0.0),
-        ..pool.clone()
-    });
-    scene.world.water.push(Water {
-        transform: at(FRESNEL_POOL),
-        wave_strength: 0.0,
-        deep: Vec3::new(0.01, 0.03, 0.04),
-        opacity: 1.0,
-        depth_fade: 0.5,
-        f0: 0.3,
-        reflection_bias: 0.1,
-        ..pool.clone()
-    });
-    scene.world.water.push(Water {
-        transform: at(GLINT_POOL),
-        wave_strength: 0.0,
-        opacity: 1.0,
-        glint: 2.0,
-        ..pool
+    physical_light(scene, 15.0, PhysicalAtmosphere::EARTH);
+    basins(scene, &POOLS, BASIN);
+    let at = |p: Vec2| Vec3::new(p.x, 0.0, p.y);
+    let square = Vec2::splat(2.0 * BASIN);
+    let outline = outlined(scene, at(POOLS[0]), disc(BASIN, 48));
+    scene.world.water.push(outline);
+    for (pool, medium) in [
+        (POOLS[1], WaterMedium::Glacial),
+        (POOLS[2], WaterMedium::Murky),
+    ] {
+        scene.world.water.push(WaterBody {
+            optics: medium.optics(),
+            ..forms::lake(at(pool), square)
+        });
+    }
+    scene.world.water.push(WaterBody {
+        heights: Some(super::heights::ripples(64, 2.0 * BASIN)),
+        ..forms::lake(at(POOLS[3]), square)
     });
     scene.frame.camera = Camera {
-        position: FIELDS_EYE,
-        target: Vec3::new(0.0, 0.0, -3.0),
+        position: Vec3::new(0.0, 10.0, 10.0),
+        target: Vec3::new(0.0, -1.0, -6.0),
         ..Default::default()
     };
-    // The ripple pool's flow half a second in.
-    scene.frame.tick = 30;
+    // The waves 1.5 s in.
+    scene.frame.tick = 90;
+    scene.frame.tick_rate = 60.0;
     Ok(())
 }
 
@@ -181,17 +244,12 @@ pub fn planar_two(g: &mut GfxScene) -> Result<(), String> {
     sky(scene, Vec3::new(0.3, 0.8, 0.4), 3.0);
     plain_ground(scene, 60.0, Vec3::new(0.3, 0.28, 0.22));
     for c in [POOL_A, POOL_B] {
-        scene.world.water.push(Water {
-            transform: Mat4::from_translation(c),
-            size: Vec2::new(6.0, 8.0),
-            segments: 1,
-            foam_width: 0.0,
-            wave_strength: 0.0,
-            depth_fade: 0.5,
-            opacity: 1.0,
-            planar_reflection: 0.5,
-            ..Default::default()
-        });
+        let mut pool = forms::lake(c, Vec2::new(6.0, 8.0));
+        pool.reflection = WaterReflection::Planar;
+        if let WaterForm::Lake(lake) = &mut pool.form {
+            lake.exposure = 0.0;
+        }
+        scene.world.water.push(pool);
     }
     // Pool B's basin: a block under its water.
     let basin = scene.add_mesh(shapes::cuboid(Vec3::new(6.0, 1.0, 8.0)));

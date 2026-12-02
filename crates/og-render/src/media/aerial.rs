@@ -21,7 +21,7 @@
 //! aerial.wgsl's `AIR_RANGE` (128 km, where a ray's march stops), each the air from the eye to its far edge
 //! (aerial_volume.wgsl `fill`, a compute pass before the main pass,
 //! `FramePass::Aerial`). The main pass blends it over the opaque surfaces and
-//! the water by the front depth (`fs_aerial`, with the fog over it) before
+//! the water by the view depth (`fs_aerial`, with the fog over it) before
 //! the clouds in front of them and the lit fog, so the lit pipelines spend
 //! no texture slot on it (WebGPU's compatibility mode has sixteen, all
 //! taken). Those surfaces then leave both to it (`frame.aerial.x` 2); the
@@ -296,9 +296,8 @@ impl Aerial {
     }
 
     /// Blends the air (and the fog over it) over the open main pass's HDR
-    /// target at the depths of `depth` (the prepass's view depth, with the
-    /// water's surfaces in front when there are), the frame group bound as
-    /// group 0.
+    /// target at the depths of `depth` (the prepass's view depth, which
+    /// holds the water's surfaces), the frame group bound as group 0.
     pub(crate) fn draw_apply(
         &self,
         device: &wgpu::Device,

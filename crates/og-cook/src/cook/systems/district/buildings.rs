@@ -646,12 +646,9 @@ fn make(
         }
         let mut components = json!({
             "og.Transform": at_origin,
-            "og.TerrainScatter": {
+            "og.GroundCover": {"instances": set_ref, "kind": k, "colorVariation": 0.0},
+            "og.CoverModel": {
                 "model": {"$ogRef": graph.outputs[&asset.id].asset},
-                "instances": set_ref,
-                "kind": k,
-                "distance": kind.distance.unwrap_or(200.0),
-                "castShadows": kind.cast_shadows.unwrap_or(true),
                 "sway": kind.sway.unwrap_or(0.0),
             },
         });

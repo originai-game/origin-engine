@@ -209,7 +209,7 @@ impl ScatterRenderer {
         })
     }
 
-    /// A scattered mesh's shadow pipeline (shadow_target.rs).
+    /// A scattered mesh's shadow pipeline (shadow_atlas.rs).
     fn mesh_shadow_pipeline(
         device: &wgpu::Device,
         layout: &wgpu::PipelineLayout,
@@ -243,20 +243,15 @@ impl ScatterRenderer {
                     buffers,
                 },
                 primitive: wgpu::PrimitiveState {
-                    cull_mode: crate::ShadowTarget::cull(side),
+                    cull_mode: crate::caster_cull(side),
                     unclipped_depth: device
                         .features()
                         .contains(wgpu::Features::DEPTH_CLIP_CONTROL),
                     ..Default::default()
                 },
-                depth_stencil: Some(crate::ShadowTarget::depth()),
+                depth_stencil: Some(crate::caster_depth()),
                 multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module,
-                    entry_point: Some(fs),
-                    compilation_options: Default::default(),
-                    targets: &[Some(crate::ShadowTarget::color())],
-                }),
+                fragment: crate::caster_fragment(module, Some(fs)),
                 multiview_mask: None,
                 cache: crate::pipeline_cache::of(device).as_ref(),
             },
@@ -265,7 +260,7 @@ impl ScatterRenderer {
 
     /// An impostor's (`impostor_shadow.wgsl`) or a crowd card's
     /// (`crowd_card_shadow.wgsl`) shadow pipeline: the card has no vertex
-    /// buffer but the instances' (slot 0), both faces cast (shadow_target.rs).
+    /// buffer but the instances' (slot 0), both faces cast (shadow_atlas.rs).
     pub(super) fn card_shadows(&self, device: &wgpu::Device, card: bool) -> wgpu::RenderPipeline {
         let (label, entry, buffers) = match card {
             true => ("crowd card", "crowd_card", CARD_BUFFERS),
@@ -306,14 +301,9 @@ fn card_shadow(
                     .contains(wgpu::Features::DEPTH_CLIP_CONTROL),
                 ..Default::default()
             },
-            depth_stencil: Some(crate::ShadowTarget::depth()),
+            depth_stencil: Some(crate::caster_depth()),
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module,
-                entry_point: Some(&fs),
-                compilation_options: Default::default(),
-                targets: &[Some(crate::ShadowTarget::color())],
-            }),
+            fragment: crate::caster_fragment(module, Some(&fs)),
             multiview_mask: None,
             cache: crate::pipeline_cache::of(device).as_ref(),
         },

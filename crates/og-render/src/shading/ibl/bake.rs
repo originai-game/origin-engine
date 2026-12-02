@@ -1,4 +1,7 @@
-//! An uncooked equirectangular image prefiltered on the GPU.
+//! Cooked-map cubes made on the GPU: an uncooked equirectangular image
+//! prefiltered as the cook would, and a radiance cube prefiltered into a
+//! map's levels (a reflection probe's capture read back for `og bake
+//! probes`).
 
 use super::*;
 
@@ -16,9 +19,6 @@ impl IblGenerator {
         queue: &wgpu::Queue,
         image: &crate::EnvironmentEquirect,
     ) -> (wgpu::Texture, wgpu::TextureView) {
-        const DOWN: usize = 1;
-        const PREFILTER: usize = 3;
-        const EQUIRECT: usize = 8;
         let extent = wgpu::Extent3d {
             width: image.width,
             height: image.height,
@@ -56,132 +56,163 @@ impl IblGenerator {
         let mips = n.ilog2() + 1;
         let radiance = cube_texture(device, "environment radiance", n, mips);
         let out = cube_texture(device, "environment map", n, PREFILTER_MIPS);
-        let count = 6 * (mips as usize + PREFILTER_MIPS as usize);
+        let mut draws = Vec::new();
+        // The equirect passes sample no cube: any will do.
+        for face in 0..6 {
+            draws.push(Draw {
+                target: face_view(&radiance, face, 0),
+                pipeline: EQUIRECT,
+                source: self.views.sky.clone(),
+                params: Params {
+                    face,
+                    ..Params::of(n)
+                },
+            });
+        }
+        self.radiance_chain(&radiance, n, &mut draws);
+        self.cube_levels(
+            &radiance,
+            &out,
+            n,
+            |mip| if mip == 0 { 1 } else { 256 },
+            &mut draws,
+        );
+        self.record_draws(device, queue, "environment bake", &flat_view, &draws);
+        let view = cube_view(&out, "environment map");
+        (out, view)
+    }
+
+    /// `radiance` (`size` a face, its level 0 drawn) GGX-prefiltered into a
+    /// new cube of a cooked map's [`PREFILTER_MIPS`] levels at their
+    /// roughness ([`prefilter_roughness`]), of side `side`: a reflection
+    /// probe's capture as `og bake probes` keeps it (probes.rs `read_back`).
+    pub(crate) fn prefilter_cube(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        radiance: &wgpu::Texture,
+        size: u32,
+        side: u32,
+    ) -> wgpu::Texture {
+        let out = cube_texture(device, "probe read back", side, PREFILTER_MIPS);
+        let mut draws = Vec::new();
+        self.cube_levels(
+            radiance,
+            &out,
+            size,
+            |mip| prefilter_samples(mip, 64),
+            &mut draws,
+        );
+        self.record_draws(device, queue, "probe read back", &self.flat, &draws);
+        out
+    }
+
+    /// The draws of `radiance`'s lower levels, each box-filtered from the
+    /// one above.
+    fn radiance_chain(&self, radiance: &wgpu::Texture, size: u32, draws: &mut Vec<Draw>) {
+        for mip in 1..radiance.mip_level_count() {
+            let above = cube_view_mips(radiance, "radiance above", mip - 1, 1);
+            for face in 0..6 {
+                draws.push(Draw {
+                    target: face_view(radiance, face, mip),
+                    pipeline: DOWN,
+                    source: above.clone(),
+                    params: Params {
+                        face,
+                        ..Params::of(size)
+                    },
+                });
+            }
+        }
+    }
+
+    /// The draws of `out`'s levels from `radiance` (`size` a face), level
+    /// `m` at roughness [`prefilter_roughness`]`(m)` with `samples(m)`
+    /// samples a texel.
+    fn cube_levels(
+        &self,
+        radiance: &wgpu::Texture,
+        out: &wgpu::Texture,
+        size: u32,
+        samples: impl Fn(u32) -> u32,
+        draws: &mut Vec<Draw>,
+    ) {
+        let full = cube_view(radiance, "radiance");
+        for mip in 0..out.mip_level_count() {
+            for face in 0..6 {
+                draws.push(Draw {
+                    target: face_view(out, face, mip),
+                    pipeline: PREFILTER,
+                    source: full.clone(),
+                    params: Params {
+                        face,
+                        roughness: prefilter_roughness(mip),
+                        sample_count: samples(mip),
+                        ..Params::of(size)
+                    },
+                });
+            }
+        }
+    }
+
+    /// Records and submits `draws`, `flat` the equirect image they read.
+    fn record_draws(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        label: &str,
+        flat: &wgpu::TextureView,
+        draws: &[Draw],
+    ) {
         let params = crate::traffic::create_buffer(
             device,
             &wgpu::BufferDescriptor {
-                label: Some("environment bake params"),
-                size: SLOT * count as u64,
+                label: Some(label),
+                size: SLOT * draws.len() as u64,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             },
         );
-        let group = |source: &wgpu::TextureView, slot: usize| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("environment bake"),
-                layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                            buffer: &params,
-                            offset: slot as u64 * SLOT,
-                            size: wgpu::BufferSize::new(std::mem::size_of::<Params>() as u64),
-                        }),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(source),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&self.views.sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::TextureView(source),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: wgpu::BindingResource::TextureView(&flat_view),
-                    },
-                ],
-            })
-        };
-        let base = Params {
-            face: 0,
-            roughness: 0.0,
-            sample_count: 0,
-            source_size: n as f32,
-            sun_dir: [0.0; 4],
-            sun_color: [0.0; 4],
-            look: [[0.0; 4]; 5],
-            env: [[0.0; 4]; 8],
-            scatter: [[0.0; 4]; crate::sky_physical::SCATTER_VEC4S],
-            moon: [[0.0; 4]; 2],
-        };
-        let mut bytes = vec![0u8; SLOT as usize * count];
-        let mut draws: Vec<(wgpu::TextureView, usize, wgpu::BindGroup)> = Vec::with_capacity(count);
-        let mut push = |target, pipeline, source: &wgpu::TextureView, p: Params| {
-            let at = draws.len() * SLOT as usize;
-            bytes[at..at + std::mem::size_of::<Params>()].copy_from_slice(bytemuck::bytes_of(&p));
-            let g = group(source, draws.len());
-            draws.push((target, pipeline, g));
-        };
-        // The equirect passes sample no cube: any will do.
-        for face in 0..6 {
-            push(
-                face_view(&radiance, face, 0),
-                EQUIRECT,
-                &self.views.irradiance,
-                Params { face, ..base },
-            );
-        }
-        for mip in 1..mips {
-            let above = cube_view_mips(&radiance, "environment above", mip - 1, 1);
-            for face in 0..6 {
-                push(
-                    face_view(&radiance, face, mip),
-                    DOWN,
-                    &above,
-                    Params { face, ..base },
-                );
-            }
-        }
-        let full = cube_view(&radiance, "environment radiance");
-        for mip in 0..PREFILTER_MIPS {
-            for face in 0..6 {
-                push(
-                    face_view(&out, face, mip),
-                    PREFILTER,
-                    &full,
-                    Params {
-                        face,
-                        roughness: prefilter_roughness(mip),
-                        // Level 0 is the radiance: its one sample is the texel's own direction.
-                        sample_count: if mip == 0 { 1 } else { 256 },
-                        ..base
-                    },
-                );
-            }
+        let mut bytes = vec![0u8; SLOT as usize * draws.len()];
+        for (i, d) in draws.iter().enumerate() {
+            let at = i * SLOT as usize;
+            bytes[at..at + std::mem::size_of::<Params>()]
+                .copy_from_slice(bytemuck::bytes_of(&d.params));
         }
         crate::traffic::write_buffer(queue, &params, 0, &bytes);
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("environment bake"),
-        });
-        for (target, pipeline, group) in &draws {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("environment bake"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(self.pipelines[*pipeline].wait());
-            pass.set_bind_group(0, group, &[0]);
-            pass.draw(0..3, 0..1);
-        }
+        let groups: Vec<wgpu::BindGroup> = draws
+            .iter()
+            .map(|d| {
+                Self::group_over(
+                    device,
+                    &self.layout,
+                    &params,
+                    &self.views.sampler,
+                    &d.source,
+                    &d.source,
+                    flat,
+                )
+            })
+            .collect();
+        let mut encoder =
+            device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
+        record(
+            &mut encoder,
+            &self.pipelines,
+            draws
+                .iter()
+                .zip(&groups)
+                .enumerate()
+                .map(|(i, (d, g))| (&d.target, d.pipeline, g, (i as u64 * SLOT) as u32)),
+        );
         queue.submit(Some(encoder.finish()));
-        let view = cube_view(&out, "environment map");
-        (out, view)
     }
+}
+
+/// One pass of a bake: its target, pipeline, source cube and parameters.
+struct Draw {
+    target: wgpu::TextureView,
+    pipeline: usize,
+    source: wgpu::TextureView,
+    params: Params,
 }

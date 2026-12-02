@@ -1,8 +1,9 @@
 //! A dark gallery lit by area lights and a shadowed spot.
 
-use crate::light_scenes::{dark, glow, matte, put};
 use crate::registry::GfxScene;
 use crate::stage::kit;
+use crate::stage::light::dark;
+use crate::stage::mesh::{glow, matte, put};
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_render::{
     Camera, ColorSpace, LightDesc, LightKind, Material, Mips, RenderScene, StandardMaterial, shapes,
@@ -85,14 +86,14 @@ fn area_lights(scene: &mut RenderScene) {
         ball(0.38, Vec3::new(1.05, 0.38, 0.7)),
     );
     // The plinth in white marble: grey veins wandering through it.
-    let mut veins = crate::scenes::texture(512, ColorSpace::Srgb, |u, v| {
+    let mut veins = crate::stage::textures::texture(512, ColorSpace::Srgb, |u, v| {
         // Thin veins where a warped diagonal band crosses zero.
-        let warp = crate::fx_scenes::tiling_fbm(u, v, 3, 0x6a) * 2.5;
+        let warp = crate::stage::textures::tiling_fbm(u, v, 3, 0x6a) * 2.5;
         let band = ((u * 1.0 + v * 2.0 + warp) * std::f32::consts::PI)
             .sin()
             .abs();
-        let vein = 1.0 - crate::fx_scenes::smooth(0.0, 0.08, band);
-        let cloud = crate::fx_scenes::tiling_fbm(u * 2.0, v * 2.0, 6, 0x6b);
+        let vein = 1.0 - crate::stage::textures::smooth(0.0, 0.08, band);
+        let cloud = crate::stage::textures::tiling_fbm(u * 2.0, v * 2.0, 6, 0x6b);
         let g = 0.92 - 0.55 * vein - 0.1 * cloud;
         [(g * 250.0) as u8, (g * 247.0) as u8, (g * 240.0) as u8, 255]
     });

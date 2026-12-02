@@ -115,10 +115,12 @@ fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageW
   if (dot(horizontal, horizontal) <= 1e-12) { return vec3f(0.0); }
   let direction = normalize(horizontal);
   let axis = cross(vec3f(0.0, 1.0, 0.0), direction);
+  // The trunk's tip share (`sway_stem`) is the world's; only its
+  // direction is carried into model space.
   let tip_w = vec3f(tip.x, 0.0, tip.y);
   let tip_m = vec3f(dot(cross(b, c), tip_w), dot(cross(c, a), tip_w), dot(cross(a, b), tip_w)) / det;
   let tip_h = vec3f(tip_m.x, 0.0, tip_m.z);
-  let bend = length(tip_h);
+  let bend = select(0.0, length(tip), dot(tip_h, tip_h) > 1e-12);
   // The branches and leaves: the gust wave over the branch's place.
   let branch_world = (model * vec4f(f0.xyz, 1.0)).xyz;
   let branch_phase = wind.origin.w * dot(branch_world + wind.origin.xyz, d);
@@ -129,7 +131,7 @@ fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageW
   moved = f0.xyz + foliage_rotate(moved - f0.xyz, axis, sway_branch(lean, f0.w, branch_phase, travel, time));
   if (bend > 1e-6) {
     let height = clamp(moved.y / wind.gust_top.y, 0.0, 1.0);
-    let trunk_axis = cross(vec3f(0.0, 1.0, 0.0), tip_h / bend);
+    let trunk_axis = cross(vec3f(0.0, 1.0, 0.0), normalize(tip_h));
     moved = foliage_rotate(moved, trunk_axis, atan(bend * height * height));
   }
   return (model * vec4f(moved - p, 0.0)).xyz;

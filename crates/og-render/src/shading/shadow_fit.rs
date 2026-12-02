@@ -1,5 +1,5 @@
 //! The directional light's shadow views (`docs/design.md` 2.6): cascades
-//! nested round the camera, or one fixed shadow box.
+//! nested round the camera.
 //!
 //! A cascade is a square of the light's space round the *anchor* (the
 //! camera's position; an orthographic view's centre) that shades every
@@ -16,13 +16,17 @@
 //! CryEngine's cached cascades recentre in steps.
 //!
 //! The lit shaders pick a point's cascade by its distance from the anchor
-//! (lighting.wgsl `cascade_index`), which is the same in every view of
+//! (shadow_sun.wgsl `cascade_index`), which is the same in every view of
 //! the frame: a probe's face or a reflection is shaded behind the camera
 //! as before it.
 
 use crate::frame::{CASCADES, CameraFrame, Frustum, frustum_planes};
 use crate::scene::{Camera, Projection};
 use glam::{Mat4, Vec3};
+
+/// The fraction of each cascade's ring over which it fades into the next
+/// (under TAA one cascade a pixel, dithered across it; shadow_sun.wgsl).
+const BLEND: f32 = 0.1;
 
 /// How far the cascade splits lean towards a logarithmic distribution (0 =
 /// uniform, 1 = logarithmic).
@@ -52,7 +56,8 @@ pub(crate) struct Cascade {
     /// What a frame's own casters are culled to: the box, and the camera's
     /// view of what the cascade shades swept towards the light.
     pub seen: Frustum,
-    /// World-unit normal offset and the depth bias in the cascade's normalized depth.
+    /// A texel in metres (the receivers' normal offset) and in the
+    /// cascade's normalized depth (their depth bias).
     pub normal_offset: f32,
     pub depth_bias: f32,
     /// How far from the anchor it shades (m).
@@ -61,14 +66,8 @@ pub(crate) struct Cascade {
     /// equal to `split_far` without blending).
     pub blend_start: f32,
     /// The farthest from the camera a point it shades lies (m). Infinite
-    /// for an orthographic view and a fixed box.
+    /// for an orthographic view.
     pub reach: f32,
-    /// A fixed shadow box ([`fit_box`]): three.js's shadow camera, whose
-    /// `depth_bias` is the game's (`DirectionalLight::shadow_bias`), not a
-    /// texel, so every receiver is compared towards the light by it, as
-    /// three.js compares, and none past its own depth (lighting.wgsl
-    /// `shadow_closed`, a quarter of a cascade's one-texel bias).
-    pub fixed_box: bool,
 }
 
 /// The camera's projection with its near and far planes moved to `n` and `f`.
@@ -96,14 +95,6 @@ fn origin_rest(step: f32, rotation: Mat4, origin: Vec3) -> Vec3 {
     )
 }
 
-/// Snaps a shadow box's centre in light space to the texel grid through
-/// the world's zero, so the texels do not swim.
-fn snap_texel(c_ls: &mut Vec3, texel: f32, rotation: Mat4, origin: Vec3) {
-    let rest = origin_rest(texel, rotation, origin);
-    c_ls.x = ((c_ls.x + rest.x) / texel).floor() * texel - rest.x;
-    c_ls.y = ((c_ls.y + rest.y) / texel).floor() * texel - rest.y;
-}
-
 /// The cell centre nearest `p_ls` on the grid of `cell` through the
 /// world's zero, across the light and along it: at most half a cell from
 /// `p_ls` on each axis.
@@ -118,59 +109,6 @@ fn round_up(d: f32) -> f32 {
     (d / step).ceil() * step
 }
 
-#[allow(clippy::too_many_arguments)]
-/// One shadow map over a fixed box (DirectionalLight::shadow_box): `half`
-/// metres either side across the light, centred at `focus`, its depth from
-/// the scene's bounds on the light's side to the box's far side; snapped to
-/// whole texels so it does not shimmer as the camera moves. Its slice reaches
-/// every view depth: what lies outside the box reads as lit.
-pub(crate) fn fit_box(
-    to_light: Vec3,
-    bounds: (Vec3, f32),
-    focus: Vec3,
-    half: f32,
-    map_size: u32,
-    bias: f32,
-    normal_bias: f32,
-    origin: Vec3,
-) -> Vec<Cascade> {
-    let up = if to_light.y.abs() > 0.99 {
-        Vec3::Z
-    } else {
-        Vec3::Y
-    };
-    let rotation = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, -to_light, up);
-    let bounds_ls = rotation.transform_point3(bounds.0);
-    let radius = half.max(0.5);
-    let texel = 2.0 * radius / map_size as f32;
-    let mut c_ls = rotation.transform_point3(focus);
-    snap_texel(&mut c_ls, texel, rotation, origin);
-    let top = (bounds_ls.z + bounds.1).max(c_ls.z + radius) + texel;
-    let bottom = (bounds_ls.z - bounds.1).min(c_ls.z - radius);
-    let depth_range = top - bottom;
-    let view = Mat4::from_translation(Vec3::new(-c_ls.x, -c_ls.y, -top)) * rotation;
-    let proj = glam::camera::rh::proj::directx::orthographic(
-        -radius,
-        radius,
-        -radius,
-        radius,
-        0.0,
-        depth_range,
-    );
-    let view_proj = proj * view;
-    vec![Cascade {
-        view_proj,
-        frustum: Frustum(frustum_planes(view_proj).to_vec()),
-        seen: Frustum(frustum_planes(view_proj).to_vec()),
-        normal_offset: texel.max(normal_bias),
-        depth_bias: texel.max(bias) / depth_range,
-        split_far: 1.0e7,
-        blend_start: 1.0e7,
-        reach: f32::INFINITY,
-        fixed_box: true,
-    }]
-}
-
 /// Fits `count` (1 to [`CASCADES`]) cascades round the camera, out to the
 /// shadow distance `max_distance` or the far side of `bounds` (center,
 /// radius) if that is nearer: the anchor they are nested round, then the
@@ -179,9 +117,8 @@ pub(crate) fn fit_box(
 /// each one's grid ([`GRID`]), in whole texels, so the texels do not swim
 /// and a view holds while the anchor stays in its cell. The depth range
 /// reaches towards the light far enough to keep every caster inside
-/// `bounds`, in whole cells. With `blend` (a fraction of each cascade's
-/// ring, 0 none) the lit shaders fade from a cascade into the next, which
-/// holds all of it, over that much of its outer edge.
+/// `bounds`, in whole cells. The lit shaders fade from a cascade into the
+/// next, which holds all of it, over [`BLEND`] of its ring's outer edge.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fit_cascades(
     cam: &Camera,
@@ -192,7 +129,6 @@ pub(crate) fn fit_cascades(
     max_distance: f32,
     map_size: u32,
     count: usize,
-    blend: f32,
     origin: Vec3,
 ) -> (Vec3, Vec<Cascade>) {
     let count = count.clamp(1, CASCADES);
@@ -262,7 +198,6 @@ pub(crate) fn fit_cascades(
     let bounds_top = rotation.transform_point3(bounds.0).z + bounds.1;
     let anchor_ls = rotation.transform_point3(anchor);
     let anchor_depth = (anchor - cam.position).dot(forward);
-    let blend = blend.clamp(0.0, 1.0);
     let cell_texels = (map_size / GRID).max(1);
     let mut cascades = Vec::with_capacity(count);
     for i in 0..count {
@@ -315,13 +250,12 @@ pub(crate) fn fit_cascades(
             normal_offset: texel,
             depth_bias: texel / depth_range,
             split_far: shaded,
-            blend_start: shaded - (shaded - splits[i]) * blend,
+            blend_start: shaded - (shaded - splits[i]) * BLEND,
             reach: if frame.orthographic {
                 f32::INFINITY
             } else {
                 shaded
             },
-            fixed_box: false,
         });
     }
     (anchor, cascades)

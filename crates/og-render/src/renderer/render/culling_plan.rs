@@ -75,13 +75,9 @@ impl Renderer {
             .lighting
             .lights
             .iter()
-            .filter(|l| {
-                l.cast_shadows
-                    && self.kept_kind(l)
-                    && (quality.rect_shadows || !matches!(l.kind, LightKind::Rect { .. }))
-            })
+            .filter(|l| l.cast_shadows && self.kept_kind(l))
             .map(|l| match l.kind {
-                LightKind::Point => self.info.point_shadows.layers(),
+                LightKind::Point => 6,
                 LightKind::Spot { .. } => 1,
                 LightKind::Rect { two_sided, .. } => 1 + two_sided as usize,
             })

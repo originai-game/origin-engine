@@ -10,10 +10,8 @@ pub(crate) struct ShadowPassUniform {
     /// x: the scene clock in seconds (a material shader's `h.time`), yzw:
     /// the scene's origin (`h.origin`, `origin.rs`).
     pub(crate) time: [f32; 4],
-    /// x: 0 for flat projection, +1 for paraboloid hemisphere below the light,
-    /// -1 above; y: the dither turn (`turn % 64` as f32); z: the map's side;
-    /// w: the projection's scale (shadow_pass.wgsl).
-    pub(crate) paraboloid: [f32; 4],
+    /// y: the dither turn (`turn % 64` as f32; shadow_pass.wgsl).
+    pub(crate) params: [f32; 4],
     /// Shadows draw only the current deformation; motion history lives in Frame.
     pub(crate) foliage_wind: crate::foliage::FoliageWind,
 }
@@ -81,7 +79,7 @@ pub(crate) const POSITION_NORMAL_LAYOUT: wgpu::VertexBufferLayout<'static> =
         attributes: &[POSITION_ATTRIBUTE, NORMAL_ATTRIBUTE],
     };
 
-/// The water's mesh surfaces (`water.wgsl` `vs_mesh`): position, normal, uv.
+/// The water's mesh surfaces (water_surface.wgsl `vs_mesh`): position, normal, uv.
 pub(crate) const POSITION_NORMAL_UV_LAYOUT: wgpu::VertexBufferLayout<'static> =
     wgpu::VertexBufferLayout {
         array_stride: std::mem::size_of::<Vertex>() as u64,
@@ -457,8 +455,6 @@ pub(crate) struct Batch {
     pub(crate) cast: bool,
     /// Its instances' three.js layer mask (`views.rs`).
     pub(crate) layers: u32,
-    /// The reflection probe its instances sample (`probe_select.rs`).
-    pub(crate) probe: u8,
     /// The box of its instances' world spheres ([`instances::Run::reach`]);
     /// none where it is not known: a skinned batch, whose instances are
     /// culled by boxes of their own, and one holding debris, which the GPU
@@ -472,7 +468,10 @@ pub(crate) struct Batch {
 
 /// The effect bind groups and what they were made from.
 pub(crate) struct FxGroups {
-    pub(crate) key: (u64, u64, Option<u32>, u32, bool, bool, bool),
+    /// What the groups read: the graph, the scene, the decals' atlas and
+    /// buffers, AO, the 2D light map, the planar reflection and the cover
+    /// field's revision.
+    pub(crate) key: (u64, u64, Option<u32>, u32, bool, bool, bool, u64),
     pub(crate) fx: wgpu::BindGroup,
     /// `fx` for the prepass: binds placeholder white AO/reflection views so
     /// the RenderGraph can alias `ao` and `reflection` without false hazards.
@@ -606,114 +605,6 @@ pub(crate) fn indirect_list(
     }
 }
 
-/// A shadow map: one array the lit shaders read (R32Float for the cascades,
-/// [`LOCAL_SHADOW_FORMAT`] for the local lights), a view per layer, and the
-/// depth buffer its passes test against.
-pub(crate) struct ShadowMap {
-    /// The array itself (area.rs names it to know when it was made anew).
-    pub(crate) texture: wgpu::Texture,
-    pub(crate) array_view: wgpu::TextureView,
-    pub(crate) layers: Vec<wgpu::TextureView>,
-    pub(crate) depth: wgpu::TextureView,
-    /// The depth buffer itself (the static shadow cache copies a local
-    /// layer's).
-    pub(crate) depth_texture: wgpu::Texture,
-}
-
-impl ShadowMap {
-    /// The layout entry of the cascades' array where the lit shaders read
-    /// it (frame.wgsl `cascade_map`), in `stages`: a read-only storage
-    /// texture, as every read of it is a `textureLoad`, so it takes none of
-    /// a lit pipeline's sixteen sampled texture slots.
-    pub(crate) fn cascade_layout_entry(
-        binding: u32,
-        stages: wgpu::ShaderStages,
-    ) -> wgpu::BindGroupLayoutEntry {
-        wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: stages,
-            ty: wgpu::BindingType::StorageTexture {
-                access: wgpu::StorageTextureAccess::ReadOnly,
-                format: crate::shadow_keep::CASCADE_FORMAT,
-                view_dimension: wgpu::TextureViewDimension::D2Array,
-            },
-            count: None,
-        }
-    }
-
-    /// `binding` is the dimension its views are bound as: `D2Array` for
-    /// the shadow maps' arrays (whatever their layer count), `D2` for a
-    /// one-layer map bound as its layer (WebGPU compatibility mode binds
-    /// only that dimension).
-    pub(crate) fn new(
-        device: &wgpu::Device,
-        label: &str,
-        size: u32,
-        layers: u32,
-        format: wgpu::TextureFormat,
-        binding: wgpu::TextureViewDimension,
-        storage: bool,
-    ) -> ShadowMap {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
-            size: wgpu::Extent3d {
-                width: size,
-                height: size,
-                depth_or_array_layers: layers,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            // Only the cascades array is read as a storage texture
-            // ([`ShadowMap::cascade_layout_entry`]); omitting STORAGE_BINDING
-            // on local shadow maps preserves GPU framebuffer compression (DCC).
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::COPY_DST
-                | if storage {
-                    wgpu::TextureUsages::STORAGE_BINDING
-                } else {
-                    wgpu::TextureUsages::empty()
-                },
-            view_formats: &[],
-            texture_binding_view_dimension: Some(binding),
-        });
-        let depth_texture = target_texture(
-            device,
-            label,
-            size,
-            size,
-            DEPTH_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::COPY_DST,
-        );
-        ShadowMap {
-            array_view: texture.create_view(&wgpu::TextureViewDescriptor {
-                label: Some(label),
-                dimension: Some(wgpu::TextureViewDimension::D2Array),
-                ..Default::default()
-            }),
-            layers: (0..layers)
-                .map(|layer| {
-                    texture.create_view(&wgpu::TextureViewDescriptor {
-                        label: Some(label),
-                        dimension: Some(wgpu::TextureViewDimension::D2),
-                        base_array_layer: layer,
-                        array_layer_count: Some(1),
-                        ..Default::default()
-                    })
-                })
-                .collect(),
-            depth: depth_texture.create_view(&Default::default()),
-            depth_texture,
-            texture,
-        }
-    }
-}
-
 /// The frame's lighting every lit pass binds: the frame uniform, the light
 /// tables and clusters, the light volumes, the IBL and environment, the
 /// decals, and the effect buffer and groups.
@@ -738,6 +629,9 @@ pub(crate) struct Lights {
     pub(crate) caustic_grid: wgpu::Buffer,
     /// The image-based light, regenerated into the same textures for a new sky.
     pub(crate) ibl: ibl::IblGenerator,
+    /// What surfaces reflect: the environment and the reflection probes
+    /// (frame binding 3; reflection_atlas.rs).
+    pub(crate) reflections: reflection_atlas::ReflectionAtlas,
     /// The frame bind group (camera, shadow maps, IBL) and the sky pass's
     /// (the sky cube) for the sky they were generated from.
     pub(crate) environment: Option<(
@@ -762,38 +656,36 @@ pub(crate) struct Lights {
     pub(crate) decal_copies: Option<crate::decal_atlas::DecalCopies>,
     pub(crate) fx_buffer: wgpu::Buffer,
     pub(crate) fx_groups: Option<FxGroups>,
-    /// The reflection probes', capture faces' and OIT lists' frame groups
-    /// (frame_binds.rs), each kept while what it binds is the same.
+    /// The probe faces' and OIT lists' frame groups (frame_binds.rs), each
+    /// kept while what it binds is the same.
     pub(crate) frame_groups: std::cell::RefCell<crate::gpu::bind_cache::BindCache<FrameGroupKey>>,
 }
 
 /// What a frame group made beside the environment's binds
 /// ([`Renderer::frame_entries`]), by identity: the environment's own group
 /// (made again when what it shares with them changes), its layout, the
-/// uniform's buffer and offset, the two cubes, the reflections' read, the
-/// light tables, the light volumes, the caustics grid, the cloud shadow,
-/// the shadow arrays and the OIT lists' arena.
+/// uniform's buffer and offset, the reflection atlas, the reflections'
+/// read, the cloud shadow, the shadow atlas, the cookies, the light
+/// tables, the light volumes, the caustics grid and the OIT lists' arena.
 pub(crate) type FrameGroupKey = (
     wgpu::BindGroup,
     wgpu::BindGroupLayout,
     (wgpu::Buffer, u64),
-    [wgpu::TextureView; 6],
+    [wgpu::TextureView; 5],
     [wgpu::Buffer; 3],
     Option<wgpu::Buffer>,
 );
 
-/// The shadow passes' state: the cascade and local shadow arrays, their
-/// uniforms, pipelines and caches, the shelter map's key and the light
-/// cookies.
+/// The shadow passes' state: the shadow atlas, the passes' uniforms,
+/// pipelines and caches, the shelter map's key and the light cookies.
 pub(crate) struct Shadows {
-    pub(crate) cascade_map: ShadowMap,
-    pub(crate) local_map: ShadowMap,
+    pub(crate) atlas: ShadowAtlas,
+    /// The atlas's comparison sampler (frame.wgsl `shadow_compare`).
+    pub(crate) compare: wgpu::Sampler,
     /// The cascades' side at [`RenderQuality::shadow_map_scale`] 1 (the
     /// [`RenderDesc`]'s, clamped); [`RenderInfo::shadow_map_size`] is the
     /// side drawn now.
     pub(crate) full_shadow_size: u32,
-    /// The local lights' layers' side now ([`LOCAL_SHADOW_SIZE`] at scale 1).
-    pub(crate) local_shadow_size: u32,
     pub(crate) shadow_buffer: wgpu::Buffer,
     pub(crate) shadow_bind_group: wgpu::BindGroup,
     /// Shadow layouts: plain, with the material (dissolve), skinned.
@@ -803,20 +695,23 @@ pub(crate) struct Shadows {
     /// The shadow pipelines of compact casters (lean, from the compact
     /// vertices) by side.
     pub(crate) compact_shadow_pipelines: HashMap<Faces, Deferred<wgpu::RenderPipeline>>,
-    /// What the shadow layers keep from frame to frame (`shadow_cache.rs`),
-    /// and per shadow slot the texture a layer's static casters are kept
+    /// What the shadow views keep from frame to frame (`shadow_cache.rs`),
+    /// and per shadow slot the texture a view's static casters are kept
     /// in while dynamic ones are drawn over it (`shadow_keep.rs`), with
-    /// what puts them back (made with the first).
+    /// what clears a tile, saves a view and puts it back.
     pub(crate) shadow_cache: shadow_cache::ShadowCache,
-    pub(crate) shadow_keep: Option<crate::shadow_keep::ShadowKeep>,
+    pub(crate) shadow_keep: crate::shadow_keep::ShadowKeep,
     pub(crate) shadow_cache_maps: Vec<Option<crate::shadow_keep::KeptLayer>>,
     /// What the cache keys each sorted instance on, kept across frames.
     pub(crate) shadow_hashes: shadow_cache::InstanceHashes,
-    /// What the weather occlusion map in the cascade array's last layer
-    /// was last drawn from (`weather::shelter_key`; `None`: not drawn
-    /// since the array was made).
+    /// What the weather occlusion map in its atlas layer was last drawn
+    /// from (`weather::shelter_key`; `None`: not drawn since the atlas was
+    /// made).
     pub(crate) shelter_key: Option<u64>,
-    /// Light cookies in the local shadow array's last layers.
+    /// The local lights' shadow views this frame (clusters.rs
+    /// `shadow_tile`), which every light table repeats.
+    pub(crate) tiles: Vec<crate::TileGpu>,
+    /// The light cookies, in their own array.
     pub(crate) cookies: area::Cookies,
 }
 
@@ -849,10 +744,15 @@ impl Lights {
         (gpu, shadows, dropped)
     }
 
-    /// The light tables every lit pass binds: the records, and the
-    /// clusters' table and words.
-    pub(crate) fn write(&mut self, queue: &wgpu::Queue, lights_gpu: &[frame::LightGpu]) {
-        clusters::write_tables(queue, &self.light_tables, lights_gpu, &self.clusters);
+    /// The light tables every lit pass binds: the records, the shadow
+    /// views, and the clusters' table and words.
+    pub(crate) fn write(
+        &mut self,
+        queue: &wgpu::Queue,
+        lights_gpu: &[frame::LightGpu],
+        tiles: &[crate::TileGpu],
+    ) {
+        clusters::write_tables(queue, &self.light_tables, lights_gpu, tiles, &self.clusters);
         self.records.clear();
         self.records.extend_from_slice(lights_gpu);
     }
@@ -887,34 +787,6 @@ impl Lights {
                 0
             };
         (drawn, dropped)
-    }
-}
-
-impl Shadows {
-    /// Cookies in the local shadow array past its shadow layers (area.rs),
-    /// from layer `base`, and the records of the lights (`kept`) that cast
-    /// them.
-    pub(crate) fn prepare_cookies<'a>(
-        &mut self,
-        (device, queue): (&wgpu::Device, &wgpu::Queue),
-        scene: &RenderScene,
-        kept: &[usize],
-        lights_gpu: &mut [frame::LightGpu],
-        base: u32,
-        view: impl Fn(TextureHandle) -> Option<&'a wgpu::TextureView>,
-    ) {
-        if scene.lighting.light_cookies.is_empty() || self.local_map.layers.len() as u32 <= base {
-            return;
-        }
-        self.cookies.prepare(
-            device,
-            queue,
-            scene,
-            (&self.local_map.texture, &self.local_map.layers),
-            base,
-            view,
-        );
-        self.cookies.patch(scene, kept, lights_gpu, base);
     }
 }
 
@@ -1100,6 +972,9 @@ pub(crate) struct WorldRenderers {
     pub(crate) terrain_fx: terrain::fx::TerrainFx,
     pub(crate) scatter: OnDemand<scatter::ScatterRenderer>,
     pub(crate) grass: OnDemand<grass::GrassRenderer>,
+    /// What covers the ground around the camera (cover/field.rs), which
+    /// the terrain, the blades and the far canopy read.
+    pub(crate) cover_field: crate::systems::cover::field::CoverField,
     pub(crate) metaballs: metaballs::MetaballRenderer,
     /// The vegetation's simulated wind field (`wind_field.rs`).
     pub(crate) wind_field: wind_field::WindFieldSim,

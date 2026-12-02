@@ -13,11 +13,11 @@
 
 use std::path::Path;
 
-/// The backend tier new reference frames are recorded on: the GPU host
-/// (an NVIDIA L4 on Vulkan, docs/ci.md §The GPU host). One platform
-/// records, so a frame never flip-flops between hosts' renderings; the
-/// others are held to it under the cross-platform tolerance.
-pub const RECORDING_TIER: &str = "vulkan";
+/// The backend tier new reference frames are recorded on: Metal (docs/ci.md
+/// §Reference frames). One platform records, so a frame never flip-flops
+/// between hosts' renderings; the others are held to it under the
+/// cross-platform tolerance until their own frames are recorded.
+pub const RECORDING_TIER: &str = "metal";
 
 /// When two frames count as the same picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,8 +55,8 @@ impl Tolerance {
     /// on D3D12 measured RMSE at most 0.0102, outliers 0.08 %, and absolute
     /// bias 0.0057 (2026-11-08). The L4's worst default-tolerance scene,
     /// dof-high, measured RMSE 0.0095 and bias -0.0057 (2026-11-10).
-    /// Four wider scenes name their own limits in scenes.rs: visual-garment,
-    /// stylise-print, sprites-array and tilemap-lit. Measured 2026-11-10,
+    /// Four wider scenes name their own limits in review/: sim-garment,
+    /// stylise-print, 2d-sprites-array and 2d-lights. Measured 2026-11-10,
     /// it still rejected a 15 % dimmer sun, a lost shadow, text moved by
     /// 3 px and a white subtitle in place of amber.
     pub const CROSS_PLATFORM: Tolerance = Tolerance {

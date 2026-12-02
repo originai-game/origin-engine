@@ -56,12 +56,12 @@ impl Pass for CloudsPass {
     fn encode<'f>(st: &Self::State, _: &(), _: FramePass, cx: &mut EncodeCx<'_, 'f>) {
         let r = cx.ctx.r;
         let t = &st.temporal;
-        // Prefer water-aware `front-depth` when present, then opaque depth MIPs,
-        // then raw `lindepth` so clouds clip cleanly against terrain, meshes, and water.
+        // The view depth's MIP chain when the frame builds it, else the view
+        // depth itself, so clouds clip cleanly against terrain, meshes and
+        // water (the prepass holds the bodies of water's surfaces).
         let depth = r
             .graph
-            .try_view("front-depth")
-            .or_else(|| r.graph.opaque_depth_mips())
+            .depth_mips_view()
             .or_else(|| r.graph.try_view("lindepth"));
         let mut depth_cache = t.depth_cache.borrow_mut();
         let march_group: &wgpu::BindGroup = match depth {

@@ -1,7 +1,7 @@
 // What of the weather reaches more than the lit surfaces
 // (weather_surface.wgsl, after this): its noise, where a point lies open
 // to the sky under the weather occlusion map, and the rain's rings on
-// standing water, a puddle's and a lake's alike (water.wgsl). After
+// standing water, a puddle's and a lake's alike (water_surface.wgsl). After
 // lighting.wgsl, which declares the cascade array.
 
 // Whether a pipeline has the weather's code (pipeline_features.rs).
@@ -77,7 +77,7 @@ fn weather_ripples_held(footprint: f32) -> f32 {
 // The mean square of weather_ripples' tilt along one axis at the rain's
 // full strength, over a cell and a cycle (integrated numerically from the
 // function below, all three layers): what the rings a pixel cannot hold
-// add to a lake's slope variance (water.wgsl).
+// add to a lake's slope variance (water_surface.wgsl).
 const WEATHER_RIPPLES_SPREAD: f32 = 8.9e-4;
 
 // Raindrop rings on standing water: in each of three offset grids of 30 cm
@@ -159,14 +159,14 @@ fn shelter_at(p: vec3<f32>, geo: vec3<f32>) -> ShelterAt {
   return o;
 }
 
-// Whether the receiver at `s` is open to the sky at the map's texel `at`.
+// Whether the receiver at `s` is open to the sky at the map's texel `at`
+// (its layer of the shadow atlas, compared at the texel's centre).
 fn shelter_open_at(s: ShelterAt, at: vec2<f32>) -> f32 {
   let ws = frame.weather_shelter;
-  let side = i32(ws.z);
-  let t = clamp(vec2<i32>(floor(at)), vec2<i32>(0), vec2<i32>(side - 1));
+  let t = clamp(floor(at), vec2<f32>(0.0), vec2<f32>(ws.z - 1.0));
   // (At most 8 m along the fall either way: a wall's plane is no guide.)
   let plane = s.depth + clamp(dot(s.slope, at - s.texel), -0.01, 0.01);
-  return select(0.0, 1.0, plane - ws.w <= textureLoad(cascade_map, t, i32(ws.x - 0.5)).r);
+  return textureSampleCompareLevel(shadow_atlas, shadow_compare, (t + 0.5) / ws.z, u32(ws.x - 0.5), plane - ws.w);
 }
 
 // How open `p` (frame coordinates) is to the rain and snow, 0 under a roof

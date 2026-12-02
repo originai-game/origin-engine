@@ -19,6 +19,13 @@ use super::textures::{TUFT_TEXELS, tuft_texture};
 use super::wood::wood;
 use crate::generators::Mesh;
 
+/// The cards' atlas, and where the leaves' own texture lies in it (u0,
+/// v0, u1, v1).
+pub(super) struct Atlas {
+    pub rgba: Vec<u8>,
+    pub own: [f32; 4],
+}
+
 /// The wood of the limbs `keep` takes, every `stride`th section at
 /// `detail` of its sides.
 pub(super) fn wood_of(
@@ -45,7 +52,8 @@ pub(super) fn wood_of(
     out
 }
 
-/// The coarser levels and, for cards, their atlas (see the module's doc).
+/// The coarser levels and, for cards, their atlas and where the leaves'
+/// own texture lies in it (see the module's doc).
 /// `full` is the full level; `leaves` every leaf as grown, each one's
 /// place in it `spans`.
 pub(super) fn chain(
@@ -54,7 +62,7 @@ pub(super) fn chain(
     full: &PlantMesh,
     leaves: &Mesh,
     spans: &[Span],
-) -> (Vec<PlantMesh>, Option<Vec<u8>>) {
+) -> (Vec<PlantMesh>, Option<Atlas>) {
     let deepest = sk.limbs.iter().map(|l| l.level).max().unwrap_or(0);
     let tris = |m: &PlantMesh| m.wood.triangle_count() + m.leaves.triangle_count();
     let mut levels = Vec::new();
@@ -67,20 +75,31 @@ pub(super) fn chain(
             let cut = texture.as_deref().map(|t| (t, TUFT_TEXELS as usize));
             if let Some(c) = cards(sk, spans, leaves, cut) {
                 let twigs = deepest.max(1);
+                // A card stands for leaves a few times its leaf's width
+                // apart: drawn once a leaf is a few pixels across.
+                let leaf = p.leaves.map_or(0.2, |l| l.size * l.width.min(1.0));
                 let mut near = wood_of(sk, |l| l < twigs, 2, 0.5);
                 near.take_leaves(c.near);
+                near.error = 0.3 * leaf;
                 let mut far = wood_of(sk, |l| l <= 1, 4, 0.25);
                 far.take_leaves(c.far);
+                far.error = 1.5 * leaf;
                 levels.extend([near, far]);
-                atlas = Some(c.atlas);
+                atlas = Some(Atlas {
+                    rgba: c.atlas,
+                    own: c.own,
+                });
             } else {
-                levels.push(wood_of(sk, |_| true, 2, 0.5));
+                let mut bare = wood_of(sk, |_| true, 2, 0.5);
+                bare.error = sk.limbs.iter().map(|l| l.base_radius).fold(0.0, f64::max) * 0.1;
+                levels.push(bare);
             }
         }
         Canopy::Masses => {
             let mut coarse = wood_of(sk, |l| l <= 1, 2, 0.5);
             let count = (sk.leaves.len() / 600).clamp(2, 10);
             coarse.take_leaves(masses(sk, spans, leaves, count, 14));
+            coarse.error = sk.envelope.map_or(0.5, |e| 0.04 * e.height());
             levels.push(coarse);
         }
     }

@@ -40,7 +40,7 @@ fn ground_open(p: vec3<f32>) -> f32 {
 // / (E_map + E_sun), moved towards 1 as the ground takes less shadow.
 fn ground_kept(p: vec3<f32>) -> vec3<f32> {
   let up = vec3<f32>(0.0, 1.0, 0.0);
-  let map = ambient_light_level(up, p) * frame.params.x;
+  let map = sky_irradiance(up) * frame.params.x;
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = max(l.y, 0.0);
   let sun = frame.light_color.rgb * n_dot_l / PI;

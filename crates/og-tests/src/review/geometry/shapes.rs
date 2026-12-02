@@ -1,8 +1,9 @@
 //! `geometry-shapes`: og-shape's generators and the renderer's
 //! procedural primitives.
 
-use super::mesh::{colour, put, terrain_patch};
+use super::mesh::{colour, terrain_patch};
 use crate::registry::GfxScene;
+use crate::stage::mesh::put;
 use glam::{Mat4, Vec3};
 use og_render::geometry::primitives;
 use og_render::{Camera, MeshData, RenderScene, StandardMaterial, shapes};
@@ -224,7 +225,7 @@ fn tube_points() -> Vec<Vec3> {
 ///   vertex colours and computed normals (`buffer_geometry`, right).
 pub(super) fn shapes(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    crate::physical_scenes::showroom(&mut scene, 0.0);
+    crate::stage::showroom::showroom(&mut scene);
     let gear = og_shape::generators::extrude(
         &[gear_shape(14)],
         &og_shape::generators::Extrude {
@@ -337,7 +338,7 @@ pub(super) fn shapes(g: &mut GfxScene) -> Result<(), String> {
         colour(1.0, 1.0, 1.0),
         front(3.75, 0.8),
     );
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(-0.5, 0.75, 0.45));
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(-0.5, 0.75, 0.45));
     scene.lighting.light.cast_shadows = true;
     scene.frame.camera = Camera {
         position: Vec3::new(0.0, 3.6, 7.4),

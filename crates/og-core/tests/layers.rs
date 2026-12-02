@@ -36,6 +36,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "og-api",
             "og-blob",
             "og-bundle",
+            "og-cover",
             "og-css",
             "og-draw",
             "og-env",

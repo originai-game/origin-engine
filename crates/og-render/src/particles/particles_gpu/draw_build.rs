@@ -123,7 +123,7 @@ pub(super) fn effect_of<'s>(
     scene: &'s RenderScene,
     e: &ParticleEmitter,
     kind: DrawKind,
-    emitter: usize,
+    emitter: EmitterKey,
 ) -> Result<
     (
         Option<crate::EffectMaterialHandle>,
@@ -135,7 +135,7 @@ pub(super) fn effect_of<'s>(
         return Ok((None, None));
     };
     let m = scene.effect_material(h).ok_or_else(|| {
-        RenderError::InvalidHandle(format!("emitter {emitter}: effect material {}", h.index()))
+        RenderError::InvalidHandle(format!("{emitter}: effect material {}", h.index()))
     })?;
     Ok(match kind {
         DrawKind::Billboard | DrawKind::Mesh | DrawKind::Trail | DrawKind::Distort => {
@@ -227,9 +227,11 @@ pub(super) fn push_child_draw(
         scene,
         ce,
         ckind,
-        args.parent_emitter.sub_emitters[args.child_idx]
-            .emitter
-            .index(),
+        EmitterKey::Scene(
+            args.parent_emitter.sub_emitters[args.child_idx]
+                .emitter
+                .index(),
+        ),
     )?;
     let csoft = if scene.frame.quality.soft_particles {
         ce.soft_distance

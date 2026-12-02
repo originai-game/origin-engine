@@ -10,6 +10,7 @@
 //! untinted shot. Native only: the pine is cooked as the scene is built.
 
 use crate::registry::{GfxScene, SceneDef, Variant};
+use crate::stage::textures::hash01;
 use glam::{Mat4, Quat, Vec3};
 use og_cook::runtime::Bundle;
 use og_render::{
@@ -31,10 +32,10 @@ type Parts = Vec<(MeshHandle, MaterialHandle, Mat4)>;
 
 /// The tree's parts in a new scene with its ground, sun and camera.
 fn base() -> Result<(RenderScene, Parts), String> {
-    let root = crate::cooked::depth_render_scenes::cooked()?;
+    let root = crate::stage::models::cooked_pine()?;
     let bundle = Bundle::open(&root.join("cooked")).map_err(|e| e.to_string())?;
     let (model, textures) = bundle
-        .load_model_with_textures(crate::cooked::depth_render_scenes::PINE)
+        .load_model_with_textures(crate::stage::models::PINE)
         .map_err(|e| e.to_string())?;
     let mut scene = RenderScene::new();
     scene.lighting.light = DirectionalLight {
@@ -54,7 +55,7 @@ fn base() -> Result<(RenderScene, Parts), String> {
     // scene's first instance; the tree's parts follow.
     orchard_ground(&mut scene);
     crate::stage::kit::hills(&mut scene, None);
-    crate::terrain_scenes::fair_sky(&mut scene, 8.6);
+    crate::stage::light::fair_sky(&mut scene, 8.6);
     let parts = model.add_to(&mut scene, &textures).parts;
     if !parts
         .iter()
@@ -120,14 +121,9 @@ fn farmland(scene: &mut RenderScene) {
     wall(Vec3::new(x1 - 0.7, -0.2, z1), Vec3::new(x1, h, z0));
     wall(Vec3::new(x0, -0.2, z0 - 0.7), Vec3::new(-4.0, h, z0));
     wall(Vec3::new(4.0, -0.2, z0 - 0.7), Vec3::new(x1, h, z0));
-    let hash = |k: u32, i: u32| {
-        let mut v = k.wrapping_mul(0x8da6_b343) ^ i.wrapping_mul(0xd816_3841) ^ 0x3c1;
-        v = (v ^ (v >> 13)).wrapping_mul(0x85eb_ca6b);
-        ((v ^ (v >> 16)) & 0xffff) as f32 / 65536.0
-    };
     let pine = kit::prop(scene, "pine");
     for k in 0..900u32 {
-        let (x, z) = (-170.0 + 340.0 * hash(k, 1), 60.0 - 230.0 * hash(k, 2));
+        let (x, z) = (-170.0 + 340.0 * hash01(k, 1), 60.0 - 230.0 * hash01(k, 2));
         // In stands, clear of the walled plot and the lane to its gate.
         let stand = (x * 0.045).sin() + (z * 0.06 + 1.3).cos();
         if stand < 0.3 || (x.abs() < 44.0 && z > -136.0) {
@@ -136,8 +132,8 @@ fn farmland(scene: &mut RenderScene) {
         pine.place(
             scene,
             Vec3::new(x, -0.2, z),
-            6.3 * hash(k, 3),
-            10.0 + 9.0 * hash(k, 4),
+            6.3 * hash01(k, 3),
+            10.0 + 9.0 * hash01(k, 4),
         );
     }
     kit::prop(scene, "watchtower").place(scene, Vec3::new(-54.0, -0.3, -70.0), 0.6, 17.0);
@@ -145,13 +141,6 @@ fn farmland(scene: &mut RenderScene) {
 
 /// The cooked pine's height in its own units (its foot at the origin).
 const PINE_UNITS: f32 = 1.898;
-
-/// A hash of `k` and `i` to 0..1 (the plantation's jitter).
-fn hash(k: u32, i: u32) -> f32 {
-    let mut v = k.wrapping_mul(0x8da6_b343) ^ i.wrapping_mul(0xd816_3841) ^ 0x3c1;
-    v = (v ^ (v >> 13)).wrapping_mul(0x85eb_ca6b);
-    ((v ^ (v >> 16)) & 0xffff) as f32 / 65536.0
-}
 
 /// A pine standing at (`x`, `z`), turned `yaw`, `height` metres tall.
 fn pine(x: f32, z: f32, yaw: f32, height: f32) -> Mat4 {
@@ -176,10 +165,10 @@ fn plant_forest(scene: &mut RenderScene, parts: &[(MeshHandle, MaterialHandle, M
         for col in 0..11u32 {
             let k = row * 11 + col;
             let at = pine(
-                -25.0 + col as f32 * 5.0 + 2.0 * hash(k, 1) - 1.0,
-                -6.0 - row as f32 * 10.0 + 3.0 * hash(k, 2) - 1.5,
+                -25.0 + col as f32 * 5.0 + 2.0 * hash01(k, 1) - 1.0,
+                -6.0 - row as f32 * 10.0 + 3.0 * hash01(k, 2) - 1.5,
                 0.7 * k as f32,
-                8.0 + 4.0 * hash(k, 3),
+                8.0 + 4.0 * hash01(k, 3),
             );
             place(scene, parts, at);
         }
@@ -302,14 +291,14 @@ pub fn shadows(g: &mut GfxScene) -> Result<(), String> {
     let (mut scene, parts) = base()?;
     // Evening: the sun low in the west, its long shadows over the grass.
     scene.lighting.light.direction_to_light = Vec3::new(-0.8, 0.35, 0.3);
-    crate::terrain_scenes::fair_sky(&mut scene, 7.6);
+    crate::stage::light::fair_sky(&mut scene, 7.6);
     farmland(&mut scene);
     for (k, x) in [-8.0f32, -4.0, 0.0, 4.0, 8.0].into_iter().enumerate() {
         let at = pine(
             x,
             -14.0 - 2.0 * k as f32,
             0.9 * k as f32,
-            7.0 + hash(k as u32, 5) * 3.0,
+            7.0 + hash01(k as u32, 5) * 3.0,
         );
         place(&mut scene, &parts, at);
     }

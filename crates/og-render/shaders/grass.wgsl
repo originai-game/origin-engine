@@ -33,8 +33,10 @@ struct GrassOut {
   // The sun's and the sky's light the field shows on average from here,
   // and the sun's through its blades (grass_common.wgsl grass_mean's sun,
   // sky and through), a far blade's.
-  @location(6) mean: vec3<f32>,
+  @location(6) mean: vec2<f32>,
   @location(7) local: vec3<f32>,
+  // A strip's point: x across it, y up it, z its blade's seed (-1: a blade).
+  @location(8) strip: vec3<f32>,
 };
 
 // What the prepass takes of a blade: its lit draw needs no motion, and
@@ -47,11 +49,44 @@ struct GrassPrepassIn {
   @location(2) sheen: f32,
   @location(3) cur_clip: vec4<f32>,
   @location(4) prev_clip: vec4<f32>,
+  @location(5) strip: vec3<f32>,
 };
+
+// The colour of a blade at `t`: dark roots to bright tips, brighter or
+// darker per clump and a little per blade, in patches several metres
+// across; cured where the ground is dry (grass_dryness) and as the year
+// turns (foliage_season.wgsl season_grass), dormant brown in winter.
+fn grass_color(b: GrassBlade, t: f32) -> vec3<f32> {
+  let v = grass.variation.x;
+  let shade = mix(1.0 - 0.35 * v, 1.0 + 0.25 * v, b.clump) * (1.0 + v * (0.2 * b.seed - 0.1));
+  var c = mix(grass.kinds[b.kind * 2u].rgb, grass.kinds[b.kind * 2u + 1u].rgb, pow(t, 0.7)) * shade;
+  let world = b.root.xz + grass.wind.time.zw;
+  // Patches: the noise, turned so its lattice does not run along the world's axes.
+  let at = world / max(grass.variation.z, 0.1);
+  let patch_uv = vec2<f32>(at.x * 0.83 - at.y * 0.56, at.x * 0.56 + at.y * 0.83);
+  let patch_noise = wind_noise(patch_uv + vec2<f32>(91.0, 47.0));
+  c *= mix(1.0, mix(0.85, 1.12, patch_noise), v);
+  // The year: the sward cures from the leaves' turn and lies dormant over
+  // the winter, each clump on its own day, the meadow in patches.
+  let year = season_grass(b.clump, foliage_tree(vec3<f32>(world.x, 0.0, world.y)), grass.canopy.w, LeafYear(frame.leaf_year[0], frame.leaf_year[1]));
+  // Dry ground and dry tips.
+  let dry_ground = grass_dryness(world, grass.variation.y, b.clump);
+  let dry_tip = grass.variation.y * smoothstep(0.45, 1.0, t) * (0.4 + 1.2 * grass_random(b, 0x7d1u));
+  let dry = grass.dry_color.rgb * shade * mix(0.6, 1.0, pow(t, 0.7));
+  c = mix(c, dry, clamp(max(max(dry_ground, dry_tip), year.turn), 0.0, 1.0));
+  return mix(c, grass_straw(c) * 0.55, year.brown);
+}
 
 // How much of the field's sheen shows at `t` along a blade.
 fn grass_sheen(t: f32) -> f32 {
   return grass.tip_color.w * smoothstep(0.4, 0.8, t);
+}
+
+// Where vertex `t` up a blade lies on its strip (GrassOut.strip; a blade
+// of the nearer levels: z -1).
+fn grass_strip_at(r: GrassRef, t: f32) -> vec3<f32> {
+  if (r.lod != 2u) { return vec3<f32>(0.0, 0.0, -1.0); }
+  return vec3<f32>(f32(r.local % 2u), t, r.blade.seed);
 }
 
 fn grass_eye(previous: bool) -> GrassEye {
@@ -74,19 +109,20 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   o.world = v.world;
   o.normal = v.normal;
   // Far off, a blade takes what its field shows on average and lights as
-  // the ground under it (in `fs`; terrain_lit.wgsl grass_far), so the
-  // thinning survivors match the ground they stand on rather than dot it
-  // (Ghost of Tsushima's far blades take the terrain's normal).
+  // the ground under it (in `fs`; terrain_cover.wgsl: the blades' mean
+  // colour, tips over roots, and the shares of the sun and the sky a full
+  // cover leaves its floor), so the thinning survivors match the ground
+  // they stand on rather than dot it (Ghost of Tsushima's far blades take
+  // the terrain's normal).
   o.far = smoothstep(0.2, 0.8, distance(r.blade.root, grass.eye.xyz) / max(grass.variation.w, 1e-3));
   let kind = r.blade.kind * 2u;
-  let to_eye = select(normalize(grass.eye.xyz - r.blade.root), -grass.forward.xyz, grass.eye.w > 0.5);
-  let mean = grass_mean(grass.canopy.x, grass.canopy.y, grass.base_color.w, vec3<f32>(0.0, 1.0, 0.0), to_eye, grass.sun.xyz);
-  let average = grass_mean_color(grass.kinds[kind].rgb, grass.kinds[kind + 1u].rgb, mean.t);
-  o.mean = vec3<f32>(mean.sun, mean.sky, mean.through);
+  let average = mix(grass.kinds[kind].rgb, grass.kinds[kind + 1u].rgb, 0.6);
+  o.mean = vec2<f32>(0.85, 0.8);
   o.color = mix(grass_color(r.blade, v.t), average, 0.6 * o.far) * grass_gust_sheen(grass.wind, r.blade.root.xz + grass.wind.time.zw, GRASS_GUST_SHEEN);
   o.shading = vec3<f32>(grass_occlusion(max(v.world.y - r.blade.root.y, 0.0)), grass_sheen(v.t), v.t);
   o.above = max(v.world.y - r.blade.root.y, 0.0);
   o.local = v.world - r.blade.root;
+  o.strip = grass_strip_at(r, v.t);
   return o;
 }
 
@@ -101,31 +137,28 @@ fn vs_prepass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) 
   o.sheen = grass_sheen(v.t);
   o.cur_clip = grass.view_proj * vec4<f32>(v.world, 1.0);
   // Where the blade stood last frame: its last bend and flutter.
+  o.strip = grass_strip_at(r, v.t);
   let p = grass_vertex(r, grass_eye(true));
   o.prev_clip = grass.prev_view_proj * vec4<f32>(p.world, 1.0);
   return o;
 }
 
-// The sunlight that reaches `p` through what the first cascades hold
-// between it and the sun (Jimenez et al., "Real-Time Realistic Skin
-// Translucency", 2010: the thickness from the shadow map's depth to the
-// point's, and Beer-Lambert through it): a backlit blade behind others
-// still glows through them, fading with the canopy it is under. Thin
-// next to a blade (its own face), 0 behind a hill.
+// The sunlight that reaches `p` through what the cascades hold between it
+// and the sun (Jimenez et al., "Real-Time Realistic Skin Translucency",
+// 2010: the thickness from the first caster to the point, and
+// Beer-Lambert through it): a backlit blade behind others still glows
+// through them, fading with the canopy it is under. The thickness is
+// measured by comparing the map at three depths towards the sun
+// (shadow_sun.wgsl sun_open_beyond: the share of casters no farther than
+// that), each band weighed by the light that crosses its middle, the
+// nearest whole. Thin next to a blade (its own face), dark behind a hill.
 fn grass_transmittance(p: vec3<f32>) -> f32 {
-  let c = cascade_index(p);
-  if (c >= CASCADES) { return 1.0; }
-  let m = frame.cascade_view_proj[c];
-  let sp = m * vec4<f32>(p, 1.0);
-  let uv = vec2<f32>(sp.x * 0.5 + 0.5, 0.5 - sp.y * 0.5);
-  if (sp.z > 1.0 || any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) { return 1.0; }
-  let size = vec2<i32>(textureDimensions(cascade_map));
-  let at = clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), size - 1);
-  let occluder = textureLoad(cascade_map, at, i32(c)).r;
-  // The map's depth per metre along the light.
-  let per_metre = length(vec3<f32>(m[0].z, m[1].z, m[2].z));
-  let thickness = max(sp.z - occluder, 0.0) / max(per_metre, 1e-9);
-  return exp(-thickness * GRASS_EXTINCTION);
+  let near = sun_open_beyond(p, 0.1);
+  let mid = sun_open_beyond(p, 0.5);
+  let far = sun_open_beyond(p, 1.5);
+  let k = GRASS_EXTINCTION;
+  return near + max(mid - near, 0.0) * exp(-0.3 * k)
+    + max(far - mid, 0.0) * exp(-k) + max(1.0 - far, 0.0) * exp(-3.0 * k);
 }
 
 // How fast light dims through a canopy of blades (per metre).
@@ -148,6 +181,7 @@ fn grass_canopy(above: f32, l: vec3<f32>) -> f32 {
 
 @fragment
 fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+  if (in.strip.z >= 0.0 && grass_strip_cut(in.strip.x, in.strip.y, in.strip.z)) { discard; }
   let p = in.world;
   let view = u32(frame.light_color.w);
   if (view > 6u) { return debug_unsupported(in.clip.xy); }
@@ -187,49 +221,44 @@ fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
   n0 = made.n;
   if (view == 3u) { return vec4<f32>(s.albedo, 1.0); }
   let backlit = dot(n0, l) < 0.0;
+  // The blade's sunward side: the face the sun lights, or through which
+  // it comes to a backlit one.
   let n = select(n0, -n0, backlit);
   let n_dot_l = max(dot(n, l), 0.0);
+  // The sun reaching the blade, the clouds' shadow always in it.
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5 && n_dot_l > 0.0) {
-    // The 2x2 PCF, not the tent of solid surfaces: a canopy's own
-    // shadows are finer than a texel, and the tent averaged them away (a
-    // flat, bright meadow: grass-near 0.021 rmse off its reference).
-    shadow = cascade_shadow_lookup(p, n, n_dot_l, false);
-  }
-  // The field's own canopy, with or without the cascades; a far blade
-  // under the field's mean, as the ground it stands on.
-  let sunlit = shadow;
-  shadow *= mix(grass_canopy(in.above, l), in.mean.x, in.far);
-  // Lit from behind, the light comes through the blades in the way: the
-  // cascades' thickness of them, already the canopy's depth along the ray
-  // (so not dimmed by it a second time).
-  if (frame.light_dir.w > 0.5 && n_dot_l > 0.0 && backlit) {
-    shadow = max(shadow, grass_transmittance(p));
+    // The field's own canopy over the blade; a far blade under the
+    // field's mean, as the ground it stands on.
+    let canopy = mix(grass_canopy(in.above, l), in.mean.x, in.far);
+    if (backlit) {
+      // The field's own blades are among the casters between a backlit
+      // blade and the sun, and the light comes through them: Beer-Lambert
+      // over the thickness the cascades hold (grass_transmittance, dark
+      // behind a hill), the canopy's slab where the field casts into no
+      // cascade.
+      var through = grass_transmittance(p);
+      if (cascade_index(p) >= grass.rows.w) { through *= canopy; }
+      shadow = cloud_shadow(p) * through;
+    } else {
+      // The 2x2 PCF, not the tent of solid surfaces: a canopy's own
+      // shadows are finer than a texel.
+      shadow = cascade_shadow_lookup(p, n, n_dot_l, false) * canopy;
+    }
   }
   // The sun under the frame's material style (lighting.wgsl style_sun), as
-  // the terrain's: the BRDF, or the toon bands, matte.
+  // the terrain's: the BRDF, or the toon bands, matte. A backlit blade
+  // reflects none of it: it lets it through (the vegetation's thin-leaf
+  // BSDF, foliage_bsdf.wgsl), tinted by its colour; toon keeps its band.
   let sun = style_sun(s, n, v, l, shadow, style_edge(n_dot_l * shadow));
-  // The light through a backlit blade: dimmed by its translucency, tinted by its colour.
-  let through = grass.base_color.w * min(s.albedo * 2.0, vec3<f32>(1.0));
   var own = sun;
-  own.direct = sun.direct * select(vec3<f32>(1.0), through, backlit);
-  own.direct += styled_wrap(StyledSurface(s, n, made.wrap, made.tint), l, shadow);
-  // A far blade takes the field's mean glow for its own lobe below.
-  own.direct += in.far * in.mean.z * pow(max(s.albedo, vec3<f32>(1e-4)), vec3<f32>(0.85)) * frame.light_color.rgb * sunlit;
-  // Looking into the sun through a blade, the light it scatters forward
-  // (lighting.wgsl leaf_forward, the shared leaf lobe): the glow along
-  // backlit blades. Tinted by Beer-Lambert through the blade, its colour
-  // raised to its thickness, so the thin tips pass a brighter, warmer
-  // light than the roots (Ghost of Tsushima's and Breath of the Wild's
-  // sunlit grass). Lit, not toon.
-  // Far blades light as the ground, with no lobe of their own.
   if (backlit && !style_toon()) {
-    let thickness = mix(1.0, 0.75, in.shading.z);
-    let tint = pow(max(s.albedo, vec3<f32>(1e-4)), vec3<f32>(thickness));
-    let back = max(-dot(n0, l), 0.0);
-    let lobe = 1.5 * grass.base_color.w * back * leaf_forward(n0, v, l) * (1.0 - in.far);
-    own.direct += lobe * tint * frame.light_color.rgb * shadow;
+    let kd = vec3<f32>(1.0) - s.f0;
+    own.direct = foliage_transmission(s.albedo, kd, grass.base_color.w, n0, v, l) * frame.light_color.rgb * shadow;
+  } else if (backlit) {
+    own.direct = sun.direct * grass.base_color.w;
   }
+  own.direct += styled_wrap(StyledSurface(s, n, made.wrap, made.tint), l, shadow);
   // The caustics (through a backlit blade, dimmed by its translucency),
   // the local lights and the light around the blade, as every lit
   // surface's (surface_shade.wgsl), along the blade's own side. Far
@@ -250,6 +279,7 @@ struct GrassPrepass {
 
 @fragment
 fn fs_prepass(in: GrassPrepassIn, @builtin(front_facing) front: bool) -> GrassPrepass {
+  if (in.strip.z >= 0.0 && grass_strip_cut(in.strip.x, in.strip.y, in.strip.z)) { discard; }
   let n = normalize(in.normal) * select(-1.0, 1.0, front);
   let cur = in.cur_clip.xy / in.cur_clip.w;
   let prev = in.prev_clip.xy / max(in.prev_clip.w, 1e-6);

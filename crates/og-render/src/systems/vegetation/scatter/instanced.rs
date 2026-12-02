@@ -42,7 +42,7 @@ fn bucket(set: &InstanceSet, kind: u16) -> Buckets {
 }
 
 impl ScatterRenderer {
-    /// The chunks of `inst`'s copies within `s.distance` of `camera`, built
+    /// The chunks of `inst`'s copies within `reach` of `camera`, built
     /// where they are not yet: their keys, the rules they are drawn by (the
     /// set's scale range, no density map), where they are drawn about and
     /// the frame they are placed in.
@@ -57,6 +57,7 @@ impl ScatterRenderer {
         mesh: usize,
         mesh_r: f32,
         camera: Vec3,
+        reach: f32,
     ) -> (Vec<ChunkKey>, TerrainScatter, Vec3, Mat4) {
         let origin = Vec3::from_array(set.origin.map(|o| o as f32));
         let model = inst.transform * Mat4::from_translation(origin);
@@ -65,7 +66,7 @@ impl ScatterRenderer {
         turned.w_axis = glam::Vec4::W;
         let local = model.inverse().transform_point3(camera);
         let eye = Vec2::new(local.x, local.z);
-        let reach = s.distance / horizontal_scale(model).max(1e-6);
+        let reach = reach / horizontal_scale(model).max(1e-6);
         let ptr = Arc::as_ptr(set) as usize;
         let buckets = self
             .instance_buckets
@@ -95,7 +96,6 @@ impl ScatterRenderer {
                 scatter: shared.clone(),
                 under: Vec::new(),
                 chunk: (cell.0 as u32, cell.1 as u32),
-                gpu: false,
             };
             if let Some(c) = self.chunks.get_mut(&key) {
                 c.used = self.frame;

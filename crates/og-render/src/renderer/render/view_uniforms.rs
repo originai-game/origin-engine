@@ -51,7 +51,10 @@ impl Renderer {
             view_plans,
             uniform,
             fx_uniform,
-            if lights_on { &self.lights.records } else { &[] },
+            (
+                if lights_on { &self.lights.records } else { &[] },
+                &self.shadows.tiles,
+            ),
             viewport_format,
             scene
                 .sprite

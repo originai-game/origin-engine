@@ -97,12 +97,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 FramePass::Paint | FramePass::Watercolor | FramePass::Lines | FramePass::Quantize
             ) && prepass
             {
-                let sdepth = if cx.front_depth {
-                    "front-depth"
-                } else {
-                    "lindepth"
-                };
-                reads.extend([sdepth, "gbuffer", "outline-id"]);
+                reads.extend(["lindepth", "gbuffer", "outline-id"]);
                 // After TAA, its resolve of the view depth
                 // (`BindCx::after_depth`).
                 if cx.resolved_depth() {

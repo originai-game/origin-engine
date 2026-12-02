@@ -50,13 +50,13 @@ fn surface_scene() -> RenderScene {
             11.0 + 1.5 * k as f32,
         );
     }
-    crate::lighting_scenes::wares(&mut scene, Vec3::new(1.6, 0.0, -2.0), -0.35);
+    crate::stage::square::wares(&mut scene, Vec3::new(1.6, 0.0, -2.0), -0.35);
     prop(&mut scene, "column").place(&mut scene, Vec3::new(-2.8, 0.0, 1.2), 0.3, 3.4);
     crate::stage::kit::boulder(&mut scene).place(&mut scene, Vec3::new(-1.2, 0.0, 3.0), 0.8, 0.9);
     prop(&mut scene, "streetlamp").place(&mut scene, Vec3::new(4.6, 0.0, -0.5), 0.0, 4.2);
     let pine = prop(&mut scene, "pine");
     for k in 0..6 {
-        let h = |n: i32| crate::fx_scenes::hash2(k, n, 0x3c9);
+        let h = |n: i32| crate::stage::textures::hash2(k, n, 0x3c9);
         let at = Vec3::new(
             -30.0 + 12.0 * k as f32 + h(0) * 4.0,
             0.0,

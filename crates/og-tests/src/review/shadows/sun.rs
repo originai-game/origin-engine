@@ -4,11 +4,11 @@
 //! cascades).
 
 use crate::registry::GfxScene;
-use crate::shadow_scenes::court;
-use crate::sky_scenes::physical_light_under;
+use crate::stage::court::court;
 use crate::stage::kit;
+use crate::stage::light::physical_light_under;
 use glam::{Mat4, Vec3};
-use og_render::{Camera, Material, RenderScene, shapes};
+use og_render::{Camera, Material, RenderScene, ShadowFilter, shapes};
 
 /// Where the camera stands and looks: above the court's front, down over
 /// it.
@@ -110,8 +110,9 @@ fn sun_scene() -> RenderScene {
     physical_light_under(&mut scene, Vec3::new(0.85, 0.26, 0.3));
     let light = &mut scene.lighting.light;
     light.max_shadow_distance = 60.0;
-    light.shadow_softness = 0.03;
-    light.cascade_blend = 0.2;
+    // A wide sun (1.7°), its penumbra spreading behind each caster.
+    light.angular_radius = 1.72;
+    scene.frame.quality.shadow_filter = ShadowFilter::Contact;
     scene.frame.camera = Camera {
         position: EYE,
         target: LOOK_AT,
@@ -126,26 +127,9 @@ pub(super) fn sun(g: &mut GfxScene) -> Result<(), String> {
     Ok(())
 }
 
-/// `shadows-sun@hard`: hard shadows (softness 0: the one-texel PCF edge
-/// instead of PCSS) with no cascade blend.
+/// `shadows-sun@hard`: hard shadows (`ShadowFilter::Hard`: one bilinear
+/// comparison, a texel's edge).
 pub(super) fn hard(g: &mut GfxScene) -> Result<(), String> {
-    let light = &mut g.scene.lighting.light;
-    light.shadow_softness = 0.0;
-    light.cascade_blend = 0.0;
-    Ok(())
-}
-
-/// `shadows-sun@box`: one shadow map over a fixed box instead of the
-/// cascades (the cheap tier's sun, and what a three.js game fitting its
-/// light's shadow camera to a walker draws), a box reaching 4 m either
-/// way across the light, centred on the court's flags 14 m ahead of the
-/// camera: inside it the lanterns', the row's and the wall's shadows are
-/// drawn; past it (the posts' far reaches, the bench and the ball) the
-/// flags are lit.
-pub(super) fn shadow_box(g: &mut GfxScene) -> Result<(), String> {
-    let light = &mut g.scene.lighting.light;
-    light.shadow_box = 4.0;
-    light.shadow_focus = 14.0;
-    light.shadow_focus_drop = EYE.y;
+    g.scene.frame.quality.shadow_filter = ShadowFilter::Hard;
     Ok(())
 }

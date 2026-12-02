@@ -7,7 +7,7 @@
 // field), then the spacing. Each probe is the irradiance over π of red,
 // green and blue as `[c1.x, c1.y, c1.z, c0]`, x fastest.
 
-const FAR_HEADER_AT: u32 = 33u;
+const FAR_HEADER_AT: u32 = 50u;
 const FAR_COUNTS: vec3<u32> = vec3<u32>(32u, 12u, 32u);
 
 // The far lights' irradiance over π at p along n: each of the eight

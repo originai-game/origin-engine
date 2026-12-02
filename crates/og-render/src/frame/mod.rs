@@ -14,7 +14,6 @@ pub(crate) mod timing;
 pub(crate) mod views;
 
 use crate::scene::{Camera, LightDesc, LightKind, Projection};
-use crate::shadows::{LOCAL_SHADOW_LAYERS, PARABOLOID_SCALE, PointShadows};
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
 /// The most cascades of the directional light's shadow map (the uniform's array size).
@@ -49,7 +48,6 @@ pub(crate) struct FrameUniform {
     pub cascade_anchor: [f32; 4],
     /// The light clusters' screen and depth mapping (`clusters.rs`).
     pub cluster: [f32; 4],
-    pub local_view_proj: [[[f32; 4]; 4]; LOCAL_SHADOW_LAYERS],
     /// Fog, the drawn sky's look and the clock (`atmosphere.rs`).
     pub atmosphere: crate::atmosphere::AtmosphereGpu,
     /// The water's caustics: (height, strength, scale, fade), then the
@@ -58,8 +56,10 @@ pub(crate) struct FrameUniform {
     /// shore a sea's surf wets (its level, the band's height, how wet) and
     /// its seabed's xz rectangle (`water.rs`).
     pub caustics: [[f32; 4]; 6],
-    /// x: the sun's shadow softness (0: hard PCF), y: 1 when point lights'
-    /// shadows are paraboloid hemispheres, z, w: unused.
+    /// x: the tangent of the sun's angular radius (0: a point), y: the lit
+    /// surfaces' shadow filter (`ShadowFilter`: 0 hard, 1 soft, 2 contact),
+    /// z: how much of the sun's shadow a cover scattered away, w: 1 + the
+    /// drawn frame of 16 under TAA (0: not temporal).
     pub shadow: [f32; 4],
     /// Stylisation (`stylise.rs`, `Retro3d`): xy: the screen grid vertices
     /// snap to, in cells across and down (0: none), z: affine texturing
@@ -75,11 +75,6 @@ pub(crate) struct FrameUniform {
     /// `MaterialStyle`: rgb: the outline's colour, w: its width in pixels
     /// (0: none), for the surfaces no material carries it to (the terrain).
     pub style_line: [f32; 4],
-    /// The reflection probe of the frame group a draw binds (`probes.rs`):
-    /// the box's min corner (w: 1 with a probe), its max corner (w: the
-    /// probe's intensity), the capture point (w: the blend distance).
-    /// Zero in the frame's own group.
-    pub probe: [[f32; 4]; 3],
     /// The camera's right and up in the world (w unused): billboards
     /// (`RenderScene::sprite_facing`) face the camera of the group they
     /// are drawn with, a view's or a probe face's included.
@@ -386,20 +381,49 @@ pub(crate) const CULL_GRAIN: usize = 1024;
 /// bounds idle (the former test sample
 pub(crate) const CULL_LANES_FROM: usize = 131_072;
 
-/// A shadowed local light: its first layer in the local shadow array and
-/// one view per layer it renders (six cube faces or two paraboloid
-/// hemispheres for a point light, one for a spot). A paraboloid layer's
-/// matrix is unused (the projection is not linear); its volume culls.
+/// A shadowed local light and its views (six cube faces for a point light,
+/// one for a spot, one a side for a rect light), listed in the frame's
+/// shadow views (clusters.rs `shadow_tile`, `Shadows::tiles`) in the order
+/// of the lights, from its record's `direction_slot.w`.
 pub(crate) struct LocalShadow {
     /// Its light's index in the scene's lights, and its record's in the
     /// frame's light records.
     pub light: usize,
     pub record: usize,
-    pub layer: usize,
     pub position: Vec3,
     pub range: f32,
-    pub paraboloid: bool,
-    pub faces: Vec<(Mat4, Frustum)>,
+    pub faces: Vec<LocalView>,
+}
+
+/// One view of a shadowed local light: its view and projection, what it
+/// sees, the angle a texel of its tile spans at its centre (metres per
+/// metre from the light), and its tile in the shadow atlas (shadow_atlas.rs;
+/// `None`: not drawn this frame, a cube face the camera cannot see).
+pub(crate) struct LocalView {
+    pub view_proj: Mat4,
+    pub frustum: Frustum,
+    pub lens: f32,
+    pub slot: Option<usize>,
+}
+
+/// Whether what a light at `position` sees through `view_proj` out to
+/// `range` can touch `seen` (the camera's frustum): false when its apex and
+/// its far square lie outside one of the camera's planes.
+fn view_seen(view_proj: Mat4, seen: &Frustum) -> bool {
+    let inv = view_proj.inverse();
+    let mut corners = [Vec3::ZERO; 8];
+    for (k, c) in corners.iter_mut().enumerate() {
+        let ndc = Vec3::new(
+            if k & 1 == 0 { -1.0 } else { 1.0 },
+            if k & 2 == 0 { -1.0 } else { 1.0 },
+            if k & 4 == 0 { 0.0 } else { 1.0 },
+        );
+        *c = inv.project_point3(ndc);
+    }
+    !seen
+        .planes()
+        .iter()
+        .any(|p| corners.iter().all(|c| p.truncate().dot(*c) + p.w < 0.0))
 }
 
 const CUBE_FACES: [(Vec3, Vec3); 6] = [
@@ -410,18 +434,6 @@ const CUBE_FACES: [(Vec3, Vec3); 6] = [
     (Vec3::Z, Vec3::NEG_Y),
     (Vec3::NEG_Z, Vec3::NEG_Y),
 ];
-
-/// What one paraboloid hemisphere sees: the light's box of `range` cut by
-/// the plane through the light across `axis` (-y: below, +y: above), less
-/// the margin past 90° the map holds.
-fn hemisphere(position: Vec3, range: f32, axis: Vec3) -> Frustum {
-    let margin = range * 0.1;
-    let mut planes = vec![axis.extend(-axis.dot(position) + margin)];
-    for n in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z, -axis] {
-        planes.push(n.extend(-n.dot(position) + range));
-    }
-    Frustum(planes)
-}
 
 /// The most shadowed lights a frame draws screen-space contact shadows for
 /// (contact.wgsl `cs_contact`): one each in the AO texture's g, b and a.
@@ -458,16 +470,14 @@ fn local_near(range: f32) -> f32 {
     (range * 0.01).max(0.02)
 }
 
-/// The local shadows a frame draws: at most `max_shadowed` lights,
-/// point lights' shadows stored as `point` says (cube or paraboloid).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct LocalShadowBudget {
+/// The local shadows a frame draws: at most `max_shadowed` lights, in
+/// tiles of `tile_side` texels, a point light's faces only where `seen`
+/// (the camera's frustum) can see them.
+#[derive(Clone, Copy)]
+pub(crate) struct LocalShadowBudget<'a> {
     pub max_shadowed: usize,
-    /// Rect lights' shadows ([`crate::RenderQuality::rect_shadows`]):
-    /// false leaves every rect light unshadowed.
-    pub rect_shadows: bool,
-    pub point: PointShadows,
-    pub shadow_size: u32,
+    pub tile_side: u32,
+    pub seen: Option<&'a Frustum>,
 }
 
 /// A secondary view's light records, for `view_kept` (its own selection,
@@ -487,9 +497,8 @@ pub(crate) fn view_records(
     let far = crate::static_far::far_lights(scene, skip_rects);
     let unshadowed = LocalShadowBudget {
         max_shadowed: 0,
-        rect_shadows: false,
-        point: PointShadows::Cube,
-        shadow_size: 1,
+        tile_side: 1,
+        seen: None,
     };
     view_kept
         .iter()
@@ -509,19 +518,17 @@ pub(crate) fn view_records(
 /// The records of the lights drawn (`kept`: scene indices, from the cluster
 /// build) and their shadow views. Of the kept lights with `cast_shadows`,
 /// the `max_shadowed` most important at `eye` (radiance at the camera, as
-/// the clusters drop lights; ties in scene order) get layers, handed out in
-/// scene order; the rest are counted in the third answer.
+/// the clusters drop lights; ties in scene order) get views, listed and
+/// given tiles in scene order (a cube face the camera cannot see listed
+/// with none); the rest are counted in the third answer.
 pub(crate) fn local_lights(
     lights: &[LightDesc],
     kept: &[usize],
     eye: Vec3,
-    budget: LocalShadowBudget,
+    budget: LocalShadowBudget<'_>,
 ) -> (Vec<LightGpu>, Vec<LocalShadow>, u32) {
     let shadowed: Vec<usize> = (0..kept.len())
-        .filter(|&k| {
-            let l = &lights[kept[k]];
-            l.cast_shadows && (budget.rect_shadows || !matches!(l.kind, LightKind::Rect { .. }))
-        })
+        .filter(|&k| lights[kept[k]].cast_shadows)
         .collect();
     let mut chosen = vec![false; kept.len()];
     if shadowed.len() > budget.max_shadowed {
@@ -539,50 +546,40 @@ pub(crate) fn local_lights(
         }
     }
     let dropped = shadowed.len().saturating_sub(budget.max_shadowed) as u32;
-    let paraboloid = budget.point == PointShadows::Paraboloid;
-    let shadow_size = budget.shadow_size;
     let mut gpu = Vec::with_capacity(kept.len());
     let mut shadows: Vec<LocalShadow> = Vec::new();
-    let mut next_layer = 0usize;
+    let (mut next_tile, mut next_slot) = (0usize, 0usize);
     for (k, light) in kept.iter().map(|&i| &lights[i]).enumerate() {
         let range = light.range.max(1e-3);
         let radiance = light.color * light.intensity;
         let mut slot = -1.0;
-        let mut point_paraboloid = false;
-        // tan of half the view's field: a texel at its centre spans
-        // 2 tan / size radians (1 for a cube face).
-        let mut half_tan = 1.0f32;
         if chosen[k] {
-            slot = next_layer as f32;
+            slot = next_tile as f32;
             let near = local_near(range);
-            let faces: Vec<(Mat4, Frustum)> = match light.kind {
-                LightKind::Point if paraboloid => {
-                    point_paraboloid = true;
-                    [Vec3::NEG_Y, Vec3::Y]
-                        .into_iter()
-                        .map(|axis| (Mat4::IDENTITY, hemisphere(light.position, range, axis)))
-                        .collect()
+            // A view of `fov` degrees along `dir` (its up `up`), and the
+            // angle a texel spans at its centre (2 tan(fov / 2) / side).
+            let view = |dir: Vec3, up: Vec3, fov: f32| {
+                let proj = glam::camera::rh::proj::directx::perspective(
+                    fov.to_radians(),
+                    1.0,
+                    near,
+                    range,
+                );
+                let look =
+                    glam::camera::rh::view::look_at_mat4(light.position, light.position + dir, up);
+                let view_proj = proj * look;
+                LocalView {
+                    view_proj,
+                    frustum: Frustum::from_view_proj(view_proj),
+                    lens: 2.0 * (0.5 * fov).to_radians().tan() / budget.tile_side.max(1) as f32,
+                    slot: None,
                 }
-                LightKind::Point => {
-                    let proj = glam::camera::rh::proj::directx::perspective(
-                        std::f32::consts::FRAC_PI_2,
-                        1.0,
-                        near,
-                        range,
-                    );
-                    CUBE_FACES
-                        .iter()
-                        .map(|&(dir, up)| {
-                            let view = glam::camera::rh::view::look_at_mat4(
-                                light.position,
-                                light.position + dir,
-                                up,
-                            );
-                            let vp = proj * view;
-                            (vp, Frustum::from_view_proj(vp))
-                        })
-                        .collect()
-                }
+            };
+            let mut faces: Vec<LocalView> = match light.kind {
+                LightKind::Point => CUBE_FACES
+                    .iter()
+                    .map(|&(dir, up)| view(dir, up, 90.0))
+                    .collect(),
                 LightKind::Spot {
                     direction,
                     angle_degrees,
@@ -591,20 +588,7 @@ pub(crate) fn local_lights(
                     let dir = direction.normalize_or(Vec3::NEG_Y);
                     let up = if dir.y.abs() > 0.99 { Vec3::Z } else { Vec3::Y };
                     let fov = (angle_degrees.clamp(0.1, 89.0) * 2.0 + 4.0).min(176.0);
-                    half_tan = (0.5 * fov).to_radians().tan();
-                    let proj = glam::camera::rh::proj::directx::perspective(
-                        fov.to_radians(),
-                        1.0,
-                        near,
-                        range,
-                    );
-                    let view = glam::camera::rh::view::look_at_mat4(
-                        light.position,
-                        light.position + dir,
-                        up,
-                    );
-                    let vp = proj * view;
-                    vec![(vp, Frustum::from_view_proj(vp))]
+                    vec![view(dir, up, fov)]
                 }
                 LightKind::Rect {
                     half_width,
@@ -615,37 +599,33 @@ pub(crate) fn local_lights(
                     // two-sided), a RECT_SHADOW_FOV view (area.rs).
                     let normal = -half_width.cross(half_height).normalize_or(Vec3::NEG_Y);
                     let up = half_height.normalize_or(Vec3::Y);
-                    let proj = glam::camera::rh::proj::directx::perspective(
-                        crate::area::RECT_SHADOW_FOV.to_radians(),
-                        1.0,
-                        near,
-                        range,
-                    );
                     let sides: &[f32] = if two_sided { &[1.0, -1.0] } else { &[1.0] };
                     sides
                         .iter()
-                        .map(|&side| {
-                            let view = glam::camera::rh::view::look_at_mat4(
-                                light.position,
-                                light.position + normal * side,
-                                up,
-                            );
-                            let vp = proj * view;
-                            (vp, Frustum::from_view_proj(vp))
-                        })
+                        .map(|&side| view(normal * side, up, crate::area::RECT_SHADOW_FOV))
                         .collect()
                 }
             };
+            // A point light's faces the camera cannot see are not drawn.
+            let point = matches!(light.kind, LightKind::Point);
+            for face in &mut faces {
+                if !point
+                    || budget
+                        .seen
+                        .is_none_or(|seen| view_seen(face.view_proj, seen))
+                {
+                    face.slot = Some(next_slot);
+                    next_slot += 1;
+                }
+            }
             shadows.push(LocalShadow {
                 light: kept[k],
                 record: k,
-                layer: next_layer,
                 position: light.position,
                 range,
-                paraboloid: point_paraboloid,
                 faces,
             });
-            next_layer += shadows.last().map_or(0, |s| s.faces.len());
+            next_tile += shadows.last().map_or(0, |s| s.faces.len());
         }
         if let LightKind::Rect {
             half_width,
@@ -681,31 +661,11 @@ pub(crate) fn local_lights(
                 )
             }
         };
-        // Per metre of distance, in texels of the map (a view's texel spans
-        // 2 tan(fov / 2) / size radians at its centre: 2 / size for a 90°
-        // cube face, 3.1 / size for a 55° spot's 114° view; a paraboloid's
-        // 4 / (scale × size), about 2.2 times a cube face's): the normal
-        // offset at a grazing light, a quarter of a texel (lighting.wgsl
-        // scales it down to a quarter of that facing the light), and the
-        // depth bias, a tenth of a texel, as a fraction of the distance. A
-        // local map stores its closed casters' far side, so a lit surface
-        // never compares against itself and needs almost no bias; what bias
-        // there is lifts the shadow off a caster's base, where the far side
-        // meets the floor: a texel of normal offset and half a texel of
-        // depth left the floor 1 to 4 cm beside a box 26 % lit under a
-        // paraboloid's tent (5 % under a cube face's), these 3 % and 0.2 %
-        // (a CPU model of local_shadows_touch_their_casters' scene).
-        let texel = if point_paraboloid {
-            4.0 / (PARABOLOID_SCALE * shadow_size as f32)
-        } else {
-            2.0 * half_tan / shadow_size as f32
-        };
-        let (normal_offset, depth_bias) = (0.25 * texel, 0.1 * texel);
         gpu.push(LightGpu {
             position_range: light.position.extend(range).to_array(),
             color_kind: radiance.extend(kind).to_array(),
             direction_slot: direction.extend(slot).to_array(),
-            cone: [cone[0], cone[1], normal_offset, depth_bias],
+            cone: [cone[0], cone[1], 0.0, 0.0],
             source: [light.radius.max(0.0), 0.0, 0.0, 0.0],
         });
     }

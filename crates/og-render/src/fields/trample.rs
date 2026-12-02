@@ -2,10 +2,10 @@
 //! press what covers the ground, a camera-centred map of [`N`]² cells of
 //! [`CELL`] metres records the push away from them, the lowest they reached,
 //! and the seconds since each cell was last pressed
-//! (`shaders/grass_trample.wgsl`). og.Grass blades bend away and flatten
+//! (`shaders/grass_trample.wgsl`). og.CoverBlades blades bend away and flatten
 //! under it and rise again over the field's `recovery`; scattered copies
 //! part the same way; a terrain's lying snow and sand keep a track
-//! (terrain_lit.wgsl `ground_track`). After Wohllaib, *Procedural Grass in
+//! (terrain_weather.wgsl `ground_track`). After Wohllaib, *Procedural Grass in
 //! Ghost of Tsushima* (GDC 2021).
 //!
 //! Stepped once per tick on the GPU, like the wind field
@@ -29,7 +29,7 @@ pub const MAX_PUSHERS: usize = 32;
 /// read-only storage (`systems/terrain/fx.rs`).
 pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 
-/// Something that presses the grass (og.GrassPusher): a vertical capsule
+/// Something that presses the grass (og.CoverPusher): a vertical capsule
 /// standing at `position` (its bottom), in the scene's space.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GrassPusher {

@@ -38,70 +38,53 @@
 //! kept for the motion vectors. A chunk's bounds grow by the furthest lean.
 
 use crate::deferred::Deferred;
-use crate::ground::{
-    Ground, GroundDraw, GroundGpu, MAX_TERRAIN_LAYERS, Terrain, TerrainData, TerrainSource,
-    TileGround, horizontal_scale, smoothstep,
-};
+use crate::ground::{GroundDraw, GroundGpu, TerrainSource, horizontal_scale};
 use crate::material::Side;
 use crate::pipeline_features::{Features, Variants};
 use crate::scene::{MaterialHandle, MeshHandle};
 use crate::terrain_tiles::TerrainLayout;
-use glam::{Mat3, Mat4, Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use std::collections::HashMap;
 use std::sync::Arc;
 
 mod draw;
 mod instanced;
 mod pipelines;
-mod placement;
 mod prepare;
 mod renderer;
 mod source;
 use pipelines::{CARD_BUFFERS, LitDesc};
-pub(crate) use placement::*;
 use renderer::*;
 pub(crate) use source::{scatter_lit_source, scatter_shadow_source};
 
-/// The most instances one [`TerrainScatter`] places in a frame on the CPU.
-pub const MAX_SCATTER_INSTANCES: usize = 65_536;
-
-/// Cells per chunk side.
-const CHUNK_CELLS: u32 = 32;
-/// Chunks a frame builds for a streamed terrain (all of them for a field in
-/// memory or a settled frame).
-const CHUNKS_PER_FRAME: usize = 16;
 /// Frames a chunk out of use is kept.
 const KEEP_FRAMES: u64 = 240;
 
-/// How copies are scattered: the zero value is not usable; use `default()`.
+/// How copies are scattered (an og.GroundCover's rules): the zero value is
+/// not usable; use `default()`. The placement kernel (og-cover) places
+/// them from [`TerrainScatter::rule`]; how far they are drawn follows
+/// from their size on screen and `RenderQuality::vegetation`
+/// ([`crate::VegetationBudget`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TerrainScatter {
-    /// The layer whose presence places the instances: its weight
-    /// (control map, slope and altitude rules, normalised over the
-    /// layers) by its lead over the strongest other layer's, averaged over
-    /// two points either side of the copy about where a slow noise moves
-    /// the edge (placement.rs `layer_presence`, `edge_spread`,
-    /// `edge_warp`): the chance a cell grows its copy, and how near its
-    /// full size the copy stands.
-    pub layer: u32,
-    /// Grows wherever the ground is, whatever its layers: `layer` is not
-    /// read (a density map or the other rules say where).
-    pub any_layer: bool,
-    /// Instances per square metre where the layer's weight is 1.
+    /// The terrain layers it grows on, a bit each (0: any): their summed
+    /// weight's lead over the strongest other layer's (og-cover
+    /// `presence`), read about where a slow noise moves the edge.
+    pub layers: u32,
+    /// How wide a layer's edge is, in its spacing: copies thin out and
+    /// shrink towards `scale[0]` across it.
+    pub edge: f32,
+    /// Instances per square metre where its layers' presence is 1.
     pub density: f32,
-    /// How far from the camera (along x and z) instances are drawn.
-    pub distance: f32,
-    /// The outer part of `distance` over which they shrink and thin out (0..1).
-    pub fade: f32,
     /// The range of their uniform scale.
     pub scale: [f32; 2],
     /// How their scales lean in it: 0 evenly, else `t^(2^skew)` of it for
-    /// a uniform `t` (og-worldgen's `place::skewed`).
+    /// a uniform `t` (og-cover's `fixed::skewed`).
     pub scale_skew: f32,
     /// How far each axis's scale strays from the uniform one, as a share
     /// either way; the most each leans from its up (radians); how deep
     /// each is set in, as a share of its height scale times one plus the
-    /// ground's gradient (og-worldgen's `place::Layer`).
+    /// ground's gradient.
     pub jitter: f32,
     pub tilt: f32,
     pub sink: f32,
@@ -116,39 +99,37 @@ pub struct TerrainScatter {
     /// `tint[1]` (scatter_common.wgsl scatter_copy_tint). Not part of the
     /// placement.
     pub tint: [f32; 2],
-    /// Clusters (G4): copies grow only where a smooth noise of patches
+    /// Patches: copies grow only where a smooth noise of patches
     /// `noise_scale` metres across rises past `noise_threshold` (0..1; 0
     /// everywhere), their edges thinning out and their copies shrinking
-    /// over `CLUSTER_BAND` either side of it (placement.rs).
+    /// over 0.1 either side of it.
     pub noise_scale: f32,
     pub noise_threshold: f32,
-    /// How far (m, along x and z) this scatter's copies and those of the
-    /// scatters placed before it on the same terrain keep apart: the larger
-    /// of the two footprints. 0: none.
+    /// How far (m, along x and z) its copies and those of the covers
+    /// placed before it on the same terrain keep apart: the larger of the
+    /// two footprints. 0: none.
     pub footprint: f32,
-    /// Placed before every scatter of lower priority on the same terrain
+    /// Placed before every cover of lower priority on the same terrain
     /// (equal: the scene's order), whose copies keep clear of its footprints.
     pub priority: u32,
     /// How far above the scene's water ([`crate::RenderScene::water`])
     /// the ground must stand for a copy to grow (m); 0: anywhere.
     pub avoid_water: f32,
     /// Thins the copies where its red channel is below 1, over the
-    /// terrain's extent as its control map. Drawn only (the GPU cull,
-    /// `scatter_cull.rs`; no effect without compute); not part of the
-    /// placement.
+    /// terrain's extent as its control map, by each copy's own hash (the
+    /// GPU cull, `scatter_cull.rs`).
     pub density_map: Option<crate::TextureHandle>,
-    /// Placed on the GPU (`scatter_place.rs`), a visual mode: the same
-    /// rules from the level-0 tiles the GPU holds, nothing on the CPU but
-    /// planning each chunk once, its copies matching the CPU's
-    /// ([`Terrain::scatter_among`], still the answer for gameplay) but for
-    /// the last bits of the arithmetic. Where compute does not run (or a
-    /// chunk's footprint chain is too long or wide), the CPU places it.
-    /// On by default; false places every chunk on the CPU.
-    pub gpu: bool,
 }
 
-/// What places a scatter's copies besides its own rules
-/// ([`Terrain::scatter_among`]).
+/// Rounds of the kernel's thinning a cover's placement runs: each fills
+/// the gaps the last left, and widens the reach a chunk reads.
+const ROUNDS: u32 = 2;
+/// Copies per square metre two rounds of thinning keep at a spacing of
+/// 1 m, the radius' scale for a density.
+const PACKING: f32 = 0.7;
+
+/// What places a scatter's copies besides its own rules: the covers
+/// placed before it, the water and the clearings.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScatterContext {
     /// The scatters over the same terrain placed before it (a higher
@@ -159,23 +140,18 @@ pub struct ScatterContext {
     /// from the world (its surface local y = 0) and its half extent along
     /// local x and z (infinite for an endless sea).
     pub water: Vec<(Mat4, Vec2)>,
-    /// Rivers `avoid_water` keeps clear of, in the scatter's coordinate frame.
-    pub water_rivers: Vec<Arc<og_env::river::River>>,
-    /// Mesh waters (custom geometry and terrain lakes) `avoid_water` keeps
-    /// clear of, in the scatter's coordinate frame.
-    pub water_meshes: Vec<Arc<og_env::WaterMesh>>,
     /// The clearings no copy grows in ([`ScatterClearing`]): each one's
     /// frame from the world (its centre at local 0) and its half extent
     /// along its local axes ([`ScatterContext::with_clearings`]).
     pub clearings: Vec<(Mat4, Vec3)>,
 }
 
-/// A box nothing is scattered or grown in (og.ScatterClearing): a floor, a
+/// A box nothing is scattered or grown in (og.CoverClearing): a floor, a
 /// yard or a slab laid over a terrain. No [`TerrainScatter`] copy whose
 /// root stands in it grows, nor any [`crate::GrassDraw`] blade.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScatterClearing {
-    /// The box's frame in the scene's space (as [`crate::Water::transform`]):
+    /// The box's frame in the scene's space (as [`crate::WaterBody::transform`]):
     /// its centre, turn and scale.
     pub transform: Mat4,
     /// Its full extents along its own axes, before `transform`'s scale; 0
@@ -193,24 +169,18 @@ impl ScatterClearing {
             && self.transform.determinant().abs() > 1e-12;
         ok.then(|| (self.transform.inverse(), self.size * 0.5))
     }
-
-    /// Whether `p`, a point in the space `to_local` maps from, stands in
-    /// the box (`local`'s answer).
-    pub(crate) fn holds((to_local, half): &(Mat4, Vec3), p: Vec3) -> bool {
-        to_local.transform_point3(p).abs().cmple(*half).all()
-    }
 }
 
 impl ScatterContext {
     /// The context of scatter `index` of `all` (each with its terrain's
     /// data index): the usable scatters over the same data placed before
-    /// it, and `water` (world surfaces: their transform, size and whether
-    /// endless).
+    /// it, and `water` (level surfaces: each one's transform and half
+    /// extent, `water::rect_half`).
     pub fn of(
         all: &[(usize, TerrainScatter)],
         index: usize,
         layers: usize,
-        water: impl IntoIterator<Item = (Mat4, Vec2, bool)>,
+        water: impl IntoIterator<Item = (Mat4, Vec2)>,
     ) -> ScatterContext {
         let (data, me) = all[index];
         let mut before: Vec<(u32, usize, TerrainScatter)> = all
@@ -229,29 +199,13 @@ impl ScatterContext {
             before: before.into_iter().map(|b| b.2).collect(),
             water: water
                 .into_iter()
-                .map(|(m, size, endless)| {
-                    let half = if endless { Vec2::INFINITY } else { size * 0.5 };
-                    (m.inverse(), half)
-                })
+                .map(|(m, half)| (m.inverse(), half))
                 .collect(),
-            water_rivers: Vec::new(),
-            water_meshes: Vec::new(),
             clearings: Vec::new(),
         }
     }
 
-    /// Adds shaped water surfaces (rivers and mesh lakes) in the scatter's frame.
-    pub fn with_water_shapes(
-        mut self,
-        rivers: Vec<Arc<og_env::river::River>>,
-        meshes: Vec<Arc<og_env::WaterMesh>>,
-    ) -> ScatterContext {
-        self.water_rivers = rivers;
-        self.water_meshes = meshes;
-        self
-    }
-
-    /// The context with `clearings` (in the world, as the water): those
+    /// With the clearings no copy grows in (og.CoverClearing): the ones
     /// that clear something.
     pub fn with_clearings(
         mut self,
@@ -270,11 +224,9 @@ impl ScatterContext {
 impl Default for TerrainScatter {
     fn default() -> Self {
         TerrainScatter {
-            layer: 0,
-            any_layer: false,
+            layers: 1,
+            edge: 3.0,
             density: 2.0,
-            distance: 40.0,
-            fade: 0.3,
             scale: [0.8, 1.2],
             scale_skew: 0.0,
             jitter: 0.0,
@@ -282,7 +234,7 @@ impl Default for TerrainScatter {
             sink: 0.0,
             align: 0.0,
             seed: 1,
-            sway: 1.0,
+            sway: 0.0,
             tint: [0.0; 2],
             noise_scale: 8.0,
             noise_threshold: 0.0,
@@ -290,47 +242,94 @@ impl Default for TerrainScatter {
             priority: 0,
             avoid_water: 0.0,
             density_map: None,
-            gpu: true,
         }
     }
 }
 
 impl TerrainScatter {
     /// What places its copies, as bits (a chunk's key).
-    fn placement_bits(&self) -> [u32; 12] {
-        [
+    fn placement_bits(&self) -> Vec<u32> {
+        let mut bits: Vec<u32> = [
             self.density,
             self.scale[0],
             self.scale[1],
+            self.scale_skew,
+            self.jitter,
+            self.tilt,
+            self.sink,
             self.align,
-            self.layer as f32,
-            self.seed as f32,
+            self.edge,
             self.noise_scale,
             self.noise_threshold,
             self.footprint,
-            self.priority as f32,
             self.avoid_water,
-            f32::from(u8::from(self.any_layer)),
         ]
         .map(f32::to_bits)
+        .to_vec();
+        bits.extend([self.layers, self.seed, self.priority]);
+        bits
     }
 
     fn usable(&self, layers: usize) -> bool {
-        (self.any_layer || (self.layer as usize) < layers.min(MAX_TERRAIN_LAYERS))
+        let known = if layers >= 32 {
+            u32::MAX
+        } else {
+            (1u32 << layers) - 1
+        };
+        (self.layers == 0 || self.layers & known != 0)
             && self.density > 0.0
-            && self.distance > 0.0
             && self.density.is_finite()
-            && self.distance.is_finite()
     }
 
-    /// The grid's cell size in the terrain's space.
+    /// The least distance between two of its copies (m): two rounds of
+    /// the kernel's thinning at it keep about `density` copies a square
+    /// metre where they may all grow.
+    pub(crate) fn spacing(&self) -> f32 {
+        (PACKING / self.density.clamp(1e-4, 400.0)).sqrt()
+    }
+
+    /// Its grid's cell (m): one copy at most a cell (og-cover's
+    /// `Grid::of`).
     pub(crate) fn cell(&self) -> f32 {
-        1.0 / self.density.clamp(1e-4, 400.0).sqrt()
+        self.spacing() * 46_340.0 / 65_536.0
     }
 
-    /// Where on screen the fade starts (world metres).
-    pub fn fade_from(&self) -> f32 {
-        self.distance * (1.0 - self.fade.clamp(0.0, 1.0))
+    /// Its placement as the kernel's rule.
+    pub fn rule(&self) -> og_cover::rules::Rule {
+        use og_cover::fixed::{NONE, ONE};
+        use og_cover::rules::{Cluster, MAX_DISTANCE, Presence, Rule, Shape};
+        let units = crate::cover_place::units;
+        let radius = units(self.spacing()).clamp(1, MAX_DISTANCE);
+        let q16 = |v: f32| (v.clamp(0.0, 1.0) * ONE as f32) as u32;
+        Rule {
+            seed: self.seed,
+            radius: [radius, radius],
+            rounds: ROUNDS,
+            priority: self.priority,
+            footprint: units(self.footprint).min(MAX_DISTANCE),
+            density: NONE,
+            presence: (self.layers != 0).then(|| Presence {
+                layers: self.layers,
+                edge: (self.edge.clamp(0.0, 16.0) * 256.0) as u32,
+            }),
+            cluster: (self.noise_threshold > 0.0).then(|| Cluster {
+                scale: units(self.noise_scale.max(0.1)),
+                threshold: q16(self.noise_threshold),
+                band: ONE / 10,
+            }),
+            avoid_water: (self.avoid_water > 0.0)
+                .then(|| og_cover::raster::height_of(self.avoid_water)),
+            shape: Shape {
+                scale: self.scale,
+                skew: (self.scale_skew.clamp(-4.0, 4.0) * 256.0) as i32,
+                grade: NONE,
+                jitter: q16(self.jitter),
+                align: self.align.clamp(0.0, 1.0),
+                tilt: self.tilt.clamp(0.0, 1.6),
+                sink: self.sink.clamp(0.0, 1.0),
+            },
+            ..Rule::default()
+        }
     }
 }
 
@@ -338,7 +337,7 @@ impl TerrainScatter {
 /// drawn by the renderer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScatterDraw {
-    /// The game's name for it (og.TerrainScatter's entity): the main
+    /// The game's name for it (og.GroundCover's entity): the main
     /// camera's counts of its copies carry it ([`crate::ScatterCounts`]);
     /// the parts of one copy share it.
     pub id: u64,
@@ -349,15 +348,10 @@ pub struct ScatterDraw {
     /// Its StandardMaterial (opaque or cut out).
     pub material: MaterialHandle,
     pub scatter: TerrainScatter,
-    /// Whether the copies are drawn into the shadow passes.
-    pub cast_shadows: bool,
-    /// The mesh's impostor (`impostor.rs`): copies past
-    /// `impostor_distance` draw as it instead of the mesh, dithered across
-    /// the last tenth before it.
+    /// The mesh's impostor (`impostor.rs`): copies past where a texel of
+    /// its card spans the budget's error on screen draw as it instead of
+    /// the mesh, dithered across the last tenth before it.
     pub impostor: Option<crate::Impostor>,
-    /// How far from the camera (along x and z) copies draw as their mesh;
-    /// 0 (or no impostor): always. Useful below the scatter's `distance`.
-    pub impostor_distance: f32,
     /// The scatter of the scene's list whose copies this one draws a
     /// further part of (a tree's leaves, its wood the first part): placed
     /// by that one's rules and where its copies are, swaying with them as
@@ -380,8 +374,8 @@ pub struct ScatterDraw {
 /// A [`ScatterDraw`]'s copies from an instance set: its instances of
 /// `kind`, each its transform in the set (`og_render_data::instances`)
 /// from the set's origin, placed by `transform` in the scene's space. The
-/// scatter's distance, fade, sway, impostor and levels draw them; its
-/// placement rules do nothing.
+/// scatter's reach, sway, impostor and levels draw them; its placement
+/// rules do nothing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScatterInstances {
     /// An index into [`crate::RenderScene`]'s `world.instance_sets`.
@@ -461,7 +455,7 @@ struct ScatterGpu {
     /// two autumn colours, the crown and its extinction), row 1's w 1 when
     /// it has foliage; zero without.
     foliage: [[f32; 4]; 5],
-    /// The year the seasonal leaves are drawn in (foliage.wgsl `LeafYear`).
+    /// The year the seasonal leaves are drawn in (foliage_season.wgsl `LeafYear`).
     leaf_year: [[f32; 4]; 2],
     /// The year the impostor card's leaf texels follow ([`card_leaves_gpu`]):
     /// rows 1 to 3 of the header of the plant's part with seasonal leaves,
@@ -516,7 +510,7 @@ fn card_leaves_gpu(
 }
 
 /// [`ScatterGpu::card_crown`] of a plant of `parts` (mesh, material): the
-/// crown of its first part that has one (foliage.wgsl `meshlet_crown`'s
+/// crown of its first part that has one (foliage_canopy.wgsl `meshlet_crown`'s
 /// `h0` and `h4`).
 fn card_crown_gpu(
     scene: &crate::RenderScene,
@@ -578,7 +572,7 @@ const EQUAL_KIND: u8 = 9;
 /// ([`crate::RenderScene::set_mesh_foliage`]): it reads the mesh's foliage
 /// stream ([`crate::FOLIAGE_LAYOUT`]) as a third vertex buffer, so its
 /// copies bend, flutter, grow, turn and drop their leaves and shade their
-/// crown as the meshlet path's (foliage.wgsl).
+/// crown as the meshlet path's (foliage_canopy.wgsl).
 const FOLIAGE_KIND: u8 = 16;
 /// Past a shadow pipeline's kind, its opaque twin (`fs_shadow_opaque`): skips
 /// `base_color_tex` sampling for opaque trunks, rocks and boulders.
@@ -667,8 +661,6 @@ struct ChunkKey {
     /// For a streamed terrain, the tiles under the chunk.
     under: Vec<usize>,
     chunk: (u32, u32),
-    /// Placed on the GPU (`scatter_place.rs`).
-    gpu: bool,
 }
 
 struct Chunk {
@@ -687,10 +679,9 @@ struct Chunk {
     used: u64,
 }
 
-/// A chunk placed on the GPU: its buffer as its job writes it, and the
-/// index count its draw was last given.
+/// A chunk placed on the GPU (`cover/place.rs`): the index count its draw
+/// was last given.
 struct Placed {
-    group: wgpu::BindGroup,
     index_count: u32,
 }
 
@@ -705,6 +696,9 @@ pub(crate) struct ScatterBatch {
     /// pipelines run its hooks.
     pub shader: Option<usize>,
     pub cast_shadows: bool,
+    /// The sun's cascades it casts into, by its size
+    /// ([`crate::VegetationBudget::small_cascades`] and `large_cascades`).
+    pub cascades: u32,
     /// All materials of this batch are opaque occluders (no alpha cut-off).
     pub opaque_shadow: bool,
     pub side: Side,
@@ -729,7 +723,7 @@ pub(crate) struct ScatterBatch {
 }
 
 /// The vertices of an impostor's card: four strips up its height, two
-/// triangles each (impostor_common.wgsl `IMP_ROWS`; scatter_place.wgsl and
+/// triangles each (impostor_common.wgsl `IMP_ROWS`; cover_place.wgsl and
 /// scatter_cull.wgsl write the same count into their cards' draws).
 pub(crate) const IMPOSTOR_CARD_VERTICES: u32 = 6 * crate::impostor::CARD_ROWS as u32;
 
@@ -911,6 +905,6 @@ pub(crate) struct ScatterRenderer {
     cull: Option<crate::scatter_cull::ScatterCull>,
     /// The GPU placement (with compute) and this frame's placed chunks, in
     /// the order of their jobs.
-    place: Option<crate::scatter_place::ScatterPlace>,
+    place: Option<crate::cover_place::CoverPlace>,
     placed_chunks: Vec<ChunkKey>,
 }

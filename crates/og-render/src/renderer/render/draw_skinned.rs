@@ -14,7 +14,6 @@ pub(super) struct DrawSkinnedInputs<'a, P> {
     pub(super) palette_at: u32,
     pub(super) pipelines: &'a [Option<&'a wgpu::RenderPipeline>],
     pub(super) physical_fx: Option<(&'a wgpu::BindGroup, &'a wgpu::BindGroup)>,
-    pub(super) probes: Option<probe_select::ProbeGroups<'a>>,
     pub(super) palette_group: Option<&'a wgpu::BindGroup>,
     /// GPU culling's pass whose skinned draws these are: `list` is then
     /// every skinned batch, in order, and each draws the instances the
@@ -39,7 +38,6 @@ impl Renderer {
             palette_at,
             pipelines,
             physical_fx,
-            probes,
             palette_group,
             indirect,
             crowds,
@@ -54,9 +52,6 @@ impl Renderer {
         let mut pipe_ptr: Option<*const wgpu::RenderPipeline> = None;
         let mut mat_bound: Option<(usize, bool)> = None;
         let mut mesh_bound: Option<usize> = None;
-        // Each batch's reflection probe (probe_select.rs), in its pose's
-        // bounds as the instance batches.
-        let mut binder = probe_select::Binder::new(probes);
         // The shadow layouts put the palette at 2: shadows draw an
         // array-map material with its standard group, and only casters.
         let shadow = palette_at == 2;
@@ -82,7 +77,6 @@ impl Renderer {
                 continue;
             };
             let physical = batch.physical && physical_fx.is_some();
-            binder.bind(pass, batch.probe);
             let p_ptr = pipeline as *const wgpu::RenderPipeline;
             if pipe_ptr != Some(p_ptr) {
                 pass.set_pipeline(pipeline);
@@ -155,7 +149,6 @@ impl Renderer {
         {
             pass.set_bind_group(2, fx, &[]);
         }
-        binder.reset(pass);
         draws
     }
 }

@@ -34,6 +34,7 @@ pub(crate) mod terrain_water;
 pub(crate) mod timeline;
 pub(crate) mod vfx;
 pub(crate) mod video;
+pub(crate) mod water;
 pub(crate) mod weather;
 pub(crate) mod wind;
 

@@ -42,7 +42,7 @@
 //! `ssr_reflected`: a read-only storage texture, so it takes none of their
 //! sixteen texture slots; `Frame.ssr` on for the main camera) and blends it
 //! over the radiance the reflection probes, the probe GI's specular and
-//! the environment give (`gi_reflected_from`), before the split-sum's
+//! the environment give (`surface_reflection`), before the split-sum's
 //! Fresnel: diffuse light is untouched, and where a ray leaves the screen,
 //! hits the sky or is too rough to trace, the probes and the sky show.
 //! The prepass carries the roughness and metalness (lindepth's second
@@ -71,7 +71,8 @@ pub struct ScreenSpaceReflections {
     /// How far a reflected ray travels, in world units. The hierarchical
     /// march's cost is bounded by `steps`, not by the distance.
     pub max_distance: f32,
-    /// How far behind a surface a ray may pass and still hit it (world units).
+    /// How far behind a surface a ray may pass and still hit it (world units),
+    /// and 2 % of the surface's depth on top.
     pub thickness: f32,
     /// The hierarchical march's iterations (4 to 128).
     pub steps: u32,
@@ -91,7 +92,7 @@ pub struct ScreenSpaceReflections {
 impl Default for ScreenSpaceReflections {
     fn default() -> Self {
         ScreenSpaceReflections {
-            max_distance: 100.0,
+            max_distance: 1000.0,
             thickness: 0.3,
             steps: 64,
             fade: 0.15,

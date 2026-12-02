@@ -91,10 +91,13 @@ GPU review; its help lists sections and outputs.
 
 ## Reference frames
 
-`crates/og-tests/references/vulkan/` is the native set; WebGPU (Dawn) records
-its own set beside it. Other backends compare against the Vulkan
-set; Metal keeps no permanent set. The harness writes actual and diff PNGs
-for review; a moved reference does not block landing.
+The gfx scenes are og-tests' registry (`crates/og-tests/src/registry.rs`):
+`og-gfx --list-checked` names every id held to a frame, a scene or its
+`@variant` under `crates/og-tests/references/<tier>/<id>.png`. Metal is the
+recording tier (`metal/`); Vulkan and WebGPU (Dawn) keep sets of their own
+beside it, and a tier without its own frame of a scene compares against
+Metal's. The harness writes actual and diff PNGs for review; a moved
+reference does not block landing.
 
 On any hardware GPU, `OG_GFX_CAPTURE=1` (or a scene list) and
 `OG_UI_CAPTURE=1` record the suites; record twice to check stability, pin and upload the changed

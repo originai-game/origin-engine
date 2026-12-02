@@ -3,7 +3,7 @@
 use super::ground::{bx, ground, mottled, relief};
 use crate::registry::GfxScene;
 use crate::stage::kit;
-use crate::weather_scenes::put;
+use crate::stage::mesh::put;
 use glam::{Mat4, Vec3};
 use og_render::{Camera, PhysicalAtmosphere, RenderScene, StandardMaterial, SurfaceWeather};
 
@@ -21,7 +21,7 @@ pub(super) fn weather_dust(g: &mut GfxScene) -> Result<(), String> {
 
 fn desert() -> RenderScene {
     let mut scene = RenderScene::new();
-    crate::sky_scenes::physical_light(&mut scene, 16.8, PhysicalAtmosphere::EARTH);
+    crate::stage::light::physical_light(&mut scene, 16.8, PhysicalAtmosphere::EARTH);
     let packed = StandardMaterial {
         color: Vec3::new(1.15, 0.95, 0.72),
         map: scene.add_texture(mottled([0.55, 0.42, 0.3], 41)).slot(),
@@ -73,15 +73,14 @@ fn desert() -> RenderScene {
     barrel.place(&mut scene, Vec3::new(-2.8, 0.0, -8.4), 0.0, 1.0);
     barrel.place(&mut scene, Vec3::new(-3.6, 0.0, -7.6), 1.4, 1.0);
     // A polished steel drum standing in the yard, a glazed tile slab.
-    let drum = scene.add_mesh(og_render::geometry::primitives::cylinder(
-        &og_render::geometry::primitives::Cylinder {
+    let drum =
+        og_render::geometry::primitives::cylinder(&og_render::geometry::primitives::Cylinder {
             radius_top: 0.35,
             radius_bottom: 0.35,
             height: 0.95,
             radial_segments: 48,
             ..Default::default()
-        },
-    ));
+        });
     put(
         &mut scene,
         drum,

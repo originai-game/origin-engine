@@ -412,7 +412,7 @@ pub fn render_ids_from(
             continue;
         };
         let grass = &g.grass;
-        if !grass.usable() || grass.layer as usize >= t.layers.len().max(1) {
+        if !grass.usable() {
             continue;
         }
         let (Some(layout), Some(source)) = (
@@ -428,7 +428,8 @@ pub fn render_ids_from(
             None => heights(k, c, r).map(|(h, _)| h),
         };
         let lift = grass.tallest() * 0.5;
-        let far = main.far.min(grass.distance + lift);
+        let reach = crate::VegetationBudget::of(scene.frame.quality.vegetation).blade_reach;
+        let far = main.far.min(reach + lift);
         let Some((positions, locals, indices)) = scene
             .terrain_clipmap(g.terrain, &terrain_view(&main, height, far))
             .and_then(|c| terrain_mesh(t, layout, &raw, &c, lift, &planes))
@@ -436,7 +437,7 @@ pub fn render_ids_from(
             continue;
         };
         let painted = grass.density_map.and_then(|h| scene.texture(h));
-        let (eye, reach, layer) = (main.position, grass.distance, grass.layer as usize);
+        let (eye, layers) = (main.position, grass.layers);
         tests.push(Box::new(move |xz: Vec2| {
             // The ground the blades grow on: the field in memory, or a
             // streamed terrain's resident level-0 tiles (none resident
@@ -456,7 +457,12 @@ pub fn render_ids_from(
             };
             let root = t.transform.transform_point3(Vec3::new(xz.x, h, xz.y));
             let density = painted.map_or(1.0, |m| red_at(m, xz / layout.size + 0.5));
-            root.distance(eye) > reach || w[layer] * density < 0.5
+            let grows = w
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| layers == 0 || layers & (1 << i) != 0)
+                .fold(0.0f32, |a, (_, v)| a.max(*v));
+            root.distance(eye) > reach || grows * density < 0.5
         }));
         items.push(Item {
             id,

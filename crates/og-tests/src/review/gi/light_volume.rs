@@ -12,7 +12,7 @@ use og_render::{
 /// The gazing balls' roughness, left to right: a mirror, glossy, rough.
 const BALLS: [f32; 3] = [0.02, 0.4, 0.7];
 
-/// A realtime light volume (`RealtimeLightVolume`, `probe_grid.rs`) and a
+/// A realtime light volume (`RealtimeLightVolume`, the probe GI's region) and a
 /// realtime reflection probe (`ProbeMode::Realtime`) capturing the room it
 /// lights. A closed room of an inn lit by one lamp under its ceiling
 /// (its shadows drawn): limewashed plaster, an ochre-red wall on the left
@@ -20,10 +20,10 @@ const BALLS: [f32; 3] = [0.02, 0.4, 0.7];
 /// stack of crates and an oak barrel; no environment light to speak of
 /// (a black background, intensity 0.05: a closed room's), so whatever
 /// lights the shade is the lamp's bounce. The light volume fills the room
-/// (5 × 3 × 5 probes, ending 0.3 short of the walls, floor and ceiling,
-/// which take its light from just outside it) and is relit 8 probes a
-/// frame, about five sweeps by the capture: the shade takes the lamp's
-/// light off the walls, pink on the left, mint on the right. Three chrome
+/// (its box 0.3 short of the walls, floor and ceiling, its probes 1.35 m
+/// apart, a cell past it on every side) and traces every probe each frame:
+/// the shade takes the lamp's light off the walls, pink on the left, mint
+/// on the right. Three chrome
 /// balls on broken columns' stumps across the middle of the frame, of
 /// roughness 0.02, 0.4 and 0.7, reflect the room as the probe captures it
 /// (every 8 ticks, the clock running as in a game, so it sees the room
@@ -125,12 +125,9 @@ pub(super) fn gi_light_volume(g: &mut GfxScene) -> Result<(), String> {
         .lighting
         .light_volumes
         .push(og_render::RealtimeLightVolume {
-            id: 1,
             min: Vec3::new(-2.7, 0.15, -2.7),
             max: Vec3::new(2.7, 2.75, 2.7),
-            fade: 1.35,
             spacing: 1.35,
-            updates_per_frame: 8,
             intensity: 1.0,
         });
     scene.frame.camera = Camera {
@@ -140,6 +137,6 @@ pub(super) fn gi_light_volume(g: &mut GfxScene) -> Result<(), String> {
     };
     g.scene = scene;
     g.frames = 48;
-    g.update = Some(crate::fx_scenes::tick_update);
+    g.update = Some(crate::stage::clock::tick_update);
     Ok(())
 }

@@ -9,34 +9,54 @@ pub(crate) struct FrameGroupParts<'a> {
     /// Its camera's light tables: the records and its clusters
     /// (clusters.rs `LIGHT_TABLES_AT`).
     pub lights: &'a wgpu::Buffer,
-    /// Its irradiance and prefiltered cubes.
-    pub cubes: [&'a wgpu::TextureView; 2],
     /// The screen-space reflections it reads (ssr.rs: the frame's or none).
     pub ssr: &'a wgpu::TextureView,
 }
 
 impl crate::Renderer {
-    /// A frame group's entries in binding order (frame.wgsl, `frame_layout`):
-    /// the one list every frame group is made from.
+    /// A frame group's entries by binding (frame.wgsl, `frame_layout`):
+    /// the one list every frame group is made from. Binding 4 is free.
     pub(crate) fn frame_entries<'a>(
         &'a self,
         parts: FrameGroupParts<'a>,
-    ) -> Vec<wgpu::BindingResource<'a>> {
+    ) -> Vec<(u32, wgpu::BindingResource<'a>)> {
         let ibl = self.lights.ibl.views();
         vec![
-            parts.uniform,
-            wgpu::BindingResource::TextureView(&self.shadows.cascade_map.array_view),
-            wgpu::BindingResource::TextureView(&self.shadows.local_map.array_view),
-            wgpu::BindingResource::TextureView(parts.cubes[0]),
-            wgpu::BindingResource::TextureView(parts.cubes[1]),
-            wgpu::BindingResource::TextureView(&ibl.brdf_lut),
-            wgpu::BindingResource::Sampler(&ibl.sampler),
-            parts.lights.as_entire_binding(),
-            self.lights.lightmaps.probe_buffer.as_entire_binding(),
-            self.lights.ltc.as_entire_binding(),
-            self.lights.caustic_grid.as_entire_binding(),
-            wgpu::BindingResource::TextureView(parts.ssr),
-            wgpu::BindingResource::TextureView(&self.sky.cloud_shadow.view),
+            (0, parts.uniform),
+            (
+                1,
+                wgpu::BindingResource::TextureView(&self.shadows.atlas.array_view),
+            ),
+            (2, wgpu::BindingResource::Sampler(&self.shadows.compare)),
+            (
+                3,
+                wgpu::BindingResource::TextureView(&self.lights.reflections.view),
+            ),
+            (5, wgpu::BindingResource::TextureView(&ibl.brdf_lut)),
+            (6, wgpu::BindingResource::Sampler(&ibl.sampler)),
+            (7, parts.lights.as_entire_binding()),
+            (8, self.lights.lightmaps.probe_buffer.as_entire_binding()),
+            (9, self.lights.ltc.as_entire_binding()),
+            (10, self.lights.caustic_grid.as_entire_binding()),
+            (11, wgpu::BindingResource::TextureView(parts.ssr)),
+            (
+                12,
+                wgpu::BindingResource::TextureView(&self.sky.cloud_shadow.view),
+            ),
+            (
+                13,
+                wgpu::BindingResource::TextureView(&self.shadows.cookies.view),
+            ),
         ]
+    }
+
+    /// A frame group of `layout` over `parts` (frame_entries).
+    pub(crate) fn frame_group(
+        &self,
+        label: &str,
+        layout: &wgpu::BindGroupLayout,
+        parts: FrameGroupParts<'_>,
+    ) -> wgpu::BindGroup {
+        crate::volumetric::bind_at(&self.device, label, layout, &self.frame_entries(parts))
     }
 }

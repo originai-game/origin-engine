@@ -324,12 +324,11 @@ fn cell(data: &mut Vec<u32>, v: u32, row: u32) {
     data.extend([v00, v01, v11, v00, v11, v10]);
 }
 
-/// A body's displaced grid points ([`ClipGrid::texture`]: per level two
+/// A body's displaced grid points ([`ClipGrid::view`]: per level two
 /// layers of `(cells + 1)²` rgba32float points, now and a frame earlier).
 pub(super) struct ClipGrid {
     pub cells: u32,
     pub levels: u32,
-    pub texture: wgpu::Texture,
     pub view: wgpu::TextureView,
 }
 
@@ -358,7 +357,6 @@ impl ClipGrid {
         ClipGrid {
             cells,
             levels,
-            texture,
             view,
         }
     }

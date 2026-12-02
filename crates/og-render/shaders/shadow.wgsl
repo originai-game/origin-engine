@@ -1,13 +1,13 @@
-// Shadow passes: depth from the directional light's cascades, or distance /
-// range from a point or spot light. The value also goes to an R32Float colour
-// target: every backend fetches it as a plain texture, so
-// the PCF compares are explicit and identical everywhere. One uniform slot per
-// pass, selected with a dynamic offset (shadow_pass.wgsl, with the
-// paraboloid projection of a point light's hemispheres). Prepended by
-// noise.wgsl, material.wgsl (group 1: dissolving and hooked casters),
-// skin_*.wgsl (group 2: skinned casters), the material shader hooks
-// (hooks.rs) and shadow_pass.wgsl: a material with a shader casts through
-// vs_hooked / vs_skinned_hooked and fs_hooked, displaced by its
+// Shadow casters: depth alone into a shadow atlas view (a cascade's, the
+// weather occlusion map's, a local light's tile), one uniform slot per
+// pass selected with a dynamic offset (shadow_pass.wgsl). The plain and
+// skinned casters have no fragment stage (shadow_atlas.rs
+// `caster_fragment`); the dissolving and alpha-tested ones and those with
+// a material shader cut their texels in `fs_dissolve` / `fs_hooked`.
+// Prepended by noise.wgsl, material.wgsl (group 1: dissolving and hooked
+// casters), skin_*.wgsl (group 2: skinned casters), the material shader
+// hooks (hooks.rs) and shadow_pass.wgsl: a material with a shader casts
+// through vs_hooked / vs_skinned_hooked and fs_hooked, displaced by its
 // vertex_offset and cut by its surface_color's alpha as its lit pass is.
 
 struct VertexIn {
@@ -52,7 +52,7 @@ struct VsOut {
 fn shadow_vertex(model: mat4x4<f32>, v: VertexIn) -> VsOut {
   let world = model * vec4<f32>(v.position, 1.0);
   var o: VsOut;
-  o.clip = shadow_project(world, mul_point(shadow_pass.view_proj, world));
+  o.clip = mul_point(shadow_pass.view_proj, world);
   o.world = world.xyz;
   o.uv = v.uv;
   o.local_pos = v.position;
@@ -72,31 +72,22 @@ fn vs(v: VertexIn, i: InstanceIn, @location(8) look: vec4<f32>) -> VsOut {
 }
 
 // Casters whose shadow needs nothing of their material (not skinned, no
-// dissolve, no material shader): the position alone in, the world
-// position alone out, the same depth as `vs` and `fs` (lib.rs
-// `shadow_pipeline`).
-struct LeanVsOut {
-  @builtin(position) clip: vec4<f32>,
-  @location(0) world: vec3<f32>,
-};
-
+// dissolve, no material shader): the position alone in, its depth alone
+// out, the same as `vs` (pipelines.rs `shadow_pipeline`).
 @vertex
-fn vs_lean(@location(0) position: vec3<f32>, i: InstanceIn) -> LeanVsOut {
+fn vs_lean(@location(0) position: vec3<f32>, i: InstanceIn) -> @builtin(position) vec4<f32> {
   return lean_caster(position, i);
 }
 
-fn lean_caster(position: vec3<f32>, i: InstanceIn) -> LeanVsOut {
+fn lean_caster(position: vec3<f32>, i: InstanceIn) -> vec4<f32> {
   let world = instance_matrix(i.m0, i.m1, i.m2, i.m3) * vec4<f32>(position, 1.0);
-  var o: LeanVsOut;
-  o.clip = shadow_project(world, mul_point(shadow_pass.view_proj, world));
-  o.world = world.xyz;
-  return o;
+  return mul_point(shadow_pass.view_proj, world);
 }
 
 // `vs_lean` from a compact vertex (compact.rs): the position in the
 // mesh's unit box, the instance matrix holding the dequantisation.
 @vertex
-fn vs_lean_compact(@location(0) position: vec4<f32>, i: InstanceIn) -> LeanVsOut {
+fn vs_lean_compact(@location(0) position: vec4<f32>, i: InstanceIn) -> @builtin(position) vec4<f32> {
   return lean_caster(position.xyz, i);
 }
 
@@ -167,49 +158,28 @@ fn vs_skinned_hooked(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedInst
   return o;
 }
 
-// `dx`, `dy`: the world position's derivatives, taken first (before any
-// discard) for a paraboloid pass's ray to the triangle's plane.
-fn shadow_value(in: VsOut, dx: vec3<f32>, dy: vec3<f32>, front: bool) -> vec4<f32> {
-  return shadow_depth(in.world, in.clip, dx, dy, front);
-}
-
-@fragment
-fn fs(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-  let g = shadow_world_grad(in.world);
-  return shadow_value(in, g.dx, g.dy, front);
-}
-
-@fragment
-fn fs_lean(in: LeanVsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-  let g = shadow_world_grad(in.world);
-  return shadow_depth(in.world, in.clip, g.dx, g.dy, front);
-}
-
-fn shadow_dissolve(in: VsOut, front: bool) -> vec4<f32> {
-  let g = shadow_world_grad(in.world);
+fn shadow_dissolve(in: VsOut) {
   let base_uv = material_uv(UV_MAP, in.uv);
   let alpha = material.base_color.a * base_texel(base_uv, dpdxFine(base_uv), dpdyFine(base_uv)).a * in.color.a;
   let cut = dissolve_at(in.uv, in.local_pos).w > 0.5
     || dither_cut(in.hidden, in.clip.xy, shadow_dither_turn())
     || (material.emissive.w >= 0.0 && alpha < material.emissive.w);
-  return shadow_depth_cut(in.world, in.clip, g.dx, g.dy, front, cut);
+  shadow_cut(cut);
 }
 
 // Dissolving and alpha-tested casters: the dissolved pixels, and those under
 // the material's alpha cutoff (leaf and grass cards), cast no shadow.
 @fragment
-fn fs_dissolve(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-  return shadow_dissolve(in, front);
+fn fs_dissolve(in: VsOut) {
+  shadow_dissolve(in);
 }
 
 // Casters with a material shader: what its surface_color cuts below the
 // alpha test (and the dissolve) casts no shadow, as it is not drawn lit.
 @fragment
-fn fs_hooked(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-  let g = shadow_world_grad(in.world);
+fn fs_hooked(in: VsOut) {
   let base_uv = material_uv(UV_MAP, in.uv);
   let base = surface_color(shadow_hook(in), shader_params(), material.base_color * base_texel(base_uv, dpdxFine(base_uv), dpdyFine(base_uv)) * in.color);
   let dissolved = dissolve_at(in.uv, in.local_pos).w > 0.5 || dither_cut(in.hidden, in.clip.xy, shadow_dither_turn());
-  let cut = (material.emissive.w >= 0.0 && base.a < material.emissive.w) || dissolved;
-  return shadow_depth_cut(in.world, in.clip, g.dx, g.dy, front, cut);
+  shadow_cut((material.emissive.w >= 0.0 && base.a < material.emissive.w) || dissolved);
 }

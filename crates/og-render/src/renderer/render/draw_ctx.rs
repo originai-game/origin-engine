@@ -107,12 +107,7 @@ impl<'f> DrawCtx<'f> {
     /// (`BlendedPart`): the transmissive meshes, the blended surfaces
     /// into the OIT pass of its mode, or the billboards it cannot take
     /// (back to front). Returns the draws.
-    pub(super) fn draw_oit_part(
-        &self,
-        pass: &mut wgpu::RenderPass,
-        part: BlendedPart,
-        probes: Option<probe_select::ProbeGroups>,
-    ) -> u32 {
+    pub(super) fn draw_oit_part(&self, pass: &mut wgpu::RenderPass, part: BlendedPart) -> u32 {
         let &DrawCtx {
             r,
             scene,
@@ -176,7 +171,6 @@ impl<'f> DrawCtx<'f> {
             lit: true,
             current: &mut None,
             physical_fx,
-            probes,
             fx: Some(fx_group),
             batches,
             culled_gpu,
@@ -196,7 +190,6 @@ impl<'f> DrawCtx<'f> {
                 None => lit_skinned.to_vec(),
             },
             physical_fx,
-            probes,
             palette_group,
             indirect: main_list
                 .indirect
@@ -232,7 +225,6 @@ impl<'f> DrawCtx<'f> {
         lit: bool,
         current: &mut Option<LitDrawKey>,
         physical_fx: Option<(&wgpu::BindGroup, &wgpu::BindGroup)>,
-        probes: Option<probe_select::ProbeGroups>,
         fx: Option<&wgpu::BindGroup>,
     ) {
         let &DrawCtx {
@@ -247,7 +239,6 @@ impl<'f> DrawCtx<'f> {
             lit,
             current,
             physical_fx,
-            probes,
             fx,
             batches,
             culled_gpu,
@@ -272,7 +263,6 @@ impl<'f> DrawCtx<'f> {
         palette_at: u32,
         pipelines: &[Option<&wgpu::RenderPipeline>],
         physical_fx: Option<(&wgpu::BindGroup, &wgpu::BindGroup)>,
-        probes: Option<probe_select::ProbeGroups>,
         cull_pass: Option<u32>,
     ) -> u32 {
         let &DrawCtx {
@@ -292,7 +282,6 @@ impl<'f> DrawCtx<'f> {
             blended: None,
             pipelines,
             physical_fx,
-            probes,
             palette_group,
             indirect: cull_pass
                 .filter(|_| skinned_gpu)
@@ -370,12 +359,11 @@ impl<'f> DrawCtx<'f> {
         (boards, shadows): (&[(f32, sprites::SpriteRun)], &[sprites::SpriteRun]),
         (fx, sprite_fx): (&wgpu::BindGroup, &wgpu::BindGroup),
         physical_fx: Option<(&wgpu::BindGroup, &wgpu::BindGroup)>,
-        probes: Option<probe_select::ProbeGroups>,
         view: bool,
         marked: bool,
     ) -> u32 {
         if boards.is_empty() && shadows.is_empty() {
-            self.draw_list(pass, list, true, &mut None, physical_fx, probes, Some(fx));
+            self.draw_list(pass, list, true, &mut None, physical_fx, Some(fx));
             return list.ranges.len() as u32;
         }
         let billboards = |pass: &mut wgpu::RenderPass, runs: &[sprites::SpriteRun]| {
@@ -388,7 +376,7 @@ impl<'f> DrawCtx<'f> {
                 ranges: list.ranges[range.clone()].to_vec(),
                 ..DrawList::default()
             };
-            self.draw_list(pass, &part, true, &mut None, physical_fx, probes, Some(fx));
+            self.draw_list(pass, &part, true, &mut None, physical_fx, Some(fx));
             range.len() as u32
         };
         let mut draws = billboards(pass, shadows);
@@ -519,9 +507,7 @@ impl<'f> DrawCtx<'f> {
             .iter()
             .map(|b| r.prepass_pipeline_of(b, true))
             .collect();
-        draws += self.draw_skinned(
-            &mut pass, &opaque, false, 1, 3, &pipelines, None, None, None,
-        );
+        draws += self.draw_skinned(&mut pass, &opaque, false, 1, 3, &pipelines, None, None);
         if let Some(indices) = terrain_indices {
             pass.set_bind_group(3, r.world.terrain_fx.group(false), &[]);
             draws += terrain::draw_levels(
@@ -530,7 +516,6 @@ impl<'f> DrawCtx<'f> {
                 indices,
                 terrain::TerrainPass::Prepass,
                 frustum,
-                None,
             )
             .0;
         }
@@ -547,7 +532,6 @@ impl<'f> DrawCtx<'f> {
                         |m| self.scatter_material(m),
                         |m| self.scatter_mesh(m),
                         keep,
-                        None,
                         Some(groups.1),
                         false,
                         false,

@@ -1,9 +1,10 @@
 //! `fx-particles-lit`: lit smoke, lit mesh debris with collision dust and
 //! a heat haze in the shrine court.
 
-use crate::fx_scenes::{smoke_texture, tick_update};
 use crate::registry::GfxScene;
+use crate::stage::clock::tick_update;
 use crate::stage::kit;
+use crate::stage::textures::smoke_texture;
 use glam::{Mat4, Vec3};
 use og_render::{
     Burst, Camera, ColorCurve, Curve, EmitterShape, LightDesc, Material, ParticleBlend,
@@ -28,7 +29,7 @@ const BRAZIER: Vec3 = Vec3::new(1.45, 0.0, -0.1);
 /// edge behind it.
 pub(super) fn fx_particles_lit(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    let rubble = crate::shadow_scenes::court(&mut scene);
+    let rubble = crate::stage::court::court(&mut scene);
     // The torii the haze bends, behind the brazier.
     kit::prop(&mut scene, "torii").place(&mut scene, Vec3::new(1.6, 0.0, -3.4), 0.0, 4.2);
     let smoke_tex = smoke_texture(&mut scene);
@@ -198,7 +199,7 @@ pub(super) fn fx_particles_lit(g: &mut GfxScene) -> Result<(), String> {
     ));
     // A low sun from the right and behind the smoke, 11° up: the column's
     // sun edge bright, its side to the lens in its own shade.
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(0.8, 0.2, -0.56));
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(0.8, 0.2, -0.56));
     scene.frame.camera = Camera {
         position: Vec3::new(-1.2, 1.3, 4.2),
         target: Vec3::new(-0.6, 1.5, -1.0),

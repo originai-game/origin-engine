@@ -119,7 +119,7 @@ impl Temporal {
                     &[
                         (4, cx.passes.taa_buffer.as_entire_binding()),
                         (6, tex(cx.gbuffer())),
-                        (7, tex(cx.surface_depth())),
+                        (7, tex(cx.depth())),
                         (13, tex(previous)),
                     ],
                 )

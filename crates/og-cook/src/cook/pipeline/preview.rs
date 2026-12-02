@@ -532,7 +532,7 @@ fn height_image(g: &Grid, h: &[f32], sea: Option<f32>) -> RgbaImage {
 }
 
 /// Each layer's share of the ground at each sample, as the renderer
-/// blends them (`grass_layer_share` in terrain_lit.wgsl): its control
+/// blends them (`grass_layer_share` in terrain_grass_far.wgsl): its control
 /// weight (1 without a control map) times its slope and altitude bands,
 /// over all layers'; layer 0 where none shows.
 fn layer_shares(g: &Grid, f: &Field, doc: &terrain::TerrainDoc) -> Vec<Vec<f32>> {

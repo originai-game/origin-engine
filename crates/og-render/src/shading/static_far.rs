@@ -48,7 +48,7 @@ pub(crate) const VEC4S: usize = 3 * PROBES;
 /// first probe's position and its first vec4 (-1: none), then its spacing.
 pub(crate) const HEADER_AT: usize = crate::lightmap::VOLUME_HEADER + crate::gi_probes::HEADER_ROWS;
 pub(crate) const HEADER_ROWS: usize = 2;
-const _: () = assert!(HEADER_AT == 33, "FAR_HEADER_AT in static_far.wgsl");
+const _: () = assert!(HEADER_AT == 50, "FAR_HEADER_AT in static_far.wgsl");
 /// The grid's cells below the camera's (the rest above: a camera near the
 /// ground sees more above it).
 const BELOW: i32 = 4;

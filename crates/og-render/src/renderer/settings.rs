@@ -141,34 +141,12 @@ impl Renderer {
             self.shadows.full_shadow_size,
             max.min(self.shadows.full_shadow_size.max(4096)),
         );
-        let local = q.shadow_side(LOCAL_SHADOW_SIZE, max);
-        if (cascade, local) != (self.info.shadow_map_size, self.shadows.local_shadow_size) {
+        if cascade != self.info.shadow_map_size {
             self.info.shadow_map_size = cascade;
-            self.shadows.local_shadow_size = local;
-            // The array keeps its layers (the weather occlusion map's,
-            // if any, last).
-            self.shadows.cascade_map = ShadowMap::new(
-                &self.device,
-                "cascades",
-                cascade,
-                self.shadows.cascade_map.layers.len() as u32,
-                wgpu::TextureFormat::R32Float,
-                wgpu::TextureViewDimension::D2Array,
-                true,
-            );
-            self.shadows.shelter_key = None;
-            self.shadows.shadow_cache.forget_layers();
-            self.shadows.local_map = ShadowMap::new(
-                &self.device,
-                "local shadows",
-                local,
-                self.shadows.local_map.layers.len() as u32,
-                LOCAL_SHADOW_FORMAT,
-                wgpu::TextureViewDimension::D2Array,
-                false,
-            );
-            // The frame groups bind them: ensure_environment makes them again.
-            self.lights.environment = None;
+            // The atlas keeps its layers at the new side (its local tiles a
+            // quarter of it).
+            self.shadows.atlas = self.shadows.atlas.resized(&self.device, cascade);
+            self.forget_shadow_atlas();
         }
         // The device's samples cap the quality's (RenderInfo::msaa_samples):
         // where it resolved no MSAA, one sample whatever the quality asks.
@@ -223,9 +201,7 @@ impl Renderer {
         // The 3D world's renderers made so far (one made later is made at
         // the count, world_prepare.rs make_world).
         if let Some(w) = self.world.water.get() {
-            for lit in w.pipeline.each().chain(w.mesh_pipeline.each()) {
-                lit.set_samples(samples);
-            }
+            w.set_samples(samples);
         }
         self.world.metaballs.set_samples(samples);
         if let Some(f) = self.world.fluid3d.get() {

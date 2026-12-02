@@ -23,17 +23,12 @@ pub(super) fn gi_ssgi(g: &mut GfxScene) -> Result<(), String> {
     let floor = scene.add_mesh(kit::slab(Vec2::splat(-3.0), Vec2::splat(3.0), 0.0, 1.6));
     scene.add_instance(floor, flags, glam::Mat4::IDENTITY);
     // The garden outside and the hills past the villa's walls.
-    let grass = kit::surface_tinted(&mut scene, "grass", [0.86, 1.0, 0.72]);
-    for (min, max) in [
-        (Vec2::new(-260.0, -260.0), Vec2::new(-3.0, 260.0)),
-        (Vec2::new(3.0, -260.0), Vec2::new(260.0, 260.0)),
-        (Vec2::new(-3.0, -260.0), Vec2::new(3.0, -3.0)),
-        (Vec2::new(-3.0, 3.0), Vec2::new(3.0, 260.0)),
-    ] {
-        let m = scene.add_mesh(kit::slab(min, max, -0.01, 7.0));
-        scene.add_instance(m, grass, glam::Mat4::IDENTITY);
-    }
-    kit::hills(&mut scene, None);
+    crate::stage::ground::meadow(
+        &mut scene,
+        Some([Vec2::new(-3.0, -3.0), Vec2::new(3.0, 3.0)]),
+        0.0,
+        None,
+    );
     // Painted lime plaster: white, Pompeian red and green.
     let white = kit::plaster(&mut scene, [0.78, 0.75, 0.68]);
     let red = kit::plaster(&mut scene, [0.62, 0.07, 0.04]);
@@ -152,7 +147,7 @@ pub(super) fn gi_ssgi(g: &mut GfxScene) -> Result<(), String> {
     // An afternoon sun from the right, through the opening onto the red
     // wall's lower half and the floor at its foot.
     let sun = Vec3::new(0.75, 0.6, 0.25);
-    crate::sky_scenes::physical_light_under(&mut scene, sun);
+    crate::stage::light::physical_light_under(&mut scene, sun);
     scene.frame.camera = Camera {
         position: Vec3::new(0.2, 1.75, 4.6),
         target: Vec3::new(0.0, 0.85, -1.0),

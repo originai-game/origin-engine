@@ -23,17 +23,12 @@ pub(super) fn gi_probes(g: &mut GfxScene) -> Result<(), String> {
     let setts = kit::surface_tinted(&mut scene, "cobbles", [0.95, 0.92, 0.86]);
     let yard = scene.add_mesh(kit::slab(Vec2::splat(-12.0), Vec2::splat(12.0), 0.0, 2.0));
     scene.add_instance(yard, setts, Mat4::IDENTITY);
-    let grass = kit::surface_tinted(&mut scene, "grass", [0.86, 1.0, 0.72]);
-    for (min, max) in [
-        (Vec2::new(-260.0, -260.0), Vec2::new(-12.0, 260.0)),
-        (Vec2::new(12.0, -260.0), Vec2::new(260.0, 260.0)),
-        (Vec2::new(-12.0, -260.0), Vec2::new(12.0, -12.0)),
-        (Vec2::new(-12.0, 12.0), Vec2::new(12.0, 260.0)),
-    ] {
-        let m = scene.add_mesh(kit::slab(min, max, -0.01, 7.0));
-        scene.add_instance(m, grass, Mat4::IDENTITY);
-    }
-    kit::hills(&mut scene, None);
+    crate::stage::ground::meadow(
+        &mut scene,
+        Some([Vec2::new(-12.0, -12.0), Vec2::new(12.0, 12.0)]),
+        0.0,
+        None,
+    );
     let stone = kit::surface_tinted(&mut scene, "stone", [0.95, 0.9, 0.84]);
     let ochre = kit::surface_tinted(&mut scene, "stone", [1.25, 0.85, 0.45]);
     let planks = kit::surface_tinted(&mut scene, "planks", [0.85, 0.75, 0.65]);

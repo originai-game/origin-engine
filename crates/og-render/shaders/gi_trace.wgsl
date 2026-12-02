@@ -209,40 +209,22 @@ fn gi_trace(o: vec3<f32>, d: vec3<f32>, t_max: f32, any_hit: bool) -> GiHit {
 }
 
 // The sky along `d`: the environment's radiance, a little blurred (at
-// roughness 0.5), at its intensity, which the probes occlude.
+// roughness 0.5: the reflection atlas's layer 0), at its intensity, which
+// the probes occlude.
 fn gi_sky(d: vec3<f32>) -> vec3<f32> {
-  return textureSampleLevel(prefiltered_map, ibl_sampler, d, prefilter_lod(0.5)).rgb * frame.params.x;
+  return atlas_read(d, 0u, prefilter_lod(0.5)) * frame.params.x;
 }
 
-// Directional sun visibility at a hit point: samples the directional shadow
-// cascade map in one tap when the point lies inside the cascades, falling
-// back to a BVH shadow ray outside them or when cascades are disabled.
-fn gi_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, n_dot_l: f32, q: vec3<f32>) -> bool {
-  let count = u32(frame.light_dir.w);
-  if (count > 0u) {
-    let far = distance(p, frame.cascade_anchor.xyz);
-    var c = count;
-    for (var i = 0u; i < count; i++) {
-      if (far <= frame.cascade_bias[i].z) {
-        c = i;
-        break;
-      }
-    }
-    if (c < count) {
-      let bias = frame.cascade_bias[c];
-      let sin_l = sqrt(max(1.0 - n_dot_l * n_dot_l, 0.0));
-      let offset = p + n * bias.x * (0.25 + sin_l);
-      let sp = frame.cascade_view_proj[c] * vec4<f32>(offset, 1.0);
-      let uv = vec2<f32>(sp.x * 0.5 + 0.5, 0.5 - sp.y * 0.5);
-      if (sp.z >= 0.0 && sp.z <= 1.0 && all(uv >= vec2<f32>(0.01)) && all(uv <= vec2<f32>(0.99))) {
-        let size = vec2<i32>(textureDimensions(cascade_map));
-        let at = clamp(vec2<i32>(floor(uv * vec2<f32>(size))), vec2<i32>(0), size - 1);
-        let ref_depth = sp.z - bias.y * (1.0 + 2.0 * sin_l / max(n_dot_l, 0.25));
-        return ref_depth <= textureLoad(cascade_map, at, i32(c)).r;
-      }
-    }
+// The sun's visibility at a hit point: one bilinear read of its cascade
+// (shadow_sun.wgsl) inside the cascades, a BVH shadow ray outside them or
+// without them.
+fn gi_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, n_dot_l: f32, q: vec3<f32>) -> f32 {
+  let c = cascade_index(p);
+  if (c < CASCADES) {
+    let s = cascade_sample(c, p, n, n_dot_l, false);
+    if (s >= 0.0) { return s; }
   }
-  return gi_trace(q, l, gp.trace.w, true).record == 0u;
+  return select(0.0, 1.0, gi_trace(q, l, gp.trace.w, true).record == 0u);
 }
 
 // The light leaving the surface hit at `p` (unit world normal `n`) back
@@ -260,8 +242,8 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) ->
   let n_dot_l = dot(n, l);
   if (n_dot_l > 0.0 && any(frame.light_color.rgb > vec3<f32>(0.0))) {
     let clouds = cloud_shadow(p);
-    if (clouds > 0.0 && gi_sun_visible(p, n, l, n_dot_l, q)) {
-      direct += sun_radiance_at(p) * n_dot_l * clouds;
+    if (clouds > 0.0) {
+      direct += sun_radiance_at(p) * n_dot_l * clouds * gi_sun_visible(p, n, l, n_dot_l, q);
     }
   }
   // Resampled Importance Sampling (RIS) over up to 8 candidate local lights
@@ -324,7 +306,7 @@ fn gi_shade(p: vec3<f32>, n: vec3<f32>, d: vec3<f32>, record: u32, seed: u32) ->
   // than all of it so the feedback converges (Wicked's 0.95); past the
   // probes, the environment's.
   let bounce = gi_gather(p, n, -d, true);
-  let env = textureSampleLevel(irradiance_map, ibl_sampler, n, 0.0).rgb * frame.params.x;
+  let env = sky_irradiance(n) * frame.params.x;
   let indirect = mix(env, gi_eval(bounce, n) * 0.95, bounce.w);
   let reflected = albedo * (direct / PI + indirect) * gp.trace.z;
   return reflected + emissive;

@@ -136,7 +136,7 @@ impl Scene {
                 priority: 2,
                 footprint: 2 * M as u32,
                 presence: Some(Presence {
-                    layer: 1,
+                    layers: 2,
                     edge: 3 * 256,
                 }),
                 cluster: Some(Cluster {
@@ -165,7 +165,7 @@ impl Scene {
                 footprint: M as u32,
                 density,
                 presence: Some(Presence {
-                    layer: 0,
+                    layers: 1,
                     edge: 2 * 256,
                 }),
                 masks: vec![Mask {

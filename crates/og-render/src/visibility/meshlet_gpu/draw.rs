@@ -8,8 +8,7 @@ impl MeshletGpu {
     /// camera) into `pass` (the camera's lit pass, or its prepass with
     /// `prepass`; a reflection's, a view's or a probe face's lit pass):
     /// groups 0 and 2 are bound by the caller; `material(b)` is batch `b`'s
-    /// material group; `probe(pass, b)` binds its reflection probe.
-    /// Returns the draws made.
+    /// material group. Returns the draws made.
     pub fn draw<'m, E: Encode>(
         &self,
         pass: &mut E,
@@ -17,7 +16,6 @@ impl MeshletGpu {
         view: u32,
         prepass: bool,
         material: impl Fn(&Batch) -> &'m wgpu::BindGroup,
-        mut probe: impl FnMut(&mut E, &Batch),
     ) -> u32 {
         let mut n = 0;
         for d in self.frame.iter().filter(|d| d.view == view && d.lit) {
@@ -31,7 +29,6 @@ impl MeshletGpu {
             else {
                 continue;
             };
-            probe(pass, b);
             pass.set_pipeline(pipeline);
             pass.set_bind_group(1, material(b), &[]);
             pass.set_bind_group(3, group, &[d.first_item * 8]);
@@ -57,7 +54,6 @@ impl MeshletGpu {
         batches: &[Batch],
         prepass: bool,
         material: impl Fn(&Batch) -> &'m wgpu::BindGroup,
-        mut probe: impl FnMut(&mut E, &Batch),
     ) -> u32 {
         let Some(group) = self
             .vis_buffer
@@ -77,7 +73,6 @@ impl MeshletGpu {
             let Some(pipeline) = pipeline else {
                 continue;
             };
-            probe(pass, b);
             pass.set_pipeline(pipeline);
             pass.set_bind_group(1, material(b), &[]);
             pass.set_bind_group(3, group, &[d.row * vis::ROW_OFFSET_STRIDE]);

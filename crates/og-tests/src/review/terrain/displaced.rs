@@ -2,11 +2,11 @@
 //! `cell_variation`): `terrain-displaced`, with `@rain`.
 
 use super::island::camera_at;
-use crate::fx_scenes::{hash2, noise2, tiling_fbm};
 use crate::registry::GfxScene;
-use crate::scenes::texture;
 use crate::stage::kit;
-use crate::terrain_scenes::fair_sky;
+use crate::stage::light::fair_sky;
+use crate::stage::textures::texture;
+use crate::stage::textures::{hash2, noise2, tiling_fbm};
 use glam::{Vec2, Vec3};
 use og_render::{
     ColorSpace, DirectionalLight, RenderScene, SurfaceWeather, Terrain, TerrainData, TerrainLayer,
@@ -354,7 +354,7 @@ pub fn displaced(g: &mut GfxScene) -> Result<(), String> {
 /// `terrain-displaced@rain`: the weather's surface layer on a terrain
 /// (`SurfaceWeather` through the terrain's shading) under the world's rain,
 /// which fills the view over
-/// [`WEATHER_FRAMES`](crate::atmo_scenes::WEATHER_FRAMES). On the level
+/// [`WEATHER_FRAMES`](crate::stage::sky::WEATHER_FRAMES). On the level
 /// crest looking along the way (water stands only where the ground is
 /// level; on the rise it runs off): the mortar joints, the layer's low
 /// relief, fill with water first and mirror the sky and the colonnade
@@ -371,8 +371,8 @@ pub fn rain(g: &mut GfxScene) -> Result<(), String> {
     let camera = &mut scene.frame.camera;
     camera.position = Vec3::new(0.3, displaced_height(-9.6) + 1.6, -9.6);
     camera.target = Vec3::new(-0.2, displaced_height(-12.6) - 0.5, -12.6);
-    crate::atmo_scenes::add_weather(scene, og_render::WEATHER_RAIN, 1.0, Vec3::ZERO, 18.0);
-    g.frames = crate::atmo_scenes::WEATHER_FRAMES;
-    g.update = Some(crate::fx_scenes::tick_update);
+    crate::stage::sky::add_weather(scene, og_render::WEATHER_RAIN, 1.0, Vec3::ZERO, 18.0);
+    g.frames = crate::stage::sky::WEATHER_FRAMES;
+    g.update = Some(crate::stage::clock::tick_update);
     Ok(())
 }

@@ -156,7 +156,6 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
     add("cloud noise", crate::clouds::NOISE_WGSL.to_string());
     add("cloud shadow", crate::clouds::bake_source());
     add("trails", crate::ribbons_gpu::WGSL.to_string());
-    add("probe grid", crate::probe_grid::PROBE_GRID_WGSL.to_string());
     add("particle sprites", crate::particles_gpu::sprites_source());
     add("pack", crate::physical::PACK_WGSL.to_string());
     add(

@@ -73,7 +73,6 @@ impl Renderer {
             simulated: scene.mesh_surfaces[r.mesh].is_some(),
             cast: r.cast,
             layers: r.layers,
-            probe: r.probe,
             reach: r.reach,
             crowd: None,
         }
@@ -106,7 +105,6 @@ impl Renderer {
                 false => Self::dequant(meshes, materials, a.mesh, a.material),
             },
             array: materials[a.material].array.is_some(),
-            probe: crate::probe_select::NONE,
             mirrored: a.mirrored,
             reach: None,
         };
@@ -159,7 +157,6 @@ impl Renderer {
                     count: 0,
                     dequant: Self::dequant(meshes, materials, a.mesh, a.material),
                     array: materials[a.material].array.is_some(),
-                    probe: crate::probe_select::NONE,
                     mirrored: false,
                     reach: None,
                 };

@@ -4,9 +4,9 @@
 //! surfaces, the local lights, rect lights, decals, the probe GI's gather
 //! and the water's caustics. Each is behind a pipeline-overridable constant
 //! (`OG_WEATHER`, `OG_LOCAL_LIGHTS`, `OG_AREA`, `OG_DECALS`, `OG_GI`,
-//! `OG_CAUSTICS`, the terrain's diagnostic views' `OG_DEBUG`, og.Grass's far
-//! colour's `OG_GRASS`, MaterialStyle's made surfaces' `OG_SURFACE` and the
-//! sun's soft shadows' `OG_PCSS`, cel shading's `OG_TOON`, the dissolve's
+//! `OG_CAUSTICS`, the terrain's diagnostic views' `OG_DEBUG`, the cover field on
+//! the ground's `OG_COVER`, MaterialStyle's made surfaces' `OG_SURFACE` and the
+//! contact-hardening shadow filter's `OG_CONTACT_SHADOWS`, cel shading's `OG_TOON`, the dissolve's
 //! `OG_DISSOLVE` and the effect shader's `EFFECTS`, true by default) as well
 //! as its own runtime test (no rain, no light, no decal, no toon material,
 //! no screen AO: the code is skipped). A pipeline made with a feature's
@@ -87,19 +87,16 @@ use std::cell::{Cell as Shared, OnceCell};
 pub(crate) struct Features(u32);
 
 /// Each feature's bit and its override's name.
-const NAMES: [(Features, &str); 19] = [
+const NAMES: [(Features, &str); 16] = [
     (Features::WEATHER, "OG_WEATHER"),
     (Features::LOCAL_LIGHTS, "OG_LOCAL_LIGHTS"),
     (Features::DECALS, "OG_DECALS"),
     (Features::GI, "OG_GI"),
     (Features::CAUSTICS, "OG_CAUSTICS"),
     (Features::DEBUG, "OG_DEBUG"),
-    (Features::GRASS, "OG_GRASS"),
+    (Features::COVER, "OG_COVER"),
     (Features::SURFACE, "OG_SURFACE"),
-    (Features::SOFT_SHADOWS, "OG_PCSS"),
-    (Features::SEA, "OG_SEA"),
-    (Features::FLOW, "OG_FLOW"),
-    (Features::RIPPLES, "OG_RIPPLES"),
+    (Features::CONTACT_SHADOWS, "OG_CONTACT_SHADOWS"),
     (Features::AREA, "OG_AREA"),
     (Features::TOON, "OG_TOON"),
     (Features::DISSOLVE, "OG_DISSOLVE"),
@@ -118,19 +115,13 @@ impl Features {
     pub(crate) const CAUSTICS: Features = Features(16);
     /// The diagnostic views (`RenderScene::debug`).
     pub(crate) const DEBUG: Features = Features(32);
-    /// og.Grass's far colour on its terrain.
-    pub(crate) const GRASS: Features = Features(64);
+    /// The cover field on the ground (cover/field.rs, terrain_cover.wgsl).
+    pub(crate) const COVER: Features = Features(64);
     /// MaterialStyle's made surfaces (`Stylise::material`).
     pub(crate) const SURFACE: Features = Features(128);
-    /// The sun's contact-hardening shadows (`DirectionalLight::shadow_softness`
-    /// or its diffusion; lighting.wgsl `pcss`).
-    pub(crate) const SOFT_SHADOWS: Features = Features(256);
-    /// A water surface that is a sea (`Water::wind`: og_core's waves).
-    pub(crate) const SEA: Features = Features(512);
-    /// A flowing water surface (`Water::flow`, its flow map or a river).
-    pub(crate) const FLOW: Features = Features(1024);
-    /// A water surface's height field (`Water::heights`, its ripples).
-    pub(crate) const RIPPLES: Features = Features(2048);
+    /// The contact-hardening shadow filter (`ShadowFilter::Contact`;
+    /// shadow_filter.wgsl `shadow_layered`).
+    pub(crate) const CONTACT_SHADOWS: Features = Features(256);
     /// Rect lights (`LightKind::Rect`; area.wgsl's linearly transformed
     /// cosines and their shadows).
     pub(crate) const AREA: Features = Features(4096);
@@ -221,8 +212,8 @@ impl Features {
                 scene.look.stylise.material.surface_uniform()[0] > 0.5,
             )
             .with(
-                Features::SOFT_SHADOWS,
-                scene.lighting.light.shadow_softness_and_fill().0 > 0.0,
+                Features::CONTACT_SHADOWS,
+                scene.frame.quality.shadow_filter == crate::ShadowFilter::Contact,
             )
             .with(
                 Features::AREA,
@@ -314,7 +305,7 @@ impl LitFeatures {
     pub const AREA_LIGHTS: LitFeatures = LitFeatures(Features::AREA);
     /// Decals (`RenderScene::decals`): `OG_DECALS`.
     pub const DECALS: LitFeatures = LitFeatures(Features::DECALS);
-    /// A water surface's caustics on what lies below it (`Water::caustics`):
+    /// A body of water's caustics on what lies below it (`WaterBody::caustics`):
     /// `OG_CAUSTICS`.
     pub const CAUSTICS: LitFeatures = LitFeatures(Features::CAUSTICS);
     /// Each one by its IDL name (LitFeature), in the IDL's order.

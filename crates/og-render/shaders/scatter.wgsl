@@ -7,7 +7,7 @@
 // flat modes, lit by the directional light with its cascades, the local
 // lights, the image-based light and caustics under water, then fog. A
 // mesh with foliage (its stream, `vs_foliage`) draws as the meshlet path
-// draws a model's tree (foliage.wgsl): its leaves grown, turned and
+// draws a model's tree (foliage_sway/season/canopy.wgsl): its leaves grown, turned and
 // dropped through the year, bent about their anchors, branches and trunk
 // by the wind, domed about its canopy (domeNormals) and shaded by its own
 // crown, the sun let through by their translucency. Normal
@@ -30,7 +30,7 @@ struct ScatterOut {
   @location(5) cur_clip: vec4<f32>,
   @location(6) prev_clip: vec4<f32>,
   @location(7) local: vec3<f32>,
-  // A seasonal leaf's autumn colour (foliage.wgsl `season_leaf_color`; 0
+  // A seasonal leaf's autumn colour (foliage_season.wgsl `season_leaf_color`; 0
   // without foliage) and what its crown hides (`meshlet_crown`).
   @location(9) season: vec4<f32>,
   @location(10) crown: vec2<f32>,
@@ -209,7 +209,7 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
   s.roughness = clamp(surface_roughness(h, params, roughness_factor), 0.04, 1.0);
   s.albedo = base.rgb;
   s.f0 = mix(vec3<f32>(0.04), s.albedo, s.metallic);
-  // A leaf lets the sun through (brdf's leaf_transmission), as pbr_fs.wgsl.
+  // A leaf lets the sun through (brdf's foliage_transmission), as pbr_fs.wgsl.
   s.translucency = material.coat.z;
   var n = normalize(in.normal);
   if ((mode & 1u) != 0u) {

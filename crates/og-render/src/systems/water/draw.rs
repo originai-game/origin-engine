@@ -1,0 +1,139 @@
+//! The bodies' draws: into the depth prepass ([`WaterRenderer::draw_prepass`])
+//! and in the main pass and a reflection probe's faces
+//! ([`WaterRenderer::draw`]): each body's surface, then the rivers' falls
+//! (each river's curtains, then its mist), then the waterline over all of
+//! it.
+
+use super::pipelines::Geometry;
+use super::prepare::WaterRenderer;
+use crate::pipeline_features::Features;
+use std::ops::Range;
+
+/// A body's geometry as its draw binds it.
+#[derive(Clone)]
+pub(crate) enum Shape {
+    /// The clipmap: the shared index list and the ranges of it the body
+    /// draws (waves/clipmap.rs), no vertex buffer.
+    Clip {
+        indices: wgpu::Buffer,
+        ranges: Vec<Range<u32>>,
+    },
+    /// A mesh: its vertices, indices, index count and first vertex (a mesh
+    /// the meshlet pool holds starts past 0).
+    Mesh {
+        vertices: wgpu::Buffer,
+        indices: wgpu::Buffer,
+        count: u32,
+        base: i32,
+    },
+}
+
+impl Shape {
+    fn geometry(&self) -> Geometry {
+        match self {
+            Shape::Clip { .. } => Geometry::Clip,
+            Shape::Mesh { .. } => Geometry::Mesh,
+        }
+    }
+
+    /// Draws it into `pass` (its pipeline and group set).
+    fn draw(&self, pass: &mut wgpu::RenderPass) -> u32 {
+        match self {
+            Shape::Clip { indices, ranges } => {
+                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                for r in ranges {
+                    pass.draw_indexed(r.clone(), 0, 0..1);
+                }
+                ranges.len() as u32
+            }
+            Shape::Mesh {
+                vertices,
+                indices,
+                count,
+                base,
+            } => {
+                pass.set_vertex_buffer(0, vertices.slice(..));
+                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..*count, *base, 0..1);
+                1
+            }
+        }
+    }
+}
+
+/// One body ready to draw: its index in the frame's bodies, its group,
+/// its geometry and whether the waterline is drawn over it.
+pub(crate) struct WaterDraw {
+    pub body: usize,
+    pub group: wgpu::BindGroup,
+    pub shape: Shape,
+    pub waterline: bool,
+}
+
+impl WaterRenderer {
+    /// Draws `draws` into the depth prepass's targets (group 0: the
+    /// frame's). Returns the draw calls.
+    pub(crate) fn draw_prepass(&self, pass: &mut wgpu::RenderPass, draws: &[WaterDraw]) -> u32 {
+        let Some(pipelines) = self.pipelines.prepass.get() else {
+            return 0;
+        };
+        let mut calls = 0;
+        for d in draws {
+            pass.set_pipeline(&pipelines[d.shape.geometry() as usize]);
+            pass.set_bind_group(1, &d.group, &[]);
+            calls += d.shape.draw(pass);
+        }
+        calls
+    }
+
+    /// Draws `draws`, then their rivers' falls, then the waterline (group 0:
+    /// the frame's or a probe face's);
+    /// `marked`: in the main pass's part with the reactive target
+    /// (post/reactive.rs). Returns the draw calls.
+    pub(crate) fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass,
+        draws: &[WaterDraw],
+        features: Features,
+        marked: bool,
+    ) -> u32 {
+        let mut calls = 0;
+        for d in draws {
+            // With the reactive target, the full variant's twin (made with
+            // every feature: one twin serves every frame's features).
+            let lit = self.pipelines.lit(d.shape.geometry());
+            let pipeline = if marked {
+                lit.full().extra().get()
+            } else {
+                lit.get(features)
+            };
+            let Some(pipeline) = pipeline else {
+                continue;
+            };
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(1, &d.group, &[]);
+            calls += d.shape.draw(pass);
+        }
+        use crate::post::reactive::pick;
+        if let (Some(curtain), Some(mist)) = (
+            pick(&self.pipelines.curtain, marked),
+            pick(&self.pipelines.mist, marked),
+        ) {
+            for d in draws {
+                pass.set_bind_group(1, &d.group, &[]);
+                calls += self
+                    .falls
+                    .draw(pass, &self.falls_frame, d.body, curtain, mist);
+            }
+        }
+        if let Some(waterline) = pick(&self.pipelines.waterline, marked) {
+            for d in draws.iter().filter(|d| d.waterline) {
+                pass.set_pipeline(waterline);
+                pass.set_bind_group(1, &d.group, &[]);
+                pass.draw(0..3, 0..1);
+                calls += 1;
+            }
+        }
+        calls
+    }
+}

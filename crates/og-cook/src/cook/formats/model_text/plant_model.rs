@@ -111,43 +111,28 @@ pub(super) fn cook(
     } else {
         None
     };
-    let tufts = look.leaf.is_none()
-        && desc.leaf_mesh.is_none()
-        && desc.leaves.is_some_and(|l| l.shape == LeafShape::Tuft);
-    let full_leaf = match (leaf, tufts && leafy(LeafKind::Leaves)) {
-        (Some(m), true) => {
-            let mut tuft = out.materials[m].clone();
-            tuft["name"] = format!("{name} needles").into();
-            tuft["alphaMode"] = "MASK".into();
-            tuft["alphaCutoff"] = 0.5.into();
-            out.materials.push(tuft);
-            let t = out.materials.len() - 1;
-            let side = og_shape::generators::plant::TUFT_TEXELS;
-            out.embedded.push(Embedded {
-                view: png(
-                    out.bin,
-                    &og_shape::generators::plant::tuft_texture(),
-                    side,
-                    "needle",
-                )?,
-                material: t,
-                normal: false,
-            });
-            Some(t)
-        }
-        (m, _) => m,
-    };
-    // The cards: the leaves' material reading the atlas, cut at half
-    // coverage.
-    let cards = match (leaf, &grown.atlas) {
-        (Some(m), Some(atlas)) => {
+    // With cards the plant's own leaf material reads their atlas (the full
+    // level's leaves its own tile: a tuft's needles, else white) and draws
+    // every level, cut at half coverage; a named leaf material keeps the
+    // full level and the cards take a copy of it reading the atlas.
+    // Material `m` reading the atlas, as `at` (`m` itself, or a new one).
+    let atlas_material =
+        |m: usize, out: &mut Out<'_>, copy: Option<String>| -> Result<usize, String> {
+            let atlas = grown.atlas.as_ref().expect("an atlas");
             let mut c = out.materials[m].clone();
-            c["name"] = format!("{name} leaf cards").into();
+            if let Some(label) = &copy {
+                c["name"] = label.as_str().into();
+            }
             c["alphaMode"] = "MASK".into();
             c["alphaCutoff"] = 0.5.into();
             c["doubleSided"] = true.into();
-            out.materials.push(c);
-            let at = out.materials.len() - 1;
+            let at = if copy.is_some() {
+                out.materials.push(c);
+                out.materials.len() - 1
+            } else {
+                out.materials[m] = c;
+                m
+            };
             out.embedded.push(Embedded {
                 view: png(
                     out.bin,
@@ -158,9 +143,44 @@ pub(super) fn cook(
                 material: at,
                 normal: false,
             });
-            Some(at)
+            Ok(at)
+        };
+    let tufts = look.leaf.is_none()
+        && desc.leaf_mesh.is_none()
+        && desc.leaves.is_some_and(|l| l.shape == LeafShape::Tuft);
+    let (full_leaf, cards) = match (leaf, grown.atlas.is_some()) {
+        (Some(m), true) if look.leaf.is_none() => {
+            let own = atlas_material(m, &mut out, None)?;
+            (Some(own), Some(own))
         }
-        _ => None,
+        (Some(m), true) => (
+            Some(m),
+            Some(atlas_material(
+                m,
+                &mut out,
+                Some(format!("{name} leaf cards")),
+            )?),
+        ),
+        (Some(m), false) if tufts && leafy(LeafKind::Leaves) => {
+            let mut tuft = out.materials[m].clone();
+            tuft["name"] = format!("{name} needles").into();
+            tuft["alphaMode"] = "MASK".into();
+            tuft["alphaCutoff"] = 0.5.into();
+            out.materials[m] = tuft;
+            let side = og_shape::generators::plant::TUFT_TEXELS;
+            out.embedded.push(Embedded {
+                view: png(
+                    out.bin,
+                    &og_shape::generators::plant::tuft_texture(),
+                    side,
+                    "needle",
+                )?,
+                material: m,
+                normal: false,
+            });
+            (Some(m), None)
+        }
+        (m, _) => (m, None),
     };
     // The masses: solid, one side, no light through them.
     let masses = leafy(LeafKind::Masses).then(|| {
@@ -187,6 +207,13 @@ pub(super) fn cook(
                 material,
                 Some((&l.leaf_wind, leaves)),
             ));
+        }
+        // The cook draws the level while this error covers about a pixel
+        // (`primitive.rs` `stated_error`).
+        if l.error > 0.0 {
+            for p in &mut prims {
+                p["extras"]["ogLevelError"] = l.error.into();
+            }
         }
         out.meshes
             .push(serde_json::json!({"name":label,"primitives":prims}));

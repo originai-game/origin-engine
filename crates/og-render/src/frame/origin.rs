@@ -359,14 +359,20 @@ impl RenderScene {
         }
         for w in &mut self.world.water {
             moved(&mut w.transform, d);
-            if let Some(s) = &mut w.shore {
-                s.origin += Vec2::new(d.x, d.z);
-            }
-            if let Some(r) = &mut w.river {
-                *r = moved_copy(&mut memo.rivers, r, d, |r| r.translated(d));
-            }
-            if let Some(m) = &mut w.mesh_field {
-                *m = moved_copy(&mut memo.meshes, m, d, |m| m.translated(d));
+            match &mut w.form {
+                crate::WaterForm::Sea(s) => {
+                    if let Some(s) = &mut s.shore {
+                        s.origin += Vec2::new(d.x, d.z);
+                    }
+                }
+                crate::WaterForm::River(r) => {
+                    r.course = moved_copy(&mut memo.rivers, &r.course, d, |r| r.translated(d));
+                }
+                crate::WaterForm::Lake(l) => {
+                    if let crate::LakeOutline::Mesh { field, .. } = &mut l.outline {
+                        *field = moved_copy(&mut memo.meshes, field, d, |m| m.translated(d));
+                    }
+                }
             }
         }
         for t in &mut self.world.terrain_stamps {

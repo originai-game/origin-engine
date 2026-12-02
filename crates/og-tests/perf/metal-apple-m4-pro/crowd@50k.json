@@ -1,0 +1,10 @@
+{
+  "scene": "crowd@50k",
+  "tier": "metal",
+  "adapter": "Apple M4 Pro",
+  "width": 1280,
+  "height": 720,
+  "frames_per_run": 100,
+  "runs_ms": [16.499, 16.504, 16.517, 16.641, 16.670, 16.726, 16.955],
+  "frame_ms": 16.499
+}

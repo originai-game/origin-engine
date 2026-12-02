@@ -1,7 +1,7 @@
 //! Many local lights at once: the clustered (Forward+) path.
 
-use crate::p2_scenes::hash01;
 use crate::registry::GfxScene;
+use crate::stage::textures::hash01;
 use glam::{Mat4, Vec3};
 use og_render::{
     Background, Camera, Environment, LightDesc, LightKind, Material, RenderScene, shapes,
@@ -17,7 +17,7 @@ const LIGHTS: u32 = 256;
 /// lights near it. Night: no sun, a faint sky.
 pub(super) fn lights_256(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    crate::scenes::ground(&mut scene, 60.0, 0.5, 0.6);
+    crate::stage::ground::ground(&mut scene, 60.0, 0.5, 0.6);
     let pillar = scene.add_mesh(shapes::cuboid(Vec3::new(0.5, 2.4, 0.5)));
     let sphere = scene.add_mesh(shapes::sphere(24, 16));
     let stone = scene.add_material(Material {

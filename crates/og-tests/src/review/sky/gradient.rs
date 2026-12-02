@@ -2,8 +2,8 @@
 //! `physical`) over the colonnade: a day in distance and height fog, the
 //! same fog at dusk, and the night with its stars and a moon.
 
-use crate::atmo_scenes::{colonnade, colonnade_camera};
 use crate::registry::GfxScene;
+use crate::stage::colonnade::{colonnade, colonnade_camera};
 use glam::Vec3;
 use og_render::{
     Background, DayNightLook, Environment, Fog, ProceduralSky, RenderScene, day_night,

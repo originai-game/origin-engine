@@ -9,7 +9,7 @@ use crate::support;
 
 use og_core::glam::{DVec3, Quat, Vec2, Vec3};
 use og_ecs::{Entity, World};
-use og_env::ocean::Ocean;
+use og_env::ocean::{Ocean, SeaState};
 use og_physics::*;
 use support::*;
 
@@ -41,7 +41,15 @@ fn sea(zero: DVec3) -> WaterBody {
         position: -zero.as_vec3(),
         shape: WaterShape::Sea {
             extent: Some((Vec2::splat(6000.0), Quat::IDENTITY)),
-            ocean: std::sync::Arc::new(Ocean::new(Vec2::new(7.0, -18.7), 1.0, 1.0).unwrap()),
+            ocean: std::sync::Arc::new(
+                Ocean::of(&SeaState {
+                    wind: Vec2::new(7.0, -18.7),
+                    fetch: 0.0,
+                    swell: None,
+                    choppiness: 1.0,
+                })
+                .unwrap(),
+            ),
             zero,
             shore: None,
         },

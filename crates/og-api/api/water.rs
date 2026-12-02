@@ -1,0 +1,242 @@
+//! Water: a body of water's common part (og.Water: what it is made of, its foam, caustics, reflections, its view from below and how what moves in it disturbs it) and its form beside it on the same entity: an open sea (og.Sea), a lake (og.Lake), a river (og.River) or a terrain's generated waters (og.TerrainWater). og.Water alone is a 16 m lake. The renderer draws every form with the same shading, waves and foam; og.physics.waterHeight, og.physics.water, og.Buoyancy and og.Splash read the same surface the frame draws. og.Water2D draws a 2D og.WaterLine.
+#![og::module(water)]
+
+/// What a body of water is made of: how much of each colour it absorbs and scatters per metre, which sets its colour by depth, how far one sees into it and its fog from below.
+pub enum WaterMedium {
+    /// By its form: ocean for an og.Sea, lake for an og.Lake (and og.Water alone), river for an og.River.
+    auto,
+    /// The open ocean: the clearest water, deep blue (pure water's absorption with a little plankton).
+    ocean,
+    /// Water near a coast: green with algae and dissolved matter, a little silt.
+    coastal,
+    /// A temperate lake: clear, its dissolved matter turning the deep green-brown.
+    lake,
+    /// A river: sediment and humus, opaque within a couple of metres.
+    river,
+    /// Glacial melt: rock flour scatters it a milky turquoise.
+    glacial,
+    /// A swamp or a muddy pool.
+    murky,
+}
+
+/// A WaterMedium field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = WaterMedium)]
+pub struct WaterMedium;
+
+/// How a body of water mirrors the scene.
+pub enum WaterReflection {
+    /// The renderer's choice by RenderSettings.waterQuality: screen-space reflections over the reflection probes and the sky, and on the high preset the scene drawn again mirrored in the largest calm body in view.
+    auto,
+    /// Always the scene drawn again mirrored in its surface (as many surfaces a frame as RenderOptions.planarReflections allows).
+    planar,
+}
+
+/// A WaterReflection field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = WaterReflection)]
+pub struct WaterReflection;
+
+/// A body of water at the entity's rest level (its surface on the entity's xz plane): what it is made of, its foam, caustics, reflections, its view from below and how what moves in it disturbs it. Its form is the og.TerrainWater, og.Sea, og.Lake or og.River on the same entity (with several, the first of those in that order: beside an og.TerrainWater the others set its bodies' parameters); alone it is the default og.Lake, 16 m square. Every form is shaded alike: light through the water by its medium (Beer–Lambert along the path, single scattering of the sun and the sky), Fresnel reflection of the scene, the probes and the sky over its waves' slopes, the sun's highlight, the sun's and the clouds' shadows, foam where waves break, currents churn, water meets geometry and bodies stir it, and the air's aerial perspective. Bodies crossing it are og.Splash events, og.physics.waterHeight answers its surface and an og.Buoyancy hull floats on it. With an og.WaterSurface on the same entity its wave heights displace a rectangular lake (centred on the entity, unrotated).
+#[og::aliases("water, pond, pool, ocean surface, water body")]
+#[og::component]
+#[og::split(world3d)]
+pub struct Water {
+    /// What it is made of (auto: by its form).
+    pub medium: WaterMedium,
+    /// How much of each colour it absorbs per metre of light's path (1/m), in place of the medium's (0 0 0: the medium's; sea water about 0.25 0.065 0.022).
+    #[og::default(0, 0, 0)]
+    pub absorption: Color,
+    /// How much of each colour it scatters per metre (1/m), in place of the medium's (0 0 0: the medium's; clear ocean about 0.004 0.006 0.012, a silty river ten times that).
+    #[og::default(0, 0, 0)]
+    pub scattering: Color,
+    /// The foam's colour.
+    #[og::default(0.95, 0.97, 1)]
+    pub foam: Color,
+    /// How much foam every source lays down: whitecaps, surf, white water, wakes, falls and where the water meets geometry (0: none, 1: as nature does).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(4)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub foamAmount: f32,
+    /// How deep the water reaches under its surface for og.Buoyancy, og.physics.water and the view from below, where nothing below says (a sea's seabed and a terrain's lake and river beds do). Zero disables the water volume.
+    #[og::default(10)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub depth: f32,
+    /// How strongly its waves focus the sun into caustics on what lies under it (0: none). The frame's caustics follow the nearest body with them.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(4)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub caustics: f32,
+    /// How it mirrors the scene.
+    pub reflection: WaterReflection,
+    /// With the camera under its surface the frame shows the view from below: the water's fog by its medium, the sun's shafts, Snell's window and the waterline where the camera's near plane crosses the surface. false: the surface's underside is seen as from above.
+    #[og::default(true)]
+    pub underwater: bool,
+    /// How high the waves and how much the foam drawn where bodies cut it (bow waves, wakes, splashes, within some 64 m of the camera; 0: none). Rendering only: the tick's water is the form's.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(4)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub disturbance: f32,
+}
+
+/// An og.Water's form: an open sea, drawn to the horizon about the camera. Its waves are a wind sea of the wind over it (JONSWAP, limited by fetch) and an optional swell from elsewhere; og.physics.waterHeight, og.Buoyancy and og.Splash read the same waves the frame draws (the renderer adds finer waves of the same spectrum, at most 0.25 m high, that the tick does not feel). Over a seabed the waves slow, steepen and break, trains roll in on the shore and run up it. Needs an og.Water on the same entity.
+#[og::aliases("ocean, sea waves, open sea, coast, surf, swell")]
+#[og::component]
+#[og::split(world3d)]
+pub struct Sea {
+    /// The wind 10 m over the sea: its direction in xz and its speed (m/s) as its length. 0 0: og.Wind's.
+    #[og::default(0, 0)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub wind: Vector2,
+    /// How far the wind has blown over open water: a short fetch raises a younger, lower, shorter sea (0: far enough that the sea is fully developed).
+    #[og::default(0)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub fetch: f32,
+    /// The significant height of a swell from a distant storm, long regular waves beside the wind's (0: none).
+    #[og::default(0)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub swellHeight: f32,
+    /// The swell's peak period.
+    #[og::default(11)]
+    #[og::min(1)]
+    #[og::max(30)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub swellPeriod: f32,
+    /// Where the swell travels, in xz (0 0: with the wind).
+    #[og::default(0, 0)]
+    #[og::tunable]
+    pub swellDirection: Vector2,
+    /// How far the wind sea's crests lean and sharpen: 0 round, 1 the most that never folds over. The swell stays round.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub choppiness: f32,
+    /// To the horizon all round the camera, wherever it goes; false: within size, about the entity.
+    #[og::default(true)]
+    pub endless: bool,
+    /// The sea's extent along the entity's x and z when not endless.
+    #[og::default(2000, 2000)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub size: Vector2,
+    /// The og.Terrain whose heights are the sea's floor (0: none): the waves shoal and break over it, trains roll in on its shores and run up them, and the surf foams.
+    pub seabed: Entity,
+    /// How high the trains rolling in on the seabed's shores are, times a quarter of the sea's significant height (0: none; the waves still shoal).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub shoreWaves: f32,
+}
+
+/// An og.Water's form: still water within an outline, a lake, a pond or a pool. Its ripples and waves are og.Wind's, as far as the water lies open to it; they are drawn only, so og.physics.waterHeight and og.Buoyancy see its rest level (and an og.WaterSurface's heights). Needs an og.Water on the same entity; og.Water alone is this form at its defaults.
+#[og::aliases("pond, pool, still water, lake surface, reservoir")]
+#[og::component]
+#[og::split(world3d)]
+pub struct Lake {
+    /// Its extent along the entity's x and z, about the entity.
+    #[og::default(16, 16)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub size: Vector2,
+    /// Its outline as this mesh (its vertices in the entity's frame) in place of the size rectangle: a pool, a channel, a pond of any shape. 0: the rectangle.
+    pub geometry: Geometry,
+    /// How open it lies to the wind (0: a sheltered pond, a mirror; 1: an open lake).
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub exposure: f32,
+}
+
+/// An og.Water's form: a river along a path (og.path; its heights the water's level), width across, its current speed mid-stream slowing to nothing at the banks; og.Buoyancy bodies drift with it in the tick. Where the path drops steeper than 45 degrees the water falls: the renderer draws the curtain, the plunge pool, the mist and the spray. Needs an og.Water on the same entity.
+#[og::aliases("stream, creek, waterfall, rapids, canal")]
+#[og::component]
+#[og::split(world3d)]
+pub struct River {
+    /// The river's course (0: none, no water).
+    pub path: Path,
+    /// Its width across.
+    #[og::default(6)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub width: f32,
+    /// Its current mid-stream.
+    #[og::default(1.5)]
+    #[og::min(0)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub speed: f32,
+    /// How much mist and spray its falls throw (0: none).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub mist: f32,
+}
+
+/// An og.Water's form: an og.Terrain's generated waters, each lake (its file's `water` stage), each river and its sea (its `sea` level, over the terrain as seabed) a body of its own form and of the medium below (og.Water's medium, absorption and scattering are not used), sharing the og.Water's foam, caustics, reflection, view from below and disturbance. The sea takes an og.Sea on the same entity (its defaults without one; the terrain is its seabed and, unless endless, its extent), the lakes an og.Lake's exposure and the rivers an og.River's mist.
+#[og::component]
+#[og::split(world3d)]
+pub struct TerrainWater {
+    /// The og.Terrain (0: none).
+    pub terrain: Entity,
+    /// The lakes' medium (auto: lake).
+    pub lakeMedium: WaterMedium,
+    /// The rivers' medium (auto: river).
+    pub riverMedium: WaterMedium,
+    /// The sea's medium (auto: ocean).
+    pub seaMedium: WaterMedium,
+}
+
+/// Draws the og.WaterLine on the same entity in the sprite order: the body from its surface down, a gradient from the top colour to the bottom one, and a bright lip along the surface.
+#[og::component]
+pub struct Water2D {
+    /// The body's colour at the surface.
+    #[og::default(0.16, 0.5, 0.72)]
+    pub top: Color,
+    /// Its opacity there.
+    #[og::default(0.72)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub topOpacity: f32,
+    /// The colour at the bottom.
+    #[og::default(0.02, 0.1, 0.25)]
+    pub bottom: Color,
+    /// Its opacity there.
+    #[og::default(0.92)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub bottomOpacity: f32,
+    /// The lip along the surface.
+    #[og::default(0.8, 0.95, 1)]
+    pub lip: Color,
+    /// How thick the lip is (0: none).
+    #[og::default(0.06)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub lipWidth: f32,
+    /// The sprite layer it is drawn in.
+    pub layer: i32,
+}

@@ -120,9 +120,9 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
 pub(crate) const REALTIME_LIGHT_VOLUME: &str = "og.RealtimeLightVolume";
 
 /// og.RealtimeLightVolume rows, each with the og.LightVolume of its entity
-/// (its spacing) and the og.Volume there (its box and fade; none: no box,
-/// so nothing), into `rs.scene.light_volumes`: the nearest the
-/// camera first, at most [`og_render::PROBE_VOLUMES`].
+/// (its spacing) and the og.Volume there (its box; none: no box, so
+/// nothing), into `rs.scene.light_volumes`, the probe GI's regions: the
+/// nearest the camera first, at most [`og_render::PROBE_VOLUMES`].
 pub(crate) fn extract_light_volumes(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     rs.scene.lighting.light_volumes.clear();
     let (Some(realtime), Some(volume)) = (
@@ -150,24 +150,24 @@ pub(crate) fn extract_light_volumes(world: &World, rs: &mut RenderState, h: &mut
             continue;
         };
         let (min, max) = shape.bounds(&at);
-        volumes.push(og_render::RealtimeLightVolume {
-            id: e,
-            min,
-            max,
-            fade: shape.fade.max(0.0),
-            spacing: b.spacing.max(0.1),
-            updates_per_frame: v.updates_per_frame,
-            intensity: v.intensity.max(0.0),
-        });
+        volumes.push((
+            e,
+            og_render::RealtimeLightVolume {
+                min,
+                max,
+                spacing: b.spacing.max(0.1),
+                intensity: v.intensity.max(0.0),
+            },
+        ));
     }
     let eye = rs.scene.frame.camera.position;
     let distance =
         |v: &og_render::RealtimeLightVolume| eye.clamp(v.min, v.max).distance_squared(eye);
-    og_core::sort::sort_by(&mut volumes, |a, b| {
-        distance(a).total_cmp(&distance(b)).then(a.id.cmp(&b.id))
+    og_core::sort::sort_by(&mut volumes, |(a, va), (b, vb)| {
+        distance(va).total_cmp(&distance(vb)).then(a.cmp(b))
     });
     volumes.truncate(og_render::PROBE_VOLUMES);
-    rs.scene.lighting.light_volumes = volumes;
+    rs.scene.lighting.light_volumes = volumes.into_iter().map(|(_, v)| v).collect();
 }
 
 /// After extraction (the room complete): each baked probe's key, from its

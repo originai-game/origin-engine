@@ -560,7 +560,8 @@ impl SkyParams {
         } else {
             0.0
         };
-        // The blurriness is the roughness of the prefiltered level read.
+        // The blurriness is the roughness of the prefiltered level read:
+        // the level of a map's cube.
         let level = crate::ibl::prefilter_lod(blur);
         if let Background::Color(color) = env.background {
             return SkyParams {
@@ -582,8 +583,10 @@ impl SkyParams {
                 ],
                 lut: [-1.0, 0.0, 0.0, 0.0],
             },
+            // The procedural sky reads the reflection atlas at the
+            // blurriness's roughness (sky.wgsl).
             None => SkyParams {
-                look: [0.0, level, 1.0, 0.0],
+                look: [0.0, blur, 1.0, 0.0],
                 turn: [1.0, 0.0, 0.0, 0.0],
                 authored: [0.0; 4],
                 lut: [-1.0, 0.0, 0.0, 0.0],

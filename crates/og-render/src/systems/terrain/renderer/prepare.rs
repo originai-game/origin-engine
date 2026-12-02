@@ -20,7 +20,6 @@ impl TerrainRenderer {
         view_proj: Mat4,
         prev_view_proj: Mat4,
         textures: impl Fn(TextureHandle) -> Option<(&'t wgpu::TextureView, u64, bool)>,
-        far_cover: &dyn Fn(usize) -> FarGpu,
     ) -> Result<Vec<TerrainDraw>, crate::RenderError> {
         self.forget_undrawn(scene);
         if scene.world.terrains.is_empty() {
@@ -253,7 +252,6 @@ impl TerrainRenderer {
                     horizontal_scale(model),
                 ],
                 far_pad: [0.0; 2],
-                grass: far_cover(ti),
                 water: {
                     let weather = !self
                         .off
@@ -499,7 +497,7 @@ impl TerrainRenderer {
             );
             // Fingerprint the terrain's content: everything
             // `terrain_corners.wgsl` reads but its levels (and not
-            // view_proj/prev_view_proj/grass, so camera rotation alone does
+            // view_proj/prev_view_proj, so camera rotation alone does
             // not invalidate the cache): heights, edits, streamed pages,
             // layers, snow and flood.
             let content = {

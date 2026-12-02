@@ -2,7 +2,8 @@
 
 use super::island::{camera_at, island_meadow};
 use crate::registry::GfxScene;
-use crate::terrain_scenes::{ISLAND_SAMPLES, ISLAND_SIZE, fair_sky, island_height};
+use crate::stage::island::{ISLAND_SAMPLES, ISLAND_SIZE, island_height};
+use crate::stage::light::fair_sky;
 use glam::{Mat4, Vec2, Vec3};
 use std::sync::Arc;
 

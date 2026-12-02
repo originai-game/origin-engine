@@ -1,8 +1,8 @@
 //! Footprints packed into lying snow (og.GrassPusher's trample map on the
 //! weather's snow): `terrain-snow-track`.
 
-use crate::fx_scenes::hash2;
 use crate::registry::GfxScene;
+use crate::stage::textures::hash2;
 use glam::{Vec2, Vec3};
 use og_render::{Camera, RenderScene, Terrain, TerrainData, TerrainLayer};
 
@@ -36,6 +36,7 @@ fn snow_track_foot(k: u32) -> Vec3 {
 /// snowed hills beyond.
 pub fn snow_track(g: &mut GfxScene) -> Result<(), String> {
     use crate::stage::kit;
+    use crate::stage::ruins::ruined_gate;
     let (size, samples) = (512.0f32, 257u32);
     let cell = size / (samples - 1) as f32;
     let heights: Vec<f32> = (0..samples * samples)
@@ -45,7 +46,7 @@ pub fn snow_track(g: &mut GfxScene) -> Result<(), String> {
         })
         .collect();
     let mut scene = RenderScene::new();
-    crate::sky_scenes::physical_light(&mut scene, 8.0, og_render::PhysicalAtmosphere::EARTH);
+    crate::stage::light::physical_light(&mut scene, 8.0, og_render::PhysicalAtmosphere::EARTH);
     let h = scene.add_terrain(TerrainData {
         heights: heights.into(),
         ..TerrainData::flat(Vec2::splat(size), samples, samples)
@@ -77,14 +78,13 @@ pub fn snow_track(g: &mut GfxScene) -> Result<(), String> {
     }
     // The ruined gate the trail comes through, and what is left of its
     // colonnade.
-    let arch = kit::prop(&mut scene, "arch");
-    arch.place(&mut scene, ground(0.3, -16.0), std::f32::consts::PI, 6.5);
-    let column = kit::prop(&mut scene, "column");
-    let broken = kit::prop(&mut scene, "column_broken");
-    column.place(&mut scene, ground(-7.5, -18.5), 0.7, 5.2);
-    broken.place(&mut scene, ground(-4.6, -15.2), 1.9, 2.0);
-    broken.place(&mut scene, ground(6.2, -17.4), 3.3, 2.3);
-    column.place(&mut scene, ground(9.5, -20.0), 5.0, 5.2);
+    ruined_gate(
+        &mut scene,
+        |p| ground(p.x, p.y),
+        Vec2::new(0.3, -16.0),
+        std::f32::consts::PI,
+        6.5,
+    );
     let tower = kit::prop(&mut scene, "watchtower");
     tower.place(&mut scene, ground(34.0, -78.0) - Vec3::Y * 0.4, 2.2, 22.0);
     // Pines either side of the trail's line and out to the hills.

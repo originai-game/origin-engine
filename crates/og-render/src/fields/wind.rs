@@ -1,4 +1,4 @@
-//! og.Wind's field: what every presentation-only wind (og.Grass, the
+//! og.Wind's field: what every presentation-only wind (og.CoverBlades, the
 //! trees) reads to bend in the same gusts (shaders/wind_common.wgsl): its
 //! direction, strength and gust, its travelling wave's phases
 //! ([`wind_phases_at`]), how far the gust patches have scrolled

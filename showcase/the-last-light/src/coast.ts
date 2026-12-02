@@ -48,29 +48,26 @@ export function buildCoast(world: World): Coast {
 
   // Turf: fine grass everywhere it holds, tall plumed grass in drifts, and
   // the cliff-top flowers in their own patches.
-  must(world.insert(ground, og.Grass, { data: terrain.data, layer: 0, density: 700, height: 0.55, distance: 120 }));
-  const grow = (name: string, path: string, density: number, patch: number, threshold: number, seed: number, distance = 45, scale: readonly [number, number] = [0.8, 1.25]) => {
+  must(world.insert(ground, og.GroundCover, { data: terrain.data, layers: 1 }));
+  must(world.insert(ground, og.CoverBlades, { density: 700, height: 0.55 }));
+  const grow = (name: string, path: string, density: number, patch: number, threshold: number, seed: number, scale: readonly [number, number] = [0.8, 1.25]) => {
     const e = must(world.spawn({ name }));
-    must(world.insert(e, og.TerrainScatter, {
-      data: terrain.data, model: must(og.load.gltf(world, path)), layer: 0, density, distance, noiseScale: patch, noiseThreshold: threshold,
-      seed, minScale: scale[0], maxScale: scale[1], castShadows: false, avoidWater: 3, sway: 1,
+    must(world.insert(e, og.GroundCover, {
+      data: terrain.data, layers: 1, patchSize: patch, patchThreshold: threshold, seed, minScale: scale[0], maxScale: scale[1], avoidWater: 3,
     }));
+    must(world.insert(e, og.CoverModel, { model: must(og.load.gltf(world, path)), density, sway: 1 }));
   };
-  grow("plume-grass", "base/plants/plume-grass", 0.7, 9, 0.46, 3, 70, [0.75, 1.3]);
+  grow("plume-grass", "base/plants/plume-grass", 0.7, 9, 0.46, 3, [0.75, 1.3]);
   grow("oxeye", "base/plants/oxeye", 5, 5, 0.6, 5);
   grow("buttercup", "base/plants/buttercup", 5, 4, 0.62, 8);
   grow("thrift", "base/plants/thrift", 6, 6, 0.6, 13);
-  grow("foxglove", "base/plants/foxglove", 0.8, 7, 0.55, 21, 45, [0.8, 1.2]);
+  grow("foxglove", "base/plants/foxglove", 0.8, 7, 0.55, 21, [0.8, 1.2]);
 
   const sea = must(world.spawn({ name: "sea" }));
-  must(world.insert(sea, og.Water, {
-    size: { x: 6000, y: 6000 }, segments: 256, endless: true, seabed: ground,
-    // A light breeze off the sea: a long, calm swell that shoals on the
-    // reef and breaks white only on the rocks.
-    wind: { x: -5.8, y: 2.9 }, swell: 1.2, choppiness: 0.55, shore: 2, shoreFoam: 0.9, foamWidth: 0.8, foamStreaks: 0.25,
-    deep: { r: 0.012, g: 0.05, b: 0.075 }, shallow: { r: 0.12, g: 0.36, b: 0.4 }, depthFade: 10, waveStrength: 0.2, reflectivity: 0.55,
-    scattering: { r: 0.002, g: 0.007, b: 0.009 }, absorption: { r: 0.45, g: 0.09, b: 0.06 },
-  }));
+  must(world.insert(sea, og.Water, {}));
+  // A light breeze off the sea over a long, calm swell that shoals on the
+  // reef. climate.ts turns both with the weather.
+  must(world.insert(sea, og.Sea, { seabed: ground, wind: { x: -5.8, y: 2.9 }, swellHeight: 1.2 }));
 
   // The lamp room, an eighth of the tower below its top.
   const lamp = { x: LIGHTHOUSE.x, y: base + LIGHTHOUSE.height * 0.38, z: LIGHTHOUSE.z };

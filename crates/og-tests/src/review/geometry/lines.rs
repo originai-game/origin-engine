@@ -1,7 +1,8 @@
 //! `geometry-lines`: lines, points, wireframe materials and debug draw.
 
-use super::mesh::{colour, put, terrain_patch};
+use super::mesh::{colour, terrain_patch};
 use crate::registry::GfxScene;
+use crate::stage::mesh::put;
 use glam::{Mat4, Quat, Vec3};
 use og_render::geometry::primitives;
 use og_render::{
@@ -38,7 +39,7 @@ const DEBUG: Vec3 = Vec3::new(4.5, 0.0, -3.5);
 ///   never bloomed, tone mapped or hidden.
 pub(super) fn lines(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    crate::scenes::ground(&mut scene, 40.0, 0.5, 0.85);
+    crate::stage::ground::ground(&mut scene, 40.0, 0.5, 0.85);
     lines_group(&mut scene);
     points_group(&mut scene);
     wire_group(&mut scene);

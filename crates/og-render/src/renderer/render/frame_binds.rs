@@ -1,6 +1,6 @@
 //! The frame's bind groups (the bind phase): the environment's frame and
-//! sky groups, the probes' groups (per active probe, per due face, and with
-//! OIT's arena), the effect groups, the physical pipelines' group, and the
+//! sky groups, the due probe faces' groups and the frame's with OIT's
+//! arena, the effect groups, the physical pipelines' group, and the
 //! particles' and metaballs' groups. Built from the renderer's state after
 //! every upload; nothing here writes the queue. The planar reflections',
 //! the views' and the due probe faces' own groups are their passes' bind
@@ -22,8 +22,6 @@ pub(super) struct BindFrameInputs<'a> {
 pub(super) struct BindFrameOutputs<'a> {
     pub frame_bind_group: &'a wgpu::BindGroup,
     pub sky_group: &'a wgpu::BindGroup,
-    pub probe_groups: Vec<wgpu::BindGroup>,
-    pub oit_probe_groups: Vec<wgpu::BindGroup>,
     pub face_groups: Vec<wgpu::BindGroup>,
     pub oit_frame_group: Option<wgpu::BindGroup>,
     pub fx_group: &'a wgpu::BindGroup,
@@ -60,32 +58,26 @@ impl Renderer {
             .environment
             .as_ref()
             .expect("environment generated above");
-        // The probes' frame groups (`probes.rs`): per active probe, the
-        // environment's prefiltered cube and the probe's in place of the
-        // irradiance and prefiltered cubes; per due capture face, the
-        // frame's own cubes under the face camera's uniform.
-        // With the linked lists (oit.rs) the OIT pass binds the frame's and
-        // its probes' groups again with the arena at binding 13. Each is
-        // made once and kept while what it binds is the same
-        // (`Lights::frame_groups`).
+        // The due probe faces' frame groups (`probes.rs`): the frame's
+        // bindings under each face camera's uniform. With the linked lists
+        // (oit.rs) the OIT pass binds the frame's group again with the arena
+        // at binding 14. Each is made once and kept while what it binds is
+        // the same (`Lights::frame_groups`).
         let oit_arena = self
             .oit
             .frame_list_layout
             .as_ref()
             .zip(self.oit.arena.as_ref())
             .filter(|_| oit_mode.is_some_and(oit::Oit::arena));
-        let (probe_groups, face_groups, oit_frame_group, oit_probe_groups) = {
-            let ibl = self.lights.ibl.views();
+        let (face_groups, oit_frame_group) = {
             // The reflections' read (frame.wgsl ssr_tex), whose rows the
-            // uniforms switch: on in the main camera's and its probes'.
+            // uniforms switch: on in the main camera's alone.
             let ssr_view = self.ssr.frame_view();
             let lights = &self.lights.light_tables;
             let group_in = |layout: &wgpu::BindGroupLayout,
                             arena: Option<&wgpu::Buffer>,
                             label: &str,
-                            uniform: wgpu::BindingResource,
-                            a: &wgpu::TextureView,
-                            b: &wgpu::TextureView| {
+                            uniform: wgpu::BindingResource| {
                 let wgpu::BindingResource::Buffer(at) = &uniform else {
                     unreachable!("a frame uniform is a buffer binding")
                 };
@@ -94,12 +86,11 @@ impl Renderer {
                     layout.clone(),
                     (at.buffer.clone(), at.offset),
                     [
-                        a,
-                        b,
+                        &self.lights.reflections.view,
                         ssr_view,
                         &self.sky.cloud_shadow.view,
-                        &self.shadows.cascade_map.array_view,
-                        &self.shadows.local_map.array_view,
+                        &self.shadows.atlas.array_view,
+                        &self.shadows.cookies.view,
                     ]
                     .map(Clone::clone),
                     [
@@ -115,11 +106,10 @@ impl Renderer {
                     let mut entries = self.frame_entries(FrameGroupParts {
                         uniform,
                         lights,
-                        cubes: [a, b],
                         ssr: ssr_view,
                     });
-                    entries.extend(arena.map(|a| a.as_entire_binding()));
-                    bind_group(&self.device, label, layout, &entries)
+                    entries.extend(arena.map(|a| (oit::ARENA_BINDING, a.as_entire_binding())));
+                    crate::volumetric::bind_at(&self.device, label, layout, &entries)
                 });
                 group.clone()
             };
@@ -129,53 +119,19 @@ impl Renderer {
                     Some(&arena.buffer),
                     "frame (oit lists)",
                     self.lights.frame_buffer.as_entire_binding(),
-                    &ibl.irradiance,
-                    &ibl.prefiltered,
                 )
             });
-            let mut oit_probe_groups: Vec<wgpu::BindGroup> = Vec::new();
-            let group = |k: usize, a: &wgpu::TextureView, b: &wgpu::TextureView| {
-                group_in(
-                    &self.frame_layout,
-                    None,
-                    "frame (reflection probe)",
-                    self.probes.binding(k),
-                    a,
-                    b,
-                )
-            };
-            let probe_groups: Vec<wgpu::BindGroup> = probe_frame.active[..probe_frame.sampled]
-                .iter()
-                .enumerate()
-                .map(|(k, (p, slot))| {
-                    let view = match (slot, p.baked) {
-                        (Some(s), _) => &self.probes.slots[*s].view,
-                        (None, Some(h)) => {
-                            &self.cache.environment_maps[h.index()]
-                                .as_ref()
-                                .expect("a loaded map (Probes::prepare)")
-                                .view
-                        }
-                        (None, None) => unreachable!("a probe without a slot is baked"),
-                    };
-                    if let Some((layout, arena)) = oit_arena {
-                        oit_probe_groups.push(group_in(
-                            layout,
-                            Some(&arena.buffer),
-                            "frame (reflection probe, oit lists)",
-                            self.probes.binding(k),
-                            &ibl.prefiltered,
-                            view,
-                        ));
-                    }
-                    group(k, &ibl.prefiltered, view)
+            let face_groups: Vec<wgpu::BindGroup> = (0..6 * probe_frame.due.len())
+                .map(|k| {
+                    group_in(
+                        &self.frame_layout,
+                        None,
+                        "frame (probe face)",
+                        self.probes.binding(k),
+                    )
                 })
                 .collect();
-            let first = probe_frame.active.len();
-            let face_groups: Vec<wgpu::BindGroup> = (0..6 * probe_frame.due.len())
-                .map(|j| group(first + j, &ibl.irradiance, &ibl.prefiltered))
-                .collect();
-            (probe_groups, face_groups, oit_frame_group, oit_probe_groups)
+            (face_groups, oit_frame_group)
         };
         let groups = self.lights.fx_groups.as_ref().expect("made above");
         let (fx_group, prepass_fx_group, sprite_fx_group, glow_fx_group) =
@@ -273,8 +229,6 @@ impl Renderer {
         BindFrameOutputs {
             frame_bind_group,
             sky_group,
-            probe_groups,
-            oit_probe_groups,
             face_groups,
             oit_frame_group,
             fx_group,

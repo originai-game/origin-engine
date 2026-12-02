@@ -4,8 +4,9 @@
 //! than the GPU.
 
 use crate::registry::GfxScene;
+use crate::stage::textures::hash01;
 use glam::{Mat4, Vec3};
-use og_render::{Camera, DirectionalLight, Material, RenderScene, shapes};
+use og_render::{Camera, Material, RenderScene, shapes};
 
 /// `city`: at eye height in the avenue, walking down it 0.5 m a frame
 /// ([`walk`]): most of the city outside the view or behind the nearest
@@ -44,20 +45,12 @@ fn city_side() -> u32 {
         .map_or(CITY_SIDE, |n| n.div_ceil(2) * 2)
 }
 
-fn hash(i: u32, salt: u32) -> f32 {
-    let mut h = i.wrapping_mul(0x9e37_79b9) ^ salt.wrapping_mul(0x85eb_ca6b);
-    h ^= h >> 15;
-    h = h.wrapping_mul(0x2c1b_3c6d);
-    h ^= h >> 12;
-    (h & 0xffff) as f32 / 65535.0
-}
-
 /// The city with the camera at `eye` looking at `target`.
 fn city(eye: Vec3, target: Vec3) -> RenderScene {
     let mut scene = RenderScene::new();
     let side = city_side();
     let extent = side as f32 * CITY_SPACING + 40.0;
-    crate::scenes::ground(&mut scene, extent, 4.0, 0.9);
+    crate::stage::ground::ground(&mut scene, extent, 4.0, 0.9);
     let meshes = [
         scene.add_mesh(shapes::cuboid(Vec3::new(5.0, 1.0, 5.0))),
         scene.add_mesh(shapes::cuboid(Vec3::new(6.0, 1.0, 4.0))),
@@ -80,9 +73,9 @@ fn city(eye: Vec3, target: Vec3) -> RenderScene {
     let half = (side as f32 - 1.0) / 2.0;
     for i in 0..side * side {
         let (gx, gz) = ((i % side) as f32 - half, (i / side) as f32 - half);
-        let height = 4.0 + hash(i, 1).powi(3) * 40.0;
-        let mesh = meshes[(hash(i, 2) * 3.999) as usize];
-        let material = materials[(hash(i, 3) * 3.999) as usize];
+        let height = 4.0 + hash01(i, 1).powi(3) * 40.0;
+        let mesh = meshes[(hash01(i, 2) * 3.999) as usize];
+        let material = materials[(hash01(i, 3) * 3.999) as usize];
         // An even side: the columns sit at odd multiples of half a cell, so
         // the camera's avenue (x = 0) runs between two of them.
         let at = Vec3::new(gx * CITY_SPACING, height / 2.0, gz * CITY_SPACING);
@@ -99,14 +92,8 @@ fn city(eye: Vec3, target: Vec3) -> RenderScene {
         far: 2000.0,
         ..Default::default()
     };
-    let sun = Vec3::new(0.5, 0.7, 0.3);
-    scene.lighting.light = DirectionalLight {
-        direction_to_light: sun,
-        intensity: 4.0,
-        max_shadow_distance: 300.0,
-        ..Default::default()
-    };
-    scene.lighting.environment.sky.sun_direction = sun;
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(0.5, 0.7, 0.3));
+    scene.lighting.light.max_shadow_distance = 300.0;
     scene
 }
 

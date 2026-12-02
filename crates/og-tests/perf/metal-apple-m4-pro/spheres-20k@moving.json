@@ -1,0 +1,10 @@
+{
+  "scene": "spheres-20k@moving",
+  "tier": "metal",
+  "adapter": "Apple M4 Pro",
+  "width": 1280,
+  "height": 720,
+  "frames_per_run": 100,
+  "runs_ms": [5.276, 5.285, 5.420, 5.450, 5.492, 5.586, 5.836],
+  "frame_ms": 5.276
+}

@@ -2,8 +2,8 @@
 //! physical lobes, an opted-out material and voxel models, with its
 //! outline's distance and flat shading as variants.
 
-use super::sets::cell_hash;
 use crate::registry::GfxScene;
+use crate::stage::textures::hash2;
 use glam::{Mat4, Vec3};
 use og_render::{
     Camera, ColorSpace, MaterialStyle, MeshData, RenderScene, StandardMaterial, shapes,
@@ -25,8 +25,8 @@ use og_render::{
 /// faces, every voxel step of the canopy, stay clean.
 pub(super) fn material(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    crate::lighting_scenes::market_square(&mut scene);
-    crate::lighting_scenes::wares(&mut scene, Vec3::new(-6.0, 0.0, 0.5), 0.6);
+    crate::stage::square::market_square(&mut scene);
+    crate::stage::square::wares(&mut scene, Vec3::new(-6.0, 0.0, 0.5), 0.6);
     crate::stage::kit::prop(&mut scene, "streetlamp").place(
         &mut scene,
         Vec3::new(-4.9, 0.0, -2.6),
@@ -47,7 +47,7 @@ pub(super) fn material(g: &mut GfxScene) -> Result<(), String> {
         outline_width: 2.0,
         ..Default::default()
     };
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(-0.5, 0.75, 0.45));
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(-0.5, 0.75, 0.45));
     scene.frame.camera = Camera {
         position: Vec3::new(0.4, 1.9, 6.2),
         target: Vec3::new(0.0, 1.2, 0.0),
@@ -74,13 +74,17 @@ fn booth(scene: &mut RenderScene) {
     }
     // The canvas behind the jelly, red and cream stripes, so its
     // refraction shows.
-    let stripes = scene.add_texture(crate::scenes::texture(128, ColorSpace::Srgb, |u, _| {
-        if (u * 8.0).fract() < 0.5 {
-            [196, 38, 34, 255]
-        } else {
-            [240, 228, 200, 255]
-        }
-    }));
+    let stripes = scene.add_texture(crate::stage::textures::texture(
+        128,
+        ColorSpace::Srgb,
+        |u, _| {
+            if (u * 8.0).fract() < 0.5 {
+                [196, 38, 34, 255]
+            } else {
+                [240, 228, 200, 255]
+            }
+        },
+    ));
     let panel_material = scene.add_standard_material(StandardMaterial {
         map: stripes.slot(),
         roughness: 0.8,
@@ -221,13 +225,13 @@ fn voxel_props(scene: &mut RenderScene) {
             }
             let dy = y as f32 - 9.5;
             let r = (dx * dx + dz * dz + dy * dy * 1.4).sqrt();
-            r < 4.3 - cell_hash(x, y, z) * 1.3
+            r < 4.3 - hash2(x, y, z as u32) * 1.3
         },
         |x, y, z| {
             if y < 6 {
                 [0.36, 0.2, 0.1, 1.0]
             } else {
-                let s = 0.75 + 0.25 * cell_hash(z, x, y);
+                let s = 0.75 + 0.25 * hash2(z, x, y as u32);
                 [0.2 * s, 0.5 * s, 0.18 * s, 1.0]
             }
         },
@@ -260,7 +264,7 @@ fn voxel_props(scene: &mut RenderScene) {
         0.4,
         |x, y, _| y <= 2 - x,
         |x, y, z| {
-            let s = 0.8 + 0.2 * cell_hash(x, y, z);
+            let s = 0.8 + 0.2 * hash2(x, y, z as u32);
             [0.75 * s, 0.68 * s, 0.6 * s, 1.0]
         },
     ));
@@ -350,7 +354,7 @@ pub(super) fn far_ground(g: &mut GfxScene) -> Result<(), String> {
     }
     let tower = scene.add_mesh(shapes::cuboid(Vec3::ONE));
     for k in 0..14 {
-        let h = |n: i32| crate::fx_scenes::hash2(k, n, 0x9e1);
+        let h = |n: i32| crate::stage::textures::hash2(k, n, 0x9e1);
         let (w, tall) = (20.0 + h(0) * 30.0, 40.0 + h(1) * 140.0);
         scene.add_instance(
             tower,

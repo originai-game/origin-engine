@@ -6,7 +6,7 @@
 //! and HDRP's mixed cached shadows: casters that stood still for
 //! [`QUIET_FRAMES`] frames are *static* and drawn into a layer once; the
 //! frame restores that and draws the *dynamic* casters over it (moving
-//! instances, swaying foliage, skinned casters, scattered copies, grass,
+//! instances, swaying foliage, skinned casters, swaying cover copies, grass,
 //! the clustered casters that sway). A static caster that appears, goes,
 //! starts or stops moving invalidates only the layers its sphere reaches
 //! (Unreal's per-primitive invalidation), and a layer whose view changed
@@ -30,9 +30,9 @@
 //!
 //! The rule: whatever a vertex shader moves without its instance's
 //! transform changing is dynamic. The skinned casters (joints and morph
-//! targets: morphed meshes draw only as skinned instances), scattered
-//! copies in [`crate::Wind`], og.Grass's shadow (the first cascade) and the
-//! clustered casters (the meshlet path's foliage sway among them) draw over
+//! targets: morphed meshes draw only as skinned instances), cover copies
+//! that sway (a still cover's chunks are static parts, as the terrain's),
+//! og.CoverBlades's shadow (the first cascade) and the clustered casters (the meshlet path's foliage sway among them) draw over
 //! every layer they reach, every frame; an instance batch is dynamic while
 //! [`deforms`] says so (foliage in a wind, a material shader). A new kind
 //! of vertex deformation joins one of the two.
@@ -130,18 +130,6 @@ impl Plan {
     /// ones.
     pub(crate) fn over_kept(&self) -> bool {
         self.overlay && !self.single()
-    }
-
-    /// The plan for a layer whose depth is not its value (a local
-    /// light's: `shadow_keep.rs`). Its static casters are saved in the
-    /// frame that draws them, while the depth buffer the layers share
-    /// still holds theirs: a layer that held them alone and now takes an
-    /// overlay draws them again.
-    pub(crate) fn with_own_depth(self) -> Plan {
-        Plan {
-            draw_static: self.draw_static || self.save,
-            ..self
-        }
     }
 
     /// Whether the frame reads or writes the layer's kept texture.
@@ -370,22 +358,15 @@ impl InstanceHashes {
     }
 }
 
-/// A layer's view: its shadow pass uniform's view, light and projection
-/// (not its clock: a material shader's batch is dynamic instead), the
-/// scene's origin and the map's side.
-pub(crate) fn view_key(
-    view_proj: &[[f32; 4]; 4],
-    light: [f32; 4],
-    paraboloid: [f32; 4],
-    origin: Vec3,
-    side: u32,
-) -> u64 {
+/// A layer's view: its shadow pass uniform's view and light (not its
+/// clock: a material shader's batch is dynamic instead), the scene's
+/// origin and the map's side.
+pub(crate) fn view_key(view_proj: &[[f32; 4]; 4], light: [f32; 4], origin: Vec3, side: u32) -> u64 {
     hash_words(
         view_proj
             .iter()
             .flatten()
             .chain(&light)
-            .chain(&paraboloid)
             .chain(&origin.to_array())
             .map(|v| v.to_bits())
             .chain([side]),

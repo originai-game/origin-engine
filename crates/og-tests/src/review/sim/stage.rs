@@ -3,27 +3,14 @@
 //! on.
 
 use crate::registry::GfxScene;
+use crate::stage::light::physical_light;
 use glam::Vec3;
-use og_render::{Background, Environment, ProceduralSky, RenderScene, StandardMaterial, day_night};
+use og_render::{PhysicalAtmosphere, RenderScene, StandardMaterial};
 
-/// An empty scene in the courtyard's afternoon light.
+/// An empty scene in the courtyard's afternoon light (half past three).
 pub(super) fn daylight() -> RenderScene {
     let mut scene = RenderScene::new();
-    let look = day_night(15.5, 35.0, 55.0);
-    scene.lighting.light = look.key();
-    scene.lighting.environment = Environment {
-        sky: ProceduralSky {
-            sun_direction: look.sun_direction,
-            sun_color: look.sun_color,
-            look: Some(look.sky),
-        },
-        intensity: look.ambient,
-        background: Background::Procedural {
-            sun_direction: look.sun_direction,
-            sun_color: look.sun_color,
-        },
-        ..Environment::default()
-    };
+    physical_light(&mut scene, 15.5, PhysicalAtmosphere::EARTH);
     scene
 }
 

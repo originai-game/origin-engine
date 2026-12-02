@@ -1,7 +1,7 @@
 //! `2d-text`: field (MSDF) text in the sprite batch.
 
 use crate::registry::GfxScene;
-use crate::scenes::load_font;
+use crate::stage::text::load_font;
 use glam::{Vec2, Vec3};
 use og_render::{Background, Camera, RenderScene, Text};
 

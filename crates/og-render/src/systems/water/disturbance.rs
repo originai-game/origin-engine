@@ -1,0 +1,623 @@
+//! The disturbance (`shaders/water_disturbance.wgsl`): a camera-centred
+//! square of dynamic waves (eWave, linear deep water solved per Fourier
+//! mode) over one body of water, stirred by what cuts it ([`WaterWakes`]:
+//! the bodies' footprints, drafts and motion) and drawn on top of the
+//! body's own waves with its foam ([`Stir`]): a clipmap's vertices are
+//! displaced by it, every surface's normal and foam take its slopes and
+//! foam, whatever its form, an og.WaterSurface's included. Picture only:
+//! the tick floats the bodies on its own waves.
+//!
+//! One square, over the first body cut this frame whose `disturbance` is
+//! above 0 (or, with none cut, the one it ran over last frame while its
+//! waves fade): its waves are a picture near the camera, and two stirred
+//! bodies in one view are rare. Its side is `WaterQuality::disturbance`
+//! points of [`CELL`]; a body nothing cuts costs nothing, the square being
+//! made with the first cut and at rest once its waves are gone.
+//!
+//! It steps once per tick of the wakes, never by the wall clock: a frame
+//! steps the ticks the world took since the last; a world that went back,
+//! was restored or jumped further starts from calm water. The square
+//! follows the camera in whole cells, moving its state with it at the next
+//! step. Without compute (the GL tier) there is none.
+
+use super::body::{WaterBody, WaterCut, WaterWakes};
+use crate::fields::window;
+use glam::{DVec2, IVec2, Vec2, Vec3};
+
+/// The square's cell (m): the Kelvin wake of a hull at 5 m/s (16 m waves)
+/// at 32 cells a wavelength.
+const CELL: f32 = 0.5;
+/// The hulls one tick stirs it with at most.
+const MAX_CUTS: usize = 64;
+/// One uniform slot (the dynamic offset's alignment).
+const SLOT: u64 = 256;
+/// The waves' own damping (1/s): a wake fades over some 15 s.
+const DAMPING: f32 = 0.07;
+/// The deepest dent a hull presses (m), and the highest crest drawn.
+const MAX_DRAFT: f32 = 1.5;
+const CREST: f32 = 1.2;
+/// How long its foam takes to thin to half (s).
+const FOAM_HALF_LIFE: f32 = 2.0;
+/// The fraction of the square over which the waves fade out at its edge.
+const EDGE_FADE: f32 = 0.15;
+/// How long after the last cut the square is at rest (s): [`DAMPING`] has
+/// taken the highest crest under a millimetre, so it is not stepped or
+/// drawn until something cuts the water again.
+const QUIET: f32 = 120.0;
+
+/// The state's format: (height, vertical velocity, foam, the hulls' dent).
+const STATE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
+/// What the surfaces draw: (height, its slopes along x and z, foam),
+/// filterable.
+const OUT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+const WGSL: &str = wgsl_library!("fft.wgsl", "water_disturbance.wgsl");
+
+/// The module for a square of `side` points: its size prepended to the
+/// library, fft.wgsl and water_disturbance.wgsl.
+fn source(side: u32) -> String {
+    format!(
+        "const N: u32 = {side}u;\nconst LOGN: u32 = {}u;\nconst HALF: u32 = {}u;\n{WGSL}",
+        side.trailing_zeros(),
+        side / 2
+    )
+}
+
+/// The disturbance's own modules for [`crate::shader_sources`]: its
+/// compute at the largest square.
+pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
+    add("water disturbance", source(256));
+}
+
+/// `Params` in water_disturbance.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Params {
+    size: [f32; 4],
+    shift: [f32; 4],
+    centre: [f32; 4],
+    foam: [f32; 4],
+}
+
+/// `Cut` in water_disturbance.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct CutGpu {
+    frame: [f32; 4],
+    extra: [f32; 4],
+}
+
+/// What [`Disturbance::prepare`] reads of a frame.
+pub(crate) struct DisturbFrame<'a> {
+    pub bodies: &'a [WaterBody],
+    /// The square's points along its side (`WaterQuality::disturbance`; 0:
+    /// none).
+    pub side: u32,
+    /// The eye (frame coordinates).
+    pub eye: Vec3,
+    /// Where the frame's origin lies in the absolute world.
+    pub origin: Vec3,
+}
+
+/// The disturbance a frame's body draws: its texture (water binding 7:
+/// height, its slopes along x and z, foam; not scaled by the body's
+/// `disturbance`, which the surface applies), the square's centre (frame
+/// xz) and side (m).
+pub(crate) struct Stir {
+    pub body: usize,
+    pub view: wgpu::TextureView,
+    pub centre: Vec2,
+    pub side: f32,
+}
+
+/// See the module documentation.
+pub(crate) struct Disturbance {
+    compute: bool,
+    grid: Option<Grid>,
+    /// The body the square ran over last frame.
+    held: Option<usize>,
+}
+
+impl Disturbance {
+    /// The disturbance of a device with compute or without (none).
+    pub fn new(compute: bool) -> Self {
+        Disturbance {
+            compute,
+            grid: None,
+            held: None,
+        }
+    }
+
+    /// Plans the square's steps over [`stirred`]'s body to its tick, for
+    /// [`Disturbance::encode`], and gives what that body draws: none
+    /// without compute, with no square, without such a body, or once its
+    /// waves are gone.
+    pub fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &DisturbFrame<'_>,
+    ) -> Option<Stir> {
+        let held = self.held.take();
+        if !self.compute || frame.side == 0 {
+            self.grid = None;
+            return None;
+        }
+        let side = frame.side.clamp(64, 256).next_power_of_two();
+        let (index, body, wakes) = stirred(frame.bodies, held)?;
+        if self.grid.as_ref().is_none_or(|g| g.side != side) {
+            self.grid = Some(Grid::new(device, side));
+        }
+        let grid = self.grid.as_mut().expect("made above");
+        if held.is_some_and(|h| h != index) {
+            grid.rest();
+        }
+        let world = |v: Vec3| DVec2::new(f64::from(v.x), f64::from(v.z));
+        let at = body.transform.w_axis;
+        let origin = world(frame.origin);
+        let drawn = grid.update(
+            queue,
+            wakes,
+            world(frame.eye) + origin,
+            Vec2::new(at.x, at.z),
+            origin,
+        );
+        drawn.then(|| {
+            self.held = Some(index);
+            Stir {
+                body: index,
+                view: grid.view.clone(),
+                centre: grid.centre(origin),
+                side: side as f32 * CELL,
+            }
+        })
+    }
+
+    /// Records the steps [`Disturbance::prepare`] planned, before any pass
+    /// that draws the water or steps the foam: nothing without them.
+    pub fn encode(&mut self, encoder: &mut crate::Encoder) {
+        if let Some(g) = self.grid.as_mut() {
+            g.encode(encoder);
+        }
+    }
+}
+
+/// The body the square runs over this frame: the first with something to
+/// draw (`disturbance` above 0) that a body cuts now; with none cut, the
+/// one that `held` it last frame, whose waves are still fading.
+fn stirred(bodies: &[WaterBody], held: Option<usize>) -> Option<(usize, &WaterBody, &WaterWakes)> {
+    let mut drawn = bodies.iter().enumerate().filter_map(|(i, b)| {
+        let wakes = b.wakes.as_deref()?;
+        (b.disturbance > 0.0).then_some((i, b, wakes))
+    });
+    let cut = |w: &WaterWakes| w.ticks.iter().any(|(_, cuts)| !cuts.is_empty());
+    drawn
+        .clone()
+        .find(|(_, _, w)| cut(w))
+        .or_else(|| drawn.find(|(i, ..)| Some(*i) == held))
+}
+
+/// What a frame steps: each new tick's cuts with the tick before's.
+struct Plan<'a> {
+    reset: bool,
+    steps: Vec<(Option<&'a [WaterCut]>, &'a [WaterCut])>,
+}
+
+/// The ticks of `wakes` after `at` (the epoch and tick last stepped): all
+/// of them when they follow it, else none and a reset (a new epoch, a world
+/// that went back, or more ticks than the wakes keep).
+fn plan(at: Option<(u64, u64)>, wakes: &WaterWakes) -> Plan<'_> {
+    let calm = Plan {
+        reset: true,
+        steps: Vec::new(),
+    };
+    let Some((epoch, last)) = at else {
+        return calm;
+    };
+    let Some(&(newest, _)) = wakes.ticks.last() else {
+        return calm;
+    };
+    if epoch != wakes.epoch || newest < last {
+        return calm;
+    }
+    if newest == last {
+        return Plan {
+            reset: false,
+            steps: Vec::new(),
+        };
+    }
+    // The tick last stepped must still be in the window, so every tick
+    // after it is.
+    let Some(from) = wakes.ticks.iter().position(|(t, _)| *t == last) else {
+        return calm;
+    };
+    let steps = (from + 1..wakes.ticks.len())
+        .map(|i| {
+            (
+                Some(wakes.ticks[i - 1].1.as_slice()),
+                wakes.ticks[i].1.as_slice(),
+            )
+        })
+        .collect();
+    Plan {
+        reset: false,
+        steps,
+    }
+}
+
+/// The seconds since a body last cut the water, `quiet` of them before
+/// these `steps` of `dt` each.
+fn unstirred(quiet: f32, steps: &[(Option<&[WaterCut]>, &[WaterCut])], dt: f32) -> f32 {
+    steps.iter().fold(
+        quiet,
+        |q, (_, now)| {
+            if now.is_empty() { q + dt } else { 0.0 }
+        },
+    )
+}
+
+/// The hulls of `now` as the shader reads them, at `at` (the body's
+/// centre, frame xz): each one's speed from where it was the tick `before`.
+fn cuts_gpu(before: Option<&[WaterCut]>, now: &[WaterCut], at: Vec2, dt: f32) -> Vec<CutGpu> {
+    now.iter()
+        .take(MAX_CUTS)
+        .map(|c| {
+            let speed = before
+                .and_then(|b| b.iter().find(|p| p.entity == c.entity))
+                .map_or(0.0, |p| (c.centre - p.centre).length() / dt.max(1e-6));
+            let centre = at + c.centre;
+            CutGpu {
+                frame: [centre.x, centre.y, c.axis.x, c.axis.y],
+                extra: [c.half.x, c.half.y, c.depth.clamp(0.0, MAX_DRAFT), speed],
+            }
+        })
+        .collect()
+}
+
+/// What [`Grid::encode`] records of a frame [`Grid::update`] planned.
+struct Pending {
+    /// Both states are set calm first.
+    calm: bool,
+    /// The ticks stepped, each from its own slot of the uniform.
+    steps: usize,
+}
+
+/// The square on the GPU: its pipelines, its two states and the spectrum
+/// between its passes, what the surfaces read, and where it lies.
+struct Grid {
+    side: u32,
+    press: wgpu::ComputePipeline,
+    rows: wgpu::ComputePipeline,
+    columns: wgpu::ComputePipeline,
+    unrows: wgpu::ComputePipeline,
+    compose: wgpu::ComputePipeline,
+    calm: wgpu::ComputePipeline,
+    /// `groups[0]` reads state A and writes B, `groups[1]` the other way.
+    groups: [wgpu::BindGroup; 2],
+    view: wgpu::TextureView,
+    uniform: wgpu::Buffer,
+    cuts: wgpu::Buffer,
+    /// The wakes' epoch and the last tick stepped.
+    at: Option<(u64, u64)>,
+    /// The square's centre cell (absolute world cells: its centre is
+    /// `cell * CELL`).
+    cell: Option<IVec2>,
+    /// Whether both states were set calm since the last reset.
+    cleared: bool,
+    /// The seconds stepped since a body last cut the water.
+    quiet: f32,
+    pending: Option<Pending>,
+}
+
+fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty,
+        count: None,
+    };
+    let storage = |read_only| wgpu::BindingType::Buffer {
+        ty: wgpu::BufferBindingType::Storage { read_only },
+        has_dynamic_offset: false,
+        min_binding_size: None,
+    };
+    let store = |format| wgpu::BindingType::StorageTexture {
+        access: wgpu::StorageTextureAccess::WriteOnly,
+        format,
+        view_dimension: wgpu::TextureViewDimension::D2,
+    };
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("water disturbance"),
+        entries: &[
+            entry(
+                0,
+                wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: true,
+                    min_binding_size: wgpu::BufferSize::new(std::mem::size_of::<Params>() as u64),
+                },
+            ),
+            entry(
+                1,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ),
+            entry(2, store(STATE_FORMAT)),
+            entry(3, storage(true)),
+            entry(4, storage(false)),
+            entry(5, store(OUT_FORMAT)),
+        ],
+    })
+}
+
+impl Grid {
+    fn new(device: &wgpu::Device, side: u32) -> Grid {
+        let layout = layout(device);
+        let module = crate::gpu::shader_module(
+            device,
+            wgpu::ShaderModuleDescriptor {
+                label: Some("water disturbance"),
+                source: wgpu::ShaderSource::Wgsl(source(side).into()),
+            },
+        );
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("water disturbance"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = |entry| {
+            crate::traffic::create_compute_pipeline(
+                device,
+                &wgpu::ComputePipelineDescriptor {
+                    label: Some("water disturbance"),
+                    layout: Some(&pl),
+                    module: &module,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    cache: crate::pipeline_cache::of(device).as_ref(),
+                },
+            )
+        };
+        let texture = |format| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("water disturbance"),
+                size: wgpu::Extent3d {
+                    width: side,
+                    height: side,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        let states = [texture(STATE_FORMAT), texture(STATE_FORMAT)]
+            .map(|t| t.create_view(&Default::default()));
+        let view = texture(OUT_FORMAT).create_view(&Default::default());
+        let spectrum = crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("water disturbance spectrum"),
+                size: 16 * u64::from(side * side),
+                usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            },
+        );
+        let uniform = crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("water disturbance"),
+                size: SLOT * (super::body::WAKE_TICKS as u64 + 1),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        );
+        let cuts = crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("water disturbance cuts"),
+                size: (std::mem::size_of::<CutGpu>() * MAX_CUTS * super::body::WAKE_TICKS) as u64,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        );
+        let group = |from: usize| {
+            let tex = wgpu::BindingResource::TextureView;
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("water disturbance"),
+                layout: &layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &uniform,
+                            offset: 0,
+                            size: wgpu::BufferSize::new(std::mem::size_of::<Params>() as u64),
+                        }),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: tex(&states[from]),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: tex(&states[1 - from]),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: cuts.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: spectrum.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: tex(&view),
+                    },
+                ],
+            })
+        };
+        Grid {
+            side,
+            press: pipeline("press"),
+            rows: pipeline("rows"),
+            columns: pipeline("columns"),
+            unrows: pipeline("unrows"),
+            compose: pipeline("compose"),
+            calm: pipeline("calm"),
+            groups: [group(0), group(1)],
+            view,
+            uniform,
+            cuts,
+            at: None,
+            cell: None,
+            cleared: false,
+            quiet: 0.0,
+            pending: None,
+        }
+    }
+
+    /// Calm water again, wherever the camera is next: for another body, or
+    /// one left alone for [`QUIET`].
+    fn rest(&mut self) {
+        self.at = None;
+        self.cell = None;
+        self.cleared = false;
+        self.quiet = 0.0;
+        self.pending = None;
+    }
+
+    /// The square's centre in the frame (xz) at the scene's `origin`
+    /// (absolute world xz).
+    fn centre(&self, origin: DVec2) -> Vec2 {
+        window::corner_from(self.cell.unwrap_or_default(), f64::from(CELL), origin)
+    }
+
+    /// Plans the steps of the ticks of `wakes` since the last frame and
+    /// writes their uniforms, for [`Grid::encode`] to record, the square
+    /// moved to `eye` (absolute world xz) at the first; `at` is the body's
+    /// centre (frame xz) and `origin` the frame's (absolute world xz).
+    /// False, with nothing planned and the square at rest, once nothing has
+    /// cut the water for [`QUIET`]: there is nothing left to draw.
+    fn update(
+        &mut self,
+        queue: &wgpu::Queue,
+        wakes: &WaterWakes,
+        eye: DVec2,
+        at: Vec2,
+        origin: DVec2,
+    ) -> bool {
+        let ticks = plan(self.at, wakes);
+        if ticks.reset {
+            self.cleared = false;
+        }
+        self.at = wakes.ticks.last().map(|(t, _)| (wakes.epoch, *t));
+        self.quiet = unstirred(self.quiet, &ticks.steps, wakes.dt);
+        if self.quiet > QUIET {
+            self.rest();
+            return false;
+        }
+        let target = window::camera_cell(eye, f64::from(CELL));
+        // The cells the square moves at the first step (none without one:
+        // it stays where the state is until the next).
+        let mut shift = match self.cell {
+            Some(c) if !ticks.steps.is_empty() => target - c,
+            Some(_) => IVec2::ZERO,
+            None => {
+                self.cell = Some(target);
+                IVec2::ZERO
+            }
+        };
+        if shift.abs().max_element() >= self.side as i32 {
+            self.cleared = false;
+            shift = IVec2::ZERO;
+        }
+        if !ticks.steps.is_empty() {
+            self.cell = Some(target);
+        }
+        let dt = wakes.dt.max(1e-6);
+        let centre = self.centre(origin);
+        let base = Params {
+            size: [self.side as f32, CELL, dt, DAMPING],
+            shift: [0.0; 4],
+            centre: [centre.x, centre.y, 0.5f32.powf(dt / FOAM_HALF_LIFE), 0.0],
+            foam: [0.08, EDGE_FADE, 0.05, CREST],
+        };
+        let mut params: Vec<u8> = Vec::new();
+        let mut cuts: Vec<CutGpu> = Vec::new();
+        for (k, (before, now)) in ticks.steps.iter().enumerate() {
+            let first = cuts.len();
+            cuts.extend(cuts_gpu(*before, now, at, dt));
+            let moved = if k == 0 { shift } else { IVec2::ZERO };
+            let p = Params {
+                shift: [
+                    moved.x as f32,
+                    moved.y as f32,
+                    first as f32,
+                    (cuts.len() - first) as f32,
+                ],
+                ..base
+            };
+            params.extend_from_slice(bytemuck::bytes_of(&p));
+            params.resize(params.len().next_multiple_of(SLOT as usize), 0);
+        }
+        // The compose step's slot (no cuts).
+        params.extend_from_slice(bytemuck::bytes_of(&base));
+        crate::traffic::write_buffer(queue, &self.uniform, 0, &params);
+        if !cuts.is_empty() {
+            crate::traffic::write_buffer(queue, &self.cuts, 0, bytemuck::cast_slice(&cuts));
+        }
+        // A frame planned and never recorded keeps its calm.
+        let calm = !std::mem::replace(&mut self.cleared, true)
+            || self.pending.as_ref().is_some_and(|p| p.calm);
+        self.pending = Some(Pending {
+            calm,
+            steps: ticks.steps.len(),
+        });
+        true
+    }
+
+    /// Records the steps [`Grid::update`] planned: nothing without them.
+    fn encode(&mut self, encoder: &mut crate::Encoder) {
+        let Some(planned) = self.pending.take() else {
+            return;
+        };
+        let groups = self.side.div_ceil(8);
+        let compose = (planned.steps as u64 * SLOT) as u32;
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("water disturbance"),
+            timestamp_writes: None,
+        });
+        if planned.calm {
+            pass.set_pipeline(&self.calm);
+            for group in &self.groups {
+                pass.set_bind_group(0, group, &[compose]);
+                pass.dispatch_workgroups(groups, groups, 1);
+            }
+        }
+        for k in 0..planned.steps {
+            let slot = (k as u64 * SLOT) as u32;
+            pass.set_bind_group(0, &self.groups[0], &[slot]);
+            pass.set_pipeline(&self.press);
+            pass.dispatch_workgroups(groups, groups, 1);
+            pass.set_bind_group(0, &self.groups[1], &[slot]);
+            pass.set_pipeline(&self.rows);
+            pass.dispatch_workgroups(self.side, 1, 1);
+            pass.set_pipeline(&self.columns);
+            pass.dispatch_workgroups(self.side, 1, 1);
+            pass.set_pipeline(&self.unrows);
+            pass.dispatch_workgroups(self.side, 1, 1);
+        }
+        pass.set_bind_group(0, &self.groups[0], &[compose]);
+        pass.set_pipeline(&self.compose);
+        pass.dispatch_workgroups(groups, groups, 1);
+    }
+}

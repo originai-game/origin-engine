@@ -18,6 +18,7 @@ impl Renderer {
             ao,
             scene.sprite.lighting_2d.is_some(),
             reflection,
+            self.world.cover_field.revision(),
         );
         if self.lights.fx_groups.as_ref().map(|g| g.key) != Some(fx_key) {
             // `Renderer::decal_atlas_view`, borrowing only the lights.
@@ -41,6 +42,7 @@ impl Renderer {
                     sampler: &self.trilinear_sampler,
                     records: &self.lights.decal_buffers,
                     trample: &self.world.trample.view,
+                    cover: &self.world.cover_field,
                 },
             );
             // This frame's planar reflection, for the material shaders that

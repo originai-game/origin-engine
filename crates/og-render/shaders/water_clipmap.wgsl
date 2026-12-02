@@ -8,13 +8,11 @@
 // The clipmap's displacement per grid point: layer 2 l the level l's now, 2 l + 1 a frame earlier (rgba32float).
 @group(1) @binding(11) var clip_grid: texture_2d_array<f32>;
 
-// A vertex of the clipmap: its rest point (frame xz), its displacement now and a frame earlier, and whether it is
-// left out (never: the indices draw no cell twice and none in a hole).
+// A vertex of the clipmap: its rest point (frame xz) and its displacement now and a frame earlier.
 struct ClipVertex {
   rest: vec2<f32>,
   d: vec3<f32>,
   d_prev: vec3<f32>,
-  skip: bool,
 };
 
 fn clip_vertex(vi: u32) -> ClipVertex {
@@ -22,7 +20,6 @@ fn clip_vertex(vi: u32) -> ClipVertex {
   let s = u32(water.waves.clip.y);
   let per = (s + 1u) * (s + 1u);
   var o: ClipVertex;
-  o.skip = false;
   if (vi < levels * per) {
     let level = vi / per;
     let r = vi % per;

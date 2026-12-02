@@ -7,7 +7,7 @@
 
 use super::overlay::{H, W, gradient, overlay_scene, rect, rgb, shape, solid};
 use crate::registry::GfxScene;
-use crate::scenes::TestFont;
+use crate::stage::text::TestFont;
 use og_core::glam::{Vec2, Vec3};
 use og_render::{
     Overlay, Text, UiCorner, UiElevation, UiGeometry, UiGlassFallback, UiGlassStyle, UiGlassWeight,
@@ -466,7 +466,7 @@ fn busy_backdrop(o: &mut Overlay, font: &TestFont) {
 fn glass_scene(which: GlassScene) -> Result<og_render::RenderScene, String> {
     let mut err = None;
     let scene = overlay_scene(|scene, o| {
-        let font = match crate::scenes::load_font(scene) {
+        let font = match crate::stage::text::load_font(scene) {
             Ok(f) => f,
             Err(e) => {
                 err = Some(e);

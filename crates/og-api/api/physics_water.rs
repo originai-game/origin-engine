@@ -1,6 +1,6 @@
 #![og::part(physics)]
 
-/// 3D height-field water centred on the entity at its rest level. Waves travel at waveSpeed with CFL substeps; moving hulls raise wakes. Finite-depth volumes merge by the highest enclosing level. og.Water on the same entity draws its heights.
+/// 3D height-field water centred on the entity at its rest level. Waves travel at waveSpeed with CFL substeps; moving hulls raise wakes. Finite-depth volumes merge by the highest enclosing level. An og.Water on the same entity (a rectangular og.Lake) draws its heights.
 #[og::component]
 pub struct WaterSurface {
     /// Grid points along each side.
@@ -177,12 +177,12 @@ pub struct WaterPoint {
     pub normal: Vector3,
 }
 
-/// The highest water volume enclosing the world point, between its surface and depth below it: its entity, surface height, submerged depth, motion and slope. Null above, below or outside all volumes. Inside a system reads og.Water and og.Transform.
+/// The highest water volume enclosing the world point, between its surface and depth below it: its entity, surface height, submerged depth, motion and slope. Null above, below or outside all volumes. Inside a system reads og.Water, its form (og.Sea, og.Lake, og.River, og.TerrainWater), og.Transform and, for an og.Sea blowing with it, og.Wind.
 #[og::aliases(
     "is underwater, water depth, in water, swimming, water current, flow velocity, wave normal, water at point"
 )]
 #[og::returns(
-    "Null over no water. An og.Water drawn over a mesh (`geometry`) is water only over its triangles, still, at their height."
+    "Null over no water. An og.Lake over a mesh (`geometry`) is water only over its triangles, still, at their height."
 )]
 pub fn water(
     /// The world.
@@ -192,7 +192,7 @@ pub fn water(
 ) -> Result<Option<WaterPoint>> {
 }
 
-/// The water's surface at a point (world y), as it is drawn: an og.Water's level, with its sea's waves (og.Water.wind) or its river's course at this tick, plus the waves bodies raised on an og.WaterSurface or og.WaterLine (at `x`; `z` ignored) as the last step left them. For boats that bob and spray that starts on the surface.
+/// The water's surface at a point (world y), as it is drawn: an og.Water's level, with its og.Sea's waves or its og.River's course at this tick, plus the waves bodies raised on an og.WaterSurface or og.WaterLine (at `x`; `z` ignored) as the last step left them. For boats that bob and spray that starts on the surface.
 #[og::returns("Refused for an entity without water; outside the water, its rest level.")]
 pub fn waterHeight(
     /// The world.

@@ -252,7 +252,7 @@ pub fn check_built_against(
     // Frame by frame, as every reference harness here: a tier without its
     // own reference for this scene is judged against the recording tier's
     // and says so (docs/ci.md §Reference frames), so a scene recorded on the
-    // GPU host is held on the other tiers without a frame of their own.
+    // recording tier is held on the other tiers without a frame of their own.
     let recorded = reference_path(RECORDING_TIER, reference_scene);
     let reference = if own.exists() || !recorded.exists() {
         own.clone()

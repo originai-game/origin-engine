@@ -1,14 +1,13 @@
 //! Local lights' shadows: point and spot shadows at night, their storage
-//! (cube faces or two paraboloids), and the budget of shadowed lights.
+//! (cube faces), and the budget of shadowed lights.
 
-use crate::lighting_scenes::night;
 use crate::registry::GfxScene;
-use crate::shadow_scenes::{court, light_toro, toro};
+use crate::stage::court::{court, light_toro, toro};
 use crate::stage::kit;
+use crate::stage::light::night;
 use glam::{Mat4, Vec3};
 use og_render::{
-    Background, Camera, Environment, LightDesc, LightKind, Material, PointShadows, RenderScene,
-    shapes,
+    Background, Camera, Environment, LightDesc, LightKind, Material, RenderScene, shapes,
 };
 
 /// `point-spot-lights`: seven point and spot lights at night over a
@@ -20,7 +19,7 @@ use og_render::{
 /// magenta, and a cyan spot from the right). Night: no sun, a faint sky.
 pub(super) fn point_spot_lights(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    crate::scenes::ground(&mut scene, 30.0, 0.5, 0.7);
+    crate::stage::ground::ground(&mut scene, 30.0, 0.5, 0.7);
     let pillar = scene.add_mesh(shapes::cuboid(Vec3::new(0.6, 3.0, 0.6)));
     let sphere = scene.add_mesh(shapes::sphere(32, 24));
     let white = scene.add_material(Material {
@@ -125,15 +124,6 @@ pub(super) fn point_spot_lights(g: &mut GfxScene) -> Result<(), String> {
         ..Default::default()
     };
     g.scene = scene;
-    Ok(())
-}
-
-/// A point light's shadow in two paraboloid hemispheres instead of six
-/// cube faces (`PointShadows::Paraboloid`): `point-spot-lights@paraboloid`
-/// (its one path, held to a frame) and `shadows-local-8@paraboloid` (its
-/// cost at eight shadowed lights).
-pub(super) fn paraboloid(g: &mut GfxScene) -> Result<(), String> {
-    g.desc.point_shadows = PointShadows::Paraboloid;
     Ok(())
 }
 

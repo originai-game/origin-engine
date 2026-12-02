@@ -1,16 +1,21 @@
-//! The grass's generate pass and its draws.
+//! The grass's fill and args passes and its draws.
 
 use super::*;
 use crate::gpu::bundle::Encode;
 
 impl GrassRenderer {
-    /// Generates this frame's blades (before every pass that draws them).
+    /// Fills this frame's new chunks and writes the draws' arguments
+    /// (before every pass that draws them).
     pub(crate) fn encode(
         &self,
         encoder: &mut crate::Encoder,
         frame: &GrassFrame,
         terrain_draws: &[impl GroundDraw],
     ) {
+        let Some([evaluate, scan, compact, args]) = self.fill.as_ref().and_then(|f| f.ready())
+        else {
+            return;
+        };
         if frame.fields.is_empty() {
             return;
         }
@@ -19,19 +24,23 @@ impl GrassRenderer {
             timestamp_writes: None,
         });
         for field in &frame.fields {
-            let Some([evaluate, scan, compact]) = self.generate.as_ref().map(|g| g.wait()) else {
-                continue;
-            };
             let f = &self.fields[field.slot];
-            pass.set_bind_group(0, &f.gen_group, &[]);
-            pass.set_bind_group(1, terrain_draws[field.terrain_draw].group(), &[0]);
-            pass.set_bind_group(2, &field.maps, &[]);
-            pass.set_pipeline(evaluate);
-            pass.dispatch_workgroups(field.slices, 1, 1);
-            pass.set_pipeline(scan);
-            pass.dispatch_workgroups(1, 1, 1);
-            pass.set_pipeline(compact);
-            pass.dispatch_workgroups(field.slices, 1, 1);
+            if field.jobs > 0 {
+                pass.set_bind_group(0, &f.fill_group, &[]);
+                pass.set_bind_group(1, terrain_draws[field.terrain_draw].group(), &[0]);
+                pass.set_bind_group(2, &field.maps, &[]);
+                pass.set_pipeline(evaluate);
+                pass.dispatch_workgroups(field.slices, 1, 1);
+                pass.set_pipeline(scan);
+                pass.dispatch_workgroups(field.jobs, 1, 1);
+                pass.set_pipeline(compact);
+                pass.dispatch_workgroups(field.slices, 1, 1);
+            }
+            if !field.draws.is_empty() {
+                pass.set_bind_group(0, &f.args_group, &[]);
+                pass.set_pipeline(args);
+                pass.dispatch_workgroups((field.draws.len() as u32).div_ceil(64), 1, 1);
+            }
         }
     }
 
@@ -65,13 +74,13 @@ impl GrassRenderer {
                 pass.set_bind_group(2, fx, &[]);
             }
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-            for l in 0..3usize {
+            for (i, &l) in field.draws.iter().enumerate() {
                 // A level none of whose blades shades what the pass holds
                 // (a near cascade's: only its vertices would be spent).
-                if l > 0 && field.shades_from[l - 1] > reach {
+                if l > 0 && field.shades_from[l as usize - 1] > reach {
                     continue;
                 }
-                pass.draw_indexed_indirect(&f.draws, l as u64 * 20);
+                pass.draw_indexed_indirect(&f.args, i as u64 * 20);
                 draws += 1;
             }
         }

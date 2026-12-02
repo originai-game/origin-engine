@@ -59,7 +59,7 @@ impl WaterShape {
         match self {
             WaterShape::Plane { .. } | WaterShape::River(_) | WaterShape::Mesh(_) => 0.0,
             WaterShape::Sea { ocean, shore, .. } => {
-                let trains = shore.as_ref().map_or(0.0, |(_, t)| t.amplitude);
+                let trains = shore.as_ref().map_or(0.0, |(_, t)| t.reach());
                 ocean.waves.iter().map(|w| w.amplitude).sum::<f32>() + trains
             }
         }

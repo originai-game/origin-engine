@@ -38,6 +38,9 @@ use pass_view::{ViewBindIn, ViewIn, ViewPass};
 mod pass_prepass;
 use pass_prepass::{PrepassPass, PrepassPlan};
 
+mod pass_water;
+use pass_water::{WaterPrepassPass, WaterPrepassPlan};
+
 mod pass_reflection;
 use pass_reflection::{ReflectionBindIn, ReflectionIn, ReflectionPass};
 
@@ -160,34 +163,27 @@ mod frame_stages;
 use frame_stages::Stages;
 mod setup;
 
-/// A shadow pass into one layer, cleared (depth 1, and distance / range 1:
-/// nothing nearer), its depth kept for a copy after it or not.
+/// A shadow pass's target: one layer of the shadow atlas (or the ground's
+/// height map), depth alone. A whole view (a cascade's, a map's) clears
+/// its layer; a local light's tile loads it (other lights' tiles share
+/// it) and clears its own square first (shadow_keep.rs `clear`).
 fn shadow_target<'e>(
     encoder: &'e mut crate::Encoder,
-    color: &wgpu::TextureView,
-    depth: &wgpu::TextureView,
-    keep_depth: bool,
+    layer: &wgpu::TextureView,
+    whole: bool,
 ) -> wgpu::RenderPass<'e> {
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("shadow"),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: color,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
-                store: wgpu::StoreOp::Store,
-            },
-        })],
+        color_attachments: &[],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-            view: depth,
+            view: layer,
             depth_ops: Some(wgpu::Operations {
-                load: wgpu::LoadOp::Clear(1.0),
-                store: if keep_depth {
-                    wgpu::StoreOp::Store
+                load: if whole {
+                    wgpu::LoadOp::Clear(1.0)
                 } else {
-                    wgpu::StoreOp::Discard
+                    wgpu::LoadOp::Load
                 },
+                store: wgpu::StoreOp::Store,
             }),
             stencil_ops: None,
         }),
@@ -195,23 +191,6 @@ fn shadow_target<'e>(
         occlusion_query_set: None,
         multiview_mask: None,
     })
-}
-
-/// A local shadow face's projection words (`ShadowPassUniform::paraboloid`):
-/// x is 0 for flat projection, +1 for the hemisphere below the light and -1
-/// above; y carries the dither turn (`turn % 64`).
-fn local_paraboloid(paraboloid: bool, face: usize, side: u32, dither: u32) -> [f32; 4] {
-    let turn = (dither % 64) as f32;
-    if paraboloid {
-        [
-            if face == 0 { 1.0 } else { -1.0 },
-            turn,
-            side as f32,
-            shadows::PARABOLOID_SCALE,
-        ]
-    } else {
-        [0.0, turn, 0.0, 0.0]
-    }
 }
 
 /// Contact shadows (contact.wgsl, `FxPost::contact` row 3):

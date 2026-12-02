@@ -1,0 +1,253 @@
+// A step of the foam field (foam/field.rs): every texel of every level, a fixed step of the tick's time on. The levels
+// are squares of texels about the camera, addressed toroidally over the absolute world (a texel holds the one point of
+// its window its index is congruent to), each texel:
+//
+// - r: how much foam lies there (0..1.5; the dense cover, its bubbles bursting with a time constant of 4.5 s),
+// - g: its age (s) times its film, so a filtered read weighs each texel's age by the foam it holds,
+// - b: the film it leaves (lace: the thin, long-lived sheet of a whitecap whose bubbles have burst, τ 10 s; Monahan and
+//   Lu 1990's stage B, Dupuy and Bruneton 2012 keep the same two),
+// - a: how far the windrows have drawn the surface in since the foam was laid (0..4).
+//
+// A step carries the field back along the surface's velocity (semi-Lagrangian): a river's or a fall's outflow (the
+// sources' raster, water_foam_sources.wgsl), the wind's drift (3 % of its speed) and the waves' Stokes drift, and
+// Langmuir circulation's windrows (Langmuir 1938; Thorpe 2004): cells some ten and thirty metres across the wind and
+// several times longer along it, at random, drawing the surface in along their lines of convergence at about 1 % of
+// the wind, so the foam they carry is compressed into streaks along the wind wherever their lines meander. What it
+// carries decays and is joined by what the sources lay this step: the sea's whitecaps (its waves' Jacobian at the
+// step's time, as water_waves.wgsl draws it, under the level of the texel's own resolution: water_foam.wgsl), the shore
+// trains' surf where they break and their swash's front on the beach, the rivers' white water, the falls' impacts, the
+// disturbance's foam and the rain's small spots. A texel the camera's window newly takes in starts from the coarser
+// level's history. Prepended by the library, water_waves.wgsl and water_foam.wgsl.
+
+struct FoamStep {
+  // Per level: the camera's texel now (xy) and at the last step (zw), absolute (the world's xz over the texel; the
+  // last far away after a restart, so nothing carries over).
+  snap: array<vec4<i32>, 2>,
+  // Per level: xy the frame xz of texel snap.xy's corner, z its texel (m), w the deviation of the Jacobian its texels
+  // resolve.
+  base: array<vec4<f32>, 2>,
+  // Per level: the windrows' cells at its window's first texel, in their noise's lattice (folded over its period):
+  // xy the finer cells' (along, across the wind), zw the coarser's.
+  cells: array<vec4<f32>, 2>,
+  // The cells: x the finer's spacing across the wind (m), y the coarser's, z how many times longer than wide they
+  // are, w their noise's period (lattice cells).
+  rows: vec4<f32>,
+  // x: the step (s), y: the waves' field's weight (the field is the frame's: it fades for steps far back), z: the
+  // rain (0..1), w: how fast the windrows draw the surface in (m/s).
+  clock: vec4<f32>,
+  // xy: the sea's surface drift (the wind's and the waves' Stokes drift, m/s, frame xz), zw: the inland waters' (the
+  // wind's).
+  drift: vec4<f32>,
+  // xy: the wind's direction (unit, frame xz), z: 1 with a sea, w: 1 with its seabed.
+  wind: vec4<f32>,
+  // x: the cover's decay (1/s), y: the film's (1/s), z: how fast a source keeps piling foam up (1/s), w: unused.
+  decay: vec4<f32>,
+  // The seabed: xy texel (0, 0)'s centre (frame xz), z its texel (m), w unused.
+  seabed: vec4<f32>,
+  // xy: the seabed's texels along x and z, z: 1 with the disturbance, w unused.
+  extent: vec4<f32>,
+  // The disturbance's square: xy its centre (frame xz), z one over its side (1/m), w unused.
+  stir: vec4<f32>,
+  // x: the step's index (its low bits: the rain's draw), yzw unused.
+  index: vec4<u32>,
+};
+
+struct FoamStepUniform {
+  waves: WavesBlock,
+  foam: FoamBlock,
+  step: FoamStep,
+};
+
+@group(0) @binding(0) var<uniform> water: FoamStepUniform;
+// The sea's wave field (waves/mod.rs), as its surface reads it.
+@group(0) @binding(1) var water_waves: texture_2d_array<f32>;
+@group(0) @binding(2) var water_repeat: sampler;
+// The sea's seabed: depth, signed distance to the waterline, the distance's gradient (og_env::shore).
+@group(0) @binding(3) var seabed: texture_2d<f32>;
+// The field as the last step left it (its micro-structure's layers unread).
+@group(0) @binding(4) var water_foam: texture_2d_array<f32>;
+// The sources' raster: each level's window, one above the next (water_foam_sources.wgsl).
+@group(0) @binding(5) var foam_sources: texture_2d<f32>;
+// The disturbance (disturbance.rs): its foam in w.
+@group(0) @binding(6) var foam_stir: texture_2d<f32>;
+@group(0) @binding(7) var foam_clamp: sampler;
+@group(0) @binding(8) var foam_out: texture_storage_2d_array<rgba16float, write>;
+
+// The share of the convergence speed the coarser cells draw with (the finer's is whole).
+const FOAM_CELL_COARSE: f32 = 0.6;
+// The rain's spots: how many a square metre a second at full rain, and the area each whitens (m²).
+const FOAM_RAIN_SPOTS: f32 = 4.0;
+const FOAM_RAIN_SPOT: f32 = 0.01;
+// The most foam piles up, the film, the windrows' gathering, and the oldest age kept (s).
+const FOAM_COVER_MAX: f32 = 1.5;
+const FOAM_LACE_MAX: f32 = 1.2;
+const FOAM_DRAWN_MAX: f32 = 4.0;
+const FOAM_AGE_MAX: f32 = 60.0;
+
+// The seabed under frame point p, bilinear (og_env::shore::Shore::sample, as the surface's own shore_at).
+struct ShoreSample {
+  depth: f32,
+  distance: f32,
+  gradient: vec2<f32>,
+  on: bool,
+  // How far inside the seabed's grid (0 at its edge, 1 from 8 texels in: the rest fades to the open sea).
+  inside: f32,
+};
+
+fn shore_at(p: vec2<f32>) -> ShoreSample {
+  let off = ShoreSample(1e4, 1e4, vec2<f32>(0.0), false, 0.0);
+  if (water.step.wind.w < 0.5) { return off; }
+  let g = (p - water.step.seabed.xy) / water.step.seabed.z;
+  if (any(g < vec2<f32>(0.0)) || any(g > water.step.extent.xy - 1.0)) { return off; }
+  let size = vec2<i32>(water.step.extent.xy);
+  let i = clamp(vec2<i32>(floor(g)), vec2<i32>(0), size - 2);
+  let f = clamp(g - vec2<f32>(i), vec2<f32>(0.0), vec2<f32>(1.0));
+  let a = textureLoad(seabed, i, 0);
+  let b = textureLoad(seabed, i + vec2<i32>(1, 0), 0);
+  let c = textureLoad(seabed, i + vec2<i32>(0, 1), 0);
+  let d = textureLoad(seabed, i + vec2<i32>(1, 1), 0);
+  let v = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  let edge = min(min(g.x, g.y), min(f32(size.x - 1) - g.x, f32(size.y - 1) - g.y));
+  return ShoreSample(v.x, v.y, v.zw, true, smoothstep(0.0, 8.0, edge));
+}
+
+fn foam_wrap(i: i32, lo: i32, size: i32) -> i32 {
+  return lo + (((i - lo) % size) + size) % size;
+}
+
+// The windrows at the texel `local` texels from level `level`'s window's corner (its texel `ts` m): the surface's
+// velocity (m/s, frame xz) and its divergence (1/s). Each family of cells is a potential (gradient noise, its lattice
+// stretched along the wind) the surface runs down, across the wind at the convergence speed: its rows are where the
+// potential is least, long along the wind and meandering, never ruled.
+fn foam_cells(level: u32, local: vec2<i32>, ts: f32) -> vec3<f32> {
+  let speed = water.step.clock.w;
+  if (speed <= 0.0) { return vec3<f32>(0.0); }
+  let d = water.step.wind.xy;
+  let e = vec2<f32>(-d.y, d.x);
+  let x = (vec2<f32>(local) + 0.5) * ts;
+  let rows = water.step.rows;
+  let period = vec2<i32>(i32(rows.w));
+  let h = 0.05;
+  var out = vec3<f32>(0.0);
+  for (var o = 0u; o < 2u; o++) {
+    let lc = select(rows.x, rows.y, o == 1u);
+    let la = lc * rows.z;
+    let corner = select(water.step.cells[level].xy, water.step.cells[level].zw, o == 1u);
+    let q = corner + vec2<f32>(dot(x, d) / la, dot(x, e) / lc);
+    let seed = 71u + o;
+    let c = grad_noise2_periodic(q, period, seed);
+    let ap = grad_noise2_periodic(q + vec2<f32>(h, 0.0), period, seed);
+    let am = grad_noise2_periodic(q - vec2<f32>(h, 0.0), period, seed);
+    let cp = grad_noise2_periodic(q + vec2<f32>(0.0, h), period, seed);
+    let cm = grad_noise2_periodic(q - vec2<f32>(0.0, h), period, seed);
+    let ga = (ap - am) / (2.0 * h);
+    let gc = (cp - cm) / (2.0 * h);
+    let laa = (ap - 2.0 * c + am) / (h * h);
+    let lcc = (cp - 2.0 * c + cm) / (h * h);
+    let s = speed * select(1.0, FOAM_CELL_COARSE, o == 1u);
+    out += vec3<f32>(-s * (ga * (lc / la) * d + gc * e), -s * (laa * lc / (la * la) + lcc / lc));
+  }
+  return out;
+}
+
+// The shore trains' foam at a point of the seabed `sh`: their crests where they break (water_foam.wgsl
+// foam_breaking), rolling on to the beach as bores, and their swash's front where its run-up's water meets the
+// beach, with the thin, churned film behind it.
+fn foam_shore(sh: Shoal) -> f32 {
+  let t = water.waves.trains;
+  if (sh.inside <= 0.0 || t.z <= 0.0) { return 0.0; }
+  let surf = foam_breaking(sh.depth) * smoothstep(0.2, 0.9, sin(sh.phase)) * step(0.0, sh.depth);
+  var swash = 0.0;
+  if (sh.run_up > 0.0) {
+    let film = sh.run_up * swash_level(t.w) + sh.depth;
+    swash = max(0.9 * (1.0 - smoothstep(0.0, 0.12, abs(film))), 0.35 * smoothstep(0.0, 0.05, film) * (1.0 - smoothstep(0.1, 0.4, film)));
+  }
+  return clamp(max(surf, swash) * sh.inside, 0.0, 1.0);
+}
+
+// The field as the last step left it at the absolute texel `g` of level 0 carried back `delta` texels, read from level 1
+// (a texel the window newly takes in; nothing where level 1 does not hold it either).
+fn foam_coarse(g: vec2<i32>, delta: vec2<f32>, size: i32) -> vec4<f32> {
+  let r = i32(round(water.step.base[1].z / water.step.base[0].z));
+  let plo = water.step.snap[1].zw - vec2<i32>(size / 2);
+  let rel = (vec2<f32>(g - plo * r) + 0.5 - delta) / f32(r);
+  if (any(rel < vec2<f32>(0.5)) || any(rel > vec2<f32>(f32(size) - 0.5))) { return vec4<f32>(0.0); }
+  let at = vec2<f32>(((plo % size) + size) % size) + rel;
+  return textureSampleLevel(water_foam, water_repeat, at / f32(size), 1u, 0.0);
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
+  let size = i32(water.foam.head.z);
+  if (i32(id.x) >= size || i32(id.y) >= size) { return; }
+  let level = id.z;
+  let sn = water.step.snap[level];
+  let lo = sn.xy - vec2<i32>(size / 2);
+  let g = vec2<i32>(foam_wrap(i32(id.x), lo.x, size), foam_wrap(i32(id.y), lo.y, size));
+  let local = g - lo;
+  let ts = water.step.base[level].z;
+  let p = water.step.base[level].xy + (vec2<f32>(g - sn.xy) + 0.5) * ts;
+  let dt = water.step.clock.x;
+
+  // The sources' raster: a river's or a lake's (rg its current, m/s; b its white water; a 1 on it).
+  let src = textureLoad(foam_sources, vec2<i32>(local.x, local.y + i32(level) * size), 0);
+  let body = clamp(src.a, 0.0, 1.0);
+  let open = 1.0 - body;
+
+  // The surface's velocity and the windrows' (a current carries its own foam: the rows fade on it).
+  let rows = foam_cells(level, local, ts) * (1.0 - smoothstep(0.2, 0.8, length(src.rg)));
+  let v = mix(water.step.drift.xy, water.step.drift.zw + src.rg, body) + rows.xy;
+  let delta = v * dt / ts;
+  let plo = sn.zw - vec2<i32>(size / 2);
+  let back = vec2<f32>(local + lo - plo) + 0.5 - delta;
+  var last = vec4<f32>(0.0);
+  if (all(back >= vec2<f32>(0.5)) && all(back <= vec2<f32>(f32(size) - 0.5))) {
+    last = textureSampleLevel(water_foam, water_repeat, (vec2<f32>(id.xy) + 0.5 - delta) / f32(size), level, 0.0);
+  } else if (level == 0u && water.foam.head.x > 1.5) {
+    last = foam_coarse(g, delta, size);
+  }
+
+  // What the sources lay this step.
+  var inject = src.b * FOAM_WHITE_COVER;
+  if (open > 0.0) {
+    var zone = 0.0;
+    if (water.step.wind.w > 0.5) {
+      let sh = shoaling(p);
+      inject = max(inject, foam_shore(sh) * open);
+      zone = foam_breaking(sh.depth) * sh.inside;
+    }
+    if (water.step.wind.z > 0.5) {
+      // The whitecaps, the seabed's surf zone left to the surf (the shoaled crests all bunch there).
+      let ws = wave_surface(p, vec2<f32>(ts, 0.0), vec2<f32>(0.0, ts), vec2<f32>(0.0), water.step.clock.y);
+      let caps = foam_crest(ws.jacobian, water.step.base[level].w, foam_whitecaps(water.waves.stats.z) * FOAM_LAID_SHARE);
+      inject = max(inject, caps * open * (1.0 - 0.75 * zone));
+    }
+  }
+  if (water.step.extent.z > 0.5) {
+    let uv = (p - water.step.stir.xy) * water.step.stir.z + 0.5;
+    if (all(uv > vec2<f32>(0.0)) && all(uv < vec2<f32>(1.0))) {
+      let edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+      inject = max(inject, textureSampleLevel(foam_stir, foam_clamp, uv, 0.0).w * FOAM_WHITE_COVER * smoothstep(0.0, 0.1, edge));
+    }
+  }
+  let rain = water.step.clock.z;
+  if (rain > 0.0) {
+    let area = ts * ts;
+    let h = pcg((bitcast<u32>(g.x) * 73856093u) ^ (bitcast<u32>(g.y) * 19349663u) ^ (water.step.index.x * 83492791u) ^ (level * 0x9e3779b9u));
+    if (hash_to_unit(h) < rain * FOAM_RAIN_SPOTS * area * dt) {
+      inject = max(inject, 0.6 * min(FOAM_RAIN_SPOT / area, 1.0));
+    }
+  }
+  inject = clamp(inject, 0.0, 1.0);
+
+  // Carried, compressed where the windrows draw the surface in, decayed, and joined by what is laid now.
+  let squeeze = clamp(exp(-rows.z * dt), 0.5, 1.5);
+  let last_age = select(0.0, last.g / last.b, last.b > 1e-4);
+  var cover = last.r * exp(-dt * water.step.decay.x) * squeeze;
+  cover = min(max(cover, inject) + inject * dt * water.step.decay.z, FOAM_COVER_MAX);
+  let fresh = clamp(inject / max(cover, 1e-3), 0.0, 1.0);
+  let age = mix(min(last_age + dt, FOAM_AGE_MAX), 0.0, fresh);
+  let lace = min(max(last.b * exp(-dt * water.step.decay.y) * squeeze, cover), FOAM_LACE_MAX);
+  let drawn = clamp((last.a * exp(-dt * water.step.decay.y) - rows.z * dt) * (1.0 - fresh), 0.0, FOAM_DRAWN_MAX);
+  textureStore(foam_out, id.xy, level, vec4<f32>(cover, age * lace, lace, drawn));
+}

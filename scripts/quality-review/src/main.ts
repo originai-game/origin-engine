@@ -34,7 +34,7 @@ function configure(world: World): void {
     color: night ? rgb(0.45, 0.6, 1) : rgb(1, 0.96, 0.9),
     castShadow: true,
     shadowDistance: 55,
-    shadowSoftness: feature === "hard" ? 0 : 0.005,
+    angularRadius: feature === "hard" ? 0 : 0.27,
   }));
   Object.assign(take(world.resource(og.Sky)), night || interior ? {
     enabled: true, zenith: rgb(0.002, 0.004, 0.012), horizon: rgb(0.008, 0.012, 0.025),

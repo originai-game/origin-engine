@@ -688,21 +688,19 @@ pub(crate) fn shadow_pipeline(
                 unclipped_depth: device
                     .features()
                     .contains(wgpu::Features::DEPTH_CLIP_CONTROL),
-                ..faces.primitive(ShadowTarget::cull(faces.side))
+                ..faces.primitive(crate::caster_cull(faces.side))
             },
-            depth_stencil: Some(ShadowTarget::depth()),
+            depth_stencil: Some(crate::caster_depth()),
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
+            // Only a caster that cuts texels has a fragment stage.
+            fragment: crate::caster_fragment(
                 module,
-                entry_point: Some(match (hooked, dissolve) {
-                    (true, _) => "fs_hooked",
-                    (false, true) => "fs_dissolve",
-                    (false, false) if lean => "fs_lean",
-                    (false, false) => "fs",
-                }),
-                compilation_options: Default::default(),
-                targets: &[Some(ShadowTarget::color())],
-            }),
+                match (hooked, dissolve) {
+                    (true, _) => Some("fs_hooked"),
+                    (false, true) => Some("fs_dissolve"),
+                    (false, false) => None,
+                },
+            ),
             multiview_mask: None,
             cache: crate::pipeline_cache::of(device).as_ref(),
         },
@@ -739,16 +737,11 @@ pub(crate) fn meshlet_shadow_pipeline(
                 unclipped_depth: device
                     .features()
                     .contains(wgpu::Features::DEPTH_CLIP_CONTROL),
-                ..faces.primitive(ShadowTarget::cull(faces.side))
+                ..faces.primitive(crate::caster_cull(faces.side))
             },
-            depth_stencil: Some(ShadowTarget::depth()),
+            depth_stencil: Some(crate::caster_depth()),
             multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module,
-                entry_point: Some(if full { "fs_dissolve" } else { "fs_lean" }),
-                compilation_options: Default::default(),
-                targets: &[Some(ShadowTarget::color())],
-            }),
+            fragment: crate::caster_fragment(module, full.then_some("fs_dissolve")),
             multiview_mask: None,
             cache: crate::pipeline_cache::of(device).as_ref(),
         },

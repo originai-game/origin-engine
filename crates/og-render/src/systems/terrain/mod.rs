@@ -100,7 +100,7 @@ use std::sync::Arc;
 /// the ground under it blended towards the ground's normal and look, so it
 /// meets the terrain without a seam (the runtime-virtual-texture technique
 /// without the texture: the terrain's material function is called
-/// directly, `terrain_lit.wgsl` `fs_stamp`). Drawn in every pass the
+/// directly, `terrain_stamp.wgsl` `fs_stamp`). Drawn in every pass the
 /// terrain is (the frame, the prepass, the shadows, reflections, probes
 /// and views), with the terrain's visibility.
 #[derive(Clone, Debug, PartialEq)]
@@ -179,8 +179,6 @@ struct TerrainGpu {
     /// padding to the next 16 bytes).
     far: [f32; 2],
     far_pad: [f32; 2],
-    /// The far colour of the og.Grass field on it (`grass.rs`).
-    grass: FarGpu,
     /// x: the standing water's level in the layers' relief ([`flood`]).
     water: [f32; 4],
 }

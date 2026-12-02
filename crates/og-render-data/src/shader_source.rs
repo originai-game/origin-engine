@@ -18,7 +18,9 @@ pub const LIBRARY_WGSL: &str = concat!(
 /// between the eye and the scene (aerial.wgsl), what the air, the fog and
 /// the water do to a point's light (media.wgsl), the sky of a chosen look
 /// (sky_look.wgsl), the light volumes' buffer and the probe GI's sampling
-/// that `ambient_light` reads (gi_probes.rs).
+/// that `ambient_light` reads (gi_probes.rs), the sky's harmonics in that
+/// buffer (sky_sh.wgsl) and what surfaces reflect (reflect.wgsl: the
+/// reflection atlas and the probe table).
 pub const FRAME_WGSL: &str = concat!(
     wgsl!("hash.wgsl"),
     wgsl!("common.wgsl"),
@@ -32,6 +34,8 @@ pub const FRAME_WGSL: &str = concat!(
     wgsl!("gi_common.wgsl"),
     wgsl!("gi_sample.wgsl"),
     wgsl!("gi_probes.wgsl"),
+    wgsl!("sky_sh.wgsl"),
+    wgsl!("reflect.wgsl"),
     wgsl!("static_far.wgsl")
 );
 /// The lit shader's vertex stages and lights; the standard fragment
@@ -59,11 +63,19 @@ pub const INSTANCE_WGSL: &str = wgsl!("instance.wgsl");
 /// direct light ([`LIGHTING_WGSL`]), the image-based light's prefilter and
 /// BRDF table (og-render's `ibl::ibl_source`) and screen-space reflections.
 pub const GGX_WGSL: &str = wgsl!("ggx.wgsl");
-/// The BRDF and the shadow lookups the lit passes share (pbr, terrain, water),
-/// with the vegetation's thin-leaf transmission (foliage_bsdf.wgsl) before
-/// them, then the water's caustics on what they light (caustics.wgsl).
+/// The sun's shadow (shadow_sun.wgsl) read through the shadow atlas's
+/// filters (shadow_filter.wgsl), after the frame group: what a module that
+/// lights nothing but needs the sun's visibility takes (the probe GI's
+/// trace).
+pub const SHADOW_SUN_WGSL: &str = concat!(wgsl!("shadow_filter.wgsl"), wgsl!("shadow_sun.wgsl"));
+/// The BRDF and the sun's shadow the lit passes share (pbr, terrain,
+/// water), with the vegetation's thin-leaf transmission (foliage_bsdf.wgsl)
+/// before them, then the water's caustics on what they light
+/// (caustics.wgsl).
 pub const LIGHTING_WGSL: &str = concat!(
     wgsl!("ggx.wgsl"),
+    wgsl!("shadow_filter.wgsl"),
+    wgsl!("shadow_sun.wgsl"),
     wgsl!("foliage_bsdf.wgsl"),
     wgsl!("lighting.wgsl"),
     wgsl!("caustics.wgsl")
@@ -78,8 +90,9 @@ pub const WEATHER_RAIN_WGSL: &str = wgsl!("weather_rain.wgsl");
 pub const WEATHER_SURFACE_WGSL: &str =
     concat!(wgsl!("weather_layers.wgsl"), wgsl!("weather_surface.wgsl"));
 
-/// Rect lights and cookies (area.rs), after lighting.wgsl.
-pub const AREA_WGSL: &str = wgsl!("area.wgsl");
+/// The local lights' shadows (shadow_local.wgsl), rect lights and cookies
+/// (area.rs), after lighting.wgsl and the light tables.
+pub const AREA_WGSL: &str = concat!(wgsl!("shadow_local.wgsl"), wgsl!("area.wgsl"));
 /// The lightmap pages at group 3 and their lookup (lightmap.rs), in the
 /// standard and physical lit modules.
 const LIGHTMAP_PAGES_WGSL: &str = wgsl!("lightmap_pages.wgsl");
@@ -192,7 +205,7 @@ pub fn lit_source(hooks: &str) -> String {
     lit_source_with(hooks, planar_slot(MAX_PLANAR_REFLECTIONS))
 }
 pub const SHADOW_WGSL: &str = wgsl!("shadow.wgsl");
-/// The shadow pass's slot and the paraboloid projection every caster shares.
+/// The shadow pass's slot and what every caster does with it.
 pub const SHADOW_PASS_WGSL: &str = wgsl!("shadow_pass.wgsl");
 
 /// The shadow shader's source with `hooks` (a material shader's, or the

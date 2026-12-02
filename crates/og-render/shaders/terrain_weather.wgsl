@@ -1,6 +1,6 @@
 // The weather on the ground (after terrain_layers.wgsl, with
 // weather_surface.wgsl): how the layers' relief takes standing water and
-// lying snow or sand, and the tracks og.GrassPushers leave in it. Read by
+// lying snow or sand, and the tracks og.CoverPushers leave in it. Read by
 // the lit passes (terrain_lit.wgsl) and their stamps (terrain_stamp.wgsl).
 
 // Group 3 is the lit passes' effect group (fx.wgsl: the screen AO, the
@@ -22,7 +22,7 @@ fn terrain_cavity(height: f32) -> f32 {
 // Seconds a track in lying snow or sand takes to fill in again.
 const TRACK_FILLS: f32 = 240.0;
 
-// The track og.GrassPushers leave in what lies on the ground at `p`
+// The track og.CoverPushers leave in what lies on the ground at `p`
 // (frame coordinates), `lying` how much snow or sand covers it
 // (weather_surface.wgsl): xy how its sides lean the normal (x, z: in,
 // against the push, steepest halfway down and steeper in deeper snow), z

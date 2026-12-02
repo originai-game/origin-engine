@@ -48,17 +48,17 @@ fn moon_at(d: vec3<f32>, up: f32, halo_on: f32) -> vec4<f32> {
   return vec4<f32>(light * coverage + frame.sky_moon_look.rgb * halo, coverage);
 }
 
-// Clear-sky irradiance over pi on a surface facing unit `n`. A map uses its SH cube. A procedural sky uses the
+// Clear-sky irradiance over pi on a surface facing unit `n`. A map uses its harmonics. A procedural sky uses the
 // CPU's clear-sky samples (atmosphere.rs), never its live capture, which contains the clouds themselves (lit by
 // their own capture they converged several times too dark): overhead, or blended from the horizontal samples
 // towards the sun's bearing, away from it and across it.
 fn clear_sky_light(n: vec3<f32>) -> vec3<f32> {
   let c = frame.clouds;
-  // A map's irradiance cube is its rotated, blended SH ambient. Unlike
+  // A map's light is its rotated, blended harmonics (sky_sh.wgsl). Unlike
   // the live procedural capture it contains no clouds to feed back.
   // Undo the cover's dimming of ambient, just as the march undims the sun.
   if (frame.sky_zenith.w < 0.5) {
-    return textureSampleLevel(irradiance_map, ibl_sampler, n, 0.0).rgb * frame.params.x / max(c[CLOUD_ON].w, 1e-4);
+    return sky_irradiance(n) * frame.params.x / max(c[CLOUD_ON].w, 1e-4);
   }
   let s = normalize(vec3<f32>(frame.sky_sun_dir.x, 0.0, frame.sky_sun_dir.z) + vec3<f32>(0.0, 0.0, 1e-5));
   let h = normalize(vec3<f32>(n.x, 0.0, n.z) + vec3<f32>(1e-5, 0.0, 0.0));

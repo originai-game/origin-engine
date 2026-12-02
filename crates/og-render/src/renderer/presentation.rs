@@ -293,10 +293,7 @@ impl Renderer {
                 .as_ref()
                 .map_or(0, |(_, v)| view_bytes(v))
             + self.post.fsr.bytes();
-        let shadows = texture_bytes(&self.shadows.cascade_map.texture)
-            + texture_bytes(&self.shadows.local_map.texture)
-            + view_bytes(&self.shadows.cascade_map.depth)
-            + view_bytes(&self.shadows.local_map.depth);
+        let shadows = texture_bytes(&self.shadows.atlas.texture);
         let render_targets = targets.iter().map(|t| t.bytes).sum::<u64>()
             + persistent
             + self.graph.target_bytes()
@@ -335,6 +332,7 @@ impl Renderer {
             textures: textures.iter().map(|t| t.bytes).sum::<u64>()
                 + self.asset_bytes()
                 + self.lights.ibl.bytes()
+                + self.lights.reflections.bytes()
                 + self.lights.decal_atlas.as_ref().map_or(0, |a| a.bytes())
                 + self.world.terrain.get().map_or(0, |t| t.bytes()),
             meshes,

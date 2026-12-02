@@ -97,14 +97,14 @@ impl Renderer {
                 spheres,
             )
         };
-        // The weather occlusion map (weather.rs `shelter_view`), in the
-        // cascade array's last layer (`fit_shelter_layer` gave it one):
-        // drawn again only when what it was drawn from changes.
+        // The weather occlusion map (weather.rs `shelter_view`), in its
+        // layer of the shadow atlas (`fit_shadow_atlas` gave it one): drawn
+        // again only when what it was drawn from changes.
         let shelter = scene
             .atmosphere
             .surface_weather
             .as_ref()
-            .filter(|_| self.shadows.cascade_map.layers.len() as u32 > self.frame_cascades(scene))
+            .filter(|_| self.shadows.atlas.shelter)
             .and_then(|w| {
                 let (view_proj, cell) =
                     weather::shelter_view(w, camera.position, scene.frame.origin)?;

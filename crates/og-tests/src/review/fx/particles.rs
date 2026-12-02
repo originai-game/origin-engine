@@ -1,12 +1,13 @@
 //! `fx-particles`: a campfire's particles on the GPU and the CPU.
 
 use super::shrine::noise_texture;
-use crate::fx_scenes::{
-    Campfire, campfire, hash2, light_campfire, smooth, spark_texture, tick_update, tiling_fbm,
-};
 use crate::registry::GfxScene;
-use crate::scenes::{load, texture};
+use crate::stage::campfire::{Campfire, campfire, light_campfire};
+use crate::stage::clock::tick_update;
 use crate::stage::kit;
+use crate::stage::models::load;
+use crate::stage::textures::texture;
+use crate::stage::textures::{hash2, smooth, spark_texture, tiling_fbm};
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{
     Beam, Camera, ColorCurve, Curve, EmitterShape, LightDesc, Material, ParticleAlign,
@@ -31,15 +32,12 @@ const ORB: Vec3 = Vec3::new(-1.7, 1.2, 0.5);
 /// (`Beam` segments and jitter) crackling round it.
 pub(super) fn fx_particles(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    let grass = kit::surface_tinted(&mut scene, "grass", [0.7, 0.85, 0.6]);
-    let lawn = scene.add_mesh(kit::slab(Vec2::splat(-220.0), Vec2::splat(220.0), 0.0, 7.0));
-    scene.add_instance(lawn, grass, Mat4::IDENTITY);
-    kit::hills(&mut scene, None);
+    crate::stage::ground::meadow(&mut scene, None, 0.0, None);
     let flags = kit::surface_tinted(&mut scene, "stone", [0.62, 0.6, 0.58]);
     let court = scene.add_mesh(kit::slab(Vec2::splat(-6.0), Vec2::splat(6.0), 0.01, 2.0));
     scene.add_instance(court, flags, Mat4::IDENTITY);
     // Late twilight: the sun 1° under the horizon behind the fire.
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(-0.3, -0.01, -0.95));
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(-0.3, -0.01, -0.95));
     hearth(&mut scene)?;
     // The fire: a wide body of flames over a short dense core.
     let burn = flame_material(&mut scene);

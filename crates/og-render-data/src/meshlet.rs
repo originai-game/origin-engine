@@ -195,6 +195,18 @@ pub struct MeshFoliage {
     pub level_scales: Vec<f32>,
 }
 
+/// A model's canopy centre: the centre of the box of its leaf cards'
+/// anchors, of every anchor when no anchor is a leaf card's. `anchors`
+/// gives each foliage vertex's anchor and whether it is a leaf card's.
+pub fn canopy_center(anchors: impl Iterator<Item = (bool, Vec3)> + Clone) -> Vec3 {
+    let any_leaves = anchors.clone().any(|(leaf, _)| leaf);
+    let (lo, hi) = anchors.filter(|(leaf, _)| *leaf || !any_leaves).fold(
+        (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+        |(lo, hi), (_, a)| (lo.min(a), hi.max(a)),
+    );
+    (lo + hi) * 0.5
+}
+
 /// The levels whose leaf scale a foliage mesh's header holds
 /// ([`MeshFoliage::level_scales`]): two rows of four.
 pub const FOLIAGE_LEVEL_SCALES: usize = 8;

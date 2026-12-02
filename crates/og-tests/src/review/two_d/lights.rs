@@ -1,10 +1,11 @@
 //! `2d-lights`: 2D lighting over a lit tilemap, with every 2D light kind,
 //! occluder shape and lit sprite effect in one frame.
 
-use super::set::{blocks, crate_normals, crate_texture, stand_painted};
+use super::set::{blocks, stand_painted};
 use super::sprites::coin_frame;
 use crate::harness::compare::Tolerance;
 use crate::registry::GfxScene;
+use crate::stage::sprites::{crate_normals, crate_texture};
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{
     Background, Camera, ColorCurve, Curve, EmitterShape, Glow, Light2d, Light2dKind, Lighting2d,
@@ -216,7 +217,7 @@ pub(super) fn lights(g: &mut GfxScene) -> Result<(), String> {
     }
     // The torch's flames: 2D sprite particles from a flipbook sheet that
     // glow, in the lit range.
-    let flame = crate::fx_scenes::flame_sheet(&mut scene);
+    let flame = crate::stage::textures::flame_sheet(&mut scene);
     let flames = scene.add_emitter(ParticleEmitter {
         max_particles: 120,
         shape: EmitterShape::Cone {
@@ -338,7 +339,7 @@ pub(super) fn lights(g: &mut GfxScene) -> Result<(), String> {
             ..Default::default()
         },
     ]);
-    let font = crate::scenes::load_font(&mut scene)?;
+    let font = crate::stage::text::load_font(&mut scene)?;
     scene.sprite.texts.push(Text {
         position: Vec3::new(-12.0, 4.6, 0.0),
         size: 0.6,
@@ -356,7 +357,7 @@ pub(super) fn lights(g: &mut GfxScene) -> Result<(), String> {
     scene.lighting.environment.background = Background::Color(Vec3::ZERO);
     g.scene = scene;
     g.frames = 60;
-    g.update = Some(crate::fx_scenes::tick_update);
+    g.update = Some(crate::stage::clock::tick_update);
     // Nearest texels on pixel centres, as 2d-sprites-array: WebGPU on
     // D3D12 against Metal's frame: RMSE 0.0306, 2.78 % outliers.
     g.cross_tolerance = Tolerance {

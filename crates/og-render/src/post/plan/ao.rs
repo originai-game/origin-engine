@@ -6,9 +6,7 @@ use crate::post::depth_mips::DEPTH_MIPS_TARGET;
 
 pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     let has = |p| cx.has(p);
-    let water = cx.cfg.water_ao && cx.front_depth;
-    let depth = if water { "front-depth" } else { "lindepth" };
-    let mut ao_reads = vec![depth, "gbuffer"];
+    let mut ao_reads = vec!["lindepth", "gbuffer"];
     // GTAO's far taps read the chain (depth_mips.rs) in the depth's place.
     if has(FramePass::DepthMips) {
         ao_reads.push(DEPTH_MIPS_TARGET);
@@ -23,7 +21,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     }
     let name = p.name();
     match p {
-        FramePass::DepthMips => g.pass(name, &[depth], &[DEPTH_MIPS_TARGET]),
+        FramePass::DepthMips => g.pass(name, &["lindepth"], &[DEPTH_MIPS_TARGET]),
         FramePass::Ao => g.pass(name, &ao_reads, &["ao.raw"]),
         FramePass::AoBlur if has(FramePass::AoUpsample) => {
             g.pass(name, &["ao.raw", "lindepth", "gbuffer"], &["ao.blur"])

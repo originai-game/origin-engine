@@ -1,5 +1,5 @@
 //! Cooked instance sets (a TS file.scatter's placed copies, 32 bytes each):
-//! loaded by the scene that names one, drawn by og.TerrainScatter's
+//! loaded by the scene that names one, drawn by og.GroundCover's
 //! `instances` and collided with by og.Collider's.
 
 use crate::engine::Engine;

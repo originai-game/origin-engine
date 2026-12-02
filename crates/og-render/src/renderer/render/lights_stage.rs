@@ -1,6 +1,6 @@
 //! The local lights' stage: the clusters they reach, their records and
-//! shadow faces, the contact lights, the cookies past the shadow layers,
-//! the records' upload and the planar reflections' clusters, in that order.
+//! shadow views, the contact lights, the cookies, the records' and the
+//! views' upload and the planar reflections' clusters, in that order.
 
 use super::*;
 
@@ -56,16 +56,27 @@ impl Renderer {
                     .shadowed_lights
                     .min(scene.frame.quality.shadowed_lights)
                     as usize,
-                rect_shadows: scene.frame.quality.rect_shadows,
-                point: self.info.point_shadows,
-                shadow_size: self.shadows.local_shadow_size,
+                tile_side: self.shadows.atlas.tile_side(),
+                seen: Some(view_frustum),
             },
         );
-        debug_assert!(
-            local_shadows
-                .last()
-                .is_none_or(|ls| ls.layer + ls.faces.len() <= self.shadows.local_map.layers.len())
-        );
+        // The views' records (clusters.rs `shadow_tile`), each with its
+        // tile's square in the atlas (fit_shadow_atlas made room for them).
+        let atlas = &self.shadows.atlas;
+        self.shadows.tiles.clear();
+        for ls in &local_shadows {
+            for face in &ls.faces {
+                debug_assert!(face.slot.is_none_or(|s| s < atlas.tiles()));
+                self.shadows.tiles.push(crate::TileGpu {
+                    view_proj: face.view_proj.to_cols_array_2d(),
+                    rect: face
+                        .slot
+                        .filter(|&s| s < atlas.tiles())
+                        .map_or([0.0; 4], |s| atlas.tile_rect(s)),
+                    lens: [face.lens, 0.0, 0.0, 0.0],
+                });
+            }
+        }
         // The contact lights (frame.rs `contact_lights`): their view-space
         // positions for the contact pass, and in their records' shadow
         // slots a quarter per mask channel past the layer, which the lit
@@ -112,19 +123,18 @@ impl Renderer {
                 (self.width, self.height),
             );
         }
-        // Cookies in the local shadow array past its shadow layers (area.rs).
-        let cookie_base =
-            shadows::capacity(self.info.shadowed_lights as usize, self.info.point_shadows) as u32;
+        // Cookies in their array (area.rs; fit_shadow_atlas made it).
         let textures = &self.cache.textures;
-        self.shadows.prepare_cookies(
-            (&self.device, &self.queue),
-            scene,
-            &self.lights.clusters.kept,
-            &mut lights_gpu,
-            cookie_base,
-            |h| textures.get(h.index()).map(|t| &t.view),
-        );
-        self.lights.write(&self.queue, &lights_gpu);
+        self.shadows
+            .cookies
+            .prepare(&self.device, &self.queue, scene, |h| {
+                textures.get(h.index()).map(|t| &t.view)
+            });
+        self.shadows
+            .cookies
+            .patch(scene, &self.lights.clusters.kept, &mut lights_gpu);
+        self.lights
+            .write(&self.queue, &lights_gpu, &self.shadows.tiles);
         // The planar reflection's clusters: the same light records seen by
         // the mirrored camera (its oblique projection moves only depth).
         for (k, (_, mirrored, f, _, (rw, rh))) in reflections.iter().enumerate() {
@@ -145,6 +155,7 @@ impl Renderer {
                 &self.queue,
                 &self.reflections.reflection_light_tables[k],
                 &lights_gpu,
+                &self.shadows.tiles,
                 &self.reflections.reflection_clusters[k],
             );
         }

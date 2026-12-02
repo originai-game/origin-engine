@@ -36,15 +36,6 @@ fn motion_sweep(px: vec2<i32>) -> vec2<f32> {
   if (is_sky(z_front)) {
     return camera_pan_sweep(px, z_front);
   }
-  let opaque_dim = vec2<i32>(textureDimensions(tex_depth_mips));
-  if (opaque_dim.x > 1) {
-    let z_opaque = textureLoad(tex_depth_mips, prepass_px(px, opaque_dim), 0).r;
-    // Water surface in front of opaque bed: use camera reprojection at the
-    // water's surface depth rather than zeroing motion or inheriting bed velocity.
-    if (z_front + max(0.05, 0.02 * z_opaque) < z_opaque) {
-      return camera_pan_sweep(px, z_front);
-    }
-  }
   let size = vec2<i32>(textureDimensions(tex_gbuffer));
   let v = textureLoad(tex_gbuffer, prepass_px(px, size), 0).zw * fxp.screen.xy * fxp.mb.x;
   return v * min(1.0, fxp.mb.z / max(length(v), 1e-6));

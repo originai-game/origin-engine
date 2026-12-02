@@ -3,8 +3,8 @@
 
 use super::island::{camera_at, fair_afternoon};
 use super::noise::fbm;
-use crate::fx_scenes::{hash2, smooth};
 use crate::registry::GfxScene;
+use crate::stage::textures::{hash2, smooth};
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{RenderScene, ScatterDraw, Terrain, TerrainData, TerrainLayer, TerrainScatter};
 use std::sync::Arc;
@@ -253,19 +253,15 @@ pub fn steep(g: &mut GfxScene) -> Result<(), String> {
         lod_materials: [None; 2],
         instances: None,
         scatter: TerrainScatter {
-            layer: 2,
+            layers: 1 << 2,
             density: 0.3,
-            distance: 170.0,
-            fade: 0.2,
             scale: [0.25 / unit.y, 1.3 / unit.y],
             align: 0.7,
             seed: 21,
             sway: 0.0,
             ..Default::default()
         },
-        cast_shadows: true,
         impostor: None,
-        impostor_distance: 0.0,
         with: None,
         lods: [None; 2],
     });
@@ -290,7 +286,6 @@ pub fn steep(g: &mut GfxScene) -> Result<(), String> {
     scene.world.grass.push(og_render::GrassDraw {
         terrain: 0,
         grass: og_render::Grass {
-            cast_shadows: true,
             ..Default::default()
         },
     });

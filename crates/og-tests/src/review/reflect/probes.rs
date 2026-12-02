@@ -132,8 +132,8 @@ pub(super) fn reflect_probes(g: &mut GfxScene) -> Result<(), String> {
         scene.lighting.reflection_probes.push(p);
     }
     // A market barrow in the street.
-    crate::lighting_scenes::wares(&mut scene, Vec3::new(-1.0, 0.0, 6.4), 0.1);
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(-0.3, 0.8, 0.5));
+    crate::stage::square::wares(&mut scene, Vec3::new(-1.0, 0.0, 6.4), 0.1);
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(-0.3, 0.8, 0.5));
     scene.frame.camera = Camera {
         position: Vec3::new(0.0, 1.9, 10.5),
         target: Vec3::new(0.0, 1.6, 0.0),

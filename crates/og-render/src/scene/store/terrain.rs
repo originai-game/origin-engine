@@ -291,7 +291,13 @@ impl RenderScene {
             .scatters
             .iter()
             .filter(|s| s.terrain == index || s.instances.as_ref().is_some_and(over))
-            .map(|s| s.scatter.distance)
+            .map(|s| {
+                // The farthest its copies are placed: its reach under the
+                // budget's most copies (a copy's size on screen only
+                // shortens it, cover/budget.rs).
+                let b = crate::VegetationBudget::of(self.frame.quality.vegetation);
+                b.reach(f32::MAX, 1.0, s.scatter.density)
+            })
             .fold(0.0, f32::max)
     }
 }

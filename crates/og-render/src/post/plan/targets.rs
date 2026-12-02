@@ -28,7 +28,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx) {
     ao(g, cx);
     composed(g, cx);
     effects(g, cx);
-    front_depth(g, cx);
+    under_depth(g, cx);
 }
 
 /// The imported targets, the lit image, the depth, the temporal histories
@@ -510,20 +510,20 @@ fn effects(g: &mut RenderGraph, cx: &PlanCx) {
     }
 }
 
-/// The prepass depth with the water's surfaces in front, which the AO and
-/// the volumetric fog read ([`PlanCx::front_depth`]).
-fn front_depth(g: &mut RenderGraph, cx: &PlanCx) {
+/// The view depth of what lies under the bodies of water (`under-depth`):
+/// the prepass's, copied by the water's prepass before it draws the
+/// surfaces into it, which the main pass's water reads.
+fn under_depth(g: &mut RenderGraph, cx: &PlanCx) {
     let cfg = cx.cfg;
-    let (w, h) = (cfg.width, cfg.height);
-    if cx.front_depth {
+    if cx.has(FramePass::WaterPrepass) {
         g.transient(
-            "front-depth",
+            "under-depth",
             desc(
-                w,
-                h,
+                cfg.width,
+                cfg.height,
                 LINDEPTH_FORMAT,
                 1,
-                ATTACH_BIND | wgpu::TextureUsages::COPY_DST,
+                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             ),
         );
     }

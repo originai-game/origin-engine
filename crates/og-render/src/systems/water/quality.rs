@@ -38,6 +38,8 @@ pub struct WaterQuality {
     /// With [`crate::WaterReflection::Auto`] the largest calm body in view
     /// takes the planar reflection.
     pub planar_auto: bool,
+    /// The planar reflection's resolution, a fraction of the output's.
+    pub planar_scale: f32,
     /// The falls' spray particles, a share of their full count (0: the
     /// mist alone).
     pub spray: f32,
@@ -59,6 +61,7 @@ impl WaterQuality {
                 disturbance: 0,
                 refraction_blur: false,
                 planar_auto: false,
+                planar_scale: 0.5,
                 spray: 0.0,
             },
             QualityPreset::Medium => WaterQuality {
@@ -73,6 +76,7 @@ impl WaterQuality {
                 disturbance: 128,
                 refraction_blur: false,
                 planar_auto: false,
+                planar_scale: 0.5,
                 spray: 0.5,
             },
             QualityPreset::High => WaterQuality {
@@ -87,6 +91,7 @@ impl WaterQuality {
                 disturbance: 256,
                 refraction_blur: true,
                 planar_auto: true,
+                planar_scale: 0.75,
                 spray: 1.0,
             },
         }

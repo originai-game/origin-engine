@@ -1,4 +1,4 @@
-//! og.Water drawn over a mesh (`geometry`): still water standing where the
+//! An og.Lake over a mesh (`geometry`) and a terrain's lakes: still water standing where the
 //! mesh's triangles are, at their height.
 
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};

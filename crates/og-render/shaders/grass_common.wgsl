@@ -1,4 +1,4 @@
-// Grass (grass.rs): what the generation pass, the blade draws and the
+// Grass (grass.rs): what the chunks' fill, the blade draws and the
 // terrain's far tint share. No bindings; needs wind_common.wgsl before it.
 //
 // Ported from bevy_grass v0.20.3 (src/shaders/common.wesl, wind.wesl;
@@ -21,32 +21,12 @@
 
 // A blade's width is stored up to this many times the field's.
 const GRASS_WIDTH_RANGE: f32 = 4.0;
-// Vertex indices between one level of detail and the next (grass.rs LOD_STRIDE).
+// Vertex indices between one level of detail and the next: a draw's
+// base vertex is (its record * 4 + its level) * GRASS_LOD_STRIDE
+// (grass.rs LOD_STRIDE).
 const GRASS_LOD_STRIDE: u32 = 64u;
-// Steps of last frame's bend per unit of bend.
-const GRASS_BEND_STEPS: f32 = 128.0;
-// How much a gust brightens the blades it presses down (grass.rs GUST_SHEEN).
+// How much a gust brightens the blades it presses down.
 const GRASS_GUST_SHEEN: f32 = 1.5;
-
-// How far the wind bends a blade whose spot leans by `lean` (world x, z:
-// wind_common.wgsl wind_lean, the simulated field shared with every other
-// tier, or og.Wind's analytic lean without it): its tip's offset as a
-// share of its height. Each blade also sways on its own (by its seed, in
-// [0, 1)) across and along the lean. Softer stems (`stiffness` towards 0)
-// bend further.
-fn grass_bend(w: WindField, lean: vec2<f32>, seed: f32, stiffness: f32, sway: f32, previous: bool) -> vec2<f32> {
-  let l = lean * sway;
-  let strength = length(l);
-  if (strength <= 1e-6) { return vec2<f32>(0.0); }
-  let dir = l / strength;
-  let flex = mix(1.6, 0.4, clamp(stiffness, 0.0, 1.0));
-  let time = select(w.time.x, w.time.y, previous);
-  let frequency = wind_periodic(mix(1.1, 2.4, stiffness) * (0.85 + 0.3 * seed));
-  let s = sin(time * frequency + seed * 2.0 * PI);
-  let across = vec2<f32>(-dir.y, dir.x);
-  let wobble = (dir * 0.5 + across * 0.5) * s * (0.03 + 0.3 * strength) * flex;
-  return clamp(l * flex + wobble, vec2<f32>(-1.0), vec2<f32>(1.0));
-}
 
 // The shiver of a full-detail blade's tip, in metres sideways: `t` 0 at
 // the root and 1 at the tip.
@@ -91,136 +71,22 @@ fn grass_gust_sheen(w: WindField, at: vec2<f32>, amount: f32) -> f32 {
   return 1.0 + amount * w.dir.z * (smoothstep(0.4, 0.75, g) - 0.2);
 }
 
-// The share of clumps that are dry at world point `at`, `dryness` of them
-// overall: a few scattered everywhere, most gathered into drifts tens of
-// metres across (two octaves of the noise, turned off the world's axes)
-// with stretches of green between, their edges soft over metres.
+// How cured the ground's grass is at world point `at` (0 green, 1 straw),
+// `dryness` of it on average: drifts tens of metres across where the
+// ground is drier, softer patches a dozen metres across within them
+// (two octaves of the noise, turned off the world's axes), with no
+// clump-sized spots: dryness follows the ground, not the clumps.
 fn grass_dry_share(at: vec2<f32>, dryness: f32) -> f32 {
-  let q = at / 26.0;
+  let q = at / 48.0;
   let r = vec2<f32>(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8);
-  let drift = 0.7 * wind_noise(r + vec2<f32>(13.0, 71.0)) + 0.3 * wind_noise(r * 2.7 + vec2<f32>(5.0, 29.0));
-  return min(dryness * (0.35 + 2.6 * smoothstep(0.36, 0.66, drift)), 1.0);
+  let drift = 0.65 * wind_noise(r + vec2<f32>(13.0, 71.0)) + 0.35 * wind_noise(r * 3.7 + vec2<f32>(5.0, 29.0));
+  return min(dryness * 2.2 * smoothstep(0.3, 0.75, drift), 1.0);
 }
 
-// Whether a clump of tint `clump` at world point `at` is dry: a blade's
-// clump is, or is not (grass_dry_share).
-fn grass_dry(clump: f32, at: vec2<f32>, dryness: f32) -> f32 {
-  return step(fract(clump * 7.31 + 0.17), grass_dry_share(at, dryness));
-}
-
-// What a field's blades show on average where they are too far to draw
-// one by one: the ground past them and the thinning far blades take it,
-// so the field looks from afar as its blades do near.
-struct GrassMean {
-  sun: f32,  // the sunlight on what is seen, for the light flat ground takes
-  through: f32,  // the sunlight its backlit blades scatter to the eye, for the sun's own
-  sky: f32,  // the sky it sees (grass_blade.wgsl grass_occlusion's)
-  t: f32,    // how far up a blade it is, 0 the root (and the floor), 1 the tip
-  reach: f32,  // how far along the ground the eye's ray runs through the blades, m
-};
-
-// How high what is seen of a blade stands for its height: a blade tapers
-// to its tip (grass_blade.wgsl, 1 - t^1.4), so its lower part shows more.
-const GRASS_MEAN_TAPER: f32 = 0.7;
-// The sky an upright blade's side takes for the ground's top: half the
-// sky, and the dim field around it.
-const GRASS_MEAN_SIDE_SKY: f32 = 0.6;
-// The glow of backlit blades for one blade's (grass.wgsl's forward lobe,
-// 1.5 times its translucency).
-const GRASS_MEAN_THROUGH: f32 = 1.5;
-
-// The mean of a canopy (extinction `k` per metre of a ray, `top` m high:
-// grass.wgsl grass_canopy's slab; its blades pass `through` of the light
-// behind them) on ground of normal `n`, seen from `v` under a sun
-// towards `l`. The eye's ray ends `d` deep with density
-// k/v_up·exp(-k·d/v_up), or on the floor; the sun reaches that depth with
-// exp(-k·d/l_up); both through the same gaps where the eye looks along
-// the sun (the hot spot: Kuusk, "The hot spot effect in plant canopy
-// reflectance", 1991, as one joint extinction), so a field seen down-sun
-// shows no shade and one seen from above shows its dark floor. Its
-// blades stand upright facing every way: they take 2/π of the level
-// sunlight on the side turned to it (more than flat ground under a low
-// sun, less under a high one), and show the eye that side down-sun and
-// the other up-sun, where the light comes through them (lighting.wgsl
-// leaf_transmission's two parts; it crosses the blades between as
-// grass.wgsl grass_transmittance has it, less than the canopy's shade:
-// here halfway between it and none). Fitted to the blades' own frames
-// from five heights under a high and a low sun.
-fn grass_mean(k: f32, top: f32, through: f32, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> GrassMean {
-  let v_up = dot(n, v);
-  let l_up = max(dot(n, l), 0.0);
-  let eye = 1.0 / max(v_up, 0.1);
-  let sun = 1.0 / max(l_up, 0.08);
-  let depth = k * top;
-  let hot = smoothstep(0.6, 1.0, dot(v, l));
-  // The floor the eye reaches, and the sun with it.
-  let floor_seen = exp(-depth * eye);
-  let floor_lit = floor_seen * exp(-depth * (sun - sqrt(eye * sun) * hot));
-  let joint = eye + sun - sqrt(eye * sun) * hot;
-  let blades_lit = eye / joint * (1.0 - exp(-depth * joint));
-  // The blades' sides for the ground's top.
-  let v_flat = v - n * v_up;
-  let l_flat = l - n * l_up;
-  let level = 0.637 * length(l_flat);
-  let down_sun = dot(v_flat, l_flat) / max(length(v_flat) * length(l_flat), 1e-4);
-  let front = 0.5 + 0.5 * down_sun * (1.0 - max(v_up, 0.0));
-  var m: GrassMean;
-  m.sun = min(min(level * front / max(l_up, 0.05), 3.0) * blades_lit + floor_lit, 1.0);
-  let into_sun = pow(max(-dot(v, l), 0.0), 6.0);
-  m.through = level * (1.0 - front) * sqrt(blades_lit * (1.0 - floor_seen))
-    * through * (GRASS_MEAN_THROUGH * into_sun + 0.16) * smoothstep(0.0, 0.1, dot(n, l));
-  // The mean depth seen, the floor at `top`, the blades GRASS_MEAN_TAPER
-  // as high as the slab has them.
-  let slab = (1.0 - floor_seen) / max(k * eye, 1e-4);
-  let deep = mix(top * (1.0 - floor_seen), slab - top * floor_seen, GRASS_MEAN_TAPER) + top * floor_seen;
-  let d = 1.0 + 0.6 * k * deep;
-  m.sky = mix(GRASS_MEAN_SIDE_SKY, 1.0, floor_seen) / (d * d);
-  m.t = clamp(1.0 - deep / max(top, 1e-4), 0.0, 1.0);
-  // How far along the ground the eye's ray runs through the blades.
-  m.reach = (1.0 - floor_seen) / max(k, 1e-4) * sqrt(max(1.0 - v_up * v_up, 0.0));
-  return m;
-}
-
-// The clumps of grass_clump at `p` as the ground shows them from afar:
-// x the tint, y how dry (a clump is dry or not: grass_dry, `dry_share` of
-// them), each the nearest clump's, turning to its neighbour's over the
-// edge between them (blades of both stand there) and to the field's mean
-// where a pixel, `footprint` m across, holds several clumps.
-fn grass_clump_far(p: vec2<f32>, size: f32, seed: u32, dry_share: f32, footprint: f32) -> vec2<f32> {
-  let q = p / size;
-  let base = floor(q);
-  var best = vec2<f32>(1e9);
-  var ids = vec2<u32>(0u);
-  for (var dz = -1; dz <= 1; dz++) {
-    for (var dx = -1; dx <= 1; dx++) {
-      let c = base + vec2<f32>(f32(dx), f32(dz));
-      let ci = vec2<i32>(c);
-      let h = wind_hash2(wind_hash2(bitcast<u32>(ci.x), bitcast<u32>(ci.y)), seed);
-      let site = c + vec2<f32>(hash_to_unit(h), hash_to_unit(pcg(h)));
-      let d = dot(site - q, site - q);
-      if (d < best.x) {
-        best = vec2<f32>(d, best.x);
-        ids = vec2<u32>(h, ids.x);
-      } else if (d < best.y) {
-        best.y = d;
-        ids.y = h;
-      }
-    }
-  }
-  // The tint as a blade stores it (8 bits), so the same clumps are dry.
-  let tint = round(vec2<f32>(hash_to_unit(pcg(ids.x ^ 0x5bd1e995u)), hash_to_unit(pcg(ids.y ^ 0x5bd1e995u))) * 255.0) / 255.0;
-  let dry = step(fract(tint * 7.31 + 0.17), vec2<f32>(dry_share));
-  let pixel = footprint / size;
-  let edge = clamp(0.12 + pixel, 0.12, 1.0);
-  let own = 0.5 + 0.5 * smoothstep(0.0, edge, sqrt(best.y) - sqrt(best.x));
-  let near = mix(vec2<f32>(tint.y, dry.y), vec2<f32>(tint.x, dry.x), own);
-  return mix(near, vec2<f32>(0.5, dry_share), smoothstep(0.5, 2.0, pixel));
-}
-
-// A blade's colour `t` up it, without its clump's and its own variation
-// (grass_blade.wgsl grass_color).
-fn grass_mean_color(base: vec3<f32>, tip: vec3<f32>, t: f32) -> vec3<f32> {
-  return mix(base, tip, pow(t, 0.7));
+// How cured the blades of clump `clump` (its tint, 0..1) at `at` are: the
+// ground's (grass_dry_share), each clump a little more or less.
+fn grass_dryness(at: vec2<f32>, dryness: f32, clump: f32) -> f32 {
+  return clamp(grass_dry_share(at, dryness) * (0.75 + 0.5 * clump), 0.0, 1.0);
 }
 
 // The colour of dried grass as bright as `c`.
@@ -228,29 +94,16 @@ fn grass_straw(c: vec3<f32>) -> vec3<f32> {
   return vec3<f32>(dot(c, vec3<f32>(0.3, 0.59, 0.11))) * vec3<f32>(1.25, 1.1, 0.6);
 }
 
-// One axis of a blade's bend in 16 bits: the bend in the low 12, and last
-// frame's as a 4-bit step from it.
-fn grass_pack_bend(bend: f32, previous: f32) -> u32 {
-  let now = u32(round(clamp(bend * 0.5 + 0.5, 0.0, 1.0) * 4095.0));
-  let decoded = f32(now) / 4095.0 * 2.0 - 1.0;
-  let step = clamp(round((previous - decoded) * GRASS_BEND_STEPS), -8.0, 7.0);
-  return now | (u32(i32(step) + 8) << 12u);
-}
-
-// This frame's and last frame's bend from `grass_pack_bend`'s 16 bits.
-fn grass_unpack_bend(bits: u32) -> vec2<f32> {
-  let now = f32(bits & 0xfffu) / 4095.0 * 2.0 - 1.0;
-  let step = f32(i32((bits >> 12u) & 0xfu) - 8);
-  return vec2<f32>(now, now + step / GRASS_BEND_STEPS);
-}
-
-// A blade as the generation pass makes it and the draws read it, 16 bytes:
-// x the root's x and z (16 bits each, within `extent` of the frame's
-// instance origin), y its height (16 bits, within `range`), its facing and
-// seed (8 each), z its height and width (shares of the field's tallest and
-// of GRASS_WIDTH_RANGE times its width, 8 each), its clump's tint (8), its
-// level of detail (2: 3 is no blade) and its kind (2: grass.rs
-// Grass::kinds), w its bend now and last frame (grass_pack_bend, x and z).
+// A blade as a chunk's fill stores it (grass_fill.wgsl) and the draws
+// read it, 16 bytes, its place in its chunk's terrain space: x its root's
+// x and z across the chunk (16 bits each), y its height over the
+// terrain's range (16 bits), its facing and seed (8 each); z its height
+// and width (shares of the field's tallest and of GRASS_WIDTH_RANGE times
+// its width, 8 each), its clump's tint (8) and its kind (2: grass.rs
+// Grass::kinds); w its rank over the share its spot keeps (12 bits: a
+// draw keeps it while the distance's share is above it), and how far it
+// leans out of its clump at rest (8 bits each, x and z, -1..1, the
+// terrain's space).
 struct GrassBlade {
   root: vec3<f32>,
   facing: f32,
@@ -258,51 +111,46 @@ struct GrassBlade {
   width: f32,
   seed: f32,
   clump: f32,
-  lod: u32,
   kind: u32,
-  bend: vec2<f32>,
-  previous_bend: vec2<f32>,
+  rank: f32,
+  away: vec2<f32>,
 };
-
-const GRASS_NO_BLADE: u32 = 3u;
 
 fn grass_q(v: f32, max_value: f32) -> u32 {
   return u32(round(clamp(v, 0.0, 1.0) * max_value));
 }
 
-fn grass_pack(b: GrassBlade, origin: vec4<f32>, range: f32) -> vec4<u32> {
-  let r = b.root - origin.xyz;
-  let x = grass_q(r.x / (2.0 * origin.w) + 0.5, 65535.0);
-  let z = grass_q(r.z / (2.0 * origin.w) + 0.5, 65535.0);
-  let y = grass_q(r.y / (2.0 * range) + 0.5, 65535.0);
+// `b` packed, its root (the terrain's space) over the chunk from
+// `corner` (x, z) `side` across and the terrain's heights from `low`
+// `range` up.
+fn grass_pack(b: GrassBlade, corner: vec2<f32>, side: f32, low: f32, range: f32) -> vec4<u32> {
+  let r = (b.root.xz - corner) / side;
+  let y = (b.root.y - low) / max(range, 1e-6);
   let facing = u32(fract(b.facing) * 256.0) & 0xffu;
-  let seed = grass_q(b.seed, 255.0);
   return vec4<u32>(
-    x | (z << 16u),
-    y | (facing << 16u) | (seed << 24u),
-    grass_q(b.height, 255.0) | (grass_q(b.width, 255.0) << 8u) | (grass_q(b.clump, 255.0) << 16u) | ((b.lod & 3u) << 24u) | ((b.kind & 3u) << 26u),
-    grass_pack_bend(b.bend.x, b.previous_bend.x) | (grass_pack_bend(b.bend.y, b.previous_bend.y) << 16u),
+    grass_q(r.x, 65535.0) | (grass_q(r.y, 65535.0) << 16u),
+    grass_q(y, 65535.0) | (facing << 16u) | (grass_q(b.seed, 255.0) << 24u),
+    grass_q(b.height, 255.0) | (grass_q(b.width, 255.0) << 8u) | (grass_q(b.clump, 255.0) << 16u) | ((b.kind & 3u) << 24u),
+    grass_q(b.rank, 4095.0) | (grass_q(b.away.x * 0.5 + 0.5, 255.0) << 12u) | (grass_q(b.away.y * 0.5 + 0.5, 255.0) << 20u),
   );
 }
 
-fn grass_unpack(words: vec4<u32>, origin: vec4<f32>, range: f32) -> GrassBlade {
+// grass_pack's inverse, the root in the terrain's space.
+fn grass_unpack(words: vec4<u32>, corner: vec2<f32>, side: f32, low: f32, range: f32) -> GrassBlade {
   var b: GrassBlade;
-  b.root = origin.xyz + vec3<f32>(
-    (f32(words.x & 0xffffu) / 65535.0 - 0.5) * 2.0 * origin.w,
-    (f32(words.y & 0xffffu) / 65535.0 - 0.5) * 2.0 * range,
-    (f32(words.x >> 16u) / 65535.0 - 0.5) * 2.0 * origin.w,
+  b.root = vec3<f32>(
+    corner.x + f32(words.x & 0xffffu) / 65535.0 * side,
+    low + f32(words.y & 0xffffu) / 65535.0 * range,
+    corner.y + f32(words.x >> 16u) / 65535.0 * side,
   );
   b.facing = f32((words.y >> 16u) & 0xffu) / 256.0;
   b.seed = f32(words.y >> 24u) / 255.0;
   b.height = f32(words.z & 0xffu) / 255.0;
   b.width = f32((words.z >> 8u) & 0xffu) / 255.0;
   b.clump = f32((words.z >> 16u) & 0xffu) / 255.0;
-  b.lod = (words.z >> 24u) & 3u;
-  b.kind = (words.z >> 26u) & 3u;
-  let bx = grass_unpack_bend(words.w & 0xffffu);
-  let bz = grass_unpack_bend(words.w >> 16u);
-  b.bend = vec2<f32>(bx.x, bz.x);
-  b.previous_bend = vec2<f32>(bx.y, bz.y);
+  b.kind = (words.z >> 24u) & 3u;
+  b.rank = f32(words.w & 0xfffu) / 4095.0;
+  b.away = vec2<f32>(f32((words.w >> 12u) & 0xffu), f32((words.w >> 20u) & 0xffu)) / 255.0 * 2.0 - 1.0;
   return b;
 }
 

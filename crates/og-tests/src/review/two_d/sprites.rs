@@ -4,7 +4,7 @@
 use super::set::{backdrop, blocks, painted, stand_painted};
 use crate::harness::compare::Tolerance;
 use crate::registry::GfxScene;
-use crate::scenes::texture;
+use crate::stage::textures::texture;
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{
     Background, Burst, Camera, ColorSpace, EmitterShape, Glow, Mips, Overlay, ParticleBlend,
@@ -31,7 +31,7 @@ fn sprite_at(i: usize, n: usize, frame: u32) -> (Vec2, f32) {
 pub(super) fn field(g: &mut GfxScene) -> Result<(), String> {
     const N: usize = 20_000;
     let mut scene = RenderScene::new();
-    let [disc, atlas, ring] = crate::scenes::sprite_textures(&mut scene);
+    let [disc, atlas, ring] = crate::stage::sprites::sprite_textures(&mut scene);
     for i in 0..N {
         let (p, a) = sprite_at(i, N, 0);
         let (texture, uv_rect, layer, size) = match i % 5 {
@@ -383,7 +383,7 @@ const COIN_TICKS: u32 = 5;
 /// frames (`og-gfx --sequence`) the rows' sixteen coins spin through the
 /// flipbook from the frame each shows, a turn in eight frames of 5 ticks.
 fn tick_vault(scene: &mut RenderScene, frame: u32) {
-    crate::fx_scenes::tick_all(scene, frame as u64);
+    crate::stage::clock::tick_all(scene, frame as u64);
     let Some(after) = frame.checked_sub(VAULT_FRAMES) else {
         return;
     };

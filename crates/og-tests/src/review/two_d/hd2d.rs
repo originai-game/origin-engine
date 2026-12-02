@@ -3,7 +3,7 @@
 
 use super::set::painted;
 use crate::registry::GfxScene;
-use crate::scenes::texture;
+use crate::stage::textures::texture;
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{
     Bloom, Camera, ColorSpace, Light2d, Lighting2d, Mips, RenderScene, ShadowGround, Sprite,
@@ -72,7 +72,7 @@ fn rune_frame(frame: u32) -> TextureData {
 pub(super) fn sprites_3d(g: &mut GfxScene) -> Result<(), String> {
     use crate::stage::kit;
     let mut scene = RenderScene::new();
-    crate::shadow_scenes::court(&mut scene);
+    crate::stage::court::court(&mut scene);
     kit::prop(&mut scene, "crate").place(&mut scene, Vec3::new(-1.6, 0.0, 2.2), 0.5, 0.9);
     kit::prop(&mut scene, "toro").place(&mut scene, Vec3::new(-6.3, 0.0, -0.6), 0.3, 1.6);
     let (oak, oak_aspect) = painted(&mut scene, "tree-oak");
@@ -236,7 +236,7 @@ pub(super) fn sprites_3d(g: &mut GfxScene) -> Result<(), String> {
         ..Default::default()
     });
     // Afternoon: the sun 40° up, over the camera's right shoulder.
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(0.7, 0.75, 0.35));
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(0.7, 0.75, 0.35));
     scene.lighting.light.cast_shadows = true;
     scene.frame.camera = Camera {
         position: Vec3::new(6.2, 3.9, 6.0),
@@ -371,7 +371,7 @@ pub(super) fn terrain(g: &mut GfxScene) -> Result<(), String> {
     stand(&mut scene, 3.5, -0.4, 2, true);
     stand(&mut scene, -2.8, 0.1, 0, false);
     // Afternoon: the sun 49° up behind the hills to the right.
-    crate::sky_scenes::physical_light_under(&mut scene, sun);
+    crate::stage::light::physical_light_under(&mut scene, sun);
     scene.lighting.light.cast_shadows = true;
     scene.frame.camera = Camera {
         position: Vec3::new(0.0, 5.6, 8.5),
@@ -420,7 +420,7 @@ fn bubble_texture() -> TextureData {
 pub(super) fn untonemapped(g: &mut GfxScene) -> Result<(), String> {
     use crate::stage::kit;
     let mut scene = RenderScene::new();
-    crate::shadow_scenes::court(&mut scene);
+    crate::stage::court::court(&mut scene);
     kit::prop(&mut scene, "townhouse").place(&mut scene, Vec3::new(-1.5, 0.0, -8.0), 0.0, 7.5);
     kit::prop(&mut scene, "column").place(&mut scene, Vec3::new(2.2, 0.0, -0.2), 0.0, 3.0);
     kit::prop(&mut scene, "crate").place(&mut scene, Vec3::new(0.7, 0.0, -1.6), 0.3, 0.9);
@@ -508,7 +508,7 @@ pub(super) fn untonemapped(g: &mut GfxScene) -> Result<(), String> {
         true,
     );
     // Evening: the sun 20° up behind the camera's left shoulder.
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(-0.7, 0.35, 0.6));
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(-0.7, 0.35, 0.6));
     scene.lighting.light.cast_shadows = true;
     // Bloom strong enough that the tone-mapped bubble visibly blooms and
     // the untonemapped ones visibly do not: the contrast this frame shows.

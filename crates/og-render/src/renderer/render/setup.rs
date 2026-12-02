@@ -45,8 +45,7 @@ impl Renderer {
         let taau = upscale == 0 && grid != out && grid.0 <= out.0 && grid.1 <= out.1;
         self.scene_size(grid.0, grid.1, taau);
         self.warn_without(scene);
-        self.grow_local_shadows(scene);
-        self.fit_shelter_layer(scene);
+        self.fit_shadow_atlas(scene);
         self.sky.ground.fit(&self.device, scene);
         self.prepare_gi_probes(scene);
         // The reflections' targets (ssr.rs), before the frame groups that
@@ -58,6 +57,7 @@ impl Renderer {
         {
             self.lights.environment = None;
         }
+        self.fit_reflection_atlas(scene);
         self.ensure_environment(scene);
         self.write_sky_params(scene);
         (upscale, grid_offset)
@@ -94,28 +94,31 @@ impl Renderer {
     pub(super) fn prepare_frame_probes(
         &mut self,
         scene: &RenderScene,
-    ) -> (probes::ProbeFrame, Vec<ReflectionProbe>, Vec<(Vec3, Vec3)>) {
-        // The light volumes' probes, then the realtime volumes' due
-        // relighting (probe_grid.rs), which the quality's GI switch stops.
-        let realtime: &[crate::RealtimeLightVolume] = if scene.frame.quality.global_illumination {
-            &scene.lighting.light_volumes
-        } else {
-            &[]
-        };
-        let grid = self.lights.lightmaps.prepare(
-            &self.device,
-            &self.queue,
-            &scene.lighting.baked,
-            realtime,
-        );
-        // The probe GI's header rows, after the volumes' (gi_probes.rs).
+    ) -> (probes::ProbeFrame, Vec<ReflectionProbe>) {
+        // The baked light volumes' probes, but those the probe GI relights
+        // as its regions (gi_probes.rs); then the probe GI's header rows
+        // after the volumes', again when the volumes' were written over
+        // them.
+        let relit = self
+            .frame_gi_probes(scene)
+            .map_or(&[][..], |(_, regions)| regions);
+        let written =
+            self.lights
+                .lightmaps
+                .prepare(&self.device, &self.queue, &scene.lighting.baked, relit);
         if let Some(g) = &mut self.gi_probes {
-            g.write_header(&self.queue, &self.lights.lightmaps.probe_buffer, false);
+            g.write_header(&self.queue, &self.lights.lightmaps.probe_buffer, written);
         }
+        // Reflection probes: their layers of the reflection atlas, their due
+        // captures and the probe table (probes.rs).
         let probe_frame = self.probes.prepare(
             &self.device,
             &self.queue,
             &self.lights.ibl,
+            (
+                &self.lights.reflections,
+                &self.lights.lightmaps.probe_buffer,
+            ),
             &scene.lighting.reflection_probes,
             scene.frame.tick,
             self.samples,
@@ -123,17 +126,12 @@ impl Renderer {
                 self.cache
                     .environment_maps
                     .get(h.index())
-                    .is_some_and(Option::is_some)
+                    .and_then(Option::as_ref)
+                    .map(|m| &m.view)
             },
-            grid,
         );
-        // Reflection probes: the frame's active ones, whose sampled ones'
-        // boxes key the instances' sort (probe_select.rs: a batch samples
-        // one probe).
         let active_probes: Vec<ReflectionProbe> = probe_frame.active.iter().map(|a| a.0).collect();
-        let probe_boxes = probe_select::boxes(&active_probes[..probe_frame.sampled]);
-        self.instances.sorted.set_probes(probe_boxes.clone());
-        (probe_frame, active_probes, probe_boxes)
+        (probe_frame, active_probes)
     }
 
     pub(super) fn prepare_full_meshes(&mut self, scene: &RenderScene, batches: &[Batch]) {
@@ -166,9 +164,15 @@ impl Renderer {
         for mesh in pos_needed {
             self.ensure_positions(scene, mesh);
         }
-        // Water drawn over a mesh reads its f32 vertices.
-        for m in scene.world.water.iter().filter_map(|w| w.mesh) {
-            self.ensure_full(scene, m.index());
+        // A lake drawn over its outline's mesh reads its f32 vertices.
+        for w in &scene.world.water {
+            if let crate::WaterForm::Lake(crate::LakeForm {
+                outline: crate::LakeOutline::Mesh { mesh, .. },
+                ..
+            }) = &w.form
+            {
+                self.ensure_full(scene, mesh.index());
+            }
         }
     }
 }

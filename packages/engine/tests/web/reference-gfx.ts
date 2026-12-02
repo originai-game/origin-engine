@@ -1,15 +1,16 @@
 // og-tests' shared gfx scenes compiled to wasm32, with their assets, on
 // WebGPU in a browser or Node/Dawn. Each draws the native harness's frames
 // and update-before-render order, then reads the offscreen target back.
-// Browser tiers fall back to webgpu then the Vulkan recording reference;
-// Dawn requires its own references/webgpu-dawn frame. Moved frames are
+// Browser tiers fall back to webgpu then the recording tier's reference
+// (compare.rs RECORDING_TIER, Metal); Dawn to the recording tier's when it
+// has no references/webgpu-dawn frame of its own. Moved frames are
 // reported for visual review, never scored as a landing failure. Missing,
 // blank, wrong-size and GPU-validation-error frames fail on every host.
 //
 //   bun tests/web/reference-gfx.ts [--build-only | --prebuilt] [--record] [--scene a,b | --check-scatter | --check-taau] [--time <frames>] [--cpu-culling] [--cull-dump] [--bisect <spec;spec>] [--perf-out <dir>] [--out <dir>] [--chrome <path> | --firefox [<path>] | --safari]
 //   node tests/web/reference-gfx.ts --dawn [the same scene, record and timing options]
 // --dawn runs the same wasm scene functions directly under Node/V8 and Dawn,
-// without a page or browser; references/webgpu-dawn sits beside Vulkan.
+// without a page or browser; references/webgpu-dawn sits beside the others.
 //
 // First, every supported WGSL module (og_gfx_shader_sources) goes through
 // the device's own compiler; one it refuses fails the run. Unsupported
@@ -24,10 +25,10 @@
 // crates/og-tests/perf/<tier>-chrome-<adapter>/<scene>.json beside the
 // native baselines, with the median wall time of one render call (the CPU
 // cost of encoding and submitting a frame) and the last frame's counts.
-// The perf-only city scenes (CITY: city-street, city-aerial) and crowds (CROWDS:
-// crowd-2k to crowd-50k, og-render's GPU-driven crowd path) are timed only
-// when --scene names them, as is any scene --scene names (with --time),
-// the shadows-aa cost scenes (COSTS) among them. --cpu-culling culls on the CPU on WebGPU too
+// The perf-only city scenes (CITY: city, city@aerial) and crowds (CROWDS:
+// crowd, crowd@20k, crowd@50k, og-render's GPU-driven crowd path) are timed
+// only when --scene names them, as is any scene --scene names (with --time),
+// the cost variants (COSTS) among them. --cpu-culling culls on the CPU on WebGPU too
 // (og-render's Culling::Cpu); --bisect "<spec>;<spec>" draws each
 // cut-down of each scene with GPU and with CPU culling and compares the two
 // (og-tests-web og_gfx_bisect has the knobs), instead of the references;
@@ -89,19 +90,16 @@ function referencesOf(scene: string): { root: string; name: string } {
 }
 /** The scenes crates/og-tests/tests/perf.rs times natively. */
 // The scenes crates/og-tests/tests/perf.rs times natively (tilemap-256 is
-// built for timing only, not in scenes::SCENES), timed the same way: 7 runs.
+// timed only, with no reference frame), timed the same way: 7 runs.
 const PERF = ["gltf-reference", "spheres-20k", "point-spot-lights", "showcase", "sprites-20k", "lights-256", "tilemap-256"];
 const RUNS = 7;
-/** Perf-only scenes (scenes::build, not SCENES), timed when --scene names them. */
-const CITY = ["city-street", "city-aerial"];
-/** Perf-only crowds (scenes::build, not SCENES), timed when --scene names them. */
-const CROWDS = ["crowd-2k", "crowd-5k", "crowd-20k", "crowd-50k"];
-/** The shadows-aa round's cost scenes (scenes::build only): each forced point shadow
- * storage, PCSS on and off, FXAA and TAA's refinements against their plain frames. */
-const COSTS = [
-  "point-shadows-cube", "shadows-local-8-cube", "shadows-local-8-paraboloid",
-  "shadows-soft-off", "aa-off", "taa-motion",
-];
+/** Perf-only scenes (og-tests' perf.rs, no reference), timed when --scene names them. */
+const CITY = ["city", "city@aerial"];
+/** Perf-only crowds (og-tests' perf.rs, no reference), timed when --scene names them. */
+const CROWDS = ["crowd", "crowd@20k", "crowd@50k"];
+/** Cost variants timed against their plain frames: the sun's hard shadows
+ * against its soft ones, the moving camera's TAA against the still one. */
+const COSTS = ["shadows-sun@hard", "aa@moving"];
 const cpuCulling = args.includes("--cpu-culling");
 const cullDump = args.includes("--cull-dump");
 const checkShaders = args.includes("--check-shaders");
@@ -432,9 +430,10 @@ try {
         console.log(`rec  ${scene} (${tier}) -> ${to.slice(repo.length + 1)}`);
       } else {
         const own = join(where.root, tier, `${where.name}.png`);
-        // A phone's or Safari's tier falls back to the browsers' webgpu, then the recording tier.
+        // A phone's or Safari's tier falls back to the browsers' webgpu, then the recording tier;
+        // Dawn to the recording tier.
         const browsers = join(where.root, "webgpu", `${where.name}.png`);
-        const against = dawn || existsSync(own) ? own : tier !== "webgpu" && existsSync(browsers) ? browsers : recorded;
+        const against = existsSync(own) ? own : !dawn && tier !== "webgpu" && existsSync(browsers) ? browsers : recorded;
         if (!existsSync(against)) throw new Error(`no reference at ${own} or ${recorded}; record one with --record --scene ${scene}`);
         const limit = limitFor(o, against);
         const reference = decodePng(new Uint8Array(readFileSync(against)));

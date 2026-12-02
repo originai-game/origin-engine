@@ -3,10 +3,11 @@
 
 use super::island::camera_at;
 use super::layers::flower_clump;
-use crate::fx_scenes::{hash2, noise2, smooth};
 use crate::registry::GfxScene;
+use crate::stage::island::grass_tuft;
 use crate::stage::kit;
-use crate::terrain_scenes::{afternoon, fair_sky, grass_tuft};
+use crate::stage::light::{afternoon, fair_sky};
+use crate::stage::textures::{hash2, noise2, smooth};
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{
     Material, MeshData, RenderScene, ScatterDraw, Terrain, TerrainControl, TerrainData,
@@ -283,9 +284,7 @@ pub fn hidden(g: &mut GfxScene) -> Result<(), String> {
     // Young pines, a metre tall at scale 1.
     let (sapling, bark) = pine.rooted(&mut scene, 1.0);
     let grown = |scatter: TerrainScatter| TerrainScatter {
-        layer: 1,
-        distance: 220.0,
-        fade: 0.2,
+        layers: 1 << 1,
         ..scatter
     };
     for (mesh, material, scatter) in [
@@ -349,9 +348,7 @@ pub fn hidden(g: &mut GfxScene) -> Result<(), String> {
             lod_materials: [None; 2],
             instances: None,
             scatter: grown(scatter),
-            cast_shadows: true,
             impostor: None,
-            impostor_distance: 0.0,
             with: None,
             lods: [None; 2],
         });

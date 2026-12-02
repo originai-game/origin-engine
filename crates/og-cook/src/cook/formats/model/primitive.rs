@@ -153,6 +153,18 @@ pub(in crate::cook) fn leaf_cards(prim: &gltf::Primitive) -> bool {
         .unwrap_or(false)
 }
 
+/// The error an authored level states for itself (`extras.ogLevelError`,
+/// metres): a grown plant's levels say how far their drawing differs
+/// from the full one (a twig's width, a leaf's), where measuring their
+/// geometry would take a dropped twig's length.
+fn stated_error(prim: &gltf::Primitive) -> Option<f32> {
+    prim.extras()
+        .as_ref()
+        .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
+        .and_then(|v| v["ogLevelError"].as_f64())
+        .map(|e| e as f32)
+}
+
 /// The weld key of a foliage vertex: vertices with other pivots or
 /// anchors never weld (a seam between two branches keeps both sides').
 fn foliage_key(f: &[f32; 8]) -> [u32; 2] {
@@ -693,6 +705,7 @@ pub(crate) fn cook_primitive(
     // Each vertex's foliage (`read_foliage`), when the full mesh has it.
     let mut foliage: Option<Vec<[f32; 8]>> = None;
     let leaves = leaf_cards(prim);
+    let stated: Vec<Option<f32>> = levels.iter().map(stated_error).collect();
     for (l, level) in levels.iter().enumerate() {
         let reader = level.reader(|b| Some(&src.buffers[b.index()].0[..]));
         let Some(p) = reader
@@ -833,11 +846,13 @@ pub(crate) fn cook_primitive(
         }
         _ => None,
     };
-    // Leaf cards: thin further from the coarsest given level (even when a
-    // plant carried a kite MSFT_lod level as LOD 1), keeping `None` for any
-    // pre-existing given LODs so `thinned[k - 1]` stays aligned with `levels[k]`.
+    // Leaf cards without levels of their own: thinned into coarser ones.
+    // Authored levels (a grown plant's cards) are kept as made.
     let mut thinned: Vec<Option<(f32, f32)>> = vec![None; given.len().saturating_sub(1)];
-    if leaves && let Some(f) = &foliage {
+    if leaves
+        && given.len() == 1
+        && let Some(f) = &foliage
+    {
         let base = given.last().cloned().unwrap_or_else(|| given[0].clone());
         for (range, error, scale) in thin_leaves(
             &mut verts,
@@ -1201,9 +1216,13 @@ pub(crate) fn cook_primitive(
     // A thinned level's is how far its leaves moved: the leaves it drops
     // are covered by the larger ones beside them, not by a nearby surface.
     for (k, l) in levels.iter_mut().enumerate().skip(1) {
-        l.1 = match thinned.get(k - 1).copied().flatten() {
-            Some((moved, _)) => moved,
-            None => level_error(&pos_all, &lod0, &l.0),
+        l.1 = match (
+            thinned.get(k - 1).copied().flatten(),
+            stated.get(k).copied().flatten(),
+        ) {
+            (Some((moved, _)), _) => moved,
+            (None, Some(e)) => e,
+            (None, None) => level_error(&pos_all, &lod0, &l.0),
         }
         .max(texture_errors.get(&k).copied().unwrap_or(0.0));
     }

@@ -1,4 +1,4 @@
-//! W5: a river, the water of an og.Water laid along a path or down a
+//! A river, an og.River laid along a path or an og.TerrainWater's down a
 //! terrain's generated course: its centreline (xz and the water's level y)
 //! and along it its width, its speed and how white it breaks. The same
 //! record floats bodies in the tick (og-physics'
@@ -122,11 +122,17 @@ pub fn bank_profile(across: f32) -> f32 {
     (1.0 - across * across).max(0.0).sqrt().sqrt()
 }
 
+/// A natural channel's width over its depth mid-stream: some 10 for small
+/// rivers and streams, wider still for large lowland rivers (Leopold and
+/// Maddock 1953's hydraulic geometry; Rosgen 1994's stream types).
+pub const WIDTH_PER_DEPTH: f32 = 10.0;
+
 impl River {
     /// A river along `points` (the centreline in order: frame xz and the
     /// water's level y; repeated points are dropped), `width` across (m)
-    /// and `speed` mid-stream (m/s) all along. None with fewer than two
-    /// points or no width.
+    /// and `speed` mid-stream (m/s) all along, as deep mid-stream as a
+    /// natural channel of that width ([`WIDTH_PER_DEPTH`]). None with fewer
+    /// than two points or no width.
     pub fn new(points: &[Vec3], width: f32, speed: f32) -> Option<River> {
         let stations: Vec<Station> = points
             .iter()
@@ -135,7 +141,7 @@ impl River {
                 width,
                 speed,
                 white: 0.0,
-                depth: 0.0,
+                depth: width.max(0.0) / WIDTH_PER_DEPTH,
             })
             .collect();
         River::stations(&stations)

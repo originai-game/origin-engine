@@ -157,17 +157,11 @@ fn medium_in(p: vec3<f32>, dir: vec3<f32>, frag: vec2<f32>, most: u32, width: f3
 }
 
 // The environment's light from every side about p, as an even phase scatters it
-// towards the eye: their mean radiance. The mean over every direction of an irradiance over π is the mean
-// radiance, and the six axes take that mean exactly for an irradiance's harmonics (bands 0 to 2: the first
-// band's terms cancel between opposite axes, the second's sum to zero over the six). The same light the lit
-// surfaces take along their normals (surface_shade.wgsl).
+// towards the eye: its mean radiance, which is the mean over every direction of its irradiance over π, the
+// harmonics' even term (sky_sh.wgsl `sky_mean`). The same light the lit surfaces take along their normals
+// (surface_shade.wgsl).
 fn env_in(p: vec3<f32>) -> vec3<f32> {
-  let x = vec3<f32>(1.0, 0.0, 0.0);
-  let y = vec3<f32>(0.0, 1.0, 0.0);
-  let z = vec3<f32>(0.0, 0.0, 1.0);
-  let env = ambient_light_level(x, p) + ambient_light_level(-x, p) + ambient_light_level(y, p)
-    + ambient_light_level(-y, p) + ambient_light_level(z, p) + ambient_light_level(-z, p);
-  return env * (frame.params.x / 6.0);
+  return sky_mean() * frame.params.x;
 }
 
 // The light from every side at p that a fog volume scatters evenly towards the eye: `env` (`env_in`) and, where

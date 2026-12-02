@@ -1,9 +1,9 @@
 //! The sun's cascaded shadow maps over 200 m.
 
 use crate::registry::GfxScene;
-use crate::shadow_scenes::meadow;
-use crate::sky_scenes::physical_light_under;
+use crate::stage::ground::meadow;
 use crate::stage::kit;
+use crate::stage::light::physical_light_under;
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{Camera, RenderScene};
 
@@ -18,7 +18,7 @@ use og_render::{Camera, RenderScene};
 /// camera's left, a diagonal stripe every 6 m.
 pub(super) fn cascades(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    meadow(&mut scene, None);
+    meadow(&mut scene, None, 0.0, None);
     let flags = kit::surface_tinted(&mut scene, "stone", [1.05, 0.98, 0.88]);
     let path = scene.add_mesh(kit::slab(
         Vec2::new(-2.8, -206.0),

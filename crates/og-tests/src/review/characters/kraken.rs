@@ -3,11 +3,11 @@
 //! under a low afternoon sun. `characters-fx` draws them with the trickster
 //! trio; `materials-hooks` draws one through a material shader.
 
-use crate::atmo_scenes::colonnade;
-use crate::fx_scenes::{CYLINDER_HEIGHT, bend_palette, skinned_cylinder};
 use crate::registry::GfxScene;
-use crate::sky_scenes::physical_light_under;
+use crate::stage::colonnade::colonnade;
 use crate::stage::kit;
+use crate::stage::light::physical_light_under;
+use crate::stage::models::{CYLINDER_HEIGHT, bend_palette, skinned_cylinder};
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{
     Camera, InstanceFx, MeshData, RenderScene, SkinData, SkinnedInstance, StandardMaterial,
@@ -98,7 +98,7 @@ pub(super) fn characters_fx(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
     storm_light(&mut scene);
     pit(&mut scene);
-    let model = crate::scenes::load("trickster.glb")?;
+    let model = crate::stage::models::load("trickster.glb")?;
     let parts = model.add_to(&mut scene);
     let scale = 1.6 / (model.max - model.min).max_element().max(1e-3);
     let looks = [
@@ -116,7 +116,7 @@ pub(super) fn characters_fx(g: &mut GfxScene) -> Result<(), String> {
         let x = -1.6 + i as f32 * 1.6;
         let m = Mat4::from_translation(
             PIT + Vec3::new(x, -model.min.y * scale, 3.6 - (i % 2) as f32 * 0.5),
-        ) * Mat4::from_rotation_y(crate::scenes::TRICKSTER_TO_Z + x * 0.15)
+        ) * Mat4::from_rotation_y(crate::stage::models::TRICKSTER_TO_Z + x * 0.15)
             * Mat4::from_scale(Vec3::splat(scale));
         for &(mesh, material) in &parts.parts {
             scene.objects.instances.push(og_render::Instance {

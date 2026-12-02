@@ -94,7 +94,7 @@ mod noise;
 mod shadow;
 mod temporal;
 pub(crate) use block::{
-    CLEAR_SKY_ROW, CLOUD_VEC4S, CloudQuality, MARCH_ROW, SHADOW_ROW, on, set_captured,
+    CLEAR_SKY_ROW, CLOUD_VEC4S, CloudQuality, MARCH_ROW, SHADOW_ROW, for_capture, on, set_captured,
     shift_viewer_xz, still,
 };
 pub use kinds::{CirrusKind, CloudKind};

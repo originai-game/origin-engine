@@ -2,7 +2,7 @@
 //! sheet a veil of cirrostratus with its halo.
 
 use crate::registry::GfxScene;
-use crate::sky_scenes::{clouded, physical_sky_scene};
+use crate::stage::sky::{clouded, physical_sky_scene};
 use og_render::{CirrusKind, CirrusLayer, CloudLayer, Clouds, PhysicalAtmosphere};
 
 /// `clouds-sunset`: the colonnade at 17:42 facing the low sun under all

@@ -7,27 +7,27 @@ use super::draw_build::*;
 use super::gpu_plan::*;
 use super::*;
 
-/// Ensures `emitter_idx`'s surface/spline points and grid field live in
+/// Ensures emitter `key`'s surface/spline points and grid field live in
 /// `points` + `pool.points_shadow`, returning `(shape_len, shape_radius, pool_offset)`.
 fn ensure_points(
-    points: &mut HashMap<usize, PointsTable>,
+    points: &mut HashMap<EmitterKey, PointsTable>,
     pool: &mut ParticlePool,
     scene: &RenderScene,
-    emitter_idx: usize,
+    key: EmitterKey,
     e: &ParticleEmitter,
 ) -> Result<(usize, f32, u32), RenderError> {
-    let fresh = match points.get(&emitter_idx) {
+    let fresh = match points.get(&key) {
         Some(t) => t.shape != e.shape || t.field != e.field,
         None => true,
     };
     if fresh {
-        if let Some(old) = points.remove(&emitter_idx) {
+        if let Some(old) = points.remove(&key) {
             pool.points_ranges
                 .release(old.pool_offset, old.table.len() as u32);
         }
         let mesh = match e.shape {
             EmitterShape::Mesh { mesh } => Some(scene.mesh(mesh).ok_or_else(|| {
-                RenderError::InvalidHandle(format!("emitter {emitter_idx}: mesh {}", mesh.index()))
+                RenderError::InvalidHandle(format!("{key}: mesh {}", mesh.index()))
             })?),
             _ => None,
         };
@@ -50,7 +50,7 @@ fn ensure_points(
         pool.points_shadow[pool_offset as usize..end].copy_from_slice(&table);
         pool.points_dirty = true;
         points.insert(
-            emitter_idx,
+            key,
             PointsTable {
                 shape: e.shape,
                 field: e.field.clone(),
@@ -61,8 +61,18 @@ fn ensure_points(
             },
         );
     }
-    let pt = &points[&emitter_idx];
+    let pt = &points[&key];
     Ok((pt.shape_len, pt.shape_radius, pt.pool_offset))
+}
+
+/// One system a frame steps: the system, which emitter it runs and that
+/// emitter, the view layers it is drawn in and the host's history of it.
+struct SystemRun<'a> {
+    sys: ParticleSystem,
+    key: EmitterKey,
+    emitter: &'a ParticleEmitter,
+    layers: u32,
+    history: Option<&'a crate::particles::ParticleHistory>,
 }
 
 impl ParticleRenderer {
@@ -98,8 +108,9 @@ impl ParticleRenderer {
         }
     }
 
-    /// Advances every system of the scene, plans batched GPU simulation waves,
-    /// alive compaction + indirect draw args, and writes the lean draw uniforms.
+    /// Advances every system of the scene and the renderer's own
+    /// (`internal`), plans batched GPU simulation waves, alive compaction +
+    /// indirect draw args, and writes the lean draw uniforms.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
@@ -114,6 +125,7 @@ impl ParticleRenderer {
         texture_bounds: impl Fn(usize) -> [f32; 4],
         eye: Vec3,
         forward: Vec3,
+        internal: &[InternalSystem],
     ) -> Result<ParticleFrame, RenderError> {
         // Complete any deferred pool grow copies and apply committed GPU state.
         self.pool.flush_pending_copies(device, queue);
@@ -146,35 +158,64 @@ impl ParticleRenderer {
             .map(|(id, p)| (*id, p))
             .collect();
 
+        // The scene's systems, then the renderer's own.
+        let mut runs: Vec<SystemRun<'_>> =
+            Vec::with_capacity(scene.effects.particles.len() + internal.len());
         for (i, sys) in scene.effects.particles.iter().enumerate() {
-            let layers = crate::views::layer_of(&scene.effects.particle_layers, i);
-            let history = scene.effects.particle_history.get(&sys.id).map(|h| &**h);
-            let e = scene.emitters().get(sys.emitter.index()).ok_or_else(|| {
+            let emitter = scene.emitters().get(sys.emitter.index()).ok_or_else(|| {
                 RenderError::InvalidHandle(format!(
                     "particle system {i}: emitter {}",
                     sys.emitter.index()
                 ))
             })?;
-            e.validate().map_err(|m| {
-                RenderError::InvalidData(format!("emitter {}: {m}", sys.emitter.index()))
-            })?;
+            runs.push(SystemRun {
+                sys: *sys,
+                key: EmitterKey::Scene(sys.emitter.index()),
+                emitter,
+                layers: crate::views::layer_of(&scene.effects.particle_layers, i),
+                history: scene.effects.particle_history.get(&sys.id).map(|h| &**h),
+            });
+        }
+        let air = scene
+            .atmosphere
+            .wind
+            .filter(|w| w.strength > 0.0)
+            .map_or(Vec3::ZERO, |w| w.direction * w.speed);
+        for s in internal {
+            // No scene emitter: the run reads its emitter by its key.
+            let mut sys = ParticleSystem::new(
+                s.id,
+                crate::particles::EmitterHandle(u32::MAX),
+                s.transform,
+                s.seed,
+                scene.frame.tick,
+            );
+            sys.air = air;
+            runs.push(SystemRun {
+                sys,
+                key: EmitterKey::Internal(s.id),
+                emitter: &s.emitter,
+                // The default layer (views::layer_of's).
+                layers: 1,
+                history: None,
+            });
+        }
+        for run in &runs {
+            let (sys, key, e, layers, history) =
+                (&run.sys, run.key, run.emitter, run.layers, run.history);
+            e.validate()
+                .map_err(|m| RenderError::InvalidData(format!("{key}: {m}")))?;
             let quality_thinning = e.thinned(scene.frame.quality.particle_emission);
             if let Some(t) = e.texture
                 && t.index() >= texture_count
             {
                 return Err(RenderError::InvalidHandle(format!(
-                    "emitter {}: texture {}",
-                    sys.emitter.index(),
+                    "{key}: texture {}",
                     t.index()
                 )));
             }
-            let (shape_len, shape_radius, points_base) = ensure_points(
-                &mut self.points,
-                &mut self.pool,
-                scene,
-                sys.emitter.index(),
-                e,
-            )?;
+            let (shape_len, shape_radius, points_base) =
+                ensure_points(&mut self.points, &mut self.pool, scene, key, e)?;
             let grid_base = points_base + shape_len as u32;
 
             // Validate sub-emitters and meshes ahead of state mutation.
@@ -186,11 +227,7 @@ impl ParticleRenderer {
             let mesh_index_count = match e.render {
                 ParticleRender::Mesh { mesh } => {
                     let data = scene.mesh(mesh).ok_or_else(|| {
-                        RenderError::InvalidHandle(format!(
-                            "emitter {}: mesh {}",
-                            sys.emitter.index(),
-                            mesh.index()
-                        ))
+                        RenderError::InvalidHandle(format!("{key}: mesh {}", mesh.index()))
                     })?;
                     out.meshes.push(mesh.index());
                     if data.vertices.is_empty() {
@@ -206,29 +243,23 @@ impl ParticleRenderer {
             for (k, sub) in subs.iter().enumerate() {
                 let Some(ce) = sub else {
                     return Err(RenderError::InvalidHandle(format!(
-                        "emitter {}: sub-emitter {k}: emitter {}",
-                        sys.emitter.index(),
+                        "{key}: sub-emitter {k}: emitter {}",
                         e.sub_emitters[k].emitter.index()
                     )));
                 };
                 ce.validate().map_err(|m| {
-                    RenderError::InvalidData(format!(
-                        "emitter {}: sub-emitter {k}: {m}",
-                        sys.emitter.index()
-                    ))
+                    RenderError::InvalidData(format!("{key}: sub-emitter {k}: {m}"))
                 })?;
                 if ce.texture.is_some_and(|t| t.index() >= texture_count) {
                     return Err(RenderError::InvalidHandle(format!(
-                        "emitter {}: sub-emitter {k}: texture",
-                        sys.emitter.index()
+                        "{key}: sub-emitter {k}: texture"
                     )));
                 }
                 let cmc = match ce.render {
                     ParticleRender::Mesh { mesh } => {
                         let data = scene.mesh(mesh).ok_or_else(|| {
                             RenderError::InvalidHandle(format!(
-                                "emitter {}: sub-emitter {k}: mesh {}",
-                                sys.emitter.index(),
+                                "{key}: sub-emitter {k}: mesh {}",
                                 mesh.index()
                             ))
                         })?;
@@ -244,8 +275,13 @@ impl ParticleRenderer {
                 child_mesh_counts.push(cmc);
                 let c_idx = e.sub_emitters[k].emitter.index();
                 if ce.field.is_some() {
-                    let (c_slen, _, c_pbase) =
-                        ensure_points(&mut self.points, &mut self.pool, scene, c_idx, ce)?;
+                    let (c_slen, _, c_pbase) = ensure_points(
+                        &mut self.points,
+                        &mut self.pool,
+                        scene,
+                        EmitterKey::Scene(c_idx),
+                        ce,
+                    )?;
                     child_grid_bases.push((c_pbase, c_pbase + c_slen as u32));
                 } else {
                     child_grid_bases.push((0, 0));
@@ -253,7 +289,7 @@ impl ParticleRenderer {
             }
 
             let state = self.systems.entry(sys.id).or_insert_with(|| SystemState {
-                emitter: sys.emitter.index(),
+                emitter: key,
                 max: e.max_particles,
                 gpu: None,
                 cpu: CpuParticles::default(),
@@ -267,7 +303,7 @@ impl ParticleRenderer {
             } else {
                 0
             };
-            let stale_gpu = state.emitter != sys.emitter.index()
+            let stale_gpu = state.emitter != key
                 || state.max != e.max_particles
                 || state
                     .gpu
@@ -278,7 +314,7 @@ impl ParticleRenderer {
                     release_gpu_system(&mut self.pool, old_gpu, state.max);
                 }
                 *state = SystemState {
-                    emitter: sys.emitter.index(),
+                    emitter: key,
                     max: e.max_particles,
                     gpu: None,
                     cpu: CpuParticles::default(),
@@ -315,8 +351,7 @@ impl ParticleRenderer {
                             let n_layers = scene.texture_array(a).map(|d| d.layers.len() as u32);
                             let n_layers = n_layers.ok_or_else(|| {
                                 RenderError::InvalidHandle(format!(
-                                    "emitter {}: texture array {}",
-                                    sys.emitter.index(),
+                                    "{key}: texture array {}",
                                     a.index()
                                 ))
                             })?;
@@ -377,10 +412,10 @@ impl ParticleRenderer {
             if let Some((layer, array)) = sprite
                 && !use_gpu
             {
-                let pt = &self.points[&sys.emitter.index()];
+                let pt = &self.points[&key];
                 plan_cpu_sprites(
                     scene,
-                    sys,
+                    (sys, key),
                     e,
                     &subs,
                     hosted,
@@ -410,7 +445,7 @@ impl ParticleRenderer {
                 Some(_) => DrawKind::Sprite,
                 None => draw_kind(e),
             };
-            let (effect, material) = effect_of(scene, e, kind, sys.emitter.index())?;
+            let (effect, material) = effect_of(scene, e, kind, key)?;
             let soft = if scene.frame.quality.soft_particles && sprite.is_none() {
                 e.soft_distance
                     .max(material.map_or(0.0, |m| m.soft_depth))
@@ -456,6 +491,7 @@ impl ParticleRenderer {
                     GpuSystemCtx {
                         scene,
                         sys,
+                        key,
                         e,
                         subs: &subs,
                         history,
@@ -502,11 +538,12 @@ impl ParticleRenderer {
                     &mut out,
                 )?;
             } else {
-                let pt = &self.points[&sys.emitter.index()];
+                let pt = &self.points[&key];
                 plan_cpu_system(
                     CpuSystemCtx {
                         scene,
                         sys,
+                        key,
                         e,
                         subs: &subs,
                         hosted,

@@ -2,7 +2,7 @@
 
 use crate::registry::GfxScene;
 use crate::review::sky::gradient::day_night_scene;
-use crate::sky_scenes::clouded;
+use crate::stage::sky::clouded;
 use og_render::Clouds;
 
 /// `clouds-gradient`: og.Clouds' defaults over the colonnade at 10:30

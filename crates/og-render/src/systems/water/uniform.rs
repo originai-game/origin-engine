@@ -23,17 +23,21 @@ pub(crate) struct BodyGpu {
     /// waves' exposure (1 for a sea).
     pub wind: [f32; 4],
     /// x 1 with the planar reflection, y 1 in the prepass (the screen's
-    /// reflections traced for it), z one over the twilight's adaptation.
+    /// reflections traced for it), z one over the twilight's adaptation, w
+    /// the mips of the scene's copy past its first the refraction blurs by.
     pub look: [f32; 4],
     /// x how agitated (0..1), y the waves' significant height (m), z a
     /// river's fastest current (m/s).
     pub agitation: [f32; 4],
-    /// x the water's clock (s, folded), y the frame's step (s).
+    /// x the water's clock (s, folded), y the frame's step (s), z over a
+    /// mesh the surface's level at the eye (the waterline's).
     pub clock: [f32; 4],
     /// w, h, 1/w, 1/h of the target.
     pub screen: [f32; 4],
     /// The camera's unjittered view projection now and a frame earlier.
     pub motion: [[[f32; 4]; 4]; 2],
+    /// rgb the fog under the surface's colour, w its density (1/m).
+    pub under: [f32; 4],
 }
 
 /// `FormBlock` in water_surface.wgsl.
@@ -43,11 +47,8 @@ pub(crate) struct FormGpu {
     /// xy texel (0, 0)'s centre (frame xz), z the texel (m), w what the
     /// form map holds (`MAP_*`).
     pub map: [f32; 4],
-    /// xy its texels, z the shore trains' wavenumber, w their amplitude.
+    /// xy its texels along x and y, zw unused.
     pub map_size: [f32; 4],
-    /// x the trains' angular frequency, y their phase now, z their
-    /// strength, w a river's deepest (m).
-    pub trains: [f32; 4],
     /// The disturbance's square: xy its centre, z one over its side, w 1
     /// over this body.
     pub stir: [f32; 4],
@@ -85,4 +86,114 @@ pub(crate) const CLOCK_FOLD: f64 = 4096.0;
 /// The water's clock at the tick's `seconds`, folded.
 pub(crate) fn clock(seconds: f64) -> f32 {
     seconds.rem_euclid(CLOCK_FOLD) as f32
+}
+
+/// What a body's own block reads of the frame ([`body_gpu`]).
+pub(crate) struct BodyLook {
+    /// The target's width and height.
+    pub screen: (u32, u32),
+    /// The world's wind (og.Wind): a lake's and a river's.
+    pub wind: Option<crate::Wind>,
+    /// One over the twilight's adaptation (`RenderScene::adaptation`).
+    pub unadapted: f32,
+    /// The camera's unjittered view projection now and a frame earlier.
+    pub motion: [glam::Mat4; 2],
+    /// The water's clock (s, the tick's) and the frame's step (s).
+    pub seconds: f64,
+    pub dt: f32,
+    /// The scene's copy's mips past its first the refraction blurs by.
+    pub blur_mips: u32,
+    /// The directional light (the fog under the surface is lit by it).
+    pub light: crate::DirectionalLight,
+}
+
+/// Body `body`'s own block with its `waves` (its block of the composer):
+/// `planar` drawn with the planar reflection, `traced` in the prepass with
+/// the screen's reflections traced for it, `level` over a mesh the surface's
+/// level at the eye (the waterline's).
+pub(crate) fn body_gpu(
+    body: &super::body::WaterBody,
+    waves: &super::waves::WavesGpu,
+    look: &BodyLook,
+    planar: bool,
+    traced: bool,
+    level: f32,
+) -> BodyGpu {
+    use super::body::{LakeOutline, WaterForm};
+    let (w, h) = (look.screen.0 as f32, look.screen.1 as f32);
+    let inland = look.wind.as_ref().map_or((glam::Vec2::X, 0.0), |wind| {
+        (
+            glam::Vec2::new(wind.direction.x, wind.direction.z)
+                .try_normalize()
+                .unwrap_or(glam::Vec2::X),
+            wind.speed.max(0.0),
+        )
+    });
+    let (form, endless, half, wind, agitation) = match &body.form {
+        WaterForm::Sea(s) => {
+            let hs = waves.stats[0];
+            (
+                FORM_SEA,
+                s.endless,
+                s.size * 0.5,
+                [waves.tail[2], waves.tail[3], waves.stats[2], 1.0],
+                [(hs / 3.0).clamp(0.0, 1.0), hs, 0.0, 0.0],
+            )
+        }
+        WaterForm::Lake(l) => {
+            let exposure = l.exposure.clamp(0.0, 1.0);
+            let (form, half) = match l.outline {
+                LakeOutline::Rect(size) => (FORM_LAKE_CLIP, size * 0.5),
+                LakeOutline::Mesh { .. } => (FORM_LAKE_MESH, glam::Vec2::ZERO),
+            };
+            (
+                form,
+                false,
+                half,
+                [inland.0.x, inland.0.y, inland.1, exposure],
+                [
+                    (inland.1 * exposure / 8.0).clamp(0.0, 1.0),
+                    waves.stats[0],
+                    0.0,
+                    0.0,
+                ],
+            )
+        }
+        WaterForm::River(r) => {
+            let top = r.course.top_speed();
+            (
+                FORM_RIVER,
+                false,
+                glam::Vec2::ZERO,
+                [inland.0.x, inland.0.y, inland.1, 1.0],
+                [(top / 4.0).clamp(0.0, 1.0), waves.stats[0], top, 0.0],
+            )
+        }
+    };
+    // A river's course is in the scene's frame: its model is the identity.
+    let model = match body.form {
+        WaterForm::River(_) => glam::Mat4::IDENTITY,
+        _ => body.transform,
+    };
+    let (fog, density) = super::underwater::fog_colour(body, &look.light);
+    BodyGpu {
+        model: model.to_cols_array_2d(),
+        inverse: model.inverse().to_cols_array_2d(),
+        kind: [form, f32::from(u8::from(endless)), half.x, half.y],
+        absorption: body.optics.absorption.extend(body.foam.max(0.0)).to_array(),
+        scattering: body.optics.scattering.extend(0.0).to_array(),
+        foam_color: body.foam_color.extend(body.disturbance.max(0.0)).to_array(),
+        wind,
+        look: [
+            f32::from(u8::from(planar)),
+            f32::from(u8::from(traced)),
+            look.unadapted,
+            look.blur_mips as f32,
+        ],
+        agitation,
+        clock: [clock(look.seconds), look.dt, level, 0.0],
+        screen: [w, h, 1.0 / w.max(1.0), 1.0 / h.max(1.0)],
+        motion: look.motion.map(|m| m.to_cols_array_2d()),
+        under: fog.extend(density).to_array(),
+    }
 }

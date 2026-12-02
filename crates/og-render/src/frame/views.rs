@@ -208,22 +208,19 @@ impl crate::Renderer {
         &self,
         plans: &[ViewPlan],
     ) -> Vec<(wgpu::BindGroup, wgpu::BindGroup, Option<wgpu::BindGroup>)> {
-        let ibl = self.lights.ibl.views();
         let atlas_view = self.decal_atlas_view();
         plans
             .iter()
             .map(|p| {
                 let slot = self.views.slots[p.index].as_ref().expect("written");
-                let frame = crate::bind_group(
-                    &self.device,
+                let frame = self.frame_group(
                     "frame (view)",
                     &self.frame_layout,
-                    &self.frame_entries(super::FrameGroupParts {
+                    super::FrameGroupParts {
                         uniform: slot.frame_buffer.as_entire_binding(),
                         lights: &slot.light_tables,
-                        cubes: [&ibl.irradiance, &ibl.prefiltered],
                         ssr: self.ssr.off_view(),
-                    }),
+                    },
                 );
                 let fx = crate::fx::fx_group(
                     &self.device,

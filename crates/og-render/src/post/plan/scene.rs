@@ -8,7 +8,7 @@ use super::*;
 pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     let (passes, cfg) = (cx.passes, cx.cfg);
     let has = |p| cx.has(p);
-    let (prepass, contact, front_depth) = (cx.prepass, cx.contact, cx.front_depth);
+    let (prepass, contact) = (cx.prepass, cx.contact);
     let (msaa, gi_copy) = (cx.msaa, cx.gi_copy);
     let fields = cx.fields();
     let name = p.name();
@@ -26,6 +26,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
         | FramePass::Visual
         | FramePass::Surfaces
         | FramePass::TerrainCorners
+        | FramePass::CoverField
         | FramePass::Grass
         | FramePass::Scatter => g.pass(name, &[], &[]),
         // Over the finished frame, after every pass that writes it:
@@ -50,13 +51,29 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if cfg.object_space {
                 writes.push("object-space");
             }
-            if front_depth {
-                writes.push("front-depth");
-            }
             // Prepass binds `prepass_fx` (placeholder white AO/reflection views)
             // so `ao` and `reflection` are free to alias with prepass-only scratch.
             g.pass(name, &[], &writes)
         }
+        // The bodies of water drawn into the prepass's targets over its
+        // depth, after the copy of its view depth they read in the main pass.
+        FramePass::WaterPrepass => g.pass(
+            name,
+            &[
+                prepass_depth(cfg.samples),
+                "gbuffer",
+                "lindepth",
+                "outline-id",
+                "motion-depth",
+            ],
+            &[
+                "under-depth",
+                "gbuffer",
+                "lindepth",
+                "outline-id",
+                "motion-depth",
+            ],
+        ),
         FramePass::Particles if prepass => g.pass(name, &["lindepth", "gbuffer"], &["particles"]),
         FramePass::Particles => g.pass(name, &[], &["particles"]),
         FramePass::Light2d if cfg.lightdir => g.pass(name, &[], &["lightmap", "lightdir"]),
@@ -78,10 +95,10 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
         // Into its own cubes and the bound IBL ones.
         FramePass::LiveSky => g.pass(name, &[], &[]),
         // With a prepass the march skips foreground-occluded texels and
-        // truncates rays at scene surfaces (including water via `front-depth`).
-        FramePass::Clouds if prepass && front_depth => g.pass(
+        // truncates rays at scene surfaces (the water's among them).
+        FramePass::Clouds if prepass && has(FramePass::DepthMips) => g.pass(
             name,
-            &["front-depth"],
+            &[crate::post::depth_mips::DEPTH_MIPS_TARGET],
             &[
                 "clouds.quarter",
                 "clouds.quarter_depth",
@@ -89,20 +106,6 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 "clouds.depth",
             ],
         ),
-        FramePass::Clouds
-            if prepass && has(FramePass::DepthMips) && !(cfg.water_ao && front_depth) =>
-        {
-            g.pass(
-                name,
-                &[crate::post::depth_mips::DEPTH_MIPS_TARGET],
-                &[
-                    "clouds.quarter",
-                    "clouds.quarter_depth",
-                    "clouds",
-                    "clouds.depth",
-                ],
-            )
-        }
         FramePass::Clouds if prepass => g.pass(
             name,
             &["lindepth"],
@@ -155,16 +158,12 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
             if prepass {
                 reads.push("lindepth");
             }
+            if has(FramePass::WaterPrepass) {
+                reads.push("under-depth");
+            }
             // It goes on in the prepass's depth (shares_prepass_depth).
             if shares_prepass_depth(prepass, cfg.samples) {
                 reads.push("depth");
-            }
-            // The volumetric fog's and the air's apply and depth-aware cloud compositing over water.
-            if front_depth
-                && (cfg.water_fog
-                    || (cfg.water && (has(FramePass::Clouds) || has(FramePass::Aerial))))
-            {
-                reads.push("front-depth");
             }
             if has(FramePass::Particles) {
                 reads.push("particles");

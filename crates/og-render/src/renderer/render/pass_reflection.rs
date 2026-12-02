@@ -116,7 +116,6 @@ impl Renderer {
             true,
             &mut None,
             None,
-            None,
             Some(&reflection_fx_group[k]),
         );
         stats.draw_calls += list.ranges.len() as u32;
@@ -132,7 +131,6 @@ impl Renderer {
             3,
             lit_skinned_standard,
             None,
-            None,
             list.indirect,
         );
         stats.draw_calls += n;
@@ -146,7 +144,6 @@ impl Renderer {
                 indices,
                 terrain::TerrainPass::Lit,
                 &frustum,
-                None,
             );
             stats.draw_calls += n;
             stats.reflection_draws += n;
@@ -165,7 +162,6 @@ impl Renderer {
                     |m| ctx.scatter_material(m),
                     |m| ctx.scatter_mesh(m),
                     |c, r| frustum.intersects_sphere(c, r),
-                    None,
                     Some(fx),
                     false,
                     false,
@@ -211,7 +207,6 @@ impl Renderer {
             list,
             true,
             &mut None,
-            None,
             None,
             Some(&reflection_fx_group[k]),
         );

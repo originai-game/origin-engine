@@ -56,24 +56,11 @@ struct TerrainUniform {
   // The far albedo's read (terrain_far.wgsl): x the layers' mean macro
   // relief, y world metres per unit of the terrain's x and z.
   far: vec2<f32>,
-  grass: TerrainGrass,  // the far grass (terrain_lit.wgsl grass_far)
   water: vec4<f32>,     // x: the standing water's level in the layers' relief (0..1, weather_surface.wgsl weather_flood; 0: none)
 };
 
-// The colour an og.Grass field gives the ground past and between its
-// blades (grass.rs FarGpu; grass_common.wgsl before this file).
-struct TerrainGrass {
-  color: vec4<f32>,   // rgb: its blades' tips (linear), w: its layer (< 0: no field)
-  fade: vec4<f32>,    // x: where the tint starts (m from the camera), y: where it is whole, z: how much gusts brighten it, w: its strength (0..1)
-  clump: vec4<f32>,   // x: clump size (the terrain's space), y: colour variation, z: dryness, w: the seed (24 bits)
-  dry: vec4<f32>,     // rgb: dry grass (linear)
-  root: vec4<f32>,    // rgb: its blades' roots (linear), w: the colour patches' size (m)
-  canopy: vec4<f32>,  // x: the canopy's extinction (per metre), y: its top (m), z: the blades' spacing (m), w: their translucency: grass_common.wgsl grass_mean
-  wind: WindField,
-};
-
 // A terrain stamp's draw (terrain.rs TerrainStampDraw; bound as group 2
-// by the stamps' passes in terrain_lit.wgsl and terrain_shadow.wgsl).
+// by the stamps' passes in terrain_stamp.wgsl and terrain_shadow.wgsl).
 struct TerrainStampUniform {
   model: mat4x4<f32>,       // the mesh to the world
   normal: mat3x3<f32>,      // its normals to the world (inverse transpose)

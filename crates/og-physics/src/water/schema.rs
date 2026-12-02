@@ -123,7 +123,7 @@ pub struct Splash {
 }
 
 /// Floats a dynamic rigid body (2D or 3D) on the water enclosing it: an
-/// og.WaterSurface, an og.Water (a flat lake, or a sea with a wind: its
+/// og.WaterSurface, an og.Water (a lake, a river, or an og.Sea: its
 /// waves as drawn) or both on one entity. Its hull is its colliders' box
 /// cut into `samples` cells a side, kept where a cell's centre lies in a
 /// collider; each cell under the surface at its point pushes up by the

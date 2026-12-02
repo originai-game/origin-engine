@@ -9,7 +9,7 @@ use og_render::{Camera, ColorSpace, RenderScene, StandardMaterial, TextureData, 
 /// round the centre of the image (red and green, -1..1 in the tangent
 /// frame), full strength in blue.
 fn swirl(size: u32) -> TextureData {
-    crate::physical_scenes::texture(size, ColorSpace::Linear, |u, v| {
+    crate::stage::textures::texture(size, ColorSpace::Linear, |u, v| {
         let d = Vec2::new(u - 0.5, 0.5 - v);
         let t = Vec2::new(-d.y, d.x).normalize_or(Vec2::X);
         [t.x * 0.5 + 0.5, t.y * 0.5 + 0.5, 1.0, 1.0]
@@ -19,7 +19,7 @@ fn swirl(size: u32) -> TextureData {
 /// A sheen colour and roughness map: pink and pale gold diamonds (sRGB),
 /// roughness rising down the image in alpha.
 fn sheen_map(size: u32) -> TextureData {
-    crate::physical_scenes::texture(size, ColorSpace::Srgb, |u, v| {
+    crate::stage::textures::texture(size, ColorSpace::Srgb, |u, v| {
         let diamond = ((u * 6.0).fract() - 0.5).abs() + ((v * 3.0).fract() - 0.5).abs() < 0.5;
         let c = if diamond {
             [1.0, 0.55, 0.75]
@@ -77,14 +77,14 @@ fn cotton() -> StandardMaterial {
 ///   silhouette over a matte cloth.
 pub(super) fn materials_physical(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    crate::physical_scenes::showroom(&mut scene, 0.0);
+    crate::stage::showroom::showroom(&mut scene);
     let sphere = scene.add_mesh(shapes::sphere(64, 48));
     let cube = scene.add_mesh(shapes::cuboid(Vec3::splat(0.85)));
     let plinth = scene.add_mesh(shapes::cuboid(Vec3::new(9.0, 0.7, 0.8)));
-    let stripes_u = scene.add_texture(crate::physical_scenes::stripes(256, 6.0, false));
-    let bands = scene.add_texture(crate::physical_scenes::stripes(256, 5.0, true));
+    let stripes_u = scene.add_texture(crate::stage::textures::stripes(256, 6.0, false));
+    let bands = scene.add_texture(crate::stage::textures::stripes(256, 5.0, true));
     let bumps = scene.add_texture(super::standard::bump_normal_map(256, 8.0));
-    let ramp = scene.add_texture(crate::physical_scenes::ramp(64));
+    let ramp = scene.add_texture(crate::stage::textures::ramp(64));
     let swirl = scene.add_texture(swirl(256));
     let sheen = scene.add_texture(sheen_map(256));
     let walnut = crate::stage::kit::surface_textures(&mut scene, "planks")[0];
@@ -229,7 +229,7 @@ pub(super) fn materials_physical(g: &mut GfxScene) -> Result<(), String> {
         Mat4::from_translation(front(4.0)),
     );
     // Velvet and cotton hung behind the plinth, 3.4 m to the floor.
-    let drape = scene.add_mesh(crate::weather_scenes::drape_grid(2.4, 3.4, 96, 64));
+    let drape = scene.add_mesh(crate::stage::square::drape_grid(2.4, 3.4, 96, 64));
     for (x, m) in [(-1.6f32, velvet()), (1.6, cotton())] {
         put(
             &mut scene,
@@ -238,7 +238,7 @@ pub(super) fn materials_physical(g: &mut GfxScene) -> Result<(), String> {
             Mat4::from_translation(Vec3::new(x, 0.02, -4.0)),
         );
     }
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(-0.5, 0.75, 0.45));
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(-0.5, 0.75, 0.45));
     scene.frame.camera = Camera {
         position: Vec3::new(0.0, 2.3, 6.8),
         target: Vec3::new(0.0, 0.8, -0.6),

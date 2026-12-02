@@ -11,12 +11,11 @@ pub(super) struct WriteFrameUniformsInputs<'a> {
     pub cam: &'a frame::CameraFrame,
     pub light: &'a crate::DirectionalLight,
     pub to_light: Vec3,
-    pub shadow_size: u32,
     pub taa: bool,
     pub frame_fog: &'a Option<atmosphere::Fog>,
     /// The underwater view's light, if the camera is under a surface ([`water::underwater_light`]).
     pub underwater: Option<[f32; 3]>,
-    pub scene_water: &'a [Water],
+    pub scene_water: &'a [crate::WaterBody],
     pub lights_gpu: &'a [frame::LightGpu],
     pub cascades: &'a [Cascade],
     /// The point the cascades are nested round (`shadow_fit.rs`).
@@ -53,7 +52,6 @@ impl Renderer {
             cam,
             light,
             to_light,
-            shadow_size,
             taa,
             frame_fog,
             underwater,
@@ -76,6 +74,13 @@ impl Renderer {
         // The dither's turn (common.wgsl `dither_cut`): the frames drawn
         // since the last capture, the TAA jitter's clock.
         let dither = self.phase() as u32;
+        // The caustics' grid the water's fields fill this frame.
+        let caustic_grid = self.world.water.get().is_some_and(|w| {
+            w.caustic_grid_drawn(
+                scene_water,
+                &water::WaterQuality::preset(scene.frame.quality.water),
+            )
+        });
         // Uniforms.
         let mut uniform = frame::FrameUniform {
             view_proj: cam.jittered_view_proj.to_cols_array_2d(),
@@ -90,19 +95,15 @@ impl Renderer {
                 .to_array(),
             params: [
                 scene.lighting.environment.intensity,
-                (ibl::PREFILTER_MIPS - 1) as f32,
+                (self.lights.reflections.layers.levels() - 1) as f32,
                 lights_gpu.len() as f32,
-                1.0 / shadow_size as f32,
+                0.0,
             ],
-            view_forward: cam
-                .forward
-                .extend(1.0 / self.shadows.local_shadow_size as f32)
-                .to_array(),
+            view_forward: cam.forward.extend(0.0).to_array(),
             cascade_view_proj: [[[0.0; 4]; 4]; CASCADES],
             cascade_bias: [[0.0; 4]; CASCADES],
             cascade_anchor: [0.0; 4],
             cluster: self.lights.clusters.params,
-            local_view_proj: [[[0.0; 4]; 4]; LOCAL_SHADOW_LAYERS],
             atmosphere: atmosphere::AtmosphereGpu::new(
                 frame_fog.as_ref(),
                 match scene.lighting.background() {
@@ -137,15 +138,20 @@ impl Renderer {
                     glam::DVec2::new(eye.x, eye.z)
                 },
             ),
-            caustics: water::caustics(scene_water, scene.frame.origin, scene.frame.camera.position),
+            caustics: water::caustics(
+                scene_water,
+                scene.frame.origin,
+                scene.frame.camera.position,
+                caustic_grid,
+            ),
             shadow: {
-                let (softness, fill) = light.shadow_softness_and_fill();
+                let (softness, fill) = light.shadow_penumbra_and_fill();
                 [
                     if cascades.is_empty() { 0.0 } else { softness },
-                    (self.info.point_shadows == PointShadows::Paraboloid) as u32 as f32,
+                    self.shadow_filter(scene) as u32 as f32,
                     fill,
-                    // The shadow filters' spiral turns per drawn frame
-                    // under TAA (lighting.wgsl shadow_turn).
+                    // The shadow filters' discs turn per drawn frame under
+                    // TAA (shadow_filter.wgsl shadow_turn).
                     if taa {
                         1.0 + (self.phase() % 16) as f32
                     } else {
@@ -175,7 +181,6 @@ impl Renderer {
                     m.outline_width.clamp(0.0, 31.0),
                 ]
             },
-            probe: [[0.0; 4]; 3],
             view_right: cam.axes().0,
             view_up: cam.axes().1,
             material_surface: scene.look.stylise.material.surface_uniform(),
@@ -231,36 +236,28 @@ impl Renderer {
             scene.frame.origin.y,
             scene.frame.origin.z,
         ];
-        let flat_paraboloid = [0.0, (dither % 64) as f32, 0.0, 0.0];
+        let pass_params = [0.0, (dither % 64) as f32, 0.0, 0.0];
         let mut shadow_slots = vec![bytemuck::Zeroable::zeroed(); SHADOW_SLOTS];
         uniform.cascade_anchor = cascade_anchor.extend(0.0).to_array();
         for (i, c) in cascades.iter().enumerate() {
             uniform.cascade_view_proj[i] = c.view_proj.to_cols_array_2d();
-            // w < 0: a fixed shadow box (one cascade: w, the blend start, is unread).
-            let blend = if c.fixed_box { -1.0 } else { c.blend_start };
-            uniform.cascade_bias[i] = [c.normal_offset, c.depth_bias, c.split_far, blend];
+            uniform.cascade_bias[i] = [c.normal_offset, c.depth_bias, c.split_far, c.blend_start];
             shadow_slots[i] = ShadowPassUniform {
                 view_proj: c.view_proj.to_cols_array_2d(),
                 light: [0.0; 4],
                 time: shadow_time,
-                paraboloid: flat_paraboloid,
+                params: pass_params,
                 foliage_wind: uniform.foliage_wind[0],
             };
         }
         for ls in local_shadows {
-            for (face, (vp, _)) in ls.faces.iter().enumerate() {
-                let layer = ls.layer + face;
-                uniform.local_view_proj[layer] = vp.to_cols_array_2d();
-                shadow_slots[CASCADES + layer] = ShadowPassUniform {
-                    view_proj: vp.to_cols_array_2d(),
+            for face in &ls.faces {
+                let Some(slot) = face.slot else { continue };
+                shadow_slots[CASCADES + slot] = ShadowPassUniform {
+                    view_proj: face.view_proj.to_cols_array_2d(),
                     light: ls.position.extend(ls.range).to_array(),
                     time: shadow_time,
-                    paraboloid: local_paraboloid(
-                        ls.paraboloid,
-                        face,
-                        self.shadows.local_shadow_size,
-                        dither,
-                    ),
+                    params: pass_params,
                     foliage_wind: uniform.foliage_wind[0],
                 };
             }
@@ -273,9 +270,10 @@ impl Renderer {
             uniform.atmosphere.clouds[crate::clouds::SHADOW_ROW] = row;
             uniform.atmosphere.clouds[crate::clouds::MARCH_ROW][0] = held;
         }
-        // The weather occlusion map: its view and its layer, the array's
-        // last (never a constant: cascades or cached layers may come first).
-        if let Some((view_proj, ..)) = &shelter {
+        // The weather occlusion map: its view and its layer of the atlas.
+        if let Some(((view_proj, ..), layer)) =
+            shelter.as_ref().zip(self.shadows.atlas.shelter_layer())
+        {
             let side = self.info.shadow_map_size as f32;
             let w = scene
                 .atmosphere
@@ -288,7 +286,7 @@ impl Renderer {
                 view_proj.z_axis.to_array(),
                 view_proj.w_axis.to_array(),
                 [
-                    self.shadows.cascade_map.layers.len() as f32,
+                    layer as f32 + 1.0,
                     weather::drip_edge_texels(w.shelter, side),
                     side,
                     // 5 cm along the fall, in the map's depth.
@@ -299,7 +297,7 @@ impl Renderer {
                 view_proj: view_proj.to_cols_array_2d(),
                 light: [0.0; 4],
                 time: shadow_time,
-                paraboloid: flat_paraboloid,
+                params: pass_params,
                 foliage_wind: uniform.foliage_wind[0],
             };
         }
@@ -314,7 +312,7 @@ impl Renderer {
                 view_proj: view_proj.to_cols_array_2d(),
                 light: [0.0; 4],
                 time: shadow_time,
-                paraboloid: flat_paraboloid,
+                params: pass_params,
                 foliage_wind: uniform.foliage_wind[0],
             };
         }
@@ -361,7 +359,6 @@ impl Renderer {
         self.probes.write(
             &self.queue,
             &uniform,
-            probe_frame,
             probe_faces,
             &probe_positions,
             &face_lights,
@@ -434,4 +431,17 @@ fn texture_lod(render: (u32, u32), history: (u32, u32), taa: bool) -> [f32; 4] {
     }
     let bias = ratio.log2() - 0.5 * ((1.0 - ratio) * 4.0).min(1.0);
     [bias.exp2(), bias, 0.0, 0.0]
+}
+
+impl Renderer {
+    /// The lit surfaces' shadow filter this frame: the quality's, soft at
+    /// most on the compatibility tier (its sun's penumbra a fixed width).
+    pub(super) fn shadow_filter(&self, scene: &RenderScene) -> crate::ShadowFilter {
+        let f = scene.frame.quality.shadow_filter;
+        if self.info.tier == crate::Tier::Full {
+            f
+        } else {
+            f.min(crate::ShadowFilter::Soft)
+        }
+    }
 }

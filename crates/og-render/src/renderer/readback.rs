@@ -341,15 +341,16 @@ impl Renderer {
 
     /// Reads back the capture of reflection probe `id` (blocking): `None`
     /// before its first capture (or for a probe sampling a baked map),
-    /// else its prefiltered cube's face size and [`ENVIRONMENT_MAP_LEVELS`] prefiltered
-    /// levels, each six faces of linear RGB floats (`og bake probes`).
+    /// else its capture prefiltered as a cooked map: its face size and
+    /// [`ENVIRONMENT_MAP_LEVELS`] prefiltered levels, each six faces of
+    /// linear RGB floats (`og bake probes`).
     pub fn read_reflection_probe(&self, id: u64) -> Option<Result<ProbeCapture, String>> {
         let slot = self
             .probes
             .slots
             .iter()
             .find(|s| s.id == id && s.captured.is_some())?;
-        Some(probes::read_back(&self.device, &self.queue, slot))
+        probes::read_back(&self.device, &self.queue, &self.lights.ibl, slot)
     }
 
     /// The linked lists' fragment counts of the last frame (blocking;
@@ -422,14 +423,14 @@ impl Renderer {
         };
         if self.frame_ssr(scene).is_some()
             || (scene.frame.quality.global_illumination
+                && scene.frame.quality.ssgi
                 && scene.look.post.gi.is_some_and(|g| g.intensity > 0.0))
         {
             screen = screen.max(CAPTURE_WARMUP);
         }
         let probes = self
             .frame_gi_probes(scene)
-            .as_ref()
-            .map_or(0, gi_probes::capture_frames);
+            .map_or(0, |(d, r)| gi_probes::capture_frames(&d, r));
         let warmup = (probes + screen).div_ceil(jitter) * jitter;
         if let Some(t) = self.world.terrain.get_mut() {
             t.settled = true;

@@ -177,6 +177,8 @@ struct CloudColumn {
   anvil: vec3<f32>,
   // How far its heap has dissolved (0 standing or growing, 1 gone).
   decay: f32,
+  // Its layer's wave crests there (cloud_waves; 1 for a kind without waves).
+  waves: f32,
   kind: CloudKind,
 };
 
@@ -201,13 +203,10 @@ fn cloud_column(layer: u32, at: vec3<f32>, exact: bool) -> CloudColumn {
   let rise = at.y - l0.z;
   // The envelope's lobes: the column is read moved by the shape noise, as
   // far as an eighth of its height over the layer's base, so a tall cloud
-  // swells and narrows in lobes some kilometres round as it rises and a
+  // swells and narrows in lobes some kilometre round as it rises and a
   // base stays where it is. (Read straight up, a tower's side was the
-  // field's one contour at every height: a smooth pillar. Read at the
-  // billows' own size, hundreds of metres, its side was shredded into
-  // upright streaks, and the shadow bake's steps through them drew bands
-  // along the key across its lit face.)
-  let lobe_at = vec3<f32>(at.x, at.z, at.y) / frame.clouds[CLOUD_FIELD].x * 0.5;
+  // field's one contour at every height: a smooth pillar.)
+  let lobe_at = vec3<f32>(at.x, at.z, at.y) / frame.clouds[CLOUD_FIELD].x * 2.0;
   let lobes = vec2<f32>(
     textureSampleLevel(cloud_noise, cloud_sampler, lobe_at, 2.0).r,
     textureSampleLevel(cloud_noise, cloud_sampler, lobe_at.yzx + vec3<f32>(0.37, 0.53, 0.11), 2.0).r,
@@ -248,7 +247,18 @@ fn cloud_column(layer: u32, at: vec3<f32>, exact: bool) -> CloudColumn {
   // A storm's towers stand wider than its cover says of the sky round them:
   // kilometres across where its kind stands.
   let cover = min(l0.x + 0.2 * min(k.dome.w, 1.0), 1.0);
-  let raw_inside = (field - 1.0 + cloud_stand(cover, edge) - shrink) / edge;
+  // A tall heap rises as a stack of bubbles: its side swells out and draws
+  // in by the shape noise some kilometre round and less tall, so a tower
+  // stands as heaped lumps a kilometre across. (By the field's contour
+  // alone, moved by the lobes, a congestus' side rose as one upright wall
+  // the billows only roughened: a pillar.)
+  var bubbles = 0.0;
+  let tall = smoothstep(1500.0, 4000.0, k.shape.y) * heaped;
+  if (tall > 0.0) {
+    let q = vec3<f32>(at.x, at.z, at.y * 1.6) / frame.clouds[CLOUD_FIELD].x * 1.5;
+    bubbles = 0.9 * tall * (textureSampleLevel(cloud_noise, cloud_sampler, q, 1.5).r - 0.5) * smoothstep(0.0, 600.0, rise);
+  }
+  let raw_inside = (field - 1.0 + cloud_stand(cover, edge) - shrink) / edge - bubbles;
   let inside = clamp(raw_inside, 0.0, 1.0);
   // Its height: the kind's tallest, by the heap's vigour, risen as it grew,
   // and never through the layer's top.
@@ -264,7 +274,13 @@ fn cloud_column(layer: u32, at: vec3<f32>, exact: bool) -> CloudColumn {
   // loaf the billows only roughened, and a sea of stratus a plain.)
   let turret = textureSampleLevel(cloud_noise, cloud_sampler, vec3<f32>(at.x, at.z, 0.0) / frame.clouds[CLOUD_FIELD].x * 2.0 * k.erode.w + vec3<f32>(0.0, 0.0, 0.71), 2.5).r;
   let turrets = 1.0 - mix(0.25, 0.38, heaped) * turret;
-  let height = min(k.shape.y * mix(1.0, 0.25 + 0.75 * vigour, k.shape.z) * (0.3 + 0.7 * grown) * turrets, room);
+  // A sheet of waves swells on their crests and sags in their troughs, as
+  // deep as its waves are (a sea of stratus some 100 m: by the billows'
+  // erosion alone, its waves only roughened a level top).
+  var waves = 1.0;
+  if (k.more.y > 0.0) { waves = cloud_waves(layer, at.xz); }
+  let swell = mix(1.0, 0.55 + 0.45 * waves, k.more.y);
+  let height = min(k.shape.y * mix(1.0, 0.25 + 0.75 * vigour, k.shape.z) * (0.3 + 0.7 * grown) * turrets * swell, room);
   let girth = k.dome.y * height;
   let out = 1.0 - inside;
   let top = girth + (height - girth) * pow(max(1.0 - out * out, 0.0), 1.0 / k.dome.x);
@@ -290,13 +306,13 @@ fn cloud_column(layer: u32, at: vec3<f32>, exact: bool) -> CloudColumn {
       let f = f32(i);
       let uv = (xz - downwind * reach * f) / cloud_period();
       let wide = textureSampleLevel(cloud_map, cloud_sampler, uv, 1, 2.0 + 0.7 * f).b * mix(1.0, great.x, living);
-      spread = max(spread, (wide - stand + 0.1 - 0.035 * f) / (0.18 + 0.06 * f));
+      spread = max(spread, (wide - stand + 0.25 - 0.04 * f) / (0.2 + 0.05 * f));
     }
     spread = smoothstep(0.0, 1.0, spread);
     anvil = vec3<f32>(spread, room * 0.98, room * (0.05 + 0.15 * spread));
   }
   let gone = mix(small.z, great.z, towers) * living * heaped;
-  return CloudColumn(inside, l0.z + k.shape.x, k.shape.w * height, height, top, anvil, gone, k);
+  return CloudColumn(inside, l0.z + k.shape.x, k.shape.w * height, height, top, anvil, gone, waves, k);
 }
 
 // How far in from a cloud's edge its columns hold the cloud's own density
@@ -369,8 +385,7 @@ fn cloud_erosion(col: CloudColumn) -> f32 {
 // The billows' erosion of `col` at the field's point `at`, `up` of the way
 // up its own cloud (cloud_up), read over `texel` metres but at most as
 // blurred as the mip `most` (the march's, a few billows' width however far
-// off, which TAA resolves; the shadow bake's, its step); `waves` its
-// layer's wave crests (cloud_waves).
+// off, which TAA resolves; the shadow bake's, its step).
 //
 // The noise is read where the point is, the same at every height. (It was
 // read moved along the wind by the cloud's own height, 0.08 of the scale
@@ -379,16 +394,19 @@ fn cloud_erosion(col: CloudColumn) -> f32 {
 // out into brushed streaks, and a gap's edge in a deck read as a row of
 // teeth. The wind leans the envelope, cloud_column; it does not shape the
 // billows.)
-fn cloud_coarse(col: CloudColumn, at: vec3<f32>, up: f32, texel: f32, most: f32, waves: f32) -> f32 {
+fn cloud_coarse(col: CloudColumn, at: vec3<f32>, up: f32, texel: f32, most: f32) -> f32 {
   let scale = frame.clouds[CLOUD_FIELD].x;
   let billow = col.kind.erode.w;
   let q = vec3<f32>(at.x, at.z, at.y) / scale * 4.0 * billow;
   let mip = clamp(log2(max(texel / scale * 512.0 * billow, 1.0)), 0.0, most);
   let n = textureSampleLevel(cloud_noise, cloud_sampler, q, mip);
-  let wisps = clamp((n.a - 0.35) / 0.4, 0.0, 1.0);
+  // The base's wisps, as deep as its kind's base is ragged: a heap's base is
+  // flat, a deck's torn. (As deep on every kind, a cumulus' base seen from
+  // under it was mottled.)
+  let wisps = min(1.25, 0.45 + 1.4 * col.kind.more.x) * clamp((n.a - 0.35) / 0.4, 0.0, 1.0);
   let rise = smoothstep(0.0, 0.32 * (0.5 + col.kind.more.x), up);
-  let billows = mix(n.r, max(n.r, 1.0 - waves), col.kind.more.y);
-  return cloud_erosion(col) * mix(1.25 * wisps, billows, rise) * (1.0 - cloud_detail_share());
+  let billows = mix(n.r, max(n.r, 1.0 - col.waves), col.kind.more.y);
+  return cloud_erosion(col) * mix(wisps, billows, rise) * (1.0 - cloud_detail_share());
 }
 
 // Layer `layer`'s wave crests at the field's point `xz`: bands across its
@@ -463,7 +481,7 @@ fn cloud_height_density(col: CloudColumn, up: f32) -> f32 {
 fn cloud_density_from(layer: u32, at: vec3<f32>, col: CloudColumn, y: f32, profile: f32, texel: f32, fine: bool) -> vec3<f32> {
   let scale = frame.clouds[CLOUD_FIELD].x;
   let up = cloud_up(col, y);
-  let coarse = cloud_coarse(col, at, up, texel, CLOUD_COARSE_MIP, cloud_waves(layer, at.xz));
+  let coarse = cloud_coarse(col, at, up, texel, CLOUD_COARSE_MIP);
   if (profile <= coarse) { return vec3<f32>(0.0, 0.0, coarse - profile); }
   // The detail's share, less on the kinds of wide billows (a tower's surface
   // is its bulges, which tens of metres of fur on it only blurred).
@@ -545,13 +563,13 @@ fn cloud_density_in(layer: u32, at: vec3<f32>, texel: f32, fine: bool) -> vec2<f
 // the same of the envelope without its billows, z its density (of the
 // layer's) where whole.
 fn cloud_edge_in(layer: u32, at: vec3<f32>, texel: f32) -> vec3<f32> {
-  let col = cloud_column(layer, at, true);
+  let col = cloud_column(layer, at, false);
   let y = at.y - col.low;
   let profile = cloud_profile(col, y);
   let up = cloud_up(col, y);
   let erosion = cloud_erosion(col);
   let fine = 0.5 * erosion * cloud_detail_share();
-  let coarse = vec2<f32>(cloud_coarse(col, at, up, texel, 5.0, cloud_waves(layer, at.xz)), 0.5 * erosion * (1.0 - cloud_detail_share()));
+  let coarse = vec2<f32>(cloud_coarse(col, at, up, texel, 5.0), 0.5 * erosion * (1.0 - cloud_detail_share()));
   let base = (profile - coarse) / max(1.0 - coarse, vec2<f32>(1e-3));
   // As cloud_density_from with the detail at its mean; below the skin (base < 0) the distance out.
   let e = fine * (1.0 - clamp(base, vec2<f32>(0.0), vec2<f32>(1.0)));

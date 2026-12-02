@@ -81,6 +81,15 @@ pub(crate) fn terrain_quality_setting(q: og_render::TerrainQuality) -> &'static 
     }
 }
 
+/// The IDL `GraphicsQuality`'s variant for a preset (RenderSettings.waterQuality).
+pub(crate) fn graphics_quality_setting(q: og_render::QualityPreset) -> &'static str {
+    match q {
+        og_render::QualityPreset::Low => "low",
+        og_render::QualityPreset::Medium => "medium",
+        og_render::QualityPreset::High => "high",
+    }
+}
+
 /// RenderCapabilities.upscalers: the upscalers a device with `caps` draws
 /// (FSR 3.1 is compute passes; `auto` draws one of these).
 pub(crate) fn upscalers(caps: og_render::Caps) -> &'static [&'static str] {
@@ -107,18 +116,20 @@ pub(crate) struct DrawLayouts {
     pub atmo: crate::present::atmosphere::AtmoLayouts,
     /// og.Environment (`crate::present::environment`).
     pub environment: Option<Layout>,
-    /// og.Terrain and og.TerrainScatter (`crate::bind::terrain`; the 2D
-    /// profile draws neither).
+    /// og.Terrain and og.GroundCover with its forms (`crate::bind::terrain`;
+    /// the 2D profile draws neither).
     pub terrain: Option<Layout>,
-    pub scatter: Option<Layout>,
-    pub grass: Option<Layout>,
+    pub cover: Option<Layout>,
+    pub cover_blades: Option<Layout>,
+    pub cover_mesh: Option<Layout>,
+    pub cover_model: Option<Layout>,
     pub stamp: Option<Layout>,
-    /// og.GrassPusher (`crate::bind::terrain`, the trample map).
-    pub grass_pusher: Option<Layout>,
-    /// og.ScatterClearing (`crate::bind::terrain`): where nothing grows.
-    pub scatter_clearing: Option<Layout>,
-    /// og.GrassType (the kinds og.Grass fields list in `types`).
-    pub grass_type: Option<Layout>,
+    /// og.CoverPusher (`crate::bind::terrain`, the trample map).
+    pub cover_pusher: Option<Layout>,
+    /// og.CoverClearing (`crate::bind::terrain`): where nothing grows.
+    pub cover_clearing: Option<Layout>,
+    /// og.CoverBladeKind (the kinds og.CoverBlades fields list in `types`).
+    pub blade_kind: Option<Layout>,
     /// og.Collider: what CPU-simulated particles bounce off.
     pub collider: Option<Layout>,
     /// og.ForceField: what particles with `forceFields` are accelerated by.
@@ -168,12 +179,14 @@ pub(crate) fn extract_layouts(
             atmo: super::atmosphere::AtmoLayouts::from(get, st.physics.clone()),
             environment: get("og.Environment"),
             terrain: get("og.Terrain"),
-            scatter: get("og.TerrainScatter"),
-            grass: get("og.Grass"),
+            cover: get("og.GroundCover"),
+            cover_blades: get("og.CoverBlades"),
+            cover_mesh: get("og.CoverMesh"),
+            cover_model: get("og.CoverModel"),
             stamp: get("og.TerrainStamp"),
-            grass_pusher: get("og.GrassPusher"),
-            scatter_clearing: get("og.ScatterClearing"),
-            grass_type: get("og.GrassType"),
+            cover_pusher: get("og.CoverPusher"),
+            cover_clearing: get("og.CoverClearing"),
+            blade_kind: get("og.CoverBladeKind"),
             collider: get("og.Collider"),
             force_field: get("og.ForceField"),
             lines: get("og.Lines"),

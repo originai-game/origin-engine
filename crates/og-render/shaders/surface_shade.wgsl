@@ -1,5 +1,5 @@
 // The light every lit surface takes after its own sun term: one gather of
-// the light around it (the environment, the reflection probe, the light
+// the light around it (the environment, the reflection probes, the light
 // volumes, the probe GI, the screen's reflections and occlusion) and one
 // sum of it with the caustics and the local lights. A surface fills a
 // `Surface` (lighting.wgsl) and a `ShadeAt`, lights itself by the sun as it
@@ -9,8 +9,8 @@
 // surface_ambient and surface_sum (a material that changes the light
 // around it before the sum: a mesh's toon ambient and coat), surface_shade
 // (everything else); surface_matte for a body that reflects nothing;
-// surface_irradiance, surface_reflected and local_lights_on for a surface
-// with a reflection model of its own (the water). After lighting.wgsl, area.wgsl, the light
+// surface_irradiance, surface_reflection and local_lights_on for a
+// surface with a reflection model of its own (the water). After lighting.wgsl, area.wgsl, the light
 // volumes' hook (lightmap.rs `probe_wgsl`) and screen_ao.wgsl or its stub.
 
 // Where and how a surface is shaded.
@@ -63,7 +63,7 @@ override OG_STATIC_FAR: bool = true;
 fn surface_irradiance(at: ShadeAt, ambient_n: vec3<f32>, gi: GiSample) -> vec3<f32> {
   // The baked lightmap or the light volumes where there are; sky env is
   // already scaled by frame.params.x inside ambient_light_from.
-  var irradiance = ambient_irradiance(ambient_light_from(ambient_n, at.p, gi), at.p, at.n);
+  var irradiance = ambient_irradiance(ambient_light_from(ambient_n, gi), at.p, at.n);
   // The static lights' far field, here alone, so the lit shaders carry
   // one copy of its gather.
   if (OG_STATIC_FAR) { irradiance += static_far_irradiance(at.p, at.n); }
@@ -71,13 +71,14 @@ fn surface_irradiance(at: ShadeAt, ambient_n: vec3<f32>, gi: GiSample) -> vec3<f
   return irradiance;
 }
 
-// `prefiltered` (already scaled by frame.params.x) as a surface of
-// `roughness` at `at` receives it: relit by the light volumes and
-// occluded by the probe GI's gather `gi` where there are. After
-// surface_irradiance at the same point (the light volumes' weight is
-// taken there).
-fn surface_reflected(prefiltered: vec3<f32>, at: ShadeAt, r: vec3<f32>, roughness: f32, gi: GiSample) -> vec3<f32> {
-  return gi_reflected_from(volume_reflected(prefiltered, at.p, r, roughness), r, at.p, gi);
+// The light a surface of `roughness` at `at` reflects along `r`, prefiltered
+// to its roughness: the reflection probes' (reflect.wgsl), then the sky's
+// occluded by what the probe GI's gather `gi` sees along r (gi_probes.wgsl
+// `gi_sky_seen`); the screen-space reflections go over it (frame.wgsl
+// `ssr_reflected`).
+fn surface_reflection(at: ShadeAt, r: vec3<f32>, roughness: f32, gi: GiSample) -> vec3<f32> {
+  let o = reflection_at(r, at.p, prefilter_lod(roughness));
+  return o.probes + o.sky * gi_sky_seen(r, gi);
 }
 
 // The gather for a surface of `roughness` that reflects around `around`
@@ -90,6 +91,9 @@ fn surface_gather(at: ShadeAt, around: vec3<f32>, facet: vec3<f32>, roughness: f
   if (at.screen) {
     o.occlusion = screen_occlusion(at.frag);
     ambient_n = ambient_normal(at.frag, at.n);
+    // A lightmapped surface's bake already holds the bounced light the
+    // screen's rays found: it keeps the screen's occlusion, not its bounce.
+    if (baked_lightmap.a > 0.5) { o.occlusion.bounce = vec3<f32>(0.0); }
   }
   // The probe GI's one gather, for the diffuse light along the ambient
   // normal and the reflections' occlusion.
@@ -101,7 +105,7 @@ fn surface_gather(at: ShadeAt, around: vec3<f32>, facet: vec3<f32>, roughness: f
   // rough surface reflects around its normal, not the mirror direction;
   // a back-facing leaf card otherwise mirrors the bright sky behind it).
   let r = normalize(mix(reflect(-at.v, around), around, roughness * roughness));
-  o.prefiltered = surface_reflected(reflected_light(r, at.p, prefilter_lod(roughness)) * frame.params.x, at, r, roughness, gi);
+  o.prefiltered = surface_reflection(at, r, roughness, gi);
   // The screen-space reflections over it, for the surface they were traced for.
   if (at.opaque) { o.prefiltered = ssr_reflected(o.prefiltered, at.p, at.frag); }
   o.lut = textureSampleLevel(brdf_lut, ibl_sampler, vec2<f32>(clamp(dot(facet, at.v), 1e-4, 1.0), roughness), 0.0).rg;
@@ -151,7 +155,7 @@ fn multi_scatter_ibl(f0: vec3<f32>, lut: vec2<f32>) -> vec3<f32> {
 
 // `facet`: the face that reflects, its normal for every surface but a
 // leaf's, whose light around it arrives along its canopy's normal
-// (foliage.wgsl `foliage_normal`) while its own face mirrors the
+// (foliage_canopy.wgsl `foliage_normal`) while its own face mirrors the
 // sky.
 fn surface_ambient(s: Surface, at: ShadeAt, facet: vec3<f32>) -> Ambient {
   let g = surface_gather(at, facet, facet, s.roughness);
@@ -190,7 +194,7 @@ fn crown_passed(hidden: f32, forward: vec3<f32>) -> vec3<f32> {
 }
 
 // The light around a surface inside its tree's crown, which hides
-// `crown` of the sky (foliage.wgsl `meshlet_crown`, Hegeman et al.
+// `crown` of the sky (foliage_canopy.wgsl `meshlet_crown`, Hegeman et al.
 // 2006): the diffuse light is what comes through the gaps and what the
 // leaves pass on (`crown_passed`), in their colour, darker and greener
 // each leaf deeper; its reflection of the sky is occluded as Lagarde and
@@ -207,7 +211,7 @@ fn crown_ambient(a: Ambient, s: Surface, n_dot_v: f32, crown: f32) -> Ambient {
 }
 
 // The sun a surface inside its tree's crown sees: at most what the
-// crown's leaves let through on its path (`crown`: foliage.wgsl
+// crown's leaves let through on its path (`crown`: foliage_canopy.wgsl
 // `meshlet_crown`'s y), below `shadow` the shadow map's. The map holds
 // the leaves as cards at its texel size, filtered and biased, and lets
 // through the sun a crown of them hides from its depths (Hegeman et al.
@@ -235,7 +239,7 @@ fn crown_passed_sun(s: Surface, map_shadow: f32, crown: f32) -> vec3<f32> {
 
 // A seasonal leaf's colour: its own (`own`, the material's base colour
 // times the vertex colour) with its autumn colour in its place by
-// `season`'s a (foliage.wgsl `season_leaf_color`).
+// `season`'s a (foliage_season.wgsl `season_leaf_color`).
 fn season_mix(own: vec4<f32>, season: vec4<f32>) -> vec4<f32> {
   if (season.a <= 0.0) { return own; }
   return vec4<f32>(mix(own.rgb, season.rgb, season.a), own.a);

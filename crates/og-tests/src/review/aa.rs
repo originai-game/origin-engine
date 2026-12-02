@@ -5,8 +5,8 @@
 //! at render scale 0.5 under motion (TAAU, FSR 3).
 
 use crate::registry::{GfxScene, SceneDef, Variant};
-use crate::sky_scenes::physical_light_under;
 use crate::stage::kit;
+use crate::stage::light::physical_light_under;
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_render::{Antialias, Camera, Material, RenderScene, Upscaler, shapes};
 
@@ -108,17 +108,12 @@ fn railings_scene() -> RenderScene {
         1.6,
     ));
     scene.add_instance(lane, setts, Mat4::IDENTITY);
-    let grass = kit::surface_tinted(&mut scene, "grass", [0.86, 1.0, 0.72]);
-    for (min, max) in [
-        (Vec2::new(-260.0, -260.0), Vec2::new(260.0, -0.6)),
-        (Vec2::new(-260.0, -0.6), Vec2::new(-60.0, 260.0)),
-        (Vec2::new(60.0, -0.6), Vec2::new(260.0, 260.0)),
-        (Vec2::new(-60.0, 40.0), Vec2::new(60.0, 260.0)),
-    ] {
-        let m = scene.add_mesh(kit::slab(min, max, 0.0, 7.0));
-        scene.add_instance(m, grass, Mat4::IDENTITY);
-    }
-    kit::hills(&mut scene, None);
+    crate::stage::ground::meadow(
+        &mut scene,
+        Some([Vec2::new(-60.0, -0.6), Vec2::new(60.0, 40.0)]),
+        0.0,
+        None,
+    );
     let iron = scene.add_material(Material {
         base_color: [0.03, 0.03, 0.035, 1.0],
         metallic: 0.6,
@@ -156,7 +151,7 @@ fn railings_scene() -> RenderScene {
     // The park behind them: pines, and the terrace across it.
     let pine = kit::prop(&mut scene, "pine");
     for k in 0..14 {
-        let h = |n: i32| crate::fx_scenes::hash2(k, n, 0x7a1);
+        let h = |n: i32| crate::stage::textures::hash2(k, n, 0x7a1);
         pine.place(
             &mut scene,
             Vec3::new(-24.0 + 3.6 * k as f32 + h(0) * 2.0, 0.0, -9.0 - h(1) * 8.0),

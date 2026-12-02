@@ -1,19 +1,21 @@
-//! The 2 km island (`crate::terrain_scenes`' land and layers) dressed as a
+//! The 2 km island (`crate::stage::island`'s land and layers) dressed as a
 //! meadow under a fair afternoon, and the views of it: from 150 m over a
 //! valley (`terrain-mid`, with `@tiling` looking down on the gate), from
 //! 700 m out at sea (`terrain-far`), and at eye height in its grass
 //! (`terrain-grass`).
 
 use super::holes::{PIT_X, PIT_Z};
-use crate::fx_scenes::hash2;
 use crate::registry::GfxScene;
-use crate::stage::kit;
-use crate::terrain_scenes::{
-    ISLAND_SAMPLES, ISLAND_SIZE, LAKE_LEVEL, afternoon, fair_sky, grass_scatter, grass_tuft,
-    island, island_generated, island_height, island_layers,
+use crate::stage::island::{
+    ISLAND_SAMPLES, ISLAND_SIZE, LAKE, LAKE_LEVEL, grass_scatter, grass_tuft, island,
+    island_generated, island_height, island_layers,
 };
+use crate::stage::kit;
+use crate::stage::light::{afternoon, fair_sky};
+use crate::stage::ruins::ruined_gate;
+use crate::stage::textures::hash2;
 use glam::{Vec2, Vec3};
-use og_render::{Camera, Material, Projection, RenderScene, ScatterDraw, Terrain, Water};
+use og_render::{Camera, Material, Projection, RenderScene, ScatterDraw, Terrain, WaterBody};
 
 /// The island's terrain with its layers, alone in an empty scene.
 pub(crate) fn island_terrain() -> RenderScene {
@@ -76,15 +78,8 @@ fn meadow_set(scene: &mut RenderScene) {
         boulder.place(scene, foot, turn(i as u32 + 10), h);
     }
 
-    // The gate: an arch, a standing and a broken column either side.
-    let arch = kit::prop(scene, "arch");
-    let column = kit::prop(scene, "column");
-    let broken = kit::prop(scene, "column_broken");
-    arch.place(scene, ground(at(62.0, 13.0)), facing, 9.5);
-    column.place(scene, ground(at(62.0, 4.5)), turn(20), 7.0);
-    column.place(scene, ground(at(62.0, 21.5)), turn(21), 7.0);
-    broken.place(scene, ground(at(61.0, -2.5)), turn(22), 2.8);
-    broken.place(scene, ground(at(63.0, 28.5)), turn(23), 2.8);
+    // The gate across the way to the mountains.
+    ruined_gate(scene, ground, at(62.0, 13.0), facing, 9.5);
 
     // The watchtower on the highest ground near the rise behind the gate.
     let rise = {
@@ -262,7 +257,7 @@ pub(crate) enum View {
 }
 
 /// The island's meadow seen from `view`, the sea round it out to the
-/// horizon (flat, the sky reflected).
+/// horizon breaking on its beaches, its lake in its basin.
 pub(crate) fn island_view(view: View) -> RenderScene {
     let mut scene = island_meadow();
     let ground = |x: f32, z: f32| island_height(x, z);
@@ -291,15 +286,30 @@ pub(crate) fn island_view(view: View) -> RenderScene {
             )
         },
     };
-    scene.world.water.push(Water {
-        size: Vec2::splat(4.0e6),
-        segments: 1,
-        depth_fade: 6.0,
-        foam_width: 0.6,
-        wave_scale: 0.08,
-        ..Default::default()
-    });
+    scene.world.water.push(island_sea());
+    scene.world.water.push(island_lake());
     scene
+}
+
+/// The sea round the island as og.TerrainWater makes it (og.Sea's
+/// defaults, the island's terrain as its seabed: the waves shoal and break
+/// on its beaches) under a 6 m/s breeze from the south-west: og.Sea's one
+/// parameter here, as a calm sea has no waves.
+fn island_sea() -> WaterBody {
+    use crate::review::water::forms;
+    let n = ISLAND_SAMPLES;
+    let cell = ISLAND_SIZE / (n - 1) as f32;
+    let depth: Vec<f32> = island_generated().heights.iter().map(|h| -h).collect();
+    let shore = og_env::ocean::Shore::new(Vec2::splat(-ISLAND_SIZE * 0.5), cell, n, n, &depth)
+        .expect("the island's seabed");
+    forms::with_shore(forms::sea(forms::wind_sea(Vec2::new(4.2, -4.2))), shore)
+}
+
+/// The island's lake (og.Lake, its basin's 360 m square at its level; the
+/// land above the level hides the rest), at og.Water's and og.Lake's
+/// defaults: the lake medium, its waves the wind's.
+pub(crate) fn island_lake() -> WaterBody {
+    crate::review::water::forms::lake(Vec3::new(LAKE.x, LAKE_LEVEL, LAKE.y), Vec2::splat(360.0))
 }
 
 /// `terrain-mid`: the terrain's clipmap rings and its shadows at mid
@@ -366,9 +376,7 @@ pub fn grass(g: &mut GfxScene) -> Result<(), String> {
         lod_materials: [None; 2],
         instances: None,
         scatter: grass_scatter(),
-        cast_shadows: true,
         impostor: None,
-        impostor_distance: 0.0,
         with: None,
         lods: [None; 2],
     });

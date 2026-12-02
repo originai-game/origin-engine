@@ -3,10 +3,10 @@
 
 use super::island::{MEADOW_AHEAD, MEADOW_EYE, View, camera_at, island_view};
 use super::noise::fbm;
-use crate::fx_scenes::{smooth, tiling_fbm};
 use crate::registry::GfxScene;
-use crate::scenes::texture;
-use crate::terrain_scenes::{ISLAND_SIZE, island_height};
+use crate::stage::island::{ISLAND_SIZE, island_height};
+use crate::stage::textures::texture;
+use crate::stage::textures::{smooth, tiling_fbm};
 use glam::{Vec2, Vec3};
 use og_render::{
     ColorSpace, Material, MeshData, RenderScene, ScatterDraw, TerrainControl, TerrainLayer,
@@ -211,19 +211,15 @@ pub fn layers(g: &mut GfxScene) -> Result<(), String> {
             lod_materials: [None; 2],
             instances: None,
             scatter: TerrainScatter {
-                layer,
+                layers: 1 << layer,
                 density: 7.0,
-                distance: 120.0,
-                fade: 0.3,
                 scale: [0.8, 1.4],
                 align: 0.2,
                 seed,
                 sway: 0.7,
                 ..Default::default()
             },
-            cast_shadows: false,
             impostor: None,
-            impostor_distance: 0.0,
             with: None,
             lods: [None; 2],
         });

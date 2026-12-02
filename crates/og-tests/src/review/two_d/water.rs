@@ -1,7 +1,8 @@
 //! `2d-water`: a side-on 2D water body (`Water2d`).
 
-use super::set::{crate_texture, tile_texture};
+use super::set::tile_texture;
 use crate::registry::GfxScene;
+use crate::stage::sprites::crate_texture;
 use glam::{Vec2, Vec3};
 use og_render::{Background, Camera, RenderScene, Sprite, Water2d};
 

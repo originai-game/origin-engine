@@ -153,8 +153,37 @@ struct GpuSystem {
     child_idle_time: f32,
 }
 
+/// A system the renderer runs itself (a fall's drops and spray), outside
+/// the scene: its stable id (its particles are kept by it, clear of the
+/// scene's), its emitter, where it emits from (world from the emitter's
+/// frame) and its seed. It steps on the scene's tick as any other.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct InternalSystem {
+    pub id: u64,
+    pub emitter: ParticleEmitter,
+    pub transform: Mat4,
+    pub seed: u64,
+}
+
+/// Which emitter a system runs: one of the scene's (its index in
+/// `RenderScene::emitters`) or an [`InternalSystem`]'s (its id).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum EmitterKey {
+    Scene(usize),
+    Internal(u64),
+}
+
+impl std::fmt::Display for EmitterKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EmitterKey::Scene(i) => write!(f, "emitter {i}"),
+            EmitterKey::Internal(id) => write!(f, "internal emitter {id:#x}"),
+        }
+    }
+}
+
 struct SystemState {
-    emitter: usize,
+    emitter: EmitterKey,
     max: u32,
     gpu: Option<GpuSystem>,
     cpu: CpuParticles,
@@ -454,7 +483,7 @@ pub(crate) struct ParticleRenderer {
     fields_gen: u64,
     systems: HashMap<u64, SystemState>,
     scene_id: u64,
-    points: HashMap<usize, PointsTable>,
+    points: HashMap<EmitterKey, PointsTable>,
     frame: u64,
 }
 

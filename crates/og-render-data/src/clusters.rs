@@ -21,30 +21,44 @@ pub const FACE_LISTS: usize = 96;
 /// A light's record in the light tables: five vec4s (frame.wgsl
 /// `LocalLight`).
 pub const LIGHT_VEC4S: usize = 5;
+/// The local lights' shadow views one frame lists (og-render's
+/// shadow_atlas.rs): six cube faces for each of the most shadowed lights.
+pub const SHADOW_TILES: usize = 96;
+/// A shadow view's record in the light tables: its view and projection, its
+/// square in the atlas and its lens (`ShadowTile` below).
+pub const SHADOW_TILE_VEC4S: usize = 6;
 /// Where the light tables' parts start, in bytes: the lights, then the
-/// cluster table (one word per cluster), then the references (one byte
-/// each, four to a word: the clusters', then the faces' lists,
-/// [`FACE_LISTS`]); and their end.
-pub const LIGHT_TABLES_AT: [u64; 4] = {
-    let table = (MAX_LIGHTS * LIGHT_VEC4S * 16) as u64;
+/// local lights' shadow views ([`SHADOW_TILES`]), then the cluster table
+/// (one word per cluster), then the references (one byte each, four to a
+/// word: the clusters', then the faces' lists, [`FACE_LISTS`]); and their
+/// end.
+pub const LIGHT_TABLES_AT: [u64; 5] = {
+    let tiles = (MAX_LIGHTS * LIGHT_VEC4S * 16) as u64;
+    let table = tiles + (SHADOW_TILES * SHADOW_TILE_VEC4S * 16) as u64;
     let refs = table + CLUSTERS as u64 * 4;
     [
         0,
+        tiles,
         table,
         refs,
         refs + (LIGHT_REFS + FACE_LISTS * MAX_LIGHTS) as u64,
     ]
 };
-const _: () =
-    assert!(LIGHT_TABLES_AT[1] % 16 == 0 && LIGHT_TABLES_AT[2] % 16 == 0 && LIGHT_REFS % 4 == 0);
+const _: () = assert!(
+    LIGHT_TABLES_AT[1] % 16 == 0
+        && LIGHT_TABLES_AT[2] % 16 == 0
+        && LIGHT_TABLES_AT[3] % 16 == 0
+        && LIGHT_REFS % 4 == 0
+);
 
 /// The WGSL declaring the light tables, one read-only storage buffer
 /// (group 0, binding 7: [`LIGHT_TABLES_AT`]), and their accessors, placed
 /// after frame.wgsl in the lit shader: the lights as [`MAX_LIGHTS`] records
-/// of [`LIGHT_VEC4S`] vec4s, the table as one word per cluster (the first
-/// reference, 24 bits, and the count, 8 bits), the references one byte
-/// each, four to a word. One buffer, as WebGPU's compatibility mode allows
-/// a fragment stage four storage buffers.
+/// of [`LIGHT_VEC4S`] vec4s, the local lights' shadow views as
+/// [`SHADOW_TILES`] of [`SHADOW_TILE_VEC4S`], the table as one word per
+/// cluster (the first reference, 24 bits, and the count, 8 bits), the
+/// references one byte each, four to a word. One buffer, as WebGPU's
+/// compatibility mode allows a fragment stage four storage buffers.
 pub fn wgsl() -> String {
     let decls = format!(
         "@group(0) @binding(7) var<storage, read> light_tables: array<vec4<u32>, {vec4s}>;
@@ -60,6 +74,30 @@ fn light_at(i: u32) -> LocalLight {{
   );
 }}
 
+// A local light's shadow view (og-render's shadow_atlas.rs `TileGpu`): its
+// view and projection; rect xy its square's corner in the atlas's uv, z
+// its side (0: not drawn this frame), w its layer; lens x the metres a
+// texel spans per metre from the light.
+struct ShadowTile {{
+  view_proj: mat4x4<f32>,
+  rect: vec4<f32>,
+  lens: vec4<f32>,
+}};
+
+fn shadow_tile(i: u32) -> ShadowTile {{
+  let b = {tiles}u + i * {tile_vec4s}u;
+  return ShadowTile(
+    mat4x4<f32>(
+      bitcast<vec4<f32>>(light_tables[b]),
+      bitcast<vec4<f32>>(light_tables[b + 1u]),
+      bitcast<vec4<f32>>(light_tables[b + 2u]),
+      bitcast<vec4<f32>>(light_tables[b + 3u]),
+    ),
+    bitcast<vec4<f32>>(light_tables[b + 4u]),
+    bitcast<vec4<f32>>(light_tables[b + 5u]),
+  );
+}}
+
 fn light_word(w: u32) -> u32 {{
   return light_tables[w >> 2u][w & 3u];
 }}
@@ -72,10 +110,12 @@ fn cluster_ref(j: u32) -> u32 {{
   return (light_word({refs}u + (j >> 2u)) >> ((j & 3u) * 8u)) & 255u;
 }}
 ",
-        vec4s = LIGHT_TABLES_AT[3] / 16,
+        vec4s = LIGHT_TABLES_AT[4] / 16,
         per = LIGHT_VEC4S,
-        table = LIGHT_TABLES_AT[1] / 4,
-        refs = LIGHT_TABLES_AT[2] / 4,
+        tiles = LIGHT_TABLES_AT[1] / 16,
+        tile_vec4s = SHADOW_TILE_VEC4S,
+        table = LIGHT_TABLES_AT[2] / 4,
+        refs = LIGHT_TABLES_AT[3] / 4,
     );
     format!(
         "// The local lights and their clusters (clusters.rs).

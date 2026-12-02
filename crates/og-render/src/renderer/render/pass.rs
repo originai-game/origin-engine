@@ -195,6 +195,7 @@ passes! {
     reflection: pass_reflection::ReflectionPass => FramePass::Reflection(_),
     view: pass_view::ViewPass => FramePass::View(_),
     prepass: pass_prepass::PrepassPass => FramePass::Prepass,
+    water_prepass: pass_water::WaterPrepassPass => FramePass::WaterPrepass,
     clouds: pass_clouds::CloudsPass => FramePass::Clouds,
     main: pass_main::MainPass => FramePass::Main,
     glow: pass_glow::GlowPass => FramePass::Glow,

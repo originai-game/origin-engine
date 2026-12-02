@@ -34,7 +34,7 @@ pub fn render_options(id: u32) -> Value {
 /// create their renderer from it, so the options mean the same on each.
 pub fn render_desc(id: u32, base: og_render::RenderDesc) -> og_render::RenderDesc {
     use crate::host::wire::{
-        self, Antialias, DisplayOutput, PointShadows, RenderOptions, Transparency, WireValue,
+        self, Antialias, DisplayOutput, RenderOptions, Transparency, WireValue,
     };
     let given = render_options(id);
     // Options og.game refused (it refuses the engine) read as none given.
@@ -66,11 +66,6 @@ pub fn render_desc(id: u32, base: og_render::RenderDesc) -> og_render::RenderDes
     if given["shadowMapSize"].is_u64() {
         desc.shadow_map_size = options.shadow_map_size.clamp(256, 4096);
     }
-    desc.point_shadows = match options.point_shadows {
-        PointShadows::Cube => og_render::PointShadows::Cube,
-        PointShadows::Paraboloid => og_render::PointShadows::Paraboloid,
-        PointShadows::Auto => og_render::PointShadows::Auto,
-    };
     desc.taa_sharpen = number(options.taa_sharpen, 0.0).clamp(0.0, 1.0);
     desc.planar_reflections = options
         .planar_reflections
@@ -111,14 +106,5 @@ pub fn transparency_name(t: og_render::Transparency) -> &'static str {
     match t {
         og_render::Transparency::Weighted => "weighted",
         og_render::Transparency::LinkedList => "linkedList",
-    }
-}
-
-/// og-render's PointShadows by its IDL name (RenderCapabilities.pointShadows).
-pub fn point_shadows_name(p: og_render::PointShadows) -> &'static str {
-    match p {
-        og_render::PointShadows::Cube => "cube",
-        og_render::PointShadows::Paraboloid => "paraboloid",
-        og_render::PointShadows::Auto => "auto",
     }
 }

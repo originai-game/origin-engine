@@ -1,16 +1,9 @@
-//! What the geometry scenes build their meshes with: a placed mesh, a plain
-//! material, and a height field made from attribute arrays.
+//! What the geometry scenes build their meshes with: a plain material and
+//! a height field made from attribute arrays.
 
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 use og_render::geometry::{self, BufferAttributes};
-use og_render::{MeshData, RenderScene, StandardMaterial};
-
-/// `mesh` in `scene` with material `m` at `t`.
-pub(super) fn put(scene: &mut RenderScene, mesh: MeshData, m: StandardMaterial, t: Mat4) {
-    let mesh = scene.add_mesh(mesh);
-    let h = scene.add_standard_material(m);
-    scene.add_instance(mesh, h, t);
-}
+use og_render::{MeshData, StandardMaterial};
 
 /// A plain material of colour (r, g, b), roughness 0.5.
 pub(super) fn colour(r: f32, g: f32, b: f32) -> StandardMaterial {

@@ -38,7 +38,7 @@ pub(super) fn prop_styled(
 /// from a hit, and a gold ring pickup turns over the setts. A screen
 /// outline finishes the look.
 pub(super) fn toon_square() -> Result<RenderScene, String> {
-    use crate::lighting_scenes::{market_square, wares};
+    use crate::stage::square::{market_square, wares};
     let mut scene = RenderScene::new();
     market_square(&mut scene);
     wares(&mut scene, Vec3::new(4.2, 0.0, -1.5), -0.5);
@@ -48,7 +48,7 @@ pub(super) fn toon_square() -> Result<RenderScene, String> {
     lamp.place(&mut scene, Vec3::new(9.0, 0.0, -14.0), 0.0, 4.2);
     let barrel = crate::stage::kit::prop(&mut scene, "winebarrel");
     barrel.place(&mut scene, Vec3::new(1.4, 0.0, 2.2), 0.7, 1.0);
-    let ramp = crate::fx_scenes::ramp_texture(&mut scene);
+    let ramp = toon_ramp(&mut scene);
     let outline = Vec3::new(0.05, 0.04, 0.08);
     restyle_all(&mut scene, |m| {
         m.toon = 1;
@@ -70,7 +70,13 @@ pub(super) fn toon_square() -> Result<RenderScene, String> {
     });
     flashed.place(&mut scene, Vec3::new(2.5, 0.0, 1.4), -0.4, 1.0);
     // The ring pickup, upright and a little turned.
-    let ring = scene.add_mesh(crate::fx_scenes::torus(0.45, 0.12, 64, 24));
+    let ring = scene.add_mesh(og_render::geometry::primitives::torus(
+        0.45,
+        0.12,
+        24,
+        64,
+        std::f32::consts::TAU,
+    ));
     let gold = scene.add_standard_material(StandardMaterial {
         color: Vec3::new(1.0, 0.75, 0.2),
         roughness: 0.4,
@@ -88,12 +94,10 @@ pub(super) fn toon_square() -> Result<RenderScene, String> {
     scene.add_instance(
         ring,
         gold,
-        Mat4::from_translation(Vec3::new(-2.6, 1.3, 2.4))
-            * Mat4::from_rotation_y(0.5)
-            * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2),
+        Mat4::from_translation(Vec3::new(-2.6, 1.3, 2.4)) * Mat4::from_rotation_y(0.5),
     );
     // The trickster, half dissolved.
-    let model = crate::scenes::load("trickster.glb")?;
+    let model = crate::stage::models::load("trickster.glb")?;
     let parts = model.add_to(&mut scene);
     for &(_, mat) in &parts.parts {
         let mut m = *scene.standard_material(mat).expect("a material");
@@ -112,10 +116,10 @@ pub(super) fn toon_square() -> Result<RenderScene, String> {
     parts.instance(
         &mut scene,
         Mat4::from_translation(Vec3::new(-0.6, -model.min.y * scale, 1.2))
-            * Mat4::from_rotation_y(crate::scenes::TRICKSTER_TO_Z + 0.35)
+            * Mat4::from_rotation_y(crate::stage::models::TRICKSTER_TO_Z + 0.35)
             * Mat4::from_scale(Vec3::splat(scale)),
     );
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(0.55, 0.7, 0.45));
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(0.55, 0.7, 0.45));
     scene.look.post.outline = Some(og_render::Outline {
         width: 1.5,
         ..Default::default()
@@ -137,9 +141,9 @@ pub(super) fn toon_square() -> Result<RenderScene, String> {
 /// (clearcoat); behind it the court's torii. The table's planks and the
 /// court are plain lit materials.
 pub(super) fn curio_stall() -> RenderScene {
-    use crate::physical_scenes::{ramp, stripes};
+    use crate::stage::textures::{ramp, stripes};
     let mut scene = RenderScene::new();
-    crate::shadow_scenes::court(&mut scene);
+    crate::stage::court::court(&mut scene);
     crate::stage::kit::prop(&mut scene, "torii").place(
         &mut scene,
         Vec3::new(-0.6, 0.0, -6.5),
@@ -314,7 +318,7 @@ pub(super) fn curio_stall() -> RenderScene {
     // Afternoon: the sun 30° up from the left and in front, over the
     // wares and onto the court and the hills behind them, so the flags
     // and the hills read in light and not as grazing sky reflection.
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(-0.62, 0.55, 0.56));
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(-0.62, 0.55, 0.56));
     scene.frame.camera = Camera {
         position: Vec3::new(0.2, 1.75, 2.5),
         target: Vec3::new(0.0, 1.45, -1.0),
@@ -324,36 +328,32 @@ pub(super) fn curio_stall() -> RenderScene {
     scene
 }
 
-/// A tileable 256² paper grain (grey, linear): three octaves of periodic
-/// value noise from a fixed hash, so a canvas has something to show
-/// without an asset.
+/// A tileable 256² paper grain (grey, linear): three octaves of tiling
+/// value noise, so a canvas has something to show without an asset.
 pub(super) fn paper_grain() -> og_render::TextureData {
-    // Value noise with `cells` cells across, wrapping at the tile's edge.
-    let noise = |u: f32, v: f32, cells: i32| {
-        let (x, y) = (u * cells as f32, v * cells as f32);
-        let (x0, y0) = (x.floor() as i32, y.floor() as i32);
-        let (fx, fy) = (x - x0 as f32, y - y0 as f32);
-        let s = |t: f32| t * t * (3.0 - 2.0 * t);
-        let at = |i: i32, j: i32| cell_hash(i.rem_euclid(cells), j.rem_euclid(cells), 0);
-        let a = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * s(fx);
-        let b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * s(fx);
-        a + (b - a) * s(fy)
-    };
-    crate::scenes::texture(256, ColorSpace::Linear, |u, v| {
+    use crate::stage::textures::{texture, tiling_noise};
+    let noise =
+        |u: f32, v: f32, cells: i32| tiling_noise(u * cells as f32, v * cells as f32, cells, 0);
+    texture(256, ColorSpace::Linear, |u, v| {
         let g = 0.5 * noise(u, v, 64) + 0.3 * noise(u, v, 16) + 0.2 * noise(u, v, 128);
         let b = ((0.35 + 0.65 * g) * 255.0).round() as u8;
         [b, b, b, 255]
     })
 }
 
-/// A small hash of a cell (0..1): the paper's grain, the voxels' ragged
-/// shapes and shades.
-pub(super) fn cell_hash(x: i32, y: i32, z: i32) -> f32 {
-    let mut h = (x as u32).wrapping_mul(0x8da6_b343)
-        ^ (y as u32).wrapping_mul(0xd816_3841)
-        ^ (z as u32).wrapping_mul(0xcb1a_b31f);
-    h ^= h >> 13;
-    h = h.wrapping_mul(0x5bd1_e995);
-    h ^= h >> 15;
-    (h & 0xffff) as f32 / 65535.0
+/// A toon ramp of four hard bands, cool shadow to warm light.
+fn toon_ramp(scene: &mut RenderScene) -> og_render::TextureHandle {
+    let rgba: Vec<u8> = (0..8)
+        .flat_map(|i| {
+            let v = [40u8, 40, 110, 110, 190, 190, 255, 255][i];
+            [v, v, v, 255]
+        })
+        .collect();
+    scene.add_texture(og_render::TextureData {
+        width: 8,
+        height: 1,
+        rgba,
+        color_space: ColorSpace::Linear,
+        mips: og_render::Mips::None,
+    })
 }

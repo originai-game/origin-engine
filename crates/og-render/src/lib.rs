@@ -117,7 +117,7 @@ pub use frame::graph;
 use frame::origin;
 pub use frame::origin::OriginMemo;
 use frame::quality;
-pub use gi_probes::ProbeGlobalIllumination;
+pub use gi_probes::{ProbeGlobalIllumination, RealtimeLightVolume};
 use gpu::mips;
 use media::sky_capture;
 use mesh::lines;
@@ -131,7 +131,6 @@ pub use oit::{
 use post::display;
 use post::glass;
 pub use probe_content::{ProbeContent, ProbeRoom};
-pub use probe_grid::{MAX_GRID_CAPTURES, RealtimeLightVolume};
 pub use probes::{
     MAX_REFLECTION_PROBES, PROBE_MAX_RESOLUTION, PROBE_MIN_RESOLUTION, ProbeCapture, ProbeMode,
     ReflectionProbe,
@@ -145,9 +144,9 @@ use shading::lightmap;
 use shading::material;
 use shading::oit;
 use shading::probe_content;
-use shading::probe_grid;
-use shading::probe_select;
 use shading::probes;
+use shading::reflection_atlas;
+use shading::sky_sh;
 use shading::ssgi;
 use shading::ssr;
 use shading::static_far;
@@ -245,10 +244,10 @@ use particles::ribbons;
 use particles::ribbons_gpu;
 use post::post_custom;
 pub use post::sight::{FogOfWar, SightPlane};
+use systems::cover::place as cover_place;
 use systems::vegetation::scatter;
 use systems::vegetation::scatter_cull;
 pub use systems::vegetation::scatter_cull::{ScatterCounts, ScatterDrawn};
-use systems::vegetation::scatter_place;
 mod scene;
 pub use caps::{Caps, Tier};
 use fields::ground;
@@ -279,10 +278,10 @@ use particles::ribbons_gpu::ribbon_source;
 use shader::shaders;
 pub use shaders::{ShaderSource, UNBOUNDED_MODULES};
 use shading::lit_prelude::fluid_shared_source;
+use shading::shadow_atlas;
 use shading::shadow_cache;
 use shading::shadow_fit;
 use shading::shadow_keep;
-use shading::shadow_target;
 use shading::shadows;
 use sprites::sprite_array;
 use sprites::sprite_hooks;
@@ -302,13 +301,6 @@ use systems::stylise::stylise_object;
 use systems::terrain;
 use systems::vegetation::scatter::{scatter_lit_source, scatter_shadow_source};
 use systems::water;
-pub use systems::water::ocean_fft;
-use systems::water::sea_wakes;
-use systems::water::water_fall;
-pub use systems::water::water_fall::{FallLook, fall_look};
-use systems::water::water_pool;
-use systems::water::water_ripples;
-use systems::water::water_river;
 use visibility::upload;
 pub use visual_fluid::{VisualFluid, at_rest as visual_fluid_at_rest};
 pub use visual_sim::{VisualBody, VisualGarment};
@@ -384,10 +376,11 @@ pub use particles::{
 };
 pub use points::Points;
 pub use post_custom::{MAX_CUSTOM_POSTS, PostHandle, PostShader, example_crt, post_module_source};
-pub use quality::{QualityPreset, RenderQuality, TerrainQuality};
+pub use quality::{QualityPreset, RenderQuality, ShadowFilter, TerrainQuality};
 pub use ribbons::{Beam, Ribbon, RibbonPoint, RibbonUv, Trail, TrailStyle, TrailStyleHandle};
 pub use scatter::{ScatterClearing, ScatterContext, ScatterDraw, ScatterInstances};
 pub use sprites::face_axes;
+pub use systems::cover::budget::{SMALL_COPY, VegetationBudget};
 pub use wind::{WIND_WAVELENGTH, Wind};
 /// The octahedral impostors' frame layout, shared with the cook's bake.
 pub mod impostors {
@@ -403,9 +396,8 @@ pub use ground::{
     TerrainClipmap, TerrainControl, TerrainData, TerrainLayer, TerrainLevel, TerrainLod,
     TerrainSampler,
 };
-pub use scatter::{MAX_SCATTER_INSTANCES, TerrainScatter};
+pub use scatter::TerrainScatter;
 pub use scene::*;
-pub use shadows::PointShadows;
 pub use skin::{
     BakedClip, BakedPose, DeformedVertices, JointPalette, MAX_JOINTS, MAX_MORPH_TARGETS,
     MorphTargets, SkinData, SkinnedInstance,
@@ -435,7 +427,10 @@ pub use volumetric::{
     FOG_VOLUMES, FROXEL_SLICES, FROXEL_TILE, FogVolume, RAYMARCH_LIGHTS, RAYMARCH_STEPS,
     VolumetricFog, VolumetricMethod,
 };
-pub use water::{WAKE_TICKS, Water, Water2d, WaterCut, WaterHeights, WaterShore, WaterWakes};
+pub use water::{
+    LakeForm, LakeOutline, RiverForm, SeaForm, WAKE_TICKS, Water2d, WaterBody, WaterCut, WaterForm,
+    WaterHeights, WaterMedium, WaterOptics, WaterReflection, WaterShore, WaterWakes,
+};
 pub use weather::{
     BOLT_CORE, SurfaceWeather, WEATHER_DUST, WEATHER_MIST, WEATHER_NONE, WEATHER_RAIN,
     WEATHER_SNOW, WeatherLook, add_lightning, lightning_bolt, lightning_branches, lightning_flash,
@@ -449,9 +444,10 @@ use frame::{CASCADES, FrameGroupParts, Frustum};
 use glam::{Mat4, Vec2, Vec3};
 use material::MaterialUniform;
 use post::FramePass;
+use shadow_atlas::{
+    SHADOW_FORMAT, ShadowAtlas, TileGpu, caster_cull, caster_depth, caster_fragment,
+};
 use shadow_fit::Cascade;
-use shadow_target::{LOCAL_SHADOW_FORMAT, ShadowTarget};
-use shadows::LOCAL_SHADOW_LAYERS;
 use sprites::{RunSource, SPRITE_LAYOUT, SPRITE_STRIDE};
 use std::collections::HashMap;
 use wgpu::util::DeviceExt;

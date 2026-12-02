@@ -38,21 +38,27 @@ impl Pass for LiveSkyPass {
         if !c.ready(&r.lights.ibl) {
             return;
         }
-        let ibl = r.lights.ibl.views();
         let frame = |uniform: wgpu::BindingResource| {
-            bind_group(
-                &r.device,
+            r.frame_group(
                 "frame (live sky)",
                 &r.frame_layout,
-                &r.frame_entries(FrameGroupParts {
+                FrameGroupParts {
                     uniform,
                     lights: &r.lights.light_tables,
-                    cubes: [&ibl.irradiance, &ibl.prefiltered],
                     ssr: r.ssr.off_view(),
-                }),
+                },
             )
         };
-        c.record(cx.encoder, &r.lights.ibl, frame, cx.sky_group);
+        c.record(
+            cx.encoder,
+            &r.lights.ibl,
+            (
+                &r.lights.reflections.layers,
+                &r.lights.lightmaps.probe_buffer,
+            ),
+            frame,
+            cx.sky_group,
+        );
     }
 }
 

@@ -7,9 +7,8 @@
 //! wasm32 too, where `crates/og-tests-web` renders them in a browser on
 //! WebGPU; those whose content the cook makes are native only.
 
-pub mod dev_clouds;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod dev_trees;
+pub mod contract;
+pub mod dev_lighting;
 pub mod harness;
 pub mod perf;
 pub mod registry;
@@ -21,20 +20,3 @@ pub mod stage;
 /// accumulates them (`og_render`'s `ssr.rs`), so the first frame reflects
 /// nothing and the reflection settles over the next few.
 pub const SSR_FRAMES: u32 = 16;
-
-// The builders below move into review/, perf and stage/ as their scenes do.
-pub mod atmo_scenes;
-pub mod blocks;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod cooked;
-pub mod fork_scenes;
-pub mod fx_scenes;
-pub mod light_scenes;
-pub mod lighting_scenes;
-pub mod p2_scenes;
-pub mod physical_scenes;
-pub mod scenes;
-pub mod shadow_scenes;
-pub mod sky_scenes;
-pub mod terrain_scenes;
-pub mod weather_scenes;

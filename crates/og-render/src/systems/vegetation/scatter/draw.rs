@@ -26,13 +26,8 @@ impl ScatterRenderer {
             && place.pending()
         {
             let q0 = encoder.used();
-            let groups: Vec<&wgpu::BindGroup> = self
-                .placed_chunks
-                .iter()
-                .filter_map(|k| Some(&self.chunks.get(k)?.placed.as_ref()?.group))
-                .collect();
-            place.encode(device, encoder, terrain_draws, &groups);
-            timed("scatter: place", q0, encoder);
+            place.encode(device, encoder, terrain_draws);
+            timed("cover: place", q0, encoder);
         }
         let Some(cull) = &mut self.cull else {
             return queries;
@@ -51,7 +46,8 @@ impl ScatterRenderer {
     pub(crate) fn shadow_bounds(&self, all: &ScatterBatches) -> (Vec<(Vec3, f32)>, bool) {
         let mut spheres = Vec::new();
         for b in &all.scatters {
-            if !b.cast_shadows {
+            // A still cover's shadow is kept (`still_shadow_parts`).
+            if !b.cast_shadows || b.sway == 0.0 {
                 continue;
             }
             for k in &b.chunks {
@@ -74,6 +70,58 @@ impl ScatterRenderer {
         (spheres, cards_cast)
     }
 
+    /// The still covers' chunks that cast (each its key's hash and world
+    /// sphere): static casters the shadow cache keeps, a chunk that comes
+    /// or goes invalidating the layers it reaches
+    /// (`ShadowCache::terrain`).
+    pub(crate) fn still_shadow_parts(&self, all: &ScatterBatches) -> Vec<(u64, Vec3, f32)> {
+        use std::hash::{Hash, Hasher};
+        let mut out = Vec::new();
+        for b in all
+            .scatters
+            .iter()
+            .filter(|b| b.cast_shadows && b.sway == 0.0)
+        {
+            for k in &b.chunks {
+                let Some(c) = self.chunks.get(k).filter(|c| c.buffer.is_some()) else {
+                    continue;
+                };
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                (k, b.cascades, b.at.to_array().map(f32::to_bits)).hash(&mut h);
+                out.push((h.finish(), c.center + b.at, c.radius));
+            }
+        }
+        out
+    }
+
+    /// Draws the copies into a shadow pass: of cascade `cascade` (`None`:
+    /// a local light's face), the still covers (`still`, the kept static
+    /// casters) or the moving ones and the cards. A cover casts into the
+    /// cascades its size allows (`ScatterBatch::cascades`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_shadow<'a, E: Encode>(
+        &self,
+        pass: &mut E,
+        all: &ScatterBatches,
+        material_group: impl Fn(usize) -> Option<&'a wgpu::BindGroup>,
+        mesh: impl Fn(usize) -> Option<ScatterMesh<'a>>,
+        visible: impl Fn(Vec3, f32) -> bool,
+        cards: CardSource<'_>,
+        (cascade, still): (Option<u32>, bool),
+    ) -> (u32, u32) {
+        let keep =
+            |b: &ScatterBatch| (b.sway == 0.0) == still && cascade.is_none_or(|c| c < b.cascades);
+        self.draw_where(
+            pass,
+            ScatterPass::Shadow,
+            all,
+            (material_group, mesh, visible),
+            (None, false, false, None),
+            cards,
+            (&keep, !still),
+        )
+    }
+
     /// Draws `batches` into a pass (groups 0 and, for the lit passes, the
     /// frame bound by the caller): the chunks whose bounds `visible` keeps,
     /// with their copies' impostors, then the model impostors; `camera`:
@@ -94,12 +142,44 @@ impl ScatterRenderer {
         material_group: impl Fn(usize) -> Option<&'a wgpu::BindGroup>,
         mesh: impl Fn(usize) -> Option<ScatterMesh<'a>>,
         visible: impl Fn(Vec3, f32) -> bool,
-        mut probes: Option<&mut crate::probe_select::Binder>,
         fx_group: Option<&wgpu::BindGroup>,
         camera: bool,
         prepass_depth: bool,
         card_depth: Option<&wgpu::BindGroup>,
         cards: CardSource<'_>,
+    ) -> (u32, u32) {
+        self.draw_where(
+            pass,
+            kind,
+            all,
+            (material_group, mesh, visible),
+            (fx_group, camera, prepass_depth, card_depth),
+            cards,
+            (&|_| true, true),
+        )
+    }
+
+    /// [`Self::draw`] of the cover batches `keep` keeps, and the model
+    /// impostors and cards with `cards_too`.
+    #[allow(clippy::type_complexity, clippy::too_many_arguments)]
+    fn draw_where<'a, E: Encode>(
+        &self,
+        pass: &mut E,
+        kind: ScatterPass,
+        all: &ScatterBatches,
+        (material_group, mesh, visible): (
+            impl Fn(usize) -> Option<&'a wgpu::BindGroup>,
+            impl Fn(usize) -> Option<ScatterMesh<'a>>,
+            impl Fn(Vec3, f32) -> bool,
+        ),
+        (fx_group, camera, prepass_depth, card_depth): (
+            Option<&wgpu::BindGroup>,
+            bool,
+            bool,
+            Option<&wgpu::BindGroup>,
+        ),
+        cards: CardSource<'_>,
+        (keep, cards_too): (&dyn Fn(&ScatterBatch) -> bool, bool),
     ) -> (u32, u32) {
         let pipeline = |key: &(Option<usize>, Side, u8)| match kind {
             ScatterPass::Shadow => self.shadow_pipelines.get(key),
@@ -143,7 +223,7 @@ impl ScatterRenderer {
             None => (pipeline(&impostor_key), &self.group),
         };
         for b in &all.scatters {
-            if kind == ScatterPass::Shadow && !b.cast_shadows {
+            if (kind == ScatterPass::Shadow && !b.cast_shadows) || !keep(b) {
                 continue;
             }
             let shader = b.shader.filter(|_| kind != ScatterPass::Shadow);
@@ -196,7 +276,6 @@ impl ScatterRenderer {
                     continue;
                 }
                 let mut mesh_bound = false;
-                let center_at = b.at;
                 for (n, k) in b.chunks.iter().enumerate() {
                     let Some(c) = self.chunks.get(k) else {
                         continue;
@@ -223,10 +302,6 @@ impl ScatterRenderer {
                         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
                         mesh_bound = true;
                     }
-                    // Each chunk's reflection probe (probe_select.rs).
-                    if let Some(b) = probes.as_deref_mut() {
-                        b.at(pass, c.center + center_at, c.radius);
-                    }
                     match culled {
                         Some((cull, at)) => {
                             let from = at.level_offset(set, l as u32);
@@ -240,7 +315,7 @@ impl ScatterRenderer {
                                 // Its job wrote its count into its draw.
                                 Some(_) => pass.draw_indexed_indirect(
                                     buffer,
-                                    c.offset + crate::scatter_place::TAIL,
+                                    c.offset + crate::cover_place::TAIL,
                                 ),
                                 None => pass.draw_indexed(0..count, 0, 0..c.count),
                             }
@@ -279,9 +354,6 @@ impl ScatterRenderer {
                     bind_with(pass, impostor_group, group, b.offset);
                     bound = true;
                 }
-                if let Some(p) = probes.as_deref_mut() {
-                    p.at(pass, c.center + b.at, c.radius);
-                }
                 match culled {
                     Some((cull, at)) => {
                         pass.set_vertex_buffer(0, cull.list(&at).slice(at.card_offset(set)..));
@@ -291,8 +363,9 @@ impl ScatterRenderer {
                     None => {
                         pass.set_vertex_buffer(0, buffer.slice(c.offset..));
                         match c.placed {
-                            Some(_) => pass
-                                .draw_indirect(buffer, c.offset + crate::scatter_place::TAIL + 20),
+                            Some(_) => {
+                                pass.draw_indirect(buffer, c.offset + crate::cover_place::TAIL + 20)
+                            }
                             None => pass.draw(0..IMPOSTOR_CARD_VERTICES, 0..c.count),
                         }
                     }
@@ -301,7 +374,9 @@ impl ScatterRenderer {
             }
         }
         // The model impostors, an instanced card per batch.
-        if let (Some(ip), Some((buffer, _))) = (impostor_pipeline, &self.impostor_instances) {
+        if let (Some(ip), Some((buffer, _)), true) =
+            (impostor_pipeline, &self.impostor_instances, cards_too)
+        {
             for b in &all.impostors {
                 if kind == ScatterPass::Shadow && !b.cast_shadows {
                     continue;
@@ -314,9 +389,6 @@ impl ScatterRenderer {
                 }
                 pass.set_pipeline(ip);
                 bind_with(pass, impostor_group, group, b.offset);
-                if let Some(p) = probes.as_deref_mut() {
-                    p.at(pass, b.center, b.radius);
-                }
                 let stride = std::mem::size_of::<crate::instances::GpuTransform>() as u64;
                 pass.set_vertex_buffer(0, buffer.slice(b.first as u64 * stride..));
                 pass.draw(0..IMPOSTOR_CARD_VERTICES, 0..b.count);
@@ -326,7 +398,8 @@ impl ScatterRenderer {
         }
         // The crowds' cards: the cull's row of them, or the CPU path's
         // records drawn whole (the depth test keeps what the cull would).
-        let card_pipeline = pipeline(&(None, Side::Double, kind as u8 + CARD_KIND));
+        let card_pipeline =
+            pipeline(&(None, Side::Double, kind as u8 + CARD_KIND)).filter(|_| cards_too);
         if let Some(cp) = card_pipeline {
             for b in &all.cards {
                 if kind == ScatterPass::Shadow && !b.input.cast_shadows {
@@ -359,9 +432,6 @@ impl ScatterRenderer {
                 }
                 draws += 1;
             }
-        }
-        if let Some(b) = probes {
-            b.reset(pass);
         }
         (draws, copies)
     }

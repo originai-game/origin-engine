@@ -20,33 +20,17 @@ fn vs_shadow(@builtin(vertex_index) vi: u32) -> TerrainShadowOut {
   return o;
 }
 
+// Light falls through the holes.
 @fragment
-fn fs_shadow(in: TerrainShadowOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-  let g = shadow_world_grad(in.world);
-  // Light falls through the holes.
-  return shadow_depth_cut(in.world, in.clip, g.dx, g.dy, front, terrain_hole_at(in.local));
+fn fs_shadow(in: TerrainShadowOut) {
+  shadow_cut(terrain_hole_at(in.local));
 }
 
-// A terrain stamp's shadow (terrain_lit.wgsl's stamps): its mesh, never
+// A terrain stamp's shadow (terrain_stamp.wgsl): its mesh, never
 // cut by the terrain's holes.
 @group(2) @binding(0) var<uniform> stamp: TerrainStampUniform;
 
-struct StampShadowOut {
-  @builtin(position) clip: vec4<f32>,
-  @location(0) world: vec3<f32>,
-};
-
 @vertex
-fn vs_stamp_shadow(@location(0) position: vec3<f32>) -> StampShadowOut {
-  let p = (stamp.model * vec4<f32>(position, 1.0)).xyz;
-  var o: StampShadowOut;
-  o.clip = shadow_clip(vec4<f32>(p, 1.0));
-  o.world = p;
-  return o;
-}
-
-@fragment
-fn fs_stamp_shadow(in: StampShadowOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-  let g = shadow_world_grad(in.world);
-  return shadow_depth(in.world, in.clip, g.dx, g.dy, front);
+fn vs_stamp_shadow(@location(0) position: vec3<f32>) -> @builtin(position) vec4<f32> {
+  return shadow_clip(stamp.model * vec4<f32>(position, 1.0));
 }

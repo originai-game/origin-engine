@@ -33,16 +33,14 @@ pub(crate) fn encode_corners(encoder: &mut crate::Encoder, draws: &[TerrainDraw]
 }
 
 /// Draws the levels of `draws` that touch `frustum`, each level's blocks
-/// culled by their boxes (group 1: the terrain;
-/// group 0 bound by the caller, or per level the reflection probe's frame
-/// group `probes` picks: probe_select.rs). Returns (draws, triangles).
+/// culled by their boxes (group 1: the terrain; group 0 bound by the
+/// caller). Returns (draws, triangles).
 pub(crate) fn draw_levels(
     pass: &mut impl Encode,
     draws: &[TerrainDraw],
     indices: &wgpu::Buffer,
     which: TerrainPass,
     frustum: &crate::frame::Frustum,
-    mut probes: Option<&mut crate::probe_select::Binder>,
 ) -> (u32, u64) {
     let mut calls = 0;
     let mut triangles = 0;
@@ -68,9 +66,6 @@ pub(crate) fn draw_levels(
             let runs = visible_ranges(&l.blocks, |lo, hi| frustum.intersects_box(lo, hi));
             if runs.is_empty() {
                 continue;
-            }
-            if let Some(b) = probes.as_deref_mut() {
-                b.at(pass, l.center, l.radius);
             }
             pass.set_bind_group(1, &d.group, &[l.offset]);
             for r in runs.into_iter().chain(l.skirt.clone()) {
@@ -106,9 +101,6 @@ pub(crate) fn draw_levels(
                 }
                 bound = Some(st.mirrored);
             }
-            if let Some(b) = probes.as_deref_mut() {
-                b.at(pass, st.center, st.radius);
-            }
             pass.set_bind_group(2, stamp_group, &[st.offset]);
             pass.set_vertex_buffer(0, st.vertices.slice(..));
             pass.set_index_buffer(st.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -116,9 +108,6 @@ pub(crate) fn draw_levels(
             calls += 1;
             triangles += (st.count / 3) as u64;
         }
-    }
-    if let Some(b) = probes {
-        b.reset(pass);
     }
     (calls, triangles)
 }

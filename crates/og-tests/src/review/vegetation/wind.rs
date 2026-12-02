@@ -4,7 +4,7 @@
 
 use crate::registry::GfxScene;
 use crate::stage::kit;
-use crate::terrain_scenes::fair_sky;
+use crate::stage::light::fair_sky;
 use glam::{Mat4, Vec3};
 use og_render::{
     Camera, DirectionalLight, Grass, GrassDraw, MaterialHandle, MeshHandle, Projection,
@@ -35,7 +35,7 @@ fn gale() -> Wind {
 /// The hilltop: a gentle swell over a rise of 3 m that is level again
 /// 130 m out, where the kit's hills take over (m).
 fn hill(x: f32, z: f32) -> f32 {
-    let rise = 1.0 - crate::fx_scenes::smooth(0.0, 130.0, (x * x + z * z).sqrt());
+    let rise = 1.0 - crate::stage::textures::smooth(0.0, 130.0, (x * x + z * z).sqrt());
     0.5 * (x * 0.06 + 0.4).sin() * (z * 0.05).cos() + 3.0 * rise
 }
 
@@ -97,7 +97,6 @@ pub fn wind(g: &mut GfxScene) -> Result<(), String> {
     scene.world.grass.push(GrassDraw {
         terrain: 0,
         grass: Grass {
-            cast_shadows: true,
             ..Default::default()
         },
     });

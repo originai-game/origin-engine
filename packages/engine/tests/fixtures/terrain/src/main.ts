@@ -3,7 +3,7 @@
 // cuts a pit into it (R6's holes):
 //   og run packages/engine/tests/fixtures/terrain --size 1280x720 --out og-out \
 //     --commands "0.2:screenshot:hill.png;0.3:hole:20:20:4;0.6:screenshot:hole.png;0.7:quit"
-// `grass` grows a default og.Grass over it, and `wind` blows og.Wind (R6's grass):
+// `grass` grows a default og.GroundCover (blades) over it, and `wind` blows og.Wind (R6's grass):
 //   og run packages/engine/tests/fixtures/terrain --size 1280x720 --out og-out \
 //     --commands "0.2:grass;0.4:screenshot:grass.png;0.5:wind:6;1.0:screenshot:grass-wind.png;1.1:quit"
 import { og, type World } from "@origingame/engine";
@@ -51,10 +51,10 @@ export default og.game({
       });
       if (!r.ok) throw new Error(r.reason);
     },
-    /** `grass`: a default og.Grass (a meadow) over the hill's first layer. */
+    /** `grass`: a default og.GroundCover (a meadow) over the hill's first layer. */
     grass: (world) => {
       const h = hill(world);
-      world.insert(h.entity, og.Grass, { data: h.data });
+      world.insert(h.entity, og.GroundCover, { data: h.data });
     },
     /** `wind:<speed>`: og.Wind along +x, in m/s. */
     wind: (world, args) => {
@@ -65,7 +65,7 @@ export default og.game({
   },
   commandHelp: {
     hole: { usage: "<x>:<z>:<radius>", doc: "Cut a round pit into the hill (og.terrain.edit's hole brush)." },
-    grass: { usage: "", doc: "Grow a default og.Grass over the hill." },
+    grass: { usage: "", doc: "Grow a default og.GroundCover over the hill." },
     wind: { usage: "<speed>", doc: "Blow og.Wind along +x at <speed> m/s." },
   },
 });

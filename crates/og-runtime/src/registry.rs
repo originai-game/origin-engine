@@ -15,9 +15,9 @@ use crate::host::codec::Layout;
 use crate::{
     bind::agents, bind::destruction, bind::destruction2d, bind::flow, bind::forces, bind::i18n,
     bind::modules, bind::motion, bind::net, bind::particles, bind::shared, bind::sight,
-    bind::story, bind::table, bind::terrain, bind::timeline, bind::vfx, bind::video, bind::wind,
-    engine::invariants, host::platform, host::server, present::atmosphere, present::loading,
-    world::origin, world::scenes, world::stream,
+    bind::story, bind::table, bind::terrain, bind::timeline, bind::vfx, bind::video, bind::water,
+    bind::wind, engine::invariants, host::platform, host::server, present::loading, world::origin,
+    world::scenes, world::stream,
 };
 use og_core::Reflect;
 use og_ecs::World;
@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 /// Each module's state on one engine.
 #[derive(Default)]
 pub(crate) struct Modules {
-    pub atmosphere: atmosphere::ModuleState,
+    pub water: water::ModuleState,
     pub destruction: destruction::ModuleState,
     pub destruction2d: destruction2d::ModuleState,
     pub motion: motion::ModuleState,
@@ -447,17 +447,45 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: "og.Aurora",
         enable: |_, _| Ok(()),
     },
-    // R5: the 3D water surface, read by extraction (and og.physics.waterHeight's
-    // sea) alone: a world without water keeps its type table and hash as the
-    // surface grows (the sea, the flow map).
+    // R5: the 3D water and its forms, read by extraction and the tick's
+    // environment system (og.Buoyancy, og.physics.waterHeight): a world
+    // without water keeps its type table and hash.
     Lazy {
         name: "og.Water",
         enable: |w, _| crate::bind::physics_ext::enable_env(w, "og.Water"),
     },
-    // R6: the grass, read by extraction alone: a world without grass keeps
-    // its type table and hash.
     Lazy {
-        name: "og.Grass",
+        name: "og.Sea",
+        enable: |w, _| crate::bind::physics_ext::enable_env(w, "og.Sea"),
+    },
+    Lazy {
+        name: "og.Lake",
+        enable: |w, _| crate::bind::physics_ext::enable_env(w, "og.Lake"),
+    },
+    Lazy {
+        name: "og.River",
+        enable: |w, _| crate::bind::physics_ext::enable_env(w, "og.River"),
+    },
+    Lazy {
+        name: "og.TerrainWater",
+        enable: |w, _| crate::bind::physics_ext::enable_env(w, "og.TerrainWater"),
+    },
+    // The ground cover and its forms, read by extraction alone: a world
+    // without cover keeps its type table and hash.
+    Lazy {
+        name: "og.GroundCover",
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: "og.CoverBlades",
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: "og.CoverMesh",
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: "og.CoverModel",
         enable: |_, _| Ok(()),
     },
     // The terrain component, read by extraction (and describe) and og.physics.env (seabed).
@@ -471,28 +499,24 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: "og.TerrainStamp",
         enable: |_, _| Ok(()),
     },
-    // Area 4: the scattered copies and the wind.
-    Lazy {
-        name: "og.TerrainScatter",
-        enable: |_, _| Ok(()),
-    },
+    // Area 4: the wind.
     Lazy {
         name: "og.Wind",
         enable: |w, _| crate::bind::physics_ext::enable_env(w, "og.Wind"),
     },
-    // Area 4 (G2, G3): the wind's motors and the grass's pushers.
+    // Area 4 (G2, G3): the wind's motors and the cover's pushers.
     Lazy {
         name: "og.WindMotor",
         enable: |w, _| crate::bind::physics_ext::enable_env(w, "og.WindMotor"),
     },
     Lazy {
-        name: "og.GrassPusher",
+        name: "og.CoverPusher",
         enable: |_, _| Ok(()),
     },
     // What nothing grows in, read by extraction alone: a world without one
     // keeps its type table and hash.
     Lazy {
-        name: "og.ScatterClearing",
+        name: "og.CoverClearing",
         enable: |_, _| Ok(()),
     },
     // A region's acceleration, read right before physics (og.physics.env).
@@ -514,9 +538,9 @@ pub(crate) const LAZY: &[Lazy] = &[
             crate::bind::physics_ext::enable_env(w, "og.Volume")
         },
     },
-    // G4: the kinds of blade og.Grass fields list.
+    // G4: the kinds of blade og.CoverBlades fields list.
     Lazy {
-        name: "og.GrassType",
+        name: "og.CoverBladeKind",
         enable: |_, _| Ok(()),
     },
     // R4: the weather's simulated state and its strikes; og.weather writes

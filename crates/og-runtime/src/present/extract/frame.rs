@@ -271,7 +271,11 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
     // preset's row of them; RenderSettings.quality is only its record).
     // The counts go through f32 as the hand read took them.
     scene.frame.quality = og_render::RenderQuality {
-        rect_shadows: s.rect_shadows,
+        shadow_filter: match s.shadow_filter {
+            crate::host::wire::ShadowFilter::Hard => og_render::ShadowFilter::Hard,
+            crate::host::wire::ShadowFilter::Soft => og_render::ShadowFilter::Soft,
+            crate::host::wire::ShadowFilter::Contact => og_render::ShadowFilter::Contact,
+        },
         bloom: s.bloom_enabled,
         shadowed_lights: s.shadowed_lights as f32 as u32,
         shadow_cascades: (s.shadow_cascades as f32).max(1.0) as u32,
@@ -283,6 +287,8 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
         max_vfx: s.max_vfx,
         max_vfx_particles: s.max_vfx_particles,
         ssr: s.screen_space_reflections,
+        reflection_layers: s.reflection_layers,
+        reflection_size: s.reflection_size,
         contact_shadows: s.contact_shadows,
         ssr_resolution: match s.ssr_resolution {
             crate::host::wire::AoResolutionSetting::PostEffects => None,
@@ -299,6 +305,9 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
             .as_ref(),
             rs.fx.gi_preset,
         ),
+        ssgi: s.screen_space_gi,
+        gi_cascades: (s.gi_cascades as f32).max(1.0) as u32,
+        gi_rays: s.gi_rays,
         ao_resolution: match s.ao_resolution {
             crate::host::wire::AoResolutionSetting::PostEffects => None,
             crate::host::wire::AoResolutionSetting::Full => Some(og_render::AoResolution::Full),
@@ -322,12 +331,22 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
             crate::host::wire::TerrainQualitySetting::Medium => og_render::TerrainQuality::Medium,
             crate::host::wire::TerrainQualitySetting::High => og_render::TerrainQuality::High,
         },
+        water: match s.water_quality {
+            crate::host::wire::GraphicsQuality::Low => og_render::QualityPreset::Low,
+            crate::host::wire::GraphicsQuality::Medium => og_render::QualityPreset::Medium,
+            crate::host::wire::GraphicsQuality::High => og_render::QualityPreset::High,
+        },
+        vegetation: match s.vegetation_quality {
+            crate::host::wire::GraphicsQuality::Low => og_render::QualityPreset::Low,
+            crate::host::wire::GraphicsQuality::Medium => og_render::QualityPreset::Medium,
+            crate::host::wire::GraphicsQuality::High => og_render::QualityPreset::High,
+        },
     };
 }
 
 /// Whether the frame has terrain work to extract: a terrain loaded, one
 /// drawn last frame, an og.Terrain (which names no loaded terrain yet), or
-/// an og.TerrainScatter, whose instance set stands without any terrain
+/// an og.GroundCover, whose instance set stands without any terrain
 /// (skipped with none, a world of scattered sets drew no copies).
 fn uses_terrain(world: &World, rs: &RenderState) -> bool {
     let rows = |l: &Option<Layout>| {
@@ -337,7 +356,7 @@ fn uses_terrain(world: &World, rs: &RenderState) -> bool {
     rs.terrain.loaded.iter().next().is_some()
         || !rs.scene.world.terrains.is_empty()
         || rows(&rs.draw.terrain)
-        || rows(&rs.draw.scatter)
+        || rows(&rs.draw.cover)
 }
 
 /// The effects games declare, the atmosphere, the environment, probes,

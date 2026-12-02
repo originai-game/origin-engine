@@ -117,7 +117,6 @@ impl Renderer {
                 true,
                 &mut None,
                 None,
-                None,
                 Some(&view_groups[i].1),
             );
             stats.draw_calls += view_lists[i].ranges.len() as u32;
@@ -135,7 +134,6 @@ impl Renderer {
                 &pipelines,
                 None,
                 None,
-                None,
             );
             if let Some(indices) = terrain_indices {
                 pass.set_bind_group(3, self.world.terrain_fx.group(false), &[]);
@@ -145,7 +143,6 @@ impl Renderer {
                     indices,
                     terrain::TerrainPass::Lit,
                     &frustum,
-                    None,
                 )
                 .0;
             }
@@ -173,7 +170,6 @@ impl Renderer {
                 (&view_boards[i].0, &view_boards[i].1),
                 (&view_groups[i].1, &view_sprite_fx[i]),
                 None,
-                None,
                 true,
                 false,
             );
@@ -184,7 +180,6 @@ impl Renderer {
                 1,
                 3,
                 &pipelines,
-                None,
                 None,
                 None,
             );

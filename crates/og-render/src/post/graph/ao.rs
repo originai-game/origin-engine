@@ -30,7 +30,7 @@ pub(super) fn groups(cx: &BindCx, pass: FramePass) -> Option<Pair> {
                 (true, None, None, Some((_, g))) => &g[1 - slot],
                 (true, None, None, None) => black,
             };
-            cx.pair(|slot| cx.fx_ao(previous(slot), cx.ao_depth(), d_mips, black))
+            cx.pair(|slot| cx.fx_ao(previous(slot), cx.depth(), d_mips, black))
         }
         FramePass::AoBlur => cx.pair(|_| cx.fx(black, cx.view("ao.raw"))),
         FramePass::AoUpsample => cx.pair(|_| cx.fx(black, cx.view("ao.blur"))),

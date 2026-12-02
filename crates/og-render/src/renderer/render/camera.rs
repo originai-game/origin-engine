@@ -45,7 +45,7 @@ impl Renderer {
     pub(super) fn prepare_frame_reflections(
         &mut self,
         scene: &RenderScene,
-        scene_water: &[Water],
+        scene_water: &[crate::WaterBody],
         &camera: &Camera,
         cam: &frame::CameraFrame,
         view_frustum: &Frustum,
@@ -92,10 +92,7 @@ impl Renderer {
         // in a renderer made without them (RenderDesc::without) or under a
         // surface without them.
         let volume = scene.frame.quality.volumetric_fog && !cam.orthographic;
-        let mut underwater = under.map(|i| {
-            let w = &scene_water[i];
-            water::underwater_light(w, w.mesh.and_then(|m| scene.mesh(m)))
-        });
+        let mut underwater = under.map(|i| water::underwater_light(&scene_water[i]));
         let volumetric_fog = match (under, &mut underwater) {
             (Some(i), Some(light)) => {
                 let shafts =
@@ -105,7 +102,7 @@ impl Renderer {
                     light[2] = 0.0;
                 }
                 shafts.then(|| crate::volumetric::Medium::Water {
-                    density: scene_water[i].underwater_density,
+                    density: scene_water[i].optics.underwater_fog().1,
                 })
             }
             // The scene's lit fog, or with none the medium its fog
@@ -128,23 +125,27 @@ impl Renderer {
         // The scene's lit fog replaces its plain fog; fog volumes alone
         // lie over it.
         let frame_fog = match under {
-            Some(i) => Some(water::underwater_fog(&scene_water[i])),
+            Some(i) => Some(water::underwater_fog(
+                &scene_water[i],
+                &scene.lighting.light,
+            )),
             None if volume && scene.atmosphere.volumetric_fog.is_some() => None,
             None => scene.atmosphere.fog,
         };
-        // Up to `planar_reflections` surfaces mirror the scene, each in its own pass: slot 0 a grid surface first,
-        // such as a lake, else the first that asks (with two, the one material shaders read: `planar_reflection`),
-        // slot 1 a second surface, only while it is in view (only it reads its mirror). With one, a second surface
-        // that asks reflects as without it (RenderDesc::planar_reflections), never in the first's mirror. With one,
-        // only the surface reads slot 0 (material shaders read the stub), so it too mirrors only while in view:
-        // a lake behind the camera costs no pass, and leaves the slot to a surface in view.
+        // Up to `planar_reflections` bodies mirror the scene, each in its own pass: those that ask
+        // (`WaterReflection::Planar`) and, where the water's quality picks by itself, the largest calm body in view
+        // (reflection.rs). Slot 0 a level body first, such as a lake, else the first that asks (with two, the one
+        // material shaders read: `planar_reflection`), slot 1 a second body, only while it is in view (only it reads
+        // its mirror). With one, a second body that asks reflects as without it (RenderDesc::planar_reflections),
+        // never in the first's mirror. With one, only the body reads slot 0 (material shaders read the stub), so it
+        // too mirrors only while in view: a lake behind the camera costs no pass, and leaves the slot to a body in
+        // view.
         let planar: Vec<usize> = match (under, cam.orthographic) {
             (None, false) => {
-                let asks: Vec<(usize, bool, bool)> = scene_water
+                let looks: Vec<(bool, bool)> = scene_water
                     .iter()
-                    .enumerate()
-                    .filter_map(|(i, w)| {
-                        let (n, at, lo, hi) = water::surface(w, w.mesh.and_then(|m| scene.mesh(m)));
+                    .map(|w| {
+                        let (n, at, lo, hi) = water::surface(w);
                         // In view: its bounds, a box flat but for its tilt and half a metre, meet the frustum. A sphere
                         // round a lake kilometres wide holds a camera on its shore whichever way it looks.
                         let rise =
@@ -153,9 +154,19 @@ impl Renderer {
                             Vec3::new(lo.x, at.y - rise, lo.y),
                             Vec3::new(hi.x, at.y + rise, hi.y),
                         );
-                        (w.planar_reflection > 0.0 && (camera.position - at).dot(n) > 0.0)
-                            .then_some((i, w.mesh.is_none(), seen))
+                        (seen, (camera.position - at).dot(n) > 0.0)
                     })
+                    .collect();
+                let seen: Vec<bool> = looks.iter().map(|l| l.0 && l.1).collect();
+                let picked = water::WaterQuality::preset(scene.frame.quality.water)
+                    .planar_auto
+                    .then(|| water::planar_auto(scene_water, &seen))
+                    .flatten();
+                let asks: Vec<(usize, bool, bool)> = scene_water
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, w)| looks[*i].1 && (water::asks_planar(w) || picked == Some(*i)))
+                    .map(|(i, w)| (i, !matches!(w.form, crate::WaterForm::River(_)), looks[i].0))
                     .collect();
                 let shaders_read_first = self.info.planar_reflections >= 2;
                 let candidates: Vec<_> =
@@ -187,13 +198,12 @@ impl Renderer {
         let reflections: Vec<_> = planar
             .iter()
             .map(|&i| {
-                let w = &scene_water[i];
-                let (n, at, ..) = water::surface(w, w.mesh.and_then(|m| scene.mesh(m)));
+                let (n, at, ..) = water::surface(&scene_water[i]);
                 let mirrored = water::mirrored_camera(&camera, n, at);
                 let f = frame::camera_frame(&mirrored, aspect, Vec2::ZERO);
                 let proj = f.view_proj * f.view.inverse();
                 let view_proj = water::oblique(proj, f.view, n, at, 0.02) * f.view;
-                let scale = w.planar_reflection.clamp(0.1, 1.0);
+                let scale = water::WaterQuality::preset(scene.frame.quality.water).planar_scale;
                 let size = (
                     ((self.width as f32 * scale) as u32).max(1),
                     ((self.height as f32 * scale) as u32).max(1),

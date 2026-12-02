@@ -35,7 +35,7 @@ export default file.scene({
       name: "vigil-twilight-key",
       components: {
         "og.Transform": { position: [3.2, 4.6, 3.6], quaternion: [-0.36, 0.28, 0, 0.89] },
-        "og.DirectionalLight": { color: [0.68, 0.56, 0.96], intensity: 1.45, shadowSoftness: 0.03 },
+        "og.DirectionalLight": { color: [0.68, 0.56, 0.96], intensity: 1.45, angularRadius: 1.72 },
       },
     },
     {

@@ -7,31 +7,28 @@
 //! table is one 16 KiB uniform: frame binding 11, no texture slot taken
 //! from the lit pipelines). Its record in the light table:
 //! `color_kind.w` -1 one-sided, -2 two-sided; the half-width vector in
-//! `direction_slot.xyz` and its shadow slot in `.w` (-1: none); the
+//! `direction_slot.xyz` and its first shadow view in `.w` (-1: none); the
 //! half-height in `cone.xyz`. A rect light with `cast_shadows` takes one
-//! layer of the local shadow array (its back a second when two-sided): a
+//! tile of the shadow atlas (its back a second when two-sided): a
 //! [`RECT_SHADOW_FOV`] perspective view from its centre along its normal,
-//! storing distance / range as every local shadow does, and counted in the
-//! shadowed lights' budget. area.wgsl's `rect_shadow` reads it as
-//! percentage-closer soft shadows: a 16-tap blocker search, then 24
-//! bilinear taps (each pixel's spiral turned by a hash of its position)
-//! over the penumbra the rectangle casts past the blockers (half-size ×
-//! (receiver − blocker) / blocker as the radius), so contact shadows are sharp
-//! and far ones soft. The view is from the centre, so a caster close to a
-//! large panel is shadowed as from its centre with the penumbra widened by
-//! the panel's extent, not by its true view of each part of the panel.
+//! counted in the shadowed lights' budget. shadow_local.wgsl's
+//! `rect_shadow` reads it through the frame's filter, its penumbra under
+//! the contact filter the one the rectangle's larger half side casts past
+//! the blockers, so contact shadows are sharp and far ones soft. The view
+//! is from the centre, so a caster close to a large panel is shadowed as
+//! from its centre with the penumbra widened by the panel's extent, not by
+//! its true view of each part of the panel.
 //! Terrain, scattered copies and the 3D fluid light them the same way
 //! through area.wgsl's `surface_local_light` (with the points' and spots'
 //! cookies).
 //!
-//! Cookies ([`LightCookie`]) take layers of the local shadow array past the
-//! shadow layers, each texel the cookie's linear colour packed 8:8:8 in an
-//! exact integer in red (the array is Rg32Float, read with `textureLoad`, so no
-//! texture slot either): one layer per spot cookie, six faces per point
-//! cookie (the texture is six square faces stacked top to bottom, +X, -X,
-//! +Y, -Y, +Z, -Z). A spot carries its layer in `color_kind.w` (2 + layer),
-//! a point its first face in `cone.y` (-(layer + 1)). At most
-//! [`MAX_COOKIE_LAYERS`] layers: cookies past them are not drawn.
+//! Cookies ([`LightCookie`]) take layers of their own RGBA8 array (frame
+//! binding 13, `light_cookies`, read with the IBL sampler): one layer per
+//! spot cookie, six faces per point cookie (the texture is six square faces
+//! stacked top to bottom, +X, -X, +Y, -Y, +Z, -Z). A spot carries its layer
+//! in `color_kind.w` (2 + layer), a point its first face in `cone.y`
+//! (-(layer + 1)). At most [`MAX_COOKIE_LAYERS`] layers: cookies past them
+//! are not drawn. The array is one texel until a scene first has a cookie.
 
 use crate::frame::LightGpu;
 use crate::scene::{LightKind, RenderScene, TextureHandle};
@@ -50,8 +47,12 @@ pub struct LightCookie {
 /// with the cosine to a quarter and the receivers there stay unshadowed.
 pub const RECT_SHADOW_FOV: f32 = 150.0;
 
-/// The most local shadow array layers cookies take.
+/// The most layers cookies take.
 pub const MAX_COOKIE_LAYERS: usize = 24;
+/// A cookie layer's side in texels.
+const COOKIE_SIZE: u32 = 512;
+/// The cookies' format: their linear colour.
+const COOKIE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 const LTC: &[u8; 16384] = include_bytes!("../../../../third_party/ltc/ltc32.bin");
 
@@ -81,27 +82,85 @@ pub(crate) fn ltc_layout_entry() -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-/// One cookie's place in the local shadow array.
+/// One cookie's place in the cookie array.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Placed {
     texture: TextureHandle,
     point: bool,
-    /// Its first layer past the shadow layers.
+    /// Its first layer.
     offset: u32,
     /// The scene's revision of the texture when it was written.
     revision: u64,
 }
 
-/// The cookies placed in the local shadow array, and the pass that writes
-/// them: a fullscreen triangle per face sampling the texture as the
-/// renderer uploaded it (RGBA8 or a compressed format alike), its colour
-/// linear (an sRGB texture is sampled through its sRGB format) and packed.
-#[derive(Default)]
+/// The cookies' array, those placed in it, and the pass that writes them:
+/// a fullscreen triangle per face sampling the texture as the renderer
+/// uploaded it (RGBA8 or a compressed format alike), its colour linear (an
+/// sRGB texture is sampled through its sRGB format).
 pub(crate) struct Cookies {
     placed: Vec<Placed>,
-    /// The array they were written to (its first layer) and its identity.
-    written: Option<(u32, usize)>,
     pipeline: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout, wgpu::Sampler)>,
+    /// The array (one white texel until a cookie is drawn), bound whole,
+    /// and a view per layer.
+    pub(crate) view: wgpu::TextureView,
+    layers: Vec<wgpu::TextureView>,
+}
+
+/// The cookie array of `side` texels and `count` layers, its whole view and
+/// one per layer.
+fn cookie_array(
+    device: &wgpu::Device,
+    side: u32,
+    count: u32,
+) -> (wgpu::Texture, wgpu::TextureView, Vec<wgpu::TextureView>) {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("light cookies"),
+        size: wgpu::Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: count,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: COOKIE_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor {
+        label: Some("light cookies"),
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    });
+    let layers = (0..count)
+        .map(|layer| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                label: Some("light cookie"),
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_array_layer: layer,
+                array_layer_count: Some(1),
+                ..Default::default()
+            })
+        })
+        .collect();
+    (texture, view, layers)
+}
+
+/// The frame layout's entry of the cookie array (binding 13).
+pub(crate) fn cookie_layout_entry(stages: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding: 13,
+        visibility: stages,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2Array,
+            multisampled: false,
+        },
+        count: None,
+    }
 }
 
 /// Whether a cookie's light takes one (spot) or six (point) layers.
@@ -166,9 +225,30 @@ pub fn cookie_layers(scene: &RenderScene) -> CookieLayers {
 }
 
 impl Cookies {
-    /// The layers this frame's cookies need.
-    pub fn layers(scene: &RenderScene) -> u32 {
-        cookie_layers(scene).drawn
+    /// The one-texel array a scene without cookies binds (white).
+    pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Cookies {
+        let (texture, view, layers) = cookie_array(device, 1, 1);
+        crate::traffic::write_texture(
+            queue,
+            texture.as_image_copy(),
+            &[255u8; 4],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        Cookies {
+            placed: Vec::new(),
+            pipeline: None,
+            view,
+            layers,
+        }
     }
 
     fn ensure(&mut self, device: &wgpu::Device) {
@@ -231,11 +311,10 @@ impl Cookies {
                     module: &module,
                     entry_point: Some("fs_cookie"),
                     compilation_options: Default::default(),
-                    // The local array's (shadow_target.rs); the cookie in red.
                     targets: &[Some(wgpu::ColorTargetState {
-                        format: crate::LOCAL_SHADOW_FORMAT,
+                        format: COOKIE_FORMAT,
                         blend: None,
-                        write_mask: wgpu::ColorWrites::RED,
+                        write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
                 multiview_mask: None,
@@ -251,23 +330,32 @@ impl Cookies {
         self.pipeline = Some((pipeline, layout, sampler));
     }
 
-    /// Places this frame's cookies from layer `base` of the local shadow
-    /// array (`texture`, its per-layer views `layers`) and writes those not
-    /// already there; `view` is the uploaded view of a scene texture. `id`
-    /// names the array: a new array is written afresh.
+    /// Makes the array at its full size the first time a scene has a
+    /// cookie: answers true then, as the frame groups bind it (before they
+    /// are made for the frame).
+    pub fn fit(&mut self, device: &wgpu::Device, scene: &RenderScene) -> bool {
+        if scene.lighting.light_cookies.is_empty() || self.layers.len() >= MAX_COOKIE_LAYERS {
+            return false;
+        }
+        let (_, whole, layers) = cookie_array(device, COOKIE_SIZE, MAX_COOKIE_LAYERS as u32);
+        self.view = whole;
+        self.layers = layers;
+        self.placed.clear();
+        true
+    }
+
+    /// Places this frame's cookies in the array ([`Self::fit`] made it)
+    /// and writes those not already there; `view` is the uploaded view of
+    /// a scene texture.
     pub fn prepare<'a>(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         scene: &RenderScene,
-        (texture, layers): (&wgpu::Texture, &[wgpu::TextureView]),
-        base: u32,
         view: impl Fn(TextureHandle) -> Option<&'a wgpu::TextureView>,
     ) {
-        let id = texture as *const wgpu::Texture as usize;
-        if self.written != Some((base, id)) {
-            self.placed.clear();
-            self.written = Some((base, id));
+        if scene.lighting.light_cookies.is_empty() || self.layers.len() < MAX_COOKIE_LAYERS {
+            return;
         }
         let mut placed: Vec<Placed> = Vec::new();
         let mut writes: Vec<(TextureHandle, u32, u32)> = Vec::new();
@@ -297,7 +385,7 @@ impl Cookies {
             };
             next += need;
             if !self.placed.contains(&p) {
-                writes.push((c.texture, base + p.offset, need));
+                writes.push((c.texture, p.offset, need));
             }
             placed.push(p);
         }
@@ -315,7 +403,7 @@ impl Cookies {
                 continue;
             };
             for face in 0..faces {
-                let Some(target) = layers.get((first + face) as usize) else {
+                let Some(target) = self.layers.get((first + face) as usize) else {
                     continue;
                 };
                 let face_uniform = crate::buffer_init(
@@ -368,7 +456,7 @@ impl Cookies {
 
     /// Marks the records of lights with a placed cookie (`kept`: the
     /// scene's light index of each record) with their layers.
-    pub fn patch(&self, scene: &RenderScene, kept: &[usize], gpu: &mut [LightGpu], base: u32) {
+    pub fn patch(&self, scene: &RenderScene, kept: &[usize], gpu: &mut [LightGpu]) {
         if self.placed.is_empty() {
             return;
         }
@@ -384,7 +472,7 @@ impl Cookies {
             else {
                 continue;
             };
-            let layer = (base + p.offset) as f32;
+            let layer = p.offset as f32;
             let g = &mut gpu[k];
             if point {
                 g.cone[1] = -(layer + 1.0);

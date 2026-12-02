@@ -1,7 +1,7 @@
-//! og.Water.terrain: a generated terrain's rivers, lakes (its file's `water`
+//! og.TerrainWater: a generated terrain's rivers, lakes (its file's `water`
 //! stage, cooked into its blob) and sea level (`sea`, carried on
 //! `LoadedTerrain::sea_level`) as water, for both the tick (og-physics'
-//! `WaterBody`) and the frame (og-render's `Water`). Both read them through
+//! `WaterBody`) and the frame (og-render's `WaterBody`). Both read them through
 //! [`waters_of`], directly from packed component bytes with zero JSON
 //! decoding, so a floater rides the exact rivers, lakes and sea drawn.
 

@@ -65,6 +65,23 @@ fn macro_at(world: vec3<f32>, n: vec3<f32>) -> MacroAt {
   return o;
 }
 
+// Each octave's turn (cos, sin of 0.3 + 1.13 j radians): each turned
+// off the last and off the axes, so value noise's lattice never lines up
+// into rows and squares.
+const OCTAVE_TURNS: array<vec2<f32>, 6> = array<vec2<f32>, 6>(
+  vec2<f32>(0.9553365, 0.2955202), vec2<f32>(0.1403316, 0.9901046), vec2<f32>(-0.8355888, 0.5493554), vec2<f32>(-0.8533559, -0.5213288), vec2<f32>(0.1074034, -0.9942155), vec2<f32>(0.9450054, -0.3270548),
+);
+
+// Value noise (and its slope along the plane's own axes) of octave `j` at
+// `at` over `period` metres, offset by `seed`.
+fn octave_noise(at: vec2<f32>, period: f32, j: u32, seed: vec2<f32>) -> vec3<f32> {
+  var turns = OCTAVE_TURNS;
+  let c = turns[min(j, 5u)];
+  let q = vec2<f32>(c.x * at.x - c.y * at.y, c.y * at.x + c.x * at.y) / period;
+  let v = value_noise_d(q + seed);
+  return vec3<f32>(v.x, c.x * v.y + c.y * v.z, -c.y * v.y + c.x * v.z);
+}
+
 // The share an octave of `period` metres keeps under a pixel spanning
 // `footprint` metres: whole while it spans 8 pixels, gone under 3 (never
 // aliasing; as the ground nears, the finer ones come in).
@@ -137,7 +154,7 @@ fn relief_plane(at: vec2<f32>, footprint: f32) -> vec3<f32> {
   for (var j = 0u; j < octaves; j++) {
     let seen = octave_seen(period, footprint);
     if (seen > 0.0) {
-      let v = value_noise_d(at / period + vec2<f32>(f32(j) * 17.13, f32(j) * 5.71));
+      let v = octave_noise(at, period, j, vec2<f32>(f32(j) * 17.13, f32(j) * 5.71));
       // Ridged: spurs where the noise is at its middle, gullies at its
       // ends. A height of a tenth of the period, so every octave adds as
       // much slope.
@@ -166,13 +183,15 @@ fn macro_relief(at: MacroAt, n: vec3<f32>, footprint: f32, m: f32) -> MacroRelie
     bend += vec3<f32>(-r.x, 0.0, -r.y) * (1.0 - at.side_w);
     ridge += r.z * (1.0 - at.side_w);
   }
+  // Across a cliff's face at half the strength: the face's own layers
+  // carry its rock near the eye, and the full relief read as melted clay.
   if (at.side_w > 0.0) {
     let r = relief_plane(at.side, footprint);
     let b = select(vec3<f32>(-r.x, -r.y, 0.0), vec3<f32>(0.0, -r.y, -r.x), at.axis == 1u);
-    bend += b * at.side_w;
-    ridge += r.z * at.side_w;
+    bend += b * (0.5 * at.side_w);
+    ridge += (0.5 + 0.5 * (r.z - 0.5)) * at.side_w;
   }
-  bend *= 5.0 * k;
+  bend *= 3.0 * k;
   o.bend = bend - n * dot(bend, n);
   o.shade = 1.0 + 1.4 * k * (ridge - 0.5);
   return o;
@@ -180,50 +199,58 @@ fn macro_relief(at: MacroAt, n: vec3<f32>, footprint: f32, m: f32) -> MacroRelie
 
 // ── A layer without maps ────────────────────────────────────────────────
 // Its colour alone would read as paint: it takes a grain instead, a value
-// noise in three octaves at two, a half and a sixth of its repeat (clods
-// and patches, then grit), shading its colour by up to a fifth either way
-// and bending its normal by the finer two's slopes, each octave fading out
-// as a pixel stops resolving it (so the far bake's mean colour is the
-// layer's own).
+// noise in four octaves at two, a half, a sixth and a twentieth of its
+// repeat (patches, clods, then grit), shading its colour by up to a
+// fifth either way (the broadest leaning warmer or cooler) and bending its
+// normal by the finer three's slopes, each octave fading out as a pixel
+// stops resolving it (so the far bake's mean colour is the layer's own).
 
 struct Grain {
-  shade: f32,
+  tint: vec3<f32>,
   // The slope it adds along the plane's axes.
   slope: vec2<f32>,
 };
 
 fn grain_plane(li: u32, at: vec2<f32>, footprint: f32) -> Grain {
   let tile = 1.0 / max(terrain.layers[li].mapping.x, 1e-6);
-  let period = array<f32, 3>(2.0 * tile, 0.5 * tile, tile / 6.0);
-  let amount = array<f32, 3>(0.18, 0.12, 0.1);
-  var o = Grain(1.0, vec2<f32>(0.0));
-  for (var j = 0u; j < 3u; j++) {
+  let period = array<f32, 4>(2.0 * tile, 0.5 * tile, tile / 6.0, tile / 20.0);
+  let amount = array<f32, 4>(0.16, 0.12, 0.1, 0.08);
+  var shade = 1.0;
+  var warm = 0.0;
+  var slope = vec2<f32>(0.0);
+  for (var j = 0u; j < 4u; j++) {
     let seen = octave_seen(period[j], footprint);
     if (seen <= 0.0) { continue; }
-    let v = value_noise_d(at / period[j] + vec2<f32>(f32(j) * 31.7 + f32(li) * 7.9, f32(j) * 11.3));
-    o.shade += seen * amount[j] * 2.0 * (v.x - 0.5);
-    if (j > 0u) {
-      // A bump a twentieth of the period high.
-      o.slope += seen * 0.05 * v.yz;
+    let v = octave_noise(at, period[j], j, vec2<f32>(f32(j) * 31.7 + f32(li) * 7.9, f32(j) * 11.3));
+    shade += seen * amount[j] * 2.0 * (v.x - 0.5);
+    if (j == 0u) {
+      warm = seen * 0.12 * (v.x - 0.5) * 2.0;
+    } else {
+      // A bump a twelfth of the period high.
+      slope += seen * 0.1 * v.yz;
     }
   }
-  return o;
+  return Grain(shade * vec3<f32>(1.0 + warm, 1.0, 1.0 - warm), slope);
 }
 
-// The grain of layer `li` at `at` (macro_at) on ground of normal `n`: x
-// the albedo's shade, yzw the world normal.
-fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32) -> vec4<f32> {
-  var shade = 0.0;
+struct LayerGrain {
+  tint: vec3<f32>,
+  normal: vec3<f32>,
+};
+
+// The grain of layer `li` at `at` (macro_at) on ground of normal `n`.
+fn layer_grain(li: u32, at: MacroAt, n: vec3<f32>, footprint: f32) -> LayerGrain {
+  var tint = vec3<f32>(0.0);
   var bend = vec3<f32>(0.0);
   if (at.side_w < 1.0) {
     let g = grain_plane(li, at.top, footprint);
-    shade += g.shade * (1.0 - at.side_w);
+    tint += g.tint * (1.0 - at.side_w);
     bend += vec3<f32>(-g.slope.x, 0.0, -g.slope.y) * (1.0 - at.side_w);
   }
   if (at.side_w > 0.0) {
     let g = grain_plane(li, at.side, footprint);
-    shade += g.shade * at.side_w;
+    tint += g.tint * at.side_w;
     bend += select(vec3<f32>(-g.slope.x, -g.slope.y, 0.0), vec3<f32>(0.0, -g.slope.y, -g.slope.x), at.axis == 1u) * at.side_w;
   }
-  return vec4<f32>(shade, normalize(n + bend - n * dot(bend, n)));
+  return LayerGrain(tint, normalize(n + bend - n * dot(bend, n)));
 }

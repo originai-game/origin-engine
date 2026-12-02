@@ -7,6 +7,7 @@ use super::*;
 
 pub(super) struct WorldSimsInputs<'a> {
     pub device: &'a wgpu::Device,
+    pub queue: &'a wgpu::Queue,
     pub flags: wgpu::DownlevelFlags,
     pub frame_layout: &'a wgpu::BindGroupLayout,
     pub off: pipeline_features::Features,
@@ -33,6 +34,7 @@ impl Renderer {
     pub(super) fn world_sims(
         WorldSimsInputs {
             device,
+            queue,
             flags,
             frame_layout,
             off,
@@ -57,10 +59,11 @@ impl Renderer {
         // The water and the 3D fluids: made by the first frame with one
         // (OnDemand, the 3D world's engine module).
         let water = {
-            let (device, frame_layout) = (device.clone(), frame_layout.clone());
+            let (device, queue, frame_layout) =
+                (device.clone(), queue.clone(), frame_layout.clone());
             let compute = flags.contains(wgpu::DownlevelFlags::COMPUTE_SHADERS);
             OnDemand::new(Box::new(move || {
-                water::WaterRenderer::new(&device, &frame_layout, off, samples, compute)
+                water::WaterRenderer::new(&device, &queue, &frame_layout, off, samples, compute)
             }))
         };
         // The vegetation's wind field (G2), simulated where compute runs.

@@ -14,7 +14,6 @@ pub(super) struct MainPlan<'f> {
     pub(super) batches: &'f [Batch],
     pub(super) physical_fx: Option<(&'f wgpu::BindGroup, &'f wgpu::BindGroup)>,
     pub(super) backface_fx: Option<&'f wgpu::BindGroup>,
-    pub(super) probe_binding: Option<probe_select::ProbeGroups<'f>>,
     pub(super) skinned_visible: &'f [Batch],
     pub(super) lit_skinned: &'f [Option<&'f wgpu::RenderPipeline>],
     pub(super) terrain_indices: Option<&'f wgpu::Buffer>,
@@ -24,7 +23,6 @@ pub(super) struct MainPlan<'f> {
     /// Where the crowds' cards come from in this pass.
     pub(super) cards: scatter::CardSource<'f>,
     pub(super) grass_frame: &'f grass::GrassFrame,
-    pub(super) fluid_bounds: Option<(Vec3, f32)>,
     pub(super) blended_list: &'f DrawList,
     pub(super) sprite_frame: &'f sprites::SpriteFrame,
     pub(super) sprite_fx_group: &'f wgpu::BindGroup,
@@ -40,10 +38,8 @@ pub(super) struct MainPlan<'f> {
     pub(super) oit: Option<oit::Oit>,
     /// How the pass marks the reactive target (post/reactive.rs).
     pub(super) reactive: crate::post::reactive::Marking,
-    /// The linked lists' frame group (binding 12, the arena) and their
-    /// reflection probes' groups likewise.
+    /// The linked lists' frame group (binding 14, the arena).
     pub(super) oit_frame_group: Option<&'f wgpu::BindGroup>,
-    pub(super) oit_probe_binding: Option<probe_select::ProbeGroups<'f>>,
     /// The lit image copied for the next frame's GI (`gi-write`).
     pub(super) gi_copy: bool,
 }
@@ -60,14 +56,9 @@ impl Renderer {
         view: u32,
     ) -> u32 {
         match self.visibility.meshlet.as_ref() {
-            Some(m) if view > 0 => m.draw(
-                pass,
-                batches,
-                view,
-                false,
-                |b| &self.cache.materials[b.material].bind_group,
-                |_, _| {},
-            ),
+            Some(m) if view > 0 => m.draw(pass, batches, view, false, |b| {
+                &self.cache.materials[b.material].bind_group
+            }),
             _ => 0,
         }
     }
@@ -85,7 +76,6 @@ impl Renderer {
             batches,
             physical_fx,
             backface_fx: _,
-            probe_binding,
             skinned_visible,
             lit_skinned,
             terrain_indices,
@@ -94,7 +84,6 @@ impl Renderer {
             scatter_batches,
             cards,
             grass_frame,
-            fluid_bounds,
             blended_list,
             sprite_frame,
             sprite_fx_group,
@@ -108,7 +97,6 @@ impl Renderer {
             oit,
             reactive,
             oit_frame_group,
-            oit_probe_binding,
             gi_copy,
         } = plan;
         let (ctx, encoder, stats, sky_group) =
@@ -384,7 +372,6 @@ impl Renderer {
             true,
             &mut None,
             physical_fx,
-            probe_binding,
             Some(fx_group),
         ));
         stats.draw_calls += main_list.ranges.len() as u32;
@@ -398,23 +385,13 @@ impl Renderer {
             .filter(|m| !m.frame.is_empty())
         {
             stats.draw_calls += bundled!("main: meshlets", |d| {
-                let mut binder = probe_select::Binder::new(probe_binding);
-                let n = m.draw(
-                    d,
-                    batches,
-                    0,
-                    false,
-                    |b| &self.cache.materials[b.material].bind_group,
-                    |p, b| binder.bind(p, b.probe),
-                );
+                let n = m.draw(d, batches, 0, false, |b| {
+                    &self.cache.materials[b.material].bind_group
+                });
                 // The visibility buffer's pixels of each soft batch.
-                n + m.draw_resolve(
-                    d,
-                    batches,
-                    false,
-                    |b| &self.cache.materials[b.material].bind_group,
-                    |p, b| binder.bind(p, b.probe),
-                )
+                n + m.draw_resolve(d, batches, false, |b| {
+                    &self.cache.materials[b.material].bind_group
+                })
             });
         }
         part!("main: skinned");
@@ -426,7 +403,6 @@ impl Renderer {
             3,
             lit_skinned,
             physical_fx,
-            probe_binding,
             main_list.indirect,
         ));
         part!("main: terrain");
@@ -439,7 +415,6 @@ impl Renderer {
                     indices,
                     terrain::TerrainPass::Lit,
                     view_frustum,
-                    Some(&mut probe_select::Binder::new(probe_binding)),
                 )
             });
             stats.draw_calls += n;
@@ -469,7 +444,6 @@ impl Renderer {
                 |m| ctx.scatter_material(m),
                 |m| ctx.scatter_mesh(m),
                 |c, r| view_frustum.intersects_sphere(c, r),
-                Some(&mut probe_select::Binder::new(probe_binding)),
                 Some(fx_group),
                 true,
                 shared_depth,
@@ -644,51 +618,50 @@ impl Renderer {
             if serial {
                 self.serial_cut(encoder);
             }
+            // The bodies of water, marking the reactive target beside the
+            // HDR one where the frame attaches it (their foam and glitter:
+            // post/reactive.rs), in a part of their own.
+            let water_marked = reactive.attached() && !water_draws.is_empty();
+            let keep = serial || oit.is_some() || distort;
             pass = begin(
                 encoder,
                 false,
-                serial || oit.is_some() || distort,
-                if serial {
+                keep || water_marked,
+                if serial || water_marked {
                     "main: water"
                 } else {
                     "main (after water)"
                 },
-                false,
+                water_marked,
             );
             pass.set_bind_group(0, frame_bind_group, &[]);
-            // Each surface and the fluids with their reflection probe (probe_select.rs).
-            let mut binder = probe_select::Binder::new(probe_binding);
+            // Each body and the fluids, group 0 the frame's.
             stats.draw_calls += self.world.water.get().map_or(Default::default(), |x| {
-                x.draw(&mut pass, water_draws, &mut binder, self.frame_features)
+                x.draw(&mut pass, water_draws, self.frame_features, water_marked)
             });
+            if water_marked {
+                drop(pass);
+                pass = begin(encoder, false, keep, "main (after water)", false);
+                pass.set_bind_group(0, frame_bind_group, &[]);
+            }
             if let Some(f) = fluid_frame {
-                if let Some((c, r)) = fluid_bounds {
-                    binder.at(&mut pass, c, r);
-                }
                 stats.draw_calls += self
                     .world
                     .fluid3d
                     .get()
                     .map_or(Default::default(), |x| x.draw(&mut pass, f));
-                binder.reset(&mut pass);
             }
-            // The air over the opaque surfaces and the water's, at the front
-            // depth: the scene copy the water refracted holds none of it.
+            // The air over the opaque surfaces and the water's, by the view
+            // depth (which holds the water's surfaces): the scene copy the
+            // water refracted holds none of it.
             if air {
-                let depth = self
-                    .graph
-                    .try_view("front-depth")
-                    .unwrap_or(self.graph.view("lindepth"));
-                stats.draw_calls += draw_air(&mut pass, depth);
+                stats.draw_calls += draw_air(&mut pass, self.graph.view("lindepth"));
             }
-            // With water, composite depth-aware clouds over BOTH opaque terrain and
-            // water surfaces using `front-depth` (so underwater refraction stays clear).
+            // With water, the depth-aware clouds over the opaque surfaces and
+            // the water's (so what the water refracts stays clear).
             if water_copy && clouds_low.is_some() {
-                let depth = self
-                    .graph
-                    .try_view("front-depth")
-                    .or_else(|| self.graph.try_view("lindepth"));
-                stats.draw_calls += draw_clouds_over_opaque(&mut pass, depth);
+                stats.draw_calls +=
+                    draw_clouds_over_opaque(&mut pass, self.graph.try_view("lindepth"));
             }
         }
         // Forward volumetric fog: when 3D froxels are active, apply the volume
@@ -697,12 +670,11 @@ impl Renderer {
         // ribbons sample the 3D froxel volume at their own true world depth
         // and 2D sprites are never fogged by 3D scene depth.
         if vol_froxel_early {
-            let depth = self.graph.try_view("front-depth");
             self.volumetric.draw_apply(
                 &self.device,
                 &mut pass,
                 frame_bind_group,
-                depth.unwrap_or(self.graph.view("lindepth")),
+                self.graph.view("lindepth"),
             );
             stats.draw_calls += 1;
             pass.set_bind_group(0, frame_bind_group, &[]);
@@ -758,7 +730,6 @@ impl Renderer {
                         (&sprite_frame.billboards, &sprite_frame.billboard_shadows),
                         (fx_group, sprite_fx_group),
                         physical_fx,
-                        probe_binding,
                         false,
                         false,
                     );
@@ -771,7 +742,6 @@ impl Renderer {
                     3,
                     lit_skinned,
                     physical_fx,
-                    probe_binding,
                     main_list.indirect,
                 );
                 if attached {
@@ -788,7 +758,6 @@ impl Renderer {
                         (&sprite_frame.billboards, &sprite_frame.billboard_shadows),
                         (fx_group, sprite_fx_group),
                         physical_fx,
-                        probe_binding,
                         false,
                         true,
                     );
@@ -816,8 +785,7 @@ impl Renderer {
                 // refracted) and the debris (depth written) first: the
                 // blended surfaces test against them.
                 pass.set_bind_group(2, fx_group, &[]);
-                stats.draw_calls +=
-                    ctx.draw_oit_part(&mut pass, BlendedPart::Transmissive, probe_binding);
+                stats.draw_calls += ctx.draw_oit_part(&mut pass, BlendedPart::Transmissive);
                 stats.draw_calls += particles(
                     &mut pass,
                     particles_gpu::ParticlePart::Before,
@@ -848,9 +816,9 @@ impl Renderer {
                         );
                     }
                 };
-                let (frame_group, probes) = match (mode.arena(), oit_frame_group) {
-                    (true, Some(g)) => (g, oit_probe_binding),
-                    _ => (frame_bind_group, probe_binding),
+                let frame_group = match (mode.arena(), oit_frame_group) {
+                    (true, Some(g)) => g,
+                    _ => frame_bind_group,
                 };
                 // The weighted mode's front layer: each pixel's nearest
                 // fragment marked in the arena first (no colour), which
@@ -875,8 +843,7 @@ impl Renderer {
                     });
                     mark_pass.set_bind_group(0, frame_group, &[]);
                     mark_pass.set_bind_group(2, fx_group, &[]);
-                    stats.draw_calls +=
-                        ctx.draw_oit_part(&mut mark_pass, BlendedPart::Oit(mark), probes);
+                    stats.draw_calls += ctx.draw_oit_part(&mut mark_pass, BlendedPart::Oit(mark));
                     stats.draw_calls += particles(
                         &mut mark_pass,
                         particles_gpu::ParticlePart::Oit,
@@ -932,8 +899,7 @@ impl Renderer {
                 });
                 oit_pass.set_bind_group(0, frame_group, &[]);
                 oit_pass.set_bind_group(2, fx_group, &[]);
-                stats.draw_calls +=
-                    ctx.draw_oit_part(&mut oit_pass, BlendedPart::Oit(mode), probes);
+                stats.draw_calls += ctx.draw_oit_part(&mut oit_pass, BlendedPart::Oit(mode));
                 stats.draw_calls += particles(
                     &mut oit_pass,
                     particles_gpu::ParticlePart::Oit,
@@ -968,8 +934,7 @@ impl Renderer {
                 }
                 pass.set_bind_group(0, frame_bind_group, &[]);
                 pass.set_bind_group(2, fx_group, &[]);
-                stats.draw_calls +=
-                    ctx.draw_oit_part(&mut pass, BlendedPart::Rest { marked }, probe_binding);
+                stats.draw_calls += ctx.draw_oit_part(&mut pass, BlendedPart::Rest { marked });
                 if half_ready {
                     stats.draw_calls += composite_half_res(&mut pass, marked);
                     pass.set_bind_group(0, frame_bind_group, &[]);
@@ -1037,12 +1002,11 @@ impl Renderer {
         // apply directly inside the open Main pass before 2D sprites so 2D
         // sprites and text are never fogged and no MSAA HDR spill occurs.
         if vol_raymarch_late {
-            let depth = self.graph.try_view("front-depth");
             self.volumetric.draw_apply(
                 &self.device,
                 &mut pass,
                 frame_bind_group,
-                depth.unwrap_or(self.graph.view("lindepth")),
+                self.graph.view("lindepth"),
             );
             stats.draw_calls += 1;
             pass.set_bind_group(0, frame_bind_group, &[]);

@@ -14,7 +14,7 @@ const SUN_THROUGH: f32 = 6.0;
 // leaves by, and the glow dims as it widens.
 fn sky_over(out: vec3<f32>, p: vec3<f32>, sun: f32, unseen: f32) -> vec3<f32> {
   let l = normalize(frame.light_dir.xyz);
-  let sky = reflected_light(off_sun(out, 0.0), p, 0.0) * frame.params.x * water.body.look.z;
+  let sky = reflected_light(off_sun(out, 0.0), p, 0.0) * water.body.look.z;
   if (l.y <= 0.0) { return sky; }
   let c = dot(out, l);
   let disc = smoothstep(0.99926, 0.99985, c);

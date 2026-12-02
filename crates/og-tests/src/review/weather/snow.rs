@@ -16,8 +16,8 @@ use og_render::{PhysicalAtmosphere, RenderScene, SurfaceWeather};
 /// frames (`WEATHER_FRAMES`).
 pub(super) fn weather_snow(g: &mut GfxScene) -> Result<(), String> {
     g.scene = snowing(false);
-    g.frames = crate::atmo_scenes::WEATHER_FRAMES;
-    g.update = Some(crate::fx_scenes::tick_update);
+    g.frames = crate::stage::sky::WEATHER_FRAMES;
+    g.update = Some(crate::stage::clock::tick_update);
     Ok(())
 }
 
@@ -33,8 +33,8 @@ pub(super) fn meshlet(g: &mut GfxScene) -> Result<(), String> {
 /// The colonnade in the snow at 11:00, the market stall in front of the
 /// camera (`clustered`: its slab and posts through the meshlet path).
 fn snowing(clustered: bool) -> RenderScene {
-    let mut scene = crate::sky_scenes::physical_sky_scene(11.0, PhysicalAtmosphere::EARTH, false);
-    scene.atmosphere.clouds = Some(crate::sky_scenes::deck_of(0.9, 900.0));
+    let mut scene = crate::stage::sky::physical_sky_scene(11.0, PhysicalAtmosphere::EARTH, false);
+    scene.atmosphere.clouds = Some(crate::stage::sky::deck_of(0.9, 900.0));
     scene.atmosphere.surface_weather = Some(SurfaceWeather {
         snow: 0.8,
         ..SurfaceWeather::default()
@@ -42,7 +42,7 @@ fn snowing(clustered: bool) -> RenderScene {
     // Low along the road, the ground under the stall in view.
     scene.frame.camera.position = Vec3::new(1.5, 1.6, 4.0);
     scene.frame.camera.target = Vec3::new(-1.0, 0.2, -30.0);
-    crate::sky_scenes::canopy(&mut scene, clustered);
-    crate::atmo_scenes::add_weather(&mut scene, og_render::WEATHER_SNOW, 1.0, Vec3::ZERO, 18.0);
+    crate::stage::square::canopy(&mut scene, clustered);
+    crate::stage::sky::add_weather(&mut scene, og_render::WEATHER_SNOW, 1.0, Vec3::ZERO, 18.0);
     scene
 }

@@ -518,7 +518,10 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     let hit_vn = normalize((ssr.view * vec4<f32>(oct_decode(hit_gb.xy), 0.0)).xyz);
     let back = dot(hit_vn, l) > 0.0;
     if (moved && !ssr_is_sky(surface_depth) && !back) {
-      let behind = 1.0 - smoothstep(0.0, ssr.trace.y, abs(ray_depth - surface_depth));
+      // The thickness grows with the depth (2 % of it): a texel of the pyramid the march steps over spans more of
+      // the world the further it lies, so a ray towards a far hill passes it by more than a near one's.
+      let thick = ssr.trace.y + 0.02 * surface_depth;
+      let behind = 1.0 - smoothstep(0.0, thick, abs(ray_depth - surface_depth));
       let fade = max(ssr.params.x, 1e-3);
       let border = smoothstep(vec2<f32>(0.0), vec2<f32>(fade), hit.xy)
         * (1.0 - smoothstep(vec2<f32>(1.0 - fade), vec2<f32>(1.0), hit.xy));

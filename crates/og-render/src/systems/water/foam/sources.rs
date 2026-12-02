@@ -1,0 +1,390 @@
+//! The foam field's sources' raster (`shaders/water_foam_sources.wgsl`):
+//! once a frame that steps, the rivers' ribbons, the lakes' outlines and
+//! the falls' impacts drawn from above into each level's window, one
+//! square of an atlas a level (its texels the level's, not wrapped), for
+//! the steps to read.
+
+use super::block::{MAX_LEVELS, Placement, texel};
+use super::{FoamImpact, FoamMesh};
+use glam::{DVec2, Mat4};
+
+pub(super) const SOURCES_WGSL: &str = wgsl_library!("water_foam_sources.wgsl");
+
+/// `FoamSlot` in water_foam_sources.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct SlotGpu {
+    model: [[f32; 4]; 4],
+    window: [f32; 4],
+    flow: [f32; 4],
+}
+
+/// Bytes between two slots in the uniform buffer.
+const STRIDE: u64 = 256;
+
+/// A body's draws this frame: its bind group (its flow map), its mesh and
+/// its first slot (one a level).
+struct BodyDraw {
+    group: wgpu::BindGroup,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    count: u32,
+    base_vertex: i32,
+    slot: u32,
+}
+
+/// The frame's raster, planned.
+struct Plan {
+    levels: u32,
+    size: u32,
+    bodies: Vec<BodyDraw>,
+    impacts: u32,
+    /// The impacts' bind group and their first slot.
+    impact_group: wgpu::BindGroup,
+    impact_slot: u32,
+}
+
+pub(super) struct Sources {
+    layout: wgpu::BindGroupLayout,
+    body: wgpu::RenderPipeline,
+    impact: wgpu::RenderPipeline,
+    /// The flow map of a body without one.
+    none: wgpu::TextureView,
+    /// The atlas: its texture's view, levels and texels along a level's edge.
+    atlas: Option<(wgpu::TextureView, u32, u32)>,
+    uniform: Option<(wgpu::Buffer, usize)>,
+    instances: Option<(wgpu::Buffer, usize)>,
+    plan: Option<Plan>,
+}
+
+impl Sources {
+    pub fn new(device: &wgpu::Device) -> Sources {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("water foam sources"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: true,
+                        min_binding_size: wgpu::BufferSize::new(
+                            std::mem::size_of::<SlotGpu>() as u64
+                        ),
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let module = crate::gpu::shader_module(
+            device,
+            wgpu::ShaderModuleDescriptor {
+                label: Some("water foam sources"),
+                source: wgpu::ShaderSource::Wgsl(SOURCES_WGSL.into()),
+            },
+        );
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("water foam sources"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let impact_layout = wgpu::VertexBufferLayout {
+            array_stride: 32,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
+        };
+        let pipeline = |label, vs, fs, buffers: &[Option<wgpu::VertexBufferLayout<'_>>], blend| {
+            crate::traffic::create_render_pipeline(
+                device,
+                &wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&pl),
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some(vs),
+                        compilation_options: Default::default(),
+                        buffers,
+                    },
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some(fs),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: super::FORMAT,
+                            blend,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: crate::pipeline_cache::of(device).as_ref(),
+                },
+            )
+        };
+        let add = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let body = pipeline(
+            "water foam sources",
+            "vs_body",
+            "fs_body",
+            &[Some(crate::POSITION_NORMAL_UV_LAYOUT)],
+            None,
+        );
+        let impact = pipeline(
+            "water foam impacts",
+            "vs_impact",
+            "fs_impact",
+            &[Some(impact_layout)],
+            Some(wgpu::BlendState {
+                color: add,
+                alpha: add,
+            }),
+        );
+        let none = super::placeholder(device, wgpu::TextureViewDimension::D2);
+        Sources {
+            layout,
+            body,
+            impact,
+            none,
+            atlas: None,
+            uniform: None,
+            instances: None,
+            plan: None,
+        }
+    }
+
+    /// The atlas the steps read (`foam_sources`), made for the field's
+    /// levels and texels.
+    pub fn atlas(&mut self, device: &wgpu::Device, levels: u32, size: u32) -> &wgpu::TextureView {
+        if self
+            .atlas
+            .as_ref()
+            .is_none_or(|(_, l, s)| (*l, *s) != (levels, size))
+        {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("water foam sources"),
+                size: wgpu::Extent3d {
+                    width: size,
+                    height: size * levels.max(1),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: super::FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2),
+            });
+            self.atlas = Some((texture.create_view(&Default::default()), levels, size));
+        }
+        &self.atlas.as_ref().expect("made above").0
+    }
+
+    /// Plans the frame's raster of `meshes` and `impacts` into field `at`'s
+    /// windows.
+    pub fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        at: &Placement,
+        meshes: &[FoamMesh<'_>],
+        impacts: &[FoamImpact],
+    ) {
+        let levels = at.levels as usize;
+        let slots = (meshes.len() + 1) * levels;
+        if self.uniform.as_ref().is_none_or(|(_, n)| *n < slots) {
+            let n = slots.next_power_of_two();
+            let buffer = crate::traffic::create_buffer(
+                device,
+                &wgpu::BufferDescriptor {
+                    label: Some("water foam sources"),
+                    size: STRIDE * n as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                },
+            );
+            self.uniform = Some((buffer, n));
+        }
+        let windows: [[f32; 4]; MAX_LEVELS] = std::array::from_fn(|l| {
+            let ts = texel(at.levels, l);
+            let snap = DVec2::new(f64::from(at.snaps[l][0]), f64::from(at.snaps[l][1]));
+            let corner = (snap - DVec2::splat(f64::from(at.size / 2))) * ts - at.origin;
+            [
+                corner.x as f32,
+                corner.y as f32,
+                (ts * f64::from(at.size)) as f32,
+                0.0,
+            ]
+        });
+        let mut data = vec![0u8; STRIDE as usize * slots];
+        let mut put = |slot: usize, model: Mat4, flow: [f32; 4], level: usize| {
+            let g = SlotGpu {
+                model: model.to_cols_array_2d(),
+                window: windows[level],
+                flow,
+            };
+            let o = slot * STRIDE as usize;
+            data[o..o + std::mem::size_of::<SlotGpu>()].copy_from_slice(bytemuck::bytes_of(&g));
+        };
+        for (i, m) in meshes.iter().enumerate() {
+            let flow = [
+                m.top_speed,
+                m.deepest,
+                f32::from(u8::from(m.flow.is_some())),
+                0.0,
+            ];
+            for l in 0..levels {
+                put(i * levels + l, m.model, flow, l);
+            }
+        }
+        let impact_slot = meshes.len() * levels;
+        for l in 0..levels {
+            put(impact_slot + l, Mat4::IDENTITY, [0.0; 4], l);
+        }
+        let (buffer, _) = self.uniform.as_ref().expect("made above");
+        crate::traffic::write_buffer(queue, buffer, 0, &data);
+        if !impacts.is_empty() {
+            if self
+                .instances
+                .as_ref()
+                .is_none_or(|(_, n)| *n < impacts.len())
+            {
+                let n = impacts.len().next_power_of_two();
+                let buffer = crate::traffic::create_buffer(
+                    device,
+                    &wgpu::BufferDescriptor {
+                        label: Some("water foam impacts"),
+                        size: 32 * n as u64,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    },
+                );
+                self.instances = Some((buffer, n));
+            }
+            let rows: Vec<[f32; 8]> = impacts
+                .iter()
+                .map(|i| {
+                    [
+                        i.centre.x,
+                        i.centre.y,
+                        i.radius.max(0.05),
+                        i.strength,
+                        i.outflow,
+                        0.0,
+                        0.0,
+                        0.0,
+                    ]
+                })
+                .collect();
+            let (instances, _) = self.instances.as_ref().expect("made above");
+            crate::traffic::write_buffer(queue, instances, 0, bytemuck::cast_slice(&rows));
+        }
+        let group = |flow: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("water foam sources"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer,
+                            offset: 0,
+                            size: wgpu::BufferSize::new(std::mem::size_of::<SlotGpu>() as u64),
+                        }),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(flow),
+                    },
+                ],
+            })
+        };
+        let bodies = meshes
+            .iter()
+            .enumerate()
+            .map(|(i, m)| BodyDraw {
+                group: group(m.flow.unwrap_or(&self.none)),
+                vertices: m.vertices.clone(),
+                indices: m.indices.clone(),
+                count: m.count,
+                base_vertex: m.base_vertex,
+                slot: (i * levels) as u32,
+            })
+            .collect();
+        self.plan = Some(Plan {
+            levels: at.levels,
+            size: at.size,
+            bodies,
+            impacts: impacts.len() as u32,
+            impact_group: group(&self.none),
+            impact_slot: impact_slot as u32,
+        });
+    }
+
+    /// Records the planned raster (the atlas cleared, then each level's
+    /// bodies and impacts in its square).
+    pub fn encode(&mut self, encoder: &mut crate::Encoder) {
+        let Some(plan) = self.plan.take() else {
+            return;
+        };
+        let Some((atlas, _, _)) = &self.atlas else {
+            return;
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("water foam sources"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: atlas,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        let size = plan.size as f32;
+        for l in 0..plan.levels {
+            pass.set_viewport(0.0, l as f32 * size, size, size, 0.0, 1.0);
+            if !plan.bodies.is_empty() {
+                pass.set_pipeline(&self.body);
+                for b in &plan.bodies {
+                    let offset = (u64::from(b.slot + l) * STRIDE) as u32;
+                    pass.set_bind_group(0, &b.group, &[offset]);
+                    pass.set_vertex_buffer(0, b.vertices.slice(..));
+                    pass.set_index_buffer(b.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..b.count, b.base_vertex, 0..1);
+                }
+            }
+            if plan.impacts > 0
+                && let Some((instances, _)) = &self.instances
+            {
+                pass.set_pipeline(&self.impact);
+                let offset = (u64::from(plan.impact_slot + l) * STRIDE) as u32;
+                pass.set_bind_group(0, &plan.impact_group, &[offset]);
+                pass.set_vertex_buffer(0, instances.slice(..));
+                pass.draw(0..6, 0..plan.impacts);
+            }
+        }
+    }
+}

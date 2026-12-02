@@ -3,9 +3,9 @@
 //! sun's is; and a fair day's clouds lit by it.
 
 use crate::registry::GfxScene;
-use crate::sky_scenes::{clouded, physical_look};
-use crate::stage::kit;
-use glam::{Mat4, Vec2, Vec3};
+use crate::stage::light::physical_look;
+use crate::stage::sky::clouded;
+use glam::Vec3;
 use og_render::{Camera, Clouds, PhysicalAtmosphere, RenderScene};
 
 /// `sky-moon`: a first-quarter moon (its right half lit) 28° up, a little
@@ -51,10 +51,7 @@ pub(super) fn clouds(g: &mut GfxScene) -> Result<(), String> {
 /// frame.
 fn moon_sky_scene(size: f32, phase: f32) -> RenderScene {
     let mut scene = RenderScene::new();
-    let grass = kit::surface_tinted(&mut scene, "grass", [0.86, 1.0, 0.72]);
-    let ground = scene.add_mesh(kit::slab(Vec2::splat(-260.0), Vec2::splat(260.0), 0.0, 7.0));
-    scene.add_instance(ground, grass, Mat4::IDENTITY);
-    kit::hills(&mut scene, None);
+    crate::stage::ground::meadow(&mut scene, None, 0.0, None);
     let (elevation, bearing) = (28f32.to_radians(), 12f32.to_radians());
     let moon = Vec3::new(
         bearing.sin() * elevation.cos(),

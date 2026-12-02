@@ -141,7 +141,7 @@ impl Renderer {
             }
             culled
         };
-        // Sort opaque batches by (pipeline state, reflection probe, material, mesh)
+        // Sort opaque batches by (pipeline state, material, mesh)
         // so consecutive draws minimize pipeline, bind group, and buffer switches.
         main_list.ranges.sort_unstable_by_key(|&(b, _, _)| {
             let batch = &batches[b as usize];
@@ -154,7 +154,6 @@ impl Renderer {
                 batch.dissolve,
                 batch.compact,
                 batch.array,
-                batch.probe,
                 batch.material,
                 batch.mesh,
                 b,

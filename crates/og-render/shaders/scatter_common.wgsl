@@ -22,7 +22,7 @@ struct ScatterUniform {
   // shift, w 1 when the mesh has foliage), the two autumn colours, the
   // crown's half-extents and extinction); zero without.
   foliage: array<vec4<f32>, 5>,
-  leaf_year: LeafYear,        // the year the seasonal leaves are drawn in (foliage.wgsl)
+  leaf_year: LeafYear,        // the year the seasonal leaves are drawn in (foliage_season.wgsl)
   // The impostor card's leaves' year: rows 1 to 3 of the foliage header
   // of the plant's part with seasonal leaves (impostor.wgsl imp_leaf),
   // then that part's own colour before its texture (rgb); zero for a
@@ -94,7 +94,7 @@ fn scatter_origin() -> vec3<f32> {
   return vec3<f32>(scatter.wind_shape.z, scatter.wind_shape.x, scatter.wind_shape.w);
 }
 
-// A foliage vertex of the copy `model` in its year (foliage.wgsl
+// A foliage vertex of the copy `model` in its year (foliage_season.wgsl
 // `meshlet_leaf`): how much of its leaf is there, how far it turned, and
 // its colour lot. Whole without the year or a seasonal species.
 fn scatter_leaf(f: ScatterFoliage, model: mat4x4<f32>) -> MeshletLeaf {
@@ -198,16 +198,19 @@ fn scatter_lean(base: vec3<f32>, scale: f32, previous: bool) -> vec2<f32> {
 
 // How the wind moves a vertex at `local` (mesh space) of the copy standing
 // at `base` with uniform scale `scale`, now or as last drawn (`previous`):
-// by its lean (`scatter_lean`) times its height times its height over the
-// mesh's top, lowered to keep its distance from the root.
+// the stem level of the one wind response (foliage_sway.wgsl `sway_stem`,
+// as a blade of grass and a tree's trunk bend: its lean with the stem's
+// own swing at its natural frequency) times its height times its height
+// over the mesh's top, lowered to keep its distance from the root.
 fn scatter_sway(local: vec3<f32>, base: vec3<f32>, scale: f32, previous: bool) -> vec3<f32> {
   let top = scatter.wind_shape.y;
   if (scatter.wind.z <= 0.0 || top <= 0.0 || local.y <= 0.0) {
     return vec3<f32>(0.0);
   }
-  let lean = scatter_lean(base, scale, previous);
+  let time = select(scatter_wind.time.x, scatter_wind.time.y, previous);
+  let tip = sway_stem(scatter_lean(base, scale, previous), scatter_copy_unit(base), SWAY_TRUNK_STIFFNESS, time);
   let h = local.y * scale;
-  let d = lean * h * min(local.y / top, 1.0);
+  let d = tip * h * min(local.y / top, 1.0);
   let dl = min(length(d), h);
   let drop = h - sqrt(max(h * h - dl * dl, 0.0));
   return vec3<f32>(d.x, -drop, d.y);
@@ -216,7 +219,7 @@ fn scatter_sway(local: vec3<f32>, base: vec3<f32>, scale: f32, previous: bool) -
 // How the wind moves a foliage mesh's vertex at `local` (its stream `f`)
 // of the copy standing at `base` (`model` its shrunk transform, `scale`
 // its uniform scale), now or as last drawn (`previous`, `wind` that
-// frame's og.Wind): as the meshlet path bends a model's tree (foliage.wgsl
+// frame's og.Wind): as the meshlet path bends a model's tree (foliage_sway.wgsl
 // `foliage_offset`: its leaf about its anchor, its branch about its pivot,
 // the trunk about its root) by the copy's lean (`scatter_lean`).
 fn scatter_foliage_sway(local: vec3<f32>, f: ScatterFoliage, model: mat4x4<f32>, base: vec3<f32>, scale: f32, wind: FoliageWind, previous: bool) -> vec3<f32> {

@@ -11,8 +11,8 @@ use crate::registry::GfxScene;
 /// on (`og-gfx --sequence`): the double flash, the bolt dying and a new
 /// strike every two thirds of a second (`sky_scenes::storm_update`).
 pub(super) fn weather_lightning(g: &mut GfxScene) -> Result<(), String> {
-    g.scene = crate::sky_scenes::storm();
-    g.frames = crate::atmo_scenes::WEATHER_FRAMES;
-    g.update = Some(crate::sky_scenes::storm_update);
+    g.scene = crate::stage::sky::storm();
+    g.frames = crate::stage::sky::WEATHER_FRAMES;
+    g.update = Some(crate::stage::sky::storm_update);
     Ok(())
 }

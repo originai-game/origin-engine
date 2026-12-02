@@ -12,7 +12,7 @@ use og_tests::registry;
 #[test]
 #[ignore = "requires GPU"]
 fn a_capture_png_decodes_to_the_captured_pixels() {
-    let g = registry::build("vox-keyframes").expect("scene");
+    let g = registry::build("assets-vox").expect("scene");
     let mut renderer = Renderer::new_blocking(&g.desc).expect("renderer");
     for size in [(1280, 720), (333, 7)] {
         renderer.resize(size.0, size.1);

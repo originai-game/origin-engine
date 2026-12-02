@@ -40,16 +40,14 @@ impl Renderer {
         // Layouts.
         let frame_entries = [
             uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-            // The cascades: a read-only storage texture, so the lit
-            // pipelines keep a texture slot (the terrain's screen AO).
-            ShadowMap::cascade_layout_entry(1, wgpu::ShaderStages::FRAGMENT),
-            texture_entry(2, false, wgpu::TextureViewDimension::D2Array),
-            // The cloud strip's vertex march also reads map SH ambient.
-            wgpu::BindGroupLayoutEntry {
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ..texture_entry(3, true, wgpu::TextureViewDimension::Cube)
-            },
-            texture_entry(4, true, wgpu::TextureViewDimension::Cube),
+            // The shadow atlas and its comparison sampler (shadow_atlas.rs):
+            // every light's shadows in one texture slot.
+            crate::shadow_atlas::atlas_layout_entry(1, wgpu::ShaderStages::FRAGMENT),
+            crate::shadow_atlas::compare_layout_entry(2, wgpu::ShaderStages::FRAGMENT),
+            // The reflection atlas (reflection_atlas.rs): the environment's
+            // and every reflection probe's light in one texture slot.
+            // Binding 4 is free.
+            reflection_atlas::layout_entry(3, wgpu::ShaderStages::FRAGMENT),
             tex2d(5),
             wgpu::BindGroupLayoutEntry {
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -59,8 +57,10 @@ impl Renderer {
             // pipelines keep their sixteen texture slots and within
             // WebGPU compatibility mode's four storage buffers.
             clusters::layout_entry(),
-            // Baked light volumes and the rect lights' LTC table
-            // (lightmap.rs, area.rs): buffers, as the light tables.
+            // Baked light volumes, the probe GI, the sky's harmonics and the
+            // reflection probes' table, and the rect lights' LTC table
+            // (lightmap.rs, sky_sh.rs, reflection_atlas.rs, area.rs):
+            // buffers, as the light tables.
             lightmap::probe_layout_entry(),
             area::ltc_layout_entry(),
             // A sea's caustics (W2, water.rs `Caustics`): a uniform, as the
@@ -71,6 +71,8 @@ impl Renderer {
             ssr::SsrRenderer::lit_layout_entry(11),
             // The clouds' shadow (clouds/shadow.rs): as the reflections.
             clouds::CloudShadow::layout_entry(12, wgpu::ShaderStages::FRAGMENT),
+            // The light cookies (area.rs).
+            area::cookie_layout_entry(wgpu::ShaderStages::FRAGMENT),
         ];
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("frame"),

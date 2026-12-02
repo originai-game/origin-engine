@@ -3,9 +3,9 @@
 
 use super::island::camera_at;
 use super::noise::{fbm, ridged};
-use crate::fx_scenes::{hash2, smooth};
 use crate::registry::GfxScene;
-use crate::terrain_scenes::{afternoon, fair_sky};
+use crate::stage::light::{afternoon, fair_sky};
+use crate::stage::textures::{hash2, smooth};
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{MeshData, RenderScene, Terrain, TerrainData, TerrainLayer, Vertex};
 use std::sync::Arc;
@@ -357,7 +357,6 @@ fn cliff_scene(blend: f32, view: CliffView) -> RenderScene {
     scene.world.grass.push(og_render::GrassDraw {
         terrain: 0,
         grass: og_render::Grass {
-            cast_shadows: true,
             ..Default::default()
         },
     });

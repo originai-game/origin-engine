@@ -88,8 +88,8 @@ fn rgb(c: &Color) -> Vec3 {
 }
 
 /// og.Terrain components into `rs.scene.terrains`: each terrain placed by
-/// its entity's world transform with its layers; og.TerrainScatter
-/// components into `rs.scene.scatters`; then the streamed terrains' tiles.
+/// its entity's world transform with its layers; og.GroundCover components
+/// into the scene's covers by their form; then the streamed terrains' tiles.
 /// The first frame that draws a streamed terrain settles its tiles as a
 /// capture does, so no frame draws a terrain before any of its tiles
 /// arrived (web findings #5: Lantern Vale's first frame drew no ground, on
@@ -157,14 +157,50 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             rs.scene.world.terrains[k].fade_in = false;
         }
     }
-    // og.TerrainScatter: copies over the drawn terrain of the same data,
-    // placed and drawn by the renderer.
+    // og.GroundCover: what grows over the drawn terrain of the same data,
+    // placed and drawn by the renderer; its form is the og.CoverBlades,
+    // og.CoverMesh or og.CoverModel beside it (none: the default blades).
     rs.scene.world.scatters.clear();
+    rs.scene.world.grass.clear();
+    rs.ids.grass.clear();
     rs.scene.world.instance_sets = rs.terrain.instance_sets.clone();
     rs.terrain.scatter_issues.clear();
-    let layout = rs.draw.scatter.clone();
-    for (e, v) in crate::bind::physics_ext::Reader::World(world)
-        .typed_rows::<record::TerrainScatter>(layout.as_ref())
+    let reader = crate::bind::physics_ext::Reader::World(world);
+    let blades: og_core::IdMap<u64, record::CoverBlades> = reader
+        .typed_rows::<record::CoverBlades>(rs.draw.cover_blades.as_ref())
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    let meshes: og_core::IdMap<u64, record::CoverMesh> = reader
+        .typed_rows::<record::CoverMesh>(rs.draw.cover_mesh.as_ref())
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    let models: og_core::IdMap<u64, record::CoverModel> = reader
+        .typed_rows::<record::CoverModel>(rs.draw.cover_model.as_ref())
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    // og.CoverBladeKind: the kinds of blade fields list in `types`, by entity.
+    let kinds: og_core::IdMap<u64, og_render::GrassType> = reader
+        .typed_rows::<record::CoverBladeKind>(rs.draw.blade_kind.as_ref())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(e, v)| {
+            let kind = og_render::GrassType {
+                height: v.height,
+                width: v.width,
+                curve: v.curve,
+                base_color: rgb(&v.base_color),
+                tip_color: rgb(&v.tip_color),
+                share: v.share,
+            };
+            (e, kind)
+        })
+        .collect();
+    let layout = rs.draw.cover.clone();
+    for (e, v) in reader
+        .typed_rows::<record::GroundCover>(layout.as_ref())
         .unwrap_or_default()
     {
         // A set's copies, where it put them in the entity's frame; else
@@ -184,7 +220,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             };
             let Some(t) = rs.terrain.loaded.get(i) else {
                 rs.notes.push(format!(
-                    "og.TerrainScatter on entity {e} names no loaded terrain"
+                    "og.GroundCover on entity {e} names no loaded terrain"
                 ));
                 continue;
             };
@@ -199,161 +235,54 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             };
             terrain
         };
-        let skip = |rs: &mut crate::present::extract::RenderState, issue: String| {
-            rs.notes
-                .push(format!("og.TerrainScatter on entity {e}: {issue}"));
-            rs.terrain.scatter_issues.insert(e, issue);
-        };
-        // What a copy draws, in the model's space: every part of `model`,
-        // or the one geometry and material.
-        let whole = v.model;
-        let mut parts: Vec<(
-            og_render::MeshHandle,
-            og_render::MaterialHandle,
-            crate::present::extract::ScatterLods,
-            [Option<og_render::MaterialHandle>; 2],
-        )> = Vec::new();
-        let impostor = if whole != 0 {
-            let Some(model) = rs.models.get(&whole) else {
-                skip(rs, "model names no loaded glTF (og.load.gltf)".into());
-                continue;
+        let density_map = crate::world::assets::index_of(v.density_map as f64)
+            .and_then(|i| rs.textures.get(i).copied());
+        if let Some(m) = models.get(&e) {
+            cover_model(rs, e, &v, m, terrain, instances, density_map);
+        } else if let Some(m) = meshes.get(&e) {
+            cover_mesh(rs, e, &v, m, terrain, instances, density_map);
+        } else if terrain != usize::MAX {
+            let b = blades.get(&e).cloned().unwrap_or_default();
+            let texture = |h: u64| {
+                crate::world::assets::index_of(h as f64).and_then(|i| rs.textures.get(i).copied())
             };
-            let lods = rs.model_lods.get(&whole);
-            let mut seen = Vec::new();
-            for (k, &(mesh, material, _)) in model.iter().enumerate() {
-                if seen.contains(&mesh) {
-                    continue;
-                }
-                seen.push(mesh);
-                // The coarser levels it draws (scatter_picks).
-                let picks = lods.and_then(|l| l.parts.get(k)).map_or(Vec::new(), |l| {
-                    crate::world::assets::models::scatter_picks(&rs.scene, mesh, l)
-                });
-                // The part placed where its nodes put it (the load placed
-                // every part a node moves), or standing at the model's
-                // origin as made, with its own levels.
-                let (m, levels) = lods
-                    .and_then(|l| l.scatter_meshes.iter().find(|p| p.0 == mesh))
-                    .map_or_else(
-                        || {
-                            let mut levels = [None; 2];
-                            let own = lods.and_then(|l| l.parts.get(k));
-                            for (to, &p) in levels.iter_mut().zip(&picks) {
-                                *to = own.map(|o| o[p]);
-                            }
-                            (mesh, levels)
-                        },
-                        |p| (p.1, p.2),
-                    );
-                parts.push((
-                    m,
-                    material,
-                    levels,
-                    std::array::from_fn(|level| {
-                        let level = picks.get(level).map_or(level, |p| *p);
-                        lods.map(|l| l.material(k, level + 1, material))
-                    }),
-                ));
-            }
-            if parts.is_empty() {
-                skip(rs, "model has no mesh".into());
-                continue;
-            }
-            lods.and_then(|l| l.impostor.map(|i| i.0))
-        } else {
-            let index = |h: u64| (h & 0xffff_ffff) as usize;
-            let (Some(&mesh), Some(&material)) = (
-                rs.geometries.get(index(v.geometry)),
-                rs.materials.get(index(v.material)),
-            ) else {
-                continue;
-            };
-            let model = v.impostor;
-            let lods = rs.model_lods.get(&model);
-            let part = rs
-                .models
-                .get(&model)
-                .and_then(|p| p.iter().position(|p| p.0 == mesh));
-            let picks = part
-                .zip(lods)
-                .and_then(|(p, l)| l.parts.get(p))
-                .map_or(Vec::new(), |l| {
-                    crate::world::assets::models::scatter_picks(&rs.scene, mesh, l)
-                });
-            let lod_materials = std::array::from_fn(|level| {
-                let level = picks.get(level).map_or(level, |p| *p);
-                part.and_then(|p| lods.map(|l| l.material(p, level + 1, material)))
-            });
-            let impostor = lods.and_then(|l| l.impostor.map(|i| i.0));
-            let (mesh, levels) = lods
-                .and_then(|l| l.scatter_meshes.iter().find(|p| p.0 == mesh))
-                .map_or((mesh, [None; 2]), |p| (p.1, p.2));
-            if let Some(card) = impostor {
-                let Some((min, max)) = rs.scene.mesh(mesh).and_then(|m| m.drawn_bounds()) else {
-                    continue;
-                };
-                let center = (min + max) * 0.5;
-                let radius = ((max - min) * 0.5).length().max(1e-3);
-                // Cooked positions are quantized to 16 bits; compare bounds in model space.
-                let tolerance = card.radius * 1e-4;
-                if center.distance(card.center) > tolerance
-                    || (radius - card.radius).abs() > tolerance
-                {
-                    skip(
-                        rs,
-                        format!(
-                            "geometry bounds (center {center:?}, radius {radius}) differ from impostor bounds (center {:?}, radius {}); use geometry from the same complete model, or scatter the model whole (`model`)",
-                            card.center, card.radius
-                        ),
-                    );
-                    continue;
-                }
-            }
-            parts.push((mesh, material, levels, lod_materials));
-            impostor
-        };
-        let scatter = og_render::TerrainScatter {
-            layer: v.layer,
-            any_layer: v.any_layer,
-            density: v.density,
-            distance: v.distance,
-            fade: v.fade,
-            scale: [v.min_scale, v.max_scale],
-            scale_skew: v.scale_skew,
-            jitter: v.scale_jitter,
-            tilt: v.tilt.to_radians(),
-            sink: v.sink,
-            tint: [v.color_variation, v.hue_variation],
-            align: v.align,
-            seed: v.seed,
-            sway: v.sway,
-            noise_scale: v.noise_scale,
-            noise_threshold: v.noise_threshold,
-            footprint: v.footprint,
-            priority: v.priority,
-            avoid_water: v.avoid_water,
-            density_map: crate::world::assets::index_of(v.density_map as f64)
-                .and_then(|i| rs.textures.get(i).copied()),
-            gpu: v.gpu_placement,
-        };
-        // A model's parts are one copy: the first places it, the rest
-        // draw with it.
-        let first = rs.scene.world.scatters.len();
-        for (k, (mesh, material, lods, lod_materials)) in parts.into_iter().enumerate() {
-            rs.scene.world.scatters.push(og_render::ScatterDraw {
-                id: e,
+            let types =
+                std::array::from_fn(|k| b.types.get(k).and_then(|id| kinds.get(id).copied()));
+            let (type_map, height_map) = (texture(b.type_map), texture(b.height_map));
+            rs.scene.world.grass.push(og_render::GrassDraw {
                 terrain,
-                mesh,
-                material,
-                scatter,
-                cast_shadows: v.cast_shadows,
-                impostor,
-                impostor_distance: v.impostor_distance,
-                with: (k > 0).then_some(first),
-                lods,
-                lod_materials,
-                instances,
+                grass: og_render::Grass {
+                    layers: v.layers,
+                    density: b.density,
+                    height: b.height,
+                    height_variation: b.height_variation,
+                    width: b.width,
+                    curve: b.curve,
+                    lean: b.lean,
+                    clump_size: b.clump_size,
+                    clump_lean: b.clump_lean,
+                    tufts: b.tufts,
+                    base_color: rgb(&b.base_color),
+                    tip_color: rgb(&b.tip_color),
+                    dry_color: rgb(&b.dry_color),
+                    color_variation: v.color_variation,
+                    dryness: b.dryness,
+                    translucency: b.translucency,
+                    roughness: b.roughness,
+                    sway: b.sway,
+                    stiffness: b.stiffness,
+                    flutter: b.flutter,
+                    seasonal: v.seasonal,
+                    seed: v.seed,
+                    recovery: b.recovery,
+                    avoid_water: v.avoid_water,
+                    types,
+                    type_map,
+                    density_map,
+                    height_map,
+                },
             });
+            rs.ids.grass.push(e);
         }
     }
     // og.TerrainStamp: meshes drawn with the drawn terrain of the same
@@ -424,102 +353,12 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             rs.ids.stamps.push(e);
         }
     }
-    // og.Grass: fields over the drawn terrain of the same data, generated
-    // and drawn by the renderer.
-    rs.scene.world.grass.clear();
-    rs.ids.grass.clear();
-    let layout = rs.draw.grass.clone();
-    // og.GrassType: the kinds of blade fields list in `types`, by entity.
-    let kinds: og_core::IdMap<u64, og_render::GrassType> =
-        crate::bind::physics_ext::Reader::World(world)
-            .typed_rows::<record::GrassType>(rs.draw.grass_type.as_ref())
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(e, v)| {
-                let kind = og_render::GrassType {
-                    height: v.height,
-                    width: v.width,
-                    curve: v.curve,
-                    base_color: rgb(&v.base_color),
-                    tip_color: rgb(&v.tip_color),
-                    share: v.share,
-                };
-                (e, kind)
-            })
-            .collect();
-    let texture =
-        |h: u64| crate::world::assets::index_of(h as f64).and_then(|i| rs.textures.get(i).copied());
-    for (e, v) in crate::bind::physics_ext::Reader::World(world)
-        .typed_rows::<record::Grass>(layout.as_ref())
-        .unwrap_or_default()
-    {
-        let Some(i) = crate::world::assets::index_of(v.data as f64) else {
-            continue;
-        };
-        let Some(t) = rs.terrain.loaded.get(i) else {
-            rs.notes
-                .push(format!("og.Grass on entity {e} names no loaded terrain"));
-            continue;
-        };
-        let Some(terrain) = rs
-            .scene
-            .world
-            .terrains
-            .iter()
-            .position(|d| d.terrain == t.render)
-        else {
-            continue;
-        };
-        let types = std::array::from_fn(|k| v.types.get(k).and_then(|id| kinds.get(id).copied()));
-        let (type_map, density_map, height_map) = (
-            texture(v.type_map),
-            texture(v.density_map),
-            texture(v.height_map),
-        );
-        rs.scene.world.grass.push(og_render::GrassDraw {
-            terrain,
-            grass: og_render::Grass {
-                layer: v.layer,
-                density: v.density,
-                distance: v.distance,
-                far_tint: v.far_tint,
-                height: v.height,
-                height_variation: v.height_variation,
-                width: v.width,
-                curve: v.curve,
-                lean: v.lean,
-                clump_size: v.clump_size,
-                clump_lean: v.clump_lean,
-                tufts: v.tufts,
-                base_color: rgb(&v.base_color),
-                tip_color: rgb(&v.tip_color),
-                dry_color: rgb(&v.dry_color),
-                color_variation: v.color_variation,
-                dryness: v.dryness,
-                translucency: v.translucency,
-                sheen: v.sheen,
-                roughness: v.roughness,
-                sway: v.sway,
-                stiffness: v.stiffness,
-                flutter: v.flutter,
-                cast_shadows: v.cast_shadows,
-                seed: v.seed,
-                recovery: v.recovery,
-                avoid_water: v.avoid_water,
-                types,
-                type_map,
-                density_map,
-                height_map,
-            },
-        });
-        rs.ids.grass.push(e);
-    }
-    // og.GrassPusher: what presses the grass and scattered copies (the
-    // renderer's trample map), placed by their entities' drawn transforms.
+    // og.CoverPusher: what presses the cover (the renderer's trample map),
+    // placed by their entities' drawn transforms.
     rs.scene.atmosphere.grass_pushers.clear();
-    let layout = rs.draw.grass_pusher.clone();
+    let layout = rs.draw.cover_pusher.clone();
     for (e, v) in crate::bind::physics_ext::Reader::World(world)
-        .typed_rows::<record::GrassPusher>(layout.as_ref())
+        .typed_rows::<record::CoverPusher>(layout.as_ref())
         .unwrap_or_default()
     {
         let m = h.world_of(e);
@@ -533,12 +372,12 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                 strength: v.strength,
             });
     }
-    // og.ScatterClearing: the boxes no copy or blade grows in, placed by
-    // their entities' drawn transforms.
+    // og.CoverClearing: the boxes no cover grows in, placed by their
+    // entities' drawn transforms.
     rs.scene.world.scatter_clearings.clear();
-    let layout = rs.draw.scatter_clearing.clone();
+    let layout = rs.draw.cover_clearing.clone();
     for (e, v) in crate::bind::physics_ext::Reader::World(world)
-        .typed_rows::<record::ScatterClearing>(layout.as_ref())
+        .typed_rows::<record::CoverClearing>(layout.as_ref())
         .unwrap_or_default()
     {
         rs.scene
@@ -587,7 +426,163 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     Vec::new()
 }
 
-/// The heights of a terrain under a sea (og.Water.seabed, W1): the terrain
+/// What a copy of a cover's model draws, in the model's space: every
+/// part, with its coarser levels and their materials.
+type CoverPart = (
+    og_render::MeshHandle,
+    og_render::MaterialHandle,
+    crate::present::extract::ScatterLods,
+    [Option<og_render::MaterialHandle>; 2],
+);
+
+/// The render placement of an og.GroundCover's copies.
+fn cover_placement(
+    v: &record::GroundCover,
+    sway: f32,
+    density: f32,
+    density_map: Option<og_render::TextureHandle>,
+) -> og_render::TerrainScatter {
+    og_render::TerrainScatter {
+        layers: v.layers,
+        edge: v.edge,
+        density,
+        scale: [v.min_scale, v.max_scale],
+        scale_skew: v.scale_skew,
+        jitter: v.scale_jitter,
+        tilt: v.tilt.to_radians(),
+        sink: v.sink,
+        tint: [v.color_variation, v.hue_variation],
+        align: v.align,
+        seed: v.seed,
+        sway,
+        noise_scale: v.patch_size,
+        noise_threshold: v.patch_threshold,
+        footprint: v.footprint,
+        priority: v.priority,
+        avoid_water: v.avoid_water,
+        density_map,
+    }
+}
+
+/// An og.GroundCover with an og.CoverModel into the scene's scattered
+/// copies: the model's parts as one copy, the first placing it.
+fn cover_model(
+    rs: &mut RenderState,
+    e: u64,
+    v: &record::GroundCover,
+    m: &record::CoverModel,
+    terrain: usize,
+    instances: Option<og_render::ScatterInstances>,
+    density_map: Option<og_render::TextureHandle>,
+) {
+    let skip = |rs: &mut RenderState, issue: String| {
+        rs.notes
+            .push(format!("og.CoverModel on entity {e}: {issue}"));
+        rs.terrain.scatter_issues.insert(e, issue);
+    };
+    let Some(model) = rs.models.get(&m.model) else {
+        skip(rs, "model names no loaded glTF (og.load.gltf)".into());
+        return;
+    };
+    let lods = rs.model_lods.get(&m.model);
+    let mut parts: Vec<CoverPart> = Vec::new();
+    let mut seen = Vec::new();
+    for (k, &(mesh, material, _)) in model.iter().enumerate() {
+        if seen.contains(&mesh) {
+            continue;
+        }
+        seen.push(mesh);
+        // The coarser levels it draws (scatter_picks).
+        let picks = lods.and_then(|l| l.parts.get(k)).map_or(Vec::new(), |l| {
+            crate::world::assets::models::scatter_picks(&rs.scene, mesh, l)
+        });
+        // The part placed where its nodes put it (the load placed every
+        // part a node moves), or standing at the model's origin as made,
+        // with its own levels.
+        let (mesh, levels) = lods
+            .and_then(|l| l.scatter_meshes.iter().find(|p| p.0 == mesh))
+            .map_or_else(
+                || {
+                    let mut levels = [None; 2];
+                    let own = lods.and_then(|l| l.parts.get(k));
+                    for (to, &p) in levels.iter_mut().zip(&picks) {
+                        *to = own.map(|o| o[p]);
+                    }
+                    (mesh, levels)
+                },
+                |p| (p.1, p.2),
+            );
+        parts.push((
+            mesh,
+            material,
+            levels,
+            std::array::from_fn(|level| {
+                let level = picks.get(level).map_or(level, |p| *p);
+                lods.map(|l| l.material(k, level + 1, material))
+            }),
+        ));
+    }
+    if parts.is_empty() {
+        skip(rs, "model has no mesh".into());
+        return;
+    }
+    let impostor = lods.and_then(|l| l.impostor.map(|i| i.0));
+    let scatter = cover_placement(v, m.sway, m.density, density_map);
+    push_parts(rs, e, terrain, scatter, impostor, instances, parts);
+}
+
+/// An og.GroundCover with an og.CoverMesh into the scene's scattered
+/// copies: the one mesh in its material.
+fn cover_mesh(
+    rs: &mut RenderState,
+    e: u64,
+    v: &record::GroundCover,
+    m: &record::CoverMesh,
+    terrain: usize,
+    instances: Option<og_render::ScatterInstances>,
+    density_map: Option<og_render::TextureHandle>,
+) {
+    let index = |h: u64| (h & 0xffff_ffff) as usize;
+    let (Some(&mesh), Some(&material)) = (
+        rs.geometries.get(index(m.geometry)),
+        rs.materials.get(index(m.material)),
+    ) else {
+        return;
+    };
+    let scatter = cover_placement(v, m.sway, m.density, density_map);
+    let parts = vec![(mesh, material, [None; 2], [None; 2])];
+    push_parts(rs, e, terrain, scatter, None, instances, parts);
+}
+
+/// A cover's parts into the scene's scattered copies: a model's parts are
+/// one copy, the first places it and the rest draw with it.
+fn push_parts(
+    rs: &mut RenderState,
+    e: u64,
+    terrain: usize,
+    scatter: og_render::TerrainScatter,
+    impostor: Option<og_render::Impostor>,
+    instances: Option<og_render::ScatterInstances>,
+    parts: Vec<CoverPart>,
+) {
+    let first = rs.scene.world.scatters.len();
+    for (k, (mesh, material, lods, lod_materials)) in parts.into_iter().enumerate() {
+        rs.scene.world.scatters.push(og_render::ScatterDraw {
+            id: e,
+            terrain,
+            mesh,
+            material,
+            scatter,
+            impostor,
+            with: (k > 0).then_some(first),
+            lods,
+            lod_materials,
+            instances,
+        });
+    }
+}
+
+/// The heights of a terrain under a sea (og.Sea.seabed): the terrain
 /// at load index `index`, placed by `m`, sampled as world heights on a grid
 /// over the world xz rectangle `lo` to `hi` (its part over the terrain),
 /// at the terrain's own spacing or coarser (at most 1025 samples a side;

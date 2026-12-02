@@ -1,31 +1,36 @@
-//! A reflection probe's filtering.
+//! A capture's filtering into an atlas layer: a reflection probe's and the
+//! live sky's.
 
 use super::*;
 
-/// A reflection probe's filtering (`probes.rs`): its capture copied into
-/// its radiance cube's level 0 (`fs_probe_copy`), the radiance's mips
-/// downsampled, and each prefiltered level GGX-filtered from them, every
-/// pass's parameters written once.
+/// A capture's filtering (`probes.rs`, sky_capture.rs): its six faces
+/// copied into its radiance cube's level 0 (`fs_probe_copy`), the
+/// radiance's mips downsampled, with `sh` its harmonics projected
+/// (`fs_sky_sh`), then each level of an atlas layer GGX-filtered from them
+/// (`fs_oct_prefilter`), every pass's parameters written once. The layer is
+/// given as its passes are recorded.
 pub(crate) struct ProbeFilter {
     _params: wgpu::Buffer,
-    draws: Vec<(wgpu::TextureView, usize, wgpu::BindGroup)>,
+    /// The radiance's passes and the harmonics': (target, pipeline, group).
+    chain: Vec<(wgpu::TextureView, usize, wgpu::BindGroup)>,
+    /// Each atlas level's group, in level order.
+    levels: Vec<wgpu::BindGroup>,
 }
 
 impl ProbeFilter {
     /// Its passes in order: six copies of the capture, six per lower
-    /// radiance level, six of irradiance when it has them, then six per
-    /// prefiltered level.
+    /// radiance level, the harmonics when it has them, then one per atlas
+    /// level.
     pub(crate) fn len(&self) -> usize {
-        self.draws.len()
+        self.chain.len() + self.levels.len()
     }
 }
 
 impl IblGenerator {
-    /// The filtering of a probe of face size `size` whose six faces are
+    /// The filtering of a capture of face size `size` whose six faces are
     /// drawn into `capture` (one level), into `radiance` (a full chain),
-    /// `irradiance` (the live sky's: sky_capture.rs) and `prefiltered`
-    /// ([`PREFILTER_MIPS`] levels, of any level 0 size: its level 0 is
-    /// the radiance's resampled).
+    /// `sh` (the live sky's harmonics: sky_sh.rs) and an atlas layer of
+    /// side `atlas_size` and `atlas_levels` levels.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn probe_filter(
         &self,
@@ -33,16 +38,12 @@ impl IblGenerator {
         queue: &wgpu::Queue,
         capture: &wgpu::Texture,
         radiance: &wgpu::Texture,
-        irradiance: Option<&wgpu::Texture>,
-        prefiltered: &wgpu::Texture,
+        sh: Option<&wgpu::TextureView>,
         size: u32,
+        (atlas_size, atlas_levels): (u32, u32),
     ) -> ProbeFilter {
-        const DOWN: usize = 1;
-        const IRRADIANCE: usize = 2;
-        const PREFILTER: usize = 3;
-        const COPY: usize = 7;
         let mips = radiance.mip_level_count();
-        let count = 6 * (mips as usize + irradiance.is_some() as usize + PREFILTER_MIPS as usize);
+        let count = 6 * mips as usize + sh.is_some() as usize + atlas_levels as usize;
         let params = crate::traffic::create_buffer(
             device,
             &wgpu::BufferDescriptor {
@@ -52,8 +53,12 @@ impl IblGenerator {
                 mapped_at_creation: false,
             },
         );
-        let group = |source: &wgpu::TextureView, slot: usize| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let mut bytes = vec![0u8; SLOT as usize * count];
+        let mut slot = 0;
+        let mut group = |source: &wgpu::TextureView, p: Params| {
+            let at = slot * SLOT as usize;
+            bytes[at..at + std::mem::size_of::<Params>()].copy_from_slice(bytemuck::bytes_of(&p));
+            let g = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("probe filter"),
                 layout: &self.layout,
                 entries: &[
@@ -82,114 +87,81 @@ impl IblGenerator {
                         resource: wgpu::BindingResource::TextureView(&self.flat),
                     },
                 ],
-            })
+            });
+            slot += 1;
+            g
         };
-        let mut bytes = vec![0u8; SLOT as usize * count];
-        let mut draws = Vec::with_capacity(count);
-        let mut push = |target, pipeline, source: &wgpu::TextureView, p: Params| {
-            let at = draws.len() * SLOT as usize;
-            bytes[at..at + std::mem::size_of::<Params>()].copy_from_slice(bytemuck::bytes_of(&p));
-            let g = group(source, draws.len());
-            draws.push((target, pipeline, g));
-        };
-        let base = Params {
-            face: 0,
-            roughness: 0.0,
-            sample_count: 0,
-            source_size: size as f32,
-            sun_dir: [0.0; 4],
-            sun_color: [0.0; 4],
-            look: [[0.0; 4]; 5],
-            env: [[0.0; 4]; 8],
-            scatter: [[0.0; 4]; crate::sky_physical::SCATTER_VEC4S],
-            moon: [[0.0; 4]; 2],
-        };
+        let base = Params::of(size);
+        let mut chain = Vec::with_capacity(6 * mips as usize + 1);
         let captured = cube_view(capture, "probe capture");
         for face in 0..6 {
-            push(
+            chain.push((
                 face_view(radiance, face, 0),
-                COPY,
-                &captured,
-                Params { face, ..base },
-            );
+                PROBE_COPY,
+                group(&captured, Params { face, ..base }),
+            ));
         }
         for mip in 1..mips {
             let above = cube_view_mips(radiance, "probe above", mip - 1, 1);
             for face in 0..6 {
-                push(
+                chain.push((
                     face_view(radiance, face, mip),
                     DOWN,
-                    &above,
-                    Params { face, ..base },
-                );
+                    group(&above, Params { face, ..base }),
+                ));
             }
         }
         let full = cube_view(radiance, "probe radiance");
-        if let Some(irradiance) = irradiance {
-            for face in 0..6 {
-                push(
-                    face_view(irradiance, face, 0),
-                    IRRADIANCE,
-                    &full,
-                    Params { face, ..base },
-                );
-            }
+        if let Some(sh) = sh {
+            chain.push((sh.clone(), SKY_SH, group(&full, base)));
         }
-        for mip in 0..PREFILTER_MIPS {
-            for face in 0..6 {
-                push(
-                    face_view(prefiltered, face, mip),
-                    PREFILTER,
-                    &full,
-                    Params {
-                        face,
-                        roughness: prefilter_roughness(mip),
-                        sample_count: prefilter_samples(mip, 64),
-                        ..base
-                    },
-                );
-            }
-        }
+        let levels = (0..atlas_levels)
+            .map(|level| group(&full, base.level(level, atlas_levels, atlas_size, 64)))
+            .collect();
         crate::traffic::write_buffer(queue, &params, 0, &bytes);
         ProbeFilter {
             _params: params,
-            draws,
+            chain,
+            levels,
         }
     }
 
-    /// Records `filter`'s passes (after the capture's).
-    pub(crate) fn record_probe_filter(&self, encoder: &mut crate::Encoder, filter: &ProbeFilter) {
-        self.record_filter_range(encoder, filter, 0..filter.draws.len());
+    /// Records `filter`'s passes, its levels into `layer` (an atlas layer's
+    /// level targets: reflection_atlas.rs `AtlasLayers::layer`).
+    pub(crate) fn record_probe_filter(
+        &self,
+        encoder: &mut crate::Encoder,
+        filter: &ProbeFilter,
+        layer: &[wgpu::TextureView],
+    ) {
+        self.record_filter_range(encoder, filter, 0..filter.len(), layer);
     }
 
     /// Records `filter`'s passes in `range` (the live sky spreads them over
-    /// frames: sky_capture.rs).
+    /// frames: sky_capture.rs), its levels into `layer`.
     pub(crate) fn record_filter_range(
         &self,
         encoder: &mut crate::Encoder,
         filter: &ProbeFilter,
         range: std::ops::Range<usize>,
+        layer: &[wgpu::TextureView],
     ) {
-        for (target, pipeline, group) in &filter.draws[range] {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("probe filter"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(self.pipelines[*pipeline].wait());
-            pass.set_bind_group(0, group, &[0]);
-            pass.draw(0..3, 0..1);
-        }
+        let first = filter.chain.len();
+        let chain = filter
+            .chain
+            .iter()
+            .map(|(t, p, g)| (t, *p, g))
+            .chain(
+                filter
+                    .levels
+                    .iter()
+                    .zip(layer)
+                    .map(|(g, t)| (t, OCT_PREFILTER, g)),
+            )
+            .enumerate()
+            .filter(|(i, _)| range.contains(i))
+            .map(|(_, (t, p, g))| (t, p, g, 0));
+        debug_assert!(filter.len() - first == layer.len());
+        record(encoder, &self.pipelines, chain);
     }
 }

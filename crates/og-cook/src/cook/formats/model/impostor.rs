@@ -269,19 +269,14 @@ fn canopy_center(src: &GltfSource) -> Vec3 {
             Some((super::primitive::leaf_cards(&p), f))
         })
         .collect();
-    let any_leaves = foliage.iter().any(|f| f.0);
-    let (lo, hi) = foliage
-        .iter()
-        .filter(|f| f.0 || !any_leaves)
-        .flat_map(|f| f.1.iter().map(|v| Vec3::new(v[4], v[5], v[6])))
-        .fold(
-            (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
-            |(lo, hi), a| (lo.min(a), hi.max(a)),
-        );
-    (lo + hi) * 0.5
+    og_render_data::meshlet::canopy_center(
+        foliage
+            .iter()
+            .flat_map(|f| f.1.iter().map(move |v| (f.0, Vec3::new(v[4], v[5], v[6])))),
+    )
 }
 
-/// og-render's `foliage_normal` (foliage.wgsl): a leaf's normal `n`
+/// og-render's `foliage_normal` (foliage_canopy.wgsl): a leaf's normal `n`
 /// turned by `strength` to its canopy's dome, out from `center` through
 /// its `anchor` and up.
 fn dome_normal(n: Vec3, anchor: Vec3, center: Vec3, strength: f32) -> Vec3 {

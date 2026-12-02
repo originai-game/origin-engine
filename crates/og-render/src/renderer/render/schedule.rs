@@ -39,6 +39,7 @@ pub(crate) const PASSES: &[PassDesc] = &[
     pre_graph::VISUAL,
     pre_graph::SURFACES,
     pre_graph::TERRAIN_CORNERS,
+    pre_graph::COVER_FIELD,
     pre_graph::GRASS,
     pre_graph::SCATTER,
     LiveSkyPass::DESC,
@@ -51,6 +52,7 @@ pub(crate) const PASSES: &[PassDesc] = &[
     GroundHeightsPass::DESC,
     LocalFacePass::DESC,
     PrepassPass::DESC,
+    WaterPrepassPass::DESC,
     PassDesc {
         pass: FramePass::DepthMips,
         name: "depth-mips",
@@ -120,6 +122,7 @@ impl FramePass {
                 | FramePass::Visual
                 | FramePass::Surfaces
                 | FramePass::TerrainCorners
+                | FramePass::CoverField
                 | FramePass::Grass
                 | FramePass::Scatter
         )
@@ -198,6 +201,8 @@ pub(crate) struct PassDecisions<'a> {
     /// The shadowed local lights: a pass per face, from each one's layer.
     pub local_shadows: &'a [frame::LocalShadow],
     pub prepass: bool,
+    /// The bodies of water are drawn into the prepass.
+    pub water_prepass: bool,
     /// The AO passes' resolution, when they run.
     pub ao: Option<AoResolution>,
     /// The screen-space GI in their place: its denoiser in the blur's.
@@ -283,6 +288,7 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
         FramePass::Visual,
         FramePass::Surfaces,
         FramePass::TerrainCorners,
+        FramePass::CoverField,
         FramePass::Grass,
         FramePass::Scatter,
     ] {
@@ -306,12 +312,15 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
         push(FramePass::GroundHeights);
     }
     for ls in d.local_shadows {
-        for face in 0..ls.faces.len() {
-            push(FramePass::LocalFace((ls.layer + face) as u32));
+        for slot in ls.faces.iter().filter_map(|f| f.slot) {
+            push(FramePass::LocalFace(slot as u32));
         }
     }
     if d.prepass {
         push(FramePass::Prepass);
+        if d.water_prepass {
+            push(FramePass::WaterPrepass);
+        }
     }
     if let Some(resolution) = d.ao {
         if d.depth_mips {

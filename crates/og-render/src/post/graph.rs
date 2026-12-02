@@ -49,7 +49,7 @@ impl Bindings {
             depth_mips: cx.graph.depth_mips().map(|mips| {
                 cx.passes
                     .depth_mips
-                    .bind(cx.device, &cx.passes.fx_buffer, cx.ao_depth(), mips)
+                    .bind(cx.device, &cx.passes.fx_buffer, cx.depth(), mips)
             }),
             color_mips: cx.graph.color_mips().map(|mips| {
                 cx.pair(|slot| cx.passes.color_mips.bind(cx.device, prev_lit(slot), mips))
@@ -62,7 +62,7 @@ impl Bindings {
                     cx.device,
                     &cx.passes.fx_buffer,
                     cx.view("ao.raw"),
-                    cx.ao_depth(),
+                    cx.depth(),
                     cx.gbuffer(),
                     cx.graph
                         .try_view("ao.blur")
@@ -309,14 +309,9 @@ impl FrameGraph {
         self.bloom_spd.as_ref()
     }
 
-    /// The view depth's MIP chain when it was built from opaque `lindepth`
-    /// rather than water `front-depth`.
-    pub fn opaque_depth_mips(&self) -> Option<&wgpu::TextureView> {
-        let water_ao_depth =
-            self.views.contains_key("front-depth") && self.cfg.is_some_and(|c| c.water_ao);
-        (!water_ao_depth)
-            .then(|| self.depth_mips.as_ref().map(depth_mips::DepthMips::view))
-            .flatten()
+    /// The view depth's MIP chain, when the frame builds it.
+    pub fn depth_mips_view(&self) -> Option<&wgpu::TextureView> {
+        self.depth_mips.as_ref().map(depth_mips::DepthMips::view)
     }
 
     /// Whether a pass after `pass` uses transient `target` in the current

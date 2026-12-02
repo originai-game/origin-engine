@@ -1,7 +1,7 @@
 // Reading the trample map (trample.rs, grass_trample.wgsl): which four
 // cells lie about a point and how they blend, apart from the loads, so a
 // reader binds the map as its pipeline can (a texture where a stage has a
-// slot, read-only storage where its sixteen are taken: terrain_lit.wgsl).
+// slot, read-only storage where its sixteen are taken: terrain_weather.wgsl).
 
 // The four cells about `at` (x, z from the frame's origin) in the map of
 // `grid` (its min corner, cell and cells a side; 0: no map): the low and

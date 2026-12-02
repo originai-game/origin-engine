@@ -82,6 +82,7 @@ impl Renderer {
                 ground_heights: ground_redraw,
                 local_shadows,
                 prepass: effects.prepass,
+                water_prepass: !scene.world.water.is_empty(),
                 ao: effects
                     .gi
                     .map(|g| g.resolution)

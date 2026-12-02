@@ -16,7 +16,7 @@ pub(super) struct DecideEffectsInputs<'a> {
     pub taa_on: bool,
     pub volumetric_fog: &'a Option<crate::volumetric::Medium>,
     pub particle_frame: &'a particles_gpu::ParticleFrame,
-    pub scene_water: &'a [Water],
+    pub scene_water: &'a [crate::WaterBody],
     /// An instance's previous transform is not its own
     /// ([`instances::Sorted::objects_moved`]).
     pub objects_moved: bool,
@@ -91,6 +91,7 @@ impl Renderer {
             .gi
             .filter(|g| {
                 scene.frame.quality.global_illumination
+                    && scene.frame.quality.ssgi
                     && g.intensity > 0.0
                     && self.runs(FramePass::GiDenoise)
             })

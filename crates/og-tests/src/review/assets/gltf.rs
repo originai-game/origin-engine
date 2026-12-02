@@ -420,40 +420,23 @@ fn variants_glb() -> Vec<u8> {
 pub(super) fn cooked() -> Result<&'static PathBuf, String> {
     static ROOT: OnceLock<Result<PathBuf, String>> = OnceLock::new();
     ROOT.get_or_init(|| {
-        let root = std::env::temp_dir().join(format!("og-tests-gltf-ext-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let write = |file: &str, bytes: &[u8]| {
-            let path = root.join(file);
-            std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
-            std::fs::write(path, bytes).map_err(|e| format!("{file}: {e}"))
-        };
-        write(
-            "og-project.json",
-            concat!(r#"{"engine":""#, env!("CARGO_PKG_VERSION"), r#""}"#).as_bytes(),
-        )?;
-        write(
-            "project.ts",
-            b"import {defineProject} from '@origingame/engine/author';export default defineProject({name:'gltf',id:'gltf',entry:'src/main.ts'});",
-        )?;
-        write("src/main.ts", b"export default {};")?;
+        let mut files = Vec::new();
         for (name, bytes) in [
             ("uv-transform", uv_transform_glb()),
             ("lights", lights_glb()),
             ("instancing", instancing_glb()),
             ("variants", variants_glb()),
         ] {
-            write(&format!("assets/models/{name}.glb"), &bytes)?;
-            let import = format!(
-                "import {{file}} from '@origingame/engine/author';export default file.import({{kind:'model',source:'assets/models/{name}.glb'}});"
-            );
-            write(&format!("content/models/{name}.ts"), import.as_bytes())?;
+            files.push((format!("assets/models/{name}.glb"), bytes));
+            files.push((
+                format!("content/models/{name}.ts"),
+                format!(
+                    "import {{file}} from '@origingame/engine/author';export default file.import({{kind:'model',source:'assets/models/{name}.glb'}});"
+                )
+                .into_bytes(),
+            ));
         }
-        let report = og_cook::cook_project(&root, &og_cook::CookOptions::default())
-            .map_err(|e| format!("cook: {e}"))?;
-        if !report.ok() {
-            return Err(format!("cook: {:?}", report.errors()));
-        }
-        Ok(root)
+        crate::stage::assets::cook("gltf-ext", files)
     })
     .as_ref()
     .map_err(Clone::clone)

@@ -170,7 +170,7 @@ pub(super) fn push_sprites(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn plan_cpu_sprites(
     scene: &RenderScene,
-    sys: &ParticleSystem,
+    (sys, key): (&ParticleSystem, EmitterKey),
     e: &ParticleEmitter,
     subs: &[Option<&ParticleEmitter>],
     hosted: Option<&std::sync::Arc<CpuParticles>>,
@@ -225,8 +225,7 @@ pub(super) fn plan_cpu_sprites(
                 let n_layers = scene.texture_array(a).map(|d| d.layers.len() as u32);
                 let n_layers = n_layers.ok_or_else(|| {
                     RenderError::InvalidHandle(format!(
-                        "emitter {}: sub-emitter {k}: texture array {}",
-                        sys.emitter.index(),
+                        "{key}: sub-emitter {k}: texture array {}",
                         a.index()
                     ))
                 })?;
@@ -252,6 +251,7 @@ pub(super) fn plan_cpu_sprites(
 pub(super) struct CpuSystemCtx<'a> {
     pub scene: &'a RenderScene,
     pub sys: &'a ParticleSystem,
+    pub key: EmitterKey,
     pub e: &'a ParticleEmitter,
     pub subs: &'a [Option<&'a ParticleEmitter>],
     pub hosted: Option<&'a std::sync::Arc<CpuParticles>>,
@@ -379,7 +379,7 @@ pub(super) fn plan_cpu_system(
             half_res: cpu_half,
         });
         if !state.cpu.trail.is_empty() {
-            push_trail(out, e, cx.scene, sys.emitter.index())?;
+            push_trail(out, e, cx.scene, cx.key)?;
         }
     }
     let parent_scale = crate::particles::transform_scale(sys.transform);
@@ -434,7 +434,7 @@ fn push_trail(
     out: &mut ParticleFrame,
     e: &ParticleEmitter,
     scene: &RenderScene,
-    emitter: usize,
+    emitter: EmitterKey,
 ) -> Result<(), RenderError> {
     let Some(t) = e.trail else {
         return Ok(());

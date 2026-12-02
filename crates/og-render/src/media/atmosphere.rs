@@ -326,8 +326,8 @@ impl AtmosphereGpu {
                 }
                 // A live sky holds the deck in the image-based light, which the
                 // scene then leaves undimmed (RenderScene::sky_captured). The
-                // sea's foam takes that captured light, not the analytical
-                // deck over it (water.wgsl).
+                // water's foam takes that captured light, not the analytical
+                // deck over it (water_surface.wgsl `foam_light`).
                 crate::clouds::set_captured(&mut a.clouds, live);
             }
             // After the clear sky's rows, whose w it shares (clouds.rs `gpu`).

@@ -316,11 +316,11 @@ impl TerrainLayer {
                 ..base
             },
             TerrainLayer {
-                color: Vec3::new(0.27, 0.26, 0.24),
+                color: Vec3::new(0.21, 0.2, 0.185),
                 roughness: 0.85,
                 tile: 7.0,
                 slope: [38.0, 90.0],
-                macro_relief: 0.6,
+                macro_relief: 0.45,
                 macro_color: Vec3::new(1.1, 1.0, 0.88),
                 ..base
             },

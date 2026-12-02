@@ -3,7 +3,7 @@
 //! the twilight after it, and into the afternoon sun through hazy air.
 
 use crate::registry::GfxScene;
-use crate::sky_scenes::physical_sky_scene;
+use crate::stage::sky::physical_sky_scene;
 use og_render::PhysicalAtmosphere;
 
 /// `sky-physical`: the colonnade at 12:30 under Earth's air, looking down

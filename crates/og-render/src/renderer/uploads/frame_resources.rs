@@ -1,35 +1,80 @@
-//! The shadow layers and the environment a frame's scene asks for.
+//! The shadow atlas, the reflection atlas and the environment a frame's
+//! scene asks for.
 
 use super::*;
 
 impl Renderer {
-    /// Gives the cascade array one more layer, last, for the weather
-    /// occlusion map while the scene's surface weather has shelter, and
-    /// takes it away again when it has none, in front of it the frame's
-    /// cascades ([`Self::frame_cascades`]); the frame groups are made again
-    /// when the layer count changes.
-    pub(crate) fn fit_shelter_layer(&mut self, scene: &RenderScene) {
+    /// Fits the shadow atlas (shadow_atlas.rs) and the light cookies'
+    /// array to the frame of `scene`: the atlas's
+    /// cascades ([`Self::frame_cascades`]), the weather occlusion map's
+    /// layer while the scene's surface weather has shelter, and room for the
+    /// local views its shadowed lights could take (never shrinking). The
+    /// atlas is made again, and with it the views' caches and the frame
+    /// groups, when that changes.
+    pub(crate) fn fit_shadow_atlas(&mut self, scene: &RenderScene) {
+        // The cookies' array, bound beside the atlas (area.rs).
+        if self.shadows.cookies.fit(&self.device, scene) {
+            self.lights.environment = None;
+        }
         // Only the weather on surfaces reads it (RenderDesc::without).
         let shelter = !self.info.without.contains(LitFeatures::SURFACE_WEATHER)
             && scene
                 .atmosphere
                 .surface_weather
                 .is_some_and(|w| w.shelter > 0.0);
-        let wanted = self.frame_cascades(scene) + u32::from(shelter);
-        if self.shadows.cascade_map.layers.len() as u32 == wanted {
+        let cascades = self.frame_cascades(scene);
+        // Every shadowed light of the scene's, within the frame's budget.
+        let lights = scene
+            .frame
+            .quality
+            .shadowed_lights
+            .min(self.info.shadowed_lights) as usize;
+        let views: Vec<usize> = scene
+            .lighting
+            .lights
+            .iter()
+            .filter(|l| l.cast_shadows && self.kept_kind(l))
+            .map(|l| match l.kind {
+                LightKind::Point => 6,
+                LightKind::Spot { .. } => 1,
+                LightKind::Rect { two_sided, .. } => 1 + two_sided as usize,
+            })
+            .collect();
+        let tiles =
+            crate::shadow_atlas::tiles_wanted(&views, lights).max(self.shadows.atlas.tiles());
+        let atlas = &self.shadows.atlas;
+        if (atlas.cascades, atlas.shelter, atlas.tiles()) == (cascades, shelter, tiles) {
             return;
         }
-        self.shadows.cascade_map = ShadowMap::new(
-            &self.device,
-            "cascades",
-            self.info.shadow_map_size,
-            wanted,
-            wgpu::TextureFormat::R32Float,
-            wgpu::TextureViewDimension::D2Array,
-            true,
-        );
+        self.shadows.atlas = ShadowAtlas::new(&self.device, atlas.side, cascades, shelter, tiles);
+        self.forget_shadow_atlas();
+    }
+
+    /// What was drawn into the shadow atlas is gone (it was made again):
+    /// the views' caches, the shelter map's key and the frame groups that
+    /// bound it.
+    pub(crate) fn forget_shadow_atlas(&mut self) {
         self.shadows.shelter_key = None;
         self.shadows.shadow_cache.forget_layers();
+        self.shadows.shadow_cache_maps.clear();
+        self.lights.environment = None;
+    }
+
+    /// Fits the reflection atlas (reflection_atlas.rs) to the frame's
+    /// quality: its probe layers and side. The atlas is made again when
+    /// they change, and with it the environment and the frame groups, every
+    /// probe's capture and the live sky's.
+    pub(crate) fn fit_reflection_atlas(&mut self, scene: &RenderScene) {
+        let (probes, size) =
+            reflection_atlas::ReflectionAtlas::fit(&scene.frame.quality, &self.info);
+        let atlas = &self.lights.reflections;
+        if (atlas.probes, atlas.layers.size) == (probes, size) {
+            return;
+        }
+        self.lights.reflections =
+            reflection_atlas::ReflectionAtlas::new(&self.device, probes, size);
+        self.probes.forget_layers();
+        self.sky.sky_capture = None;
         self.lights.environment = None;
     }
 
@@ -42,56 +87,6 @@ impl Renderer {
             .shadow_cascades
             .min(self.info.shadow_cascades)
             .max(1)
-    }
-
-    /// Grows the local shadow array when the scene's shadowed lights could
-    /// need more layers than it has ([`shadows::grown_layers`]; the frame
-    /// bind groups are made again with it). It never shrinks.
-    pub(crate) fn grow_local_shadows(&mut self, scene: &RenderScene) {
-        let capacity =
-            shadows::capacity(self.info.shadowed_lights as usize, self.info.point_shadows);
-        // Cookies take layers past every shadow layer there can be
-        // (area.rs), so the array grows to the full capacity with them.
-        let cookies = area::Cookies::layers(scene) as usize;
-        if self.shadows.local_map.layers.len() >= capacity + cookies {
-            return;
-        }
-        // Every shadowed light of the scene's, within the frame's budget.
-        let lights = scene
-            .frame
-            .quality
-            .shadowed_lights
-            .min(self.info.shadowed_lights) as usize;
-        let wanted: Vec<usize> = scene
-            .lighting
-            .lights
-            .iter()
-            .filter(|l| l.cast_shadows && self.kept_kind(l))
-            .map(|l| match l.kind {
-                LightKind::Point => self.info.point_shadows.layers(),
-                LightKind::Spot { .. } => 1,
-                LightKind::Rect { two_sided, .. } => 1 + two_sided as usize,
-            })
-            .collect();
-        let needed = if cookies > 0 {
-            capacity + cookies
-        } else {
-            shadows::grown_layers(&wanted, lights, self.info.point_shadows, capacity)
-        };
-        if needed <= self.shadows.local_map.layers.len() {
-            return;
-        }
-        self.shadows.local_map = ShadowMap::new(
-            &self.device,
-            "local shadows",
-            self.shadows.local_shadow_size,
-            needed as u32,
-            LOCAL_SHADOW_FORMAT,
-            wgpu::TextureViewDimension::D2Array,
-            false,
-        );
-        self.shadows.shadow_cache.forget_layers();
-        self.lights.environment = None;
     }
 
     /// (Re)generates the image-based lighting when the sky, or the
@@ -310,6 +305,7 @@ impl Renderer {
                 self.lights.ibl.generate_map(
                     &self.device,
                     &self.queue,
+                    &self.lights.reflections.layers,
                     view(m.map.index()),
                     blend.map(|(i, w)| (view(i), w)),
                     &irradiance,
@@ -320,40 +316,39 @@ impl Renderer {
             None if baking => self.lights.ibl.generate(
                 &self.device,
                 &self.queue,
+                &self.lights.reflections.layers,
                 sky.sun_direction,
                 sky.sun_color,
                 sky.look.as_ref(),
             ),
             None => {}
         }
-        // The bound cubes are the sky without its clouds again: the live
-        // sky captures it whole the next frame.
+        // The environment's layer and harmonics are the sky without its
+        // clouds again: the live sky captures it whole the next frame.
         if let Some(c) = &mut self.sky.sky_capture {
             c.restart();
         }
         let ibl = self.lights.ibl.views();
-        let entries = self.frame_entries(FrameGroupParts {
-            uniform: self.lights.frame_buffer.as_entire_binding(),
-            lights: &self.lights.light_tables,
-            cubes: [&ibl.irradiance, &ibl.prefiltered],
-            // The main camera's reflections (ssr.rs; `Frame.ssr` switches
-            // them, off in the planar reflections' uniforms).
-            ssr: self.ssr.frame_view(),
-        });
-        let group = bind_group(&self.device, "frame", &self.frame_layout, &entries);
-        let reflection_group = (0..self.reflections.reflection_buffer.len()).map(|k| {
-            let lights = &self.reflections.reflection_light_tables[k];
-            let reflected = self.frame_entries(FrameGroupParts {
-                uniform: self.reflections.reflection_buffer[k].as_entire_binding(),
-                lights,
-                cubes: [&ibl.irradiance, &ibl.prefiltered],
+        let group = self.frame_group(
+            "frame",
+            &self.frame_layout,
+            FrameGroupParts {
+                uniform: self.lights.frame_buffer.as_entire_binding(),
+                lights: &self.lights.light_tables,
+                // The main camera's reflections (ssr.rs; `Frame.ssr` switches
+                // them, off in the planar reflections' uniforms).
                 ssr: self.ssr.frame_view(),
-            });
-            bind_group(
-                &self.device,
+            },
+        );
+        let reflection_group = (0..self.reflections.reflection_buffer.len()).map(|k| {
+            self.frame_group(
                 "frame (planar reflection)",
                 &self.frame_layout,
-                &reflected,
+                FrameGroupParts {
+                    uniform: self.reflections.reflection_buffer[k].as_entire_binding(),
+                    lights: &self.reflections.reflection_light_tables[k],
+                    ssr: self.ssr.frame_view(),
+                },
             )
         });
         let reflection_group = reflection_group.collect();
@@ -389,6 +384,7 @@ impl Renderer {
                 &self.device,
                 &self.queue,
                 &self.lights.ibl,
+                self.lights.reflections.layers.size,
                 [&self.frame_layout, &self.sky.sky_layout],
                 self.info.without.features(),
             ));

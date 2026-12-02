@@ -40,6 +40,10 @@ const RUN: f32 = 6.0;
 const SHADOWS: u32 = 3;
 /// The volumetric layers' Beer shadow maps (two layers each) and skies.
 const LIGHTS: u32 = 6;
+/// The longest step of a bake's ray, of the scale (250 m at the default):
+/// a storm's thin anvil and a tower's lobes, stepped over at twice that,
+/// shadowed its lit face in bands along the sun.
+const BAKE_STEP: f32 = 1.0 / 36.0;
 /// The steps of the clouds' life the maps are baked at.
 const LIFE_STEPS: f64 = 512.0;
 
@@ -97,8 +101,10 @@ impl Bake {
         let run = (run / step).round() * step;
         let life =
             ((clouds.phase(seconds) * LIFE_STEPS).round() / LIFE_STEPS).rem_euclid(1.0) as f32;
-        // A whole number of eighths of the height (the Beer map's depths).
-        let steps = ((1.5 * (1.0 + run.length_squared()).sqrt()).ceil() * 8.0).clamp(16.0, 64.0);
+        // A step of [`BAKE_STEP`] of the scale along the ray at most, in a
+        // whole number of eighths of the height (the Beer map's depths).
+        let along = height * (1.0 + run.length_squared()).sqrt();
+        let steps = ((along / (BAKE_STEP * scale) / 8.0).ceil() * 8.0).clamp(16.0, 64.0);
         let mut block = clouds.gpu(0.0, 0.0, glam::DVec2::ZERO, quality);
         super::block::still(&mut block);
         block[super::block::ROW_FLASH] = [0.0; 4];

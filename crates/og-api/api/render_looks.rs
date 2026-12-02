@@ -1505,8 +1505,6 @@ pub struct RenderCapabilities {
     #[og::group("Antialiasing")]
     /// The samples per pixel the scene is multisampled at, which caps RenderSettings.msaaSamples: 4 where antialias resolved to msaa4 when the renderer was made, 1 where it resolved to taa, fxaa or off, 0 without a renderer. It stays 4 while RenderSettings.msaaSamples 1 draws FXAA.
     pub maxMsaaSamples: u32,
-    /// How point lights' shadows are stored on this device: cube or paraboloid (what RenderOptions.pointShadows resolved to).
-    pub pointShadows: PointShadows,
     #[og::group("Target")]
     /// The render target width in device pixels.
     pub width: u32,
@@ -1518,7 +1516,7 @@ pub struct RenderCapabilities {
     #[og::group("Reflections and targets")]
     /// Whether PostEffects.ssr draws: true with a renderer, false without one.
     pub ssr: bool,
-    /// How many og.ReflectionProbe components one frame samples (MAX_REFLECTION_PROBES on every tier).
+    /// How many og.ReflectionProbe components one frame can draw: 16 on the full tier, 8 in WebGPU's compatibility mode and the mini-game tier, 4 on GL; RenderSettings.reflectionLayers draws at most this many.
     pub reflectionProbes: u32,
     /// Whether a render target made with `depth` gets its view's depth drawn: true with a renderer, false without one. The depth comes from the view's own depth prepass of its opaque meshes into a linear-depth colour target, never from its depth buffer.
     pub renderTargetDepth: bool,
@@ -1570,8 +1568,8 @@ pub struct RenderCapabilities {
     pub world3d: bool,
 }
 
-/// The most og.ReflectionProbe components one frame samples, nearest the camera first; the rest are skipped.
-pub const MAX_REFLECTION_PROBES: u32 = 8;
+/// The most og.ReflectionProbe components one frame samples, nearest the camera first (RenderSettings.reflectionLayers within RenderCapabilities.reflectionProbes); the rest are skipped.
+pub const MAX_REFLECTION_PROBES: u32 = 16;
 
 /// When a reflection probe's cube is rendered.
 pub enum ReflectionProbeMode {

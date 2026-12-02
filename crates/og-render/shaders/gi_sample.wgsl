@@ -51,17 +51,18 @@ fn gi_eval(s: GiSample, n: vec3<f32>) -> vec3<f32> {
   return max(vec3<f32>(s.r.w + dot(s.r.xyz, n), s.g.w + dot(s.g.xyz, n), s.b.w + dot(s.b.xyz, n)), vec3<f32>(0.0));
 }
 
-// Cascade `c`'s harmonics at `p` for normal `n`, seen along `v` (towards
+// Entry `c`'s harmonics at `p` for normal `n`, seen along `v` (towards
 // the eye), with `visibility` the probes' distance test (Wicked's
 // ddgi_sample_irradiance, the bias of RTXGI's DDGIGetSurfaceBias, which
-// the paper's section 5 describes), normalised; w the cascade's weight
-// there (0 outside it, 1 two cells inside its faces), 0 where no probe
-// around p holds its cell yet or every one lies inside geometry.
-fn gi_cascade(c: u32, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, visibility: bool) -> GiSample {
+// the paper's section 5 describes), normalised; w the entry's weight
+// there (0 outside it; 1 two cells inside a cascade's faces, one cell
+// inside a region's: on its box), 0 where no probe around p holds its
+// cell yet or every one lies inside geometry.
+fn gi_cascade(c: u32, region: bool, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, visibility: bool) -> GiSample {
   var out = GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0);
   let head = probe_data.v[GI_HEADER_AT];
-  let r0 = probe_data.v[GI_HEADER_AT + 1u + 2u * c];
-  let r1 = probe_data.v[GI_HEADER_AT + 2u + 2u * c];
+  let r0 = probe_data.v[GI_HEADER_AT + 2u + 2u * c];
+  let r1 = probe_data.v[GI_HEADER_AT + 3u + 2u * c];
   let spacing = r0.w;
   let counts = vec3<i32>(r1.xyz);
   let first = u32(r1.w);
@@ -72,7 +73,7 @@ fn gi_cascade(c: u32, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, visibility: bool
   let g = biased / spacing - r0.xyz;
   let cmax = vec3<f32>(counts - vec3<i32>(1));
   let inside = min(min(g.x, min(g.y, g.z)), min(cmax.x - g.x, min(cmax.y - g.y, cmax.z - g.z)));
-  let edge = clamp(inside * 0.5, 0.0, 1.0);
+  let edge = clamp(inside * select(0.5, 1.0, region), 0.0, 1.0);
   if (edge <= 0.0) { return out; }
   let base = vec3<i32>(floor(r0.xyz + floor(g)));
   let alpha = fract(g);
@@ -131,15 +132,17 @@ fn gi_cascade(c: u32, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, visibility: bool
   return GiSample(out.r / total, out.g / total, out.b / total, edge);
 }
 
-// The probes' harmonics at `p` for `n` seen along `v`: the finest cascade
-// holding p, faded into the next one over its outer two cells.
+// The probes' harmonics at `p` for `n` seen along `v`: a region holding
+// p, over the finest cascade holding it, each faded into the next over
+// its outer cells.
 fn gi_gather(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, visibility: bool) -> GiSample {
   var out = GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0);
-  let cascades = min(u32(probe_data.v[GI_HEADER_AT].x), GI_CASCADES);
-  for (var c = 0u; c < cascades; c++) {
-    let s = gi_cascade(c, p, n, v, visibility);
+  let entries = min(u32(probe_data.v[GI_HEADER_AT].x), GI_ENTRIES);
+  let regions = u32(probe_data.v[GI_HEADER_AT + 1u].x);
+  for (var c = 0u; c < entries; c++) {
+    let s = gi_cascade(c, c < regions, p, n, v, visibility);
     if (s.w <= 0.0) { continue; }
-    // Over what the coarser cascades left (front to back).
+    // Under what the entries before it took (front to back).
     let take = s.w * (1.0 - out.w);
     out = GiSample(out.r + s.r * take, out.g + s.g * take, out.b + s.b * take, out.w + take);
     if (out.w >= 0.999) { break; }

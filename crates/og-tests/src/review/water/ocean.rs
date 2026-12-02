@@ -1,14 +1,37 @@
-//! The sea: og.Water's FFT ocean (`Water.wind` with `endless`, its clipmap
-//! about the camera out to the horizon) under the physical sky, in a breeze
-//! (`water-ocean`, with `@night` and `@sunset`), a gale under rain
-//! (`water-ocean-storm`), rolling in on a beach (`water-shore`), over a
-//! white slope through clear water (`water-shallows`), and cut by a boat's
-//! wake (`water-wake`, with `@lake`).
+//! The sea: og.Water with og.Sea (`SeaForm`: the clipmap about the camera
+//! out to the horizon, displaced by og_env's waves for its `SeaState` and
+//! the renderer's finer waves of the same spectrum) under the physical sky,
+//! in a breeze (`water-ocean`, with `@noon`, `@sunset`, `@night` and the
+//! low water preset `@low`), a gale under rain (`water-ocean-storm`),
+//! rolling in on a beach (`water-shore`), over a white slope through clear
+//! water (`water-shallows`), and cut by a boat's wake (`water-wake`, with
+//! `@lake`).
+//!
+//! Every body is og-runtime's for og.Water and og.Sea at their defaults
+//! ([`super::forms`]: the ocean medium, caustics 1, foam 1, choppiness
+//! 0.6, fully developed, no swell) but for what its form needs:
+//! - every sea's wind (`SeaState::wind`): what raises it, the subject of
+//!   each frame (a 9 m/s breeze, a 6 m/s light breeze at sunset, a 20 m/s
+//!   gale, an 8 m/s onshore breeze on the beach, 4 m/s over the shallows,
+//!   2.9 m/s under the boat);
+//! - `water-shore`'s seabed (`SeaForm::shore`, og.Sea.seabed): the beach
+//!   the swell shoals and breaks on;
+//! - `water-shallows`' extent (`endless: false`, 200 m): the sea within the
+//!   white slope's square, all the scene builds under it;
+//! - `water-wake@lake`'s lake (og.Lake, 400 m) and its og.WaterSurface
+//!   height field: the form that variant shows.
+//!
+//! The boat in `water-wake` floats on the sea the frame draws: its height
+//! is og_env's for the same `SeaState` (`Ocean::of`), as og.Buoyancy's.
 
+use super::forms::{self, wind_sea};
 use crate::registry::GfxScene;
-use crate::sky_scenes::physical_light;
-use glam::{Mat4, Vec2, Vec3};
-use og_render::{Camera, PhysicalAtmosphere, RenderScene, StandardMaterial, Water, shapes};
+use crate::stage::light::physical_light;
+use glam::{DVec2, Mat4, Vec2, Vec3};
+use og_render::{
+    Camera, PhysicalAtmosphere, QualityPreset, RenderScene, StandardMaterial, WaterBody, WaterForm,
+    shapes,
+};
 
 /// The sea's tick (a minute and a half in, at 60 a second).
 const TICK: u64 = 5400;
@@ -22,30 +45,11 @@ fn clock(scene: &mut RenderScene) {
 /// The breeze's wind (m/s, xz): 9 m/s, away from the camera and to the left.
 const BREEZE: Vec2 = Vec2::new(-3.0, -8.5);
 
-/// An endless sea (its clipmap about the camera, out to the horizon)
-/// under `wind`, at the world's zero (its waves are the world's: the camera
-/// at x = z = 0 sees the same ones wherever the origin is). The sea's own
-/// waves reach down to centimetres, so the detail ripples are off.
-fn sea(wind: Vec2, choppiness: f32) -> Water {
-    Water {
-        size: Vec2::splat(SEA),
-        segments: 256,
-        wind,
-        choppiness,
-        endless: true,
-        // Open water: no shore to foam at, nothing below to colour by.
-        foam_width: 0.0,
-        deep: Vec3::new(0.01, 0.06, 0.09),
-        shallow: Vec3::new(0.2, 0.5, 0.55),
-        depth_fade: 30.0,
-        wave_strength: 0.0,
-        ..Default::default()
-    }
+/// An endless sea under `wind` (its clipmap about the camera, out to the
+/// horizon), at the world's zero.
+fn sea(wind: Vec2) -> WaterBody {
+    forms::sea(wind_sea(wind))
 }
-
-/// The sea's extent: its edge 3 km out, a pixel under the horizon from a
-/// few metres up.
-const SEA: f32 = 6000.0;
 
 /// The gale's wind (m/s, xz): 20 m/s, away from the camera and to the right.
 const GALE: Vec2 = Vec2::new(7.0, -18.7);
@@ -76,23 +80,31 @@ fn islet(scene: &mut RenderScene, at: Vec2, size: f32) {
     }
 }
 
-/// `water-ocean`: the FFT sea, endless to the horizon, in a fresh breeze
-/// (9 m/s: waves about 65 m long, 1.7 m significant height) running away
-/// from the camera and to the left, seen from 4 m up under the afternoon
-/// sun ahead to the left (some 47° off the view, 40° up): its glitter on
-/// the frame's lower left, the swell's crests and troughs to the horizon,
-/// where the sea meets the sky in one line.
+/// `water-ocean`: the sea to the horizon in a fresh breeze (9 m/s: waves
+/// about 65 m long, 1.7 m significant height) running away from the camera
+/// and to the left, seen from 4 m up under the afternoon sun ahead to the
+/// left (some 47° off the view, 40° up): its glitter on the frame's lower
+/// left, the crests and troughs to the horizon, where the sea meets the
+/// sky in one line.
 pub fn ocean(g: &mut GfxScene) -> Result<(), String> {
     let scene = &mut g.scene;
     clock(scene);
     physical_light(scene, 15.0, PhysicalAtmosphere::EARTH);
-    scene.world.water.push(sea(BREEZE, 0.6));
+    scene.world.water.push(sea(BREEZE));
     scene.frame.camera = Camera {
         position: Vec3::new(0.0, 4.0, 0.0),
         target: Vec3::new(0.0, 1.5, -60.0),
         far: 5000.0,
         ..Default::default()
     };
+    Ok(())
+}
+
+/// `water-ocean@noon`: the breeze's sea under the noon sun, high behind
+/// the view's left: the water's own colour from above, the sky's
+/// reflection towards the horizon, no glitter in view.
+pub fn noon(g: &mut GfxScene) -> Result<(), String> {
+    physical_light(&mut g.scene, 12.0, PhysicalAtmosphere::EARTH);
     Ok(())
 }
 
@@ -103,13 +115,21 @@ pub fn night(g: &mut GfxScene) -> Result<(), String> {
     Ok(())
 }
 
+/// `water-ocean@low`: the breeze's sea at the low water preset
+/// (`RenderQuality::water`): the coarser clipmap and wave grids, no FFT
+/// displacement, one foam level, no caustics or disturbance.
+pub fn low(g: &mut GfxScene) -> Result<(), String> {
+    g.scene.frame.quality.water = QualityPreset::Low;
+    Ok(())
+}
+
 /// `water-ocean@sunset`: a light breeze (6 m/s) at sunset, looking into the
 /// low sun: the glitter path of its highlight on every wave facing it, the
 /// coast's islet in silhouette off the path against the glow.
 pub fn sunset(g: &mut GfxScene) -> Result<(), String> {
     let scene = &mut g.scene;
     let look = physical_light(scene, 17.85, PhysicalAtmosphere::EARTH);
-    scene.world.water[0] = sea(Vec2::new(4.0, -4.5), 0.5);
+    scene.world.water[0] = sea(Vec2::new(4.0, -4.5));
     let s = look.sun_direction;
     let bearing = Vec3::new(s.x, 0.0, s.z).normalize_or(Vec3::NEG_Z);
     let side = Vec3::new(-bearing.z, 0.0, bearing.x);
@@ -125,19 +145,19 @@ pub fn sunset(g: &mut GfxScene) -> Result<(), String> {
 }
 
 /// `water-ocean-storm`: the sea in a gale under the world's rain, as a
-/// game's og.Wind, og.Weather and og.Water compose them: the same sea and
+/// game's og.Wind, og.Weather and og.Sea compose them: the same sea and
 /// afternoon as `water-ocean` in a 20 m/s wind (waves some 330 m long, a
 /// significant height near 9 m) seen from a deck 10 m up, the coast's islet
 /// standing in it. The rain on the same wind fills the view over
-/// [`WEATHER_FRAMES`](crate::atmo_scenes::WEATHER_FRAMES): the weather
+/// [`WEATHER_FRAMES`](crate::stage::sky::WEATHER_FRAMES): the weather
 /// closes the sky and dims the light, the sea takes both from the frame and
-/// draws the drops' rings on its surface (nothing on the water is set for
-/// it), and the crests break white.
+/// draws the drops on its surface (nothing on the water is set for it), and
+/// the crests break white.
 pub fn storm(g: &mut GfxScene) -> Result<(), String> {
     let scene = &mut g.scene;
     clock(scene);
     physical_light(scene, 15.0, PhysicalAtmosphere::EARTH);
-    scene.world.water.push(sea(GALE, 0.6));
+    scene.world.water.push(sea(GALE));
     islet(scene, Vec2::new(-95.0, -240.0), 48.0);
     scene.frame.camera = Camera {
         position: Vec3::new(0.0, 10.0, 0.0),
@@ -145,30 +165,30 @@ pub fn storm(g: &mut GfxScene) -> Result<(), String> {
         far: 5000.0,
         ..Default::default()
     };
-    crate::atmo_scenes::add_weather(
+    crate::stage::sky::add_weather(
         scene,
         og_render::WEATHER_RAIN,
         1.5,
         Vec3::new(GALE.x, 0.0, GALE.y),
         40.0,
     );
-    g.frames = crate::atmo_scenes::WEATHER_FRAMES;
-    g.update = Some(crate::fx_scenes::tick_update);
+    g.frames = crate::stage::sky::WEATHER_FRAMES;
+    g.update = Some(crate::stage::clock::tick_update);
     Ok(())
 }
 
-/// `water-shore`: `Water.shore` (og_env::ocean's seabed field and shore
-/// trains: the swell shoaling and breaking where it shallows, the shore's
-/// foam) over a terrain beach. A breeze's sea rolls in on a 1:20 sandy
-/// beach, seen from the water 160 m out: the swell fading in the
-/// shallows, the trains breaking parallel to the beach into surf, palms
-/// along the strand, a watchtower behind it and the coast's islet off the
-/// cove.
+/// `water-shore`: og.Sea.seabed (og_env's seabed field and shore trains:
+/// the waves shoaling and breaking where it shallows, the swash running up
+/// the beach, the foam of the surf) over a terrain beach. An onshore
+/// breeze's sea rolls in on a 1:20 sandy beach, seen from the water 160 m
+/// out: the waves steepening in the shallows, the trains breaking parallel
+/// to the beach into surf, palms along the strand, a watchtower behind it
+/// and the coast's islet off the cove.
 pub fn shore(g: &mut GfxScene) -> Result<(), String> {
     let scene = &mut g.scene;
     clock(scene);
     physical_light(scene, 15.0, PhysicalAtmosphere::EARTH);
-    beach(scene, sea(Vec2::new(1.5, -8.0), 0.6));
+    beach(scene, sea(Vec2::new(1.5, -8.0)));
     strand(scene);
     islet(scene, Vec2::new(62.0, -52.0), 40.0);
     scene.frame.camera = Camera {
@@ -210,13 +230,31 @@ fn wake_cut(frame: u32) -> og_render::WaterCut {
     }
 }
 
-/// `water-wake`'s update: the tick, the boat's hull and the cuts of the
-/// last two ticks.
+/// The water's height under `at` (frame xz) at the scene's tick: og_env's
+/// sea for a sea's state (what og.Buoyancy floats a body on), the rest
+/// level of anything else.
+fn water_height(scene: &RenderScene, at: Vec2) -> f32 {
+    let Some(body) = scene.world.water.first() else {
+        return 0.0;
+    };
+    let rest = body.transform.w_axis.y;
+    match &body.form {
+        WaterForm::Sea(sea) => og_env::ocean::Ocean::of(&sea.state).map_or(rest, |o| {
+            let seconds = scene.frame.tick as f64 / f64::from(scene.frame.tick_rate.max(1.0));
+            rest + o.height(DVec2::new(f64::from(at.x), f64::from(at.y)), seconds)
+        }),
+        _ => rest,
+    }
+}
+
+/// `water-wake`'s update: the tick, the boat's hull riding the water and
+/// the cuts of the last two ticks.
 pub fn wake_update(scene: &mut RenderScene, frame: u32) {
     scene.frame.tick = TICK + u64::from(frame);
     let at = wake_boat(frame);
+    let y = water_height(scene, at) + WAKE_HALF.y - WAKE_DRAFT;
     if let Some(boat) = scene.objects.instances.first_mut() {
-        boat.transform = Mat4::from_translation(Vec3::new(at.x, WAKE_HALF.y - WAKE_DRAFT, at.y));
+        boat.transform = Mat4::from_translation(Vec3::new(at.x, y, at.y));
     }
     let ticks = (frame.saturating_sub(1)..=frame)
         .map(|f| (TICK + u64::from(f), vec![wake_cut(f)]))
@@ -236,12 +274,13 @@ pub fn wake_update(scene: &mut RenderScene, frame: u32) {
     }
 }
 
-/// `water-wake`: `Water.wakes` on the FFT sea (sea_wakes.rs: the hull's
-/// footprint calms the chop under it and raises a bow wave and a Kelvin
-/// wake). A boat runs at 5 m/s over a light breeze's sea for 300 ticks
-/// ([`wake_update`] moves it and records the cuts of its last two ticks),
-/// seen from behind and above: its bow wave, the wake's arms spreading
-/// behind it and the foam along its sides.
+/// `water-wake`: the disturbance (`WaterBody::wakes`, the bodies cutting
+/// the water in its last ticks: the hull's footprint calms the waves under
+/// it and raises a bow wave, a Kelvin wake and foam). A boat runs at 5 m/s
+/// over a light air's sea (2.9 m/s) for 300 ticks ([`wake_update`] moves it
+/// on the sea's waves and records the cuts of its last two ticks), seen
+/// from behind and above: its bow wave, the wake's arms spreading behind
+/// it and the foam along its sides.
 pub fn wake(g: &mut GfxScene) -> Result<(), String> {
     let scene = &mut g.scene;
     clock(scene);
@@ -253,7 +292,7 @@ pub fn wake(g: &mut GfxScene) -> Result<(), String> {
         ..Default::default()
     });
     scene.add_instance(hull, paint, Mat4::IDENTITY);
-    scene.world.water.push(sea(Vec2::new(-1.2, -2.6), 0.4));
+    scene.world.water.push(sea(Vec2::new(-1.2, -2.6)));
     scene.frame.camera = Camera {
         position: Vec3::new(9.0, 16.0, 22.0),
         target: Vec3::new(0.0, 0.0, -6.0),
@@ -266,28 +305,23 @@ pub fn wake(g: &mut GfxScene) -> Result<(), String> {
     Ok(())
 }
 
-/// `water-wake@lake`: the same boat on a windless lake 400 m across, a
-/// height field (`Water.heights`, an og.WaterSurface's: here level) 64 m
-/// square round its run, the only frame of `water_ripples.rs`'s compute ripples: the
-/// bodies that cut a height field's water stir a finer wave grid on the GPU
-/// (where the device has compute; without, the field alone), so the boat's
-/// wake rings out across the flat surface and bends its reflections.
+/// `water-wake@lake`: the same boat on a lake 400 m across (og.Lake) with
+/// an og.WaterSurface's height field (here level) 64 m square round its
+/// run, the field drawn as its surface's displacement: the bodies cutting
+/// it stir the disturbance's grid, so the boat's wake rings out across the
+/// calm surface and bends its reflections.
 pub fn wake_lake(g: &mut GfxScene) -> Result<(), String> {
     // The field round the boat's run: 64 m at 25 cm, an og.WaterSurface's
     // spacing.
     const FIELD: f32 = 64.0;
     const POINTS: u32 = 257;
-    g.scene.world.water[0] = Water {
-        size: Vec2::splat(400.0),
+    g.scene.world.water[0] = WaterBody {
         heights: Some(og_render::WaterHeights {
             resolution: POINTS,
             size: FIELD,
             heights: std::sync::Arc::from(vec![0.0; (POINTS * POINTS) as usize]),
         }),
-        deep: Vec3::new(0.01, 0.06, 0.09),
-        shallow: Vec3::new(0.2, 0.5, 0.55),
-        depth_fade: 30.0,
-        ..Default::default()
+        ..forms::lake(Vec3::ZERO, Vec2::splat(400.0))
     };
     wake_update(&mut g.scene, 0);
     Ok(())
@@ -296,13 +330,14 @@ pub fn wake_lake(g: &mut GfxScene) -> Result<(), String> {
 /// Half the width of `water-shallows`' slope across the frame (m).
 const SHALLOWS_HALF: f32 = 12.0;
 
-/// `water-shallows`: the physical water body (`Water.absorption` and
-/// `scattering`, Beer–Lambert) and the waves' caustics (`Water.caustics`)
-/// on a bounded sea. Clear sea water over a white seabed sloping from the
-/// waterline on the left to 20 m deep on the right, seen from 22 m above
-/// in the late morning: the light through it goes from the sand's own to
-/// turquoise to deep blue as the red, then the green, is absorbed on the
-/// way down and back, and the waves' caustics play over the shallows.
+/// `water-shallows`: the medium (the ocean's absorption and scattering:
+/// Beer–Lambert down to the bed and back, single scattering) and the
+/// waves' caustics on what lies under them, on a bounded sea. A light
+/// breeze's sea (4 m/s) over a white seabed sloping from the waterline on
+/// the left to 20 m deep on the right, seen from 22 m above in the late
+/// morning: the light through it goes from the sand's own to turquoise to
+/// deep blue as the red, then the green, is absorbed on the way down and
+/// back, and the waves' caustics play over the shallows.
 pub fn shallows(g: &mut GfxScene) -> Result<(), String> {
     let scene = &mut g.scene;
     clock(scene);
@@ -320,22 +355,12 @@ pub fn shallows(g: &mut GfxScene) -> Result<(), String> {
         white,
         Mat4::from_translation(Vec3::new(0.0, -10.0, 0.0)) * Mat4::from_rotation_z(-slope),
     );
-    // A light breeze's sea (4 m/s) over it, not endless: its waves focus
-    // the sun into caustics on the slope (the waves' own, og.Water.caustics).
-    scene.world.water.push(Water {
-        size: Vec2::splat(200.0),
-        segments: 256,
-        wind: Vec2::new(1.5, -3.7),
-        choppiness: 0.5,
-        caustics: 1.0,
-        foam_width: 0.0,
-        wave_strength: 0.0,
-        // Clear ocean water: pure water's absorption (Pope & Fry 1997 at
-        // about 650, 550 and 450 nm) and a little scattering by particles.
-        absorption: Vec3::new(0.34, 0.057, 0.0092),
-        scattering: Vec3::new(0.01, 0.015, 0.025),
-        ..Default::default()
-    });
+    let mut water = sea(Vec2::new(1.5, -3.7));
+    if let WaterForm::Sea(s) = &mut water.form {
+        s.endless = false;
+        s.size = Vec2::splat(200.0);
+    }
+    scene.world.water.push(water);
     scene.frame.camera = Camera {
         position: Vec3::new(0.0, 22.0, 0.5),
         target: Vec3::ZERO,
@@ -359,7 +384,7 @@ fn beach_height(x: f32, z: f32) -> f32 {
     ((BEACH_LINE + cove - z) / 20.0).max(-30.0)
 }
 
-/// The beach's seabed for a sea at y = 0, as og.Water.seabed builds it
+/// The beach's seabed for a sea at y = 0, as og.Sea.seabed builds it
 /// (og-runtime seabed.rs: the terrain's heights on its own grid).
 fn beach_shore() -> og_env::ocean::Shore {
     let n = BEACH_SAMPLES;
@@ -396,8 +421,8 @@ fn strand(scene: &mut RenderScene) {
 }
 
 /// The beach in `scene` (its terrain, sand and rock by slope) under the sea
-/// `water`, its seabed the beach's and its trains at full strength.
-fn beach(scene: &mut RenderScene, mut water: Water) {
+/// `water`, its seabed the beach's.
+fn beach(scene: &mut RenderScene, water: WaterBody) {
     use og_render::{Terrain, TerrainControl, TerrainData};
     use std::sync::Arc;
     let n = BEACH_SAMPLES;
@@ -423,22 +448,14 @@ fn beach(scene: &mut RenderScene, mut water: Water) {
         }),
         holes: None,
     });
-    let layers = crate::terrain_scenes::island_layers(scene);
+    let layers = crate::stage::island::island_layers(scene);
     scene.world.terrains.push(Terrain {
         layers,
         height_blend: 0.6,
         ..Terrain::new(handle)
     });
-    let field = std::sync::Arc::new(beach_shore());
-    let sea = og_env::ocean::Ocean::new(water.wind, water.swell, water.choppiness).expect("a sea");
-    water.shore = Some(og_render::WaterShore {
-        origin: field.origin,
-        trains: og_env::ocean::ShoreTrains::new(sea.significant_height(), 1.0, 0.0),
-        field,
-        foam: 1.0,
-    });
-    // A shore to foam at, and a bed to colour by.
-    water.foam_width = 0.35;
-    water.depth_fade = 6.0;
-    scene.world.water.push(water);
+    scene
+        .world
+        .water
+        .push(forms::with_shore(water, beach_shore()));
 }

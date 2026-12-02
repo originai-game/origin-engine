@@ -1,8 +1,8 @@
 //! What the 2D scenes are dressed with: painted pixel-art sprites, painted
-//! backdrops, runs of blocks, and the procedural tile and crate textures.
+//! backdrops, runs of blocks, and a worn stone floor tile.
 
-use crate::scenes::texture;
-use glam::{Vec2, Vec3};
+use crate::stage::textures::texture;
+use glam::Vec2;
 use og_render::{ColorSpace, RenderScene, Sprite, TextureHandle};
 
 /// The painted pixel-art sprite `sprites2d/{name}.png` (nearest
@@ -94,46 +94,8 @@ pub(super) fn blocks(
 pub(super) fn tile_texture(scene: &mut RenderScene) -> TextureHandle {
     scene.add_texture(texture(64, ColorSpace::Srgb, |u, v| {
         let edge = (u.min(1.0 - u).min(v).min(1.0 - v) * 16.0).min(1.0);
-        let n = crate::fx_scenes::fbm(u * 5.0, v * 5.0, 2);
+        let n = crate::stage::textures::fbm(u * 5.0, v * 5.0, 2);
         let c = (70.0 + 50.0 * n) * (0.6 + 0.4 * edge);
         [c as u8, (c * 0.95) as u8, (c * 0.9) as u8, 255]
-    }))
-}
-
-/// A wooden crate: a dark frame and cross brace over grained boards.
-pub(super) fn crate_texture(scene: &mut RenderScene) -> TextureHandle {
-    scene.add_texture(texture(64, ColorSpace::Srgb, |u, v| {
-        let border = u.min(1.0 - u).min(v).min(1.0 - v) < 0.1;
-        let diag = ((u - v).abs() < 0.08) || ((u + v - 1.0).abs() < 0.08);
-        let n = crate::fx_scenes::fbm(u * 3.0, v * 9.0, 4);
-        let (r, g, b) = if border || diag {
-            (120.0, 80.0, 40.0)
-        } else {
-            (170.0 + 40.0 * n, 120.0 + 30.0 * n, 60.0)
-        };
-        [r as u8, g as u8, b as u8, 255]
-    }))
-}
-
-/// [`crate_texture`]'s normal map (linear): the frame and the brace raised
-/// over the boards, bevelled at their edges, as a 2D game's tool bakes one
-/// from a height map.
-pub(super) fn crate_normals(scene: &mut RenderScene) -> TextureHandle {
-    // Height: the frame and brace at 1 falling to the boards' 0 over a
-    // bevel of 0.04 of the crate.
-    let height = |u: f32, v: f32| {
-        let border = u.min(1.0 - u).min(v).min(1.0 - v);
-        let diag = (u - v).abs().min((u + v - 1.0).abs()) / std::f32::consts::SQRT_2;
-        let rise = |d: f32, w: f32| (1.0 - ((d - w) / 0.04).clamp(0.0, 1.0)).clamp(0.0, 1.0);
-        rise(border, 0.1).max(rise(diag, 0.057))
-    };
-    scene.add_texture(texture(64, ColorSpace::Linear, |u, v| {
-        let e = 1.0 / 64.0;
-        let dx = height(u + e, v) - height(u - e, v);
-        // v runs down the image; the normal's y is up.
-        let dy = height(u, v - e) - height(u, v + e);
-        let n = Vec3::new(-dx * 4.0, -dy * 4.0, 1.0).normalize();
-        let enc = |c: f32| ((c * 0.5 + 0.5) * 255.0).round() as u8;
-        [enc(n.x), enc(n.y), enc(n.z), 255]
     }))
 }

@@ -160,7 +160,7 @@ pub(crate) struct TerrainState {
     /// The streamed terrains (load indices) a frame drew already: the first
     /// frame that draws one settles, as a capture does.
     pub drawn: BTreeSet<usize>,
-    /// The seabeds made from these terrains (og.Water.seabed), for the
+    /// The seabeds made from these terrains (og.Sea.seabed), for the
     /// tick and the frame.
     pub shores: crate::bind::seabed::Shores,
     /// The loaded instance sets (`instances.rs`), by handle index, and
@@ -168,7 +168,7 @@ pub(crate) struct TerrainState {
     pub instance_sets: Vec<std::sync::Arc<og_render::InstanceSet>>,
     pub instance_ids: BTreeMap<String, usize>,
     /// Generated terrains' rivers and lakes placed in the world
-    /// (og.Water.terrain), for the tick and the frame.
+    /// (og.TerrainWater), for the tick and the frame.
     pub waters: crate::bind::terrain_water::Placed,
     /// Each terrain's lakes' meshes in the scene, by load index.
     pub lake_meshes: Vec<(usize, Vec<og_render::MeshHandle>)>,

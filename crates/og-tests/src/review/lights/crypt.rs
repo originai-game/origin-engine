@@ -1,10 +1,10 @@
 //! A stone crypt lit through its door and windows and by lamps: light
 //! cookies, and a shadowed lamp in a glass box that casts no shadow.
 
-use crate::light_scenes::{glow, put, quad};
 use crate::registry::GfxScene;
-use crate::sky_scenes::physical_light_under;
 use crate::stage::kit;
+use crate::stage::light::physical_light_under;
+use crate::stage::mesh::{glow, put, quad};
 use glam::{Mat4, Quat, Vec3};
 use og_render::{
     Camera, ColorSpace, LightCookie, LightDesc, LightKind, Material, Mips, RenderScene,
@@ -201,15 +201,7 @@ const ROOF: f32 = 4.0;
 /// the hanging lamp and the column, and crates by the door. Outside, a
 /// meadow under hills. Lit by nothing: the scene lights it.
 fn crypt_room(scene: &mut RenderScene) {
-    let grass = kit::surface_tinted(scene, "grass", [0.86, 1.0, 0.72]);
-    let field = scene.add_mesh(kit::slab(
-        glam::Vec2::splat(-200.0),
-        glam::Vec2::splat(200.0),
-        0.0,
-        7.0,
-    ));
-    scene.add_instance(field, grass, Mat4::IDENTITY);
-    kit::hills(scene, None);
+    crate::stage::ground::meadow(scene, None, 0.0, None);
     let stone = kit::surface_tinted(scene, "stone", [0.92, 0.88, 0.82]);
     let flags = kit::surface_tinted(scene, "cobbles", [0.7, 0.68, 0.64]);
     let (half, t, h) = (4.0f32, 0.6f32, ROOF);
@@ -257,18 +249,8 @@ fn crypt_room(scene: &mut RenderScene) {
 /// A `width` × `height` sRGB texture of `f(x, y)`, unmipmapped (a
 /// cookie's texels are its pattern).
 fn texture(width: u32, height: u32, f: impl Fn(u32, u32) -> [u8; 3]) -> TextureData {
-    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-    for y in 0..height {
-        for x in 0..width {
-            let [r, g, b] = f(x, y);
-            rgba.extend([r, g, b, 255]);
-        }
-    }
     TextureData {
-        width,
-        height,
-        rgba,
-        color_space: ColorSpace::Srgb,
         mips: Mips::None,
+        ..crate::stage::textures::texels(width, height, ColorSpace::Srgb, f)
     }
 }

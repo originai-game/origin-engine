@@ -24,6 +24,7 @@ pub(super) struct PreGraphInputs<'a> {
     pub prev_joint_matrices: &'a [[[f32; 4]; 4]],
     pub terrain_draws: &'a [terrain::TerrainDraw],
     pub grass_frame: &'a grass::GrassFrame,
+    pub cover_frame: &'a crate::systems::cover::field::CoverFieldFrame,
     /// The frame's batches: which simulated surfaces it draws.
     pub batches: &'a [Batch],
 }
@@ -71,6 +72,7 @@ impl Renderer {
             prev_joint_matrices,
             terrain_draws,
             grass_frame,
+            cover_frame,
             batches,
         }: &PreGraphInputs<'_>,
     ) -> Vec<(String, std::ops::Range<u32>)> {
@@ -202,6 +204,13 @@ impl Renderer {
             // Every terrain level's corners, before every pass that draws them.
             FramePass::TerrainCorners => {
                 terrain::encode_corners(encoder, terrain_draws);
+                Vec::new()
+            }
+            // The cover field, before the blades and every pass that reads it.
+            FramePass::CoverField => {
+                self.world
+                    .cover_field
+                    .encode(encoder, cover_frame, terrain_draws);
                 Vec::new()
             }
             // The grass's blades, generated before every pass that draws them.

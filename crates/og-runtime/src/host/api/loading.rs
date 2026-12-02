@@ -137,7 +137,11 @@ pub fn og_render_apply_quality(world: u32, preset: String) -> Result<(), String>
     let q = og_render::RenderQuality::preset(row);
     let fields = json!({
         "quality": preset,
-        "rectShadows": q.rect_shadows,
+        "shadowFilter": match q.shadow_filter {
+            og_render::ShadowFilter::Hard => "hard",
+            og_render::ShadowFilter::Soft => "soft",
+            og_render::ShadowFilter::Contact => "contact",
+        },
         "bloomEnabled": q.bloom,
         "shadowedLights": q.shadowed_lights,
         "shadowCascades": q.shadow_cascades,
@@ -149,9 +153,14 @@ pub fn og_render_apply_quality(world: u32, preset: String) -> Result<(), String>
         "maxVfx": q.max_vfx,
         "maxVfxParticles": q.max_vfx_particles,
         "screenSpaceReflections": q.ssr,
+        "reflectionLayers": q.reflection_layers,
+        "reflectionSize": q.reflection_size,
         "contactShadows": q.contact_shadows,
         "ssrResolution": crate::present::extract::ao_resolution_setting(q.ssr_resolution),
         "ambientOcclusion": q.ambient_occlusion,
+        "screenSpaceGi": q.ssgi,
+        "giCascades": q.gi_cascades,
+        "giRays": q.gi_rays,
         "aoResolution": crate::present::extract::ao_resolution_setting(q.ao_resolution),
         "ssrStepScale": q.ssr_step_scale,
         "volumetricStepScale": q.volumetric_step_scale,
@@ -163,6 +172,8 @@ pub fn og_render_apply_quality(world: u32, preset: String) -> Result<(), String>
         "cloudDetail": q.cloud_detail,
         "airStepScale": q.air_step_scale,
         "terrainQuality": crate::present::extract::terrain_quality_setting(q.terrain),
+        "waterQuality": crate::present::extract::graphics_quality_setting(q.water),
+        "vegetationQuality": crate::present::extract::graphics_quality_setting(q.vegetation),
     });
     engine(world).and_then(|eng| {
         super::engine::write_resource_value(eng.id, "og.RenderSettings", &fields)?;

@@ -4,7 +4,7 @@
 
 use crate::registry::GfxScene;
 use crate::review::terrain::island::{MEADOW_EYE, View, camera_at, island_view};
-use crate::terrain_scenes::island_height;
+use crate::stage::island::island_height;
 use glam::Vec3;
 use og_render::{Background, DirectionalLight, Grass, GrassDraw};
 
@@ -23,7 +23,6 @@ pub fn grass(g: &mut GfxScene) -> Result<(), String> {
     scene.world.grass.push(GrassDraw {
         terrain: 0,
         grass: Grass {
-            cast_shadows: true,
             ..Default::default()
         },
     });

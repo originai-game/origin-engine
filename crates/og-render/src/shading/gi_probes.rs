@@ -28,9 +28,15 @@
 //! volumes' (`gi_common.wgsl`), so the lit pipelines gain no binding (their
 //! sixteen texture slots are full). `ambient_light` (frame.wgsl) blends
 //! them over the environment for every lit surface that reads it: meshes,
-//! terrain, grass, scattered copies, particles' lit look. Baked lightmaps,
-//! baked light volumes and realtime light volumes stay over them where a
-//! scene has them.
+//! terrain, grass, scattered copies, particles' lit look. Baked lightmaps
+//! and baked light volumes stay over them where a scene has them.
+//!
+//! Realtime light volumes ([`RealtimeLightVolume`]) are regions of the
+//! same field: a grid fixed in the world over each box, traced and blended
+//! by the same passes, gathered before the cascades so inside its box a
+//! region's probes win. They need no camera cascades: a scene with
+//! regions and no [`crate::PostEffects::gi_probes`] traces its regions
+//! alone.
 //!
 //! The cascades are [`COUNTS`] probes each, the first
 //! [`ProbeGlobalIllumination::spacing`] apart, each next one twice as far
@@ -72,6 +78,15 @@ impl Default for ProbeGlobalIllumination {
 
 /// The most cascades.
 pub const CASCADES: usize = 4;
+/// The most regions (realtime light volumes) a frame traces.
+pub const REGIONS: usize = crate::PROBE_VOLUMES;
+/// A region's most probes along an axis, and in all: a box that would
+/// take more is given a coarser spacing.
+const REGION_SIDE: i32 = 32;
+const REGION_PROBES: i32 = 4096;
+/// The region probes a frame updates, over every region: past it, each
+/// region updates a share of its probes a frame (a power of two).
+const REGION_BUDGET: u32 = 2048;
 /// How far ahead of the camera a cascade's centre lies, as a share of its
 /// extent along each axis ([`plan`]): looking along an axis, five of its
 /// sixteen cells, so the camera sits three to four cells in from the face
@@ -80,8 +95,9 @@ pub const CASCADES: usize = 4;
 const AHEAD: f32 = 0.3125;
 /// Each cascade's probes along x, y and z.
 pub const COUNTS: [u32; 3] = [16, 8, 16];
-/// The header rows after the light volumes' (`gi_common.wgsl`).
-pub(crate) const HEADER_ROWS: usize = 1 + 2 * CASCADES;
+/// The header rows after the light volumes' (`gi_common.wgsl`): two
+/// rows of counts and biases, then two per region and per cascade.
+pub(crate) const HEADER_ROWS: usize = 2 + 2 * (REGIONS + CASCADES);
 /// Where those rows start (`GI_HEADER_AT`).
 const HEADER_AT: usize = crate::lightmap::VOLUME_HEADER;
 /// A probe's vec4 (`GI_STRIDE`): its state, harmonics and 4-per-vec4 packed distance map.
@@ -106,16 +122,31 @@ const DEPTH_BLEND: f32 = 0.05;
 /// depth moments each retain less than 1% of their first sample, even in
 /// the slowest cascade. The adaptive long mean remains a stochastic
 /// estimate, not a guarantee of noise-free or fully converged transport.
-pub(crate) fn capture_frames(desc: &ProbeGlobalIllumination) -> u64 {
+pub(crate) fn capture_frames(
+    desc: &ProbeGlobalIllumination,
+    regions: &[RealtimeLightVolume],
+) -> u64 {
     let blend = (SHORT_BLEND * 0.5).min(DEPTH_BLEND);
     let updates = (0.01_f32.ln() / (1.0 - blend).ln()).ceil() as u64;
-    1 + updates * (1 << (desc.cascades.clamp(1, CASCADES as u32) - 1))
+    let cascades = 1u64 << (desc.cascades.clamp(1, CASCADES as u32) - 1);
+    1 + updates * cascades.max(region_period(regions) as u64)
+}
+
+/// The share of their probes the regions update a frame (one in this
+/// many): no more than [`REGION_BUDGET`] traced a frame over them all.
+fn region_period(regions: &[RealtimeLightVolume]) -> u32 {
+    let probes: i32 = regions
+        .iter()
+        .take(REGIONS)
+        .map(|r| r.grid().2.element_product())
+        .sum();
+    (probes as u32).div_ceil(REGION_BUDGET).next_power_of_two()
 }
 
 /// The parameters' stride: one per slice, at dynamic offsets.
 const PARAMS_STRIDE: u64 = 256;
-/// The slices a frame can hold (every cascade at once on a reset).
-const MAX_SLICES: usize = CASCADES;
+/// The slices a frame can hold: one per region and per cascade.
+const MAX_SLICES: usize = REGIONS + CASCADES;
 
 const _: () = assert!(STRIDE == 1 + 3 + DEPTH * DEPTH / 4);
 const _: () = assert!(HEADER_AT == 24, "GI_HEADER_AT in gi_common.wgsl");
@@ -125,12 +156,59 @@ const fn probes_per_cascade() -> usize {
     (COUNTS[0] * COUNTS[1] * COUNTS[2]) as usize
 }
 
-/// One cascade this frame: its first cell, spacing and first probe vec4.
+/// A box of the probe GI's probes fixed in the world (a realtime light
+/// volume, `og.RealtimeLightVolume`), traced and blended as the cascades
+/// are and gathered before them: inside its box its light wins over the
+/// cascades', the baked volumes' and the sky's, fading out over one
+/// probe spacing past its faces.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RealtimeLightVolume {
+    pub min: Vec3,
+    pub max: Vec3,
+    /// The most distance between neighbouring probes, in metres (a box
+    /// that would take more than 32 a side or 4096 in all is given a
+    /// coarser one).
+    pub spacing: f32,
+    /// Scales the light its probes take off the surfaces around them (1
+    /// physical); the sky's and emission are not scaled.
+    pub intensity: f32,
+}
+
+impl RealtimeLightVolume {
+    /// Its grid: the first cell, the spacing and the probes along each
+    /// axis, one cell past the box on every side (the fade).
+    fn grid(&self) -> (IVec3, f32, IVec3) {
+        let mut spacing = self.spacing.max(0.1);
+        loop {
+            let start = (self.min / spacing).floor().as_ivec3() - IVec3::ONE;
+            let end = (self.max.max(self.min) / spacing).ceil().as_ivec3() + IVec3::ONE;
+            let counts = end - start + IVec3::ONE;
+            if counts.max_element() <= REGION_SIDE && counts.element_product() <= REGION_PROBES {
+                return (start, spacing, counts);
+            }
+            spacing *= 1.25;
+        }
+    }
+}
+
+/// One entry of the field this frame (a region or a cascade): its first
+/// cell, spacing, probes along each axis, first probe vec4 and first
+/// probe (counting every entry's) and the scale on the light its probes
+/// take off surfaces.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Cascade {
     pub start: IVec3,
     pub spacing: f32,
+    pub counts: IVec3,
     pub first: usize,
+    pub probe: usize,
+    pub bounce: f32,
+}
+
+impl Cascade {
+    fn probes(&self) -> usize {
+        self.counts.element_product() as usize
+    }
 }
 
 /// The probes of a cascade one frame updates: those whose slot index is
@@ -145,9 +223,10 @@ pub(crate) struct Slice {
     pub first_ray: u32,
 }
 
-/// The cascades of `desc` for the camera at `eye` looking along unit
-/// `forward`, their probes from vec4 `region`, and the slices frame
-/// `frame` updates (`reset`: every probe of every cascade).
+/// The field's entries for `regions` and `desc`'s cascades (none: the
+/// regions alone) for the camera at `eye` looking along unit `forward`,
+/// their probes from vec4 `region` (the regions' first), and the slices
+/// frame `frame` updates (`reset`: every probe of every entry).
 ///
 /// Each cascade is centred [`AHEAD`] of its extent ahead of the eye,
 /// not on it: what the frame shows lies ahead, so a camera-centred grid
@@ -155,21 +234,34 @@ pub(crate) struct Slice {
 /// looks at from the next, twice as coarse cascade. A camera 8 m from a
 /// room's back wall lit it from 1.5 m probes instead of 0.75 m ones and
 /// lost a third of the red wall's bleed on the floor and walls beside it.
+/// The regions update a share of their probes a frame so that no more
+/// than [`REGION_BUDGET`] of theirs are traced.
 pub(crate) fn plan(
     desc: &ProbeGlobalIllumination,
+    regions: &[RealtimeLightVolume],
     eye: Vec3,
     forward: Vec3,
     region: usize,
     frame: u64,
     reset: bool,
 ) -> (Vec<Cascade>, Vec<Slice>) {
+    let n = desc.cascades.min(CASCADES as u32) as usize;
+    let mut cascades = Vec::with_capacity(REGIONS + n);
+    let mut probe = 0;
+    for r in regions.iter().take(REGIONS) {
+        let (start, spacing, counts) = r.grid();
+        cascades.push(Cascade {
+            start,
+            spacing,
+            counts,
+            first: region + probe * STRIDE,
+            probe,
+            bounce: r.intensity.max(0.0),
+        });
+        probe += counts.element_product() as usize;
+    }
+    let region_period = region_period(regions);
     let counts = IVec3::from_array(COUNTS.map(|c| c as i32));
-    let n = desc.cascades.clamp(1, CASCADES as u32) as usize;
-    let per = probes_per_cascade();
-    let rays = rays(desc);
-    let mut cascades = Vec::with_capacity(n);
-    let mut slices = Vec::with_capacity(n);
-    let mut first_ray = 0u32;
     for c in 0..n {
         let spacing = desc.spacing.max(0.05) * (1 << c) as f32;
         let ahead = forward * Vec3::from(COUNTS.map(|c| c as f32)) * (spacing * AHEAD);
@@ -177,13 +269,27 @@ pub(crate) fn plan(
         cascades.push(Cascade {
             start: centre - counts / 2,
             spacing,
-            first: region + c * per * STRIDE,
+            counts,
+            first: region + probe * STRIDE,
+            probe,
+            bounce: desc.intensity.max(0.0),
         });
-        let period = if reset { 1 } else { 1u32 << c };
+        probe += probes_per_cascade();
+    }
+    let rays = rays(desc);
+    let regions = cascades.len() - n;
+    let mut slices = Vec::with_capacity(cascades.len());
+    let mut first_ray = 0u32;
+    for (k, c) in cascades.iter().enumerate() {
+        let period = match () {
+            _ if reset => 1,
+            _ if k < regions => region_period,
+            _ => 1u32 << (k - regions),
+        };
         let phase = (frame % period as u64) as u32;
-        let probes = (per as u32 - phase).div_ceil(period);
+        let probes = (c.probes() as u32 - phase.min(c.probes() as u32)).div_ceil(period);
         slices.push(Slice {
-            cascade: c,
+            cascade: k,
             period,
             phase,
             probes,
@@ -198,31 +304,31 @@ fn rays(desc: &ProbeGlobalIllumination) -> u32 {
     desc.rays.clamp(32, 256)
 }
 
-/// The probe region's vec4 for `desc`.
-pub(crate) fn region_vec4s(desc: &ProbeGlobalIllumination) -> usize {
-    desc.cascades.clamp(1, CASCADES as u32) as usize * probes_per_cascade() * STRIDE
+/// The probe region's vec4 for `desc`'s cascades and `regions`.
+pub(crate) fn region_vec4s(
+    desc: &ProbeGlobalIllumination,
+    regions: &[RealtimeLightVolume],
+) -> usize {
+    let regions: usize = regions
+        .iter()
+        .take(REGIONS)
+        .map(|r| r.grid().2.element_product() as usize)
+        .sum();
+    (desc.cascades.min(CASCADES as u32) as usize * probes_per_cascade() + regions) * STRIDE
 }
 
-/// The header rows for `cascades` (none: off).
-pub(crate) fn header(desc: &ProbeGlobalIllumination, cascades: &[Cascade]) -> Vec<[f32; 4]> {
+/// The header rows for `cascades`, the first `regions` of them regions
+/// (none: off).
+pub(crate) fn header(cascades: &[Cascade], regions: usize) -> Vec<[f32; 4]> {
     let mut rows = vec![[0.0; 4]; HEADER_ROWS];
     if cascades.is_empty() {
         return rows;
     }
-    rows[0] = [
-        cascades.len() as f32,
-        desc.intensity.max(0.0),
-        NORMAL_BIAS,
-        VIEW_BIAS,
-    ];
+    rows[0] = [cascades.len() as f32, 0.0, NORMAL_BIAS, VIEW_BIAS];
+    rows[1] = [regions as f32, 0.0, 0.0, 0.0];
     for (c, k) in cascades.iter().enumerate() {
-        rows[1 + 2 * c] = k.start.as_vec3().extend(k.spacing).to_array();
-        rows[2 + 2 * c] = [
-            COUNTS[0] as f32,
-            COUNTS[1] as f32,
-            COUNTS[2] as f32,
-            k.first as f32,
-        ];
+        rows[2 + 2 * c] = k.start.as_vec3().extend(k.spacing).to_array();
+        rows[3 + 2 * c] = k.counts.as_vec3().extend(k.first as f32).to_array();
     }
     rows
 }
@@ -455,8 +561,9 @@ impl Grown {
 /// the probe sampling, the light tables, the trace.
 pub(crate) fn trace_source() -> String {
     format!(
-        "{}{}{}",
+        "{}{}{}{}",
         crate::FRAME_WGSL,
+        crate::SHADOW_SUN_WGSL,
         crate::clusters::wgsl(),
         wgsl!("gi_trace.wgsl")
     )
@@ -469,7 +576,7 @@ pub(crate) fn blend_source() -> String {
 
 /// The probe GI's GPU side.
 pub(crate) struct GiProbes {
-    /// The frame group's bindings the trace reads (0, 1, 3, 4, 6, 7, 8, 12),
+    /// The frame group's bindings the trace reads (0 to 4, 6, 7, 8, 12),
     /// visible to compute.
     pub frame_layout: wgpu::BindGroupLayout,
     trace_layout: wgpu::BindGroupLayout,
@@ -481,8 +588,10 @@ pub(crate) struct GiProbes {
     rays: Grown,
     estimator: Grown,
     scene: GiScene,
-    /// The settings the probes were traced with (another starts again).
+    /// The settings and regions the probes were traced with (others
+    /// start again).
     desc: Option<ProbeGlobalIllumination>,
+    regions: Vec<RealtimeLightVolume>,
     /// Frames traced since the last start.
     frame: u64,
     /// This frame's slices, to record.
@@ -503,7 +612,7 @@ pub(crate) struct GiProbes {
 type GiFrameBindKey = (
     wgpu::Buffer,
     wgpu::TextureView,
-    wgpu::TextureView,
+    wgpu::Sampler,
     wgpu::TextureView,
     wgpu::Buffer,
     wgpu::Buffer,
@@ -514,6 +623,7 @@ type GiFrameBindKey = (
 /// presentation checkpoint. The trace's scratch rays are overwritten.
 pub(crate) struct GiSave {
     desc: ProbeGlobalIllumination,
+    regions: Vec<RealtimeLightVolume>,
     frame: u64,
     gpu: GpuCopy,
 }
@@ -533,6 +643,7 @@ impl GiProbes {
     ) -> Option<GiSave> {
         Some(GiSave {
             desc: self.desc?,
+            regions: self.regions.clone(),
             frame: self.frame,
             gpu: GpuCopy::of(device, encoder, &[], &[probes, self.estimator.get()]),
         })
@@ -553,6 +664,7 @@ impl GiProbes {
             return false;
         }
         self.desc = Some(s.desc);
+        self.regions = s.regions.clone();
         self.frame = s.frame;
         true
     }
@@ -572,11 +684,6 @@ impl GiProbes {
             has_dynamic_offset: false,
             min_binding_size: None,
         };
-        let cube = wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-            view_dimension: wgpu::TextureViewDimension::Cube,
-            multisampled: false,
-        };
         let params = wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
             has_dynamic_offset: true,
@@ -593,9 +700,11 @@ impl GiProbes {
                         min_binding_size: None,
                     },
                 ),
-                crate::ShadowMap::cascade_layout_entry(1, compute),
-                entry(3, cube),
-                entry(4, cube),
+                crate::shadow_atlas::atlas_layout_entry(1, compute),
+                crate::shadow_atlas::compare_layout_entry(2, compute),
+                // The reflection atlas (reflection_atlas.rs): the sky a ray
+                // that hits nothing sees.
+                crate::reflection_atlas::layout_entry(3, compute),
                 entry(
                     6,
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
@@ -683,6 +792,7 @@ impl GiProbes {
             estimator: Grown::new("gi probes estimator"),
             scene: GiScene::default(),
             desc: None,
+            regions: Vec::new(),
             frame: 0,
             slices: Vec::new(),
             pending_params: Vec::new(),
@@ -714,19 +824,23 @@ impl GiProbes {
     /// [`GiProbes::write_header`] after the light volumes' rows).
     // A guarded entry into the engine's `render3d` module (wasm-modules.json).
     #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         scene: &crate::RenderScene,
         desc: ProbeGlobalIllumination,
+        regions: &[RealtimeLightVolume],
         region: usize,
     ) {
-        let reset = self.desc != Some(desc);
+        let regions = &regions[..regions.len().min(REGIONS)];
+        let reset = self.desc != Some(desc) || self.regions != regions;
         if reset {
             self.frame = 0;
         }
         self.desc = Some(desc);
+        self.regions = regions.to_vec();
         let eye = scene.frame.camera.position;
         let forward = (scene.frame.camera.target - eye).normalize_or_zero();
         let placed = placed(scene, &mut self.scene, eye);
@@ -767,9 +881,9 @@ impl GiProbes {
             );
             self.scene.tlas_dirty = false;
         }
-        let (cascades, slices) = plan(&desc, eye, forward, region, self.frame, reset);
+        let (cascades, slices) = plan(&desc, regions, eye, forward, region, self.frame, reset);
         let rays = rays(&desc);
-        let probes = cascades.len() * probes_per_cascade();
+        let probes: usize = cascades.iter().map(Cascade::probes).sum();
         // A reset traces every probe at once.
         self.rays.fit(device, (probes * rays as usize * 16) as u64);
         self.estimator.fit(
@@ -778,8 +892,9 @@ impl GiProbes {
         );
         let r = rotation(self.frame);
         let reach = cascades
-            .last()
-            .map_or(0.0, |c| c.spacing * COUNTS[0] as f32);
+            .iter()
+            .map(|c| c.spacing * c.counts.max_element() as f32)
+            .fold(0.0, f32::max);
         let mut bytes = vec![0u8; PARAMS_STRIDE as usize * slices.len()];
         for (k, s) in slices.iter().enumerate() {
             let c = &cascades[s.cascade];
@@ -790,18 +905,13 @@ impl GiProbes {
                     r.z_axis.extend(0.0).to_array(),
                 ],
                 grid0: c.start.as_vec3().extend(c.spacing).to_array(),
-                grid1: [
-                    COUNTS[0] as f32,
-                    COUNTS[1] as f32,
-                    COUNTS[2] as f32,
-                    c.first as f32,
-                ],
+                grid1: c.counts.as_vec3().extend(c.first as f32).to_array(),
                 slice: [s.period, s.phase, s.probes, rays],
                 trace: [
                     f32::from_bits(self.scene.root as u32),
                     self.scene.instances as f32,
-                    desc.intensity.max(0.0),
-                    // Far enough to leave the coarsest cascade.
+                    c.bounce,
+                    // Far enough to leave the largest entry.
                     2.0 * reach,
                 ],
                 blend: [
@@ -813,7 +923,7 @@ impl GiProbes {
                 misc: [
                     (self.frame % (1 << 24)) as u32,
                     s.first_ray,
-                    (s.cascade * probes_per_cascade() * RADIANCE_TEXELS * ESTIMATOR_WORDS) as u32,
+                    (c.probe * RADIANCE_TEXELS * ESTIMATOR_WORDS) as u32,
                     0,
                 ],
             };
@@ -822,7 +932,7 @@ impl GiProbes {
         }
         self.pending_params = bytes;
         self.slices = slices;
-        self.header = header(&desc, &cascades);
+        self.header = header(&cascades, regions.len());
         self.frame += 1;
     }
 
@@ -865,8 +975,8 @@ impl GiProbes {
     }
 
     /// Records this frame's trace and blend, caching the frame bind group
-    /// over the frame uniform, cascades, IBL cubes, light tables, probe
-    /// buffer and the clouds' shadow.
+    /// over the frame uniform, the shadow atlas, the reflection atlas, light
+    /// tables, probe buffer and the clouds' shadow.
     // A guarded entry into the engine's `render3d` module (wasm-modules.json).
     #[allow(clippy::too_many_arguments)]
     #[inline(never)]
@@ -875,10 +985,8 @@ impl GiProbes {
         device: &wgpu::Device,
         encoder: &mut crate::Encoder,
         frame_buffer: &wgpu::Buffer,
-        cascades: &wgpu::TextureView,
-        irradiance: &wgpu::TextureView,
-        prefiltered: &wgpu::TextureView,
-        ibl_sampler: &wgpu::Sampler,
+        (atlas, compare): (&wgpu::TextureView, &wgpu::Sampler),
+        (reflections, ibl_sampler): (&wgpu::TextureView, &wgpu::Sampler),
         light_tables: &wgpu::Buffer,
         probes: &wgpu::Buffer,
         cloud_shadow: &wgpu::TextureView,
@@ -887,9 +995,9 @@ impl GiProbes {
         let frame = frame_cache.get_or_insert_with(
             (
                 frame_buffer.clone(),
-                cascades.clone(),
-                irradiance.clone(),
-                prefiltered.clone(),
+                atlas.clone(),
+                compare.clone(),
+                reflections.clone(),
                 light_tables.clone(),
                 probes.clone(),
                 cloud_shadow.clone(),
@@ -901,9 +1009,9 @@ impl GiProbes {
                     &self.frame_layout,
                     &[
                         (0, frame_buffer.as_entire_binding()),
-                        (1, wgpu::BindingResource::TextureView(cascades)),
-                        (3, wgpu::BindingResource::TextureView(irradiance)),
-                        (4, wgpu::BindingResource::TextureView(prefiltered)),
+                        (1, wgpu::BindingResource::TextureView(atlas)),
+                        (2, wgpu::BindingResource::Sampler(compare)),
+                        (3, wgpu::BindingResource::TextureView(reflections)),
                         (6, wgpu::BindingResource::Sampler(ibl_sampler)),
                         (7, light_tables.as_entire_binding()),
                         (8, probes.as_entire_binding()),
@@ -958,7 +1066,8 @@ impl GiProbes {
             encoder.clear_buffer(
                 probes,
                 (crate::lightmap::PROBE_CAPACITY * 16) as u64,
-                self.desc.map(|d| (region_vec4s(&d) * 16) as u64),
+                self.desc
+                    .map(|d| (region_vec4s(&d, &self.regions) * 16) as u64),
             );
         }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {

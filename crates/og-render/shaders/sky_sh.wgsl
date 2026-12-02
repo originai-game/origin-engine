@@ -1,0 +1,32 @@
+// The sky's light on a surface (ibl.rs `fs_sky_sh`, sky_sh.rs): the
+// environment's irradiance over π as order-2 spherical harmonics, rgb in
+// nine rows of probe_data's header from SKY_SH_AT (the standard real
+// basis, z up, as the cook writes an environment map's), projected from
+// the sky on the GPU or turned from the map's own, and copied there each
+// frame. Before the environment's intensity (frame.params.x). Every lit
+// pipeline binds probe_data already: the sky's light takes no texture.
+const SKY_SH_AT: u32 = 52u;
+
+fn sky_sh(k: u32) -> vec3<f32> {
+  return probe_data.v[SKY_SH_AT + k].rgb;
+}
+
+// The sky's irradiance over π on a surface facing unit `n`.
+fn sky_irradiance(n: vec3<f32>) -> vec3<f32> {
+  var e = sky_sh(0u) * 0.282095;
+  e += sky_sh(1u) * (0.488603 * n.y);
+  e += sky_sh(2u) * (0.488603 * n.z);
+  e += sky_sh(3u) * (0.488603 * n.x);
+  e += sky_sh(4u) * (1.092548 * n.x * n.y);
+  e += sky_sh(5u) * (1.092548 * n.y * n.z);
+  e += sky_sh(6u) * (0.315392 * (3.0 * n.z * n.z - 1.0));
+  e += sky_sh(7u) * (1.092548 * n.x * n.z);
+  e += sky_sh(8u) * (0.546274 * (n.x * n.x - n.y * n.y));
+  return max(e, vec3<f32>(0.0));
+}
+
+// The mean over every direction of the sky's irradiance over π, which is
+// its mean radiance: the harmonics' even term alone.
+fn sky_mean() -> vec3<f32> {
+  return max(sky_sh(0u) * 0.282095, vec3<f32>(0.0));
+}

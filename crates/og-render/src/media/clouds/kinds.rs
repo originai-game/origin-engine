@@ -111,16 +111,17 @@ impl CloudKind {
                 erode: [0.6, 0.9, 0.9, 2.0],
                 more: [0.4, 0.25, 0.0, 0.3],
             },
-            // (A sheet's relief is its tops' erosion: the profile falls
-            // from the widest height all the way up (power 1) and the
-            // noise erodes nearly all of it, so the billows stand some
-            // 80 m out of a sheet 450 m deep.)
+            // (A sheet's relief is its tops' erosion and its waves: the
+            // profile falls from the widest height all the way up (power
+            // 1) and the noise erodes nearly all of it, so the billows
+            // stand some 80 m out of a sheet 450 m deep, on swells across
+            // the wind a quarter of its depth.)
             CloudKind::Stratus => KindShape {
                 shape: [0.0, 450.0, 0.6, 0.35],
                 dome: [1.0, 0.3, 0.3, 0.0],
                 place: [0.6, 0.0, 0.0, 0.4],
                 erode: [0.6, 0.9, 0.8, 1.0],
-                more: [0.6, 0.35, 0.0, 0.0],
+                more: [0.6, 0.6, 0.0, 0.0],
             },
             CloudKind::Nimbostratus => KindShape {
                 shape: [0.0, 3000.0, 0.3, 0.4],
@@ -129,11 +130,15 @@ impl CloudKind {
                 erode: [0.6, 0.6, 1.2, 0.5],
                 more: [0.9, 0.0, 0.0, 0.2],
             },
+            // (A tower's crown rounds over its top third and its billows
+            // bulge its sides by up to a kilometre: by a power of 5 and an
+            // edge of a quarter, it stood as an upright prism the billows
+            // only roughened.)
             CloudKind::Cumulonimbus => KindShape {
                 shape: [0.0, 11000.0, 0.25, 0.04],
-                dome: [5.0, 0.1, 0.5, 1.4],
+                dome: [3.0, 0.1, 0.5, 1.4],
                 place: [0.4, 0.0, 0.0, 0.6],
-                erode: [0.25, 1.0, 1.4, 0.5],
+                erode: [0.4, 1.0, 1.4, 0.5],
                 more: [0.2, 0.0, 0.0, 0.3],
             },
             CloudKind::Altocumulus => KindShape {

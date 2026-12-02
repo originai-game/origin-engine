@@ -64,13 +64,6 @@ pub(super) struct FieldSpectrum {
     pub lambda: f64,
 }
 
-impl FieldSpectrum {
-    /// The mean square slope (both axes) of all its cascades.
-    pub fn slope_variance(&self) -> f64 {
-        self.cascades.iter().map(|c| c.slope_variance).sum()
-    }
-}
-
 /// The horizontal displacement's scale for a sea of `choppiness` at wind
 /// `speed` (m/s): 1 at 0.6 the most that keeps all but a gale's steepest
 /// short crests from folding, sharper as the wind rises (blue-water's

@@ -1,0 +1,285 @@
+//! A field's chunks as the GPU holds them: the pool of their blades in
+//! pages, their rank tables, and the buffers the fill, the draws'
+//! arguments and the draws bind.
+
+use super::*;
+use std::collections::BTreeMap;
+
+/// A chunk held in the pool.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Chunk {
+    /// The level it was filled at ([`plan::level_of`]).
+    pub(super) level: u32,
+    /// Its pages: the first and how many.
+    pub(super) first_page: u32,
+    pub(super) pages: u32,
+    /// Its rank table.
+    pub(super) table: u32,
+    /// The terrain's level-0 tiles under it as the GPU held them when it
+    /// was filled.
+    pub(super) tiles: u64,
+    /// The last frame it was drawn.
+    pub(super) seen: u64,
+}
+
+/// Where the pool lives: a storage buffer the vertex stage reads, or a
+/// data texture.
+pub(super) enum Pool {
+    Buffer(wgpu::Buffer),
+    Texture(crate::gpu::data_texture::DataTexture),
+}
+
+impl Pool {
+    fn binding(&self) -> wgpu::BindingResource<'_> {
+        match self {
+            Pool::Buffer(b) => b.as_entire_binding(),
+            Pool::Texture(t) => wgpu::BindingResource::TextureView(&t.view),
+        }
+    }
+}
+
+/// A field's chunks and buffers.
+pub(super) struct FieldCache {
+    /// What its chunks were filled from ([`fill_key`]).
+    pub(super) key: u64,
+    pub(super) chunks: BTreeMap<[u32; 2], Chunk>,
+    /// Which pages hold a chunk's blades.
+    pub(super) used: Vec<bool>,
+    pub(super) free_tables: Vec<u32>,
+    /// The share of the table's blades the plan keeps (a power of two):
+    /// below 1 when the pool cannot hold the view at full density.
+    pub(super) density: f32,
+    pub(super) frame: u64,
+    pub(super) fill_uniform: wgpu::Buffer,
+    /// The placement kernel's job (og-cover): the field's rule on its terrain.
+    pub(super) job: wgpu::Buffer,
+    pub(super) draw_uniform: wgpu::Buffer,
+    pub(super) args_uniform: wgpu::Buffer,
+    pub(super) work: wgpu::Buffer,
+    /// Slices the scratch, the work and the slices' counts hold.
+    pub(super) slice_cap: u32,
+    pub(super) records: wgpu::Buffer,
+    pub(super) draws_in: wgpu::Buffer,
+    pub(super) args: wgpu::Buffer,
+    pub(super) fill_group: wgpu::BindGroup,
+    pub(super) args_group: wgpu::BindGroup,
+    pub(super) draw_group: wgpu::BindGroup,
+}
+
+impl FieldCache {
+    /// Pages the pool holds.
+    pub(super) fn pages(&self) -> u32 {
+        self.used.len() as u32
+    }
+
+    /// Forgets every chunk.
+    pub(super) fn flush(&mut self) {
+        self.chunks.clear();
+        self.used.fill(false);
+        self.free_tables = (0..MAX_CHUNKS).rev().collect();
+    }
+
+    /// Frees chunk `at`'s pages and table.
+    pub(super) fn evict(&mut self, at: [u32; 2]) {
+        if let Some(c) = self.chunks.remove(&at) {
+            self.used[c.first_page as usize..(c.first_page + c.pages) as usize].fill(false);
+            self.free_tables.push(c.table);
+        }
+    }
+
+    /// The first run of `pages` free pages, taken.
+    pub(super) fn take_pages(&mut self, pages: u32) -> Option<u32> {
+        let n = pages as usize;
+        let mut run = 0;
+        for i in 0..self.used.len() {
+            run = if self.used[i] { 0 } else { run + 1 };
+            if run == n {
+                let first = i + 1 - n;
+                self.used[first..=i].fill(true);
+                return Some(first as u32);
+            }
+        }
+        None
+    }
+}
+
+/// What a field's fill reads, hashed: a change refills every chunk.
+pub(super) fn fill_key(parts: &[&[u8]]) -> u64 {
+    let mut h = og_core::hash::GOLDEN64;
+    for p in parts {
+        for c in p.chunks(8) {
+            let mut w = [0u8; 8];
+            w[..c.len()].copy_from_slice(c);
+            h = og_core::hash::mix64(h ^ u64::from_le_bytes(w));
+        }
+        h = og_core::hash::mix64(h ^ p.len() as u64);
+    }
+    h
+}
+
+impl GrassRenderer {
+    /// Field `slot`'s cache, made (again, empty) when it lacks one or its
+    /// pool holds fewer than `pages` pages or its work fewer than `slices`
+    /// slices.
+    pub(super) fn field_cache(
+        &mut self,
+        device: &wgpu::Device,
+        slot: usize,
+        pages: u32,
+        slices: u32,
+    ) -> &mut FieldCache {
+        let fits = self
+            .fields
+            .get(slot)
+            .is_some_and(|f| f.pages() >= pages && f.slice_cap >= slices);
+        if !fits {
+            let (old_pages, old_slices) = self
+                .fields
+                .get(slot)
+                .map_or((0, 0), |f| (f.pages(), f.slice_cap));
+            let pages = pages
+                .max(old_pages)
+                .next_power_of_two()
+                .clamp(16, POOL_BLADES / PAGE);
+            let slices = slices
+                .max(old_slices)
+                .next_power_of_two()
+                .clamp(64, FILL_SLICES);
+            let f = self.make_cache(device, pages, slices);
+            if slot < self.fields.len() {
+                self.fields[slot] = f;
+            } else {
+                self.fields.push(f);
+            }
+        }
+        &mut self.fields[slot]
+    }
+
+    fn make_cache(&self, device: &wgpu::Device, pages: u32, slice_cap: u32) -> FieldCache {
+        let make = |label, size: u64, usage| {
+            crate::traffic::create_buffer(
+                device,
+                &wgpu::BufferDescriptor {
+                    label: Some(label),
+                    size,
+                    usage,
+                    mapped_at_creation: false,
+                },
+            )
+        };
+        let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let uniform = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
+        let fill_uniform = make("grass fill", std::mem::size_of::<FillGpu>() as u64, uniform);
+        let draw_uniform = make("grass", std::mem::size_of::<DrawGpu>() as u64, uniform);
+        let job = make(
+            "grass job",
+            std::mem::size_of::<og_cover::gpu::JobGpu>() as u64,
+            storage,
+        );
+        let args_uniform = make("grass args", 16, uniform);
+        // Two words a job (a slice's at most) and one a slice.
+        let work = make("grass work", u64::from(slice_cap) * 3 * 16, storage);
+        let scratch = make(
+            "grass scratch",
+            u64::from(slice_cap) * u64::from(SLICE) * 16,
+            wgpu::BufferUsages::STORAGE,
+        );
+        let tally = make(
+            "grass tally",
+            (u64::from(MAX_CHUNKS * BUCKETS) + u64::from(slice_cap)) * 4,
+            wgpu::BufferUsages::STORAGE,
+        );
+        let blades = pages * PAGE;
+        let pool = if self.vertex_storage {
+            Pool::Buffer(make(
+                "grass pool",
+                u64::from(blades) * 16,
+                wgpu::BufferUsages::STORAGE,
+            ))
+        } else {
+            Pool::Texture(crate::gpu::data_texture::DataTexture::new(
+                device,
+                "grass pool",
+                wgpu::TextureFormat::Rgba32Uint,
+                blades,
+                wgpu::TextureUsages::STORAGE_BINDING,
+            ))
+        };
+        let records = make("grass records", u64::from(MAX_DRAWS) * 16, uniform);
+        let draws_in = make("grass draws", u64::from(MAX_DRAWS) * 16, storage);
+        let args = make(
+            "grass args",
+            u64::from(MAX_DRAWS) * 20,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT,
+        );
+        let group = |label, layout, entries: &[wgpu::BindingResource]| {
+            let entries: Vec<_> = entries
+                .iter()
+                .enumerate()
+                .map(|(i, r)| wgpu::BindGroupEntry {
+                    binding: i as u32,
+                    resource: r.clone(),
+                })
+                .collect();
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout,
+                entries: &entries,
+            })
+        };
+        let fill_group = group(
+            "grass fill",
+            &self.fill_layout,
+            &[
+                fill_uniform.as_entire_binding(),
+                self.tile.as_entire_binding(),
+                work.as_entire_binding(),
+                scratch.as_entire_binding(),
+                tally.as_entire_binding(),
+                pool.binding(),
+                job.as_entire_binding(),
+            ],
+        );
+        let args_group = group(
+            "grass args",
+            &self.args_layout,
+            &[
+                args_uniform.as_entire_binding(),
+                draws_in.as_entire_binding(),
+                tally.as_entire_binding(),
+                args.as_entire_binding(),
+            ],
+        );
+        let draw_group = group(
+            "grass",
+            &self.draw_layout,
+            &[
+                draw_uniform.as_entire_binding(),
+                pool.binding(),
+                records.as_entire_binding(),
+                wgpu::BindingResource::TextureView(&self.wind_field),
+                wgpu::BindingResource::TextureView(&self.trample),
+            ],
+        );
+        FieldCache {
+            key: 0,
+            chunks: BTreeMap::new(),
+            used: vec![false; pages as usize],
+            free_tables: (0..MAX_CHUNKS).rev().collect(),
+            density: 1.0,
+            frame: 0,
+            fill_uniform,
+            job,
+            draw_uniform,
+            args_uniform,
+            work,
+            slice_cap,
+            records,
+            draws_in,
+            args,
+            fill_group,
+            args_group,
+            draw_group,
+        }
+    }
+}

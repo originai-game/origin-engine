@@ -47,13 +47,14 @@ const CHANGE = WEATHER_SECONDS / KINDS[2].intensity;
 const FOUL = ["rain", "storm", "fog", "snow"] as const;
 const SHEET = { rain: "nimbostratus", storm: "cumulonimbus", fog: "stratus", snow: "nimbostratus" } as const;
 
-// What each weather does to the sky, the air and the sea.
+// What each weather does to the sky, the air and the sea (`sea` its wind in
+// m/s, `swell` its swell's height in metres).
 const AIR = [
-  /* clear */ { cover: 0.28, cloud: 0.03, grey: 1, haze: 0.00005, mist: 0.00015, veil: 0.08, wind: 4, sea: 6.5, swell: 1.2, chop: 0.55, lightning: 0, warmth: 0, colour: 0 },
-  /* rain  */ { cover: 0.62, cloud: 0.05, grey: 0.62, haze: 0.0016, mist: 0.012, veil: 0.2, wind: 6.5, sea: 9, swell: 1.5, chop: 0.7, lightning: 0, warmth: -0.22, colour: -0.12 },
-  /* storm */ { cover: 0.72, cloud: 0.08, grey: 0.36, haze: 0.003, mist: 0.02, veil: 0.25, wind: 11, sea: 14, swell: 2, chop: 0.85, lightning: 30, warmth: -0.34, colour: -0.2 },
-  /* fog   */ { cover: 0.7, cloud: 0.03, grey: 0.86, haze: 0.011, mist: 0.05, veil: 1, wind: 1.5, sea: 4, swell: 0.7, chop: 0.45, lightning: 0, warmth: -0.12, colour: -0.16 },
-  /* snow  */ { cover: 0.64, cloud: 0.045, grey: 0.82, haze: 0.003, mist: 0.01, veil: 0.3, wind: 3, sea: 6, swell: 0.9, chop: 0.55, lightning: 0, warmth: -0.14, colour: -0.14 },
+  /* clear */ { cover: 0.28, cloud: 0.03, grey: 1, haze: 0.00005, mist: 0.00015, veil: 0.08, wind: 4, sea: 6.5, swell: 1.2, lightning: 0, warmth: 0, colour: 0 },
+  /* rain  */ { cover: 0.62, cloud: 0.05, grey: 0.62, haze: 0.0016, mist: 0.012, veil: 0.2, wind: 6.5, sea: 9, swell: 1.5, lightning: 0, warmth: -0.22, colour: -0.12 },
+  /* storm */ { cover: 0.72, cloud: 0.08, grey: 0.36, haze: 0.003, mist: 0.02, veil: 0.25, wind: 11, sea: 14, swell: 2, lightning: 30, warmth: -0.34, colour: -0.2 },
+  /* fog   */ { cover: 0.7, cloud: 0.03, grey: 0.86, haze: 0.011, mist: 0.05, veil: 1, wind: 1.5, sea: 4, swell: 0.7, lightning: 0, warmth: -0.12, colour: -0.16 },
+  /* snow  */ { cover: 0.64, cloud: 0.045, grey: 0.82, haze: 0.003, mist: 0.01, veil: 0.3, wind: 3, sea: 6, swell: 0.9, lightning: 0, warmth: -0.14, colour: -0.14 },
 ] as const satisfies readonly Table[];
 
 // What each season does to the land. `melt` is metres of lying snow lost a
@@ -115,13 +116,13 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 function dress(world: World, weights: readonly number[]): void {
   const year = blend(YEAR, weights);
   const ground = world.find("coast");
-  if (ground !== null) must(world.set(ground, og.Grass, { tipColor: year.tip, baseColor: year.base, dryColor: year.dry, dryness: year.dryness, height: year.height }));
+  if (ground !== null) must(world.set(ground, og.CoverBlades, { tipColor: year.tip, baseColor: year.base, dryColor: year.dry, dryness: year.dryness, height: year.height }));
   const terrain = must(og.terrain.load(world, "base/terrain/coast"));
   // The turf layer as content/terrain/coast.ts has it, in the season's colour.
   must(og.terrain.setLayer(world, terrain.data, 0, { color: year.turf, roughness: 0.95, tile: 7, antiTiling: 0.7, macroTint: 0.6, macroRelief: 0.6 }));
   const grow = (name: string, size: number) => {
     const e = world.find(name);
-    if (e !== null) must(world.set(e, og.TerrainScatter, { minScale: 0.8 * size, maxScale: 1.25 * size }));
+    if (e !== null) must(world.set(e, og.GroundCover, { minScale: 0.8 * size, maxScale: 1.25 * size }));
   };
   grow("plume-grass", year.plumes);
   for (const flower of ["oxeye", "buttercup", "foxglove"]) grow(flower, year.flowers);
@@ -151,7 +152,7 @@ export function buildClimate(world: World): void {
 }
 
 export const Seasons = defineSystem("Seasons", {
-  writes: [Climate, og.Clouds, og.Fog, og.Wind, og.Weather, og.WeatherState, og.DayNight, og.RenderSettings, og.PostEffects, og.Water, og.Grass, og.TerrainScatter, og.Model],
+  writes: [Climate, og.Clouds, og.Fog, og.Wind, og.Weather, og.WeatherState, og.DayNight, og.RenderSettings, og.PostEffects, og.Sea, og.CoverBlades, og.GroundCover, og.Model],
 }, (_q, time, world) => {
   const climate = must(world.resource(Climate));
   if (og.input.isActionJustPressed(world, "weather")) {
@@ -205,7 +206,7 @@ export const Seasons = defineSystem("Seasons", {
   must(world.resource(og.Wind)).speed = air.wind;
   must(world.resource(og.WeatherState)).lightning = air.lightning;
   const sea = world.find("sea");
-  if (sea !== null) must(world.set(sea, og.Water, { wind: { x: -0.894 * air.sea, y: 0.447 * air.sea }, swell: air.swell, choppiness: air.chop }));
+  if (sea !== null) must(world.set(sea, og.Sea, { wind: { x: -0.894 * air.sea, y: 0.447 * air.sea }, swellHeight: air.swell }));
 
   must(world.resource(og.DayNight)).start = climate.hour;
   // How far into the night the hour is: the exposure is held down, so a

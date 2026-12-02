@@ -1,9 +1,10 @@
 //! Bloom and the tone curves: the high street on a festival night, five
 //! paper lanterns in saturated colours hung across it.
 
-use crate::lighting_scenes::{high_street, light_lanterns, night, wares};
 use crate::registry::GfxScene;
 use crate::stage::kit;
+use crate::stage::light::night;
+use crate::stage::square::{high_street, light_lanterns, wares};
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_render::{
     Camera, LightDesc, LightKind, Material, RenderScene, ScreenBlur, ScreenBlurKind, Tonemap,

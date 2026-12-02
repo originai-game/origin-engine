@@ -115,6 +115,10 @@ impl GroundGpu for TerrainRenderer {
         let d = self.datas.get(data)?.as_ref()?;
         Some((d.layout.size, d.range))
     }
+
+    fn layout_of(&self, data: usize) -> Option<crate::terrain_tiles::TerrainLayout> {
+        Some(self.datas.get(data)?.as_ref()?.layout)
+    }
 }
 
 impl GroundDraw for TerrainDraw {

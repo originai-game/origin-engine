@@ -66,19 +66,12 @@ fn meshlet_corner(vi: u32, ii: u32) -> MeshletCorner {
   return r;
 }
 
-// As `vs_lean`: the position alone (casters drawn with `fs_lean`).
+// As `vs_lean`: the position alone (casters with no fragment stage).
 @vertex
-fn vs_meshlet_lean(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> LeanVsOut {
+fn vs_meshlet_lean(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> @builtin(position) vec4<f32> {
   let p = meshlet_corner(vi, ii);
-  var o: LeanVsOut;
-  if (!p.ok) {
-    o.clip = vec4<f32>(0.0);
-    return o;
-  }
-  let world = p.model * vec4<f32>(p.position, 1.0);
-  o.clip = shadow_project(world, mul_point(shadow_pass.view_proj, world));
-  o.world = world.xyz;
-  return o;
+  if (!p.ok) { return vec4<f32>(0.0); }
+  return mul_point(shadow_pass.view_proj, p.model * vec4<f32>(p.position, 1.0));
 }
 
 // As `vs`: the whole vertex, for the alpha-tested and dissolving casters

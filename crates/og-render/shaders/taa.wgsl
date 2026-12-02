@@ -281,8 +281,8 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   let fallback = select(cur4, spatial / max(spatial_w, 1e-5), upscale && spatial_w > 0.0);
 
   // Motion: camera reprojection through depth, or prepass velocity where the
-  // prepass surface matches the final hardware depth (rejecting seabed/opaque
-  // velocity behind water surfaces that wrote hardware depth in Main).
+  // prepass surface matches the final hardware depth (rejecting the velocity
+  // of what lies behind a surface the main pass drew in front of it).
   let here = in.pos.xy / out_size;
   let reprojected = camera_reprojection(at, size, center_depth);
   var motion = reprojected.xy;
@@ -393,7 +393,7 @@ fn hw_view_depth(device_depth: f32) -> f32 {
 }
 
 // Whether the prepass surface at `q` matches the final hardware depth `hw_d`
-// (rejecting seabed/background prepass velocity under a foreground water surface).
+// (rejecting the prepass's velocity under a surface it does not hold: a blended one in front).
 fn prepass_matches_hw(q: vec2<i32>, hw_d: f32) -> bool {
   let pd = textureLoad(view_depth_tex, q, 0).r;
   if (is_sky_depth(pd)) { return false; }

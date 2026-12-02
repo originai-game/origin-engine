@@ -15,13 +15,6 @@ pub(super) struct PlanCx<'a> {
     pub(super) prepass: bool,
     /// Contact shadows write layer one of the screen-effects array.
     pub(super) contact: bool,
-    /// The prepass depth with the water's surfaces in front (`front-depth`;
-    /// water.rs `draw_ao_depth`), which the prepass pass writes after its
-    /// own targets: the AO reads it when the water darkens
-    /// (`GraphConfig::water_ao`), the volumetric fog's apply in the main
-    /// pass when the fog is over water (`GraphConfig::water_fog`), the
-    /// clouds' and the air's (aerial.rs) apply over a frame with water.
-    pub(super) front_depth: bool,
     /// The passes after the tonemap ([`chain_passes`]).
     pub(super) chain: Vec<FramePass>,
     pub(super) names: LitNames,
@@ -58,20 +51,6 @@ impl<'a> PlanCx<'a> {
             gi_copy: (cfg.gi || cfg.ssr) && !cfg.taa,
             prepass,
             contact,
-            front_depth: prepass
-                && ((cfg.water_ao && has(FramePass::Ao))
-                    || cfg.water_fog
-                    || (cfg.water && (has(FramePass::Clouds) || has(FramePass::Aerial)))
-                    || (cfg.scene_water
-                        && (has(FramePass::DepthRange(0))
-                            || has(FramePass::DepthBands)
-                            || has(FramePass::FogOfWar)
-                            || has(FramePass::DofCoc)
-                            || has(FramePass::MotionBlur)
-                            || has(FramePass::Paint)
-                            || has(FramePass::Watercolor)
-                            || has(FramePass::Lines)
-                            || has(FramePass::Quantize)))),
             chain: chain_passes(passes),
             aa: names.aa.unwrap_or("history-write"),
             after_dof: names.after_dof.unwrap_or("history-write"),

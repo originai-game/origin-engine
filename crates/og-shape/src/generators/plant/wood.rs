@@ -54,7 +54,10 @@ pub(super) fn wood(
         }
         // A branch's foot is sunk into its parent and flared at the
         // collar, except a continuation from its parent's end ring.
-        Some((_, parent_radius)) if parent_end.is_none_or(|e| e.distance(o) > 1e-9) => {
+        // (A twig too thin to show a collar is left as it is.)
+        Some((_, parent_radius))
+            if r > 0.015 && parent_end.is_none_or(|e| e.distance(o) > 1e-9) =>
+        {
             rings[0].2 = r * 1.25;
             rings.insert(0, (o - up * parent_radius * 0.85, q, r));
         }

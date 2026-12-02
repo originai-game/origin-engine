@@ -24,7 +24,7 @@ pub struct RuleGpu {
     pub ident: [u32; 4],
     /// radius[0], radius[1], radius raster, cell (units).
     pub radius: [u32; 4],
-    /// footprint, density raster, presence layer (NONE: none), flags
+    /// footprint, density raster, presence layer mask (0: none), flags
     /// (1: cluster, 2: water clears it).
     pub rules: [u32; 4],
     /// The prepared seed, edge width, edge wander's inv and shift.
@@ -227,7 +227,7 @@ pub fn job(
             rules: [
                 r.footprint,
                 r.density,
-                r.presence.map_or(NONE, |p| p.layer),
+                r.presence.map_or(0, |p| p.layers),
                 flags,
             ],
             edge: [p.seed, p.width, p.warp.inv, p.warp.shift],

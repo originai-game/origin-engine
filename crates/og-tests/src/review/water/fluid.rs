@@ -1,8 +1,8 @@
 //! Particle fluid drawn as a screen-space surface (`Fluid3d`):
 //! `water-fluid-3d`.
 
-use crate::p2_scenes::hash01;
 use crate::registry::GfxScene;
+use crate::stage::textures::hash01;
 use glam::{Mat4, Vec3};
 use og_render::{Camera, LightDesc, Material, shapes};
 
@@ -58,7 +58,7 @@ fn drop(centre: Vec3, r: f32, spacing: f32) -> Vec<Vec3> {
 pub fn fluid(g: &mut GfxScene) -> Result<(), String> {
     use crate::stage::kit;
     let scene = &mut g.scene;
-    let rubble = crate::shadow_scenes::court(scene);
+    let rubble = crate::stage::court::court(scene);
     let coping = kit::surface_tinted(scene, "stone", [0.62, 0.58, 0.52]);
     // The basin: a raised rim round the pool (the pool spans x ±1.5,
     // z ±0.9).
@@ -129,7 +129,7 @@ pub fn fluid(g: &mut GfxScene) -> Result<(), String> {
     });
     // A stone lantern at the basin's corner, its light on the drop.
     let toro = kit::prop(scene, "toro");
-    let fire = crate::shadow_scenes::toro(scene, &toro, Vec3::new(-2.6, 0.0, 0.6), 0.6, 1.6);
+    let fire = crate::stage::court::toro(scene, &toro, Vec3::new(-2.6, 0.0, 0.6), 0.6, 1.6);
     scene.lighting.lights.push(LightDesc {
         position: fire,
         color: Vec3::new(1.0, 0.6, 0.3),
@@ -145,7 +145,7 @@ pub fn fluid(g: &mut GfxScene) -> Result<(), String> {
     ));
     scene.add_instance(back, rubble, Mat4::IDENTITY);
     // Afternoon: the sun 35° up over the left shoulder.
-    crate::sky_scenes::physical_light_under(scene, Vec3::new(-0.45, 0.6, 0.65));
+    crate::stage::light::physical_light_under(scene, Vec3::new(-0.45, 0.6, 0.65));
     scene.lighting.light.cast_shadows = true;
     scene.frame.camera = Camera {
         position: Vec3::new(0.5, 1.9, 2.9),

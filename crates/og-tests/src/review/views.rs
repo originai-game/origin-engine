@@ -26,7 +26,7 @@ fn colour(r: f32, g: f32, b: f32) -> StandardMaterial {
 /// The room, seen from its front.
 fn room() -> RenderScene {
     let mut scene = RenderScene::new();
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(-0.4, 0.8, 0.5));
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(-0.4, 0.8, 0.5));
     let mut put = |mesh, m: StandardMaterial, t: Mat4| {
         let mesh = scene.add_mesh(mesh);
         let h = scene.add_standard_material(m);
@@ -271,7 +271,7 @@ fn views(g: &mut GfxScene) -> Result<(), String> {
         ..Default::default()
     });
     // The fountain's age.
-    crate::fx_scenes::tick_all(&mut scene, 60);
+    crate::stage::clock::tick_all(&mut scene, 60);
     g.scene = scene;
     Ok(())
 }

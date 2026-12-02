@@ -1,7 +1,7 @@
 //! The E5 round's rendering from the world (`og.atmosphere` and the
 //! drawing of the physics that has a look): og.Fog, og.Sky, og.DayNight
 //! and og.Weather into the scene's fog, sky, light and particles; og.Water
-//! (with an og.WaterSurface's heights), og.Water2D over an og.WaterLine,
+//! and its form (with an og.WaterSurface's heights), og.Water2D over an og.WaterLine,
 //! og.Fluid2D as metaballs (a group as one surface), og.Fluid3D as a
 //! screen-space surface (a group's particles coloured by their mix), visible og.Rope and
 //! og.Cloth; and the material shaders (`og.load.shader`, `og.render.shaderMaterial`,
@@ -24,7 +24,6 @@ pub(crate) use sky::day_night_look;
 #[cfg(not(feature = "publish"))]
 pub(crate) use sky::derive;
 pub use sky::og_atmosphere_time_of_day;
-pub(crate) use water::{ModuleState, ocean_of, read_water, river_of, water_mesh_from};
 
 use crate::host::codec::Layout;
 use crate::host::wire::{Color, record};
@@ -52,7 +51,7 @@ pub(crate) struct AtmoLayouts {
     weather_state: Option<Layout>,
     wind: Option<Layout>,
     wind_motor: Option<Layout>,
-    water: Option<Layout>,
+    water: crate::bind::water::WaterLayouts,
     water_2d: Option<Layout>,
     water_line: Option<Layout>,
     fluid: Option<Layout>,
@@ -102,7 +101,7 @@ impl AtmoLayouts {
             weather_state: get("og.WeatherState"),
             wind: get("og.Wind"),
             wind_motor: get("og.WindMotor"),
-            water: get("og.Water"),
+            water: crate::bind::water::WaterLayouts::from(&get),
             water_2d: get("og.Water2D"),
             water_line: get("og.WaterLine"),
             fluid: get("og.Fluid2D"),
@@ -121,8 +120,6 @@ impl AtmoLayouts {
 #[derive(Default)]
 pub(crate) struct AtmoState {
     weather: Vec<(u32, Vec<u32>, og_render::EmitterHandle)>,
-    /// The rivers' falls' emitters, by the fall's bits ([`falls`]).
-    falls: Vec<(Vec<u32>, [og_render::EmitterHandle; 3])>,
     cloths: IdMap<u64, MeshHandle>,
     cloth_material: Option<MaterialHandle>,
     softs: IdMap<u64, MeshHandle>,
@@ -137,7 +134,7 @@ pub(crate) struct AtmoState {
     pub palettes: IdMap<u64, u32>,
 }
 
-/// og.Fog, og.Sky, og.DayNight, og.Weather, og.Wind, og.Water, og.Water2D,
+/// og.Fog, og.Sky, og.DayNight, og.Weather, og.Wind, og.Water (and its form), og.Water2D,
 /// og.Fluid2D, og.Fluid3D, og.Rope and og.Cloth into `rs.scene`. Returns the keys of
 /// the instances it added (cloth), for per-object motion.
 pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Vec<(u64, u32)> {
@@ -159,57 +156,8 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     // Ragdolls blended into their models' palettes, interpolated across display frames.
     crate::bind::physics_ext::draw_ragdolls(world, rs, &mut |e| (h.world_of(e), h.blend_alpha(e)));
     water::extract(world, rs, h);
-    falls(world, rs);
     fluid::extract(world, rs, h);
     soft::extract(world, rs)
-}
-
-/// The particle systems' ids of the falls' emitters, counting down from
-/// here (clear of entity ids and the weather's).
-const FALL_ID: u64 = u64::MAX - 0x46_0000_0000;
-
-/// Each river's falls drawn this frame (`og_render::fall_look`): their drops,
-/// spray and whitewater as systems of the one particle system, on emitters
-/// kept for each fall while it stands, and their mist over their pools.
-fn falls(world: &World, rs: &mut RenderState) {
-    let RenderState { scene, atmo, .. } = rs;
-    let tick = world.time().tick;
-    let rivers: Vec<_> = scene
-        .world
-        .water
-        .iter()
-        .filter_map(|w| w.river.clone())
-        .collect();
-    for river in rivers {
-        for fall in river.falls() {
-            let look = og_render::fall_look(&fall);
-            let key: Vec<u32> = [fall.lip, fall.foot]
-                .iter()
-                .flat_map(|p| p.to_array())
-                .chain([fall.width, fall.depth, fall.speed])
-                .map(f32::to_bits)
-                .collect();
-            let slot = match atmo.falls.iter().position(|(k, _)| *k == key) {
-                Some(i) => i,
-                None => {
-                    let handles = look.emitters.clone().map(|(e, _)| scene.add_emitter(e));
-                    atmo.falls.push((key, handles));
-                    atmo.falls.len() - 1
-                }
-            };
-            let handles = atmo.falls[slot].1;
-            for (k, ((_, transform), handle)) in look.emitters.iter().zip(handles).enumerate() {
-                scene.effects.particles.push(og_render::ParticleSystem::new(
-                    FALL_ID - (slot * 3 + k) as u64,
-                    handle,
-                    *transform,
-                    slot as u64 * 3 + k as u64 + 1,
-                    tick,
-                ));
-            }
-            scene.atmosphere.fog_volumes.push(look.mist);
-        }
-    }
 }
 
 /// og.FogVolume into `scene`: each at its entity's pose with the og.Volume

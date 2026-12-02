@@ -95,7 +95,7 @@ impl Renderer {
                 let frustum = Frustum::from_view_proj(cam.view_proj);
                 // Scattered copies near the box only: farther,
                 // a blade is under a texel of the face.
-                let near = probe_select::near_box(active_probes[probe_frame.due[d].1].bounds());
+                let near = probes::near_box(active_probes[probe_frame.due[d].1].bounds());
                 let scattered = |c: Vec3, r: f32| near(c, r) && frustum.intersects_sphere(c, r);
                 // Its linear depth, before its pass reads it: the
                 // depth prepass a view draws (`depth_prepass`).
@@ -179,7 +179,7 @@ impl Renderer {
                 pass.set_bind_group(0, &face_groups[k], &[]);
                 pass.set_bind_group(2, fx_group, &[]);
                 let list = &probe_lists[k];
-                ctx.draw_list(&mut pass, list, true, &mut None, None, None, Some(fx_group));
+                ctx.draw_list(&mut pass, list, true, &mut None, None, Some(fx_group));
                 stats.draw_calls += list.ranges.len() as u32;
                 stats.draw_calls += self.draw_meshlets(&mut pass, batches, meshlet_views[k]);
                 // Skinned meshes in their pose, terrain and
@@ -197,7 +197,6 @@ impl Renderer {
                     &skinned,
                     None,
                     None,
-                    None,
                 );
                 if let Some(indices) = terrain_indices {
                     pass.set_bind_group(3, self.world.terrain_fx.group(false), &[]);
@@ -207,7 +206,6 @@ impl Renderer {
                         indices,
                         terrain::TerrainPass::Lit,
                         &frustum,
-                        None,
                     )
                     .0;
                 }
@@ -219,7 +217,6 @@ impl Renderer {
                         |m| ctx.scatter_material(m),
                         |m| ctx.scatter_mesh(m),
                         scattered,
-                        None,
                         Some(fx_group),
                         false,
                         false,
@@ -267,12 +264,7 @@ impl Renderer {
                     if let Some(water) = water {
                         stats.draw_calls +=
                             self.world.water.get().map_or(Default::default(), |x| {
-                                x.draw(
-                                    &mut pass,
-                                    water,
-                                    &mut probe_select::Binder::new(None),
-                                    self.frame_features,
-                                )
+                                x.draw(&mut pass, water, self.frame_features, false)
                             });
                     }
                     if let Some(f) = fluid {
@@ -293,7 +285,6 @@ impl Renderer {
                     (&face_boards[k].0, &face_boards[k].1),
                     (fx_group, glow_fx_group),
                     None,
-                    None,
                     true,
                     false,
                 );
@@ -304,7 +295,6 @@ impl Renderer {
                     1,
                     3,
                     &skinned,
-                    None,
                     None,
                     None,
                 );
@@ -352,22 +342,12 @@ impl Renderer {
                 stats.draw_calls +=
                     ctx.draw_sprites(&mut pass, &face_sprites[k], glow_fx_group, &[], true, false);
             }
-            // A light volume probe is projected onto its harmonics
-            // (probe_grid.rs); a reflection probe filtered.
-            match probe_frame.grid_capture(d) {
-                Some(_) => self.lights.lightmaps.projector.record(
-                    &self.device,
-                    encoder,
-                    probe_frame.due[d].1 - probe_frame.sampled,
-                    &s.capture,
-                    &self.lights.lightmaps.probe_buffer,
-                ),
-                None => {
-                    if let Some(filter) = &s.filter {
-                        self.lights.ibl.record_probe_filter(encoder, filter);
-                    }
-                }
-            }
+            // Its capture filtered into its layer of the reflection atlas.
+            self.lights.ibl.record_probe_filter(
+                encoder,
+                &s.filter.1,
+                self.lights.reflections.layers.layer(probe_frame.layer(d)),
+            );
         }
     }
 }
@@ -424,9 +404,7 @@ pub(super) struct ProbesBindIn<'f> {
 }
 
 impl Pass for ProbesPass {
-    /// Each face's depth prepass: the three targets of the camera's; and
-    /// the light volumes' grid captures, projected in compute
-    /// (probe_grid.rs).
+    /// Each face's depth prepass: the three targets of the camera's.
     const DESC: PassDesc = PassDesc {
         pass: FramePass::Probes,
         name: "reflection-probes",

@@ -4,9 +4,10 @@
 use og_render::{
     FrameStats, ParticleSimulation, RenderDesc, RenderScene, RenderTarget, Renderer, RgbaImage,
 };
-use og_tests::fx_scenes as fx;
+use og_tests::contract::particles::particles_scene;
 use og_tests::harness::pixels::save;
 use og_tests::registry;
+use og_tests::stage::clock::tick_all;
 
 fn small() -> RenderDesc {
     RenderDesc {
@@ -43,7 +44,7 @@ fn particles_are_deterministic(path: ParticleSimulation) {
         particles: path,
         ..small()
     };
-    let stepped = |scene: &mut RenderScene, f: u32| fx::tick_all(scene, f as u64);
+    let stepped = |scene: &mut RenderScene, f: u32| tick_all(scene, f as u64);
     // The two runs one after the other on this thread, never at once on
     // two: the Vulkan loader from 1.3.290 to 1.4.344 (Debian trixie's
     // 1.4.309, CI's lavapipe) frees an instance's unused drivers in its
@@ -61,9 +62,9 @@ fn particles_are_deterministic(path: ParticleSimulation) {
             .expect("render capture");
         (renderer.read_offscreen().expect("capture"), stats)
     };
-    let (a, sa) = capture(&mut fx::particles_scene(), 601, stepped);
-    let (b, _) = capture(&mut fx::particles_scene(), 601, stepped);
-    let (c, _) = capture(&mut fx::particles_scene(), 1, |s, _| fx::tick_all(s, 600));
+    let (a, sa) = capture(&mut particles_scene(), 601, stepped);
+    let (b, _) = capture(&mut particles_scene(), 601, stepped);
+    let (c, _) = capture(&mut particles_scene(), 1, |s, _| tick_all(s, 600));
     save("og-effects", &format!("particles-600-{path:?}"), &a);
     assert!(sa.particle_systems >= 6, "{} systems", sa.particle_systems);
     let lit = a

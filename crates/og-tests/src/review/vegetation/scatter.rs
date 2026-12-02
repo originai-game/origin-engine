@@ -3,7 +3,7 @@
 //! with distance: `vegetation-scatter`, with `@autumn`, `@winter` and
 //! `@toon`.
 
-use super::plants::{bundle, card_distance, plant};
+use super::plants::{bundle, plant};
 use crate::registry::GfxScene;
 use crate::stage::kit;
 use glam::{Mat4, Vec2, Vec3};
@@ -62,8 +62,8 @@ const LEAF_GROWING: f32 = 190.0;
 /// `ScatterDraw` per part, the parts after the first drawn `with` it, each
 /// with its cooked levels (`lods`, `lod_materials`), oaks keeping pines and
 /// shrubs out of their footprint (`priority`, `footprint`), every copy
-/// handing over to its impostor card past [`card_distance`] (shrubs from
-/// 28 m, pines from 81 m, oaks from 113 m, cross-dithered), a light wind
+/// handing over to its impostor card where the engine's vegetation budget
+/// says (by its card's texel on screen, cross-dithered), a light wind
 /// swaying each copy's wood and leaves as one plant; og.Grass on the
 /// meadow's layer. From the meadow 6 m up at the wood's edge, looking
 /// along it over the hill: the shrubs nearest turning to cards in the
@@ -96,18 +96,17 @@ pub fn scatter(g: &mut GfxScene) -> Result<(), String> {
     scene.world.grass.push(GrassDraw {
         terrain: 0,
         grass: Grass {
-            layer: 1,
+            layers: 1 << 1,
             height: 0.4,
             dryness: 0.1,
-            cast_shadows: true,
             ..Default::default()
         },
     });
     kit::hills(scene, None);
-    crate::terrain_scenes::afternoon(scene);
+    crate::stage::light::afternoon(scene);
     scene.lighting.light.direction_to_light = Vec3::new(0.5, 0.7, 0.45).normalize();
     scene.lighting.light.max_shadow_distance = 160.0;
-    crate::terrain_scenes::fair_sky(scene, 8.6);
+    crate::stage::light::fair_sky(scene, 8.6);
     // (plant, copies a square metre, seed, priority, footprint in metres,
     // the share of the ground its noise leaves bare).
     for (name, density, seed, priority, footprint, bare) in [
@@ -118,8 +117,6 @@ pub fn scatter(g: &mut GfxScene) -> Result<(), String> {
         let p = plant(scene, &bundle, name)?;
         let scatter = TerrainScatter {
             density,
-            distance: 200.0,
-            fade: 0.1,
             scale: [0.7, 1.15],
             seed,
             priority,
@@ -145,9 +142,7 @@ pub fn scatter(g: &mut GfxScene) -> Result<(), String> {
                 mesh,
                 material,
                 scatter,
-                cast_shadows: true,
                 impostor: p.impostor,
-                impostor_distance: p.impostor.map_or(0.0, card_distance),
                 with: (k > 0).then_some(first),
                 lods: p.levels[k],
                 lod_materials: p.level_materials[k],

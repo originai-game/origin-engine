@@ -54,18 +54,20 @@ pub(crate) fn buffer(device: &wgpu::Device) -> wgpu::Buffer {
         device,
         &wgpu::BufferDescriptor {
             label: Some("light tables"),
-            size: LIGHT_TABLES_AT[3],
+            size: LIGHT_TABLES_AT[4],
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         },
     )
 }
 
-/// Writes `lights` and the clusters `built` into the light tables `buffer`.
+/// Writes `lights`, the frame's local shadow views `tiles` and the clusters
+/// `built` into the light tables `buffer`.
 pub(crate) fn write_tables(
     queue: &wgpu::Queue,
     buffer: &wgpu::Buffer,
     lights: &[crate::frame::LightGpu],
+    tiles: &[crate::TileGpu],
     built: &ClusterBuilder,
 ) {
     if lights.is_empty() {
@@ -77,16 +79,24 @@ pub(crate) fn write_tables(
         LIGHT_TABLES_AT[0],
         bytemuck::cast_slice(lights),
     );
+    if !tiles.is_empty() {
+        crate::traffic::write_buffer(
+            queue,
+            buffer,
+            LIGHT_TABLES_AT[1],
+            bytemuck::cast_slice(&tiles[..tiles.len().min(SHADOW_TILES)]),
+        );
+    }
     crate::traffic::write_buffer(
         queue,
         buffer,
-        LIGHT_TABLES_AT[1],
+        LIGHT_TABLES_AT[2],
         bytemuck::cast_slice(&built.table),
     );
     crate::traffic::write_buffer(
         queue,
         buffer,
-        LIGHT_TABLES_AT[2],
+        LIGHT_TABLES_AT[3],
         bytemuck::cast_slice(&built.ref_words()),
     );
 }
@@ -112,7 +122,7 @@ pub(crate) fn write_face_lights(queue: &wgpu::Queue, buffer: &wgpu::Buffer, list
     crate::traffic::write_buffer(
         queue,
         buffer,
-        LIGHT_TABLES_AT[2] + LIGHT_REFS as u64,
+        LIGHT_TABLES_AT[3] + LIGHT_REFS as u64,
         &bytes,
     );
 }

@@ -8,7 +8,7 @@ pub(crate) fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// `band` in terrain_lit.wgsl.
+/// `band` in terrain_layers.wgsl.
 pub(crate) fn band(x: f32, lo: f32, hi: f32, fade: f32) -> f32 {
     let f = fade.max(1e-4);
     smoothstep(lo - f, lo, x) * (1.0 - smoothstep(hi, hi + f, x))
@@ -17,7 +17,6 @@ pub(crate) fn band(x: f32, lo: f32, hi: f32, fade: f32) -> f32 {
 /// What placing reads at a point of the terrain's space: its height,
 /// normal and control channels (`None`: not resident yet).
 pub(crate) trait Ground {
-    fn size(&self) -> Vec2;
     fn height(&self, p: Vec2) -> Option<f32>;
     fn normal(&self, p: Vec2) -> Option<Vec3>;
     fn control(&self, p: Vec2) -> Option<[f32; MAX_TERRAIN_LAYERS]>;
@@ -26,9 +25,6 @@ pub(crate) trait Ground {
 }
 
 impl Ground for TerrainData {
-    fn size(&self) -> Vec2 {
-        self.size
-    }
     fn height(&self, p: Vec2) -> Option<f32> {
         Some(TerrainData::height(self, p))
     }
@@ -83,9 +79,6 @@ impl TileGround<'_> {
 }
 
 impl Ground for TileGround<'_> {
-    fn size(&self) -> Vec2 {
-        self.layout.size
-    }
     fn hole(&self, p: Vec2) -> Option<bool> {
         if !self.layout.holes {
             return Some(false);

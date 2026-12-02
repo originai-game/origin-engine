@@ -30,8 +30,6 @@ fn vs_skinned_hooked(@builtin(vertex_index) vi: u32, v: CustomVertexIn, i: Custo
 }
 
 @fragment
-fn fs_hooked(in: CustomOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-  let g = shadow_world_grad(in.world);
-  let cut = custom_cut(custom_surface(in, vec3<f32>(0.0)));
-  return shadow_depth_cut(in.world, in.clip, g.dx, g.dy, front, cut);
+fn fs_hooked(in: CustomOut) {
+  shadow_cut(custom_cut(custom_surface(in, vec3<f32>(0.0))));
 }

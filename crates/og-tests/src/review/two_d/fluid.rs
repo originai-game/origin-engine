@@ -9,11 +9,7 @@ use std::sync::Arc;
 
 /// A disc of particles on a jittered hex grid, `spacing` apart.
 fn disc(centre: Vec2, radius: f32, spacing: f32, seed: u32) -> Vec<Vec2> {
-    let jitter = |i: u32| {
-        let mut h = i.wrapping_mul(0x9e37_79b9) ^ seed;
-        h = (h ^ (h >> 15)).wrapping_mul(0x85eb_ca6b);
-        ((h & 0xffff) as f32 / 65535.0 - 0.5) * 0.04
-    };
+    let jitter = |i: u32| (crate::stage::textures::hash01(i, seed) - 0.5) * 0.04;
     let n = (radius / spacing).ceil() as i32 + 1;
     let mut out = Vec::new();
     let mut k = 0;

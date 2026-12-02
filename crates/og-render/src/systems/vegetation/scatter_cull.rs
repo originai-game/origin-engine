@@ -23,15 +23,15 @@
 //! a dispatch per chunk ran one after another (Metal's compute encoder
 //! orders them), each one workgroup on one core. Nothing is read
 //! back: the counts live on the GPU (van Muijden, *GPU-Based Procedural
-//! Placement in Horizon Zero Dawn*, GDC 2017: placement on the CPU here,
-//! or on the GPU for a scatter that asks (`scatter_place.rs`, whose chunks
-//! carry their count after their copies), culling on the GPU with Hi-Z).
+//! Placement in Horizon Zero Dawn*, GDC 2017: placement on the GPU by the
+//! cover kernel (`cover/place.rs`, whose chunks carry their count after
+//! their copies), an instance set's chunks from the CPU, culling on the
+//! GPU with Hi-Z).
 
 use glam::{Mat4, Vec3, Vec4};
 
-/// Copies a chunk holds at most (scatter.rs `CHUNK_CELLS` squared): one
-/// workgroup's eight per lane (scatter_cull.wgsl), its four a round of
-/// two (scatter_place.wgsl).
+/// Copies a chunk holds at most (cover/place.rs `CHUNK_CELLS` squared):
+/// one workgroup's eight per lane (scatter_cull.wgsl and cover_place.wgsl).
 pub(crate) const MAX_CHUNK_COPIES: u32 = 1024;
 /// Words per set in the draws buffer: three indexed draws (a level
 /// each), a plain one (the card), a pad.
@@ -60,8 +60,8 @@ pub(crate) const COPY_BYTES: u64 = std::mem::size_of::<crate::instances::GpuTran
 /// first row is bound at its offset, which storage aligns to 256.
 const ITEM_SLOT: u64 = 256;
 /// A chunk's slot in the pool: a placed chunk's copies, count and draws
-/// (`scatter_place::CHUNK_BYTES`), at an offset storage may bind.
-pub(crate) const SLOT_BYTES: u64 = crate::scatter_place::CHUNK_BYTES.next_multiple_of(256);
+/// (`cover_place::CHUNK_BYTES`), at an offset storage may bind.
+pub(crate) const SLOT_BYTES: u64 = crate::cover_place::CHUNK_BYTES.next_multiple_of(256);
 /// The slots of the pool's first page; each next page has twice as many,
 /// up to what one storage binding may be.
 const FIRST_PAGE_SLOTS: u64 = 16;
@@ -192,7 +192,7 @@ pub(crate) struct CullItem {
     /// Its copies, the mesh's index count and radius about its origin,
     /// how far a copy moves at most and the scatter's distance (m).
     pub copies: u32,
-    /// Placed on the GPU (`scatter_place.rs`): its count follows its
+    /// Placed on the GPU (`cover/place.rs`): its count follows its
     /// copies in its buffer, and `copies` is ignored.
     pub placed: bool,
     pub index_count: u32,

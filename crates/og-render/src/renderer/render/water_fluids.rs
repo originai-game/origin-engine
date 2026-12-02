@@ -8,10 +8,13 @@ use super::*;
 pub(super) struct PrepareWaterAndFluidsInputs<'a> {
     pub scene: &'a RenderScene,
     pub cam: &'a frame::CameraFrame,
-    pub scene_water: &'a [Water],
+    pub scene_water: &'a [crate::WaterBody],
     pub reflections: &'a [camera::PlanarReflection],
-    pub ao_target: bool,
-    pub ao: Option<AmbientOcclusion>,
+    /// The camera's unjittered view projection a frame earlier.
+    pub prev_view_proj: Mat4,
+    /// The water refracts the transmission's mip-chained copy of the scene,
+    /// blurred by its waves and depth (`WaterQuality::refraction_blur`).
+    pub water_blur: bool,
     pub probe_frame: &'a probes::ProbeFrame,
     pub probe_faces: &'a [[frame::CameraFrame; 6]],
     pub fluids_3d: bool,
@@ -21,7 +24,6 @@ pub(super) struct PrepareWaterAndFluidsInputs<'a> {
 pub(super) struct PrepareWaterAndFluidsOutputs {
     pub water_draws: Vec<water::WaterDraw>,
     pub face_water: Vec<Vec<water::WaterDraw>>,
-    pub fluid_bounds: Option<(Vec3, f32)>,
     pub fluid_frame: Option<fluid3d::Fluid3dFrame>,
     pub face_fluids: Vec<Option<fluid3d::Fluid3dFrame>>,
 }
@@ -36,8 +38,8 @@ impl Renderer {
             cam,
             scene_water,
             reflections,
-            ao_target,
-            ao,
+            prev_view_proj,
+            water_blur,
             probe_frame,
             probe_faces,
             fluids_3d,
@@ -58,48 +60,55 @@ impl Renderer {
                 ))
             })
             .collect();
+        // The bodies through the scene's copy, over the view depth of what
+        // lies under them (the prepass's before the water's prepass; far
+        // without a prepass: the water counts as deep).
         let water_draws = match (
             self.graph.try_view("scene-copy"),
             self.world.water.get_mut(),
         ) {
-            (Some(copy), Some(water)) if !scene_water.is_empty() => water.prepare(
-                &self.device,
-                &self.queue,
-                scene_water,
-                (self.width, self.height),
-                copy,
-                scene_depth,
-                &reflection_views,
-                if ao_target {
-                    self.graph.view("ao")
-                } else {
-                    &self.post.white_ao
-                },
-                ao.map_or(0.0, |a| a.direct),
-                scene.atmosphere.adaptation,
-                scene.frame.origin,
-                water::seconds(scene),
-                &scene.frame.camera,
-                &scene.frame.quality,
-                &self.post.white,
-                &self.lights.caustic_grid,
-                &|h| {
-                    self.cache
-                        .meshes
-                        .get(h.index())
-                        .filter(|m| m.full)
-                        .map(|m| {
-                            let base = m.pooled.map_or(0, |(at, _)| at / 64) as i32;
-                            (m.vertices.clone(), m.indices.clone(), m.index_count, base)
-                        })
-                },
-                &|h| self.cache.textures.get(h.index()).map(|t| &t.view),
-            ),
+            (Some(copy), Some(water)) if !scene_water.is_empty() => {
+                let (scene_color, blur_mips) = match &self.transmission {
+                    Some((texture, view, _)) if water_blur => {
+                        (view, texture.mip_level_count().saturating_sub(1))
+                    }
+                    _ => (copy, 0),
+                };
+                let traced = self.graph.order().contains(&FramePass::WaterPrepass)
+                    && self.graph.order().contains(&FramePass::Ssr);
+                let cache = &self.cache;
+                water.prepare(
+                    &self.device,
+                    &self.queue,
+                    scene_water,
+                    &water::WaterFrame {
+                        scene,
+                        seconds: water::seconds(scene),
+                        screen: (self.width, self.height),
+                        scene_color,
+                        blur_mips,
+                        under_depth: self
+                            .graph
+                            .try_view("under-depth")
+                            .unwrap_or(&self.post.far_depth),
+                        planar: &reflection_views,
+                        traced,
+                        motion: [cam.view_proj, prev_view_proj],
+                        caustic_grid: &self.lights.caustic_grid,
+                        mesh_buffers: &|h| {
+                            cache.meshes.get(h.index()).filter(|m| m.full).map(|m| {
+                                let base = m.pooled.map_or(0, |(at, _)| at / 64) as i32;
+                                (m.vertices.clone(), m.indices.clone(), m.index_count, base)
+                            })
+                        },
+                    },
+                )
+            }
             _ => Vec::new(),
         };
-        // The water as each due capture's faces draw it, through the face's
-        // copy and over its depth (water.rs `face_draws`).
-        let face_water: Vec<Vec<water::WaterDraw>> = match self.world.water.get_mut() {
+        // The bodies as each due capture's faces draw them, through the
+        // face's copy and over its view depth.
+        let face_water: Vec<Vec<water::WaterDraw>> = match self.world.water.get() {
             Some(water) if !water_draws.is_empty() => probe_frame
                 .due
                 .iter()
@@ -108,45 +117,16 @@ impl Renderer {
                     water.face_draws(
                         &self.device,
                         &self.queue,
-                        scene_water,
-                        t.size,
-                        t.copy.as_ref().expect("made with the water"),
-                        &t.prepass.lindepth,
-                        &self.post.white,
-                        &|h| {
-                            self.cache
-                                .meshes
-                                .get(h.index())
-                                .filter(|m| m.full)
-                                .map(|m| {
-                                    let base = m.pooled.map_or(0, |(at, _)| at / 64) as i32;
-                                    (m.vertices.clone(), m.indices.clone(), m.index_count, base)
-                                })
+                        &water::Face {
+                            size: t.size,
+                            below: t.copy.as_ref().expect("made with the water"),
+                            depth: &t.prepass.lindepth,
                         },
-                        &|h| self.cache.textures.get(h.index()).map(|t| &t.view),
                     )
                 })
                 .collect(),
             _ => Vec::new(),
         };
-        // The 3D fluids' bounding sphere: the reflection probe their one
-        // composite draw samples.
-        let fluid_bounds = instances::fold_box(
-            None,
-            scene.world.fluids_3d.iter().flat_map(|f| {
-                // A visual fluid: its spawn box's corners.
-                let corners = f
-                    .visual
-                    .iter()
-                    .flat_map(|v| [v.centre - v.size * 0.5, v.centre + v.size * 0.5]);
-                f.particles
-                    .iter()
-                    .copied()
-                    .chain(corners)
-                    .map(move |p| (p, f.radius))
-            }),
-        )
-        .map(|(lo, hi)| ((lo + hi) * 0.5, (hi - lo).length() * 0.5));
         // Its views only once the 3D fluids' renderer is made: they are
         // the 3D world's engine module's (resources.rs OnDemand).
         let fluid_frame = match self.world.fluid3d.get_mut() {
@@ -234,7 +214,6 @@ impl Renderer {
         PrepareWaterAndFluidsOutputs {
             water_draws,
             face_water,
-            fluid_bounds,
             fluid_frame,
             face_fluids,
         }

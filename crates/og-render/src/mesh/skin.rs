@@ -177,7 +177,7 @@ impl SkinnedInstance {
 
 /// The bind-pose box (min, max) of the vertices one joint moves (any
 /// weight above 0), in the mesh's space: a skinned mesh's posed bounds are
-/// these boxes through their joints' matrices ([`posed_centre`]).
+/// these boxes through their joints' matrices ([`posed_box`]).
 pub(crate) type JointBox = (u16, Vec3, Vec3);
 
 /// Each joint's [`JointBox`] over `positions` and `skin` (vertices with no
@@ -205,13 +205,6 @@ pub(crate) fn joint_boxes(positions: &[[f32; 3]], skin: &SkinData) -> Vec<JointB
         }
     }
     boxes
-}
-
-/// The centre of a skinned instance's posed bounds in the world: the union
-/// of its joints' boxes moved by `palette` (a missing joint stays put),
-/// through `transform`. `None` without boxes (a morphed mesh with no skin).
-pub(crate) fn posed_centre(boxes: &[JointBox], palette: &[Mat4], transform: &Mat4) -> Option<Vec3> {
-    posed_box(boxes, palette, transform).map(|(lo, hi)| (lo + hi) * 0.5)
 }
 
 /// A skinned instance's posed bounds in the world (min, max): the union

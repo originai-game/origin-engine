@@ -86,8 +86,16 @@ pub(crate) const TERRAIN_CORNERS: PassDesc = PassDesc {
     needs: Caps::COMPUTE,
 };
 
-/// The grass's blades (grass.rs), generated in compute before every
-/// pass that draws them.
+/// The cover field's update (cover/field.rs), before the blades and the
+/// ground read it.
+pub(crate) const COVER_FIELD: PassDesc = PassDesc {
+    pass: FramePass::CoverField,
+    name: "cover field",
+    needs: Caps::COMPUTE,
+};
+
+/// The grass's new chunks filled and its draws' arguments written
+/// (grass.rs), in compute before every pass that draws them.
 pub(crate) const GRASS: PassDesc = PassDesc {
     pass: FramePass::Grass,
     name: "grass",

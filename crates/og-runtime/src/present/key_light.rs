@@ -106,13 +106,7 @@ fn directional_lights(
                 mobility: crate::present::baked::mobility(v.mobility),
                 cast_shadows: v.cast_shadow,
                 max_shadow_distance: v.shadow_distance,
-                shadow_box: v.shadow_box,
-                shadow_focus: v.shadow_focus,
-                shadow_focus_drop: v.shadow_focus_drop,
-                shadow_bias: v.shadow_bias,
-                shadow_normal_bias: v.shadow_normal_bias,
-                shadow_softness: v.shadow_softness,
-                cascade_blend: v.cascade_blend,
+                angular_radius: v.angular_radius,
                 ..base
             },
         ));

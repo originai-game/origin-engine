@@ -130,14 +130,6 @@ impl<'a> BindCx<'a> {
             .unwrap_or(&self.passes.far_depth)
     }
 
-    /// The visible surface view depth: `front-depth` (including water surfaces)
-    /// when built for this frame, else the opaque prepass depth.
-    pub fn surface_depth(&self) -> &'a wgpu::TextureView {
-        self.graph
-            .try_view("front-depth")
-            .unwrap_or_else(|| self.depth())
-    }
-
     /// The view depth the passes after TAA read: TAA's resolve of the
     /// visible surface's (`depth.resolved`, temporal.rs) when the frame
     /// keeps one, which stands still where the frame does; else the
@@ -145,17 +137,7 @@ impl<'a> BindCx<'a> {
     pub fn after_depth(&self) -> &'a wgpu::TextureView {
         self.graph
             .try_view("depth.resolved")
-            .unwrap_or_else(|| self.surface_depth())
-    }
-
-    /// The depth the AO searches: with the water's surfaces in it when
-    /// there is one.
-    pub fn ao_depth(&self) -> &'a wgpu::TextureView {
-        let water = self
-            .cfg
-            .water_ao
-            .then(|| self.graph.try_view("front-depth"));
-        water.flatten().unwrap_or(self.depth())
+            .unwrap_or_else(|| self.depth())
     }
 
     /// The prepass's normals and velocity (black without a prepass).

@@ -98,7 +98,7 @@ impl Renderer {
         // The web cannot wait: its frames draw without them until made.
         let _samples_changed = (cfg!(not(target_arch = "wasm32")) && self.samples != samples)
             .then(|| crate::deferred::FramePolicy::open(true));
-        let (probe_frame, active_probes, probe_boxes) = self.prepare_frame_probes(scene);
+        let (probe_frame, active_probes) = self.prepare_frame_probes(scene);
         let (mut batches, sorted_instances) = self.build_batches(scene)?;
         let mut ahead = self.ahead_batches(scene, &batches, &sorted_instances.ahead);
         // The pairs of models decoded before anything draws them
@@ -177,12 +177,12 @@ impl Renderer {
         let crowd_motion = self.info.antialias.temporal() || scene.look.post.motion_blur.is_some();
         let mut crowd_frame = self.build_crowds(scene, crowd_motion)?;
         stages.end("crowd tables");
-        let mut skinned = self.build_skinned(scene, &probe_boxes, &crowd_frame.played)?;
+        let mut skinned = self.build_skinned(scene, &crowd_frame.played)?;
         let palette = &self.instances.palette;
         crowd_frame.place_clips(&|c| palette.baked_offset(c));
         stages.end("skinned");
         // The planar water this frame draws.
-        let scene_water: &[Water] = &scene.world.water;
+        let scene_water: &[crate::WaterBody] = &scene.world.water;
 
         let (aspect, temporal, camera, cam, view_frustum) = self.prepare_frame_camera(scene);
         let opaque_over = self.has_opaque_plate_over(scene);
@@ -284,6 +284,20 @@ impl Renderer {
         let oit_order_free = main_oit_capable
             && scene.frame.views.is_empty()
             && scene.lighting.reflection_probes.is_empty();
+        // The rivers' falls before the particles: their drops and spray are
+        // the particles' own systems (systems/water/fall).
+        let falls_spray: Vec<crate::particles::InternalSystem> = match self.world.water.get_mut() {
+            Some(w) if !scene_water.is_empty() => w
+                .prepare_falls(
+                    &self.device,
+                    &self.queue,
+                    scene_water,
+                    &water::WaterQuality::preset(scene.frame.quality.water),
+                    camera.position,
+                )
+                .to_vec(),
+            _ => Vec::new(),
+        };
         let textures = &self.cache.textures;
         let particle_frame = self.particles.gpu.prepare(
             &self.device,
@@ -299,6 +313,7 @@ impl Renderer {
             |i| textures[i].alpha_bounds,
             camera.position,
             cam.forward,
+            &falls_spray,
         )?;
         // Mesh particles read the f32 vertices of a compact mesh too.
         for &m in &particle_frame.meshes {
@@ -657,8 +672,14 @@ impl Renderer {
         });
         // Thin walls need the scene copy, but only drawn volumes prepare
         // exit targets and pipelines.
-        let transmission =
-            self.prepare_transmission(&batches, &camera_lists.blended_list, &skinned_visible);
+        let water_blur = !scene_water.is_empty()
+            && water::WaterQuality::preset(scene.frame.quality.water).refraction_blur;
+        let transmission = self.prepare_transmission(
+            &batches,
+            &camera_lists.blended_list,
+            &skinned_visible,
+            water_blur,
+        );
         // The frame's culling as the passes after the main camera extend
         // it, and what they cull against (pass.rs).
         let mut frame_cull = FrameCulling {
@@ -772,14 +793,17 @@ impl Renderer {
             &self.device,
             self.volumetric.froxel_info().map(|(v, _, _)| v),
         );
-        // The terrains' shadow parts that changed reach the cached layers.
-        self.shadows.shadow_cache.terrain(
-            world_frame
-                .terrain_draws
-                .iter()
-                .flat_map(|d| d.shadow_parts.iter().copied())
-                .collect(),
-        );
+        // The terrains' shadow parts and the still covers' chunks that
+        // changed reach the cached layers.
+        let mut parts: Vec<(u64, Vec3, f32)> = world_frame
+            .terrain_draws
+            .iter()
+            .flat_map(|d| d.shadow_parts.iter().copied())
+            .collect();
+        if let Some(x) = self.world.scatter.get() {
+            parts.extend(x.still_shadow_parts(&world_frame.scatter_batches));
+        }
+        self.shadows.shadow_cache.terrain(parts);
         // The shadow passes' plan steps: the cascades, the shelter map and
         // the local faces, in that order (pass_shadows.rs).
         let casters = Casters::new(
@@ -917,7 +941,6 @@ impl Renderer {
             cam: &cam,
             light,
             to_light,
-            shadow_size,
             taa,
             frame_fog: &frame_fog,
             underwater,
@@ -1134,7 +1157,6 @@ impl Renderer {
             lightdir_on,
             gtao,
             scene_water,
-            volumetric_fog: volumetric_fog.is_some(),
             distortion: particle_frame.distortion,
             transmission,
             fluids: arenas.fluids,
@@ -1231,8 +1253,8 @@ impl Renderer {
             cam: &cam,
             scene_water,
             reflections: &reflections,
-            ao_target: effects.ao_target,
-            ao: effects.ao,
+            prev_view_proj: world_frame.prev_view_proj,
+            water_blur: water_blur && transmission,
             probe_frame: &probe_frame,
             probe_faces: &probe_faces,
             fluids_3d: effects.fluids_3d,
@@ -1246,6 +1268,12 @@ impl Renderer {
         // has compiled beside all of the above (clouds.rs `CloudNoise`).
         self.sky.cloud_noise.submit(&self.device, &self.queue);
         let mut encoder = self.open_frame_encoder();
+        // The sky's harmonics into the probe buffer's header, before any
+        // pass reads them (sky_sh.rs).
+        self.lights
+            .ibl
+            .sh
+            .publish(&mut encoder, &self.lights.lightmaps.probe_buffer);
         let mut pass_queries: Vec<(String, std::ops::Range<u32>)> = Vec::new();
         let pre_graph = PreGraphInputs {
             scene,
@@ -1263,6 +1291,7 @@ impl Renderer {
             prev_joint_matrices: &prev_joint_matrices,
             terrain_draws: &world_frame.terrain_draws,
             grass_frame: &world_frame.grass_frame,
+            cover_frame: &world_frame.cover_frame,
             batches: &batches,
         };
         // Every pass waiting for the one before it (`set_gpu_serial`): the
@@ -1372,22 +1401,6 @@ impl Renderer {
             transmission_view,
             particle_frame: &particle_frame,
         });
-        // The groups that select among them: the probes' (per active probe,
-        // and with OIT's arena), and the effect groups' lean twins.
-        let probe_binding = (!binds.probe_groups.is_empty()).then_some(probe_select::ProbeGroups {
-            boxes: &probe_boxes,
-            groups: &binds.probe_groups,
-            frame: binds.frame_bind_group,
-        });
-        let oit_probe_binding = binds
-            .oit_frame_group
-            .as_ref()
-            .filter(|_| !binds.oit_probe_groups.is_empty())
-            .map(|frame| probe_select::ProbeGroups {
-                boxes: &probe_boxes,
-                groups: &binds.oit_probe_groups,
-                frame,
-            });
         // The bind steps of the passes the frame's culling lists for:
         // their groups and their plans (pass_reflection.rs,
         // pass_probes.rs, pass_view.rs).
@@ -1545,7 +1558,6 @@ impl Renderer {
             self,
             &mut frames.prepass,
             effects.prepass.then_some(PrepassPlan {
-                water_draws: &water_fluids.water_draws,
                 object_space,
                 frame_bind_group: binds.frame_bind_group,
                 fx_group: binds.prepass_fx_group,
@@ -1563,6 +1575,19 @@ impl Renderer {
                 grass_frame: &world_frame.grass_frame,
             }),
         );
+        plans.water_prepass = WaterPrepassPass::bind(
+            self,
+            &mut frames.water_prepass,
+            // In every frame whose graph has it: its copy of the view depth
+            // is what the main pass's water reads.
+            self.graph
+                .order()
+                .contains(&FramePass::WaterPrepass)
+                .then_some(WaterPrepassPlan {
+                    water_draws: &water_fluids.water_draws,
+                    frame_bind_group: binds.frame_bind_group,
+                }),
+        );
         plans.main = MainPass::bind(
             self,
             &mut frames.main,
@@ -1578,7 +1603,6 @@ impl Renderer {
                 batches: &batches,
                 physical_fx,
                 backface_fx: binds.backface_fx_group.as_ref(),
-                probe_binding,
                 skinned_visible: &skinned_visible,
                 lit_skinned: &lit_skinned,
                 terrain_indices,
@@ -1587,7 +1611,6 @@ impl Renderer {
                 scatter_batches: &world_frame.scatter_batches,
                 cards: camera_cards,
                 grass_frame: &world_frame.grass_frame,
-                fluid_bounds: water_fluids.fluid_bounds,
                 blended_list: &camera_lists.blended_list,
                 sprite_frame: &arenas.sprite_frame,
                 sprite_fx_group: binds.sprite_fx_group,
@@ -1601,7 +1624,6 @@ impl Renderer {
                 oit: camera_lists.oit_mode,
                 reactive: self.marking,
                 oit_frame_group: binds.oit_frame_group.as_ref(),
-                oit_probe_binding,
                 gi_copy,
             },
         );

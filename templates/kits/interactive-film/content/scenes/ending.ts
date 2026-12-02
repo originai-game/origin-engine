@@ -35,7 +35,7 @@ export default file.scene({
       name: "truth-dawn-light",
       components: {
         "og.Transform": { position: [4, 4, 3], quaternion: [-0.34, 0.36, 0, 0.87] },
-        "og.DirectionalLight": { color: [1, 0.82, 0.56], intensity: 2.0, shadowSoftness: 0.03 },
+        "og.DirectionalLight": { color: [1, 0.82, 0.56], intensity: 2.0, angularRadius: 1.72 },
       },
     },
     {

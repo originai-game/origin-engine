@@ -27,20 +27,23 @@ impl Renderer {
         adjust.is_some()
     }
 
-    /// Makes the transmission's scene copy where a drawn surface refracts;
-    /// returns whether one does.
+    /// Makes the transmission's scene copy where a drawn surface refracts
+    /// or the water blurs what it refracts (`water_blur`: the water's
+    /// quality, `WaterQuality::refraction_blur`); returns whether one does.
     pub(super) fn prepare_transmission(
         &mut self,
         batches: &[Batch],
         blended_list: &DrawList,
         skinned_visible: &[Batch],
+        water_blur: bool,
     ) -> bool {
         // Transmissive draws refract a copy of the opaque scene with its
         // mip chain: the main pass splits for it, as for water.
-        let transmission = blended_list
-            .ranges
-            .iter()
-            .any(|r| batches[r.0 as usize].transmissive)
+        let transmission = water_blur
+            || blended_list
+                .ranges
+                .iter()
+                .any(|r| batches[r.0 as usize].transmissive)
             || skinned_visible.iter().any(|b| b.transmissive);
         if transmission {
             self.mips.prepare(&self.device, HDR_FORMAT);

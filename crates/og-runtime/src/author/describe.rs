@@ -408,8 +408,8 @@ impl RuntimeView {
         if has("og.TerrainStamp") {
             labels.push("terrainStamp".into());
         }
-        if has("og.Grass") {
-            labels.push("grass".into());
+        if has("og.GroundCover") {
+            labels.push("groundCover".into());
         }
         if self
             .render

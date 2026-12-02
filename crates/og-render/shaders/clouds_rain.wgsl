@@ -24,15 +24,22 @@ const CLOUD_RAIN_NEAR: f32 = 1500.0;
 const CLOUD_RAIN_FAR: f32 = 40000.0;
 
 // The rain's extinction per metre at its heaviest, in a shaft's core: some
-// three kilometres of it hide what is behind.
-const CLOUD_RAIN_EXTINCTION: f32 = 1.2e-3;
+// six kilometres of it hide what is behind. (Twice that, a deck's rain hid
+// the horizon behind it in one even veil, its shafts lost in each other.)
+const CLOUD_RAIN_EXTINCTION: f32 = 6e-4;
 
 // The rain falling from the lowest layer along `ray` from `start` to `end`
 // metres: shafts under its thickest clouds where the map's rain field is
 // (clouds_noise.wgsl), slanted by the wind as they fall (CLOUD_LAYER + 3),
-// a light rain's evaporating on its way down (virga), a heavy one's
-// reaching the ground; lit by the cloud's base over it, the ground under it
-// and what of the key comes through the cloud.
+// streaked along their fall by the shape noise drawn out a dozen times
+// taller than wide (heavier and lighter curtains a few hundred metres
+// across), a light rain's evaporating on its way down (virga), a heavy
+// one's reaching the ground; lit by the cloud's base over it (the sky and
+// the sun over the cloud, as much as its cover lets under it: the grey of
+// an overcast's base, not the clear sky's blue), the ground under it and
+// what of the key comes through the cloud. (Lit by the clear sky dimmed,
+// the rain under a deck stood along the horizon as a blue band, and of
+// one density in its shafts it drew no shaft.)
 fn cloud_rain(ray: CloudRay, start: f32, end: f32, lit: CloudLit) -> CloudSpan {
   let c = frame.clouds;
   let layer = cloud_lowest();
@@ -49,6 +56,9 @@ fn cloud_rain(ray: CloudRay, start: f32, end: f32, lit: CloudLit) -> CloudSpan {
   var scattered = vec3<f32>(0.0);
   var depth = 0.0;
   let phase = mix(hg_phase(lit.cos_t, 0.6), 1.0 / (4.0 * PI), 0.5);
+  let over = cloud_sun(ray.o + ray.d * start, l0.z, lit.to_light, lit.light, lit.physical);
+  let base_light = (lit.sky_up + over * max(lit.to_light.y, 0.0) / PI) * cloud_under();
+  let scale = frame.clouds[CLOUD_FIELD].x;
   for (var i = 0u; i < u32(n); i++) {
     let t = start + (f32(i) + ray.jitter) * dt;
     let p = ray.o + ray.d * t;
@@ -58,17 +68,15 @@ fn cloud_rain(ray: CloudRay, start: f32, end: f32, lit: CloudLit) -> CloudSpan {
     let xz = p.xz + ray.ortho + place + fall * (l0.z - h);
     let col = cloud_column(layer, vec3<f32>(xz.x, l0.z + 0.05 * (cloud_row(layer, 3u).x - l0.z), xz.y), false);
     let cores = textureSampleLevel(cloud_map, cloud_sampler, xz / cloud_period(), 1, 1.0).a;
-    let falls = smoothstep(0.35, 0.85, col.inside) * smoothstep(0.75 - 0.5 * rain, 1.0 - 0.4 * rain, cores);
+    let falls = smoothstep(0.35, 0.85, col.inside) * smoothstep(0.8 - 0.45 * rain, 0.92 - 0.45 * rain, cores);
+    let streak = textureSampleLevel(cloud_noise, cloud_sampler, vec3<f32>(xz.x * (6.0 / scale), h * (0.5 / scale), xz.y * (6.0 / scale)), 1.0).r;
     // (Thinned over the last two fifths of its span: the air takes it, with
     // no edge where the span ends.)
     let far = 1.0 - smoothstep(0.6 * CLOUD_RAIN_FAR, CLOUD_RAIN_FAR, t);
-    let sigma = CLOUD_RAIN_EXTINCTION * rain * falls * far * smoothstep(floor_h - 300.0, floor_h + 300.0, h);
+    let sigma = CLOUD_RAIN_EXTINCTION * rain * falls * far * smoothstep(floor_h - 300.0, floor_h + 300.0, h) * mix(1.6, 0.15, streak);
     if (sigma <= 0.0) { continue; }
     var shade = 0.2;
     if (c[CLOUD_MARCH].x > 0.5) { shade = cloud_through(layer, xz + c[CLOUD_SHADOW].xy * (l0.z - h)); }
-    // Lit from above by the cloud's base (the sky through the cover) and from
-    // below by the ground, and by what of the key comes through the cloud.
-    let base_light = lit.sky_up * cloud_under();
     let light = cloud_view_fog((0.5 * (base_light + lit.sky_low) + cloud_sun(p, h, lit.to_light, lit.light, lit.physical) * shade * phase) * c[CLOUD_LOOK].rgb, ray.d, t);
     let seg = exp(-sigma * dt);
     scattered += transmittance * light * (1.0 - seg);

@@ -463,8 +463,7 @@ impl Renderer {
             sprite_sampler,
             trilinear_sampler,
             sprite_sampler_nearest,
-            cascade_map,
-            local_map,
+            shadow_atlas,
         } = Self::samplers_and_shadow_maps(SamplersAndShadowMapsInputs {
             device: &device,
             info: &info,
@@ -547,6 +546,7 @@ impl Renderer {
         // The world's simulations, water and fluids (init/world_sims.rs).
         let sims = Self::world_sims(WorldSimsInputs {
             device: &device,
+            queue: &queue,
             flags,
             frame_layout: &frame_layout,
             off,
@@ -756,6 +756,21 @@ impl Renderer {
         let lost = LostFlag::watch(&device);
         let ssr = ssr::SsrRenderer::new(&device);
         let aerial = aerial::Aerial::new(&device);
+        let shadows = Shadows::new(
+            (&device, &queue),
+            shadow_atlas,
+            shadow_size,
+            (shadow_buffer, shadow_bind_group),
+            shadow_layouts,
+            shadow_shader,
+        );
+        // The default quality's reflection atlas: the first frame fits it
+        // to its own (frame_resources.rs `fit_reflection_atlas`).
+        let reflections = {
+            let (probes, size) =
+                reflection_atlas::ReflectionAtlas::fit(&crate::RenderQuality::default(), &info);
+            reflection_atlas::ReflectionAtlas::new(&device, probes, size)
+        };
         Ok(Renderer {
             adapter: adapter.clone(),
             device,
@@ -789,13 +804,7 @@ impl Renderer {
             stage_ms: Vec::new(),
             gpu_timer: None,
             visibility: Visibility::new(indirect),
-            shadows: Shadows::new(
-                (cascade_map, local_map),
-                shadow_size,
-                (shadow_buffer, shadow_bind_group),
-                shadow_layouts,
-                shadow_shader,
-            ),
+            shadows,
             probes: probes::Probes::default(),
             instances,
             views: views::Views::default(),
@@ -832,7 +841,7 @@ impl Renderer {
                 (frame_buffer, light_tables),
                 (ltc, caustic_grid),
                 lightmaps,
-                ibl,
+                (ibl, reflections),
                 (fx_buffer, decal_buffers),
                 off,
             ),

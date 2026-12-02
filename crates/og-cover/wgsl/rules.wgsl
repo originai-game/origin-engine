@@ -1,6 +1,7 @@
 // og-cover rules.rs: a terrain layer's presence and a rule's chance.
 
-fn cover_presence(layer: u32, x: i32, z: i32) -> u32 {
+// The layers of the mask `layers`' lead (rules.rs `presence`).
+fn cover_presence(layers: u32, x: i32, z: i32) -> u32 {
   let count = cover_job.counts.y;
   var steep = 0;
   var altitude = 0;
@@ -17,10 +18,10 @@ fn cover_presence(layer: u32, x: i32, z: i32) -> u32 {
     let w = cover_qmul(cover_qmul(cover_share(l.control.x, x, z, COVER_ONE), cover_band(steep, l.slope)),
       cover_band(altitude, l.altitude));
     sum += w;
-    if (i == layer) { mine = w; } else { other = max(other, w); }
+    if (((layers >> i) & 1u) != 0u) { mine += w; } else { other = max(other, w); }
   }
-  if (sum < 8u) { return select(0u, COVER_ONE, layer == 0u); }
-  if (layer >= count) { return 0u; }
+  if (sum < 8u) { return select(0u, COVER_ONE, (layers & 1u) != 0u); }
+  if ((layers & select(0xffffffffu, (1u << count) - 1u, count < 32u)) == 0u) { return 0u; }
   let lead = i32(mine) - i32(other) + i32(cover_mul_shr(29491u, sum, 16u));
   let span = cover_mul_shr(45875u, sum, 16u);
   if (lead <= 0) { return 0u; }
@@ -65,8 +66,8 @@ fn cover_chance(k: u32, x: i32, z: i32, h: u32) -> vec2<u32> {
     }
   }
   var edge = COVER_ONE;
-  let layer = rule.rules.z;
-  if (layer != COVER_NONE) {
+  let layers = rule.rules.z;
+  if (layers != 0u) {
     let width = rule.edge.y;
     let warp = cover_warp(rule.edge.x, rule.edge.z, rule.edge.w, width, x, z);
     let half = i32(min(width / 2u, 1u << 15u));
@@ -74,8 +75,8 @@ fn cover_chance(k: u32, x: i32, z: i32, h: u32) -> vec2<u32> {
     let oz = ((i32(cover_draw16(h, 12u)) - 32768) * half) >> 15u;
     let cx = x + warp.x;
     let cz = z + warp.y;
-    let a = cover_presence(layer, cx + ox, cz + oz);
-    let b = cover_presence(layer, cx - ox, cz - oz);
+    let a = cover_presence(layers, cx + ox, cz + oz);
+    let b = cover_presence(layers, cx - ox, cz - oz);
     edge = (a + b) >> 1u;
   }
   if ((rule.rules.w & 1u) != 0u) {

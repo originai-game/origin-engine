@@ -128,9 +128,6 @@ pub(crate) struct Run {
     /// Its material samples texture arrays: its instances carry their
     /// layer ([`GpuTransform::layer`]).
     pub array: bool,
-    /// The reflection probe its instances sample (`probe_select.rs`; an
-    /// index into the frame's probes, [`crate::probe_select::NONE`]: none).
-    pub probe: u8,
     /// Its instances mirror the mesh ([`mirrors`]): its triangles wind the
     /// other way as seen ([`crate::Faces::mirrored`]).
     pub mirrored: bool,
@@ -201,11 +198,6 @@ pub(crate) struct SortedInstances {
     /// The materials whose instances the last rebuild left out (wireframe
     /// materials, drawn by the lines pass).
     skipped: Vec<u32>,
-    /// The frame's reflection probe boxes ([`SortedInstances::set_probes`]):
-    /// an instance's run is also keyed by the probe holding its centre.
-    probes: Vec<(Vec3, Vec3)>,
-    /// The boxes changed since the last sort.
-    probes_moved: bool,
     /// Per sorted instance, its own material's index and its sway (as
     /// bits) as last seen: with its GPU transform, what the static shadow
     /// cache hashes of it ([`Sorted::changed`]).
@@ -435,15 +427,6 @@ fn same_instance(a: &Instance, b: &Instance) -> bool {
 }
 
 impl SortedInstances {
-    /// The frame's reflection probe boxes, before [`SortedInstances::update`]:
-    /// other boxes than the last frame's sort the instances again.
-    pub fn set_probes(&mut self, boxes: Vec<(Vec3, Vec3)>) {
-        if boxes != self.probes {
-            self.probes = boxes;
-            self.probes_moved = true;
-        }
-    }
-
     /// The materials whose shader parameters moved this frame (ascending),
     /// before [`SortedInstances::update`]: none of them draws in another's
     /// batch, nor any of their aliases in theirs.
@@ -582,12 +565,11 @@ impl SortedInstances {
         let skipped: Vec<u32> = (0..materials as u32)
             .filter(|&m| skip(m as usize))
             .collect();
-        same = same && skipped == self.skipped && !self.probes_moved;
+        same = same && skipped == self.skipped;
         self.skipped = skipped;
-        self.probes_moved = false;
         same = same && self.seen.len() == n && self.slots.len() == n;
         let still = same && keyed && differ.is_empty();
-        // An instance that moved into another probe's box sorts again.
+        // An instance that mirrors as it did not sorts again.
         let rebuilt = !same
             || self
                 .refresh(scene, &mesh, keyed.then_some(&differ))
@@ -662,20 +644,6 @@ impl SortedInstances {
         // (mesh, material) pair's casters come first, then each layer mask
         // a run of its own (a camera draws or skips a run whole).
         let layers = |i: usize| crate::views::layer_of(&scene.objects.instance_layers, i);
-        // Each instance's reflection probe (last: a run splits by probe
-        // only where its instances sit in different boxes).
-        let probe: Vec<u8> = if self.probes.is_empty() {
-            Vec::new()
-        } else {
-            instances
-                .iter()
-                .map(|inst| {
-                    let bounds = mesh_info(inst.mesh.index()).0;
-                    crate::probe_select::pick(&self.probes, world_sphere(&inst.transform, bounds).0)
-                })
-                .collect()
-        };
-        let probe_of = |i: usize| probe.get(i).copied().unwrap_or(crate::probe_select::NONE);
         og_core::sort::sort_by_key(&mut order, |&i| {
             let inst = &instances[i];
             (
@@ -684,7 +652,6 @@ impl SortedInstances {
                 !inst.cast_shadows,
                 revealing(inst),
                 layers(i),
-                probe_of(i),
                 mirrors(&inst.transform),
             )
         });
@@ -702,13 +669,12 @@ impl SortedInstances {
         self.slots.resize(instances.len(), u32::MAX);
         for &i in &order {
             let inst = &instances[i];
-            let (mesh, material, cast, reveal, mask, probe, mirrored) = (
+            let (mesh, material, cast, reveal, mask, mirrored) = (
                 inst.mesh.index(),
                 drawn(scene, &self.params_moved, inst.material.index()),
                 inst.cast_shadows,
                 revealing(inst),
                 layers(i),
-                probe_of(i),
                 mirrors(&inst.transform),
             );
             let (bounds, empty) = mesh_info(mesh);
@@ -738,7 +704,6 @@ impl SortedInstances {
                         && r.cast == cast
                         && r.reveal == reveal
                         && r.layers == mask
-                        && r.probe == probe
                         && r.mirrored == mirrored =>
                 {
                     r.count += 1
@@ -753,7 +718,6 @@ impl SortedInstances {
                     count: 1,
                     dequant: run_dequant(dequant, mesh, material, reveal),
                     array: array(material),
-                    probe,
                     mirrored,
                     reach: None,
                 }),
@@ -864,11 +828,6 @@ impl SortedInstances {
                         return None;
                     }
                     self.spheres[k] = world_sphere(m, bounds);
-                    if !self.probes.is_empty()
-                        && crate::probe_select::pick(&self.probes, self.spheres[k].0) != run.probe
-                    {
-                        return None;
-                    }
                     self.transforms[k] = GpuTransform {
                         columns: match run.dequant {
                             Some(d) => gpu_columns(&(*m * d)),

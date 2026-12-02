@@ -6,17 +6,17 @@
 //! shading, the wave composer and the foam field are the same for all.
 
 use super::medium::WaterOptics;
-use super::{WaterHeights, WaterShore, WaterWakes};
 use glam::{Mat4, Vec2, Vec3};
 use std::sync::Arc;
 
 /// One body of water. See the module documentation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WaterBody {
-    /// World from the body's frame: its surface at rest lies on local
-    /// y = 0. A sea and a lake are level (their frame's rotation turns
-    /// only about y); a river's course and a lake's outline mesh are in
-    /// this frame.
+    /// World from the body's frame: a sea's and a rectangular lake's
+    /// surface at rest lies on local y = 0 (level: the frame's rotation
+    /// turns only about y), a lake's outline mesh is drawn in it. A river's
+    /// course and a lake outline's field are the tick's records, in the
+    /// scene's frame (`RenderScene::rebase` moves them).
     pub transform: Mat4,
     /// What the water absorbs and scatters of each colour per metre
     /// ([`super::medium::WaterMedium::optics`] or the scene's own).
@@ -133,17 +133,19 @@ pub enum LakeOutline {
     /// A rectangle of this extent along the frame's x and z, about its
     /// origin, drawn as the clipmap the sea is (clamped to it).
     Rect(Vec2),
-    /// A mesh in the body's frame (its vertices and the same triangles as
-    /// physics' `WaterShape::Mesh`, so the eye's depth under it, the
-    /// caustics and the vegetation's avoidance follow the real outline).
+    /// A mesh drawn in the body's frame, and its triangles in the scene's
+    /// frame as physics' `WaterShape::Mesh` holds them (so the eye's depth
+    /// under it, the caustics and the vegetation's avoidance follow the
+    /// real outline).
     Mesh {
         mesh: crate::scene::MeshHandle,
         field: Arc<og_env::WaterMesh>,
     },
 }
 
-/// A river along a course (`og_env::river`: its centreline in the body's
-/// frame, its width, speed and whiteness along it). Where the course
+/// A river along a course (`og_env::river`: its centreline in the scene's
+/// frame, its width, speed and whiteness along it; the record the tick
+/// drifts floaters with). Where the course
 /// drops steeper than 45 degrees the water falls: the renderer draws the
 /// curtain, the pool, the mist and the spray.
 #[derive(Clone, Debug, PartialEq)]
@@ -151,4 +153,64 @@ pub struct RiverForm {
     pub course: Arc<og_env::river::River>,
     /// How much mist and spray its falls throw (0: none).
     pub mist: f32,
+}
+
+/// A height field over a square of `size` metres centred on the body's
+/// origin: `resolution` x `resolution` heights, row-major from -z to +z
+/// and -x to +x (og-physics' `waterHeights`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct WaterHeights {
+    pub resolution: u32,
+    pub size: f32,
+    pub heights: Arc<[f32]>,
+}
+
+/// The bodies in a water in its last ticks (og-physics' `Wakes`, not world
+/// state): what cut its surface after each of the last ticks (at most
+/// [`WAKE_TICKS`]), the disturbance's source.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WaterWakes {
+    /// A new world (made, restored or gone back) has a new epoch: the
+    /// disturbance starts calm again.
+    pub epoch: u64,
+    /// og.WaterSurface's wave speed (m/s), the fraction of a wave it keeps
+    /// each tick, its splash factor and the tick's length (s).
+    pub wave_speed: f32,
+    pub keep: f32,
+    pub splash: f32,
+    pub dt: f32,
+    /// (tick, the bodies cutting the surface after it), oldest first.
+    pub ticks: Vec<(u64, Vec<WaterCut>)>,
+}
+
+/// A body cutting a water (og-physics' `WaterCut`): its entity; its
+/// footprint over the surface's xz relative to its centre, as a box (`min`,
+/// `max`) and as the rectangle it turns with (`centre`, `half` its half
+/// extents along its own axes, `axis` its own x, unit); its depth below the
+/// rest level (on a sea, below the water at its centre) and its vertical
+/// speed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WaterCut {
+    pub entity: u64,
+    pub min: Vec2,
+    pub max: Vec2,
+    pub centre: Vec2,
+    pub half: Vec2,
+    pub axis: Vec2,
+    pub depth: f32,
+    pub speed: f32,
+}
+
+/// The most ticks [`WaterWakes`] carries (og-physics keeps as many).
+pub const WAKE_TICKS: usize = 8;
+
+/// A sea's seabed ([`SeaForm::shore`]): the field (`og_env::shore`), the
+/// trains rolling in on it, and where the field's sample (0, 0) lies in
+/// the scene's frame (moved with it by `RenderScene::rebase`; the field's
+/// own origin is the tick's frame).
+#[derive(Clone, Debug, PartialEq)]
+pub struct WaterShore {
+    pub field: Arc<og_env::ocean::Shore>,
+    pub trains: og_env::ocean::ShoreTrains,
+    pub origin: Vec2,
 }

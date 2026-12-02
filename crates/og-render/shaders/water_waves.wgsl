@@ -122,7 +122,7 @@ fn shoaling(p: vec2<f32>) -> Shoal {
   if (!sp.on) { return OPEN_SEA; }
   var o = OPEN_SEA;
   o.depth = max(sp.depth, 0.0);
-  o.inside = 1.0;
+  o.inside = sp.inside;
   let glen = length(sp.gradient);
   let coherence = smoothstep(0.5, 0.9, glen);
   let n = u32(water.waves.head.x);

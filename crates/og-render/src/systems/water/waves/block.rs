@@ -139,7 +139,14 @@ pub(super) fn body_block(
     g.head[3] = amp;
     let (wave_slopes, wave_jacobian) = ocean.map_or((0.0, 0.0), gerstner_moments);
     let speed = sea.wind_speed;
-    let cox_munk = og_env::ocean::cox_munk(speed);
+    // Cox and Munk's slopes are a sea's under a wind that raises waves; over a lake or a river the wind raises none
+    // under about 1 m/s and its ripples grow in by some 3 m/s (the onset of wind waves on still water: Kahma and
+    // Donelan 1988), so a still pond is a mirror.
+    let onset = match body.form {
+        WaterForm::Sea(_) => 1.0,
+        _ => smoothstep(1.0, 3.0, speed),
+    };
+    let cox_munk = og_env::ocean::cox_munk(speed) * onset;
     let jacobian = (wave_jacobian + field_jacobian * f64::from(amp * amp)).sqrt() as f32;
     g.stats = [sea.significant_height() * amp, jacobian, speed, cox_munk];
     let wind = sea
@@ -154,4 +161,10 @@ pub(super) fn body_block(
         wind.y,
     ];
     g
+}
+
+/// 0 under `a`, 1 over `b`, Hermite between.
+fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }

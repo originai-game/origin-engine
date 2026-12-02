@@ -32,8 +32,7 @@
 //! ([`ScreenSpaceGlobalIllumination::occlusion`]). With
 //! [`crate::PostEffects::ao`] the AO's own term does that instead.
 //!
-//! `og-tests`' `gi::reference` measures the gather against a path-traced
-//! gi-room, and `gi::cost` its pass.
+//! og-tests' `gi-ssgi` scene draws it in a coloured atrium.
 //!
 //! The result shares the AO's targets (`ao.raw`, `ao.blur`, `ao`), as
 //! [`GI_FORMAT`] instead of the AO's R8: r the occlusion (what every lit

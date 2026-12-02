@@ -8,12 +8,13 @@
 //! (`Environment::intensity` 1), as its background is drawn: the props
 //! and the sky behind them are the photograph's.
 
-use crate::atmo_scenes::{colonnade, colonnade_camera};
 use crate::registry::{GfxScene, SceneDef, Variant};
-use crate::sky_scenes::{low_clouds, physical_light};
 use crate::stage::assets::asset;
+use crate::stage::colonnade::{colonnade, colonnade_camera};
 use crate::stage::kit;
-use glam::{Mat4, Vec2, Vec3};
+use crate::stage::light::physical_light;
+use crate::stage::sky::low_clouds;
+use glam::{Mat4, Vec3};
 use og_render::bake::{BakeDesc, Equirect, bake};
 use og_render::{
     Background, Camera, CloudLayer, Clouds, DirectionalLight, EnvironmentMap, EnvironmentMapData,
@@ -65,15 +66,7 @@ fn hdri_map(name: &str, sun: bool) -> Result<EnvironmentMapData, String> {
 
 /// A terrace of the kit's stone and grass below the hills.
 fn terrace(scene: &mut RenderScene) {
-    let grass = kit::surface_tinted(scene, "grass", [0.86, 1.0, 0.72]);
-    let lawn = scene.add_mesh(kit::slab(
-        Vec2::splat(-260.0),
-        Vec2::splat(260.0),
-        -0.02,
-        7.0,
-    ));
-    scene.add_instance(lawn, grass, Mat4::IDENTITY);
-    kit::hills(scene, None);
+    crate::stage::ground::meadow(scene, None, -0.02, None);
     let flags = kit::surface_tinted(scene, "cobbles", [0.95, 0.92, 0.86]);
     let floor = scene.add_mesh(kit::block(
         Vec3::new(-7.5, -0.3, -3.0),

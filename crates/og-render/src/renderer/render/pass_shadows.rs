@@ -10,7 +10,9 @@
 //! cache textures the plans copy through, at their layer's side on first
 //! need.
 
+use super::shadow_encode::ShadowView;
 use super::*;
+use og_render_data::clusters::SHADOW_TILES;
 
 /// What every shadow pass's plan reads of its casters: the frame's
 /// culling inputs, the clustered casters, which batches the static cache
@@ -28,7 +30,8 @@ pub(super) struct Casters<'a> {
     skinned_boxes: Vec<(Vec3, Vec3)>,
     /// World spheres of casting scatter chunks and model impostor batches.
     scatter_spheres: Vec<(Vec3, f32)>,
-    grass_casts: bool,
+    /// The sun's cascades the frame's grass casts into.
+    grass_cascades: usize,
     terrain_casters: bool,
     terrain_draws: &'a [terrain::TerrainDraw],
 }
@@ -99,7 +102,7 @@ impl<'a> Casters<'a> {
             unbounded_overlay,
             skinned_boxes,
             scatter_spheres,
-            grass_casts: grass_frame.casts(),
+            grass_cascades: grass_frame.cascades(),
             terrain_casters,
             terrain_draws,
         }
@@ -155,7 +158,7 @@ impl<'a> Casters<'a> {
                                 .any(|&(c, r)| f.intersects_sphere(c, r)))
                 })
             })
-            || (slot < grass::SHADOW_CASCADES && self.grass_casts)
+            || slot < self.grass_cascades
             || crate::shadow_cache::ShadowCache::moving_in(self.shadow_split, f)
     }
 
@@ -287,27 +290,28 @@ impl<'a> Casters<'a> {
     }
 }
 
-/// Makes the textures the plans of `kept` keep their layers in
-/// (`shadow_keep.rs`), at their layer's side (`(slot, plan, side, local)`),
-/// on first need.
+/// Makes the textures the plans of `kept` keep their views in
+/// (`shadow_keep.rs`) on first need, at their view's side, and tells each
+/// where its view lies in the atlas (`(slot, plan, side, (layer, corner))`).
 fn cache_maps<'p>(
     r: &mut Renderer,
-    kept: impl Iterator<Item = (usize, &'p crate::shadow_cache::Plan, u32, bool)>,
+    kept: impl Iterator<Item = (usize, &'p crate::shadow_cache::Plan, u32, (u32, [u32; 2]))>,
 ) {
-    for (slot, _, side, local) in kept.filter(|(_, p, _, _)| p.keeps()) {
+    for (slot, _, side, (layer, corner)) in kept.filter(|(_, p, _, _)| p.keeps()) {
         if r.shadows.shadow_cache_maps.len() <= slot {
             r.shadows.shadow_cache_maps.resize_with(slot + 1, || None);
         }
-        if r.shadows.shadow_cache_maps[slot]
-            .as_ref()
-            .is_none_or(|c| c.size != side)
-        {
-            let keep = r
-                .shadows
-                .shadow_keep
-                .get_or_insert_with(|| crate::shadow_keep::ShadowKeep::new(&r.device));
-            r.shadows.shadow_cache_maps[slot] = Some(keep.layer(&r.device, side, local));
+        let map = &mut r.shadows.shadow_cache_maps[slot];
+        if map.as_ref().is_none_or(|c| c.size != side) {
+            *map = Some(
+                r.shadows
+                    .shadow_keep
+                    .layer(&r.device, side, &r.shadows.atlas),
+            );
         }
+        map.as_ref()
+            .expect("made above")
+            .place(&r.queue, layer, corner);
     }
 }
 
@@ -348,7 +352,7 @@ impl Pass for CascadePass {
         name: "cascade",
         needs: Caps::NONE,
     };
-    type State = ShadowMap;
+    type State = ShadowAtlas;
     type Frame = CascadeFrame;
     type PlanIn<'a> = CascadeIn<'a>;
     /// The cascades' side.
@@ -357,7 +361,7 @@ impl Pass for CascadePass {
     type Plan<'f> = &'f CascadeFrame;
 
     fn state(r: &Renderer) -> &Self::State {
-        &r.shadows.cascade_map
+        &r.shadows.atlas
     }
 
     /// The cascades fitted to the view (or the shadow box), each one's
@@ -402,36 +406,17 @@ impl Pass for CascadePass {
                     ))
                 }
             };
-            if light.shadow_box > 0.0 {
-                let level = Vec3::new(cam.forward.x, 0.0, cam.forward.z)
-                    .normalize_or(og_core::facing::CAMERA_FORWARD);
-                let focus = camera.position + level * light.shadow_focus
-                    - Vec3::Y * light.shadow_focus_drop;
-                let fixed = shadow_fit::fit_box(
-                    to_light,
-                    bounds,
-                    focus,
-                    light.shadow_box,
-                    shadow_size,
-                    light.shadow_bias,
-                    light.shadow_normal_bias,
-                    scene.frame.origin,
-                );
-                (camera.position, fixed)
-            } else {
-                shadow_fit::fit_cascades(
-                    camera,
-                    cam,
-                    aspect,
-                    to_light,
-                    bounds,
-                    light.max_shadow_distance,
-                    shadow_size,
-                    r.frame_cascades(scene) as usize,
-                    light.cascade_blend,
-                    scene.frame.origin,
-                )
-            }
+            shadow_fit::fit_cascades(
+                camera,
+                cam,
+                aspect,
+                to_light,
+                bounds,
+                light.max_shadow_distance,
+                shadow_size,
+                r.frame_cascades(scene) as usize,
+                scene.frame.origin,
+            )
         } else {
             (camera.position, Vec::new())
         };
@@ -441,7 +426,6 @@ impl Pass for CascadePass {
             .map(|(i, c)| {
                 let key = crate::shadow_cache::view_key(
                     &c.view_proj.to_cols_array_2d(),
-                    [0.0; 4],
                     [0.0; 4],
                     scene.frame.origin,
                     shadow_size,
@@ -488,7 +472,7 @@ impl Pass for CascadePass {
                 .plans
                 .iter()
                 .enumerate()
-                .map(|(i, p)| (i, p, shadow_size, false)),
+                .map(|(i, p)| (i, p, shadow_size, (i as u32, [0, 0]))),
         );
     }
 
@@ -507,9 +491,10 @@ impl Pass for CascadePass {
         };
         cx.ctx.shadow_pass(
             cx.encoder,
-            &st.layers[i as usize],
-            &st.depth,
-            (&st.texture, i, &st.depth_texture),
+            ShadowView {
+                layer: &st.layers[i as usize],
+                square: None,
+            },
             i as usize,
             &plan.lists[i as usize],
             plan.plans[i as usize],
@@ -517,7 +502,6 @@ impl Pass for CascadePass {
             plan.views.get(i as usize).copied().unwrap_or(0),
             cx.stats,
             true,
-            ShadowTarget::Cascade,
             plan.cascades[i as usize].reach,
         );
     }
@@ -564,7 +548,7 @@ impl Pass for ShelterPass {
         name: "shelter",
         needs: Caps::NONE,
     };
-    type State = ShadowMap;
+    type State = ShadowAtlas;
     type Frame = ShelterFrame;
     /// The frame's culling, its casters and the shelter map.
     type PlanIn<'a> = (&'a mut FrameCulling, &'a Casters<'a>, &'a Shelter);
@@ -573,7 +557,7 @@ impl Pass for ShelterPass {
     type Plan<'f> = ShelterPlan<'f>;
 
     fn state(r: &Renderer) -> &Self::State {
-        &r.shadows.cascade_map
+        &r.shadows.atlas
     }
 
     /// The weather occlusion map's casters when it is drawn again
@@ -596,11 +580,13 @@ impl Pass for ShelterPass {
         _: FramePass,
         cx: &mut EncodeCx<'_, 'f>,
     ) {
+        let layer = st.shelter_layer().expect("fit_shadow_atlas gave it one");
         cx.ctx.shadow_pass(
             cx.encoder,
-            st.layers.last().expect("fit_shelter_layer"),
-            &st.depth,
-            (&st.texture, st.layers.len() as u32 - 1, &st.depth_texture),
+            ShadowView {
+                layer: &st.layers[layer as usize],
+                square: None,
+            },
             SHELTER_SLOT,
             plan.list,
             crate::shadow_cache::Plan::ALL,
@@ -608,7 +594,6 @@ impl Pass for ShelterPass {
             plan.view,
             cx.stats,
             false,
-            ShadowTarget::Cascade,
             f32::INFINITY,
         );
     }
@@ -701,12 +686,12 @@ impl Pass for GroundHeightsPass {
         cx: &mut EncodeCx<'_, 'f>,
     ) {
         let Some(maps) = &st.maps else { return };
-        let h = &maps.heights;
         cx.ctx.shadow_pass(
             cx.encoder,
-            &h.layers[0],
-            &h.depth,
-            (&h.texture, 0, &h.depth_texture),
+            ShadowView {
+                layer: &maps.heights,
+                square: None,
+            },
             GROUND_SLOT,
             plan.list,
             crate::shadow_cache::Plan::ALL,
@@ -714,7 +699,6 @@ impl Pass for GroundHeightsPass {
             plan.view,
             cx.stats,
             false,
-            ShadowTarget::Cascade,
             f32::INFINITY,
         );
         // The openness, from the heights just drawn (ground_open.wgsl).
@@ -722,22 +706,22 @@ impl Pass for GroundHeightsPass {
     }
 }
 
-/// A frame's shadowed local lights' faces: each layer's casters, cache
-/// plan, frustum and meshlet view (0: none), by layer.
+/// A frame's shadowed local lights' drawn views: each tile's casters,
+/// cache plan, frustum and meshlet view (0: none), by tile.
 pub(super) struct LocalFaceFrame {
     pub lists: Vec<Option<[DrawList; 2]>>,
-    pub plans: [crate::shadow_cache::Plan; LOCAL_SHADOW_LAYERS],
+    pub plans: Vec<crate::shadow_cache::Plan>,
     pub frustums: Vec<Option<Frustum>>,
-    pub views: [u32; LOCAL_SHADOW_LAYERS],
+    pub views: Vec<u32>,
 }
 
 impl Default for LocalFaceFrame {
     fn default() -> LocalFaceFrame {
         LocalFaceFrame {
-            lists: (0..LOCAL_SHADOW_LAYERS).map(|_| None).collect(),
-            plans: [crate::shadow_cache::Plan::default(); LOCAL_SHADOW_LAYERS],
-            frustums: (0..LOCAL_SHADOW_LAYERS).map(|_| None).collect(),
-            views: [0; LOCAL_SHADOW_LAYERS],
+            lists: (0..SHADOW_TILES).map(|_| None).collect(),
+            plans: vec![crate::shadow_cache::Plan::default(); SHADOW_TILES],
+            frustums: (0..SHADOW_TILES).map(|_| None).collect(),
+            views: vec![0; SHADOW_TILES],
         }
     }
 }
@@ -750,7 +734,7 @@ impl Pass for LocalFacePass {
         name: "local-shadows",
         needs: Caps::NONE,
     };
-    type State = ShadowMap;
+    type State = ShadowAtlas;
     type Frame = LocalFaceFrame;
     /// The frame's culling, its casters, the scene and its shadowed
     /// local lights (lights_stage.rs).
@@ -765,27 +749,29 @@ impl Pass for LocalFacePass {
     type Plan<'f> = &'f LocalFaceFrame;
 
     fn state(r: &Renderer) -> &Self::State {
-        &r.shadows.local_map
+        &r.shadows.atlas
     }
 
-    /// Each shadowed light's faces: its cache plan, then its lists.
+    /// Each shadowed light's drawn views: its cache plan, then its lists.
     fn plan(
         r: &mut Renderer,
         (cull, casters, scene, local_shadows): Self::PlanIn<'_>,
     ) -> LocalFaceFrame {
         let mut frame = LocalFaceFrame::default();
+        let side = r.shadows.atlas.tile_side();
         for ls in local_shadows {
-            for (face, (vp, f)) in ls.faces.iter().enumerate() {
-                let layer = ls.layer + face;
-                frame.frustums[layer] = Some(f.clone());
+            for face in &ls.faces {
+                let Some(tile) = face.slot.filter(|&t| t < SHADOW_TILES) else {
+                    continue;
+                };
+                frame.frustums[tile] = Some(face.frustum.clone());
                 let key = crate::shadow_cache::view_key(
-                    &vp.to_cols_array_2d(),
+                    &face.view_proj.to_cols_array_2d(),
                     ls.position.extend(ls.range).to_array(),
-                    local_paraboloid(ls.paraboloid, face, r.shadows.local_shadow_size, 0),
                     scene.frame.origin,
-                    r.shadows.local_shadow_size,
+                    side,
                 );
-                let slot = CASCADES + layer;
+                let slot = CASCADES + tile;
                 if let Some(prev_slot) =
                     r.shadows.shadow_cache.adopt_local_slot(slot, CASCADES, key)
                     && prev_slot < r.shadows.shadow_cache_maps.len()
@@ -795,38 +781,38 @@ impl Pass for LocalFacePass {
                     }
                     r.shadows.shadow_cache_maps.swap(slot, prev_slot);
                 }
-                let extra_static = casters.static_rest_triangles(r, f);
-                let plan = r
-                    .shadows
-                    .shadow_cache
-                    .plan(
-                        slot,
-                        key,
-                        f,
-                        casters.overlay_in(slot, f),
-                        u64::from(r.shadows.local_shadow_size).pow(2),
-                        extra_static,
-                    )
-                    .with_own_depth();
-                frame.plans[layer] = plan;
+                let extra_static = casters.static_rest_triangles(r, &face.frustum);
+                let plan = r.shadows.shadow_cache.plan(
+                    slot,
+                    key,
+                    &face.frustum,
+                    casters.overlay_in(slot, &face.frustum),
+                    u64::from(side).pow(2),
+                    extra_static,
+                );
+                frame.plans[tile] = plan;
                 let (lists, view) =
-                    casters.layer_lists(r, cull, f, *vp, r.shadows.local_shadow_size, &plan);
-                frame.views[layer] = view;
-                frame.lists[layer] = Some(lists);
+                    casters.layer_lists(r, cull, &face.frustum, face.view_proj, side, &plan);
+                frame.views[tile] = view;
+                frame.lists[tile] = Some(lists);
             }
         }
         frame
     }
 
     fn upload(r: &mut Renderer, frame: &mut LocalFaceFrame, _: ()) {
-        let side = r.shadows.local_shadow_size;
+        let side = r.shadows.atlas.tile_side();
+        let places: Vec<(u32, [u32; 2])> = (0..frame.plans.len())
+            .map(|t| r.shadows.atlas.tile_at(t))
+            .collect();
         cache_maps(
             r,
             frame
                 .plans
                 .iter()
+                .zip(places)
                 .enumerate()
-                .map(|(l, p)| (CASCADES + l, p, side, true)),
+                .map(|(t, (p, at))| (CASCADES + t, p, side, at)),
         );
     }
 
@@ -844,25 +830,24 @@ impl Pass for LocalFacePass {
         pass: FramePass,
         cx: &mut EncodeCx<'_, 'f>,
     ) {
-        let FramePass::LocalFace(layer) = pass else {
+        let FramePass::LocalFace(tile) = pass else {
             unreachable!("a local face pass")
         };
-        let l = layer as usize;
+        let t = tile as usize;
+        let (layer, square) = crate::shadow_atlas::tile_viewport(st, t);
         cx.ctx.shadow_pass(
             cx.encoder,
-            &st.layers[l],
-            &st.depth,
-            (&st.texture, layer, &st.depth_texture),
-            CASCADES + l,
-            plan.lists[l].as_ref().expect("a list per shadowed face"),
-            plan.plans[l],
-            plan.frustums[l]
-                .as_ref()
-                .expect("a frustum per shadowed face"),
-            plan.views[l],
+            ShadowView {
+                layer,
+                square: Some(square),
+            },
+            CASCADES + t,
+            plan.lists[t].as_ref().expect("a list per drawn view"),
+            plan.plans[t],
+            plan.frustums[t].as_ref().expect("a frustum per drawn view"),
+            plan.views[t],
             cx.stats,
             true,
-            ShadowTarget::Local,
             f32::INFINITY,
         );
     }

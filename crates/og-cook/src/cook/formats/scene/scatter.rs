@@ -2,10 +2,10 @@
 //! (og-worldgen's place stages, the kernel of og.procgen.place) over the
 //! projected terrain's cooked surface or a flat area. Drawn and colliding
 //! kinds cook to one instance set (`<id>#instances`, 32 bytes a copy) that
-//! an entity per kind draws (og.TerrainScatter) and collides with
+//! an entity per kind draws (og.GroundCover) and collides with
 //! (og.Collider); an entity kind's copies are scene entities. A `gpu`
 //! layer cooks instead to a density map over the terrain (`<id>#density-<n>`)
-//! that an og.TerrainScatter places from on the GPU near the camera.
+//! that an og.GroundCover places from on the GPU near the camera.
 use super::{Document, Source};
 use crate::cook::{
     source_content::Graph,
@@ -948,16 +948,13 @@ fn make(
         }
         let mut components = json!({
             "og.Transform": {"position": [0, 0, 0], "quaternion": [0, 0, 0, 1], "scale": [1, 1, 1]},
-            "og.TerrainScatter": {
-                "model": {"$ogRef": asset},
+            "og.GroundCover": {
                 "instances": set_ref,
                 "kind": k,
-                "distance": kind.distance.unwrap_or(200.0),
-                "castShadows": kind.cast_shadows.unwrap_or(true),
                 "colorVariation": kind.color_variation.unwrap_or(0.0),
                 "hueVariation": kind.hue_variation.unwrap_or(0.0),
-                "sway": kind.sway.unwrap_or(0.0),
             },
+            "og.CoverModel": {"model": {"$ogRef": asset}, "sway": kind.sway.unwrap_or(0.0)},
         });
         if let Some(c) = &kind.collider {
             let mut c = collider(c);
@@ -970,7 +967,7 @@ fn make(
                 .map_err(|e| e.to_string())?,
         );
     }
-    // A GPU layer: an og.TerrainScatter over the projected terrain, placed
+    // A GPU layer: an og.GroundCover over the projected terrain, placed
     // from its density map wherever the terrain is drawn.
     let terrain = input
         .project
@@ -987,11 +984,9 @@ fn make(
         let map = format!("{}#{}", s.rel, density_output(l.index));
         let components = json!({
             "og.Transform": {"position": [0, 0, 0], "quaternion": [0, 0, 0, 1], "scale": [1, 1, 1]},
-            "og.TerrainScatter": {
-                "model": {"$ogRef": graph.outputs[&asset.id].asset},
+            "og.GroundCover": {
                 "data": {"$ogRef": terrain},
-                "anyLayer": true,
-                "density": l.density,
+                "layers": 0,
                 "densityMap": {"$ogRef": map},
                 "minScale": l.scale[0],
                 "maxScale": l.scale[1],
@@ -1003,12 +998,13 @@ fn make(
                 "seed": l.seed,
                 "footprint": l.footprint,
                 "priority": l.priority,
-                "distance": kind.distance.unwrap_or(200.0),
-                "castShadows": kind.cast_shadows.unwrap_or(true),
                 "colorVariation": kind.color_variation.unwrap_or(0.0),
                 "hueVariation": kind.hue_variation.unwrap_or(0.0),
+            },
+            "og.CoverModel": {
+                "model": {"$ogRef": graph.outputs[&asset.id].asset},
+                "density": l.density,
                 "sway": kind.sway.unwrap_or(0.0),
-                "gpuPlacement": true,
             },
         });
         doc.scene.entities.push(

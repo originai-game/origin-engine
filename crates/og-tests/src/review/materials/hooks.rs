@@ -1,9 +1,10 @@
 //! Material shader hooks (`MaterialShader`): every kind of hook and both
 //! modes on one patch of ground.
 
-use crate::fx_scenes::{bend_palette, terrain};
 use crate::registry::GfxScene;
 use crate::review::characters::kraken::tentacle;
+use crate::stage::ground::terrain;
+use crate::stage::models::bend_palette;
 use glam::{Mat4, Quat, Vec3};
 use og_render::{
     Camera, MaterialShader, MeshData, ParamKind, RenderScene, ShaderParam, SkinnedInstance,

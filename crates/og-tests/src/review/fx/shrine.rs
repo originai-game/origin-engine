@@ -1,10 +1,11 @@
 //! `fx-shrine`: effect materials and the plain trail, ribbon and beam
 //! paths about the shrine gate. Every texture is generated here.
 
-use crate::fx_scenes::{beam_texture, smooth, tick_all, tiling_fbm};
 use crate::registry::GfxScene;
-use crate::scenes::texture;
+use crate::stage::clock::tick_all;
 use crate::stage::kit;
+use crate::stage::textures::texture;
+use crate::stage::textures::{beam_texture, smooth, tiling_fbm};
 use glam::{Mat4, Vec2, Vec3};
 use og_render::geometry::primitives::{ring, torus};
 use og_render::{
@@ -135,10 +136,10 @@ fn banded_hook() -> MaterialShader {
 /// inside the shield.
 pub(super) fn fx_shrine(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    let rubble = crate::shadow_scenes::court(&mut scene);
+    let rubble = crate::stage::court::court(&mut scene);
     kit::prop(&mut scene, "torii").place(&mut scene, Vec3::new(0.0, 0.0, -2.0), 0.0, 4.2);
     let toro = kit::prop(&mut scene, "toro");
-    let fire = crate::shadow_scenes::toro(&mut scene, &toro, LANTERN, 0.5, 1.7);
+    let fire = crate::stage::court::toro(&mut scene, &toro, LANTERN, 0.5, 1.7);
     // The brazier the fire puffs rise from and the beam's plinth.
     for (at, half) in [(BRAZIER, 0.4), (BEAM_FOOT, 0.3)] {
         let block = scene.add_mesh(kit::block(
@@ -149,7 +150,7 @@ pub(super) fn fx_shrine(g: &mut GfxScene) -> Result<(), String> {
         scene.add_instance(block, rubble, Mat4::IDENTITY);
     }
     // Nightfall: the sun just under the horizon ahead of the gate.
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(-0.25, -0.012, -0.97));
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(-0.25, -0.012, -0.97));
     // The effects' own light on the court: fire, portal and shield.
     for (at, color, intensity) in [
         (BRAZIER + Vec3::Y * 1.0, Vec3::new(1.0, 0.45, 0.12), 8.0),

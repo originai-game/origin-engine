@@ -8,7 +8,7 @@
 @group(1) @binding(0) var sky_map: texture_cube<f32>;
 // The background's look (SkyParams in scene/environment.rs).
 struct SkyParams {
-  look: vec4<f32>,  // x: 1 when an environment map is drawn from map_cube, y: the blurriness's prefiltered level (0: sharp), z: the map's scale, w: the blended map's weight
+  look: vec4<f32>,  // x: 1 when an environment map is drawn from map_cube, y: with a map the blurriness's prefiltered level of its cube, without one the blurriness itself (0: sharp), z: the map's scale, w: the blended map's weight
   turn: vec4<f32>,  // xy: (cos, sin) of the map's turn about +y
   authored: vec4<f32>, // xy: box-mip blur biases, zw: authored flags, for map and blend
   lut: vec4<f32>, // x: baked altitude (km), y: frame tick; older captures march their own snapshot
@@ -80,8 +80,10 @@ fn sky_background(eye: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     }
     return col * sky_params.look.z;
   }
+  // The procedural sky blurred: the environment's layer of the reflection
+  // atlas at the blurriness's roughness (reflect.wgsl).
   if (sky_params.look.y > 0.0) {
-    return textureSampleLevel(prefiltered_map, ibl_sampler, d, sky_params.look.y).rgb;
+    return atlas_read(d, 0u, prefilter_lod(sky_params.look.y));
   }
   return textureSampleLevel(sky_map, ibl_sampler, d, 0.0).rgb;
 }
@@ -142,17 +144,29 @@ fn sky_air_under(d: vec3<f32>) -> f32 {
   let rise = max(cloud_low_base() - cloud_viewer(), 0.0);
   return 1.0 - exp(-rise / (max(d.y, 1e-4) * 50000.0));
 }
-// The light on the physical sky's ground (sky_scatter.wgsl physical_sky_lit `ground`), as the world's own ground
-// takes it under the clouds: the sun as the cover dims it (CLOUD_ON.z, Clouds::light) and, where the clouds
-// cast shadows, by the share of the field their shadows leave lit (cloud_shadow on average: cloud_under); and the
-// clear sky's light from overhead as much of it as the cover lets under it, as cloud_ground lights it. The sun's
-// share is over the air's (sky_air_light), by which the sun and the moon passed in are dimmed. Without clouds, the
-// open sun alone.
-fn sky_ground_light(air: f32) -> vec4<f32> {
+// The light on the physical sky's ground (sky_scatter.wgsl physical_sky_lit `ground`) where unit `d` meets it, as the
+// world's own ground takes it under the clouds: the sun as the cover dims it (CLOUD_ON.z, Clouds::light) and as the
+// clouds over that point let it through where they cast shadows: their beam and what their depth diffuses onto it,
+// 1 / (1 + CLOUD_DIFFUSION τ) as a cloud's base takes the light from over it (a heap's shadow keeps a fifth of the
+// sun, in the sun's hue), their mean (cloud_under) past some tens of kilometres, where the field's period would
+// repeat them; and the clear sky's light from overhead as much of it as the cover lets under it, as cloud_ground
+// lights it. The sun's share is over the air's (sky_air_light), by which the sun and the moon passed in are dimmed.
+// Without clouds, the open sun alone. (With the mean shade everywhere, the land under a broken sky seen from over the
+// clouds was one flat grey; with the beam alone, a shadow kept the blue sky's light only and drew as a lake.)
+fn sky_ground_light(air: f32, d: vec3<f32>) -> vec4<f32> {
   let c = frame.clouds;
   if (!clouds_on()) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
   let under = cloud_under();
-  let shade = select(1.0, 1.0 - c[CLOUD_SHADOW].w * (1.0 - under), c[CLOUD_SHADOW].z > 0.0);
+  var shade = 1.0;
+  if (c[CLOUD_SHADOW].z > 0.0) {
+    let strength = c[CLOUD_SHADOW].w;
+    let mean = 1.0 - strength * (1.0 - under);
+    let t = cloud_sphere_h(cloud_viewer(), d, -cloud_sea(), cloud_radius()).x;
+    let p = vec3<f32>(frame.view_pos.x + d.x * t, -cloud_sea() - frame.origin.y, frame.view_pos.z + d.z * t);
+    let beam = 1.0 - (1.0 - cloud_shadow(p)) / max(strength, 1e-4);
+    let lit = 1.0 - strength * (1.0 - 1.0 / (1.0 + CLOUD_DIFFUSION * -log(max(beam, 1e-6))));
+    shade = mix(lit, mean, smoothstep(30000.0, 90000.0, t));
+  }
   let sky = clear_sky_light(vec3<f32>(0.0, 1.0, 0.0)) * under / max(frame.sky_horizon.w, 1e-4);
   return vec4<f32>(sky, c[CLOUD_ON].z * shade / max(air, 1e-4));
 }
@@ -181,7 +195,7 @@ fn sky_physical_look(d: vec3<f32>, pixel_angle: f32) -> vec3<f32> {
     raw_sky = physical_sky_lit(d, sun, light, moon_dir, moon_light, vec4<f32>(0.0, 0.0, 0.0, 1.0), h0, 24u) * open_air;
   } else {
     let air = sky_air_light();
-    let ground = sky_ground_light(air);
+    let ground = sky_ground_light(air, d);
     raw_sky = physical_sky_lit(d, sun, light * air, moon_dir, moon_light * air, ground, h0, 24u);
   }
   let sky = sky_rolloff((raw_sky + frame.sky_scatter[5].rgb) * frame.sky_horizon.w, 0.6, 0.8);

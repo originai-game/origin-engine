@@ -1,8 +1,9 @@
 //! Screen-space reflections on a wet street at night.
 
-use crate::lighting_scenes::{car_with_headlights, high_street, light_lanterns, night, wares};
 use crate::registry::GfxScene;
 use crate::stage::kit;
+use crate::stage::light::night;
+use crate::stage::square::{car_with_headlights, high_street, light_lanterns, wares};
 use glam::{Vec2, Vec3};
 use og_render::{Camera, RenderScene};
 

@@ -45,7 +45,7 @@ fn fog_amount(p: vec3<f32>) -> vec4<f32> {
   return vec4<f32>(mix(frame.fog_color.rgb, frame.fog_sun.rgb, sun), amount);
 }
 
-// The underwater view's light (fog_color.w 2, water.rs `underwater_fog`) on a ray from `origin` along `dir` for `d`
+// The underwater view's light (fog_color.w 2, systems/water/underwater.rs `underwater_fog`) on a ray from `origin` along `dir` for `d`
 // metres, as the colour the fog's `amount` mixes in. The fog colour is the water looking level just under the surface.
 // Daylight falls off with depth (fog_height: x the surface's height, y its attenuation per metre), so the light a ray
 // gathers is the integral of e^{-K depth(s)} e^{-c s} over it (the single-scattering water body of Premoze and
@@ -63,8 +63,7 @@ fn underwater_sun() -> f32 {
   return frame.fog_sun.w * smoothstep(0.0, 0.15, normalize(frame.light_dir.xyz).y);
 }
 
-// `underwater_light` less `sun` of it (0: the water's whole even light, as the surface mirrors it from below:
-// water.wgsl).
+// `underwater_light` less `sun` of it (0: the water's whole even light).
 fn underwater_body(origin: vec3<f32>, dir: vec3<f32>, d: f32, amount: f32, sun: f32) -> vec3<f32> {
   let c = max(frame.fog_distance.x, 1e-5);
   let k = frame.fog_height.y;
@@ -75,7 +74,7 @@ fn underwater_body(origin: vec3<f32>, dir: vec3<f32>, d: f32, amount: f32, sun: 
 }
 
 // The air and the fog between the eye and an opaque surface at `p` (one the
-// prepass draws, and the water, which the front depth holds): in the main
+// prepass draws, the water's among them): in the main
 // camera's view with the air's volume (frame.aerial.x 2, aerial.rs) its pass
 // draws both over the surfaces by their depth, so the colour is returned as
 // it came; elsewhere `apply_fog_over`'s.

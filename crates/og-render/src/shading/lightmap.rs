@@ -29,7 +29,9 @@
 //!   larger than the buffer holds is resampled to fit), read by `ambient_irradiance` for
 //!   every lit fragment without a lightmap: trilinear between the eight
 //!   probes around it, whole inside the box and fading out over the
-//!   volume's fade past its faces.
+//!   volume's fade past its faces. A volume relit at run time (a realtime
+//!   light volume) is the probe GI's region over the same box
+//!   (gi_probes.rs), and its baked probes are left out while it is.
 //!
 //! The data is renderer state that outlives frames: a render snapshot's
 //! restore (`Renderer::restore_state`) keeps it, as it keeps every upload.
@@ -108,11 +110,17 @@ pub(crate) const VOLUME_ROWS: usize = 3;
 /// The light volumes' header.
 pub(crate) const VOLUME_HEADER: usize = VOLUME_ROWS * PROBE_VOLUMES;
 /// The probe buffer's header: the volumes', then the probe GI's rows
-/// (gi_probes.rs, written each frame after the volumes'), then the static
-/// lights' far field's (static_far.rs).
-const HEADER: usize =
-    VOLUME_HEADER + crate::gi_probes::HEADER_ROWS + crate::static_far::HEADER_ROWS;
-const _: () = assert!(crate::static_far::HEADER_AT + crate::static_far::HEADER_ROWS == HEADER);
+/// (gi_probes.rs, written each frame after the volumes'), the static
+/// lights' far field's (static_far.rs), the sky's harmonics (sky_sh.rs)
+/// and the reflection probes' table (reflection_atlas.rs), each written
+/// each frame after the volumes'.
+const HEADER: usize = VOLUME_HEADER
+    + crate::gi_probes::HEADER_ROWS
+    + crate::static_far::HEADER_ROWS
+    + crate::reflection_atlas::SKY_SH_ROWS
+    + crate::reflection_atlas::REFLECT_ROWS;
+const _: () =
+    assert!(crate::reflection_atlas::REFLECT_AT + crate::reflection_atlas::REFLECT_ROWS == HEADER);
 /// The probe buffer's size in vec4: the header and 16384 probes of three
 /// vec4.
 pub(crate) const PROBE_CAPACITY: usize = HEADER + 3 * 16384;
@@ -142,13 +150,15 @@ pub(crate) fn pack_probes(volumes: &[ProbeVolume], capacity: usize) -> Vec<[f32;
         row[3] = -1.0;
     }
     out.resize(HEADER, [0.0; 4]);
-    out[crate::static_far::HEADER_AT..HEADER].copy_from_slice(&crate::static_far::OFF);
+    out[crate::static_far::HEADER_AT
+        ..crate::static_far::HEADER_AT + crate::static_far::HEADER_ROWS]
+        .copy_from_slice(&crate::static_far::OFF);
     for (i, v) in volumes.iter().take(PROBE_VOLUMES).enumerate() {
         let left = capacity.saturating_sub(out.len()) / 3;
         let Some((counts, probes)) = fit(v, left) else {
             break;
         };
-        let rows = header(v.min, v.max, v.fade, out.len(), counts, false);
+        let rows = header(v.min, v.max, v.fade, out.len(), counts);
         out[VOLUME_ROWS * i..VOLUME_ROWS * (i + 1)].copy_from_slice(&rows);
         for p in probes {
             out.extend(p);
@@ -158,16 +168,15 @@ pub(crate) fn pack_probes(volumes: &[ProbeVolume], capacity: usize) -> Vec<[f32;
 }
 
 /// A volume's header rows: its min and first probe (in vec4), its max and
-/// packed counts (7 bits a side, bit 21 on a realtime volume), its fade.
-pub(crate) fn header(
+/// packed counts (7 bits a side), its fade.
+fn header(
     min: Vec3,
     max: Vec3,
     fade: f32,
     first: usize,
     counts: [u32; 3],
-    realtime: bool,
 ) -> [[f32; 4]; VOLUME_ROWS] {
-    let packed = counts[0] + (counts[1] << 7) + (counts[2] << 14) + ((realtime as u32) << 21);
+    let packed = counts[0] + (counts[1] << 7) + (counts[2] << 14);
     [
         min.extend(first as f32).to_array(),
         max.extend(packed as f32).to_array(),
@@ -256,23 +265,16 @@ pub(crate) struct Lightmaps {
     /// The lit pipelines of lightmapped batches: their family and (side,
     /// blended, effects).
     pipelines: HashMap<(Family, LitKey), wgpu::RenderPipeline>,
-    /// Frame binding 10, and what was last written to it: the baked
-    /// volumes (their key, header and where their probes end) and the
-    /// header with the realtime volumes swept.
+    /// Frame binding 10, and the key of the baked volumes last written
+    /// to it.
     pub probe_buffer: wgpu::Buffer,
     probes_key: Vec<(Vec3, Vec3, [u32; 3], usize)>,
-    baked_header: Vec<[f32; 4]>,
-    baked_end: usize,
-    header: Vec<[f32; 4]>,
     /// The buffer's size in vec4: [`PROBE_CAPACITY`], or more with the
     /// probe GI's region after it ([`Lightmaps::ensure_capacity`]).
     capacity: usize,
     /// The static lights' far field's header rows (static_far.rs), written
     /// each frame after the volumes' (whose packing clears them).
     pub far_header: [[f32; 4]; crate::static_far::HEADER_ROWS],
-    /// The realtime volumes (probe_grid.rs) and what relights them.
-    pub grid: crate::probe_grid::ProbeGrid,
-    pub projector: crate::probe_grid::GridProjector,
 }
 
 /// A lightmapped mesh on the GPU.
@@ -382,7 +384,6 @@ impl Lightmaps {
         );
         let empty = pack_probes(&[], capacity);
         crate::traffic::write_buffer(queue, &probe_buffer, 0, bytemuck::cast_slice(&empty));
-        let baked_header = empty[..VOLUME_HEADER].to_vec();
         Lightmaps {
             layout,
             frame_layout: frame_layout.clone(),
@@ -393,13 +394,8 @@ impl Lightmaps {
             pipelines: HashMap::new(),
             probe_buffer,
             probes_key: Vec::new(),
-            baked_end: empty.len(),
-            baked_header: baked_header.clone(),
-            header: baked_header,
             capacity,
             far_header: crate::static_far::OFF,
-            grid: Default::default(),
-            projector: crate::probe_grid::GridProjector::new(device),
         }
     }
 
@@ -500,25 +496,22 @@ impl Lightmaps {
         crate::traffic::write_buffer(queue, &self.probe_buffer, 0, bytemuck::cast_slice(&empty));
         self.capacity = capacity;
         self.probes_key = vec![(Vec3::NAN, Vec3::NAN, [0; 3], 0)];
-        self.baked_end = empty.len();
-        self.baked_header = empty[..VOLUME_HEADER].to_vec();
-        self.header = self.baked_header.clone();
-        self.grid = Default::default();
         true
     }
 
     /// Uploads what changed in `baked` since the last frame: the pages of
     /// every scene a lightmapped mesh names (each set once), the meshes'
-    /// uvs; what no mesh names any more is let go. Then lays out the
-    /// `realtime` volumes after the baked ones (probe_grid.rs) and answers
-    /// the probes relit this frame.
+    /// uvs; what no mesh names any more is let go. The baked volumes
+    /// over whose box the probe GI traces a region (`relit`: the realtime
+    /// light volumes it draws) are left out. True when the volumes were
+    /// written again, the header after theirs cleared with them.
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         baked: &BakedLighting,
-        realtime: &[crate::RealtimeLightVolume],
-    ) -> Vec<crate::probe_grid::GridCapture> {
+        relit: &[crate::RealtimeLightVolume],
+    ) -> bool {
         self.uvs.retain(|mesh, m| {
             baked
                 .meshes
@@ -553,40 +546,26 @@ impl Lightmaps {
             let uvs = b.uvs.clone();
             self.uvs.insert(mesh, MeshUvs { uvs, pages, buffer });
         }
-        let probes_key: Vec<_> = baked
+        let volumes: Vec<ProbeVolume> = baked
             .volumes
             .iter()
+            .filter(|v| {
+                !relit
+                    .iter()
+                    .any(|r| r.min.abs_diff_eq(v.min, 1e-3) && r.max.abs_diff_eq(v.max, 1e-3))
+            })
             .take(PROBE_VOLUMES)
+            .cloned()
+            .collect();
+        let probes_key: Vec<_> = volumes
+            .iter()
             .map(|v| (v.min, v.max, v.counts, Arc::as_ptr(&v.probes) as usize))
             .collect();
-        if probes_key != self.probes_key {
-            let data = pack_probes(&baked.volumes, PROBE_CAPACITY);
+        let written = probes_key != self.probes_key;
+        if written {
+            let data = pack_probes(&volumes, PROBE_CAPACITY);
             crate::traffic::write_buffer(queue, &self.probe_buffer, 0, bytemuck::cast_slice(&data));
             self.probes_key = probes_key;
-            self.baked_end = data.len();
-            self.baked_header = data[..VOLUME_HEADER].to_vec();
-            self.header = self.baked_header.clone();
-        }
-        let baked_volumes = self
-            .baked_header
-            .iter()
-            .step_by(VOLUME_ROWS)
-            .take_while(|h| h[3] >= 0.0)
-            .count();
-        let (rows, captures) = self.grid.plan(realtime, self.baked_end, baked_volumes);
-        let mut header = self.baked_header.clone();
-        for (k, row) in rows.into_iter().enumerate() {
-            let i = baked_volumes + k;
-            header[VOLUME_ROWS * i..VOLUME_ROWS * (i + 1)].copy_from_slice(&row);
-        }
-        if header != self.header {
-            crate::traffic::write_buffer(
-                queue,
-                &self.probe_buffer,
-                0,
-                bytemuck::cast_slice(&header),
-            );
-            self.header = header;
         }
         crate::traffic::write_buffer(
             queue,
@@ -594,8 +573,7 @@ impl Lightmaps {
             (crate::static_far::HEADER_AT * 16) as u64,
             bytemuck::cast_slice(&self.far_header),
         );
-        self.projector.write(queue, &captures);
-        captures
+        written
     }
 
     /// The lightmap uv stream of a mesh drawn with its lightmap.

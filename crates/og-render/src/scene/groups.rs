@@ -91,7 +91,7 @@ pub struct SceneAtmosphere {
     /// Local pushes on the simulated wind field (og.WindMotor,
     /// `wind_field.rs`): the nearest [`crate::wind_field::MAX_MOTORS`] drive it.
     pub wind_motors: Vec<crate::WindMotor>,
-    /// What presses the grass and scattered copies (og.GrassPusher,
+    /// What presses the grass and scattered copies (og.CoverPusher,
     /// `trample.rs`): the nearest [`crate::trample::MAX_PUSHERS`] press.
     pub grass_pushers: Vec<crate::GrassPusher>,
 }
@@ -115,9 +115,9 @@ pub struct SceneLighting {
     /// Baked lighting: lightmap pages, the lightmap uvs of the meshes drawn
     /// with them, light volumes (`lightmap.rs`). Empty by default.
     pub baked: crate::BakedLighting,
-    /// Light volumes relit while the game runs (`probe_grid.rs`), sampled
-    /// over the baked ones; the first [`crate::PROBE_VOLUMES`] with the
-    /// baked ones fit. Empty by default.
+    /// Light volumes relit while the game runs: the probe GI's regions
+    /// (`gi_probes.rs`), over the baked volume of the same box; the first
+    /// [`crate::PROBE_VOLUMES`]. Empty by default.
     pub light_volumes: Vec<crate::RealtimeLightVolume>,
     /// Reflection probes: boxes reflecting a cube captured inside them
     /// instead of the environment (the first [`crate::MAX_REFLECTION_PROBES`]).
@@ -133,8 +133,8 @@ pub struct SceneLighting {
 /// scattered copies, grass, 3D fluids and the colliders they meet.
 #[derive(Debug)]
 pub struct SceneWorld {
-    /// Planar 3D water surfaces, drawn after the opaque scene and the sky.
-    pub water: Vec<crate::Water>,
+    /// The bodies of water: seas, lakes and rivers (`systems/water`).
+    pub water: Vec<crate::WaterBody>,
     /// Terrains drawn this frame (clipmaps of [`RenderScene::add_terrain`] data).
     pub terrains: Vec<crate::Terrain>,
     /// Meshes drawn as part of this frame's terrains (cliffs, arches,
@@ -147,7 +147,7 @@ pub struct SceneWorld {
     /// The instance sets scatters draw copies from
     /// ([`crate::ScatterInstances::set`] indexes it).
     pub instance_sets: Vec<std::sync::Arc<og_render_data::instances::InstanceSet>>,
-    /// Boxes nothing grows in (og.ScatterClearing): no scattered copy
+    /// Boxes nothing grows in (og.CoverClearing): no scattered copy
     /// whose root stands in one, no blade of grass.
     pub scatter_clearings: Vec<crate::ScatterClearing>,
     /// Fields of grass over this frame's terrains, generated and drawn by

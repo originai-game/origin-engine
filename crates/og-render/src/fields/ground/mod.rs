@@ -12,8 +12,7 @@
 //!   normal, layer weights and holes, from a field in memory or a streamed
 //!   terrain's resident tiles.
 //! - Reading it on the GPU (`gpu`): the group a drawn ground binds
-//!   ([`GroundDraw`], [`GroundGpu`]), the WGSL that declares it, and the
-//!   far colour of what grows on it ([`FarGpu`]).
+//!   ([`GroundDraw`], [`GroundGpu`]) and the WGSL that declares it.
 
 mod clipmap;
 mod gpu;
@@ -53,7 +52,7 @@ pub struct Terrain {
     /// shows what has arrived at once (a capture after the tiles settled).
     pub fade_in: bool,
     /// Drawn (colour, prepass, shadows); `false` keeps it only as the
-    /// ground its og.TerrainScatter copies stand on.
+    /// ground its og.GroundCover copies stand on.
     pub visible: bool,
     /// Its horizon map shades it: the sun hidden behind its ridges past
     /// the shadow cascades, and the sky its valleys do not see.

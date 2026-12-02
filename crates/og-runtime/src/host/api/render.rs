@@ -385,11 +385,6 @@ pub fn og_render_capabilities(world: u32) -> wire::RenderCapabilities {
                 max_lights: og_render::MAX_LIGHTS as u32,
                 max_shadowed_lights: info.as_ref().map_or(0, |i| i.shadowed_lights),
                 max_msaa_samples: info.as_ref().map_or(0, |i| i.msaa_samples),
-                point_shadows: wire::PointShadows::parse(
-                    info.as_ref()
-                        .map_or("cube", |i| crate::point_shadows_name(i.point_shadows)),
-                )
-                .expect("point shadows have an IDL variant"),
                 width: w,
                 height: h,
                 stylise: og_render::STYLISE_DRAWN
@@ -397,7 +392,7 @@ pub fn og_render_capabilities(world: u32) -> wire::RenderCapabilities {
                     .map(|s| (*s).to_string())
                     .collect(),
                 ssr: true,
-                reflection_probes: og_render::MAX_REFLECTION_PROBES as u32,
+                reflection_probes: info.as_ref().map_or(0, |i| i.reflection_probes),
                 render_target_depth: false,
                 max_render_target_size: 0,
                 max_custom_posts: 0,
@@ -449,7 +444,6 @@ pub fn og_render_capabilities(world: u32) -> wire::RenderCapabilities {
         backend: wire::RenderBackend::None,
         tier: wire::RenderTier::Full,
         antialias: wire::Antialias::Off,
-        point_shadows: wire::PointShadows::Cube,
         volumetric_fog: wire::VolumetricFog::Raymarch,
         transparency: wire::Transparency::Weighted,
         world3d: true,

@@ -1,6 +1,6 @@
 // The air's volume through the main camera's frustum (aerial.rs), after the frame group's text: `fill` marches the
 // air (aerial.wgsl `air_along`) from the eye to each texel's distance along its column's ray; `fs_aerial` blends it,
-// and the fog in front of it, over the opaque surfaces at the front depth. Texel (x, y, k) holds the ray through the
+// and the fog in front of it, over the opaque surfaces and the water at the view depth. Texel (x, y, k) holds the ray through the
 // column's middle out to AIR_RANGE ((k + 1) / slices)²: rgb the air's light, a what it lets through.
 
 // The most samples a texel's march takes (at the volume's far end).

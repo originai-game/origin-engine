@@ -43,11 +43,8 @@
 //! the lit image (colour × transmittance + in-scattered light) at each
 //! pixel's prepass depth, so opaque surfaces, the sky (at `distance`) and
 //! whatever was blended in front of them are all seen through the volume.
-//! Water is the exception: its surfaces' own depth is drawn in front of the
-//! prepass's (`front-depth`, water.rs `draw_ao_depth`) and the fog ends
-//! there. Blended, it is not in the prepass depth, and the fog ran on to
-//! the sky or the bed behind it, through the water and under the sea,
-//! where the height fog is densest, flattening it to the fog's grey.
+//! The bodies of water are in the prepass depth (their own prepass,
+//! systems/water/draw.rs), so the fog ends at their surfaces.
 //!
 //! Under water the same pass draws the water the eye is in
 //! ([`Medium::Water`]) instead: the sun's light in it, which the waves
@@ -337,11 +334,10 @@ impl Medium {
 }
 
 /// What the froxels read of the light from every side (volumetric.wgsl
-/// `ambient_in`): the frame group's environment cubes and their sampler,
-/// and the light volumes' buffer the probe GI's probes are in.
+/// `env_in`, `ambient_in`): the light volumes' buffer, which holds the
+/// sky's harmonics and the probe GI's probes, and the frame group's IBL
+/// sampler the cookies are read with.
 pub(crate) struct FroxelAmbient<'a> {
-    pub irradiance: &'a wgpu::TextureView,
-    pub prefiltered: &'a wgpu::TextureView,
     pub sampler: &'a wgpu::Sampler,
     pub probes: &'a wgpu::Buffer,
 }
@@ -375,10 +371,8 @@ struct VolUniform {
 #[derive(Clone, PartialEq)]
 struct FroxelFrameKey {
     frame: wgpu::Buffer,
-    cascades: wgpu::TextureView,
-    locals: wgpu::TextureView,
-    irradiance: wgpu::TextureView,
-    prefiltered: wgpu::TextureView,
+    atlas: wgpu::TextureView,
+    cookies: wgpu::TextureView,
     sampler: wgpu::Sampler,
     tables: wgpu::Buffer,
     probes: wgpu::Buffer,
@@ -528,35 +522,24 @@ impl Froxels {
             label: Some("volumetric frame"),
             entries: &[
                 entry(0, compute, uniform_ty()),
-                crate::ShadowMap::cascade_layout_entry(1, compute),
-                entry(
-                    2,
-                    compute,
-                    texture_ty(wgpu::TextureViewDimension::D2Array, false),
-                ),
-                // The light from every side (volumetric.wgsl `ambient_in`):
-                // the environment's cubes and the probe GI's buffer.
-                entry(
-                    3,
-                    compute,
-                    texture_ty(wgpu::TextureViewDimension::Cube, true),
-                ),
-                entry(
-                    4,
-                    compute,
-                    texture_ty(wgpu::TextureViewDimension::Cube, true),
-                ),
+                // The shadow atlas, its comparison sampler and the cookies
+                // (shadow_atlas.rs, area.rs).
+                crate::shadow_atlas::atlas_layout_entry(1, compute),
+                crate::shadow_atlas::compare_layout_entry(2, compute),
+                crate::area::cookie_layout_entry(compute),
                 entry(
                     6,
                     compute,
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 ),
-                // The light tables (clusters.rs), the probe GI's buffer.
+                // The light tables (clusters.rs) and the light from every side
+                // (volumetric.wgsl `env_in`, `ambient_in`): the probe buffer
+                // with the sky's harmonics and the probe GI.
                 entry(7, compute, table_ty),
                 entry(8, compute, table_ty),
                 // The water's light (caustics.wgsl `water_focus`).
                 entry(10, compute, uniform_ty()),
-                // The clouds' shadow (lighting.wgsl `cloud_shadow`).
+                // The clouds' shadow (frame.wgsl `cloud_shadow`).
                 crate::clouds::CloudShadow::layout_entry(12, compute),
             ],
         });
@@ -1075,8 +1058,7 @@ impl Volumetric {
         device: &wgpu::Device,
         encoder: &mut crate::Encoder,
         frame: &wgpu::Buffer,
-        cascades: &wgpu::TextureView,
-        locals: &wgpu::TextureView,
+        (atlas, compare, cookies): (&wgpu::TextureView, &wgpu::Sampler, &wgpu::TextureView),
         tables: &wgpu::Buffer,
         ambient: &FroxelAmbient<'_>,
         (caustics, cloud_shadow): (&wgpu::Buffer, &wgpu::TextureView),
@@ -1089,10 +1071,8 @@ impl Volumetric {
         };
         let key = FroxelFrameKey {
             frame: frame.clone(),
-            cascades: cascades.clone(),
-            locals: locals.clone(),
-            irradiance: ambient.irradiance.clone(),
-            prefiltered: ambient.prefiltered.clone(),
+            atlas: atlas.clone(),
+            cookies: cookies.clone(),
             sampler: ambient.sampler.clone(),
             tables: tables.clone(),
             probes: ambient.probes.clone(),
@@ -1107,15 +1087,14 @@ impl Volumetric {
                 &f.frame_layout,
                 &[
                     (0, frame.as_entire_binding()),
-                    (1, wgpu::BindingResource::TextureView(cascades)),
-                    (2, wgpu::BindingResource::TextureView(locals)),
-                    (3, wgpu::BindingResource::TextureView(ambient.irradiance)),
-                    (4, wgpu::BindingResource::TextureView(ambient.prefiltered)),
+                    (1, wgpu::BindingResource::TextureView(atlas)),
+                    (2, wgpu::BindingResource::Sampler(compare)),
                     (6, wgpu::BindingResource::Sampler(ambient.sampler)),
                     (7, tables.as_entire_binding()),
                     (8, ambient.probes.as_entire_binding()),
                     (10, caustics.as_entire_binding()),
                     (12, wgpu::BindingResource::TextureView(cloud_shadow)),
+                    (13, wgpu::BindingResource::TextureView(cookies)),
                 ],
             )
         });

@@ -12,8 +12,6 @@ pub const SHADOW_SIZE: u32 = 2048;
 pub const MOBILE_SHADOW_SIZE: u32 = 1024;
 /// The most cascades the directional light can have.
 pub const MAX_CASCADES: u32 = CASCADES as u32;
-/// Side of each face of a local light's shadow map, in texels.
-pub const LOCAL_SHADOW_SIZE: u32 = 512;
 /// The format of the offscreen target when [`RenderDesc::output_format`] is unset.
 pub const DEFAULT_OUTPUT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// MSAA sample count when MSAA is on.
@@ -356,10 +354,6 @@ pub struct RenderDesc {
     /// ([`RenderInfo::indirect_per_draw`]): reproduces that path on any
     /// device. False by default.
     pub indirect_per_draw: bool,
-    /// How point lights' shadows are stored: cube faces, or dual-paraboloid
-    /// hemispheres (two passes instead of six; [`PointShadows`]). `Auto`:
-    /// cube.
-    pub point_shadows: PointShadows,
     /// With TAA (and FSR in its place): the tonemap's contrast-adaptive
     /// sharpening after it, 0 (off, the default) to 1, over the 4
     /// neighbours, restoring what the history's blend softened, never past
@@ -448,7 +442,6 @@ impl Default for RenderDesc {
             without_features: wgpu::Features::empty(),
             without_downlevel: wgpu::DownlevelFlags::empty(),
             indirect_per_draw: false,
-            point_shadows: PointShadows::Auto,
             taa_sharpen: 0.0,
             volumetric: None,
             planar_reflections: 1,
@@ -504,8 +497,6 @@ pub struct RenderInfo {
     /// How many point and spot lights cast shadows in one frame
     /// ([`MAX_SHADOWED_LIGHTS`]).
     pub shadowed_lights: u32,
-    /// How point lights' shadows are stored: `Cube` or `Paraboloid` (never `Auto`).
-    pub point_shadows: PointShadows,
     /// The encoding each kind of texture should be uploaded in, and every
     /// encoding this device accepts.
     pub texture_formats: TextureFormats,
@@ -568,6 +559,10 @@ pub struct RenderInfo {
     pub adapter_features: wgpu::Features,
     /// The tier the renderer was made for ([`RenderDesc::tier`]).
     pub tier: Tier,
+    /// The most reflection probes a frame draws on it (its reflection
+    /// atlas's layers: [`crate::RenderQuality::reflection_layers`] within
+    /// these).
+    pub reflection_probes: u32,
 }
 
 /// The anisotropy clamp of the sprite sampler where the device filters
@@ -806,9 +801,10 @@ pub struct FrameStats {
     pub instance_upload_bytes: u64,
     /// Draws of the planar reflection pass (0: it did not run).
     pub reflection_draws: u32,
-    /// The foam steps of the sea's history the frame recorded: a restored
-    /// or first frame warms the foam up in some 170 steps, in the frame's
-    /// own encoder like every other frame's.
+    /// The steps of the water's foam field the frame recorded
+    /// (systems/water/foam/schedule.rs): a restored or first frame warms the
+    /// field up in several, in the frame's own encoder like every other
+    /// frame's.
     pub foam_steps: u32,
     /// Frames rendered by this renderer before this one (drives the TAA jitter).
     pub frame: u64,

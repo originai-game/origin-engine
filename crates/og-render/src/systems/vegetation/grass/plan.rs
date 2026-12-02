@@ -1,4 +1,4 @@
-//! Where a view's grass goes: the blue-noise tile, the distance table and the chunks a view draws.
+//! Where a view's grass goes: the blue-noise tile, the distance table and the chunks a view reaches.
 
 use super::*;
 
@@ -56,7 +56,7 @@ impl DistanceLod {
         }
     }
 
-    /// The share of blades drawn at `d` (grass_generate.wgsl `grass_falloff`).
+    /// The share of blades drawn at `d` (grass_blade.wgsl `grass_falloff`).
     pub fn falloff(&self, d: f32) -> f32 {
         let into = ((d - (self.lod_start[0] - self.band * 0.5)) / self.band).clamp(0.0, 1.0);
         self.thinning(d) * (1.0 + (self.mid_range - 1.0) * into)
@@ -79,7 +79,7 @@ impl DistanceLod {
     }
 
     /// The level of a blade at `d` with dither `dither` in [0, 1)
-    /// (grass_generate.wgsl `grass_lod`).
+    /// (grass_blade.wgsl `grass_lod`).
     pub fn lod(&self, d: f32, dither: f32) -> u32 {
         self.lod_start
             .iter()
@@ -101,11 +101,12 @@ pub struct FieldLayout {
 }
 
 impl FieldLayout {
-    /// The coarsest tiling with at least the field's density in
-    /// candidates, for a terrain stretched `along` times along x and z.
-    pub fn new(g: &Grass, along: f32) -> FieldLayout {
+    /// The coarsest tiling with at least `density` blades per square
+    /// metre in candidates, for a terrain stretched `along` times along x
+    /// and z.
+    pub fn new(density: f32, along: f32) -> FieldLayout {
         let chunk = CHUNK / along.max(1e-4);
-        let density = g.density.clamp(0.0, 4000.0) * along * along;
+        let density = density.clamp(0.0, 4000.0) * along * along;
         let tiles = ((chunk * (density / TILE_POINTS as f32).sqrt()).ceil() as u32).clamp(1, 64);
         let tile = chunk / tiles as f32;
         FieldLayout {
@@ -131,43 +132,45 @@ pub struct PlanView<'a> {
     pub visible: &'a dyn Fn(Vec3, Vec3) -> bool,
 }
 
-/// What a field generates this frame.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Plan {
-    /// x, y a chunk, z the slice's first candidate in it, w how many;
-    /// nearest chunks first, at most [`MAX_SLICES`].
-    pub slices: Vec<[u32; 4]>,
-    /// The share of the distance table's blades kept, 1 unless the view
-    /// would hold more than [`MAX_BLADES`] candidates: then every chunk
-    /// keeps that share, so the field still reaches `distance`.
-    pub density: f32,
+/// A chunk within the field's distance of the camera.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChunkView {
+    /// Its column and row in the terrain's chunk grid.
+    pub at: [u32; 2],
+    /// How far its nearest and farthest ground lie from the camera (m; 0
+    /// orthographic).
+    pub near: f32,
+    pub far: f32,
+    /// Whether the view draws it (it is in the view or throws its shadow
+    /// into it).
+    pub drawn: bool,
 }
 
-/// The slices field `g` generates for view `v`.
-pub fn plan(g: &Grass, v: &PlanView) -> Plan {
+/// The chunks of field `g` (`density` blades per square metre) within
+/// `distance` of view `v`'s camera, the nearest first.
+pub fn chunks(g: &Grass, density: f32, distance: f32, v: &PlanView) -> Vec<ChunkView> {
     let along = horizontal_scale(v.model);
-    let layout = FieldLayout::new(g, along);
-    let lod = DistanceLod::for_radius(g.distance);
+    let layout = FieldLayout::new(density, along);
     let local = v.model.inverse().transform_point3(v.camera);
     let half = v.size * 0.5;
     let eye = Vec2::new(local.x, local.z) + half;
-    let reach = g.distance / along;
+    let reach = distance / along;
     let n = (v.size / layout.chunk).ceil();
     let lo = ((eye - reach) / layout.chunk).floor().max(Vec2::ZERO);
     let hi = ((eye + reach) / layout.chunk).ceil().min(n).max(Vec2::ZERO);
     let tall = g.tallest() * (1.0 + g.lean.abs() + g.clump_lean.abs());
-    let cells = layout.tiles_per_side * layout.tiles_per_side;
-    let mut chunks: Vec<(f32, u32, u32, f32)> = Vec::new();
+    let mut out = Vec::new();
     for cz in lo.y as u32..hi.y as u32 {
         for cx in lo.x as u32..hi.x as u32 {
             let a = Vec2::new(cx as f32, cz as f32) * layout.chunk;
             let b = (a + layout.chunk).min(v.size);
-            let d = if v.orthographic {
-                0.0
+            let (near, far) = if v.orthographic {
+                (0.0, 0.0)
             } else {
-                (eye.clamp(a, b) - eye).length() * along
+                let far = (eye - a).abs().max((eye - b).abs()).length() * along;
+                ((eye.clamp(a, b) - eye).length() * along, far)
             };
-            if !v.orthographic && d >= g.distance {
+            if !v.orthographic && near >= distance {
                 continue;
             }
             let (lo, hi) = world_box(
@@ -175,33 +178,36 @@ pub fn plan(g: &Grass, v: &PlanView) -> Plan {
                 Vec3::new(a.x - half.x, v.range.0, a.y - half.y),
                 Vec3::new(b.x - half.x, v.range.1 + tall, b.y - half.y),
             );
-            if !(v.visible)(lo, hi) {
-                continue;
-            }
-            let falloff = if v.orthographic { 1.0 } else { lod.falloff(d) };
-            let keep = (layout.density * falloff / layout.candidates).clamp(0.0, 1.0);
-            if keep > 0.0 {
-                chunks.push((d, cx, cz, keep));
-            }
+            out.push(ChunkView {
+                at: [cx, cz],
+                near,
+                far,
+                drawn: (v.visible)(lo, hi),
+            });
         }
     }
-    og_core::sort::sort_by(&mut chunks, |a, b| {
-        a.0.total_cmp(&b.0).then((a.2, a.1).cmp(&(b.2, b.1)))
+    og_core::sort::sort_by(&mut out, |a, b| {
+        a.near
+            .total_cmp(&b.near)
+            .then((a.at[1], a.at[0]).cmp(&(b.at[1], b.at[0])))
     });
-    let needed = |keep: f32| (keep * TILE_POINTS as f32).ceil() as u32 * cells;
-    let total: u64 = chunks.iter().map(|c| u64::from(needed(c.3))).sum();
-    let density = (MAX_BLADES as f64 / total.max(1) as f64).min(1.0) as f32;
-    let mut slices = Vec::new();
-    'chunks: for (_, cx, cz, keep) in chunks {
-        let needed = needed(keep * density);
-        for first in (0..needed).step_by(SLICE as usize) {
-            if slices.len() >= MAX_SLICES as usize {
-                break 'chunks;
-            }
-            slices.push([cx, cz, first, SLICE.min(needed - first)]);
-        }
+    out
+}
+
+/// The coarsest level that keeps a share `share` (0..1] of a spot's
+/// blades: level k keeps 2^-k of the tile's points.
+pub fn level_of(share: f32) -> u32 {
+    let mut k = 0;
+    while k + 1 < LEVELS && share <= 0.5f32.powi(k as i32 + 1) {
+        k += 1;
     }
-    Plan { slices, density }
+    k
+}
+
+/// The points of the tile a chunk filled at level `k` keeps candidates
+/// of, for a field keeping `keep` of the tile at its densest spot.
+pub fn level_points(k: u32, keep: f32) -> u32 {
+    ((keep * 0.5f32.powi(k as i32) * TILE_POINTS as f32).ceil() as u32).clamp(1, TILE_POINTS)
 }
 
 /// The world box (min, max corner) of box `lo`..`hi` placed by `model`.

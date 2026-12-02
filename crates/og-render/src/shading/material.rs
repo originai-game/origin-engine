@@ -411,7 +411,7 @@ pub(crate) fn array_lit_source(standard: &str) -> String {
 /// The shadow module's source (`shadow_source`, the built-in hooks) as its
 /// array-map variant: binding 1 (`base_color_tex`) and binding 4 (`normal_tex`)
 /// become 2D arrays matching `ArrayMaps::layout`, `VsOut` carries the instance
-/// layer, and `vs`, `vs_lean`, `fs_dissolve` are wrapped by `shadow_array.wgsl`.
+/// layer, and `vs` and `fs_dissolve` are wrapped by `shadow_array.wgsl`.
 pub(crate) fn array_shadow_source(standard: &str) -> String {
     let mut s = standard.to_string();
     for (binding, name) in [(1, "base_color_tex"), (4, "normal_tex")] {
@@ -435,14 +435,7 @@ pub(crate) fn array_shadow_source(standard: &str) -> String {
             "@vertex",
             "vs(v: VertexIn, i: InstanceIn, @location(8) look: vec4<f32>) -> VsOut {",
         ),
-        (
-            "@vertex",
-            "vs_lean(@location(0) position: vec3<f32>, i: InstanceIn) -> LeanVsOut {",
-        ),
-        (
-            "@fragment",
-            "fs_dissolve(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {",
-        ),
+        ("@fragment", "fs_dissolve(in: VsOut) {"),
     ] {
         let (name, rest) = signature.split_once('(').expect("a signature");
         s = replace_once(

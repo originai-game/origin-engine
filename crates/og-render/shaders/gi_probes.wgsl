@@ -6,7 +6,7 @@
 
 // The probe GI's harmonics at a lit fragment's `p` for normal `n`: one
 // gather, which the diffuse light (gi_ambient_from) and the reflections'
-// occlusion (gi_reflected_from) both read.
+// occlusion (gi_sky_seen) both read.
 // Whether a pipeline has the probe GI's gather (pipeline_features.rs).
 override OG_GI: bool = true;
 
@@ -30,17 +30,15 @@ fn gi_ambient(env: vec3<f32>, n: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
   return gi_ambient_from(env, gi_sample_at(p, n), n);
 }
 
-// `prefiltered` (already scaled by frame.params.x) occluded by what the
-// probe GI's `s` sees along r: the probes' irradiance along r over the
-// environment's, by luminance (1 where they see sky, towards 0 in a
-// closed room), so a mirror under a roof stops reflecting the sky's full
-// light. A reflection probe's capture already holds what stands around
-// it, so where one covers `p` it is kept.
-fn gi_reflected_from(prefiltered: vec3<f32>, r: vec3<f32>, p: vec3<f32>, s: GiSample) -> vec3<f32> {
-  if (s.w <= 0.0) { return prefiltered; }
-  let captured = select(0.0, probe_weight(p), frame.probe_min.w > 0.5);
+// How much of the sky the probe GI's `s` sees along r: the probes'
+// irradiance along r over the sky's, by luminance (1 where they see sky,
+// towards 0 in a closed room), so a mirror under a roof stops reflecting
+// the sky's full light. 1 where the probes do not reach. A reflection
+// probe's capture already holds what stands around it: this occludes the
+// sky's share alone (reflect.wgsl `Reflection`).
+fn gi_sky_seen(r: vec3<f32>, s: GiSample) -> f32 {
+  if (s.w <= 0.0) { return 1.0; }
   let seen = dot(gi_eval(s, r), LUMA);
-  let sky = max(dot(ambient_light_level(r, p) * frame.params.x, LUMA), 1e-4);
-  let k = mix(1.0, clamp(seen / sky, 0.0, 1.0), s.w);
-  return prefiltered * mix(k, 1.0, captured);
+  let sky = max(dot(sky_irradiance(r) * frame.params.x, LUMA), 1e-4);
+  return mix(1.0, clamp(seen / sky, 0.0, 1.0), s.w);
 }

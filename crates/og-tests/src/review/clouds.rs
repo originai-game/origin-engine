@@ -4,12 +4,13 @@
 
 use crate::registry::{SceneDef, Variant};
 
-pub(crate) mod aloft;
+mod aloft;
 #[cfg(not(target_arch = "wasm32"))]
 mod authored;
 mod fair;
 mod gradient;
 mod sunset;
+pub(crate) mod view;
 
 pub const SCENES: &[SceneDef] = &[
     SceneDef::new("clouds-fair", fair::fair).variants(&[

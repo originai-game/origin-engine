@@ -1,11 +1,10 @@
 //! 2D lighting at scale: 64 shadowed 2D lights over 128 occluders.
 
 use crate::registry::GfxScene;
-use crate::scenes::texture;
+use crate::stage::sprites::{crate_normals, crate_texture};
 use glam::{Vec2, Vec3};
 use og_render::{
-    Background, Camera, ColorSpace, Light2d, Light2dKind, Lighting2d, Occluder2d, RenderScene,
-    Sprite,
+    Background, Camera, Light2d, Light2dKind, Lighting2d, Occluder2d, RenderScene, Sprite,
 };
 
 /// `lights-2d-64`: 64 shadow-casting 2D lights (points and spots) over a
@@ -20,14 +19,7 @@ pub(super) fn lights_2d(g: &mut GfxScene) -> Result<(), String> {
         color: [0.7, 0.7, 0.7, 1.0],
         ..Default::default()
     });
-    let crate_tex = scene.add_texture(texture(64, ColorSpace::Srgb, |u, v| {
-        let edge = u.min(v).min(1.0 - u).min(1.0 - v) < 0.08;
-        if edge {
-            [90, 60, 30, 255]
-        } else {
-            [170, 120, 70, 255]
-        }
-    }));
+    let crate_tex = crate_texture(&mut scene);
     for i in 0..128 {
         let (col, row) = ((i % 16) as f32, (i / 16) as f32);
         let center = Vec2::new(-30.0 + col * 4.0, -15.5 + row * 4.4);
@@ -110,12 +102,7 @@ pub(super) fn normal_maps(g: &mut GfxScene) -> Result<(), String> {
     let crate_tex = g.scene.sprite.sprites[1]
         .texture
         .ok_or("lights-2d-64: the crates' texture")?;
-    let map = g.scene.add_texture(texture(64, ColorSpace::Linear, |u, v| {
-        let (x, y) = (u * 2.0 - 1.0, 1.0 - v * 2.0);
-        let n = Vec3::new(x * 0.6, y * 0.6, 1.0).normalize();
-        let enc = |c: f32| ((c * 0.5 + 0.5) * 255.0).round() as u8;
-        [enc(n.x), enc(n.y), enc(n.z), 255]
-    }));
+    let map = crate_normals(&mut g.scene);
     g.scene.set_texture_normal(crate_tex, Some(map));
     Ok(())
 }

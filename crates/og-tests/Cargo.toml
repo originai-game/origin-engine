@@ -14,6 +14,7 @@ surface = ["dep:winit", "dep:pollster", "dep:og-css"]
 
 [dependencies]
 og-render = { path = "../og-render", features = ["gltf", "bake"] }
+og-cover = { path = "../og-cover" }
 og-core = { path = "../og-core" }
 og-env = { path = "../og-env" }
 og-tween = { path = "../og-tween" }
@@ -28,12 +29,12 @@ og-text = { path = "../og-text", default-features = false }
 # A failing frame's FLIP heat map and worst regions (og-probe's frame module).
 og-probe = { path = "../og-probe", default-features = false }
 glam = { workspace = true }
-# hdr: the environment-map scene's equirectangular image (assets/env).
+# hdr: the IBL scenes' equirectangular images (assets/env).
 image = { workspace = true, features = ["hdr"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 og-anim = { path = "../og-anim" }
-# The scenes whose content the cook makes (src/cooked): the browser's wasm
+# The scenes whose content the cook makes (stage::assets::cook): the browser's wasm
 # build of the scenes does not carry them.
 og-cook = { path = "../og-cook" }
 # ui-rive plays its converted artboards with og-rive's player.
@@ -42,7 +43,7 @@ og-rive = { path = "../og-rive" }
 og-build-id = { path = "../og-build-id" }
 # The glTF scenes write their JSON.
 serde_json = "1"
-# light_scenes: the Cornell box baked by og-bake as the scene is built.
+# gi-baked: the Cornell box baked by og-bake as the scene is built.
 og-bake = { path = "../og-bake" }
 pollster = { workspace = true, optional = true }
 # The surface example's CSS swatches (the UI's colour path, og-css).

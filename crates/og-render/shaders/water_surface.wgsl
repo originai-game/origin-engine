@@ -13,9 +13,12 @@
 // 6. the foam (water_foam.wgsl: the foam field and its sources; its light here, `foam_light`);
 // 7. the air between the surface and the eye (media.wgsl apply_fog: the fog and the physical sky's aerial perspective).
 //
-// From under the surface (the eye below it) the pixel is Snell's window (water_window.wgsl). The surface is drawn
-// after the opaque scene and the sky, over a copy of the frame drawn so far (scene_color) and the view depth of what
-// lies under it (under_depth), writing depth. Prepended by frame.wgsl, the lighting and the rain's part.
+// From under the surface (the eye below it) the pixel is Snell's window (water_window.wgsl). The surface is first
+// drawn into the depth prepass (`fs_prepass`: its normal, velocity, view depth and roughness, so the screen's
+// reflections trace it and the passes that read the view depth end at it), then in the main pass after the opaque
+// scene and the sky, over a copy of the frame drawn so far (scene_color) and the view depth of what lies under it
+// (under_depth, the prepass's before the water), writing depth; `fs_marked` marks the reactive target beside it.
+// Prepended by frame.wgsl, the lighting and the rain's part.
 
 // A body's own numbers (body.rs, uniform.rs `BodyGpu`).
 struct BodyBlock {
@@ -35,17 +38,21 @@ struct BodyBlock {
   // exposure; 1 for a sea).
   wind: vec4<f32>,
   // x: 1 drawn with the planar reflection, y: 1 when the screen's reflections were traced for it (it is in the
-  // prepass), z: one over the twilight's adaptation (the sky it mirrors is drawn without it), w: unused.
+  // prepass), z: one over the twilight's adaptation (the sky it mirrors is drawn without it), w: the mips of
+  // scene_color past its first the refraction blurs by (0: none).
   look: vec4<f32>,
   // x: how agitated it is (0 still .. 1 a gale's sea or a torrent: the contact foam's band), y: its waves'
   // significant height (m), z: a river's fastest current (m/s), w: unused.
   agitation: vec4<f32>,
-  // x: the water's clock (s, folded: uniform.rs clock), y: the frame's step (s), zw unused.
+  // x: the water's clock (s, folded: uniform.rs clock), y: the frame's step (s), z: over a mesh, the surface's level at
+  // the eye (world y; the waterline's), w unused.
   clock: vec4<f32>,
   // w, h, 1/w, 1/h of the target.
   screen: vec4<f32>,
   // The camera's view projection without the temporal jitter, now and a frame earlier (the prepass's velocity).
   motion: array<mat4x4<f32>, 2>,
+  // The fog under the surface (its medium's: medium.rs underwater_fog): rgb its colour, w its density (1/m).
+  under: vec4<f32>,
 };
 
 // What the body's form maps over it (uniform.rs `FormGpu`).
@@ -55,11 +62,8 @@ struct FormBlock {
   // 2 a river's flow over its ribbon's uv (its velocity in the frame's xz over the river's fastest, as rg * 0.5 + 0.5,
   // its whiteness, its depth over its deepest).
   map: vec4<f32>,
-  // xy: its texels along x and y, z: the shore trains' wavenumber (rad/m), w: their amplitude (m).
+  // xy: its texels along x and y, zw unused.
   map_size: vec4<f32>,
-  // x: the trains' angular frequency (rad/s), y: their phase now, z: how strongly they break (shoreWaves),
-  // w: a river's deepest (m).
-  trains: vec4<f32>,
   // The disturbance's square (binding 7): xy its centre (frame xz), z one over its side (1/m), w 1 over this body.
   stir: vec4<f32>,
   // og.WaterSurface's heights (binding 8): x its side (m), y its points along a side, z 1 with them, w unused.
@@ -128,22 +132,25 @@ fn form_map_at(g: vec2<f32>) -> vec4<f32> {
 }
 
 // The seabed under frame point `p` (xz): x its depth under the rest level (m), y the distance to the waterline (m,
-// negative on land), zw that distance's gradient; `on` false without a seabed or off it.
+// negative on land), zw that distance's gradient; `on` false without a seabed or off it; how far inside its grid
+// (0 at its edge, 1 from 8 texels in: og_env::shore::Shore::sample's, where the rest fades to the open sea).
 struct ShoreSample {
   depth: f32,
   distance: f32,
   gradient: vec2<f32>,
   on: bool,
+  inside: f32,
 };
 
 fn shore_at(p: vec2<f32>) -> ShoreSample {
-  if (abs(water.form.map.w - 1.0) > 0.5) { return ShoreSample(1e4, 1e4, vec2<f32>(0.0), false); }
+  let off = ShoreSample(1e4, 1e4, vec2<f32>(0.0), false, 0.0);
+  if (abs(water.form.map.w - 1.0) > 0.5) { return off; }
   let g = (p - water.form.map.xy) / water.form.map.z;
-  if (any(g < vec2<f32>(0.0)) || any(g > water.form.map_size.xy - 1.0)) {
-    return ShoreSample(1e4, 1e4, vec2<f32>(0.0), false);
-  }
+  let last = water.form.map_size.xy - 1.0;
+  if (any(g < vec2<f32>(0.0)) || any(g > last)) { return off; }
   let s = form_map_at(g);
-  return ShoreSample(s.x, s.y, s.zw, true);
+  let edge = min(min(g.x, g.y), min(last.x - g.x, last.y - g.y));
+  return ShoreSample(s.x, s.y, s.zw, true, smoothstep(0.0, 8.0, edge));
 }
 
 // A river's flow at its ribbon's `uv`: x, y its velocity in the frame's xz (m/s), z its whiteness, w its depth (m).
@@ -151,7 +158,7 @@ fn river_at(uv: vec2<f32>) -> vec4<f32> {
   if (abs(water.form.map.w - 2.0) > 0.5) { return vec4<f32>(0.0); }
   let g = uv * (water.form.map_size.xy - 1.0);
   let s = form_map_at(g);
-  return vec4<f32>((s.xy * 2.0 - 1.0) * water.body.agitation.z, s.z, s.w * water.form.trains.w);
+  return vec4<f32>((s.xy * 2.0 - 1.0) * water.body.agitation.z, s.z, s.w * water.waves.clock.z);
 }
 
 // The disturbance at frame point `p` (xz): (height, its slopes along x and z, foam); none off its square.
@@ -193,15 +200,6 @@ fn body_local(p: vec2<f32>) -> vec2<f32> {
 fn vs_clip(@builtin(vertex_index) vi: u32) -> WaterOut {
   let c = clip_vertex(vi);
   var o: WaterOut;
-  if (c.skip) {
-    o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
-    o.world = vec3<f32>(0.0);
-    o.rest = vec2<f32>(0.0);
-    o.uv = vec2<f32>(0.0);
-    o.now = o.clip;
-    o.prev = o.clip;
-    return o;
-  }
   let level = water.body.model[3].y;
   var lift = surface_height(body_local(c.rest)) + stir_at(c.rest).x;
   let world = vec3<f32>(c.rest.x, level + lift, c.rest.y) + c.d;
@@ -268,49 +266,111 @@ fn foam_light(f: FoamLook, n: vec3<f32>, l: vec3<f32>, sun_e: vec3<f32>, sky_e: 
   let nb = normalize(n - vec3<f32>(f.bump.x, 0.0, f.bump.y));
   let sun = max((dot(nb, l) + wrap) / (1.0 + wrap), 0.0) / PI;
   let hollow = mix(0.7, 1.0, clamp(nb.y, 0.0, 1.0));
-  return albedo * (sun_e * sun + sky_e * hollow);
+  // A thin layer scatters back less of the light than a deep pile: the rest goes down into the water under it.
+  let back = mix(0.45, 1.0, f.thickness);
+  return albedo * back * (sun_e * sun + sky_e * hollow);
 }
 
-@fragment
-fn fs(in: WaterOut) -> @location(0) vec4<f32> {
-  if (frame.light_color.w > 0.5) { return debug_unsupported(in.clip.xy); }
+// The waves a pixel of the surface sees (every derivative taken here, before any branch on a per-pixel value): its
+// mean slope and the covariance of the slopes it does not hold (the composer's waves, the disturbance's and the rain's
+// rings over them, widened by the slopes' change across the pixel: Kaplanyan 2016's geometric antialiasing), the
+// composer's surface, a river's current and whiteness there, the disturbance and the pixel's footprint (m).
+struct PixelWaves {
+  slope: vec2<f32>,
+  cov: vec3<f32>,
+  surface: WaveSurface,
+  flow: vec2<f32>,
+  white: f32,
+  stir: vec4<f32>,
+  footprint: f32,
+};
+
+fn pixel_waves(in: WaterOut) -> PixelWaves {
+  let p = in.world;
+  let gx = dpdxFine(in.rest);
+  let gy = dpdyFine(in.rest);
+  var o: PixelWaves;
+  o.footprint = max(length(gx), length(gy));
+  o.flow = vec2<f32>(0.0);
+  o.white = 0.0;
+  if (water_is(FORM_RIVER)) {
+    let r = river_at(in.uv);
+    o.flow = r.xy;
+    o.white = r.z;
+  }
+  o.surface = wave_surface(in.rest, gx, gy, o.flow, wave_amp(in.rest));
+  o.stir = stir_at(in.rest);
+  var slope = o.surface.slope + o.stir.yz;
+  var cov = o.surface.cov;
+  // The rain's rings where the sky is open over the water (a puddle's: weather_rain.wgsl), their slopes a pixel
+  // cannot hold kept as spread.
+  if (OG_WEATHER && frame.weather.w > 0.0) {
+    let up = vec3<f32>(0.0, 1.0, 0.0);
+    let rain = frame.weather.w * weather_open(p, up);
+    slope -= weather_ripples(p.xz + frame.origin.xz, frame.time.x, o.footprint) * rain;
+    let held = weather_ripples_held(o.footprint);
+    let spread = WEATHER_RIPPLES_SPREAD * rain * rain * (1.0 - held * held);
+    cov += vec3<f32>(spread, spread, 0.0);
+  }
+  // The slopes' change across the pixel widens the lobe (geometric specular antialiasing, Kaplanyan 2016), up to the
+  // surface's whole slope variance (Cox and Munk's at its wind, stats.w; at least 0.004, so a calm lake's ripples
+  // still filter): what it adds is the drawn slopes the pixel averages, which LEAN already counts once they fade, so
+  // far off (a grazing pixel spans many waves) it never widens the lobe past the sea's own and dims the horizon.
+  let dsx = dpdxFine(slope);
+  let dsy = dpdyFine(slope);
+  let aa = vec3<f32>(dsx.x * dsx.x + dsy.x * dsy.x, dsx.y * dsx.y + dsy.y * dsy.y, dsx.x * dsx.y + dsy.x * dsy.y) * 0.5;
+  let room = max(max(water.waves.stats.w, 0.004) - (cov.x + cov.y), 0.0);
+  cov += aa * min(1.0, room / max(aa.x + aa.y, 1e-8));
+  o.slope = slope;
+  o.cov = cov;
+  return o;
+}
+
+// What lies under the surface along the refracted view at `ruv`, `path` metres of water away, for a pixel
+// `footprint` metres across: the frame drawn so far, blurred where it has mips (body.look.w) by the cone the facets'
+// roughness spreads the refracted rays over along the path (a quarter of the facets' tilt: 1 - 1/1.333), measured in
+// the pixels it covers at the surface.
+fn refracted_color(ruv: vec2<f32>, path: f32, rough: f32, footprint: f32) -> vec3<f32> {
+  var lod = 0.0;
+  if (water.body.look.w > 0.0) {
+    let spread = 0.25 * rough * min(path, 30.0);
+    lod = clamp(log2(max(spread / max(footprint, 1e-4), 1.0)), 0.0, water.body.look.w);
+  }
+  return textureSampleLevel(scene_color, water_clamp, ruv, lod).rgb;
+}
+
+// The facets' roughness the slopes a pixel does not hold give (the reflections' lobe).
+fn water_roughness(cov: vec3<f32>) -> f32 {
+  return clamp(sqrt(sqrt(cov.x + cov.y)), 0.0, 1.0);
+}
+
+// What a pixel of the surface shows (`fs`) and the marks it leaves for the temporal resolve (`fs_marked`,
+// post/reactive.rs): its foam's coverage (the foam's pattern moves over the surface, which its velocity does not
+// follow) and its highlight's light (the glitter changes from frame to frame).
+struct WaterShade {
+  color: vec3<f32>,
+  mark: vec2<f32>,
+};
+
+// The share of the foam's coverage it marks: half (its pattern drifts slowly against the surface).
+const FOAM_REACTIVE: f32 = 0.5;
+
+fn water_shade(in: WaterOut) -> WaterShade {
+  if (frame.light_color.w > 0.5) { return WaterShade(debug_unsupported(in.clip.xy).rgb, vec2<f32>(0.0)); }
   let p = in.world;
   let up = vec3<f32>(0.0, 1.0, 0.0);
   let v = toward_eye(p);
   let l = normalize(frame.light_dir.xyz);
-  let t = frame.time.x;
   let px = in.clip.xy;
   let uv = px * water.body.screen.zw;
 
-  // 1. The waves. (Every derivative is taken here, before any branch on a per-pixel value.)
-  let gx = dpdxFine(in.rest);
-  let gy = dpdyFine(in.rest);
-  let footprint = max(length(gx), length(gy));
-  var flow = vec2<f32>(0.0);
-  var white = 0.0;
-  if (water_is(FORM_RIVER)) {
-    let r = river_at(in.uv);
-    flow = r.xy;
-    white = r.z;
-  }
-  let ws = wave_surface(in.rest, gx, gy, flow, wave_amp(in.rest));
-  var slope = ws.slope;
-  var cov = ws.cov;
-  let stir = stir_at(in.rest);
-  slope += stir.yz;
-  // The rain's rings where the sky is open over the water (a puddle's: weather_rain.wgsl), their slopes a pixel
-  // cannot hold kept as spread.
-  if (OG_WEATHER && frame.weather.w > 0.0) {
-    let rain = frame.weather.w * weather_open(p, up);
-    slope -= weather_ripples(p.xz + frame.origin.xz, t, footprint) * rain;
-    let held = weather_ripples_held(footprint);
-    let spread = WEATHER_RIPPLES_SPREAD * rain * rain * (1.0 - held * held);
-    cov += vec3<f32>(spread, spread, 0.0);
-  }
-  // The slopes' change across the pixel widens the lobe (geometric specular antialiasing, Kaplanyan 2016).
-  let dsx = dpdxFine(slope);
-  let dsy = dpdyFine(slope);
-  cov += vec3<f32>(dsx.x * dsx.x + dsy.x * dsy.x, dsx.y * dsx.y + dsy.y * dsy.y, dsx.x * dsx.y + dsy.x * dsy.y) * 0.5;
+  // 1. The waves.
+  let pw = pixel_waves(in);
+  let ws = pw.surface;
+  let slope = pw.slope;
+  let cov = pw.cov;
+  let stir = pw.stir;
+  let flow = pw.flow;
   var n = normalize(vec3<f32>(-slope.x, 1.0, -slope.y));
   let here = view_depth(p);
   let under_here = textureLoad(under_depth, under_texel(uv), 0).r;
@@ -331,7 +391,7 @@ fn fs(in: WaterOut) -> @location(0) vec4<f32> {
     let o = water_optics(-v, l, 1e4);
     let body = o.scatter * sun_e * hg_water(dot(l, v)) + o.scatter_sky * sky_e;
     let colour = water_window(p, n, v, behind, is_sky_depth(under_here), sun, unseen, body);
-    return vec4<f32>(apply_fog(colour, p), 1.0);
+    return WaterShade(apply_fog(colour, p), vec2<f32>(0.0));
   }
 
   // The facets turned from the eye at a grazing view are the ones it cannot see: the normal is bent to just face it
@@ -347,7 +407,7 @@ fn fs(in: WaterOut) -> @location(0) vec4<f32> {
     under_at = under_here;
   }
   let path = select(max(under_at - here, 0.0) / max(dot(-v, frame.view_forward.xyz), 0.05), 1e4, is_sky_depth(under_at));
-  let below = textureSampleLevel(scene_color, water_clamp, ruv, 0.0).rgb;
+  let below = refracted_color(ruv, path, water_roughness(cov), pw.footprint);
   let o = water_optics(v, l, path);
   let deep_o = water_optics(v, l, 1e4);
   var body = water_body(o, below, v, l, sun_e, sky_e);
@@ -362,13 +422,13 @@ fn fs(in: WaterOut) -> @location(0) vec4<f32> {
   let nv = normalize(n + vh * (0.32 * sigma * (1.0 - smoothstep(0.0, 2.5, a_v))));
   let r = reflect(-v, nv);
   let fresnel = water_fresnel(dot(n, v), sigma);
-  let rough = clamp(sqrt(sqrt(cov.x + cov.y)), 0.0, 1.0);
+  let rough = water_roughness(cov);
   let at_n = ShadeAt(p, n, up, v, px, false, true, false);
   var reflected: vec3<f32>;
   if (water.body.look.x > 0.5) {
     reflected = water_planar(uv, slope, length(frame.view_pos.xyz - p));
   } else {
-    reflected = water_reflected(r, p, rough, sigma, deep, at_n, gi, px);
+    reflected = water_reflected(r, p, rough, sigma, deep, at_n, px);
   }
   var color = mix(body, reflected, fresnel);
 
@@ -379,34 +439,87 @@ fn fs(in: WaterOut) -> @location(0) vec4<f32> {
 
   // 6. The foam: the field's (or its sources' of the moment) and the band where the water meets what stands in it,
   // wider the more the water moves; a still pond has none.
-  let rise = ws.height + stir.x;
   let depth_under = straight * max(-refract(-v, up, 1.0 / WATER_IOR).y, 0.05);
-  let band = 0.04 + 0.6 * water.body.agitation.x;
-  let contact = (1.0 - smoothstep(0.0, band, depth_under + 0.5 * edge_rate)) * smoothstep(0.02, 0.2, water.body.agitation.x);
+  // The band's foam grows with the square of the agitation (the energy its waves or current bring to the edge): a
+  // gale's sea breaks white against a rock, a brisk river laps a thin broken line, a pond none.
+  let agitation = water.body.agitation.x;
+  let band = 0.03 + 0.5 * agitation;
+  let contact = (1.0 - smoothstep(0.0, band, depth_under + 0.5 * edge_rate)) * agitation * agitation;
   var src: FoamSources;
   src.jacobian = ws.jacobian;
   src.surf = 0.0;
   src.shore_depth = 1e4;
   if (water_is(FORM_SEA)) {
     let sh = shore_at(in.rest);
-    if (sh.on) {
+    let t = water.waves.trains;
+    if (sh.on && t.z > 0.0) {
       src.shore_depth = sh.depth;
-      // The trains' crests over the bed, the surf where they break (water.form.trains: the phase now).
-      let phase = water.form.map_size.z * sh.distance - water.form.trains.y;
-      src.surf = water.form.trains.z * smoothstep(0.6, 1.0, 0.5 + 0.5 * cos(phase));
+      // The trains' crests over the bed (water.waves.trains: their phase now), the surf where they break.
+      src.surf = smoothstep(0.6, 1.0, 0.5 + 0.5 * cos(t.w - t.x * sh.distance)) * sh.inside;
     }
   }
-  src.white = white;
+  src.white = pw.white;
   src.speed = length(flow);
   src.stir = stir.w;
   src.contact = contact;
-  var foam_s = foam_at(in.rest, footprint, src);
+  var foam_s = foam_at(in.rest, pw.footprint, src);
   foam_s.cover *= water.body.absorption.w;
   foam_s.lace *= water.body.absorption.w;
-  let f = foam_look(in.rest, flow, footprint, foam_s);
+  let f = foam_look(in.rest, flow, pw.footprint, foam_s);
   let foam_c = foam_light(f, n, l, sun_e, sky_e);
-  color = mix(color, foam_c, f.opacity) + spec * (1.0 - f.opacity * (1.0 - 0.6 * f.wet));
+  // The light it passes falls as the layer thickens (1 - e^-4t, at least a film's), so thin foam shows the water.
+  let a = f.opacity * (1.0 - exp(-4.0 * max(f.thickness, 0.08))) / (1.0 - exp(-4.0));
+  let lit_spec = spec * (1.0 - a * (1.0 - 0.6 * f.wet));
+  color = mix(color, foam_c, a) + lit_spec;
 
   // 7. The air between the surface and the eye.
-  return vec4<f32>(apply_fog(color, p), 1.0);
+  return WaterShade(apply_fog(color, p), vec2<f32>(a * FOAM_REACTIVE, luma(lit_spec)));
+}
+
+@fragment
+fn fs(in: WaterOut) -> @location(0) vec4<f32> {
+  return vec4<f32>(water_shade(in).color, 1.0);
+}
+
+// The surface with its marks beside it (post/reactive.rs: location 1, r the coverage, g the light; kept by max).
+struct MarkedOut {
+  @location(0) color: vec4<f32>,
+  @location(1) mark: vec4<f32>,
+};
+
+@fragment
+fn fs_marked(in: WaterOut) -> MarkedOut {
+  let s = water_shade(in);
+  return MarkedOut(vec4<f32>(s.color, 1.0), vec4<f32>(s.mark, 0.0, 0.0));
+}
+
+// ---- The prepass ----------------------------------------------------------------------------------------------------
+
+// What the surface writes into the depth prepass's targets (pbr_prepass.wgsl `PrepassTargets`), drawn after the
+// opaque surfaces against their depth, writing none: its normal (octahedral) and its velocity (uv per frame, the
+// vertices' positions now and a frame earlier without the jitter), its view depth and the reflectivity the
+// screen-space reflections trace it by (its facets' roughness; seen from under the water, none), no outline, and its
+// window depth a frame earlier.
+struct WaterPrepass {
+  @location(0) gbuffer: vec4<f32>,
+  @location(1) depth: vec4<f32>,
+  @location(2) outline: vec4<f32>,
+  @location(3) motion_depth: f32,
+};
+
+@fragment
+fn fs_prepass(in: WaterOut) -> WaterPrepass {
+  let pw = pixel_waves(in);
+  let n = normalize(vec3<f32>(-pw.slope.x, 1.0, -pw.slope.y));
+  let below = dot(toward_eye(in.world), vec3<f32>(0.0, 1.0, 0.0)) < 0.0;
+  let cur = in.now.xy / max(in.now.w, 1e-4);
+  let prev = in.prev.xy / max(in.prev.w, 1e-4);
+  let valid = in.now.w > 1e-4 && in.prev.w > 1e-4;
+  var o: WaterPrepass;
+  o.gbuffer = vec4<f32>(oct_encode(select(n, -n, below)), select(vec2<f32>(0.0), (cur - prev) * vec2<f32>(0.5, -0.5), valid));
+  let reflectivity = select(reflectivity_bits(water_roughness(pw.cov), 0.0), 0.0, below);
+  o.depth = vec4<f32>(view_depth(in.world), reflectivity, 0.0, 1.0);
+  o.outline = vec4<f32>(0.0);
+  o.motion_depth = select(in.now.z / max(in.now.w, 1e-4), in.prev.z / max(in.prev.w, 1e-4), valid);
+  return o;
 }

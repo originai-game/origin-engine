@@ -1,38 +1,44 @@
-//! Grass: blades generated on the GPU every frame over a terrain layer, to
-//! the horizon (R6, `shaders/grass*.wgsl`).
+//! Grass: blades placed on the GPU over a terrain layer, chunk by chunk,
+//! once, and drawn every frame from that (R6, `shaders/grass*.wgsl`).
 //!
 //! A [`GrassDraw`] in [`crate::RenderScene::grass`] grows a field over one
-//! of the frame's terrains where its layer shows. Nothing is stored per
-//! blade: candidates are the points of a progressive blue-noise tile
-//! ([`blue_noise_tile`]) copied over 16 m chunks, each copy offset by a
-//! hash of its chunk and cell, and a candidate becomes a blade while its
-//! rank is below the density there (the layer's weight times the distance
-//! table, [`DistanceLod`]), so the field thins out evenly with distance
-//! and the survivors widen to keep the ground covered. Blades take one of
-//! three levels of detail (strips of 7, 3 and 1 rows), dithered over a 4 m
-//! band at each boundary; past the blades the terrain takes the field's
-//! colour ([`far_gpu`], terrain_lit.wgsl `grass_far`), so the far field is
-//! the same colour as the near one and there is no seam.
+//! of the frame's terrains where its layer shows. Candidates are the
+//! points of a progressive blue-noise tile ([`blue_noise_tile`]) copied
+//! over 16 m chunks, each copy offset by a hash of its chunk and cell; a
+//! candidate is a blade while its rank is below the share its spot keeps
+//! (the layer's weight, the density map, holes, clearings and water).
+//! Ordered point-major, a chunk's candidates are a progressive sequence
+//! too: thinning a chunk by distance is drawing a prefix of its blades.
 //!
-//! **Each frame**, the CPU lists the chunks in the camera's view (and, for
-//! a field that casts, those whose blades' shadows reach into it) within
-//! `distance`, nearest first, each cut into slices of [`SLICE`]
-//! candidates by how many it may keep. Three compute passes follow
-//! (grass_generate.wgsl): every candidate is evaluated at its own slot
-//! (placement, layer weight, holes, the blade's frustum test, its level
-//! and the wind's bend), a prefix sum of the slices' counts gives each
-//! slice its place, and the blades are compacted, in candidate order, into
-//! the instance buffer the three indexed indirect draws read. Every
-//! blade's place follows from the candidates alone, so a frame lays out
-//! the same instances on every run (bevy_grass appended with atomics).
+//! **Filled once** ([`cache`]): a chunk the view needs is filled at the
+//! coarsest level (a power-of-two share of the tile's points) its nearest
+//! point needs, into pages of a pool, by three compute passes
+//! (grass_fill.wgsl: evaluate, scan, compact) that also count its blades
+//! per run of points (its rank table); it is filled again only nearer than
+//! its level holds, when its terrain's tiles under it change, or when the
+//! field or what it reads changes. Every blade's place follows from the
+//! candidates alone, so a chunk holds the same blades on every run.
+//!
+//! **Each frame** the CPU lists the drawn chunks (in the view or, for a
+//! field that casts, throwing their shadow into it) and their levels of
+//! detail, one compute pass (grass_args.wgsl) turns each chunk's rank
+//! table into an indexed indirect draw of the prefix its nearest point
+//! keeps, and the vertex stage keeps each blade by its own distance (the
+//! survivors widen to keep the ground covered), takes its level of detail
+//! (strips of 7 and 3 rows, then from the quality's strip distance quads
+//! each standing for four blades, dithered over a 4 m band at each
+//! boundary)
+//! and bends it in og.Wind's simulated field (foliage_sway.wgsl
+//! `sway_stem`) and the trample map; the rest collapse to their root. Past
+//! the blades the terrain takes the cover field's colour (cover/field.rs,
+//! terrain_cover.wgsl), so the far field is the same colour as the near
+//! one.
 //!
 //! **Drawn** in the main camera's prepass and lit pass with pipelines and
-//! groups of their own (group 1: the field's uniform and blades; no
-//! binding is added to any other pipeline), and with `cast_shadows` into
-//! the first shadow cascade. Wind is og.Wind at the tick (its travelling
-//! wave, gust patches scrolled downwind and a sway per blade, all reduced
-//! in f64 on the CPU): presentation only, and the previous frame's bend is
-//! kept in each blade for the motion vectors.
+//! groups of their own (group 1: the field's uniform, the pool, the draws'
+//! records, the wind and trample maps; no binding is added to any other
+//! pipeline), and into the sun's nearest cascades (as many as the
+//! vegetation quality casts blades into), built as the camera sees them.
 //!
 //! Ported from bevy_grass v0.20.3 (third_party/bevy-grass: src/mirror.rs,
 //! src/shader_model.rs, src/settings.rs and the shaders). MIT License,
@@ -55,9 +61,10 @@
 
 use crate::ground::{GroundDraw, GroundGpu, horizontal_scale};
 use crate::wind::WindFieldGpu;
-use glam::{Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat4, Vec2, Vec3};
 use std::sync::OnceLock;
 
+mod cache;
 mod draw;
 mod plan;
 mod prepare;
@@ -66,24 +73,19 @@ mod uniforms;
 
 pub use plan::*;
 pub(crate) use renderer::*;
-pub(crate) use uniforms::*;
+use uniforms::*;
 
 /// A field of grass: the zero value is not usable; use `default()`, a
 /// meadow.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Grass {
-    /// The terrain layer whose weight places the blades; with a height
-    /// blend, as the blend draws it with every layer's height level (as
-    /// [`crate::TerrainScatter::layer`]).
-    pub layer: u32,
-    /// Blades per square metre where the layer's weight is 1, near the camera.
+    /// The terrain layers whose weight places the blades, a bit each (0:
+    /// every layer): where they lead the others.
+    pub layers: u32,
+    /// Blades per square metre where the layers' weight is 1, near the
+    /// camera, at full vegetation quality. How far they reach is the
+    /// quality's ([`crate::VegetationBudget::blade_reach`]).
     pub density: f32,
-    /// How far from the camera blades are drawn (m); they thin out to
-    /// nothing there.
-    pub distance: f32,
-    /// The terrain takes the field's average colour under its blades,
-    /// where they thin out and past them.
-    pub far_tint: bool,
     /// The tallest blade (m) and how much shorter blades are, 0..1.
     pub height: f32,
     pub height_variation: f32,
@@ -108,16 +110,15 @@ pub struct Grass {
     pub dryness: f32,
     /// How much light passes through a blade lit from behind, 0..1.
     pub translucency: f32,
-    /// The upper blade's gloss, 0..1, and the blade's roughness.
-    pub sheen: f32,
+    /// The blade's roughness.
     pub roughness: f32,
     /// How much og.Wind bends the blades (0: still), how stiff they are
     /// (0..1), and how much full-detail tips flutter.
     pub sway: f32,
     pub stiffness: f32,
     pub flutter: f32,
-    /// Blades cast shadows into the first [`SHADOW_CASCADES`] cascades.
-    pub cast_shadows: bool,
+    /// Blades cure and lie dormant with og.Season's year (0: evergreen).
+    pub seasonal: bool,
     pub seed: u32,
     /// Seconds trampled blades take to stand again (`trample.rs`).
     pub recovery: f32,
@@ -166,10 +167,8 @@ impl Default for GrassType {
 impl Default for Grass {
     fn default() -> Self {
         Grass {
-            layer: 0,
+            layers: 1,
             density: 300.0,
-            distance: 150.0,
-            far_tint: true,
             height: 0.45,
             height_variation: 0.4,
             width: 0.012,
@@ -184,12 +183,11 @@ impl Default for Grass {
             color_variation: 0.3,
             dryness: 0.15,
             translucency: 0.6,
-            sheen: 0.4,
             roughness: 0.6,
             sway: 1.0,
             stiffness: 0.5,
             flutter: 0.3,
-            cast_shadows: true,
+            seasonal: true,
             seed: 1,
             recovery: 4.0,
             types: [None; 3],
@@ -231,39 +229,47 @@ impl Grass {
     }
 
     pub(crate) fn usable(&self) -> bool {
-        self.density > 0.0
-            && self.distance > 0.0
-            && self.height > 0.0
-            && self.width > 0.0
-            && self.density.is_finite()
-            && self.distance.is_finite()
+        self.density > 0.0 && self.height > 0.0 && self.width > 0.0 && self.density.is_finite()
     }
 }
 
-// ── the CPU model (twins of grass_generate.wgsl) ───────────────────────────
+// ── the CPU model (twins of grass_fill.wgsl and grass_blade.wgsl) ────────
 
 /// A chunk's side (m in the world, divided by the terrain's horizontal scale).
 pub const CHUNK: f32 = 16.0;
 /// Points in the blue-noise tile.
 pub const TILE_POINTS: u32 = 1024;
-/// Candidates per slice: one workgroup's share of a chunk.
+/// Candidates per slice: one fill workgroup's share of a chunk.
 pub const SLICE: u32 = 512;
-/// The most slices a field generates in a frame (the farthest are dropped).
-pub const MAX_SLICES: u32 = 8192;
-/// The most blades a field draws in a frame: past it, [`plan`] thins the
-/// whole field evenly (its survivors widen) rather than dropping the far
-/// chunks.
-pub const MAX_BLADES: u32 = 1 << 21;
-/// Rows of each level of detail's strip (15, 7 and 3 vertices).
+/// Points of the tile a rank table's bucket counts (grass_fill.wgsl GRASS_BUCKET).
+pub const BUCKET: u32 = 16;
+/// A chunk's rank table: buckets of [`BUCKET`] points.
+pub const BUCKETS: u32 = TILE_POINTS / BUCKET;
+/// The coarsest levels a chunk is filled at: level k keeps the tile's first
+/// 2^-k of its points.
+pub const LEVELS: u32 = 7;
+/// Blades a page of the pool holds.
+pub const PAGE: u32 = 4096;
+/// The most blades a field's pool holds (64 MiB): past it, the plan thins
+/// the whole field evenly (its survivors widen) rather than dropping the
+/// far chunks.
+pub const POOL_BLADES: u32 = 1 << 22;
+/// The most chunks a field holds.
+pub const MAX_CHUNKS: u32 = 2048;
+/// The most draws (a chunk at a level of detail) a field makes in a frame
+/// (grass_blade.wgsl `grass_records`).
+pub const MAX_DRAWS: u32 = 2048;
+/// The most slices a field fills in a frame; the rest wait for the next.
+pub const FILL_SLICES: u32 = 4096;
+/// Rows of each level of detail's strip (15 and 7 vertices; the farthest
+/// level a quad of 4 standing for several blades, grass_blade.wgsl
+/// `grass_strip_cut`).
 pub const LOD_ROWS: [u32; 3] = [7, 3, 1];
-/// How much a gust brightens the blades it presses down (and the ground
-/// past them): grass_common.wgsl `grass_gust_sheen`.
-const GUST_SHEEN: f32 = 1.5;
 /// The narrowest a blade draws (px).
 const MIN_WIDTH_PX: f32 = 1.0;
-/// The sun's cascades blades cast into (G5): the near field's two, where
-/// a blade's shadow is wider than a texel.
-pub(crate) const SHADOW_CASCADES: usize = 2;
+/// The upper blade's gloss (grass.wgsl grass_sheen): gusts show as
+/// moving sheen.
+const SHEEN: f32 = 0.4;
 /// How much of a blade's width blocks a ray crossing the field's canopy
 /// (the canopy's extinction is blades per square metre times their width
 /// times this, per metre of the ray).
@@ -273,37 +279,28 @@ const TURN_TO_EYE: f32 = 0.4;
 
 // ── drawing ────────────────────────────────────────────────────────────────
 
-/// One field's buffers.
-struct FieldGpu {
-    generator: wgpu::Buffer,
-    draw: wgpu::Buffer,
-    slices: wgpu::Buffer,
-    /// What `slices` holds, so a frame writes only the blocks that changed.
-    slices_held: crate::upload::DirtyUpload,
-    draws: wgpu::Buffer,
-    /// Slices and blades the buffers hold.
-    slice_cap: u32,
-    blade_cap: u32,
-    gen_group: wgpu::BindGroup,
-    draw_group: wgpu::BindGroup,
-}
-
-/// One field's work this frame: its buffers' slot, its terrain's draw (the
-/// group generation binds), its slices and whether it casts.
+/// One field's work this frame: its cache's slot, its terrain's draw (the
+/// group the fill binds), its fill and draws, and whether it casts.
 pub(crate) struct GrassField {
     slot: usize,
-    /// Its maps (generation group 2).
+    /// Its maps (fill group 2).
     maps: wgpu::BindGroup,
     terrain_draw: usize,
+    /// Fill jobs and slices this frame (0: none).
+    jobs: u32,
     slices: u32,
+    /// Draws this frame, and each one's level of detail.
+    draws: Vec<u8>,
     cast: bool,
+    /// The sun's cascades it casts into (the quality's).
+    cascades: usize,
     /// How far from the camera the nearest ground a blade of LOD 1 and of
     /// LOD 2 can shade lies (m): a shadow pass whose receivers are all
     /// nearer draws neither.
     shades_from: [f32; 2],
 }
 
-/// The fields to generate and draw this frame.
+/// The fields to fill and draw this frame.
 #[derive(Default)]
 pub(crate) struct GrassFrame {
     fields: Vec<GrassField>,
@@ -313,6 +310,16 @@ impl GrassFrame {
     /// Whether a field of the frame casts shadows.
     pub(crate) fn casts(&self) -> bool {
         self.fields.iter().any(|f| f.cast)
+    }
+
+    /// The sun's cascades the frame's fields cast into.
+    pub(crate) fn cascades(&self) -> usize {
+        self.fields
+            .iter()
+            .filter(|f| f.cast)
+            .map(|f| f.cascades)
+            .max()
+            .unwrap_or(0)
     }
 }
 
@@ -354,11 +361,12 @@ pub(crate) struct GrassView<'a> {
     pub trample: [f32; 4],
 }
 
-/// Generates and draws [`GrassDraw`]s.
+/// Fills and draws [`GrassDraw`]s.
 pub(crate) struct GrassRenderer {
-    gen_layout: wgpu::BindGroupLayout,
-    /// The generation's group 2: a field's type, density and height maps
-    /// and their sampler; `white` stands in for a map a field lacks.
+    fill_layout: wgpu::BindGroupLayout,
+    args_layout: wgpu::BindGroupLayout,
+    /// The fill's group 2: a field's type, density and height maps and
+    /// their sampler; `white` stands in for a map a field lacks.
     maps_layout: wgpu::BindGroupLayout,
     white: wgpu::TextureView,
     map_sampler: wgpu::Sampler,
@@ -372,18 +380,18 @@ pub(crate) struct GrassRenderer {
     samples: u32,
     /// The lit features its lit module is made without (pipeline_features.rs).
     off: crate::pipeline_features::Features,
-    /// Linear storage buffer for blades on `Tier::Full` (`Caps::VERTEX_STORAGE`),
-    /// falling back to `DataTexture` on `Tier::Compat`.
+    /// The pool in a linear storage buffer on `Tier::Full`
+    /// (`Caps::VERTEX_STORAGE`), a `DataTexture` on `Tier::Compat`.
     vertex_storage: bool,
     /// The lit, prepass and shadow pipelines, asked for the first frame a
     /// field is in the scene (gpu/deferred.rs).
     pipelines: Option<crate::deferred::Deferred<[wgpu::RenderPipeline; 3]>>,
-    /// The generation pipelines (evaluate, scan, compact) over the
-    /// terrain layout, asked for as the draw pipelines are.
-    generate: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 3]>>,
+    /// The fill pipelines (evaluate, scan, compact) over the terrain
+    /// layout and the args pipeline, asked for as the draw pipelines are.
+    fill: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 4]>>,
     tile: wgpu::Buffer,
     indices: wgpu::Buffer,
-    fields: Vec<FieldGpu>,
+    fields: Vec<cache::FieldCache>,
     /// The tick the last frame drew (the motion vectors' wind).
     last_time: Option<f64>,
 }

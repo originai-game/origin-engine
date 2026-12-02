@@ -3,7 +3,7 @@
 // terrain_layers.wgsl, terrain_vertex.wgsl and the modules this one
 // orchestrates: terrain_macro.wgsl (the layers' macro look),
 // terrain_weather.wgsl, terrain_look.wgsl (the layers at a fragment),
-// terrain_far.wgsl (the baked far albedo), terrain_grass_far.wgsl,
+// terrain_far.wgsl (the baked far albedo), terrain_cover.wgsl,
 // terrain_debug.wgsl and terrain_stamp.wgsl (meshes drawn as the ground).
 //
 // Holes (terrain.wgsl terrain_hole) are discarded in every pass.
@@ -95,7 +95,7 @@ fn fs(in: TerrainOut) -> @location(0) vec4<f32> {
     n_face = normalize(mix(n_geo, facet, near));
   }
   let look = ground_look(first, s, p, point, n_face, lift, dpx, dpy);
-  let grass = grass_far(look.albedo, p, in.local, n_geo, point.control, max(length(dpx), length(dpy)));
+  let cover = terrain_cover(look.albedo, p, n_geo, max(length(dpx), length(dpy)));
   let roughness = toksvig_roughness(look.roughness, point.variance);
   // A displaced ground's shading takes the relief no normal map draws.
   // Its weathering keeps the field's normal (the drawn one is faceted).
@@ -107,7 +107,7 @@ fn fs(in: TerrainOut) -> @location(0) vec4<f32> {
   // and an interpolated normal is neither (its faces turned to a low sun
   // shadowed themselves in squares of shadow texels).
   let n_shade = terrain_tilt(point, look.normal, in.relief.zw);
-  return terrain_shade(in.clip.xy, p, first, 1.0, grass, n_shade, roughness, n_geo, n_face, look.height, 1.0);
+  return terrain_shade(in.clip.xy, p, first, 1.0, cover, n_shade, roughness, n_geo, n_face, look.height, 1.0);
 }
 
 // The terrain's shading of a fragment at world `p` (the ground or one of
@@ -123,10 +123,10 @@ fn fs(in: TerrainOut) -> @location(0) vec4<f32> {
 // wall shadowed itself in a dark strip along its foot); `open` the sky
 // the height field leaves it before the horizon map (1 for the ground,
 // `stamp_sky` for a stamp's own faces).
-fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, grass: GrassFar, normal: vec3<f32>, roughness: f32, n_geo: vec3<f32>, n_shadow: vec3<f32>, height: f32, open: f32) -> vec4<f32> {
+fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, cover: TerrainCover, normal: vec3<f32>, roughness: f32, n_geo: vec3<f32>, n_shadow: vec3<f32>, height: f32, open: f32) -> vec4<f32> {
   var n = normalize(normal);
   var s: Surface;
-  s.albedo = grass.albedo;
+  s.albedo = cover.albedo;
   s.metallic = 0.0;
   s.roughness = clamp(roughness, 0.04, 1.0);
   s.f0 = vec3<f32>(0.04);
@@ -193,10 +193,10 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, gr
       sky *= mix(1.0, horizon_occlusion(h), ground);
     }
   }
-  // og.Grass's canopy over the ground past its blades (grass_far), and
-  // the sunlight through them.
-  let through = grass.through * frame.light_color.rgb * shadow;
-  shadow *= grass.light.x;
+  // What grows on it (terrain_cover): the light its cover keeps from the
+  // ground, and the sunlight through its blades and leaves.
+  let through = cover.through * frame.light_color.rgb * shadow;
+  shadow *= cover.light.x;
   // The sun under the frame's material style (lighting.wgsl style_sun_of):
   // the BRDF past the layers' bumps' terminator, or the toon bands, matte;
   // its shadow darkness and tint. The band edges smoothed over the ramp's
@@ -205,7 +205,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, gr
   sun.direct += through + styled_wrap(made, l, shadow);
   // The caustics, the local lights and the light around the ground, as
   // every lit surface's (surface_shade.wgsl): under the sky its horizon
-  // and the far grass leave, with what the decals on it emit, and the
+  // and its cover leave, with what the decals on it emit, and the
   // screen's occlusion: what stands on the ground darkens it round its foot.
   let at = ShadeAt(p, n, n_shadow, v, clip, true, true, true);
   let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow);
@@ -216,7 +216,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, gr
   // probe GI holds, its gather traced the ground and the stamps and is
   // already the light that comes past them (a cave's walls see the lamp's
   // bounce, not the shut sky's nothing).
-  let kept = grass.light.y * mix(sky, 1.0, around.gi.w);
+  let kept = cover.light.y * mix(sky, 1.0, around.gi.w);
   let lit = surface_sum(s, direct, around, decal_emissive, 1.0, kept * sun.keep);
   let view = u32(frame.light_color.w);
   if (view > 3u) { return vec4<f32>(shaded_debug(lit, s.albedo, view), 1.0); }

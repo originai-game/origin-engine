@@ -21,23 +21,24 @@ impl Visibility {
 }
 
 impl Shadows {
-    /// The shadow passes' state: the cascade and local arrays
-    /// (init/samplers.rs), the cascades' full side (init/adapter.rs), the
-    /// shadow uniform and its group (init/uniforms.rs), and the shadow
-    /// layouts and shader (init/shaders.rs). No pipeline, cache or cookie
-    /// yet.
+    /// The shadow passes' state: the shadow atlas (init/samplers.rs) and
+    /// its comparison sampler, the cascades' full side (init/adapter.rs),
+    /// the shadow uniform and its group (init/uniforms.rs), the shadow
+    /// layouts and shader (init/shaders.rs), what clears, saves and puts
+    /// back a view, and the cookies' one-texel array. No caster pipeline or
+    /// cache yet.
     pub(super) fn new(
-        (cascade_map, local_map): (ShadowMap, ShadowMap),
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        atlas: ShadowAtlas,
         full_shadow_size: u32,
         (shadow_buffer, shadow_bind_group): (wgpu::Buffer, wgpu::BindGroup),
         shadow_layouts: [wgpu::PipelineLayout; 3],
         shadow_shader: deferred::Module,
     ) -> Shadows {
         Shadows {
-            cascade_map,
-            local_map,
+            atlas,
+            compare: crate::shadow_atlas::compare_sampler(device),
             full_shadow_size,
-            local_shadow_size: LOCAL_SHADOW_SIZE,
             shadow_buffer,
             shadow_bind_group,
             shadow_layouts,
@@ -45,11 +46,12 @@ impl Shadows {
             shadow_pipelines: HashMap::new(),
             compact_shadow_pipelines: HashMap::new(),
             shadow_cache: Default::default(),
-            shadow_keep: None,
+            shadow_keep: crate::shadow_keep::ShadowKeep::new(device),
             shadow_cache_maps: Vec::new(),
             shadow_hashes: Default::default(),
             shelter_key: None,
-            cookies: area::Cookies::default(),
+            tiles: Vec::new(),
+            cookies: area::Cookies::new(device, queue),
         }
     }
 }
@@ -204,14 +206,15 @@ impl SkyState {
 impl Lights {
     /// The frame's lighting: the frame uniform and the light tables, the
     /// LTC table and the caustics grid (init/uniforms.rs), the lightmaps
-    /// (init/shaders.rs), the IBL (init/sky.rs), and the effect uniform
+    /// (init/shaders.rs), the IBL (init/sky.rs) and the reflection atlas,
+    /// and the effect uniform
     /// and decal buffers; the clusters skip the rect lights the renderer
     /// was made without (`off`).
     pub(super) fn new(
         (frame_buffer, light_tables): (wgpu::Buffer, wgpu::Buffer),
         (ltc, caustic_grid): (wgpu::Buffer, wgpu::Buffer),
         lightmaps: lightmap::Lightmaps,
-        ibl: ibl::IblGenerator,
+        (ibl, reflections): (ibl::IblGenerator, reflection_atlas::ReflectionAtlas),
         (fx_buffer, decal_buffers): (wgpu::Buffer, crate::decals::DecalBuffers),
         off: pipeline_features::Features,
     ) -> Lights {
@@ -229,6 +232,7 @@ impl Lights {
             ltc,
             caustic_grid,
             ibl,
+            reflections,
             environment: None,
             environment_unbaked: false,
             decal_buffers,
@@ -327,6 +331,7 @@ impl WorldRenderers {
             terrain_fx,
             scatter,
             grass,
+            cover_field,
         } = ground;
         WorldRenderers {
             water,
@@ -335,6 +340,7 @@ impl WorldRenderers {
             terrain_fx,
             scatter,
             grass,
+            cover_field,
             metaballs,
             wind_field,
             trample,

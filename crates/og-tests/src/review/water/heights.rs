@@ -1,15 +1,19 @@
-//! A height-field water (`Water.heights`): `water-heights`.
+//! A height-field water (og.WaterSurface over og.Lake): `water-heights`.
+//!
+//! The body is og-runtime's for og.Water and og.Lake at their defaults
+//! (`super::forms`) but for the lake's size (40 by 90 m, the pool between
+//! the banks) and the og.WaterSurface field, the subject.
 
 use crate::registry::GfxScene;
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{
-    Background, Camera, DirectionalLight, Environment, Material, ProceduralSky, Water,
+    Background, Camera, DirectionalLight, Environment, Material, ProceduralSky, WaterBody,
     WaterHeights, shapes,
 };
 use std::sync::Arc;
 
 /// Ripples from three drops on a `n` x `n` field over `size` metres.
-fn ripples(n: u32, size: f32) -> WaterHeights {
+pub(super) fn ripples(n: u32, size: f32) -> WaterHeights {
     let drops = [(-2.5f32, 1.5f32, 0.0f32), (3.0, -1.0, 1.6), (0.5, 3.5, 3.1)];
     let mut h = Vec::with_capacity((n * n) as usize);
     for row in 0..n {
@@ -31,9 +35,10 @@ fn ripples(n: u32, size: f32) -> WaterHeights {
     }
 }
 
-/// `water-heights`: `Water.heights`, a CPU height field (a game's own
-/// simulation) displacing the surface, with the depth colour and the foam
-/// round what breaks it. A pool under an afternoon sky: a sand bed sloping
+/// `water-heights`: og.WaterSurface's heights (`WaterBody::heights`, a CPU
+/// height field: a game's own simulation) displacing a lake's surface,
+/// with the medium's colour by depth and the contact foam round what
+/// breaks it. A pool under an afternoon sky: a sand bed sloping
 /// from 0.5 m under the surface at the near edge to 4 m at the far one
 /// (shallow to deep colour), grass banks either side, four posts and a red
 /// ball breaking the surface with foam round them, the rings of three drops
@@ -102,13 +107,9 @@ pub fn heights(g: &mut GfxScene) -> Result<(), String> {
         background: Background::Sky,
         ..Environment::default()
     };
-    scene.world.water.push(Water {
-        transform: Mat4::from_translation(Vec3::new(0.0, 0.0, -6.0)),
-        size: Vec2::new(40.0, 90.0),
-        segments: 96,
+    scene.world.water.push(WaterBody {
         heights: Some(ripples(64, 22.0)),
-        foam_width: 0.35,
-        ..Default::default()
+        ..super::forms::lake(Vec3::new(0.0, 0.0, -6.0), Vec2::new(40.0, 90.0))
     });
     scene.frame.camera = Camera {
         position: Vec3::new(0.0, 2.6, 6.0),

@@ -35,7 +35,7 @@ export default file.scene({
       name: "escape-moon",
       components: {
         "og.Transform": { position: [-2.5, 5.5, 4.5], quaternion: [-0.4, -0.2, 0, 0.89] },
-        "og.DirectionalLight": { color: [0.62, 0.8, 1], intensity: 1.8, shadowSoftness: 0.04 },
+        "og.DirectionalLight": { color: [0.62, 0.8, 1], intensity: 1.8, angularRadius: 2.29 },
       },
     },
     {

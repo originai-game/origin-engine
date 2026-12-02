@@ -9,9 +9,10 @@
 //! shared by every GPU visual simulation: particles, debris, visual
 //! bodies and fluids. Two maps keep a
 //! schedule of their own because their steps are not the world's ticks:
-//! the foam steps the tick's time at 30 Hz and holds on a step back
-//! (`ocean_fft::foam::schedule`), and the wakes step the ticks the world
-//! recorded cuts for (`water_ripples::plan`).
+//! the water's foam field steps the tick's time at fixed steps and holds
+//! on a step back (`systems/water/foam/schedule.rs`), and its disturbance
+//! steps the ticks the world recorded cuts for
+//! (`systems/water/disturbance.rs`).
 //!
 //! A map of this kind is presentation state: stepped once per tick on the
 //! GPU, never read by the tick and never read back. Its window is snapped

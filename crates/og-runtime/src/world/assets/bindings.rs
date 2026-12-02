@@ -179,7 +179,7 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
             crate::engine::lazy::ensure(eng, world, bind::vfx::COMPONENT)?;
             json!(bind::vfx::handle(index))
         }
-        // A record's plain Asset (og.TerrainScatter.model, og.Model.asset,
+        // A record's plain Asset (og.GroundCover, og.Model.asset,
         // og.StreamCell.scene): what its cooked output is.
         "Asset" => {
             use og_bundle::format::{BlobKind, Model, Scene};

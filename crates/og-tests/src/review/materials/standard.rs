@@ -87,7 +87,7 @@ fn half_shell(segments: u32) -> og_render::MeshData {
 /// Four 128² tiles as one sRGB texture array's layers: red bricks, a blue
 /// checker, green stripes, yellow dots on slate (alpha 1).
 fn tile_layers() -> Vec<TextureData> {
-    let bricks = crate::physical_scenes::texture(128, ColorSpace::Srgb, |u, v| {
+    let bricks = crate::stage::textures::texture(128, ColorSpace::Srgb, |u, v| {
         let row = (v * 4.0) as u32;
         let x = (u * 2.0 + if row % 2 == 1 { 0.5 } else { 0.0 }).fract();
         let mortar = (v * 4.0).fract() < 0.08 || x < 0.04;
@@ -97,21 +97,21 @@ fn tile_layers() -> Vec<TextureData> {
             [0.62, 0.2, 0.12, 1.0]
         }
     });
-    let checker = crate::physical_scenes::texture(128, ColorSpace::Srgb, |u, v| {
+    let checker = crate::stage::textures::texture(128, ColorSpace::Srgb, |u, v| {
         if ((u * 4.0) as u32 + (v * 4.0) as u32).is_multiple_of(2) {
             [0.12, 0.3, 0.8, 1.0]
         } else {
             [0.92, 0.94, 0.96, 1.0]
         }
     });
-    let stripes = crate::physical_scenes::texture(128, ColorSpace::Srgb, |u, v| {
+    let stripes = crate::stage::textures::texture(128, ColorSpace::Srgb, |u, v| {
         if ((u + v) * 5.0).fract() < 0.5 {
             [0.15, 0.6, 0.25, 1.0]
         } else {
             [0.75, 0.9, 0.55, 1.0]
         }
     });
-    let dots = crate::physical_scenes::texture(128, ColorSpace::Srgb, |u, v| {
+    let dots = crate::stage::textures::texture(128, ColorSpace::Srgb, |u, v| {
         let d = Vec2::new((u * 3.0).fract() - 0.5, (v * 3.0).fract() - 0.5).length();
         if d < 0.3 {
             [0.98, 0.8, 0.15, 1.0]
@@ -142,7 +142,7 @@ fn tile_layers() -> Vec<TextureData> {
 ///    on the instance's layer 0, the right on the material's 3.
 pub(super) fn materials(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    crate::scenes::ground(&mut scene, 40.0, 0.5, 0.8);
+    crate::stage::ground::ground(&mut scene, 40.0, 0.5, 0.8);
     let sphere = scene.add_mesh(shapes::sphere(48, 32));
     let cube = scene.add_mesh(shapes::cuboid(Vec3::splat(0.8)));
     let quad = scene.add_mesh(shapes::plane(1.0, 1.0));
@@ -359,7 +359,7 @@ pub(super) fn materials(g: &mut GfxScene) -> Result<(), String> {
             layer,
         );
     }
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(-0.55, 0.6, 0.5));
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(-0.55, 0.6, 0.5));
     scene.frame.camera = Camera {
         position: Vec3::new(0.0, 7.8, 4.8),
         target: Vec3::new(0.0, 0.0, -2.6),

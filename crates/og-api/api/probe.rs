@@ -1058,7 +1058,7 @@ pub struct DescribedEntity {
     pub order: u32,
     /// Its components, by name.
     pub archetype: List<String>,
-    /// What draws it: `model` with its asset path, `mesh`, `terrain`, `terrainStamp`, `grass`, `skinned`, `sprite`. A `grass` field is seen as the ground it grows on lifted half its tallest blade, not per blade.
+    /// What draws it: `model` with its asset path, `mesh`, `terrain`, `terrainStamp`, `groundCover`, `skinned`, `sprite`. A `groundCover` of blades is seen as the ground it grows on lifted half its tallest blade, not per blade.
     pub labels: List<String>,
     /// The box of its visible pixels.
     pub r#box: ScreenBox,

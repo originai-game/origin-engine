@@ -4,8 +4,8 @@
 //!   og-gfx --all --capture DIR [--frames N]   frames to DIR/<tier>/<scene>.png, stats to DIR/report.txt
 //!   og-gfx SCENE --sequence DIR [--length N] [--step S]  N frames (120) after the settled one, S ticks (1) apart, to DIR/NNNN.png
 //!   og-gfx --costs [--frames N]               the feature-cost table (markdown)
-//!   og-gfx --costs-e5 [--frames N]            the E5 rows alone (slow tiers: lavapipe)
-//!   og-gfx --costs-p2 [--frames N]            the phase 2 rows alone (terrain, water, 3D fluid)
+//!   og-gfx --costs-of SUBSYSTEM [--frames N]  the effect rows of one subsystem alone (the
+//!                                             scene ids' prefix: fx, 2d, sky, water, terrain…)
 //!
 //! Prints the backend tier, the frame stats, setup, CPU-submit and frame
 //! times, and the comparison with the committed reference when one exists.
@@ -81,7 +81,7 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let (mut names, mut out, mut frames, mut capture, mut check_dir, mut costs, mut list_checked) =
         (Vec::new(), None, 0u32, None, None, false, false);
-    let mut only: Option<&str> = None;
+    let mut only: Option<String> = None;
     let (mut sequence, mut length, mut step) = (None::<PathBuf>, 120u32, 1u32);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -99,13 +99,9 @@ fn main() {
                     .and_then(|v| v.parse().ok())
                     .expect("--length N")
             }
-            "--costs-e5" => {
+            "--costs-of" => {
                 costs = true;
-                only = Some("E5");
-            }
-            "--costs-p2" => {
-                costs = true;
-                only = Some("P2");
+                only = Some(args.next().expect("--costs-of SUBSYSTEM"));
             }
             "--frames" => {
                 frames = args
@@ -135,7 +131,7 @@ fn main() {
     }
     if costs {
         let table = if let Some(only) = only {
-            effect_table(frames.max(10), Some(only))
+            effect_table(frames.max(10), Some(&only))
         } else {
             cost_table(frames.max(100))
         };
@@ -657,54 +653,54 @@ const VARIANTS: &[Variant] = &[
     }),
     ("4 point/spot lights", |g| local_lights(g, false)),
     ("4 lights, 2 shadowed", |g| local_lights(g, true)),
-    ("E1: AO (GTAO)", |g| {
+    ("AO (GTAO)", |g| {
         g.scene.look.post.ao = Some(og_render::AmbientOcclusion {
             method: og_render::AoMethod::Gtao,
             ..Default::default()
         })
     }),
-    ("E1: AO (SSAO)", |g| {
+    ("AO (SSAO)", |g| {
         g.scene.look.post.ao = Some(og_render::AmbientOcclusion {
             method: og_render::AoMethod::Ssao,
             ..Default::default()
         })
     }),
-    ("E1: AO (GTAO, half resolution)", |g| {
+    ("AO (GTAO, half resolution)", |g| {
         g.scene.look.post.ao = Some(og_render::AmbientOcclusion {
             method: og_render::AoMethod::Gtao,
             resolution: og_render::AoResolution::Half,
             ..Default::default()
         })
     }),
-    ("E1: AO (SSAO, half resolution)", |g| {
+    ("AO (SSAO, half resolution)", |g| {
         g.scene.look.post.ao = Some(og_render::AmbientOcclusion {
             method: og_render::AoMethod::Ssao,
             resolution: og_render::AoResolution::Half,
             ..Default::default()
         })
     }),
-    ("E1: outline (scene-wide)", |g| {
+    ("outline (scene-wide)", |g| {
         g.scene.look.post.outline = Some(og_render::Outline::default())
     }),
-    ("E1: depth of field (low)", |g| {
+    ("depth of field (low)", |g| {
         g.scene.look.post.depth_of_field = Some(og_render::DepthOfField::default())
     }),
-    ("E1: depth of field (high)", |g| {
+    ("depth of field (high)", |g| {
         g.scene.look.post.depth_of_field = Some(og_render::DepthOfField {
             quality: og_render::DofQuality::High,
             ..Default::default()
         })
     }),
-    ("E1: motion blur", |g| {
+    ("motion blur", |g| {
         g.scene.look.post.motion_blur = Some(og_render::MotionBlur::default())
     }),
-    ("E1: god rays", |g| {
+    ("god rays", |g| {
         g.scene.look.post.god_rays = Some(og_render::GodRays::default())
     }),
-    ("E1: grading (LUT, vignette, aberration, grain)", |g| {
-        og_tests::fx_scenes::grade(&mut g.scene)
+    ("grading (LUT, vignette, aberration, grain)", |g| {
+        og_tests::stage::grade::grade(&mut g.scene)
     }),
-    ("E1: 8 decals", |g| {
+    ("8 decals", |g| {
         let c = g.scene.frame.camera.target;
         for i in 0..8 {
             let p = c + glam::Vec3::new(i as f32 - 4.0, 0.0, (i % 3) as f32 - 1.0);
@@ -717,7 +713,7 @@ const VARIANTS: &[Variant] = &[
             ));
         }
     }),
-    ("E1: toon + rim on every material", |g| {
+    ("toon + rim on every material", |g| {
         let handles: Vec<_> = g.scene.material_handles().collect();
         for h in handles {
             if let Some(m) = g.scene.standard_material(h).copied() {
@@ -764,45 +760,50 @@ fn best_ms(built: &mut GfxScene, frames: u32) -> Result<(f64, FrameStats), Strin
 }
 
 /// The effect scenes, each against itself with the effect removed (`only`:
-/// the rows of one round, "E5" or "P2", with their own header).
+/// the rows of one subsystem, the scene ids' prefix, with their own header).
 fn effect_table(frames: u32, only: Option<&str>) -> Result<String, String> {
     let mut table = String::new();
-    if let Some(round) = only {
+    if let Some(subsystem) = only {
         let probe = Renderer::new_blocking(&registry::default_desc()).map_err(|e| e.to_string())?;
         let _ = writeln!(
             table,
-            "{round} feature costs on {} ({}), 1280x720, best of 5 runs of {frames} frames (`og-gfx --costs-{}`).\n",
+            "{subsystem} effect costs on {} ({}), 1280x720, best of 5 runs of {frames} frames (`og-gfx --costs-of {subsystem}`).\n",
             probe.info().adapter,
             probe.info().backend_tier(),
-            round.to_lowercase()
         );
     } else {
         let _ = writeln!(
             table,
-            "\nEffect scenes of E1, E5 and phase 2 (each against itself with the effect removed):\n"
+            "\nEffect scenes (each against itself with the effect removed):\n"
         );
     }
     let _ = writeln!(table, "| Scene | ms | without the effect | Δ | draws |");
     let _ = writeln!(table, "|---|---|---|---|---|");
     type Strip = fn(&mut GfxScene);
     let effect_rows: &[(&str, &str, Strip)] = &[
-        ("particles", "particles (GPU, 6 systems)", |g| {
+        ("fx-particles", "particles (GPU)", |g| {
             g.scene.effects.particles.clear()
         }),
-        ("particles-cpu", "particles (CPU path, 6 systems)", |g| {
+        ("fx-particles@cpu", "particles (CPU path)", |g| {
             g.scene.effects.particles.clear()
         }),
-        ("fx-2d", "2D lights + soft shadows", |g| {
+        ("2d-lights", "2D lights + soft shadows", |g| {
             g.scene.sprite.lighting_2d = None;
         }),
-        ("fx-2d", "2D glow buffer", |g| g.scene.look.post.glow = None),
-        ("trails-beams", "trails, ribbon, beams", |g| {
-            g.scene.effects.trails.clear();
-            g.scene.effects.ribbons.clear();
-            g.scene.effects.beams.clear();
+        ("2d-lights", "2D glow buffer", |g| {
+            g.scene.look.post.glow = None
         }),
-        ("decals", "5 decals", |g| g.scene.effects.decals.clear()),
-        ("stylised", "outlines (prepass + pass)", |g| {
+        (
+            "fx-shrine",
+            "trails, ribbons, beams (effect and plain)",
+            |g| {
+                g.scene.effects.trails.clear();
+                g.scene.effects.ribbons.clear();
+                g.scene.effects.beams.clear();
+            },
+        ),
+        ("fx-decals", "decals", |g| g.scene.effects.decals.clear()),
+        ("stylise-toon", "outlines (prepass + pass)", |g| {
             g.scene.look.post.outline = None;
             let handles: Vec<_> = g.scene.material_handles().collect();
             for h in handles {
@@ -817,39 +818,33 @@ fn effect_table(frames: u32, only: Option<&str>) -> Result<String, String> {
                 }
             }
         }),
-        ("skinning", "5 skinned instances (vs none)", |g| {
+        ("characters-fx", "skinned instances (vs none)", |g| {
             g.scene.objects.skinned_instances.clear()
         }),
-        // The E5 round.
-        ("atmosphere-fog", "E5: fog (distance and height)", |g| {
+        ("sky-gradient-fog", "fog (distance and height)", |g| {
             g.scene.atmosphere.fog = None
         }),
         (
-            "atmosphere-dusk",
-            "E5: sky look drawn per pixel (vs the cubemap)",
+            "sky-gradient-fog@dusk",
+            "sky look drawn per pixel (vs the cubemap)",
             |g| g.scene.lighting.environment.background = og_render::Background::Sky,
         ),
         (
-            "water-3d",
-            "E5: planar water (refraction, foam, SSR)",
+            "water-heights",
+            "height-field water (refraction, foam, SSR)",
             |g| g.scene.world.water.clear(),
         ),
-        ("water-2d", "E5: 2D water line", |g| {
+        ("2d-water", "2D water line", |g| {
             g.scene.sprite.water_2d.clear()
         }),
         (
-            "fluid-2d",
-            "E5: 2D fluids as metaballs (2 fluids, 1,500 particles)",
+            "2d-fluid",
+            "2D fluids as metaballs (ten fluids in three fields, two groups)",
             |g| g.scene.sprite.metaballs.clear(),
         ),
         (
-            "fluid-groups",
-            "E5, phase 2: ten 2D fluids in three fields, two groups of two",
-            |g| g.scene.sprite.metaballs.clear(),
-        ),
-        (
-            "shader-hooks",
-            "E5: material shader hooks (3 dissolving, 900 grass blades)",
+            "materials-hooks",
+            "material shader hooks (dissolves, grass, full mode, skinned ripple)",
             |g| {
                 let handles: Vec<_> = g.scene.material_handles().collect();
                 for h in handles {
@@ -857,29 +852,22 @@ fn effect_table(frames: u32, only: Option<&str>) -> Result<String, String> {
                 }
             },
         ),
-        (
-            "weather-rain",
-            "E5: rain preset (particles, fog, dimming)",
-            |g| {
-                g.scene.effects.particles.clear();
-                g.scene.atmosphere.fog = None;
-            },
-        ),
-        // Phase 2: terrain and water.
-        (
-            "terrain-near",
-            "P2: terrain from 1.7 m (2 km, 4 layers, clipmap)",
-            |g| g.scene.world.terrains.clear(),
-        ),
-        ("terrain-mid", "P2: terrain from 120 m", |g| {
+        ("weather-rain", "rain (particles, fog)", |g| {
+            g.scene.effects.particles.clear();
+            g.scene.atmosphere.fog = None;
+        }),
+        ("terrain-grass", "terrain from 1.8 m (2 km clipmap)", |g| {
             g.scene.world.terrains.clear()
         }),
-        ("terrain-far", "P2: terrain from 1.5 km", |g| {
+        ("terrain-mid", "terrain from 150 m", |g| {
+            g.scene.world.terrains.clear()
+        }),
+        ("terrain-far", "terrain from 700 m up", |g| {
             g.scene.world.terrains.clear()
         }),
         (
             "terrain-mid",
-            "P2: terrain casting shadows (its shadow passes)",
+            "terrain casting shadows (its shadow passes)",
             |g| {
                 for t in &mut g.scene.world.terrains {
                     t.cast_shadows = false;
@@ -887,42 +875,33 @@ fn effect_table(frames: u32, only: Option<&str>) -> Result<String, String> {
             },
         ),
         (
-            "water-planar",
-            "P2: planar reflection (half resolution)",
+            "water-lake@planar",
+            "planar reflection (vs the screen's)",
             |g| {
                 for w in &mut g.scene.world.water {
-                    w.planar_reflection = 0.0;
+                    w.reflection = og_render::WaterReflection::Auto;
                 }
             },
         ),
-        ("water-shadows", "P2: shadows received on water", |g| {
-            for w in &mut g.scene.world.water {
-                w.shadows = 0.0;
-            }
-        }),
-        ("water-underwater", "P2: caustics on the bed", |g| {
+        ("water-underwater", "caustics on the bed", |g| {
             for w in &mut g.scene.world.water {
                 w.caustics = 0.0;
             }
         }),
         (
             "water-underwater",
-            "P2: underwater view (fog, the surface from below; vs no water)",
+            "underwater view (fog, the surface from below; vs no water)",
             |g| g.scene.world.water.clear(),
         ),
-        (
-            "terrain-grass",
-            "P2: grass scatter (36,000 tufts, shadowed)",
-            |g| g.scene.world.scatters.clear(),
-        ),
-        (
-            "fluid-3d",
-            "P2: 3D fluid surface (2 fluids, 2,534 particles, screen space)",
-            |g| g.scene.world.fluids_3d.clear(),
-        ),
+        ("terrain-grass", "grass scatter (tufts, shadowed)", |g| {
+            g.scene.world.scatters.clear()
+        }),
+        ("water-fluid-3d", "3D fluid surface (screen space)", |g| {
+            g.scene.world.fluids_3d.clear()
+        }),
     ];
     for (scene, label, strip) in effect_rows {
-        if only.is_some_and(|round| !label.starts_with(round)) {
+        if only.is_some_and(|subsystem| !scene.starts_with(&format!("{subsystem}-"))) {
             continue;
         }
         let mut with = registry::build(scene)?;
@@ -996,11 +975,11 @@ fn cost_table(frames: u32) -> Result<String, String> {
         stats.draw_calls, stats.sprite_draws
     );
     table.push_str(&effect_table(frames, None)?);
-    let mut text = registry::build("text-msdf")?;
+    let mut text = registry::build("2d-text")?;
     let (ms, stats) = best_ms(&mut text, frames)?;
     let _ = writeln!(
         table,
-        "`text-msdf` ({} glyphs): {ms:.3} ms per frame, {} draws.",
+        "`2d-text` ({} glyphs): {ms:.3} ms per frame, {} draws.",
         stats.glyphs, stats.draw_calls
     );
     Ok(table)

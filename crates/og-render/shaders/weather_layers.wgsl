@@ -86,37 +86,43 @@ fn sand_relief(xz: vec2<f32>, footprint: f32) -> vec3<f32> {
 
 // What stands round a point of snow, from the shelter map: the share of
 // its sky the things round it hide (x, 0..1), and the horizontal direction
-// away from them, weighted by how much each hides (yz). Eight directions
-// at two distances in the receiver's own plane, each compared with what
-// the map holds nearest the sky there: what stands higher than the snow
-// hides sky up to its elevation's sine, if it stands no more than a few
-// metres higher. (At 25 and 60 cm: the corner where snow meets a barrel, a
+// away from them, weighted by how much each hides (yz). Four directions
+// at each of two distances in the receiver's own plane, each compared with
+// what the map holds nearest the sky there: what stands higher than the
+// snow hides sky up to its elevation's sine, if it stands no more than a
+// few metres higher. (At 25 and 60 cm: the corner where snow meets a barrel, a
 // post or a wall's foot.)
 fn snow_surroundings(p: vec3<f32>, geo: vec3<f32>) -> vec3<f32> {
   let ws = frame.weather_shelter;
   if (ws.x < 0.5) { return vec3<f32>(0.0); }
   let span = orthonormal_basis(geo);
-  let layer = i32(ws.x - 0.5);
-  let side = i32(ws.z);
-  // Metres along the fall per unit of the map's depth (ws.w: 5 cm in it).
-  let metres = 0.05 / ws.w;
+  let layer = u32(ws.x - 0.5);
+  // The map's depth per metre along the fall (ws.w: 5 cm in it).
+  let per_metre = ws.w / 0.05;
   var hidden = 0.0;
   var away = vec2<f32>(0.0);
-  for (var k = 0; k < 16; k++) {
-    let a = f32(k & 7) * (PI / 4.0) + 0.39;
-    let r = select(0.25, 0.6, k >= 8);
+  for (var k = 0; k < 8; k++) {
+    let a = f32(k & 3) * (PI / 2.0) + select(0.39, 1.18, k >= 4);
+    let r = select(0.25, 0.6, k >= 4);
     let dir = span[0] * cos(a) + span[1] * sin(a);
     let c = frame.weather_view_proj * vec4<f32>(p + dir * r, 1.0);
     let uv = vec2<f32>(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
-    let t = clamp(vec2<i32>(uv * ws.z), vec2<i32>(0), vec2<i32>(side - 1));
-    let rise = (c.z - textureLoad(cascade_map, t, layer).r) * metres - 0.05;
-    // (What stands more than a few metres over the snow, a crown's
-    // branches, a roof, is no corner the snow lies in.)
-    let e = select(0.0, rise / sqrt(rise * rise + r * r), rise > 0.0) * (1.0 - smoothstep(2.0, 4.0, rise));
+    // How high what stands over that point rises above it, read as which
+    // of a few heights it passes (a comparison each: 1 where it stands
+    // higher): from a third of the distance to it, the distance, three
+    // times it; and none of it if it stands more than 3.5 m higher (a
+    // crown's branches, a roof are no corner the snow lies in). The
+    // elevation's sine those heights give, summed.
+    let over = vec4<f32>(0.3 * r, r, 3.0 * r, 3.5) + 0.05;
+    var above = vec4<f32>(0.0);
+    for (var j = 0; j < 4; j++) {
+      above[j] = 1.0 - textureSampleCompareLevel(shadow_atlas, shadow_compare, uv, layer, c.z - over[j] * per_metre);
+    }
+    let e = (0.29 * above.x + 0.42 * above.y + 0.24 * above.z) * (1.0 - above.w);
     hidden += e;
     away -= dir.xz * e;
   }
-  return vec3<f32>(hidden, away) * (1.0 / 16.0);
+  return vec3<f32>(hidden, away) * (1.0 / 8.0);
 }
 
 // The sun's glints on the snow's grains (`n` the snow's normal, `pw` the

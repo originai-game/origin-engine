@@ -1,6 +1,6 @@
-// The radix-2 FFT the sea's compute passes run in workgroup memory, one copy
-// for ocean_fft.wgsl (the FFT sea's fields) and sea_wakes.wgsl (the hulls'
-// wakes): complex products, the bit-reversed load order, a texel's signed
+// The radix-2 FFT the water's compute passes run in workgroup memory, one copy
+// for water_fft.wgsl (the wave fields' cascades) and water_disturbance.wgsl
+// (the disturbance's waves): complex products, the bit-reversed load order, a texel's signed
 // frequency and each stage's butterfly. Each module keeps its own
 // workgroup arrays and loops over the stages itself, and declares the
 // transform's size: N points, LOGN = log2 N. Prepended after the library

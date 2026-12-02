@@ -53,16 +53,12 @@ pub struct LightVolume {
     pub spacing: f32,
 }
 
-/// Relights the LightVolume on the same entity while the game runs: each probe captures the scene around it (six small views), a few a frame, following moving lights, doors and the sun, gaining a bounce each sweep. Shiny surfaces inside reflect the probes' light, not the sky.
-/// Until every probe is relit, and while GlobalIllumination.allowed is false, the box takes its LightVolume's baked probes, else the sky's. Realtime probes win over baked ones; static models keep their lightmaps. Up to eight volumes are drawn. Presentation only; a world that never names it keeps its type table, saves and hash.
+/// Relights the LightVolume on the same entity while the game runs, as a region of the probe GI fixed over its box: its probes trace the scene each frame (a share of them when the regions hold more than 2048 probes), following moving lights, doors and the sun, gaining a bounce each frame, and win over the camera's GI cascades and the box's baked probes, fading out one probe spacing past the box. Shiny surfaces inside see the probes' occlusion of the sky. A box that would take more than 32 probes a side or 4096 in all is given a coarser spacing.
+/// While GlobalIllumination.allowed is false, or on a device without compute shaders (WebGL2), the box takes its LightVolume's baked probes, else the sky's. Static models keep their lightmaps. Up to eight volumes are drawn. Presentation only; a world that never names it keeps its type table, saves and hash.
 #[og::component]
 #[og::split(render3d)]
 pub struct RealtimeLightVolume {
-    /// Probes relit a frame once every one has been (at most 8 a frame over every volume; the first sweep takes 8). 0 relights them once and keeps them: a bake at run time.
-    #[og::default(2)]
-    #[og::max(8)]
-    pub updatesPerFrame: u32,
-    /// A multiplier on the light its probes capture; 1 is physical.
+    /// A multiplier on the light its probes take off the surfaces around them; 1 is physical. The sky's light and emissive surfaces' are not scaled.
     #[og::default(1)]
     #[og::min(0)]
     #[og::tunable]

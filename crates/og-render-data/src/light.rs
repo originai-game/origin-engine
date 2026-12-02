@@ -66,37 +66,16 @@ pub struct DirectionalLight {
     /// tenth). The cascades cover the nearer of this and the far side of
     /// `shadow_bounds`, so a smaller distance means sharper shadows.
     pub max_shadow_distance: f32,
-    /// Soft shadows (PCSS): the penumbra's width per metre between caster
-    /// and receiver, the tangent of the sun's apparent radius (the real
-    /// sun's is 0.005, the default, from its 0.27 degree angular radius).
-    /// 0 is the hard 1-texel PCF edge. Each shadowed pixel then searches the
-    /// cascade for blockers and filters over the penumbra they give
-    /// (16 + 64 texel reads instead of 4).
-    pub shadow_softness: f32,
-    /// The fraction of each cascade's depth over which it fades into the
-    /// next one, hiding the seam where the shadow's resolution changes
-    /// (0.1 by default; 0 disables blending). The next cascade then also
-    /// covers that band, and its pixels read two cascades.
-    pub cascade_blend: f32,
-    /// One shadow map over a fixed box instead of the cascades (0, the
-    /// default: the cascades): its half size in metres across the light,
-    /// centred `shadow_focus` metres ahead of the camera along its level
-    /// forward, at the camera's height less `shadow_focus_drop`. Everything
-    /// outside the box is lit. three.js games that fit a directional light's
-    /// orthographic shadow camera to a walker draw this way; it also draws
-    /// the casters once instead of once per cascade.
-    pub shadow_box: f32,
-    pub shadow_focus: f32,
-    pub shadow_focus_drop: f32,
-    /// With `shadow_box`: the depth bias and the normal offset in metres
-    /// (0: one texel each).
-    pub shadow_bias: f32,
-    pub shadow_normal_bias: f32,
+    /// The light's angular radius in degrees (0.27, the default, is the
+    /// real sun's; 0 a point): its shadows' penumbra widens by its tangent
+    /// per metre between caster and receiver (sharp where they touch),
+    /// under the contact filter (`og_render::ShadowFilter::Contact`).
+    pub angular_radius: f32,
     /// How much of the sun's light a cloud cover or the weather has
     /// scattered across the sky, 0 (a clear sky, the default) to 1 (an
     /// overcast): what is left of the beam then comes from a wide patch of
-    /// cloud round the sun, so its shadow softens (PCSS at up to a quarter
-    /// metre of penumbra per metre behind the caster) and fades to 0.35 of
+    /// cloud round the sun, so its shadow softens (up to a quarter metre of
+    /// penumbra per metre behind the caster) and fades to 0.35 of
     /// its depth where the sky round the sun is open, as the rest of the
     /// scattered light reaches the shadow too (under a roof it stays
     /// shade). [`DirectionalLight::cover`] sets it.
@@ -117,13 +96,15 @@ impl DirectionalLight {
         self.diffusion = self.diffusion.max(t * t * (3.0 - 2.0 * t));
     }
 
-    /// What the frame's shadows read of [`DirectionalLight::diffusion`]:
-    /// the PCSS softness (the declared one, or the scattered light's
-    /// wider, 0.25 at full diffusion) and how much of the shadow's depth
-    /// it fills in (0.65 at full diffusion).
-    pub fn shadow_softness_and_fill(&self) -> (f32, f32) {
+    /// What the frame's shadows read of the light: its penumbra's width
+    /// per metre between caster and receiver (the tangent of its angular
+    /// radius, or the scattered light's wider, 0.25 at full
+    /// [`DirectionalLight::diffusion`]) and how much of the shadow's depth
+    /// the scattered light fills in (0.65 at full diffusion).
+    pub fn shadow_penumbra_and_fill(&self) -> (f32, f32) {
         let d = self.diffusion.clamp(0.0, 1.0);
-        (self.shadow_softness.max(0.0).max(0.25 * d), 0.65 * d)
+        let tan = self.angular_radius.clamp(0.0, 80.0).to_radians().tan();
+        (tan.max(0.25 * d), 0.65 * d)
     }
 }
 
@@ -140,13 +121,7 @@ impl Default for DirectionalLight {
             cast_shadows: true,
             shadow_bounds: ShadowBounds::Auto,
             max_shadow_distance: 200.0,
-            shadow_softness: 0.005,
-            cascade_blend: 0.1,
-            shadow_box: 0.0,
-            shadow_focus: 0.0,
-            shadow_focus_drop: 0.0,
-            shadow_bias: 0.0,
-            shadow_normal_bias: 0.0,
+            angular_radius: 0.27,
             diffusion: 0.0,
         }
     }
@@ -170,9 +145,9 @@ pub enum LightKind {
     /// vectors along its sides), emitting `color * intensity` as radiance
     /// along `-(half_width × half_height)`, and from its back as well when
     /// `two_sided`. Shaded with linearly transformed cosines; with
-    /// `cast_shadows` it takes one local shadow layer (two when two-sided):
-    /// a `og_render::RECT_SHADOW_FOV` view from its centre along its normal,
-    /// read with a penumbra that widens with the rectangle's size (area.rs).
+    /// `cast_shadows` it takes one tile of the shadow atlas (two when
+    /// two-sided): a `og_render::RECT_SHADOW_FOV` view from its centre along
+    /// its normal, its penumbra widening with the rectangle's size (area.rs).
     /// It fades to zero at `range` as the other lights do.
     Rect {
         half_width: Vec3,
@@ -198,8 +173,8 @@ pub struct LightDesc {
     /// Spherical source radius in metres. Zero preserves a punctual source.
     /// Falloff is softened by radius²; specular uses a representative point.
     pub radius: f32,
-    /// Shadows from this light (cube faces or two paraboloid hemispheres for
-    /// a point light, `og_render::PointShadows`; one map for a spot). Of the
+    /// Shadows from this light (tiles of the shadow atlas: six cube faces
+    /// for a point light, one view for a spot, one a side for a rect). Of the
     /// shadowed lights in view, the `og_render::RenderInfo::shadowed_lights`
     /// (8) with the most radiance at the camera get them; the rest are
     /// counted in

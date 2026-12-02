@@ -6,6 +6,7 @@
 //! (`vegetation-plants`).
 
 use crate::registry::GfxScene;
+use crate::stage::textures::hash01;
 use glam::{Mat4, Vec2, Vec3};
 use og_cook::runtime::Bundle;
 use og_render::{
@@ -37,32 +38,13 @@ const PLANTS: [&str; 14] = [
 fn cooked() -> Result<&'static PathBuf, String> {
     static ROOT: OnceLock<Result<PathBuf, String>> = OnceLock::new();
     ROOT.get_or_init(|| {
-        let root = std::env::temp_dir().join(format!("og-tests-plants-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let dir = root.join("content/plants");
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        std::fs::create_dir_all(root.join("src")).map_err(|e| e.to_string())?;
-        for (file, text) in [
-            ("og-project.json", r#"{"engine":"0.9.0"}"#),
-            ("project.ts", "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'plants',id:'plants',entry:'src/main.ts'});"),
-            ("src/main.ts", ""),
-        ] {
-            std::fs::write(root.join(file), text).map_err(|e| e.to_string())?;
-        }
+        let mut files = Vec::new();
         for name in PLANTS {
             let file = format!("{name}.ts");
-            std::fs::write(
-                dir.join(&file),
-                crate::stage::assets::asset(&format!("plants/{file}"))?,
-            )
-            .map_err(|e| format!("{file}: {e}"))?;
+            let text = crate::stage::assets::asset(&format!("plants/{file}"))?;
+            files.push((format!("content/plants/{file}"), text.into_owned()));
         }
-        let report = og_cook::cook_project(&root, &og_cook::CookOptions::default())
-            .map_err(|e| format!("cook: {e}"))?;
-        if !report.ok() {
-            return Err(format!("cook: {:?}", report.errors()));
-        }
-        Ok(root)
+        crate::stage::assets::cook("plants", files)
     })
     .as_ref()
     .map_err(Clone::clone)
@@ -259,23 +241,14 @@ pub(super) fn glade(scene: &mut RenderScene, max_shadow_distance: f32, path: boo
         terrain: 0,
         grass: Grass {
             height: 0.28,
-            cast_shadows: true,
             ..Default::default()
         },
     });
     kit::hills(scene, None);
-    crate::terrain_scenes::afternoon(scene);
+    crate::stage::light::afternoon(scene);
     scene.lighting.light.direction_to_light = Vec3::new(0.5, 0.7, 0.45).normalize();
     scene.lighting.light.max_shadow_distance = max_shadow_distance;
-    crate::terrain_scenes::fair_sky(scene, 8.6);
-}
-
-/// A number in 0..1 for `k` and `i`, the same on every run.
-pub(super) fn hash(k: u32, i: u32) -> f32 {
-    let mut h = k.wrapping_mul(0x8da6_b343) ^ i.wrapping_mul(0xd816_3841) ^ 0x51ed;
-    h = (h ^ (h >> 13)).wrapping_mul(0x85eb_ca6b);
-    h ^= h >> 16;
-    (h & 0xff_ffff) as f32 / 16_777_216.0
+    crate::stage::light::fair_sky(scene, 8.6);
 }
 
 /// `vegetation-plants`: every plant kind the cook grows (og-shape's
@@ -323,12 +296,12 @@ pub fn plants(g: &mut GfxScene) -> Result<(), String> {
         plant(&mut scene, &bundle, "pine")?,
     ];
     for k in 0..120 {
-        let a = -3.0 + 2.8 * hash(k, 11);
-        let d = 36.0 + 50.0 * hash(k, 12) * hash(k, 12);
+        let a = -3.0 + 2.8 * hash01(k, 11);
+        let d = 36.0 + 50.0 * hash01(k, 12) * hash01(k, 12);
         let at = Mat4::from_translation(Vec3::new(d * a.cos(), -0.1, d * a.sin()))
-            * Mat4::from_rotation_y(6.3 * hash(k, 13))
-            * Mat4::from_scale(Vec3::splat(0.8 + 0.5 * hash(k, 14)));
-        for &(mesh, material, local) in &wood[(hash(k, 15) < 0.5) as usize].parts {
+            * Mat4::from_rotation_y(6.3 * hash01(k, 13))
+            * Mat4::from_scale(Vec3::splat(0.8 + 0.5 * hash01(k, 14)));
+        for &(mesh, material, local) in &wood[(hash01(k, 15) < 0.5) as usize].parts {
             scene.add_instance(mesh, material, at * local);
         }
     }
@@ -363,10 +336,10 @@ pub fn plants(g: &mut GfxScene) -> Result<(), String> {
     // right of it.
     let daisy = plant(&mut scene, &bundle, "daisy")?;
     for k in 0..46 {
-        let (d, a) = (2.2 * hash(k, 1).sqrt(), 6.3 * hash(k, 2));
+        let (d, a) = (2.2 * hash01(k, 1).sqrt(), 6.3 * hash01(k, 2));
         let at = Mat4::from_translation(Vec3::new(-9.0 + d * a.cos(), 0.0, 12.5 + d * a.sin()))
-            * Mat4::from_rotation_y(6.3 * hash(k, 3))
-            * Mat4::from_scale(Vec3::splat(1.2 + 0.5 * hash(k, 4)));
+            * Mat4::from_rotation_y(6.3 * hash01(k, 3))
+            * Mat4::from_scale(Vec3::splat(1.2 + 0.5 * hash01(k, 4)));
         for &(mesh, material, local) in &daisy.parts {
             scene.add_instance(mesh, material, at * local);
         }
@@ -377,11 +350,11 @@ pub fn plants(g: &mut GfxScene) -> Result<(), String> {
     ];
     for k in 0..60 {
         let at = Mat4::from_translation(Vec3::new(
-            2.4 + 3.2 * hash(k, 21),
+            2.4 + 3.2 * hash01(k, 21),
             0.0,
-            12.5 + 4.5 * hash(k, 22),
-        )) * Mat4::from_rotation_y(6.3 * hash(k, 23));
-        for &(mesh, material, local) in &tulips[(hash(k, 24) < 0.4) as usize].parts {
+            12.5 + 4.5 * hash01(k, 22),
+        )) * Mat4::from_rotation_y(6.3 * hash01(k, 23));
+        for &(mesh, material, local) in &tulips[(hash01(k, 24) < 0.4) as usize].parts {
             scene.add_instance(mesh, material, at * local);
         }
     }

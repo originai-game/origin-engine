@@ -1017,7 +1017,7 @@ pub struct ThermalErosionDesc {
     pub strata: StrataDesc,
 }
 
-/// The terrain's water on the heights as they stand, routed on the drainage erosion and flow use: lakes where the ground holds water (each draining through its outlet), rivers down the drainage from where enough ground drains to them, falls where the water leaves a ledge, their channels carved with banks and a low levee beside the water, and each sample's distance to water for the biome rules. The cooked terrain carries the rivers and lakes; an og.Water whose `terrain` is the og.Terrain's entity draws them and floats bodies on them.
+/// The terrain's water on the heights as they stand, routed on the drainage erosion and flow use: lakes where the ground holds water (each draining through its outlet), rivers down the drainage from where enough ground drains to them, falls where the water leaves a ledge, their channels carved with banks and a low levee beside the water, and each sample's distance to water for the biome rules. The cooked terrain carries the rivers and lakes; an og.Water with an og.TerrainWater whose `terrain` is the og.Terrain's entity draws them and floats bodies on them.
 #[og::desc]
 pub struct TerrainWaterDesc {
     /// The ground draining to a point before a river starts there.

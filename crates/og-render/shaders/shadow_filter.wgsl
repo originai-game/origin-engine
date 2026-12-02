@@ -1,0 +1,126 @@
+// How a shadow is read from the shadow atlas (frame.wgsl `shadow_atlas`,
+// shading/shadow/mod.rs): every read is a hardware comparison against a
+// reference depth with the comparison sampler's bilinear filter, so one
+// read is a 2x2 PCF, and a wider filter is a few of them. Shared by the
+// sun's cascades (shadow_sun.wgsl) and the local lights' tiles
+// (shadow_local.wgsl). The atlas holds the nearest caster's depth; a
+// receiver is lit where its reference is no deeper than it.
+//
+// The filters (`frame.shadow.y`, RenderQuality::shadow_filter):
+// - hard (0): one read, a texel's bilinear edge;
+// - soft (1): Castaño's 3x3 tent in four reads ("Shadow Mapping
+//   Summary", 2013, as Unity's SampleShadow_ComputeSamples_Tent_3x3), the
+//   same width at any distance from the caster;
+// - contact (2): the blockers sorted into depth bands, each band's
+//   shadow filtered over the penumbra its distance gives (layered PCF):
+//   sharp where a caster touches its receiver, wide far behind it, as
+//   PCSS, without a blocker search (which a comparison sampler cannot
+//   make), so it reads the same on every tier.
+
+const SHADOW_HARD: u32 = 0u;
+const SHADOW_SOFT: u32 = 1u;
+const SHADOW_CONTACT: u32 = 2u;
+
+// Whether a pipeline has the contact filter's code (pipeline_features.rs).
+override OG_CONTACT_SHADOWS: bool = true;
+
+// The frame's filter for lit surfaces (the contact filter only where the
+// pipeline has it; soft otherwise).
+fn shadow_filter() -> u32 {
+  let f = u32(frame.shadow.y + 0.5);
+  if (f == SHADOW_CONTACT && !OG_CONTACT_SHADOWS) { return SHADOW_SOFT; }
+  return f;
+}
+
+// Where a shadow view's texels lie in the atlas: `lo` and `hi` its
+// corners in the atlas's uv, inset half a texel so a filter's taps stay
+// on the view's own texels, and its layer.
+struct ShadowRect {
+  lo: vec2<f32>,
+  hi: vec2<f32>,
+  layer: u32,
+};
+
+// One bilinear comparison at `uv` (held inside `r`) against `ref_depth`.
+fn shadow_read(r: ShadowRect, uv: vec2<f32>, ref_depth: f32) -> f32 {
+  return textureSampleCompareLevel(shadow_atlas, shadow_compare, clamp(uv, r.lo, r.hi), r.layer, ref_depth);
+}
+
+// The atlas's texel in uv.
+fn shadow_texel() -> f32 {
+  return 1.0 / f32(textureDimensions(shadow_atlas).x);
+}
+
+// Castaño's 3x3 tent: the three texels round `uv` per axis weighted by a
+// tent a texel and a half wide integrated over each, (½(½ - o)², ¾ - o²,
+// ½(½ + o)²) for `uv` `o` texels off the middle one's centre (they sum to
+// 1 and move smoothly with `uv`), read as two bilinear reads per axis that
+// share the middle texel's weight: four reads in all.
+fn shadow_tent(r: ShadowRect, uv: vec2<f32>, ref_depth: f32) -> f32 {
+  let size = f32(textureDimensions(shadow_atlas).x);
+  let p = uv * size - 0.5;
+  let n = floor(p + 0.5);
+  let o = p - n;
+  let left = 0.5 * (0.5 - o) * (0.5 - o);
+  let half = 0.5 * (0.75 - o * o);
+  let right = 0.5 * (0.5 + o) * (0.5 + o);
+  // Each pair's weight and where between its two texels it reads.
+  let wa = left + half;
+  let wb = half + right;
+  let xa = n - 1.0 + half / wa;
+  let xb = n + right / wb;
+  let a = shadow_read(r, (vec2<f32>(xa.x, xa.y) + 0.5) / size, ref_depth);
+  let b = shadow_read(r, (vec2<f32>(xb.x, xa.y) + 0.5) / size, ref_depth);
+  let c = shadow_read(r, (vec2<f32>(xa.x, xb.y) + 0.5) / size, ref_depth);
+  let d = shadow_read(r, (vec2<f32>(xb.x, xb.y) + 0.5) / size, ref_depth);
+  return a * wa.x * wa.y + b * wb.x * wa.y + c * wa.x * wb.y + d * wb.x * wb.y;
+}
+
+// A turn in [0, 2π) for a filter's disc at `texel` (a position in atlas
+// texels): interleaved gradient noise (Jimenez, "Next Generation Post
+// Processing in Call of Duty: Advanced Warfare", SIGGRAPH 2014), so
+// neighbouring pixels turn their discs apart, and under TAA
+// (frame.shadow.w: 1 + the drawn frame of 16) every drawn frame again, so
+// the history averages the taps into the disc they sample.
+fn shadow_turn(texel: vec2<f32>) -> f32 {
+  let k = max(frame.shadow.w - 1.0, 0.0);
+  return 2.0 * PI * ign(texel + k * 5.588238);
+}
+
+// Tap `i` of `n` on a Vogel disc of `radius`, turned by `turn` radians.
+fn vogel(i: u32, n: u32, radius: f32, turn: f32) -> vec2<f32> {
+  let r = sqrt((f32(i) + 0.5) / f32(n)) * radius;
+  let a = f32(i) * 2.39996323 + turn;
+  return vec2<f32>(cos(a), sin(a)) * r;
+}
+
+// The lit share at `uv` against `ref_depth` over a disc of `radius`
+// texels: the tent at a texel or two, else four bilinear reads on a
+// turned Vogel disc.
+fn shadow_disc(r: ShadowRect, uv: vec2<f32>, ref_depth: f32, radius: f32, turn: f32) -> f32 {
+  if (radius <= 1.5) { return shadow_tent(r, uv, ref_depth); }
+  let texel = shadow_texel();
+  var lit = 0.0;
+  for (var i = 0u; i < 4u; i++) {
+    lit += shadow_read(r, uv + vogel(i, 4u, radius, turn) * texel, ref_depth);
+  }
+  return lit * 0.25;
+}
+
+// The contact filter's bands (layered PCF): `refs[k]` the reference depth
+// of a blocker `k`'s band begins at (refs[0] the receiver's own, past its
+// bias), the last band open-ended; `radius[k]` the penumbra (in atlas
+// texels) of a blocker in band k. Band k's blockers are what is lit
+// against refs[k] but not against refs[k + 1], each read over its own
+// disc, so a caster touching the receiver keeps a crisp edge while one far
+// above it spreads.
+fn shadow_layered(r: ShadowRect, uv: vec2<f32>, refs: vec3<f32>, radius: vec3<f32>, turn: f32) -> f32 {
+  var hidden = 0.0;
+  for (var k = 0u; k < 3u; k++) {
+    let near = shadow_disc(r, uv, refs[k], radius[k], turn);
+    var far = 1.0;
+    if (k < 2u) { far = shadow_disc(r, uv, refs[k + 1u], radius[k], turn); }
+    hidden += max(far - near, 0.0);
+  }
+  return clamp(1.0 - hidden, 0.0, 1.0);
+}

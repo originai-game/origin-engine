@@ -58,7 +58,8 @@ pub enum LeafKind {
     Leaves,
     /// Leaf-cluster cards reading the model's atlas
     /// ([`PlantModel::atlas`]), tinted by their vertex colours; cut out at
-    /// half coverage.
+    /// half coverage. With an atlas the full level's leaves read it too
+    /// (its own tile), so one material draws both.
     Cards,
     /// Solid masses, one flat colour a face: no leaf's light passes them.
     Masses,
@@ -74,6 +75,11 @@ pub struct PlantMesh {
     pub leaves: Mesh,
     pub leaf_wind: Vec<[f32; 8]>,
     pub leaf_kind: LeafKind,
+    /// How far, in metres, its drawing differs from the full level's (0
+    /// for the full level): the width of the twigs it drops, the size of
+    /// the leaves its cards stand for. A level is drawn while this covers
+    /// less than a pixel or so.
+    pub error: f64,
     pub branches: usize,
     pub leaf_count: usize,
     pub flower_count: usize,
@@ -141,6 +147,24 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
         }
     }
     let (levels, atlas) = levels::chain(p, &sk, &full, &grown.leaves, &spans);
+    // With cards, the full level's leaves read the atlas too (its own
+    // tile: a tuft's needles, else white), so one material draws them all.
+    let atlas = atlas.map(
+        |levels::Atlas {
+             rgba,
+             own: [u0, v0, u1, v1],
+         }| {
+            if full.leaf_kind == LeafKind::Leaves {
+                for uv in &mut full.leaves.uvs {
+                    *uv = [
+                        u0 + (u1 - u0) * uv[0].clamp(0.0, 1.0),
+                        v0 + (v1 - v0) * uv[1].clamp(0.0, 1.0),
+                    ];
+                }
+            }
+            rgba
+        },
+    );
     let crown = sk.envelope.map(|env| {
         let [lo, hi] = env.bounds();
         let (mut sum, mut n, mut area) = ([0.0f64; 3], 0usize, 0.0f64);
@@ -210,39 +234,5 @@ mod tests {
             f.full.leaves.positions[..a.full.leaves.positions.len()]
         );
         assert!(f.full.flower_count > 0 && a.full.flower_count == 0);
-    }
-}
-
-#[cfg(test)]
-mod dev_stats {
-    use super::*;
-    #[test]
-    fn dev_stats() {
-        for k in [
-            Kind::Oak,
-            Kind::Pine,
-            Kind::Birch,
-            Kind::Willow,
-            Kind::Shrub,
-            Kind::Palm,
-            Kind::Fern,
-        ] {
-            let (mut p, _) = k.plant();
-            for canopy in [Canopy::Leaves, Canopy::Masses] {
-                p.canopy = canopy;
-                let t = std::time::Instant::now();
-                let m = plant(&p, 1.0).unwrap();
-                let tris = |l: &PlantMesh| (l.wood.triangle_count(), l.leaves.triangle_count());
-                println!(
-                    "{k:?} {canopy:?}: full {:?} leaves {} levels {:?} atlas {} crown {:?} {:?}",
-                    tris(&m.full),
-                    m.full.leaf_count,
-                    m.levels.iter().map(tris).collect::<Vec<_>>(),
-                    m.atlas.is_some(),
-                    m.crown.map(|c| (c.half_extent, c.top, c.albedo)),
-                    t.elapsed()
-                );
-            }
-        }
     }
 }

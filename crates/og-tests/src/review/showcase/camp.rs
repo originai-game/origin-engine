@@ -1,16 +1,15 @@
 //! Everything at once: a camp of glTF figures and dropships at dusk with
 //! its effects, and a game's HUD over it.
 
-use crate::fx_scenes::{
-    DECAL_RUNE, DECAL_SCORCH, beam_texture, campfire, decal_sheet, light_campfire, logs, terrain,
-    tick_all,
-};
 use crate::registry::GfxScene;
+use crate::stage::campfire::{campfire, light_campfire, logs};
+use crate::stage::clock::tick_all;
+use crate::stage::ground::terrain;
+use crate::stage::textures::{DECAL_RUNE, DECAL_SCORCH, beam_texture, decal_sheet};
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_render::{
-    Background, Beam, Camera, ColorCurve, Curve, Decal, DirectionalLight, Environment, LightDesc,
-    LightKind, Material, ProceduralSky, RenderScene, RibbonUv, Sprite, Text, Trail, TrailStyle,
-    shapes,
+    Beam, Camera, ColorCurve, Curve, Decal, LightDesc, LightKind, Material, RenderScene, RibbonUv,
+    Sprite, Text, Trail, TrailStyle, shapes,
 };
 
 /// The tick the camp starts at (its particles and trails under way).
@@ -54,8 +53,8 @@ pub(super) fn with_hud(g: &mut GfxScene) -> Result<(), String> {
 fn models() -> Result<RenderScene, String> {
     let mut scene = RenderScene::new();
     let models = [
-        crate::scenes::load("trickster.glb")?,
-        crate::scenes::load("dropship.glb")?,
+        crate::stage::models::load("trickster.glb")?,
+        crate::stage::models::load("dropship.glb")?,
     ];
     let parts: Vec<_> = models.iter().map(|m| (m.add_to(&mut scene), m)).collect();
     terrain(&mut scene, 60.0);
@@ -126,21 +125,7 @@ fn models() -> Result<RenderScene, String> {
             ..Default::default()
         },
     ];
-    let sun = Vec3::new(-0.7, 0.3, -0.5);
-    scene.lighting.light = DirectionalLight {
-        direction_to_light: sun,
-        color: Vec3::new(1.0, 0.75, 0.5),
-        ..Default::default()
-    };
-    scene.lighting.environment = Environment {
-        sky: ProceduralSky {
-            sun_direction: sun,
-            sun_color: Vec3::new(1.0, 0.7, 0.45),
-            look: None,
-        },
-        background: Background::Sky,
-        ..Environment::default()
-    };
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(-0.7, 0.3, -0.5));
     scene.frame.camera = Camera {
         position: Vec3::new(0.5, 3.2, 9.0),
         target: Vec3::new(0.0, 1.3, -1.5),
@@ -148,14 +133,14 @@ fn models() -> Result<RenderScene, String> {
     };
     // A world-space title and a swirl of sprites in the xy plane, facing
     // the camera.
-    let font = crate::scenes::load_font(&mut scene)?;
+    let font = crate::stage::text::load_font(&mut scene)?;
     scene.sprite.texts.push(Text {
         position: Vec3::new(-3.1, 4.3, -2.0),
         size: 0.8,
         color: [2.4, 0.9, 0.25, 1.0],
         ..font.text("Origin Engine 原点引擎")
     });
-    let [disc, _, ring] = crate::scenes::sprite_textures(&mut scene);
+    let [disc, _, ring] = crate::stage::sprites::sprite_textures(&mut scene);
     for i in 0..40 {
         let a = i as f32 * 0.9;
         scene.add_sprite(Sprite {
@@ -243,7 +228,7 @@ fn effects(scene: &mut RenderScene) {
             tick: START_TICK,
         });
     }
-    crate::fx_scenes::grade(scene);
+    crate::stage::grade::grade(scene);
     tick_all(scene, START_TICK);
 }
 
@@ -273,7 +258,7 @@ fn update(scene: &mut RenderScene, frame: u32) {
 /// 260×150 clip (its first and last rows and their text cut at the
 /// edges), and a crosshair at the centre.
 fn hud(scene: &mut RenderScene) -> Result<(), String> {
-    let font = crate::scenes::load_font(scene)?;
+    let font = crate::stage::text::load_font(scene)?;
     let mut o = og_render::Overlay::new(1280.0, 720.0, 0.0);
     let solid = |x: f32, y: f32, w: f32, h: f32, color: [f32; 4], layer: i32| Sprite {
         texture: None,

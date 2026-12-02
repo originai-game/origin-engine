@@ -2,10 +2,7 @@
 
 use crate::registry::GfxScene;
 use glam::{Mat4, Quat, Vec3};
-use og_render::{
-    Camera, DirectionalLight, Environment, Material, ProceduralSky, RenderScene, SceneCollider,
-    shapes,
-};
+use og_render::{Camera, Material, RenderScene, SceneCollider, shapes};
 
 /// The ticks the spark spray runs before its frame.
 const SPARK_TICKS: u32 = 90;
@@ -20,27 +17,11 @@ const SPARK_TICKS: u32 = 90;
 /// nearly black): the sparks and their glow light it.
 pub(super) fn sim_particles(g: &mut GfxScene) -> Result<(), String> {
     use og_render::{
-        Background, CollisionTarget, ColorCurve, Curve, EmitterShape, LightDesc, ParticleAlign,
-        ParticleBlend, ParticleCollision, ParticleEmitter, ParticleSystem,
+        CollisionTarget, ColorCurve, Curve, EmitterShape, LightDesc, ParticleAlign, ParticleBlend,
+        ParticleCollision, ParticleEmitter, ParticleSystem,
     };
     let mut scene = RenderScene::new();
-    let moon = Vec3::new(-0.4, 0.7, -0.5);
-    scene.lighting.light = DirectionalLight {
-        direction_to_light: moon,
-        color: Vec3::new(0.55, 0.65, 1.0),
-        intensity: 0.15,
-        ..Default::default()
-    };
-    scene.lighting.environment = Environment {
-        sky: ProceduralSky {
-            sun_direction: moon,
-            sun_color: Vec3::new(0.3, 0.35, 0.5),
-            look: None,
-        },
-        intensity: 0.05,
-        background: Background::Color(Vec3::new(0.006, 0.007, 0.012)),
-        ..Environment::default()
-    };
+    crate::stage::light::night(&mut scene);
     scene.frame.camera = Camera {
         position: Vec3::new(-0.7, 2.1, 3.3),
         target: Vec3::new(-0.2, 0.4, 0.0),
@@ -153,7 +134,7 @@ pub(super) fn sim_particles(g: &mut GfxScene) -> Result<(), String> {
         center: ball_at,
         radius: ball_r,
     });
-    let spark = crate::fx_scenes::spark_texture(&mut scene);
+    let spark = crate::stage::textures::spark_texture(&mut scene);
     let sparks = scene.add_emitter(ParticleEmitter {
         max_particles: 2048,
         shape: EmitterShape::Cone {
@@ -212,5 +193,5 @@ pub(super) fn sim_particles(g: &mut GfxScene) -> Result<(), String> {
 
 /// Steps a scene's clock and its particle systems' to `frame + 1`.
 fn next_particle_tick(scene: &mut RenderScene, frame: u32) {
-    crate::fx_scenes::tick_all(scene, u64::from(frame) + 1);
+    crate::stage::clock::tick_all(scene, u64::from(frame) + 1);
 }

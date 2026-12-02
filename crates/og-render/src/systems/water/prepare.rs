@@ -1,35 +1,273 @@
-use super::*;
+//! The frame's water ([`WaterRenderer`]): its systems brought to the tick
+//! and each body's uniform and group made, in order:
+//!
+//! 1. before the particles' frame ([`WaterRenderer::prepare_falls`]): the
+//!    rivers' falls (their curtains and mist kept per course, their impacts
+//!    on their pools, their drops and spray as the particles' own systems);
+//! 2. with the frame's targets known ([`WaterRenderer::prepare`]): the
+//!    seabeds' and the rivers' maps, the wave composer (its fields and the
+//!    clipmap), the disturbance, the foam field (the nearest sea's
+//!    whitecaps, the rivers' and lakes' raster, the falls' impacts, the
+//!    disturbance's foam, the rain) and the caustics' grid (fields.rs),
+//!    then each body's uniform and group (bodies.rs); a reflection probe's
+//!    faces draw the same bodies with their own groups
+//!    ([`WaterRenderer::face_draws`]);
+//! 3. in the frame's encoder before the graph ([`WaterRenderer::encode_fields`]):
+//!    the composer's, the disturbance's, the foam's and the caustics'
+//!    compute, in that order.
+
+use super::bind::{BodyViews, WaterBinds};
+use super::bodies::{Prepared, Slot, shore_view};
+use super::body::{LakeOutline, WaterBody, WaterForm};
+use super::caustics::CausticsPass;
+use super::disturbance::{DisturbFrame, Disturbance, Stir};
+use super::draw::WaterDraw;
+use super::extent::surface_height;
+use super::fall::{Falls, FallsFrame};
+use super::foam::FoamSystem;
+use super::pipelines::WaterPipelines;
+use super::quality::WaterQuality;
+use super::river::RiverMesh;
+use super::uniform::{BodyLook, WaterGpu};
+use super::waves::{WaveFrame, WaveSystem};
+use crate::pipeline_features::Features;
+use glam::{Mat4, Vec2, Vec3};
+use std::sync::Arc;
+
+/// What [`WaterRenderer::prepare`] reads of a frame.
+pub(crate) struct WaterFrame<'a> {
+    pub scene: &'a crate::RenderScene,
+    /// The tick's time (s) the water is drawn at (`extent::seconds`).
+    pub seconds: f64,
+    /// The target's width and height.
+    pub screen: (u32, u32),
+    /// The frame drawn so far (the refraction's source) and its mips past
+    /// the first (where the quality blurs the refraction, the
+    /// transmission's mip-chained copy).
+    pub scene_color: &'a wgpu::TextureView,
+    pub blur_mips: u32,
+    /// The view depth of what lies under the surfaces (`under-depth`; the
+    /// far depth without a prepass).
+    pub under_depth: &'a wgpu::TextureView,
+    /// The bodies drawn with this frame's planar reflections and their
+    /// textures.
+    pub planar: &'a [(usize, &'a wgpu::TextureView)],
+    /// The bodies are in the depth prepass and the screen's reflections are
+    /// traced for them.
+    pub traced: bool,
+    /// The camera's unjittered view projection now and a frame earlier.
+    pub motion: [Mat4; 2],
+    /// The caustics' grid (frame group binding 10).
+    pub caustic_grid: &'a wgpu::Buffer,
+    /// A mesh's vertex and index buffers, index count and first vertex.
+    pub mesh_buffers:
+        &'a dyn Fn(crate::MeshHandle) -> Option<(wgpu::Buffer, wgpu::Buffer, u32, i32)>,
+}
+
+/// A reflection probe's face the bodies are drawn in: its texels along an
+/// edge, the copy of it drawn so far (what the water refracts) and its view
+/// depth.
+pub(crate) struct Face<'a> {
+    pub size: u32,
+    pub below: &'a wgpu::TextureView,
+    pub depth: &'a wgpu::TextureView,
+}
+
+/// Draws the frame's bodies of water. See the module documentation.
+pub(crate) struct WaterRenderer {
+    pub(super) compute: bool,
+    pub(super) binds: WaterBinds,
+    pub(super) pipelines: WaterPipelines,
+    pub(super) waves: WaveSystem,
+    pub(super) foam: FoamSystem,
+    pub(super) falls: Falls,
+    pub(super) falls_frame: FallsFrame,
+    pub(super) disturbance: Disturbance,
+    pub(super) stir: Option<Stir>,
+    /// The caustics' pass, made with the first frame with caustics (none in
+    /// a renderer made without them: no lit module reads its grid).
+    pub(super) caustics: Option<CausticsPass>,
+    pub(super) caustics_left_out: bool,
+    /// The seabeds' textures of this frame's seas and the rivers' ribbons.
+    pub(super) shores: Vec<(Arc<og_env::ocean::Shore>, wgpu::TextureView)>,
+    pub(super) rivers: Vec<RiverMesh>,
+    /// A level quad (POSITION_NORMAL_UV, ±0.5): a rectangular lake's
+    /// outline in the foam's raster.
+    pub(super) quad: (wgpu::Buffer, wgpu::Buffer),
+    pub(super) slots: Vec<Slot>,
+    pub(super) prepared: Vec<Prepared>,
+    /// The foam field this frame's bodies read.
+    pub(super) foam_view: Option<wgpu::TextureView>,
+    /// The foam field's steps taken this frame (`FrameStats::foam_steps`).
+    pub(crate) foam_steps: u32,
+}
 
 impl WaterRenderer {
-    /// Writes this frame's uniforms and height fields and makes the bind
-    /// groups (the scene copy and the depth prepass are this frame's;
-    /// `planar`: the surfaces drawn with this frame's planar reflections and
-    /// their textures, `fallback` bound where there is none).
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prepare<'t>(
+    // Made in the 3D world's engine module through its OnDemand closure
+    // (renderer/resources.rs), never inlined into it.
+    #[inline(never)]
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame_layout: &wgpu::BindGroupLayout,
+        off: Features,
+        samples: u32,
+        compute: bool,
+    ) -> WaterRenderer {
+        let binds = WaterBinds::new(device, queue);
+        let pipelines = WaterPipelines::new(device, frame_layout, &binds.layout, off, samples);
+        WaterRenderer {
+            compute,
+            pipelines,
+            binds,
+            waves: WaveSystem::new(device, compute),
+            foam: FoamSystem::new(device, compute),
+            falls: Falls::new(),
+            falls_frame: FallsFrame::default(),
+            disturbance: Disturbance::new(compute),
+            stir: None,
+            caustics: None,
+            caustics_left_out: off.contains(Features::CAUSTICS),
+            shores: Vec::new(),
+            rivers: Vec::new(),
+            quad: super::fields::quad(device, queue),
+            slots: Vec::new(),
+            prepared: Vec::new(),
+            foam_view: None,
+            foam_steps: 0,
+        }
+    }
+
+    /// Starts compiling the pipelines `bodies` draw with on worker threads
+    /// (deferred.rs). `features`: the frame's (pipeline_features.rs).
+    pub(crate) fn start(&self, bodies: &[WaterBody], features: Features) {
+        use crate::deferred::Start;
+        if bodies.iter().any(clip_drawn) {
+            self.pipelines.clip.start(features);
+        }
+        if bodies.iter().any(|b| !clip_drawn(b)) {
+            self.pipelines.mesh.start(features);
+        }
+        if bodies
+            .iter()
+            .any(|b| matches!(&b.form, WaterForm::River(r) if !r.course.falls().is_empty()))
+        {
+            self.pipelines.curtain.start();
+            self.pipelines.mist.start();
+        }
+        if bodies.iter().any(|b| b.underwater) {
+            self.pipelines.waterline.start();
+        }
+        self.pipelines.prepass.start();
+    }
+
+    /// Makes a pipeline no frame used yet (Renderer::warm).
+    pub(crate) fn warm(&self) -> bool {
+        let p = &self.pipelines;
+        crate::deferred::warm_one(&[
+            p.clip.full(),
+            p.mesh.full(),
+            &p.prepass,
+            &p.curtain,
+            &p.mist,
+            &p.waterline,
+        ])
+    }
+
+    /// Draw at `samples` per pixel from now on.
+    pub(crate) fn set_samples(&self, samples: u32) {
+        self.pipelines.set_samples(samples);
+    }
+
+    /// Whether this frame's caustics are drawn from the grid of the
+    /// caustics' pass (`FrameUniform::caustics`): with compute, a lit
+    /// module that reads it, a body with caustics and the quality's grid.
+    pub(crate) fn caustic_grid_drawn(&self, bodies: &[WaterBody], quality: &WaterQuality) -> bool {
+        self.compute
+            && !self.caustics_left_out
+            && quality.caustics
+            && bodies.iter().any(|b| b.caustics > 0.0)
+    }
+
+    /// Step 1 (the module documentation): this frame's falls of `bodies`
+    /// for an eye at `eye` (frame), and their drops and spray, which the
+    /// particles' frame runs as its own systems.
+    pub(crate) fn prepare_falls(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        waters: &[Water],
-        screen: (u32, u32),
-        scene_color: &wgpu::TextureView,
-        scene_depth: &wgpu::TextureView,
-        planar: &[(usize, &wgpu::TextureView)],
-        ao: &wgpu::TextureView,
-        ao_direct: f32,
-        adaptation: f32,
-        origin: Vec3,
-        seconds: f64,
-        camera: &crate::Camera,
-        quality: &crate::RenderQuality,
-        fallback: &wgpu::TextureView,
-        caustic_grid: &wgpu::Buffer,
-        mesh_buffers: &dyn Fn(
-            crate::scene::MeshHandle,
-        ) -> Option<(wgpu::Buffer, wgpu::Buffer, u32, i32)>,
-        textures: &dyn Fn(crate::TextureHandle) -> Option<&'t wgpu::TextureView>,
+        bodies: &[WaterBody],
+        quality: &WaterQuality,
+        eye: Vec3,
+    ) -> &[crate::particles::InternalSystem] {
+        self.falls_frame = self.falls.prepare(device, queue, bodies, quality, eye);
+        &self.falls_frame.spray
+    }
+
+    /// Step 2 (the module documentation): the frame's systems and each
+    /// body's draw, in the order of `bodies`.
+    pub(crate) fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        bodies: &[WaterBody],
+        frame: &WaterFrame<'_>,
     ) -> Vec<WaterDraw> {
-        while self.slots.len() < waters.len() {
+        let scene = frame.scene;
+        let quality = WaterQuality::preset(scene.frame.quality.water);
+        let camera = &scene.frame.camera;
+        let eye = camera.position;
+        let origin = scene.frame.origin;
+        self.maps(device, queue, bodies);
+        let seabeds: Vec<Option<&wgpu::TextureView>> =
+            bodies.iter().map(|b| shore_view(&self.shores, b)).collect();
+        let dt = if scene.frame.frame_dt_s > 0.0 {
+            scene.frame.frame_dt_s
+        } else {
+            1.0 / scene.frame.tick_rate.max(1.0)
+        };
+        let waves = self.waves.prepare(
+            device,
+            queue,
+            &WaveFrame {
+                bodies,
+                seabeds: &seabeds,
+                wind: scene.atmosphere.wind.as_ref(),
+                quality,
+                seconds: frame.seconds,
+                dt,
+                origin: origin.as_dvec3(),
+                eye,
+                far: camera.far,
+            },
+        );
+        self.stir = self.disturbance.prepare(
+            device,
+            queue,
+            &DisturbFrame {
+                bodies,
+                side: quality.disturbance,
+                eye,
+                origin,
+            },
+        );
+        let foam = self.prepare_foam(device, queue, bodies, frame, &quality);
+        self.foam_steps = foam.steps as u32;
+        self.foam_view = Some(foam.view.clone());
+        self.prepare_caustics(device, queue, bodies, frame, &quality);
+        let look = BodyLook {
+            screen: frame.screen,
+            wind: scene.atmosphere.wind,
+            unadapted: 1.0 / scene.atmosphere.adaptation.max(1e-3),
+            motion: frame.motion,
+            seconds: frame.seconds,
+            dt,
+            blur_mips: frame.blur_mips,
+            light: scene.lighting.light,
+        };
+        let line = super::underwater::waterline(bodies, camera, frame.seconds, origin);
+        let sea = nearest_sea(bodies, eye);
+        while self.slots.len() < bodies.len() {
             self.slots.push(Slot {
                 uniform: crate::traffic::create_buffer(
                     device,
@@ -40,427 +278,165 @@ impl WaterRenderer {
                         mapped_at_creation: false,
                     },
                 ),
-                face: bytemuck::Zeroable::zeroed(),
                 heights: None,
-                ripples: None,
-                grid: None,
-                fft_index: None,
             });
         }
-        let (w, h) = (screen.0 as f32, screen.1 as f32);
-        // The seabeds of this frame's surfaces, each uploaded once.
-        let fields: Vec<&Arc<og_env::ocean::Shore>> = waters
-            .iter()
-            .filter_map(|w| w.shore.as_ref().map(|s| &s.field))
-            .collect();
-        self.shores
-            .retain(|(f, _)| fields.iter().any(|g| Arc::ptr_eq(f, g)));
-        for f in fields {
-            if !self.shores.iter().any(|(g, _)| Arc::ptr_eq(f, g)) {
-                let (_, view) = shore_texture(device, queue, f);
-                self.shores.push((f.clone(), view));
-            }
-        }
-        // W5: the rivers' ribbons, each built once for its course and frame.
-        self.rivers.retain(|m| {
-            waters
-                .iter()
-                .any(|w| w.river.as_ref().is_some_and(|r| m.fits(r, w.transform)))
-        });
-        for w in waters {
-            if let Some(r) = &w.river
-                && !self.rivers.iter().any(|m| m.fits(r, w.transform))
-            {
-                let pools = (self.compute && !r.falls().is_empty()).then(|| {
-                    &*self
-                        .pool_pipeline
-                        .get_or_insert_with(|| crate::water_pool::PoolPipeline::new(device))
+        self.prepared.clear();
+        let mut draws = Vec::with_capacity(bodies.len());
+        for (i, (body, w)) in bodies.iter().zip(waves).enumerate() {
+            let planar = frame.planar.iter().find(|(p, _)| *p == i).map(|(_, v)| *v);
+            // Over a mesh the waterline's level is the tick's at the eye.
+            let level = (line == Some(i) && !clip_drawn(body))
+                .then(|| surface_height(body, Vec2::new(eye.x, eye.z), frame.seconds, origin))
+                .flatten()
+                .unwrap_or(0.0);
+            let prepared = self.prepare_body(
+                device,
+                queue,
+                i,
+                body,
+                w,
+                &look,
+                (planar.is_some(), frame.traced, level),
+                foam.gpu.for_body(sea == Some(i)),
+                frame.mesh_buffers,
+            );
+            let slot = &self.slots[i];
+            crate::traffic::write_buffer(
+                queue,
+                &slot.uniform,
+                0,
+                bytemuck::bytes_of(&prepared.gpu),
+            );
+            let group = self.binds.group(
+                device,
+                &BodyViews {
+                    uniform: &slot.uniform,
+                    waves: &prepared.waves,
+                    foam: &foam.view,
+                    scene_color: frame.scene_color,
+                    under_depth: frame.under_depth,
+                    reflection: planar,
+                    form_map: prepared.form_map.as_ref(),
+                    disturbance: self
+                        .stir
+                        .as_ref()
+                        .filter(|_| prepared.stirred)
+                        .map(|s| &s.view),
+                    heights: slot.heights.as_ref().map(|h| &h.2),
+                    clip_grid: prepared.clip_grid.as_ref(),
+                },
+            );
+            if let Some(shape) = prepared.shape.clone() {
+                draws.push(WaterDraw {
+                    body: i,
+                    group,
+                    shape,
+                    waterline: line == Some(i),
                 });
-                self.rivers.push(crate::water_river::RiverMesh::new(
-                    device,
-                    queue,
-                    r.clone(),
-                    w.transform,
-                    pools,
-                ));
             }
-        }
-        for pools in self.rivers.iter_mut().filter_map(|m| m.pools.as_mut()) {
-            pools.update(queue, seconds);
-        }
-        let (sea_segments, sea_cascades) = sea_tier(quality);
-        self.foam_steps = 0;
-        let seas = self.fft_seas(
-            device,
-            queue,
-            waters,
-            sea_cascades,
-            seconds,
-            camera,
-            origin,
-            caustic_grid,
-        );
-        self.step_wakes(device, queue, waters, camera, origin);
-        let levels = clipmap(camera.position, origin, sea_segments);
-        let line = waterline(waters, camera, seconds, origin);
-        let mut draws = Vec::with_capacity(waters.len());
-        self.last_sea = None;
-        self.grid_fills.clear();
-        for (index, (water, slot)) in waters.iter().zip(&mut self.slots).enumerate() {
-            let reflection = planar.iter().find(|(i, _)| *i == index).map(|(_, v)| *v);
-            let segments = grid_segments(water);
-            let river = water
-                .river
-                .as_ref()
-                .and_then(|r| self.rivers.iter().find(|m| m.fits(r, water.transform)));
-            let mesh = water
-                .mesh
-                .and_then(mesh_buffers)
-                .or_else(|| river.map(|m| (m.vertices.clone(), m.indices.clone(), m.count, 0)));
-            let field = height_field(water).filter(|_| mesh.is_none());
-            if let Some(f) = field {
-                if slot
-                    .heights
-                    .as_ref()
-                    .is_none_or(|(r, ..)| *r != f.resolution)
-                {
-                    let (t, v) = height_texture(device, f.resolution);
-                    slot.heights = Some((f.resolution, t, v));
-                }
-                let (_, texture, _) = slot.heights.as_ref().expect("made above");
-                let texels: Vec<[u16; 4]> =
-                    f.heights.iter().map(|&h| [f16_bits(h), 0, 0, 0]).collect();
-                crate::traffic::write_texture(
-                    queue,
-                    texture.as_image_copy(),
-                    bytemuck::cast_slice(&texels),
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(f.resolution * 8),
-                        rows_per_image: None,
-                    },
-                    wgpu::Extent3d {
-                        width: f.resolution,
-                        height: f.resolution,
-                        depth_or_array_layers: 1,
-                    },
-                );
-            }
-            // The ripples over the heights, stepped to this frame's tick.
-            match field.and_then(|f| Some((f, water.wakes.as_deref()?))) {
-                Some((f, wakes)) if self.compute => {
-                    let pipes = self
-                        .ripple_pipelines
-                        .get_or_insert_with(|| crate::water_ripples::RipplePipelines::new(device));
-                    if slot.ripples.as_ref().is_none_or(|r| !r.fits(f)) {
-                        // The compute reads the heights' one layer as a plain 2D texture.
-                        let (_, texture, _) = slot.heights.as_ref().expect("made above");
-                        let coarse = texture.create_view(&Default::default());
-                        slot.ripples = Some(crate::water_ripples::Ripples::new(
-                            device, pipes, f, &coarse,
-                        ));
-                    }
-                    let ripples = slot.ripples.as_mut().expect("made above");
-                    ripples.update(queue, wakes);
-                }
-                _ => slot.ripples = None,
-            }
-            let shore_view = shore_view(&self.shores, &self.no_shore, water);
-            let normal_view = water.normal_map.and_then(textures);
-            // A river's flow map is its current, its length the river's fastest speed.
-            let flow_view = match river {
-                Some(m) => Some(&m.flow),
-                None => water.flow_map.and_then(textures),
-            };
-            // With a flow map the flow's length is the speed: three.js'
-            // flowSpeed 0.03 for a zero flow.
-            let flow = match river {
-                Some(m) => Vec2::new(m.river.top_speed().max(1e-3), 0.0),
-                None if flow_view.is_some() && water.flow.length_squared() < 1e-12 => {
-                    Vec2::new(0.03, 0.0)
-                }
-                None => water.flow,
-            };
-            let (mut ocean, swell) = ocean_gpu(water, seconds, origin);
-            let drawn_fft = seas[index].filter(|_| ocean[0] > 0.0);
-            let drawn_sea = drawn_fft.map(|(_, info)| info);
-            slot.fft_index = drawn_fft.map(|(fi, _)| fi);
-            if let Some(f) = drawn_sea {
-                ocean[2] = f.foam.fresh;
-                ocean[3] = f.foam.gains[2];
-            }
-            let gpu = WaterGpu {
-                model: water.transform.to_cols_array_2d(),
-                size: [
-                    water.size.x.max(0.0),
-                    water.size.y.max(0.0),
-                    segments as f32,
-                    // 2: the ripples' heights, read per pixel.
-                    match (field, &slot.ripples) {
-                        (Some(_), Some(_)) => 2.0,
-                        (Some(_), None) => 1.0,
-                        (None, _) => 0.0,
-                    },
-                ],
-                shallow: water.shallow.extend(water.depth_fade.max(1e-3)).to_array(),
-                deep: water.deep.extend(water.opacity.clamp(0.0, 1.0)).to_array(),
-                foam: water.foam.extend(water.foam_width.max(0.0)).to_array(),
-                waves: [
-                    water.wave_scale.max(0.0),
-                    water.wave_speed,
-                    water.wave_strength.max(0.0),
-                    water.refraction.max(0.0),
-                ],
-                look: [
-                    water.reflectivity.max(0.0),
-                    // The screen-space march on (water.wgsl).
-                    1.0,
-                    field.map_or(1.0, |f| f.size),
-                    field.map_or(2.0, |f| match slot.ripples {
-                        Some(_) => crate::water_ripples::Ripples::side(f.resolution) as f32,
-                        None => f.resolution as f32,
-                    }),
-                ],
-                screen: [w, h, 1.0 / w.max(1.0), 1.0 / h.max(1.0)],
-                extra: [
-                    water.shadows.clamp(0.0, 1.0),
-                    f32::from(reflection.is_some()),
-                    water.f0.clamp(0.0, 1.0),
-                    water.reflection_bias.clamp(0.0, 1.0),
-                ],
-                under: water
-                    .underwater_color
-                    .extend(water.glint.max(0.0))
-                    .to_array(),
-                normals: [
-                    water.normal_scale.max(0.0),
-                    flow.x,
-                    flow.y,
-                    f32::from(normal_view.is_some()),
-                ],
-                ao: [
-                    ao_direct.clamp(0.0, 1.0),
-                    f32::from(flow_view.is_some()),
-                    f32::from(mesh.is_some()),
-                    1.0 / adaptation.max(1e-3),
-                ],
-                layers: lake_layers(origin, water.normal_scale.max(0.0)),
-                ocean,
-                sea_wind: {
-                    let d = water.wind.normalize_or_zero();
-                    [d.x, d.y, water.wind.length() * ocean[0], water.foam_streaks]
-                },
-                clip: [
-                    CLIP_LEVELS as f32,
-                    sea_segments as f32,
-                    camera.far * 0.95,
-                    f32::from(water.endless),
-                ],
-                levels,
-                inverse: water.transform.inverse().to_cols_array_2d(),
-                fft: match drawn_sea {
-                    Some(f) => [
-                        f.tiles.iter().filter(|t| **t > 0.0).count() as f32,
-                        0.0,
-                        f.tail,
-                        self::ocean(water).map_or(0.0, |o| o.significant_height()),
-                    ],
-                    None => [0.0; 4],
-                },
-                bands: drawn_sea.map_or([0.0; 4], |f| f.bands),
-                cascades: cascade_uv(drawn_sea, origin),
-                foam_levels: match drawn_sea {
-                    Some(_) => crate::ocean_fft::foam::levels(glam::DVec2::new(
-                        f64::from(origin.x),
-                        f64::from(origin.z),
-                    )),
-                    None => [[0.0; 4]; 2],
-                },
-                foam_uv: foam_uv(origin, water.wind, seconds),
-                swell,
-                shore: shore_gpu(water, seconds),
-                clock: clock_gpu(seconds),
-                waterline: [
-                    f32::from(line == Some(index)),
-                    water.underwater_density.max(0.0),
-                    water.meniscus.max(0.0),
-                    f32::from(river.is_some()),
-                ],
-                wake: match self.wake {
-                    Some((stirred, c)) if stirred == index => {
-                        let side = crate::sea_wakes::SIDE as f32 * crate::sea_wakes::CELL;
-                        [c.x, c.y, 1.0 / side, 1.0]
-                    }
-                    _ => [0.0; 4],
-                },
-                pools: river
-                    .and_then(|m| m.pools.as_ref())
-                    .map_or([[0.0; 4]; crate::water_pool::POOLS], |p| p.squares),
-                optics: {
-                    let on = f32::from(
-                        water.absorption.max_element() > 0.0
-                            || water.scattering.max_element() > 0.0,
-                    );
-                    [
-                        water.absorption.max(Vec3::ZERO).extend(on).to_array(),
-                        water.scattering.max(Vec3::ZERO).extend(on).to_array(),
-                    ]
-                },
-            };
-            crate::traffic::write_buffer(queue, &slot.uniform, 0, bytemuck::bytes_of(&gpu));
-            // A probe face has no planar reflection of its own (that would be
-            // a mirrored pass per face); its screen-space reflection marches
-            // the face's own depth prepass and copy, as the frame's does,
-            // mirroring what the probe sees from its point.
-            slot.face = gpu;
-            slot.face.extra[1] = 0.0;
-            let wake_view = match &self.wakes {
-                Some(w) if gpu.wake[3] > 0.5 => &w.view,
-                _ => &self.no_wake,
-            };
-            let heights = match (
-                &slot.ripples,
-                &slot.heights,
-                field,
-                slot.fft_index.and_then(|fi| self.ffts.get(fi)),
-            ) {
-                (_, _, _, Some((fft, _))) => &fft.view,
-                (Some(r), _, Some(_), _) => &r.view,
-                (None, Some((_, _, v)), Some(_), _) => v,
-                _ => &self.flat,
-            };
-            // A sea's clipmap grid, filled this frame (encode_fields) before any pass draws it.
-            let grid = match (&self.grid, drawn_sea) {
-                (Some((grid_layout, ..)), Some(_)) => {
-                    if slot.grid.as_ref().is_none_or(|(s, _)| *s != sea_segments) {
-                        let view = sea_grid_texture(device, sea_segments, CLIP_LEVELS as u32, true);
-                        slot.grid = Some((sea_segments, view));
-                    }
-                    let (_, view) = slot.grid.as_ref().expect("made above");
-                    let out = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("sea grid"),
-                        layout: grid_layout,
-                        entries: &[wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: wgpu::BindingResource::TextureView(view),
-                        }],
-                    });
-                    Some((view, out))
-                }
-                _ => None,
-            };
-            let mut entries = vec![
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: slot.uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(heights),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(scene_color),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(scene_depth),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(reflection.unwrap_or(fallback)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(normal_view.unwrap_or(fallback)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::Sampler(&self.ripple_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: wgpu::BindingResource::TextureView(ao),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 9,
-                    resource: wgpu::BindingResource::TextureView(flow_view.unwrap_or(fallback)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 10,
-                    resource: wgpu::BindingResource::TextureView(shore_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 11,
-                    resource: wgpu::BindingResource::TextureView(wake_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 12,
-                    resource: wgpu::BindingResource::TextureView(
-                        grid.as_ref().map_or(&self.no_grid, |(v, _)| *v),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 13,
-                    resource: wgpu::BindingResource::TextureView(
-                        river
-                            .and_then(|m| m.pools.as_ref())
-                            .map_or(&self.no_pool, |p| p.view()),
-                    ),
-                },
-            ];
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("water"),
-                layout: &self.layout,
-                entries: &entries,
-            });
-            if let Some((_, out)) = grid {
-                // The fill reads the surface's group with the calm grid in its own's place (the one it writes).
-                entries[12].resource = wgpu::BindingResource::TextureView(&self.no_grid);
-                let read = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("sea grid"),
-                    layout: &self.layout,
-                    entries: &entries,
-                });
-                let points = (sea_segments + 1).div_ceil(8);
-                self.grid_fills
-                    .push((read, out, [points, points, CLIP_LEVELS as u32]));
-            }
-            if drawn_sea.is_some() && self.last_sea.is_none() {
-                self.last_sea = Some(group.clone());
-            }
-            let (_, center, lo, hi) = surface(water, None);
-            let bounds = (center, ((hi - lo) * 0.5).length());
-            draws.push(WaterDraw {
-                group,
-                vertices: if drawn_sea.is_some() {
-                    sea_vertices(sea_segments)
-                } else {
-                    segments * segments * 6
-                },
-                bounds,
-                mesh,
-                waterline: line == Some(index),
-                falls: river.and_then(|m| m.falls.clone()),
-            });
+            self.prepared.push(prepared);
         }
         draws
     }
+
+    /// The bodies as a reflection probe's `face` draws them (after
+    /// [`WaterRenderer::prepare`]), without the planar reflection or the
+    /// screen's reflections.
+    pub(crate) fn face_draws(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        face: &Face<'_>,
+    ) -> Vec<WaterDraw> {
+        let (size, below, depth) = (face.size, face.below, face.depth);
+        let Some(foam) = &self.foam_view else {
+            return Vec::new();
+        };
+        let n = size as f32;
+        self.prepared
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| {
+                let shape = p.shape.clone()?;
+                let mut gpu = p.gpu;
+                gpu.body.screen = [n, n, 1.0 / n, 1.0 / n];
+                gpu.body.look[0] = 0.0;
+                gpu.body.look[1] = 0.0;
+                gpu.body.look[3] = 0.0;
+                let uniform = crate::buffer_init(
+                    device,
+                    queue,
+                    &wgpu::util::BufferInitDescriptor {
+                        label: Some("water (probe face)"),
+                        contents: bytemuck::bytes_of(&gpu),
+                        usage: wgpu::BufferUsages::UNIFORM,
+                    },
+                );
+                let group = self.binds.group(
+                    device,
+                    &BodyViews {
+                        uniform: &uniform,
+                        waves: &p.waves,
+                        foam,
+                        scene_color: below,
+                        under_depth: depth,
+                        reflection: None,
+                        form_map: p.form_map.as_ref(),
+                        disturbance: self.stir.as_ref().filter(|_| p.stirred).map(|s| &s.view),
+                        heights: self.slots[i].heights.as_ref().map(|h| &h.2),
+                        clip_grid: p.clip_grid.as_ref(),
+                    },
+                );
+                Some(WaterDraw {
+                    body: i,
+                    group,
+                    shape,
+                    waterline: false,
+                })
+            })
+            .collect()
+    }
+
+    /// Step 3 (the module documentation): records the compute
+    /// [`WaterRenderer::prepare`] planned, in the frame's encoder before
+    /// any pass that draws water or reads the caustics. Answers the GPU
+    /// queries they wrote.
+    pub(crate) fn encode_fields(
+        &mut self,
+        encoder: &mut crate::Encoder,
+    ) -> Option<std::ops::Range<u32>> {
+        let q0 = encoder.used();
+        self.waves.encode(encoder);
+        self.disturbance.encode(encoder);
+        self.foam.encode(encoder);
+        if let Some(c) = &mut self.caustics {
+            c.encode(encoder);
+        }
+        (encoder.timed() && encoder.used() > q0).then(|| q0..encoder.used())
+    }
 }
 
-/// The lake's four layers' uv at `origin` (water_detail.wgsl `map_slope`: world
-/// xz times the repeats over each layer's period), in f64 and without the
-/// whole repeats: zero at the world's zero.
-fn lake_layers(origin: Vec3, repeats: f32) -> [[f32; 4]; 2] {
-    let k = f64::from(repeats);
-    let at = |o: f32, period: f64| (f64::from(o) * k / period).rem_euclid(1.0) as f32;
-    let (x, z) = (origin.x, origin.z);
-    [
-        [at(x, 103.0), at(z, 103.0), at(x, 107.0), at(z, 107.0)],
-        [at(x, 8907.0), at(z, 9803.0), at(x, 1091.0), at(z, 1027.0)],
-    ]
+/// Whether `body` is drawn as the clipmap (a sea, a rectangular lake).
+fn clip_drawn(body: &WaterBody) -> bool {
+    match &body.form {
+        WaterForm::Sea(_) => true,
+        WaterForm::Lake(l) => matches!(l.outline, LakeOutline::Rect(_)),
+        WaterForm::River(_) => false,
+    }
+}
+
+/// The nearest sea to `eye` (frame): the one the foam field steps.
+pub(super) fn nearest_sea(bodies: &[WaterBody], eye: Vec3) -> Option<usize> {
+    bodies
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| matches!(b.form, WaterForm::Sea(_)))
+        .map(|(i, b)| {
+            let (_, _, lo, hi) = super::extent::surface(b);
+            let p = Vec2::new(eye.x, eye.z);
+            (i, (p.clamp(lo, hi) - p).length_squared())
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
 }

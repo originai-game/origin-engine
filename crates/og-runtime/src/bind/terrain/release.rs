@@ -10,7 +10,7 @@ use crate::world::assets::{Payload, naming};
 
 /// Frees each terrain whose bundle was released and that nothing names: no
 /// TerrainData field of any record, the engine's (og.Terrain,
-/// og.TerrainScatter, og.Grass, ...) or the game's, and no Geometry field
+/// og.GroundCover, og.CoverBlades, ...) or the game's, and no Geometry field
 /// holding its height field (a collider's, or a game's), live or kept by a
 /// persisted cell. Runs at each tick boundary, after the
 /// bundles released by then closed; a terrain still named stays and is

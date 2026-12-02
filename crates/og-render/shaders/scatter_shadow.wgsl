@@ -1,7 +1,7 @@
 // The scattered copies in the shadow passes: depth from a cascade, or
 // distance / range from a local light, like shadow.wgsl, shrunk and
 // crossfaded as the lit pass draws them so their shadows match. Prepended by
-// noise.wgsl, material.wgsl (group 1: the alpha cut-off), foliage.wgsl,
+// noise.wgsl, material.wgsl (group 1: the alpha cut-off), foliage_*.wgsl,
 // scatter_common.wgsl (group 2) and shadow_pass.wgsl (group 0, the shadow
 // pass's slot).
 
@@ -41,27 +41,24 @@ fn scatter_shadow_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage
   var o: ScatterShadowOut;
   o.fade = scatter_near(i.m3);
   o.keep = i.look.zw;
-  o.clip = select(SCATTER_GONE, shadow_project(world, mul_point(shadow_pass.view_proj, world)), size > 0.0 && o.fade > 0.0);
+  o.clip = select(SCATTER_GONE, mul_point(shadow_pass.view_proj, world), size > 0.0 && o.fade > 0.0);
   o.world = world.xyz;
   o.uv = v.uv;
   return o;
 }
 
 @fragment
-fn fs_shadow(in: ScatterShadowOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-  let g = shadow_world_grad(in.world);
+fn fs_shadow(in: ScatterShadowOut) {
   let base_uv = material_uv(UV_MAP, in.uv);
   let a = material.base_color.a * textureSample(base_color_tex, material_sampler, base_uv).a;
   let cut = (material.emissive.w >= 0.0 && a < material.emissive.w)
     || scatter_cut(in.fade, in.keep, in.clip.xy, shadow_dither_turn());
-  return shadow_depth_cut(in.world, in.clip, g.dx, g.dy, front, cut);
+  shadow_cut(cut);
 }
 
 // Opaque scattered meshes (trunks, rocks, boulders): skip base_color_tex
 // sampling and UV transforms in every shadow pass.
 @fragment
-fn fs_shadow_opaque(in: ScatterShadowOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-  let g = shadow_world_grad(in.world);
-  let cut = scatter_cut(in.fade, in.keep, in.clip.xy, shadow_dither_turn());
-  return shadow_depth_cut(in.world, in.clip, g.dx, g.dy, front, cut);
+fn fs_shadow_opaque(in: ScatterShadowOut) {
+  shadow_cut(scatter_cut(in.fade, in.keep, in.clip.xy, shadow_dither_turn()));
 }

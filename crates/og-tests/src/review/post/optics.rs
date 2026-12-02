@@ -2,11 +2,13 @@
 //! field down the high street, lens flare from the sun and from lamps,
 //! and god rays through the ruined colonnade.
 
-use crate::lighting_scenes::{high_street, light_lanterns, night, wares};
 use crate::registry::GfxScene;
-use crate::shadow_scenes::{court, light_toro, meadow, toro};
-use crate::sky_scenes::physical_light_under;
+use crate::stage::court::{court, light_toro, toro};
+use crate::stage::ground::meadow;
 use crate::stage::kit;
+use crate::stage::light::night;
+use crate::stage::light::physical_light_under;
+use crate::stage::square::{high_street, light_lanterns, wares};
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_render::{
     Camera, DepthOfField, DofQuality, GodRays, LensFlare, LightDesc, LightKind, Projection,
@@ -89,7 +91,7 @@ fn dof_market_scene(quality: DofQuality) -> RenderScene {
 /// towards the viewer.
 pub(super) fn god_rays(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    crate::atmo_scenes::colonnade(&mut scene);
+    crate::stage::colonnade::colonnade(&mut scene);
     let eye = Vec3::new(4.0, 1.7, 6.0);
     let along = (Vec3::new(-6.0, 0.0, -60.0) - eye).normalize();
     let sun = (along + Vec3::Y * 0.2).normalize();
@@ -121,7 +123,7 @@ pub(super) fn flare(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
     let eye = Vec3::new(1.4, 1.2, 8.0);
     let along = Vec3::new(-0.04, 0.0, -1.0).normalize();
-    meadow(&mut scene, Some(Vec2::new(along.x, along.z)));
+    meadow(&mut scene, None, 0.0, Some(Vec2::new(along.x, along.z)));
     let sun = (along + Vec3::Y * FLARE_SUN).normalize();
     physical_light_under(&mut scene, sun);
     // The gate on the sun's line from the eye, as far off as puts its
@@ -152,7 +154,7 @@ pub(super) fn flare(g: &mut GfxScene) -> Result<(), String> {
 /// last gate aimed down the path into the lens (a spot).
 pub(super) fn flare_lights(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    meadow(&mut scene, None);
+    meadow(&mut scene, None, 0.0, None);
     let flags = kit::surface_tinted(&mut scene, "stone", [1.05, 0.98, 0.88]);
     let path = scene.add_mesh(kit::slab(
         Vec2::new(-2.4, -60.0),

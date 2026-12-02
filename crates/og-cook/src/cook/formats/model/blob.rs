@@ -386,6 +386,27 @@ pub fn cook(
                 .map_err(|e| CookError(format!("{what}: {e}")))?
             {
                 Some(mut c) => {
+                    // An authored level drawn with a material of its own (a
+                    // grown plant's leaf-cluster cards read their atlas):
+                    // its row names it; a streaming proxy keeps the coarsest
+                    // level alone, with that level's.
+                    let own: Vec<u32> = levels
+                        .iter()
+                        .map(|l| l.material().index().map_or(default_material, |i| i as u32))
+                        .collect();
+                    let given: Vec<(usize, u32)> = if proxy {
+                        own.last().map(|&m| (0, m)).into_iter().collect()
+                    } else {
+                        own.iter().copied().enumerate().skip(1).collect()
+                    };
+                    for (k, m) in given {
+                        if m != material
+                            && let Some(row) = c.lods.get_mut(k)
+                            && row.material == NONE
+                        {
+                            row.material = m;
+                        }
+                    }
                     for (level, pages) in c.baked_levels.drain(..) {
                         let first_texture = src.textures.len() as u32 + derived.len() as u32;
                         let mut row = materials[material as usize];

@@ -7,17 +7,19 @@
 // Global Illumination with Ray-Traced Irradiance Fields" (JCGT 2019).
 //
 // The probes live in the light volumes' buffer (frame binding 10,
-// lightmap.rs), after the baked and realtime volumes, so no lit binding is
-// added. The header's rows GI_HEADER_AT.. describe them:
-//   row 0: x cascades in use (0: off), y the bounce's scale, z the normal
-//          bias and w the view bias (in spacings)
-//   per cascade c, rows 1 + 2c and 2 + 2c: (its first cell, spacing) and
+// lightmap.rs), after the baked volumes, so no lit binding is added. The
+// header's rows GI_HEADER_AT.. describe them:
+//   row 0: x entries in use (0: off), z the normal bias and w the view
+//          bias (in spacings)
+//   row 1: x how many of the entries are regions (they come first)
+//   per entry e, rows 2 + 2e and 3 + 2e: (its first cell, spacing) and
 //          (its probes along x, y, z, its first probe's vec4)
-// A cascade is a grid of probes ahead of the camera (gi_probes.rs `plan`)
-// on the world's cells of its spacing: the probe of world cell w sits at
-// w × spacing (plus its relocation offset) and is stored at slot w mod
-// counts, so the grid scrolls with the camera without moving what it
-// keeps. A probe's record
+// An entry is a grid of probes on the world's cells of its spacing: the
+// probe of world cell w sits at w × spacing (plus its relocation offset)
+// and is stored at slot w mod counts. A cascade's grid lies ahead of the
+// camera (gi_probes.rs `plan`) and scrolls with it without moving what it
+// keeps; a region's (a realtime light volume's) is fixed over its box,
+// one cell past it on every side. A probe's record
 // (GI_STRIDE vec4):
 //   0: its state: xyz its offset (spacings), w its key (+ active, - inside
 //      geometry, 0 never traced): which world cell the slot holds now
@@ -27,7 +29,8 @@
 //      normal-float bit patterns (`gi_pack_moments`).
 
 const GI_HEADER_AT: u32 = 24u;
-const GI_CASCADES: u32 = 4u;
+// The most entries: regions (gi_probes.rs REGIONS) and cascades (CASCADES).
+const GI_ENTRIES: u32 = 12u;
 const GI_DEPTH: u32 = 12u;
 const GI_STRIDE: u32 = 40u;
 const GI_SH_AT: u32 = 1u;

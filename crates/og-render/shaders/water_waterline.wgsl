@@ -1,11 +1,11 @@
-// The waterline across the lens (appended to water.wgsl).
-
-// ── W6: the waterline ──
+// The waterline across the lens (systems/water/underwater.rs; a part of the surface's module, after
+// water_surface.wgsl).
 //
-// Where the camera's near plane crosses the surface, each pixel is above or under the water by where its point on the
-// near plane lies against the surface there (Crest's underwater curtain and meniscus, MIT, third_party/ocean/): the
-// frame was drawn with the air's fog (camera.rs), and here what lies under the surface is fogged by the water over its
-// depth, with a meniscus along the line between them, the thin, dark lens of water the surface draws up on a lens.
+// Where the camera's near plane crosses a body's surface, each pixel is above or under the water by where its point
+// on the near plane lies against the surface there (Crest's underwater curtain and meniscus, MIT, third_party/ocean/):
+// the frame was drawn with the air's fog (camera.rs), and here what lies under the surface is fogged by the water over
+// its depth, its fog the medium's (body.under: its single-scattering albedo lit by the sun, its mean extinction), with
+// a meniscus along the line between them, the thin, dark lens of water the surface draws up on a lens.
 
 struct LineOut {
   @builtin(position) clip: vec4<f32>,
@@ -20,18 +20,22 @@ fn vs_waterline(@builtin(vertex_index) vi: u32) -> LineOut {
   return o;
 }
 
-// The surface's height (world y) at frame point q as the tick floats bodies on it (water.rs surface_height): over a
-// sea, the rest point under q found as probe_sea finds it, at its finest spacing.
+// The meniscus's width (px).
+const MENISCUS: f32 = 2.0;
+
+// The surface's height (world y) at frame point q as the vertices draw it: over the clipmap the rest point whose
+// displaced point lies over q (found as og_env::ocean::Ocean::surface finds it, at the finest level's spacing) with
+// og.WaterSurface's heights and the disturbance over it; over a mesh (a river, a lake's outline) its level at the eye
+// (body.clock.z, the tick's: extent.rs surface_height).
 fn waterline_height(q: vec2<f32>) -> f32 {
-  if (water.fft.x > 0.5) {
-    var rest = q;
-    for (var i = 0; i < 8; i++) {
-      rest = q - ocean_displace(rest, water.levels[0].z).xz;
-    }
-    return water.model[3].y + ocean_displace(rest, water.levels[0].z).y;
+  if (water_is(FORM_RIVER) || water_is(FORM_LAKE_MESH)) { return water.body.clock.z; }
+  let cell = water.waves.levels[0].z;
+  var rest = q;
+  for (var i = 0; i < 6; i++) {
+    rest = q - wave_vertex(rest, cell).d.xz;
   }
-  let local = (water.inverse * vec4<f32>(q.x, water.model[3].y, q.y, 1.0)).xz;
-  return (water.model * vec4<f32>(local.x, height_at(local), local.y, 1.0)).y;
+  let lift = surface_height(body_local(rest)) + stir_at(rest).x;
+  return water.body.model[3].y + lift + wave_vertex(rest, cell).d.y;
 }
 
 @fragment
@@ -42,19 +46,14 @@ fn fs_waterline(in: LineOut) -> @location(0) vec4<f32> {
   // Its distance from the line in pixels (the height's change across a pixel).
   let px = s / max(fwidthFine(s), 1e-7);
   let under = 1.0 - smoothstep(-0.5, 0.5, px);
-  // What lies under it: fogged by the water over its distance (the depth prepass's view depth along the view's ray).
+  // What lies under it: fogged by the water over its distance (the view depth along the view's ray of what lies
+  // under the surfaces).
   let dir = pixel_ray(in.ndc);
-  let depth = textureLoad(scene_depth, depth_texel(in.clip.xy), 0).r;
+  let depth = textureLoad(under_depth, under_texel(in.clip.xy * water.body.screen.zw), 0).r;
   let dist = min(depth / max(dot(dir, frame.view_forward.xyz), 1e-3), 1e5);
-  let fog = (1.0 - exp(-water.waterline.y * dist)) * under;
-  var rgb = water.under.rgb * fog;
-  var a = fog;
+  let fog = (1.0 - exp(-water.body.under.w * dist)) * under;
+  let colour = water.body.under.rgb;
   // The meniscus: a dark band along the line, the water's own colour seen edge on through the lens of it.
-  let w = water.waterline.z;
-  if (w > 0.0) {
-    let band = (1.0 - smoothstep(0.5 * w, w, abs(px))) * 0.85;
-    rgb = mix(rgb, water.under.rgb * 0.25, band);
-    a = mix(a, 1.0, band);
-  }
-  return vec4<f32>(rgb, a);
+  let band = (1.0 - smoothstep(0.5 * MENISCUS, MENISCUS, abs(px))) * 0.85;
+  return vec4<f32>(mix(colour * fog, colour * 0.25, band), mix(fog, 1.0, band));
 }

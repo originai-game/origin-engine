@@ -39,7 +39,7 @@ fn vs_impostor_shadow(@builtin(vertex_index) vertex: u32, copy: ScatterInstance)
   let fade = imp_hidden(i);
   o.fade_extent = vec2<f32>(fade, card.extent);
   let world = card.world + vec4<f32>(imp_sway(card, i, size, false), 0.0);
-  o.clip = select(SCATTER_GONE, shadow_project(world, mul_point(shadow_pass.view_proj, world)), size > 0.0 && abs(fade) < 1.0);
+  o.clip = select(SCATTER_GONE, mul_point(shadow_pass.view_proj, world), size > 0.0 && abs(fade) < 1.0);
   o.world = world.xyz;
   o.uv01 = card.uv01;
   o.uv2 = card.uv2;
@@ -60,20 +60,12 @@ fn vs_impostor_shadow(@builtin(vertex_index) vertex: u32, copy: ScatterInstance)
   return o;
 }
 
-struct ImpostorShadowFrag {
-  @location(0) value: vec4<f32>,
-  @builtin(frag_depth) depth: f32,
-};
-
 // The card stores the depth of the surface it stands for, not its own
 // plane's through the model's centre: otherwise every point the lit card
 // shows behind that plane (a palm's drooping fronds) shadows itself.
 @fragment
-fn fs_impostor_shadow(in: ImpostorShadowOut, @builtin(front_facing) front: bool) -> ImpostorShadowFrag {
+fn fs_impostor_shadow(in: ImpostorShadowOut) -> @builtin(frag_depth) f32 {
   imp_set_level(in.uv01.xy);
-  let g = shadow_world_grad(in.world);
-  let dx = g.dx;
-  let dy = g.dy;
   var dd: ImpDepths;
   dd.pd = in.pd;
   dd.vd = in.vd;
@@ -103,9 +95,6 @@ fn fs_impostor_shadow(in: ImpostorShadowOut, @builtin(front_facing) front: bool)
     }
   }
   let cut = imp_cut(cover.alpha, in.clip.xy, shadow_dither_turn()) || dither_cut(in.fade_extent.x, in.clip.xy, shadow_dither_turn()) || leaf_cut;
-  let c = shadow_card_cut(surface, mul_point(shadow_pass.view_proj, vec4<f32>(surface, 1.0)), in.clip, dx, dy, front, cut);
-  var o: ImpostorShadowFrag;
-  o.depth = c.depth;
-  o.value = c.value;
-  return o;
+  shadow_cut(cut);
+  return shadow_card_depth(mul_point(shadow_pass.view_proj, vec4<f32>(surface, 1.0)));
 }

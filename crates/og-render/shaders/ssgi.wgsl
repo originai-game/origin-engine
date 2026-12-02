@@ -141,12 +141,13 @@ fn fs_ssgi(in: VsOut) -> @location(0) vec4<f32> {
   // The pixel's distance from the eye along its view ray.
   let p_len = length(p);
   let probes = probe_data.v[GI_HEADER_AT].x > 0.5;
-  // With the probes, the gather reaches one spacing of their finest
-  // cascade: the near field, which the probes cannot resolve. Farther,
+  // With the probes, the gather reaches one spacing of their first entry
+  // (a region, or the finest cascade): the near field, which the probes
+  // cannot resolve. Farther,
   // the probes see what the screen would, and L1 harmonics are too smooth
   // to say how much of their light came from the directions a far surface
   // fills, so the two would count it twice.
-  let reach = select(fxp.gi0.x, min(fxp.gi0.x, probe_data.v[GI_HEADER_AT + 1u].w), probes);
+  let reach = select(fxp.gi0.x, min(fxp.gi0.x, probe_data.v[GI_HEADER_AT + 2u].w), probes);
   let thickness = fxp.gi0.y;
   let steps = max(u32(fxp.gi0.w), 1u);
   let taps = steps + 1u;

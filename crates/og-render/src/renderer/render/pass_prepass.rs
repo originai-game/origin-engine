@@ -3,7 +3,6 @@
 use super::*;
 
 pub(super) struct PrepassPlan<'f> {
-    pub(super) water_draws: &'f [water::WaterDraw],
     pub(super) object_space: bool,
     pub(super) frame_bind_group: &'f wgpu::BindGroup,
     pub(super) fx_group: &'f wgpu::BindGroup,
@@ -25,7 +24,6 @@ pub(super) struct PrepassPlan<'f> {
 impl Renderer {
     pub(super) fn encode_prepass(&self, plan: &PrepassPlan<'_>, cx: &mut EncodeCx<'_, '_>) {
         let &PrepassPlan {
-            water_draws,
             object_space,
             frame_bind_group,
             fx_group,
@@ -50,12 +48,9 @@ impl Renderer {
         } else {
             wgpu::StoreOp::Discard
         };
-        // The water's surfaces for the AO and the volumetric fog (water.rs `draw_ao_depth`), drawn after the
-        // prepass against it.
-        let front_depth = self
-            .graph
-            .try_view("front-depth")
-            .filter(|_| !water_draws.is_empty());
+        // The water's prepass draws its bodies over this depth next
+        // (pass_water.rs).
+        let water_after = self.graph.order().contains(&FramePass::WaterPrepass);
         // The outline ids and the motion depth are stored only for a pass
         // that reads them this frame (the outlines and stylise lines; TAA,
         // the upscalers and motion blur): a tiled GPU then never writes
@@ -119,7 +114,7 @@ impl Renderer {
                             },
                             // Stylise's object pass tests against it, and the main
                             // pass goes on in it (post::shares_prepass_depth).
-                            store: if serial || object_space || front_depth.is_some() {
+                            store: if serial || object_space || water_after {
                                 wgpu::StoreOp::Store
                             } else {
                                 kept_depth
@@ -266,8 +261,7 @@ impl Renderer {
         {
             stats.prepass_draws += bundled!("prepass: meshlets", |p| {
                 let material = |b: &Batch| &self.cache.materials[b.material].bind_group;
-                m.draw(p, batches, 0, true, material, |_, _| {})
-                    + m.draw_resolve(p, batches, true, material, |_, _| {})
+                m.draw(p, batches, 0, true, material) + m.draw_resolve(p, batches, true, material)
             });
         }
         part!("prepass: skinned");
@@ -279,7 +273,6 @@ impl Renderer {
             3,
             prepass_skinned,
             None,
-            None,
             main_list.indirect,
         ));
         part!("prepass: terrain");
@@ -287,7 +280,7 @@ impl Renderer {
             let (n, _) = bundled!("prepass: terrain", |p| {
                 p.set_bind_group(3, self.world.terrain_fx.group(true), &[]);
                 let prepass = terrain::TerrainPass::Prepass;
-                terrain::draw_levels(p, terrain_draws, indices, prepass, view_frustum, None)
+                terrain::draw_levels(p, terrain_draws, indices, prepass, view_frustum)
             });
             stats.prepass_draws += n;
         }
@@ -300,7 +293,6 @@ impl Renderer {
                 |m| ctx.scatter_material(m),
                 |m| ctx.scatter_mesh(m),
                 |c, r| view_frustum.intersects_sphere(c, r),
-                None,
                 Some(fx_group),
                 true,
                 false,
@@ -340,8 +332,8 @@ impl Renderer {
                     view: self.graph.view(post::prepass_depth(self.samples)),
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Load,
-                        // The water's front-depth pass below tests against it.
-                        store: if front_depth.is_some() {
+                        // The water's prepass tests against it.
+                        store: if water_after {
                             wgpu::StoreOp::Store
                         } else {
                             kept_depth
@@ -406,53 +398,8 @@ impl Renderer {
                 3,
                 &skinned,
                 None,
-                None,
                 main_list.indirect,
             );
-        }
-        if let Some(target) = self.graph.try_view("front-depth") {
-            // The prepass's depth, then each water surface's own in front of what it covers.
-            let size = wgpu::Extent3d {
-                width: self.width,
-                height: self.height,
-                depth_or_array_layers: 1,
-            };
-            encoder.copy_texture_to_texture(
-                self.graph.view("lindepth").texture().as_image_copy(),
-                self.graph.view("front-depth").texture().as_image_copy(),
-                size,
-            );
-            if front_depth.is_some() {
-                let mut p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("water front depth"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: target,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: self.graph.view(post::prepass_depth(self.samples)),
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: kept_depth,
-                        }),
-                        stencil_ops: None,
-                    }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-                p.set_bind_group(0, frame_bind_group, &[]);
-                stats.draw_calls += self
-                    .world
-                    .water
-                    .get()
-                    .map_or(Default::default(), |x| x.draw_ao_depth(&mut p, water_draws));
-            }
         }
     }
 }

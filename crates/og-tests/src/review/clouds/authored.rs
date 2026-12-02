@@ -33,27 +33,16 @@ fn sky_image() -> Result<Vec<u8>, String> {
 fn afternoon() -> Result<EnvironmentMapData, String> {
     static MAP: OnceLock<Result<EnvironmentMapData, String>> = OnceLock::new();
     MAP.get_or_init(|| {
-        let root = std::env::temp_dir().join(format!("og-tests-cloudscape-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let dir = root.join("assets/env");
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        std::fs::write(dir.join("afternoon.png"), sky_image()?)
-            .map_err(|e| format!("afternoon.png: {e}"))?;
-        for (file, text) in [
-            ("og-project.json", r#"{"engine":"0.9.0"}"#),
-            ("project.ts", "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'cloudscape',id:'cloudscape',entry:'src/main.ts'});"),
-            ("src/main.ts", "export default {};"),
-            ("content/env/afternoon.ts", "import {file} from '@origingame/engine/author'; export default file.environment({source:{equirect:'assets/env/afternoon.png'},hemisphere:'upper',sun:'extract'});"),
-        ] {
-            let path = root.join(file);
-            std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
-            std::fs::write(&path, text).map_err(|e| format!("{file}: {e}"))?;
-        }
-        let report = og_cook::cook_project(&root, &og_cook::CookOptions::default())
-            .map_err(|e| format!("cook: {e}"))?;
-        if !report.ok() {
-            return Err(format!("cook: {:?}", report.errors()));
-        }
+        let root = crate::stage::assets::cook(
+            "cloudscape",
+            [
+                ("assets/env/afternoon.png".to_string(), sky_image()?),
+                (
+                    "content/env/afternoon.ts".to_string(),
+                    b"import {file} from '@origingame/engine/author'; export default file.environment({source:{equirect:'assets/env/afternoon.png'},hemisphere:'upper',sun:'extract'});".to_vec(),
+                ),
+            ],
+        )?;
         let bundle = Bundle::open(&root.join("cooked")).map_err(|e| e.to_string())?;
         let map = bundle
             .load_environment("base/env/afternoon")

@@ -23,6 +23,7 @@ pub(super) struct WorldGroundOutputs {
     pub terrain_fx: terrain::fx::TerrainFx,
     pub scatter: OnDemand<scatter::ScatterRenderer>,
     pub grass: OnDemand<grass::GrassRenderer>,
+    pub cover_field: crate::systems::cover::field::CoverField,
 }
 
 impl Renderer {
@@ -47,6 +48,7 @@ impl Renderer {
         }: WorldGroundInputs<'_>,
     ) -> WorldGroundOutputs {
         let terrain_fx = terrain::fx::TerrainFx::new(device);
+        let cover_field = crate::systems::cover::field::CoverField::new(device, vegetation_compute);
         let (device, queue) = (device.clone(), queue.clone());
         let (frame_layout, shadow_layout) = (frame_layout.clone(), shadow_bind_layout.clone());
         let terrain_vertex_storage = info.caps.contains(Caps::VERTEX_STORAGE);
@@ -126,6 +128,7 @@ impl Renderer {
             terrain_fx,
             scatter,
             grass,
+            cover_field,
         }
     }
 }

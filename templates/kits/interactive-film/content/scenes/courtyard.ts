@@ -35,7 +35,7 @@ export default file.scene({
       name: "moon",
       components: {
         "og.Transform": { position: [-3, 5, 4], quaternion: [-0.399593, -0.239756, 0, 0.884784] },
-        "og.DirectionalLight": { color: [0.58, 0.72, 0.98], intensity: 1.4, shadowSoftness: 0.02 },
+        "og.DirectionalLight": { color: [0.58, 0.72, 0.98], intensity: 1.4, angularRadius: 1.15 },
       },
     },
     {

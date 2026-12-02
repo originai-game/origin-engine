@@ -1,10 +1,10 @@
 //! A reflection probe outdoors: what its capture draws besides the static
 //! opaque world.
 
-use crate::fx_scenes::{walker_mesh, walker_palette};
 use crate::registry::GfxScene;
+use crate::stage::island::{grass_scatter, grass_tuft, island_layers};
 use crate::stage::kit;
-use crate::terrain_scenes::{grass_scatter, grass_tuft, island_layers};
+use crate::stage::walker::{walker_mesh, walker_palette};
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_render::{
     Camera, Material, ProbeMode, ReflectionProbe, RenderScene, ScatterDraw, SkinnedInstance,
@@ -69,17 +69,12 @@ fn meadow() -> RenderScene {
         material: grass,
         lod_materials: [None; 2],
         instances: None,
-        cast_shadows: true,
-        scatter: og_render::TerrainScatter {
-            distance: 15.0,
-            ..grass_scatter()
-        },
+        scatter: og_render::TerrainScatter { ..grass_scatter() },
         impostor: None,
-        impostor_distance: 0.0,
         with: None,
         lods: [None; 2],
     });
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(0.62, 0.45, 0.4));
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(0.62, 0.45, 0.4));
     scene
 }
 

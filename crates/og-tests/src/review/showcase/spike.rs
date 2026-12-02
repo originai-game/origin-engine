@@ -4,8 +4,7 @@
 use crate::registry::GfxScene;
 use glam::{Mat4, Quat, Vec3};
 use og_render::{
-    Background, Camera, DirectionalLight, Environment, Material, MaterialHandle, MeshHandle,
-    ProceduralSky, Projection, RenderScene, ShadowBounds, shapes,
+    Camera, Material, MaterialHandle, MeshHandle, Projection, RenderScene, ShadowBounds, shapes,
 };
 
 /// `gltf-reference`: the engine spike's reference scene: two glTF models
@@ -16,8 +15,8 @@ use og_render::{
 /// last timed frame.
 pub(super) fn gltf_reference(g: &mut GfxScene) -> Result<(), String> {
     let models = [
-        crate::scenes::load("trickster.glb")?,
-        crate::scenes::load("dropship.glb")?,
+        crate::stage::models::load("trickster.glb")?,
+        crate::stage::models::load("dropship.glb")?,
     ];
     let mut scene = RenderScene::new();
     let parts: Vec<Parts> = models
@@ -32,7 +31,6 @@ pub(super) fn gltf_reference(g: &mut GfxScene) -> Result<(), String> {
 /// The spike's time for its last timed frame (frame 59 of 60).
 const SPIKE_TIME: f32 = 59.0 / 60.0;
 const SUN: Vec3 = Vec3::new(0.45, 0.8, 0.35);
-const SUN_COLOR: Vec3 = Vec3::new(1.0, 0.95, 0.85);
 
 /// A model's parts (mesh, material) and its bounds.
 pub(crate) type Parts = (Vec<(MeshHandle, MaterialHandle)>, Vec3, Vec3);
@@ -104,22 +102,6 @@ pub(crate) fn layout(scene: &mut RenderScene, models: &[Parts], count: u32, spac
         far: radius * 8.0,
         ..Default::default()
     };
-    scene.lighting.light = DirectionalLight {
-        direction_to_light: SUN,
-        color: SUN_COLOR,
-        intensity: 4.0,
-        cast_shadows: true,
-        shadow_bounds: ShadowBounds::Auto,
-        ..Default::default()
-    };
-    scene.lighting.environment = Environment {
-        sky: ProceduralSky {
-            sun_direction: SUN,
-            sun_color: SUN_COLOR,
-            look: None,
-        },
-        intensity: 0.55,
-        background: Background::Sky,
-        ..Environment::default()
-    };
+    crate::stage::light::physical_light_under(scene, SUN);
+    scene.lighting.light.shadow_bounds = ShadowBounds::Auto;
 }

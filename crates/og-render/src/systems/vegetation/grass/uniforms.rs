@@ -1,10 +1,9 @@
 //! The grass's uniforms: what its generate and draw shaders read of a field.
 
 use super::*;
-use crate::ground::FarGpu;
 
-/// A field's canopy as the shaders hold it (grass.wgsl `grass_canopy`,
-/// grass_common.wgsl `grass_mean`): its extinction per metre of a ray
+/// A field's canopy as the shaders hold it (grass.wgsl `grass_canopy`):
+/// its extinction per metre of a ray
 /// (blades per square metre times their width times [`CANOPY_BLOCKING`])
 /// and its top, the field's mean blade height.
 pub(super) fn canopy(g: &Grass) -> [f32; 2] {
@@ -19,103 +18,17 @@ pub(super) fn seed_bits(seed: u32) -> f32 {
     (hash(seed ^ 0x9e37_79b9) >> 8) as f32
 }
 
-/// The far grass terrain `terrain` of `scene` takes: its first field
-/// with `far_tint` (none: colour w -1).
-pub(crate) fn far_gpu(scene: &crate::RenderScene, terrain: usize) -> FarGpu {
-    let mut gpu = FarGpu {
-        color: [0.0, 0.0, 0.0, -1.0],
-        fade: [0.0; 4],
-        clump: [1.0, 0.0, 0.0, 0.0],
-        dry: [0.0; 4],
-        root: [0.0; 4],
-        canopy: [0.0; 4],
-        wind: WindFieldGpu::default(),
-    };
-    let Some(d) = scene
-        .world
-        .grass
-        .iter()
-        .find(|d| d.terrain == terrain && d.grass.far_tint && d.grass.usable())
-    else {
-        return gpu;
-    };
-    let g = &d.grass;
-    let along = scene
-        .world
-        .terrains
-        .get(terrain)
-        .map_or(1.0, |t| horizontal_scale(t.transform));
-    // The field's own colours and canopy: the ground under and past the
-    // blades takes what they show on average from where it is seen
-    // (grass_common.wgsl grass_mean), so it reads as the same field.
-    gpu.color = g.tip_color.extend(g.layer as f32).to_array();
-    // w: the patches' size (m), as the blades' (look_gpu).
-    gpu.root = g.base_color.extend(g.clump_size.max(0.05) * 6.0).to_array();
-    let [extinction, top] = canopy(g);
-    // z: the blades' spacing (m), the grain of the field from afar.
-    gpu.canopy = [
-        extinction,
-        top,
-        g.density.max(1e-3).sqrt().recip(),
-        g.translucency.clamp(0.0, 1.0),
-    ];
-    // Under every blade (gaps show the field's colour, not the layer's),
-    // whole by the start of LOD 1; gusts brighten it as they do the blades.
-    let lod = DistanceLod::for_radius(g.distance);
-    gpu.fade = [0.0, lod.lod_start[0], GUST_SHEEN, 1.0];
-    gpu.clump = [
-        g.clump_size.max(0.05) / along,
-        g.color_variation.clamp(0.0, 1.0),
-        g.dryness.clamp(0.0, 1.0),
-        seed_bits(g.seed),
-    ];
-    gpu.dry = g.dry_color.extend(0.0).to_array();
-    // The far tint brightens in og.Wind's analytic gusts (the terrain
-    // does not read the simulated field).
-    let now_s = scene.frame.render_time_s();
-    gpu.wind = crate::wind::field_gpu_at(
-        scene.atmosphere.wind,
-        now_s,
-        now_s,
-        scene.frame.origin,
-        crate::wind_field::NO_GRID,
-    );
-    gpu
-}
-
-/// River-segment and lake surface OBBs nearest the camera read by `grass_generate.wgsl`.
-pub(super) const MAX_WATER_BOXES: usize = 32;
-
-/// `GrassGen` in grass_generate.wgsl.
+/// `GrassFill` in grass_fill.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(super) struct GenGpu {
-    pub(super) planes: [[f32; 4]; 6],
-    pub(super) eye: [f32; 4],
-    pub(super) origin: [f32; 4],
-    pub(super) lod: [f32; 4],
-    pub(super) lod_density: [f32; 4],
+pub(super) struct FillGpu {
+    pub(super) counts: [u32; 4],
     pub(super) field: [f32; 4],
     pub(super) chunk: [f32; 4],
     pub(super) shape: [f32; 4],
     pub(super) clump: [f32; 4],
-    pub(super) shadow: [f32; 4],
-    pub(super) motion: [f32; 4],
-    pub(super) counts: [u32; 4],
-    pub(super) trample: [f32; 4],
     pub(super) kinds: [[f32; 4]; 4],
     pub(super) maps: [f32; 4],
-    pub(super) clearing: [[[f32; 4]; 4]; crate::scatter_place::MAX_CLEARINGS],
-    pub(super) clearing_half: [[f32; 4]; crate::scatter_place::MAX_CLEARINGS],
-    /// x: `avoid_water` margin (m; 0 disables), y: planar water count, z: river/lake OBB count, w: 0.
-    pub(super) water_avoid: [f32; 4],
-    pub(super) water: [[[f32; 4]; 4]; crate::scatter_place::MAX_WATERS],
-    pub(super) water_half: [[f32; 4]; crate::scatter_place::MAX_WATERS],
-    /// `[center.x, level_y, center.z, yaw]` per river segment or lake OBB.
-    pub(super) water_obb_pose: [[f32; 4]; MAX_WATER_BOXES],
-    /// `[half_x, half_z, 0, 0]` per river segment or lake OBB.
-    pub(super) water_obb_half: [[f32; 4]; MAX_WATER_BOXES],
-    pub(super) wind: WindFieldGpu,
 }
 
 /// `GrassUniform` in grass_blade.wgsl.
@@ -124,10 +37,15 @@ pub(super) struct GenGpu {
 pub(super) struct DrawGpu {
     pub(super) view_proj: [[f32; 4]; 4],
     pub(super) prev_view_proj: [[f32; 4]; 4],
+    pub(super) model: [[f32; 4]; 4],
     pub(super) eye: [f32; 4],
     pub(super) forward: [f32; 4],
-    pub(super) origin: [f32; 4],
+    pub(super) heights: [f32; 4],
+    pub(super) lod: [f32; 4],
+    pub(super) lod_density: [f32; 4],
     pub(super) limits: [f32; 4],
+    pub(super) motion: [f32; 4],
+    pub(super) trample: [f32; 4],
     pub(super) sun: [f32; 4],
     pub(super) shape: [f32; 4],
     pub(super) base_color: [f32; 4],
@@ -140,7 +58,14 @@ pub(super) struct DrawGpu {
     pub(super) wind: WindFieldGpu,
 }
 
-/// A field's kinds as `GrassGen.kinds` holds them: height, width, where
+/// `GrassArgs` in grass_args.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct ArgsGpu {
+    pub(super) counts: [u32; 4],
+}
+
+/// A field's kinds as `GrassFill.kinds` holds them: height, width, where
 /// its share ends (summed in order over the kinds the field has) and
 /// whether it has it.
 pub(super) fn kinds_gen(g: &Grass) -> [[f32; 4]; 4] {
@@ -179,18 +104,18 @@ pub(super) fn kinds_draw(g: &Grass) -> [[f32; 4]; 8] {
 
 /// A field's look as `GrassUniform` holds it: `base_color`, `tip_color`,
 /// `dry_color` and `variation`.
-pub(super) fn look_gpu(g: &Grass) -> [[f32; 4]; 4] {
+pub(super) fn look_gpu(g: &Grass, distance: f32) -> [[f32; 4]; 4] {
     [
         g.base_color
             .extend(g.translucency.clamp(0.0, 1.0))
             .to_array(),
-        g.tip_color.extend(g.sheen.clamp(0.0, 1.0)).to_array(),
+        g.tip_color.extend(SHEEN).to_array(),
         g.dry_color.extend(g.roughness.clamp(0.04, 1.0)).to_array(),
         [
             g.color_variation.clamp(0.0, 1.0),
             g.dryness.clamp(0.0, 1.0),
             g.clump_size.max(0.05) * 6.0,
-            g.distance,
+            distance,
         ],
     ]
 }
@@ -209,6 +134,3 @@ pub(super) fn snow_weight(scene: &crate::RenderScene) -> f32 {
     let t = (snow / 0.6).min(1.0);
     t * t * (3.0 - 2.0 * t)
 }
-
-/// The height range blade roots are stored over, either side of the camera (m).
-pub(super) const HEIGHT_RANGE: f32 = 512.0;

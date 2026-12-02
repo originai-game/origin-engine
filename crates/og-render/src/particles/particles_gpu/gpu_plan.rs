@@ -173,6 +173,7 @@ pub(super) struct GpuWork {
 pub(super) struct GpuSystemCtx<'a> {
     pub scene: &'a RenderScene,
     pub sys: &'a ParticleSystem,
+    pub key: EmitterKey,
     pub e: &'a ParticleEmitter,
     pub subs: &'a [Option<&'a ParticleEmitter>],
     pub history: Option<&'a crate::particles::ParticleHistory>,
@@ -646,7 +647,7 @@ pub(super) fn plan_gpu_system(
             (ps, pair_trail.then_some(ps))
         };
         let (head_effect, head_look, head_mesh) = if actual_kind == DrawKind::Trail {
-            let (ef, mat) = effect_of(cx.scene, e, DrawKind::Trail, sys.emitter.index())?;
+            let (ef, mat) = effect_of(cx.scene, e, DrawKind::Trail, cx.key)?;
             let lk = look_of(
                 DrawKind::Trail,
                 mat,
@@ -685,7 +686,7 @@ pub(super) fn plan_gpu_system(
             half_res: head_half,
         });
         if let Some(tsrc) = trail_source {
-            let (ef, mat) = effect_of(cx.scene, e, DrawKind::Trail, sys.emitter.index())?;
+            let (ef, mat) = effect_of(cx.scene, e, DrawKind::Trail, cx.key)?;
             let lk = look_of(
                 DrawKind::Trail,
                 mat,

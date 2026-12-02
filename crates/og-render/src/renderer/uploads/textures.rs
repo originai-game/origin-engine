@@ -85,11 +85,7 @@ impl Renderer {
     /// uploads it: mid grey and transparent for colour, a flat normal for a
     /// two-channel or dual-plane normal map, white occlusion and roughness for
     /// another linear one.
-    pub(crate) fn stand_in(
-        &mut self,
-        source: &TextureSource,
-        encoder: &mut crate::Encoder,
-    ) -> GpuTexture {
+    pub(crate) fn stand_in(&mut self, source: &TextureSource) -> GpuTexture {
         let (srgb, is_normal) = match source {
             TextureSource::Rgba(t) => (t.color_space == ColorSpace::Srgb, false),
             TextureSource::Encoded(u) => (
@@ -117,7 +113,7 @@ impl Renderer {
             mips: Mips::Generate,
         };
         GpuTexture {
-            view: self.upload_texture(&data, encoder),
+            view: self.upload_texture(&data),
             format: TextureFormat::Rgba8,
             normal_ra: false,
             bytes: 4,
@@ -134,7 +130,7 @@ impl Renderer {
     ) -> GpuTexture {
         match source {
             TextureSource::Rgba(texture) => GpuTexture {
-                view: self.upload_texture(texture, encoder),
+                view: self.upload_texture(texture),
                 format: TextureFormat::Rgba8,
                 normal_ra: false,
                 bytes: rgba_texture_bytes(texture),
@@ -153,11 +149,7 @@ impl Renderer {
         }
     }
 
-    fn upload_texture(
-        &mut self,
-        texture: &TextureData,
-        encoder: &mut crate::Encoder,
-    ) -> wgpu::TextureView {
+    fn upload_texture(&mut self, texture: &TextureData) -> wgpu::TextureView {
         let format = match texture.color_space {
             ColorSpace::Srgb => wgpu::TextureFormat::Rgba8UnormSrgb,
             ColorSpace::Linear => wgpu::TextureFormat::Rgba8Unorm,
@@ -205,7 +197,18 @@ impl Renderer {
             size,
         );
         if mip_level_count > 1 {
-            self.mips.generate(&self.device, encoder, &tex);
+            // Its levels in an encoder of their own, submitted now: wgpu opens
+            // a command buffer for every pass, and a scene's textures (a dozen
+            // passes each) in the frame's one encoder outran Metal's budget of
+            // outstanding command buffers (wgpu-hal's MAX_COMMAND_BUFFERS), which
+            // loses the device. Level 0's write lands before this submission.
+            let mut own = crate::Encoder::untimed(self.device.create_command_encoder(
+                &wgpu::CommandEncoderDescriptor {
+                    label: Some("texture mips"),
+                },
+            ));
+            self.mips.generate(&self.device, &mut own, &tex);
+            self.queue.submit(Some(own.finish()));
         }
         tex.create_view(&Default::default())
     }

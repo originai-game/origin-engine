@@ -4,19 +4,10 @@ pub(crate) mod grass;
 pub(crate) mod impostor;
 pub(crate) mod scatter;
 pub(crate) mod scatter_cull;
-pub(crate) mod scatter_place;
-
-/// The lit features the scene's vegetation asks for
-/// (`pipeline_features.rs`): the far grass on the ground.
-pub(crate) fn features(scene: &crate::RenderScene) -> crate::pipeline_features::Features {
-    use crate::pipeline_features::Features;
-    Features::NONE.with(Features::GRASS, !scene.world.grass.is_empty())
-}
 
 /// The system's modules for [`crate::shader_sources`]: a label and its WGSL.
 pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add("scatter cull", crate::scatter_cull::source());
-    add("scatter place", crate::scatter_place::source());
     add(
         "scatter",
         crate::scatter_lit_source(&crate::hooks::default_hooks(), false),
@@ -29,7 +20,8 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add("scatter shadow", crate::scatter_shadow_source());
     add("grass", crate::grass::lit_source(false));
     add("grass shadow", crate::grass::shadow_source(false));
-    add("grass generate", crate::grass::generate_source(false));
+    add("grass fill", crate::grass::fill_source(false));
+    add("grass args", crate::grass::args_source());
 }
 
 /// Grass modules compiled only when [`crate::Caps::VERTEX_STORAGE`] is present.
@@ -46,8 +38,8 @@ pub(crate) fn vertex_storage_shader_sources(out: &mut Vec<crate::ShaderSource>) 
         caps,
     ));
     out.push(crate::ShaderSource::with_caps(
-        "grass generate (vertex storage)",
-        crate::grass::generate_source(true),
+        "grass fill (vertex storage)",
+        crate::grass::fill_source(true),
         caps,
     ));
 }

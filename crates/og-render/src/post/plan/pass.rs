@@ -24,6 +24,7 @@ pub(crate) enum FramePass {
     Visual,
     Surfaces,
     TerrainCorners,
+    CoverField,
     Grass,
     Scatter,
     /// Directional light cascade `i`.
@@ -39,6 +40,10 @@ pub(crate) enum FramePass {
     GroundHeights,
     /// The depth-normal prepass (normal, velocity, view depth, outline ids).
     Prepass,
+    /// The bodies of water drawn into the prepass's targets over its depth
+    /// (systems/water/draw.rs `draw_prepass`), after a copy of its view
+    /// depth (`under-depth`) the main pass's water reads.
+    WaterPrepass,
     /// The view depth's MIP chain (`depth_mips.rs`, compute) the AO's
     /// horizon search reads its far taps from: into the graph's own
     /// texture (the imported `depth-mips`), before the AO.
@@ -279,6 +284,7 @@ impl FramePass {
                 | FramePass::Visual
                 | FramePass::Surfaces
                 | FramePass::TerrainCorners
+                | FramePass::CoverField
                 | FramePass::Grass
                 | FramePass::Scatter
                 | FramePass::Cascade(_)
@@ -346,6 +352,7 @@ impl FramePass {
             FramePass::Visual => "visual simulation".into(),
             FramePass::Surfaces => "surfaces".into(),
             FramePass::TerrainCorners => "terrain corners".into(),
+            FramePass::CoverField => "cover field".into(),
             FramePass::Grass => "grass".into(),
             FramePass::Scatter => "scatter".into(),
             FramePass::Cascade(i) => format!("cascade.{i}"),
@@ -353,6 +360,7 @@ impl FramePass {
             FramePass::Shelter => "shelter".into(),
             FramePass::GroundHeights => "ground-heights".into(),
             FramePass::Prepass => "prepass".into(),
+            FramePass::WaterPrepass => "water prepass".into(),
             FramePass::DepthMips => "depth-mips".into(),
             FramePass::Ao => "ao".into(),
             FramePass::AoBlur => "ao-blur".into(),

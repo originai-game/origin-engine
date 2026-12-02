@@ -1,12 +1,19 @@
-//! Running water: a river down a valley over a fall into a gorge
-//! (`water-river`) and a stream whose flow map turns its waves round a
-//! boulder (`water-flow-map`).
+//! Running water: og.Water with og.River (`RiverForm`: an `og_env::river`
+//! course drawn as a ribbon, its flow derived from the course: slowing to
+//! its banks, a fall where it drops steeper than 45°, a pool under it)
+//! down a valley over a fall into a gorge (`water-river`), its current
+//! seen from over a bend (`@flow`) and its fall from the pool (`@fall`).
+//!
+//! The body is og-runtime's for og.Water and og.River at their defaults
+//! ([`super::forms`]: the river medium, foam 1, caustics 1, mist 1) but
+//! for the course (og.River.path, with its width 7 m and speed 1.8 m/s):
+//! the form itself, which the valley is cut round.
 
+use super::forms;
 use crate::registry::GfxScene;
-use crate::scenes::texture;
-use crate::sky_scenes::{physical_light, physical_light_under};
-use glam::{Mat4, Vec2, Vec3};
-use og_render::{Camera, ColorSpace, PhysicalAtmosphere, StandardMaterial, Water, shapes};
+use crate::stage::light::physical_light;
+use glam::{Vec2, Vec3};
+use og_render::{Camera, PhysicalAtmosphere};
 
 /// `water-river`'s course: down an upland valley at 4 m, over a rock
 /// ledge in a 4 m fall into a gorge, then meandering on across the lower
@@ -46,7 +53,7 @@ const RIVER_FOOT: Vec2 = Vec2::new(-3.5, -12.0);
 /// a band of rock standing over the upland, its walls sheer and up to 6 m
 /// tall about the fall.
 fn river_height(wide: &og_env::river::River, p: Vec2) -> f32 {
-    use crate::fx_scenes::{noise2, smooth};
+    use crate::stage::textures::{noise2, smooth};
     let Some(at) = wide.at(p) else {
         return 0.0;
     };
@@ -123,18 +130,18 @@ fn river_height(wide: &og_env::river::River, p: Vec2) -> f32 {
     channel + (land - channel) * m
 }
 
-/// `water-river`: og.Water's river (`Water.river`, an `og_env::river`
-/// course drawn as a ribbon) down an upland valley, over a rock ledge in a
-/// 4 m fall into a gorge (water_fall.rs draws the sheet where the course
-/// drops past 45°) and on across the lower valley, seen from the lower
-/// reach's bank. In the frame: the current turning with its course and
-/// slowing to its banks, the fall's sheet in its notch in the rock band,
-/// the white water of its pool clearing downstream; the land a 1 km terrain
+/// `water-river`: og.River down an upland valley, over a rock ledge in a
+/// 4 m fall into a gorge (the renderer draws the curtain where the course
+/// drops past 45°, its pool, mist and spray) and on across the lower
+/// valley, seen from the lower reach's bank. In the frame: the current
+/// turning with its course and slowing to its banks, the fall's curtain in
+/// its notch in the rock band, the white water of its pool clearing
+/// downstream; the land a 1 km terrain
 /// (grass, rock on the ledge and the gorge's walls, stones on the bed)
 /// with turf, pines in the meadows and boulders on the banks and in the
 /// pool, the mid-morning sun on the fall's face.
 pub fn river(g: &mut GfxScene) -> Result<(), String> {
-    use crate::fx_scenes::hash2;
+    use crate::stage::textures::hash2;
     use og_render::{Terrain, TerrainData, TerrainLayer};
     use std::sync::Arc;
     let scene = &mut g.scene;
@@ -179,9 +186,9 @@ pub fn river(g: &mut GfxScene) -> Result<(), String> {
             );
             let bed = wide.at(p).map_or(0.0, |at| {
                 let d = at.across.abs() * wide.widths()[0] * 0.5;
-                crate::fx_scenes::smooth(at.level + 0.25, at.level - 0.15, y)
+                crate::stage::textures::smooth(at.level + 0.25, at.level - 0.15, y)
                     * (1.0
-                        - crate::fx_scenes::smooth(
+                        - crate::stage::textures::smooth(
                             RIVER_WIDTH * 0.5 + 1.0,
                             RIVER_WIDTH * 0.5 + 3.0,
                             d,
@@ -260,7 +267,7 @@ pub fn river(g: &mut GfxScene) -> Result<(), String> {
         ..Terrain::new(handle)
     });
     // Turf on the grass: the kit's tufts, 6 a square metre within 60 m.
-    let tuft = scene.add_mesh(crate::terrain_scenes::grass_tuft());
+    let tuft = scene.add_mesh(crate::stage::island::grass_tuft());
     let blades = scene.add_material(og_render::Material {
         base_color: [0.24, 0.42, 0.1, 1.0],
         roughness: 0.85,
@@ -273,10 +280,8 @@ pub fn river(g: &mut GfxScene) -> Result<(), String> {
         material: blades,
         lod_materials: [None; 2],
         instances: None,
-        scatter: crate::terrain_scenes::grass_scatter(),
-        cast_shadows: true,
+        scatter: crate::stage::island::grass_scatter(),
         impostor: None,
-        impostor_distance: 0.0,
         with: None,
         lods: [None; 2],
     });
@@ -370,16 +375,7 @@ pub fn river(g: &mut GfxScene) -> Result<(), String> {
     ] {
         boulder.place(scene, Vec3::new(x, seat(Vec2::new(x, z), s) - 0.4, z), x, s);
     }
-    // A clear upland river: green-brown over its bed, dark where deep.
-    scene.world.water.push(Water {
-        size: Vec2::splat(400.0),
-        shallow: Vec3::new(0.22, 0.32, 0.24),
-        deep: Vec3::new(0.03, 0.08, 0.07),
-        foam_width: 0.25,
-        depth_fade: 2.5,
-        river: Some(Arc::new(course)),
-        ..Default::default()
-    });
+    scene.world.water.push(forms::river(course));
     // From the lower reach's bank, up the gorge to the fall and the reach
     // above it.
     scene.frame.camera = Camera {
@@ -391,105 +387,29 @@ pub fn river(g: &mut GfxScene) -> Result<(), String> {
     Ok(())
 }
 
-/// The flow map's texel at (`u`, `v`) of a stream of `size` round a
-/// boulder of `radius` metres at `at` (the stream's xz): the potential flow
-/// of a half-speed stream along -z past a cylinder, ∇(U x_D (1 + R²/r²)) =
-/// U (D (1 + R²/r²) - 2 R² (D·r) r / r⁴) (twice the speed at its sides,
-/// none at its nose and its tail; none inside it), as rg `* 0.5 + 0.5` (u
-/// along x, v along z from the -x -z corner).
-fn flow_round(size: Vec2, at: Vec2, radius: f32, u: f32, v: f32) -> [u8; 4] {
-    // The texture's rows run top to bottom; the stream's v runs up the image
-    // (water_detail.wgsl `flow_at`: the image's top at +z).
-    let r = Vec2::new((u - 0.5) * size.x, (0.5 - v) * size.y) - at;
-    let (d, speed) = (Vec2::new(0.0, -1.0), 0.5);
-    let (r2, k) = (r.length_squared(), radius * radius);
-    let f = if r2 <= k {
-        Vec2::ZERO
-    } else {
-        (d * (1.0 + k / r2) - r * (2.0 * k * d.dot(r) / (r2 * r2))) * speed
+/// `water-river@flow`: the lower reach's bend from 12 m over its outer
+/// bank: the waves carried along the current and stretched with it, the
+/// water slower and calmer towards the banks, the pool's foam drawn out
+/// downstream.
+pub fn flow(g: &mut GfxScene) -> Result<(), String> {
+    g.scene.frame.camera = Camera {
+        position: Vec3::new(-4.0, 12.0, 24.0),
+        target: Vec3::new(14.0, 0.0, 22.0),
+        far: 3000.0,
+        ..Default::default()
     };
-    let e = |c: f32| ((c.clamp(-1.0, 1.0) * 0.5 + 0.5) * 255.0).round() as u8;
-    [e(f.x), e(f.y), 128, 255]
+    Ok(())
 }
 
-/// `water-flow-map`: `Water.flow_map` (three.js Water2's flow map) moving a
-/// stream's travelling waves. A stream 14 m wide between two grassy banks
-/// flows away from the camera and parts round a boulder; the map is the
-/// potential flow round it (half a metre a second far from it, a metre
-/// beside it, none at its nose), so the wave fronts, lying across the
-/// stream, bend round the boulder in the still (a flow map moves the waves
-/// by up to a metre in the two seconds of a cycle).
-pub fn flow_map(g: &mut GfxScene) -> Result<(), String> {
-    let scene = &mut g.scene;
-    physical_light_under(scene, Vec3::new(0.35, 0.75, 0.45));
-    let bed = scene.add_mesh(shapes::plane(80.0, 1.0));
-    let sand = scene.add_standard_material(StandardMaterial {
-        color: Vec3::new(0.62, 0.52, 0.36),
-        roughness: 0.9,
-        ..Default::default()
-    });
-    scene.add_instance(bed, sand, Mat4::IDENTITY);
-    // The banks: grassy slabs 1.5 m high either side of the stream.
-    let slab = scene.add_mesh(shapes::cuboid(Vec3::ONE));
-    let grass = scene.add_standard_material(StandardMaterial {
-        color: Vec3::new(0.3, 0.42, 0.2),
-        roughness: 0.95,
-        ..Default::default()
-    });
-    for x in [-1.0f32, 1.0] {
-        scene.add_instance(
-            slab,
-            grass,
-            Mat4::from_scale_rotation_translation(
-                Vec3::new(10.0, 1.5, 80.0),
-                glam::Quat::IDENTITY,
-                Vec3::new(x * 12.0, 0.75, -20.0),
-            ),
-        );
-    }
-    let rock = scene.add_mesh(shapes::sphere(32, 16));
-    let stone = scene.add_standard_material(StandardMaterial {
-        color: Vec3::new(0.32, 0.31, 0.3),
-        roughness: 0.8,
-        ..Default::default()
-    });
-    let at = Vec2::new(0.0, -6.0);
-    let radius = 1.4;
-    scene.add_instance(
-        rock,
-        stone,
-        Mat4::from_scale_rotation_translation(
-            Vec3::new(radius, 1.2, radius),
-            glam::Quat::IDENTITY,
-            Vec3::new(at.x, 0.6, at.y),
-        ),
-    );
-    let size = Vec2::new(14.0, 40.0);
-    let flow_map = scene.add_texture(texture(128, ColorSpace::Linear, |u, v| {
-        flow_round(size, at, radius, u, v)
-    }));
-    scene.world.water.push(Water {
-        transform: Mat4::from_translation(Vec3::new(0.0, 0.9, 0.0)),
-        size,
-        segments: 32,
-        depth_fade: 1.2,
-        foam_width: 0.3,
-        wave_scale: 1.0,
-        wave_strength: 0.6,
-        // The map's half-speed stream times 1 m/s.
-        flow: Vec2::new(0.0, -1.0),
-        flow_map: Some(flow_map),
-        ..Default::default()
-    });
-    scene.frame.camera = Camera {
-        position: Vec3::new(0.0, 7.0, 9.0),
-        target: Vec3::new(0.0, 0.9, -8.0),
+/// `water-river@fall`: the fall from its pool, 14 m downstream: the curtain
+/// pouring over the ledge, white where it has taken in air, the pool
+/// churning under it, its mist and spray.
+pub fn fall(g: &mut GfxScene) -> Result<(), String> {
+    g.scene.frame.camera = Camera {
+        position: Vec3::new(6.0, 4.5, -2.0),
+        target: Vec3::new(-5.0, 2.0, -14.0),
+        far: 3000.0,
         ..Default::default()
     };
-    // 1.5 s in, half a period (water_detail.wgsl `flowed_slope`), when one copy
-    // of the waves alone is drawn: moved 0.75 m along the flow far out,
-    // 1.5 m beside the boulder and not at all at its nose.
-    scene.frame.tick = 90;
-    scene.frame.tick_rate = 60.0;
     Ok(())
 }

@@ -61,7 +61,7 @@ export const CROSS_TOLERANCE = {
   bias: field(crossBlock, "max_bias"),
 } as const;
 
-/** The tier reference frames are recorded on (compare.rs `RECORDING_TIER`), parsed from it: the GPU host's, an NVIDIA L4 on Vulkan. A tier without its own frame is judged against this one. */
+/** The tier reference frames are recorded on (compare.rs `RECORDING_TIER`), parsed from it: Metal. A tier without its own frame is judged against this one. */
 export const RECORDING = parse("RECORDING_TIER", /pub const RECORDING_TIER: &str = "([^"]+)"/);
 
 export type Tolerance = { readonly channel: number; readonly outliers: number; readonly rmse: number; readonly bias: number };

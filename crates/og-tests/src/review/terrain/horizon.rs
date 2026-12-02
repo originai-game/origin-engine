@@ -2,9 +2,9 @@
 
 use super::island::camera_at;
 use super::noise::{fbm, ridged};
-use crate::fx_scenes::hash2;
 use crate::registry::GfxScene;
-use crate::terrain_scenes::{afternoon, fair_sky};
+use crate::stage::light::{afternoon, fair_sky};
+use crate::stage::textures::hash2;
 use glam::{Vec2, Vec3};
 use og_render::{Camera, Projection, RenderScene, Terrain, TerrainData, TerrainLayer};
 use std::sync::Arc;
@@ -42,6 +42,7 @@ fn horizon_height(x: f32, z: f32) -> f32 {
 /// brow.
 pub fn horizon(g: &mut GfxScene) -> Result<(), String> {
     use crate::stage::kit;
+    use crate::stage::ruins::ruined_gate;
     let mut scene = RenderScene::new();
     let (n, size) = (1025u32, 8192.0f32);
     let cell = size / (n - 1) as f32;
@@ -104,12 +105,13 @@ pub fn horizon(g: &mut GfxScene) -> Result<(), String> {
         let (x, z) = (kx + ahead, kz + right);
         Vec3::new(x, horizon_height(x, z), z)
     };
-    let arch = kit::prop(&mut scene, "arch");
-    let column = kit::prop(&mut scene, "column");
-    let broken = kit::prop(&mut scene, "column_broken");
-    arch.place(&mut scene, ground(104.0, -15.0), 1.2, 9.5);
-    column.place(&mut scene, ground(98.0, -23.0), 0.4, 7.0);
-    broken.place(&mut scene, ground(110.0, -8.0), 2.1, 2.8);
+    ruined_gate(
+        &mut scene,
+        |p| ground(p.x - kx, p.y - kz),
+        Vec2::new(kx + 104.0, kz - 15.0),
+        1.2,
+        9.5,
+    );
     let boulder = kit::boulder(&mut scene);
     boulder.place(&mut scene, ground(92.0, 13.0) - Vec3::Y * 0.6, 0.9, 3.4);
     boulder.place(&mut scene, ground(124.0, 20.0) - Vec3::Y * 0.4, 2.6, 2.2);
@@ -130,7 +132,6 @@ pub fn horizon(g: &mut GfxScene) -> Result<(), String> {
     scene.world.grass.push(og_render::GrassDraw {
         terrain: 0,
         grass: og_render::Grass {
-            cast_shadows: true,
             ..Default::default()
         },
     });

@@ -10,13 +10,28 @@
 //! settings it asks for, the shadow maps at the size the renderer was
 //! made with, MSAA at [`crate::MSAA_SAMPLES`]. Each switch only takes
 //! away, each scale only scales what the scene asks for: a scene that
-//! asks for no rect-light shadow, or no screen-space reflections, draws
-//! none whatever [`RenderQuality::rect_shadows`] or
+//! asks for no screen-space reflections draws none whatever
 //! [`RenderQuality::ssr_step_scale`] says.
 
 use crate::AoResolution;
 use crate::shadows::{DEFAULT_SHADOWED_LIGHTS, MAX_SHADOWED_LIGHTS};
 use crate::volumetric::{FROXEL_SLICES, RAYMARCH_STEPS};
+
+/// How lit surfaces filter their lights' shadows (shadow_filter.wgsl).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ShadowFilter {
+    /// One bilinear comparison: a texel's edge.
+    Hard,
+    /// Castaño's 3x3 tent (four comparisons): the same soft edge at any
+    /// distance from the caster.
+    #[default]
+    Soft,
+    /// Contact hardening: the blockers in depth bands, each band's shadow
+    /// spread over the penumbra its distance and the light's size give
+    /// (sharp at contact, wide far behind). The compatibility tier draws
+    /// [`Self::Soft`].
+    Contact,
+}
 
 /// The run-time quality of a frame (`RenderScene::quality`; the API's
 /// RenderSettings quality fields). Changing [`Self::shadow_map_scale`],
@@ -30,9 +45,8 @@ pub struct RenderQuality {
     /// False keeps environment light and reflections on the current frame;
     /// slicing trades lighting latency for lower peak GPU cost.
     pub sky_capture_sliced: bool,
-    /// Rect lights with `cast_shadows` cast them; false draws every rect
-    /// light unshadowed (each keeps its flag for when it is true again).
-    pub rect_shadows: bool,
+    /// How lit surfaces filter shadows ([`ShadowFilter`]).
+    pub shadow_filter: ShadowFilter,
     /// Allow HDR bloom. Low skips its pyramid without changing the
     /// scene's bloom settings; authored 2D glow remains independent.
     pub bloom: bool,
@@ -46,10 +60,10 @@ pub struct RenderQuality {
     /// one map of [`crate::RenderDesc::shadow_map_size`] each. Changing it
     /// remakes the cascade array at the next frame. 3 by default.
     pub shadow_cascades: u32,
-    /// The shadow maps at this fraction of their full side: the
-    /// directional light's cascades of [`crate::RenderDesc::shadow_map_size`]
-    /// and the local lights' layers of [`crate::LOCAL_SHADOW_SIZE`], each
-    /// kept within 64 texels and the device's (and 4096 for the cascades).
+    /// The shadow atlas at this fraction of its full side
+    /// ([`crate::RenderDesc::shadow_map_size`], the cascades'; a local
+    /// light's tile is a quarter of it), within 64 texels, the device's and
+    /// 4096. Changing it makes the atlas again at the next frame.
     pub shadow_map_scale: f32,
     /// Volumetric fog is drawn lit (`RenderScene::volumetric_fog`); false
     /// draws the same medium as the plain distance and height fog
@@ -75,6 +89,16 @@ pub struct RenderQuality {
     /// `PostEffects::ssr` draws; false leaves smooth surfaces the
     /// reflection probes' and the environment's reflection.
     pub ssr: bool,
+    /// The reflection probes a frame draws, each a layer of the reflection
+    /// atlas (reflection_atlas.rs): the first of the scene's, within the
+    /// tier's (16 full, 8 compatibility and mini-game, 4 GL); the rest are
+    /// not drawn.
+    pub reflection_layers: u32,
+    /// The reflection atlas's side (32 to 1024, a power of two): the
+    /// environment's and every probe's reflection, mirror-sharp at it.
+    /// Changing it or [`Self::reflection_layers`] makes the atlas again at
+    /// the next frame, and with it the probes' captures.
+    pub reflection_size: u32,
     /// Screen-space contact shadows for shadowed point and spot lights.
     pub contact_shadows: bool,
     /// Reflection ray resolution; `None` keeps the scene's choice.
@@ -83,6 +107,14 @@ pub struct RenderQuality {
     pub ambient_occlusion: bool,
     /// `PostEffects::gi` bounces light; false draws none.
     pub global_illumination: bool,
+    /// The screen-space part of `PostEffects::gi` (its near-field bounce)
+    /// draws; false keeps the probes alone.
+    pub ssgi: bool,
+    /// The most cascades the probe GI takes (its own count when fewer).
+    pub gi_cascades: u32,
+    /// The most rays a probe casts each time it is relit (its own count
+    /// when fewer).
+    pub gi_rays: u32,
     /// The resolution `PostEffects::ao` (and `PostEffects::gi`) is searched at: `None` (the
     /// default) is the scene's [`crate::AmbientOcclusion::resolution`];
     /// `Some` replaces it, the scene's kept for when it is `None` again.
@@ -140,6 +172,19 @@ pub struct RenderQuality {
     pub air_step_scale: f32,
     /// What the terrain's shading spends ([`TerrainQuality`]).
     pub terrain: TerrainQuality,
+    /// What the water spends, a preset's row of its own table
+    /// (`systems/water/quality.rs`): its clipmap's and its
+    /// waves' grids, its foam field, its caustics, its disturbance, the
+    /// refraction's blur and the planar reflection it picks by itself.
+    /// Medium by default.
+    pub water: QualityPreset,
+    /// What the ground cover spends, a preset's row of its own table
+    /// ([`crate::VegetationBudget`]): how dense and how far its blades
+    /// are drawn one by one, where strips take over, how small on screen
+    /// a copy shrinks before the ground's colour takes it, which cascades
+    /// it casts into, the cover field's size and the impostors' parallax.
+    /// Medium by default.
+    pub vegetation: QualityPreset,
 }
 
 /// What the terrain's shading may cost (`RenderQuality::terrain`, the
@@ -178,7 +223,7 @@ impl Default for RenderQuality {
     fn default() -> Self {
         RenderQuality {
             sky_capture_sliced: false,
-            rect_shadows: true,
+            shadow_filter: ShadowFilter::Soft,
             bloom: true,
             shadowed_lights: DEFAULT_SHADOWED_LIGHTS as u32,
             shadow_cascades: 3,
@@ -189,10 +234,15 @@ impl Default for RenderQuality {
             max_vfx: 64,
             max_vfx_particles: 65_536,
             ssr: true,
+            reflection_layers: 8,
+            reflection_size: 128,
             contact_shadows: true,
             ssr_resolution: None,
             ambient_occlusion: true,
             global_illumination: true,
+            ssgi: true,
+            gi_cascades: 3,
+            gi_rays: 64,
             ao_resolution: None,
             ssr_step_scale: 1.0,
             volumetric_step_scale: 1.0,
@@ -204,33 +254,39 @@ impl Default for RenderQuality {
             cloud_detail: true,
             air_step_scale: 1.0,
             terrain: TerrainQuality::High,
+            water: QualityPreset::Medium,
+            vegetation: QualityPreset::Medium,
         }
     }
 }
 
 /// A graphics preset: a row of [`RenderQuality`] (the API's
-/// GraphicsQuality, `og.render.applyQuality`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// GraphicsQuality, `og.render.applyQuality`), cheapest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum QualityPreset {
-    /// The cheapest frame: no rect-light shadows, two shadowed lights,
+    /// The cheapest frame: hard shadow edges, the probe GI in one cascade
+    /// of 32 rays without its screen-space part, four reflection probes at
+    /// 128 texels, two shadowed lights,
     /// two cascades, half-size shadow maps, plain fog, hard particles at
-    /// half their emission, half the composed effects, no HDR bloom or screen-space
-    /// reflections, ambient occlusion or global illumination, one sample per pixel,
+    /// half their emission, half the composed effects, no HDR bloom,
+    /// screen-space reflections or ambient occlusion, one sample per pixel,
     /// 4× anisotropic filtering, the clouds at half their steps with one
     /// volumetric layer and none of their fine work, the air in half its
-    /// slices and samples, the terrain's low shading; and, for a
+    /// slices and samples, the terrain's and the water's low shading; and, for a
     /// game that turns one of those back on, ambient occlusion at half
     /// resolution and half the reflection and fog steps.
     Low,
     /// The full frame ([`RenderQuality::default`]).
     Medium,
-    /// The full frame refined: four cascades, every shadowed light the
+    /// The full frame refined: contact-hardening shadows, the probe GI in
+    /// four cascades of 96 rays, sixteen reflection probes at 256 texels,
+    /// four cascades, every shadowed light the
     /// renderer allows ([`MAX_SHADOWED_LIGHTS`]), the shadow maps at twice
     /// their side, FSR 3.1 for the temporal resolve,
     /// ambient occlusion at full resolution whatever the scene asks,
     /// twice the screen-space reflection steps, twice the volumetric
     /// fog's slices, twice the composed effects, half again the clouds'
-    /// steps and twice the air's slices and samples.
+    /// steps, twice the air's slices and samples and the water's high row.
     High,
 }
 
@@ -240,7 +296,7 @@ impl RenderQuality {
         match preset {
             QualityPreset::Low => RenderQuality {
                 sky_capture_sliced: true,
-                rect_shadows: false,
+                shadow_filter: ShadowFilter::Hard,
                 bloom: false,
                 shadowed_lights: 2,
                 shadow_cascades: 2,
@@ -251,10 +307,15 @@ impl RenderQuality {
                 max_vfx: 32,
                 max_vfx_particles: 32_768,
                 ssr: false,
+                reflection_layers: 4,
+                reflection_size: 128,
                 contact_shadows: false,
                 ssr_resolution: Some(AoResolution::Half),
                 ambient_occlusion: false,
-                global_illumination: false,
+                global_illumination: true,
+                ssgi: false,
+                gi_cascades: 1,
+                gi_rays: 32,
                 ao_resolution: Some(AoResolution::Half),
                 ssr_step_scale: 0.5,
                 volumetric_step_scale: 0.5,
@@ -266,12 +327,19 @@ impl RenderQuality {
                 cloud_detail: false,
                 air_step_scale: 0.5,
                 terrain: TerrainQuality::Low,
+                water: QualityPreset::Low,
+                vegetation: QualityPreset::Low,
             },
             QualityPreset::Medium => RenderQuality::default(),
             QualityPreset::High => RenderQuality {
+                shadow_filter: ShadowFilter::Contact,
+                gi_cascades: 4,
+                gi_rays: 96,
                 shadowed_lights: MAX_SHADOWED_LIGHTS as u32,
                 shadow_cascades: crate::MAX_CASCADES,
                 shadow_map_scale: 2.0,
+                reflection_layers: 16,
+                reflection_size: 256,
                 ao_resolution: Some(AoResolution::Full),
                 ssr_resolution: Some(AoResolution::Full),
                 ssr_step_scale: 2.0,
@@ -281,6 +349,8 @@ impl RenderQuality {
                 upscaler: crate::Upscaler::Fsr3,
                 cloud_step_scale: 1.5,
                 air_step_scale: 2.0,
+                water: QualityPreset::High,
+                vegetation: QualityPreset::High,
                 ..RenderQuality::default()
             },
         }
@@ -299,7 +369,7 @@ impl RenderQuality {
         };
         RenderQuality {
             sky_capture_sliced: self.sky_capture_sliced || row.sky_capture_sliced,
-            rect_shadows: self.rect_shadows && row.rect_shadows,
+            shadow_filter: self.shadow_filter.min(row.shadow_filter),
             bloom: self.bloom && row.bloom,
             shadowed_lights: self.shadowed_lights.min(row.shadowed_lights),
             shadow_cascades: self.shadow_cascades.min(row.shadow_cascades),
@@ -310,6 +380,8 @@ impl RenderQuality {
             max_vfx: self.max_vfx.min(row.max_vfx),
             max_vfx_particles: self.max_vfx_particles.min(row.max_vfx_particles),
             ssr: self.ssr && row.ssr,
+            reflection_layers: self.reflection_layers.min(row.reflection_layers),
+            reflection_size: self.reflection_size.min(row.reflection_size),
             contact_shadows: self.contact_shadows && row.contact_shadows,
             ssr_resolution: if ao(row.ssr_resolution) < ao(self.ssr_resolution) {
                 row.ssr_resolution
@@ -318,6 +390,9 @@ impl RenderQuality {
             },
             ambient_occlusion: self.ambient_occlusion && row.ambient_occlusion,
             global_illumination: self.global_illumination && row.global_illumination,
+            ssgi: self.ssgi && row.ssgi,
+            gi_cascades: self.gi_cascades.min(row.gi_cascades),
+            gi_rays: self.gi_rays.min(row.gi_rays),
             ao_resolution: if ao(row.ao_resolution) < ao(self.ao_resolution) {
                 row.ao_resolution
             } else {
@@ -333,6 +408,8 @@ impl RenderQuality {
             cloud_detail: self.cloud_detail && row.cloud_detail,
             air_step_scale: self.air_step_scale.min(row.air_step_scale),
             terrain: self.terrain.min(row.terrain),
+            water: self.water.min(row.water),
+            vegetation: self.vegetation.min(row.vegetation),
         }
     }
 

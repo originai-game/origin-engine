@@ -58,7 +58,7 @@ struct Weathered {
   s: Surface,
   n: vec3<f32>,
   // How much snow or sand lies on it, 0..1: what a track presses into
-  // (terrain_lit.wgsl ground_track).
+  // (terrain_weather.wgsl ground_track).
   lying: f32,
 };
 

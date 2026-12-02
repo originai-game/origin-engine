@@ -13,7 +13,7 @@ const REACTIVE_CAP: f32 = 0.9;
 // does, gives up the history: at its full share a still beam or glow
 // shows the jitter (a static additive strip over the dark flickered about
 // ten times what it did with none), at none a moving one smears. Measured
-// on trails-beams and showcase (16 to 24 frames, TAA).
+// on fx-shrine's trails and showcase (16 to 24 frames, TAA).
 const REACTIVE_LIGHT: f32 = 0.6;
 
 fn reactivity(mask: vec2<f32>, pixel_luma: f32) -> f32 {

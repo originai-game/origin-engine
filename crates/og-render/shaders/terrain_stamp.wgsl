@@ -5,7 +5,7 @@
 // normal choosing the layers (the slope rules put rock on its faces and
 // the ground's layers on its top), the control map read at the point's
 // xz. Within `blend` metres above the ground under it the normal turns
-// to the ground's, and the far grass tint comes in, so where it meets the
+// to the ground's, and what grows on it comes in, so where it meets the
 // terrain both are the same function of the same inputs: no seam (the
 // runtime-virtual-texture blend without the texture). Never cut by the
 // terrain's holes (a hole stamp cuts them under it).
@@ -171,17 +171,17 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
   let g = stamp_ground(p, normalize(in.normal));
   var look = terrain_look(p, g.normal, g.rule, stamp_lay(in.normal, g.under), g.normal, 0.0, dpx, dpy);
   look.albedo *= stamp_strata(g.local, 1.0 - g.ground);
-  // The field's blades stand only at the very foot: their tint fades
-  // out over the blend's lower part, the ground's own layers on above it.
+  // What grows on the ground stands only at the very foot: it fades out
+  // over the blend's lower part, the ground's own layers on above it.
   let lush = g.ground * g.ground;
-  var grass = grass_far(look.albedo, p, g.local, g.normal, g.rule.ground_control, max(length(dpx), length(dpy)));
-  grass.albedo = mix(look.albedo, grass.albedo, lush);
-  grass.light = mix(vec2<f32>(1.0), grass.light, lush);
-  grass.through *= lush;
+  var cover = terrain_cover(look.albedo, p, g.normal, max(length(dpx), length(dpy)));
+  cover.albedo = mix(look.albedo, cover.albedo, lush);
+  cover.light = mix(vec2<f32>(1.0), cover.light, lush);
+  cover.through *= lush;
   // Its own faces see the sky the height field leaves them (`stamp_sky`;
   // within the band the ground's horizon map, terrain_shade).
   let open = mix(stamp_sky(g.local), 1.0, g.ground);
-  return terrain_shade(in.clip.xy, p, resident_from(0u, (g.reads.xz - terrain_min()) / terrain_cell()), g.ground, grass, look.normal, look.roughness, g.normal, normalize(in.normal), look.height, open);
+  return terrain_shade(in.clip.xy, p, resident_from(0u, (g.reads.xz - terrain_min()) / terrain_cell()), g.ground, cover, look.normal, look.roughness, g.normal, normalize(in.normal), look.height, open);
 }
 
 @fragment

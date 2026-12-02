@@ -324,28 +324,23 @@ input! {
     /// One kind of copy: what it is and what it is at run time.
     ScatterKind {
         target: ScatterTarget,
-        /// draw (the default; a model): drawn only, by og.TerrainScatter.
+        /// draw (the default; a model): drawn only, by og.GroundCover.
         /// collide (a model): drawn, and `collider` stands at each copy.
         /// entity: each copy a scene entity of the target.
         role: Option<ScatterRole>,
         /// The shape a collide kind's copies stand, in the model's space.
         collider: Option<ScatterCollider>,
-        /// How far from the camera drawn copies show (default 200).
-        #[schemars(range(min = 0, max = 8000), extend("x-og-unit" = "m"))]
-        distance: Option<f32>,
-        /// Whether drawn copies cast shadows (default true).
-        cast_shadows: Option<bool>,
         /// How much each drawn copy's brightness varies, as
-        /// og.TerrainScatter.colorVariation (default 0).
+        /// og.GroundCover.colorVariation (default 0).
         #[schemars(range(min = 0, max = 1))]
         color_variation: Option<f32>,
         /// How far each drawn copy's colour turns warmer or cooler, as
-        /// og.TerrainScatter.hueVariation (default 0).
+        /// og.GroundCover.hueVariation (default 0).
         #[schemars(range(min = 0, max = 1))]
         hue_variation: Option<f32>,
-        /// How much og.Wind sways drawn copies, as og.TerrainScatter.sway:
+        /// How much og.Wind sways drawn copies, as og.CoverModel.sway:
         /// 0 still (the default: rocks, lamps, furniture), 1 as it blows
-        /// (grass, leaves).
+        /// (trees, grass, leaves).
         #[schemars(range(min = 0, max = 2))]
         sway: Option<f32>,
     }
@@ -453,7 +448,7 @@ input! {
         /// CPU placement, clear of the instance layers' copies by the
         /// larger footprint; an instance layer placed after it keeps as
         /// clear of every sample where its map is above 0. The copies
-        /// stand on og.TerrainScatter's jittered grid, so they keep no
+        /// stand on og.GroundCover's jittered grid, so they keep no
         /// radius apart and are not these Poisson points.
         gpu: Option<bool>,
     }

@@ -327,7 +327,7 @@ impl Renderer {
                     0
                 };
                 let (gpu, revision) = if over(uploaded, bytes, textured) {
-                    (self.stand_in(source, &mut encoder), DEFERRED_REVISION)
+                    (self.stand_in(source), DEFERRED_REVISION)
                 } else {
                     uploaded += bytes;
                     textured |= bytes > 0;

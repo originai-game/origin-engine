@@ -1,5 +1,6 @@
-//! The probe GI's pass (gi_probes.rs): the due probes' relighting, in
-//! compute, into the light volumes' probe buffer.
+//! The probe GI's pass (gi_probes.rs): the due probes' relighting (its
+//! cascades' and its regions', the realtime light volumes), in compute,
+//! into the light volumes' probe buffer.
 
 use super::*;
 
@@ -38,10 +39,8 @@ impl Pass for GiProbesPass {
             &r.device,
             cx.encoder,
             &r.lights.frame_buffer,
-            &r.shadows.cascade_map.array_view,
-            &ibl.irradiance,
-            &ibl.prefiltered,
-            &ibl.sampler,
+            (&r.shadows.atlas.array_view, &r.shadows.compare),
+            (&r.lights.reflections.view, &ibl.sampler),
             &r.lights.light_tables,
             &r.lights.lightmaps.probe_buffer,
             &r.sky.cloud_shadow.view,
@@ -50,16 +49,41 @@ impl Pass for GiProbesPass {
 }
 
 impl Renderer {
-    /// Probe GI requested by this frame and available on this renderer.
-    pub(in crate::renderer) fn frame_gi_probes(
+    /// The probe GI this frame draws on this renderer: the cascades it
+    /// requests (within the quality's count and rays; none, with regions
+    /// alone) and its realtime light volumes, the regions; none when it
+    /// has neither or the quality's GI switch or a 2D build says so.
+    pub(in crate::renderer) fn frame_gi_probes<'s>(
         &self,
-        scene: &RenderScene,
-    ) -> Option<crate::ProbeGlobalIllumination> {
-        scene.look.post.gi_probes.filter(|_| {
-            self.runs(FramePass::GiProbes)
-                && scene.frame.quality.global_illumination
-                && !self.info.without.contains(LitFeatures::GI)
-        })
+        scene: &'s RenderScene,
+    ) -> Option<(
+        crate::ProbeGlobalIllumination,
+        &'s [crate::RealtimeLightVolume],
+    )> {
+        let q = &scene.frame.quality;
+        if !self.runs(FramePass::GiProbes)
+            || !q.global_illumination
+            || self.info.without.contains(LitFeatures::GI)
+        {
+            return None;
+        }
+        let regions = &scene.lighting.light_volumes[..];
+        let desc = match scene.look.post.gi_probes {
+            Some(g) => crate::ProbeGlobalIllumination {
+                cascades: g.cascades.min(q.gi_cascades.max(1)),
+                rays: g.rays.min(q.gi_rays.max(32)),
+                ..g
+            },
+            None if !regions.is_empty() => crate::ProbeGlobalIllumination {
+                cascades: 0,
+                rays: crate::ProbeGlobalIllumination::default()
+                    .rays
+                    .min(q.gi_rays.max(32)),
+                ..Default::default()
+            },
+            None => return None,
+        };
+        Some((desc, regions))
     }
 
     /// The probe GI's frame (gi_probes.rs): off where the quality's GI
@@ -74,7 +98,10 @@ impl Renderer {
             g.disable();
         }
         let region = crate::lightmap::PROBE_CAPACITY;
-        let far_at = region + desc.as_ref().map_or(0, crate::gi_probes::region_vec4s);
+        let far_at = region
+            + desc
+                .as_ref()
+                .map_or(0, |(d, r)| crate::gi_probes::region_vec4s(d, r));
         let far = crate::static_far::far_lights(scene, self.lights.clusters.skip_rects);
         let need = far_at
             + if far.is_empty() {
@@ -96,11 +123,11 @@ impl Renderer {
             }
             self.lights.static_far.reset();
         }
-        if let Some(desc) = desc {
+        if let Some((desc, regions)) = desc {
             let g = self
                 .gi_probes
                 .get_or_insert_with(|| crate::gi_probes::GiProbes::new(&self.device));
-            g.prepare(&self.device, &self.queue, scene, desc, region);
+            g.prepare(&self.device, &self.queue, scene, desc, regions, region);
         }
         let lightmaps = &mut self.lights.lightmaps;
         lightmaps.far_header = self.lights.static_far.prepare(

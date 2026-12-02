@@ -145,15 +145,19 @@ pub enum Antialias {
     smaaT2x,
 }
 
-/// How a point light's shadow map is stored, as og-render's PointShadows. RenderCapabilities.pointShadows reports what the device resolved.
-pub enum PointShadows {
-    /// Cube faces.
-    auto,
-    /// Six 90 degree faces: six shadow passes per light.
-    cube,
-    /// Two paraboloid hemispheres (below and above the light): two passes per light instead of six, coarser, and large casters' silhouettes approximate (their edges stay straight in the curved projection).
-    paraboloid,
+/// How lit surfaces filter their lights' shadows (RenderSettings.shadowFilter), as og-render's ShadowFilter.
+pub enum ShadowFilter {
+    /// One bilinear comparison: a hard edge a texel wide. The low preset.
+    hard,
+    /// A 3x3 tent (four comparisons): the same soft edge at any distance from the caster. The medium preset and the default.
+    soft,
+    /// Contact hardening: sharp where a caster touches its receiver, spreading with the distance between them by the light's size (DirectionalLight.angularRadius, PointLight.radius, a RectAreaLight's extent). The high preset; drawn as soft on the compatibility, mini-game and WebGL2 tiers.
+    contact,
 }
+
+/// A ShadowFilter field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = ShadowFilter)]
+pub struct ShadowFilter;
 
 /// What the play surface presents, as og-render's DisplayOutput (RenderOptions.output). Offscreen and headless renderers, and so every capture and reference frame, are sRGB at standard range whatever it says.
 pub enum DisplayOutput {
@@ -229,7 +233,7 @@ pub enum Transparency {
 
 /// An optional feature of the lit shaders that RenderOptions.without can leave out. Every lit shader (meshes, material shaders, clustered meshes, terrain, grass, water, scattered copies, lit particles) carries each one's code behind a runtime test, and its pipelines compile it whether or not a scene uses it. RenderCapabilities.without lists those the renderer was made without.
 pub enum LitFeature {
-    /// The weather on lit surfaces: og.WeatherState's wet ground, rain streaks, puddles, snow and dust, and the shore a sea's surf wets (og.Water). Left out, surfaces stay dry; og.Weather's particles, fog and light still draw.
+    /// The weather on lit surfaces: og.WeatherState's wet ground, rain streaks, puddles, snow and dust, and the shore a sea's surf wets (og.Sea). Left out, surfaces stay dry; og.Weather's particles, fog and light still draw.
     surfaceWeather,
     /// The probes of GlobalIllumination (method probes or both): left out, they are not traced and lit surfaces do not gather them, so those methods bounce no light from probes (both keeps its screen-space rays). The screen-space method and LightVolume are not this feature.
     gi,
@@ -265,9 +269,7 @@ pub struct RenderOptions {
     #[og::min(256)]
     #[og::max(4096)]
     pub shadowMapSize: u32,
-    /// How point lights' shadows are stored: cube faces, or two paraboloid hemispheres (fewer passes, coarser).
-    pub pointShadows: PointShadows,
-    /// How many planar reflections (og.Water.planarReflection) draw at once. 1: the first asking (a grid before a mesh); others reflect as if they did not ask, logged once. 2: a second in view mirrors too; shaders read the first's (`planar_reflection`). RenderCapabilities.planarReflections reports it.
+    /// How many planar reflections (og.Water.reflection planar, and the one RenderSettings.waterQuality high picks) draw at once. 1: the first asking; others reflect as if they did not ask, logged once. 2: a second in view mirrors too; shaders read the first's (`planar_reflection`). RenderCapabilities.planarReflections reports it.
     #[og::default(1)]
     #[og::min(1)]
     #[og::max(2)]
@@ -719,42 +721,13 @@ pub struct DirectionalLight {
     #[og::min(1)]
     #[og::unit(m)]
     pub shadowDistance: f32,
-    /// Soft shadows (PCSS): the penumbra's width per metre between caster and receiver. The default 0.005 approximates the tangent of the real sun's 0.27 degree angular radius; 0 keeps a hard one-texel edge. Larger values describe a wider source, not higher graphics quality.
-    #[og::default(0.005)]
+    /// The light's angular radius: its shadows' penumbra widens by its tangent per metre between caster and receiver (sharp where they touch) under RenderSettings.shadowFilter contact. 0.27 is the real sun's; 0 a point. A wider source, not higher graphics quality.
+    #[og::default(0.27)]
     #[og::min(0)]
-    #[og::max(0.2)]
+    #[og::max(10)]
+    #[og::unit(deg)]
     #[og::tunable]
-    pub shadowSoftness: f32,
-    /// One shadow map over a fixed box instead of the cascades: its half size across the light. 0 keeps the cascades. Everything outside the box is lit; the casters are drawn once, not once per cascade (three.js games that fit the light's orthographic shadow camera around the player draw this way).
-    #[og::min(0)]
-    #[og::unit(m)]
-    #[og::tunable]
-    pub shadowBox: f32,
-    /// With shadowBox: how far ahead of the camera (along its level forward) the box is centred.
-    #[og::unit(m)]
-    #[og::tunable]
-    pub shadowFocus: f32,
-    /// With shadowBox: how far below the camera the box's centre sits (the ground under a first-person eye).
-    #[og::unit(m)]
-    #[og::tunable]
-    pub shadowFocusDrop: f32,
-    /// With shadowBox: the depth bias toward the light (three.js shadow.bias times its camera's depth range). 0 is one texel. Leaf cards need a few centimetres or they shadow each other dark.
-    #[og::min(0)]
-    #[og::unit(m)]
-    #[og::tunable]
-    pub shadowBias: f32,
-    /// With shadowBox: how far a receiver is pushed along its normal before it reads the map (three.js shadow.normalBias). 0 is one texel.
-    #[og::min(0)]
-    #[og::unit(m)]
-    #[og::tunable]
-    pub shadowNormalBias: f32,
-    /// The fraction of each shadow cascade's depth over which it fades into the next, hiding the seam where the shadow's resolution changes. 0 is none; 0.1 to 0.2 is typical (those pixels read two cascades).
-    #[og::default(0.1)]
-    #[og::min(0)]
-    #[og::max(0.5)]
-    #[og::unit(ratio)]
-    #[og::tunable]
-    pub cascadeBlend: f32,
+    pub angularRadius: f32,
 }
 
 /// A light shining in every direction from the entity's position, as three.js PointLight. Its radiance at distance d is color * intensity / (d^2 + radius^2), faded smoothly to zero at distance.
@@ -782,7 +755,7 @@ pub struct PointLight {
     #[og::unit(m)]
     #[og::tunable]
     pub radius: f32,
-    /// Cast shadows: six cube faces or two paraboloid hemispheres (RenderOptions.pointShadows).
+    /// Cast shadows: six cube faces of the shadow atlas, those the camera can see drawn.
     pub castShadow: bool,
     /// A light cookie projected all around the light: six square faces stacked top to bottom as +X, -X, +Y, -Y, +Z, -Z, six times as tall as wide (a KTX2 cube's face order, a cube map's orientation, world axes). The light's colour is multiplied by the texel its direction meets. 0 is none.
     pub cookie: Texture,
@@ -855,11 +828,15 @@ pub struct ToneMapping;
 pub enum GraphicsQuality {
     /// The full frame: every quality field at its default.
     medium,
-    /// The cheapest frame: no rect-light shadows, two shadowed lights, half-size shadow maps, plain fog, hard particles at half emission, half as many og.Vfx, no HDR bloom, SSR, ambient occlusion or GI, FXAA for MSAA, the terrain's low shading; if re-enabled, half-resolution AO and half the reflection and fog steps.
+    /// The cheapest frame: no rect-light shadows, two shadowed lights, half-size shadow maps, plain fog, hard particles at half emission, half as many og.Vfx, no HDR bloom, SSR, ambient occlusion or GI, FXAA for MSAA, the terrain's low shading, the water's low row (waterQuality); if re-enabled, half-resolution AO and half the reflection and fog steps.
     low,
-    /// The full frame refined: FSR 3.1 at every render scale, shadow maps at twice their side, ambient occlusion at full resolution whatever PostEffects.aoResolution asks, twice PostEffects.ssrSteps, twice the volumetric fog's slices (or raymarch steps) and twice the og.Vfx drawn at once.
+    /// The full frame refined: FSR 3.1 at every render scale, shadow maps at twice their side, ambient occlusion at full resolution whatever PostEffects.aoResolution asks, twice PostEffects.ssrSteps, twice the volumetric fog's slices (or raymarch steps), twice the og.Vfx drawn at once and the water's high row (waterQuality).
     high,
 }
+
+/// A GraphicsQuality field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = GraphicsQuality)]
+pub struct GraphicsQuality;
 
 /// What the terrain's shading spends (RenderSettings.terrainQuality), cheapest first.
 pub enum TerrainQualitySetting {
@@ -905,7 +882,7 @@ pub enum QualityPreset {
 #[og::column(array = Uint32Array, stride = 1, value = QualityPreset)]
 pub struct QualityPreset;
 
-/// The frame's look after lighting: environment light, sky, bloom, exposure metering and tone mapping, and what the frame may cost: the quality fields (rectShadows to upscaler) that og.render.applyQuality sets from a graphics preset. Read after each tick; it never feeds back into the simulation. Camera.exposure is the manual exposure.
+/// The frame's look after lighting: environment light, sky, bloom, exposure metering and tone mapping, and what the frame may cost: the quality fields (shadowFilter to upscaler) that og.render.applyQuality sets from a graphics preset. Read after each tick; it never feeds back into the simulation. Camera.exposure is the manual exposure.
 #[og::resource]
 pub struct RenderSettings {
     #[og::group("Sky")]
@@ -1023,11 +1000,11 @@ pub struct RenderSettings {
         "Quality",
         "The fields og.render.applyQuality writes from a graphics preset."
     )]
-    /// The graphics preset og.render.applyQuality last wrote into the quality fields below (rectShadows to upscaler), or none. A record for the settings screen and the probe: the renderer reads the fields, never this, so a field the game sets after the preset is drawn as set.
+    /// The graphics preset og.render.applyQuality last wrote into the quality fields below (shadowFilter to upscaler), or none. A record for the settings screen and the probe: the renderer reads the fields, never this, so a field the game sets after the preset is drawn as set.
     pub quality: QualityPreset,
-    /// Rect lights whose castShadow is on cast their soft shadows; false draws every rect light unshadowed, each keeping its castShadow for when this is on again. The low preset turns it off.
-    #[og::default(true)]
-    pub rectShadows: bool,
+    /// How lit surfaces filter shadows: hard (low), soft (medium, the default) or contact (high).
+    #[og::default(soft)]
+    pub shadowFilter: ShadowFilter,
     /// Allow RenderSettings.bloom to draw. Low disables the HDR bloom chain; medium and high allow it. The scene's bloom switch and settings are kept, and authored 2D glow is independent.
     #[og::default(true)]
     pub bloomEnabled: bool,
@@ -1041,7 +1018,7 @@ pub struct RenderSettings {
     #[og::min(1)]
     #[og::max(4)]
     pub shadowCascades: u32,
-    /// The shadow maps at this fraction of their full side: the cascades (2048 texels by default) and local lights' layers (512), each within 64 texels and the device's limit (4096 for cascades). Changing it remakes the maps next frame.
+    /// The shadow atlas at this fraction of its full side: the cascades' (RenderOptions.shadowMapSize, 2048 texels by default), a local light's view a quarter of it, within 64 texels and the device's limit (and 4096). Changing it remakes the atlas next frame.
     #[og::default(1)]
     #[og::min(0.125)]
     #[og::max(4)]
@@ -1068,6 +1045,16 @@ pub struct RenderSettings {
     /// PostEffects.ssr draws; false leaves smooth surfaces the reflection probes' and the environment's reflection. PostEffects keeps its settings either way.
     #[og::default(true)]
     pub screenSpaceReflections: bool,
+    /// How many og.ReflectionProbe components a frame draws, each a layer of the reflection atlas: the scene's nearest the camera first, within RenderCapabilities.reflectionProbes (16 on the full tier, 8 in WebGPU's compatibility mode and the mini-game tier, 4 on GL); the rest are not drawn. The high preset keeps 16, medium 8, low 4. Changing it or reflectionSize makes the atlas again next frame and draws every probe's capture again.
+    #[og::default(8)]
+    #[og::min(0)]
+    #[og::max(16)]
+    pub reflectionLayers: u32,
+    /// The side of the reflection atlas's layers in texels (32 to 1024, rounded up to a power of two): the environment's and every reflection probe's reflection, mirror-sharp at it and blurred by roughness below. The high preset draws 256, medium and low 128.
+    #[og::default(128)]
+    #[og::min(32)]
+    #[og::max(1024)]
+    pub reflectionSize: u32,
     /// Screen-space contact shadows for the sun and the three nearest shadowed point and spot lights, including while screen-space GI runs: where a caster meets its receiver closer than a shadow map resolves. High and medium enable them; low disables them. Lights with castShadow false get none.
     #[og::default(true)]
     pub contactShadows: bool,
@@ -1076,6 +1063,19 @@ pub struct RenderSettings {
     /// PostEffects.ao darkens creases; false draws none. PostEffects keeps its settings either way.
     #[og::default(true)]
     pub ambientOcclusion: bool,
+    /// og.GlobalIllumination's screen-space part (its near-field bounce under method both or screen) draws; false keeps its probes alone, which still shade every surface. The low preset turns it off.
+    #[og::default(true)]
+    pub screenSpaceGi: bool,
+    /// The most cascades og.GlobalIllumination's probes take (its own count when fewer), each doubling their reach round the camera; past them the sky lights surfaces unshadowed but for ambient occlusion. Low 1, medium 3, high 4.
+    #[og::default(3)]
+    #[og::min(1)]
+    #[og::max(4)]
+    pub giCascades: u32,
+    /// The most rays a probe casts each time it is relit (its own count when fewer): fewer cost less and settle noisier over more frames. Low 32, medium 64, high 96.
+    #[og::default(64)]
+    #[og::min(32)]
+    #[og::max(256)]
+    pub giRays: u32,
     /// The resolution ambient occlusion is searched at: postEffects (the default) draws PostEffects.aoResolution; full or half is drawn in its place, and PostEffects keeps its own for when this is postEffects again.
     pub aoResolution: AoResolutionSetting,
     /// PostEffects.ssrSteps times this (within the 4 to 128 steps the pass takes): 2 is 128 steps for the default 64, finer contact with thin and distant reflected surfaces at a higher GPU time. PostEffects keeps its steps.
@@ -1122,6 +1122,10 @@ pub struct RenderSettings {
     /// What the terrain's shading spends near the eye (past where a pixel spans a tile's texel it reads its baked far albedo whatever this says): high (the default, and the medium and high presets) hex-tiles each layer whole, lays the macro relief's six sizes (96 to 3 m) and reads the layers' detail normals; medium blends the hex tiles only along their seams, three relief sizes (96 to 24 m), no detail normals; low (the low preset) reads each layer once, no macro relief, and reads a terrain stamp's sky in half the directions.
     #[og::default(high)]
     pub terrainQuality: TerrainQualitySetting,
+    /// What the water spends (og.Water). Every row draws the same water, a lower one on coarser grids. medium (the default and the medium preset): the surface's clipmap of 9 levels of 96 cells, three FFT cascades of 128 texels with the coarsest displacing the surface, two foam field levels of 256, the caustics' grid, a 128 disturbance grid, the falls' spray at half. low (the low preset): 8 levels of 64 cells, two cascades of 64 that only shade, one foam level of 128, no caustics' grid and no disturbance grid (the contact foam stays), the falls' mist without spray. high (the high preset): 10 levels of 128 cells, three cascades of 256 with two displacing, two foam levels of 512, a 256 disturbance grid, the refraction blurred by depth and roughness, the full spray, and the scene mirrored in the largest calm body in view (og.Water.reflection auto).
+    pub waterQuality: GraphicsQuality,
+    /// What the ground cover spends (og.GroundCover): where blades are drawn one by one, where strips and then the ground's colour take over, how small on screen a copy shrinks before the ground's colour takes it, and which shadows it casts. Every row draws the same cover to the horizon, a lower one coarser and nearer. medium (the default and the medium preset): blades at full density to 90 m with seven segments, strips from 45 m, copies down to 3 px, blades and small copies in the first cascade, trees in all and their impostors with parallax. low (the low preset): blades at a quarter density to 40 m with three segments, strips from 20 m, copies down to 6 px, no blade or small-copy shadows, trees in two cascades, flat impostors. high (the high preset): blades to 160 m, strips from 80 m, copies down to 2 px, blades in two cascades and small copies in one, impostors marched from below, trees in planar reflections.
+    pub vegetationQuality: GraphicsQuality,
     #[og::group("Interpolation")]
     /// Draw what moves between the last two ticks: a frame between ticks blends entities, og.Camera and skinned joints from the tick before the last to the last, showing the world up to one tick late. Frames on a tick boundary, screenshots and captures draw the last tick. Presentation only.
     #[og::default(true)]

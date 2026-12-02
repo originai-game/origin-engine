@@ -12,7 +12,6 @@ impl Renderer {
     pub(crate) fn build_skinned(
         &mut self,
         scene: &RenderScene,
-        probes: &[(Vec3, Vec3)],
         crowd_clips: &[bool],
     ) -> Result<SkinnedFrame, RenderError> {
         let mut offsets = Vec::with_capacity(scene.objects.joint_palettes.len());
@@ -124,39 +123,8 @@ impl Renderer {
             &used,
         );
         let mut order: Vec<usize> = (0..scene.objects.skinned_instances.len()).collect();
-        // Each instance's reflection probe: the one holding the centre of
-        // its posed bounds, its joints' boxes moved by its palette
-        // (skin.rs; a morphed mesh without a skin: its bind pose's), so a
-        // figure walked out of a room by its root joint takes the room it
-        // is in (probe_select.rs).
-        let probe_of: Vec<u8> = scene
-            .objects
-            .skinned_instances
-            .iter()
-            .map(|s| {
-                let mesh = s.mesh.index();
-                // A baked instance: its bind pose's centre.
-                let posed = match s.baked {
-                    Some(_) => None,
-                    None => self.cache.joint_boxes.get(mesh).and_then(|b| {
-                        let palette = &scene.objects.joint_palettes[s.palette as usize].matrices;
-                        skin::posed_centre(b, palette, &s.transform)
-                    }),
-                };
-                let centre = posed.unwrap_or_else(|| {
-                    self.cache
-                        .meshes
-                        .get(mesh)
-                        .and_then(|m| m.bounds)
-                        .map_or(s.transform.w_axis.truncate(), |(c, _)| {
-                            s.transform.transform_point3(c)
-                        })
-                });
-                probe_select::pick(probes, centre)
-            })
-            .collect();
         // A (mesh, material)'s casters first, its non-casters a batch of
-        // their own (left out of the shadow passes), then by probe.
+        // their own (left out of the shadow passes).
         og_core::sort::sort_by_key(&mut order, |&i| {
             let s = &scene.objects.skinned_instances[i];
             (
@@ -165,7 +133,6 @@ impl Renderer {
                 !s.cast_shadows,
                 s.fx.hidden_steps() != 0,
                 views::layer_of(&scene.objects.skinned_layers, i),
-                probe_of[i],
                 mirrors(&s.transform),
             )
         });
@@ -192,7 +159,6 @@ impl Renderer {
             // casters draw the fragment the dither cuts.
             let reveal = s.fx.hidden_steps() != 0;
             let layers = views::layer_of(&scene.objects.skinned_layers, i);
-            let probe = probe_of[i];
             let mirrored = mirrors(&s.transform);
             if self.cache.meshes[mesh].index_count == 0 {
                 continue;
@@ -204,7 +170,6 @@ impl Renderer {
                         && b.cast == cast
                         && b.reveal == reveal
                         && b.layers == layers
-                        && b.probe == probe
                         && b.faces.mirrored == mirrored =>
                 {
                     b.count += 1;
@@ -236,7 +201,6 @@ impl Renderer {
                         simulated: s.deformed.is_some(),
                         cast,
                         layers,
-                        probe,
                         reach: None,
                         crowd: None,
                     });

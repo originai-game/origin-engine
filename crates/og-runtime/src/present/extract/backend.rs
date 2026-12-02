@@ -129,7 +129,7 @@ pub trait RenderBackend {
     fn sprite_shader_errors(&self) -> Vec<(usize, String)> {
         Vec::new()
     }
-    /// The main camera's scattered copies by og.TerrainScatter entity, as
+    /// The main camera's scattered copies by og.GroundCover entity, as
     /// the GPU cull counted them a frame or two ago (og-render's
     /// `Renderer::scatter_counts`); `None` without the GPU cull.
     fn scatter_counts(&self) -> Option<og_render::ScatterCounts> {

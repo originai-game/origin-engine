@@ -8,9 +8,9 @@
 //! meshes, terrain, scattered copies, water and 3D fluids, then particles,
 //! lines and points and world sprites and text on every layer; `lib.rs`'s
 //! probe pass), copied into a radiance cube with mips and GGX-prefiltered
-//! into [`crate::ENVIRONMENT_MAP_LEVELS`] levels like the environment's
-//! own (`ibl.rs`), from a level 0 of the face size or, for a face smaller
-//! than those levels need ([`crate::ENVIRONMENT_MAP_MIN_SIZE`]), of that.
+//! into its layer of the reflection atlas (`ibl.rs`'s probe filter,
+//! reflection_atlas.rs). A face reflects the environment alone
+//! (reflect.wgsl `reflection_at`), so no capture feeds back into itself.
 //!
 //! A face with water, 3D fluids or soft particles first draws its own
 //! depth prepass (the view prepass's draws, `lib.rs`'s `depth_prepass`),
@@ -26,27 +26,26 @@
 //!
 //! A baked probe draws its capture once, the first frame it is in a
 //! scene, unless it brings one ([`ReflectionProbe::baked`], an environment
-//! map `og bake probes` wrote); a realtime probe draws it again every
-//! [`ReflectionProbe::interval`] ticks.
+//! map `og bake probes` wrote, copied into its layer); a realtime probe
+//! draws it again every [`ReflectionProbe::interval`] ticks. A probe keeps
+//! its layer while it stays among the frame's probes, and draws its
+//! capture again when it takes another.
 //!
-//! Sampling costs no texture slot (the lit pipelines' sixteen are taken):
-//! a draw whose bounds fall in a probe's box binds the probe's frame
-//! group, whose uniform carries the box and whose irradiance and
-//! prefiltered bindings are the environment's prefiltered cube and the
-//! probe's. The lit shaders then box-project the reflected ray onto the
-//! probe's box and blend the probe with the environment by the distance to
-//! the box's faces (`frame.wgsl`'s `reflected_light`, `ambient_light`).
-//! Each instance takes one probe, the smallest box holding the centre of
-//! its bounds; instances of one mesh and material in different boxes are
-//! different batches (`probe_select.rs`).
+//! The frame's probes are the scene's first
+//! [`crate::RenderQuality::reflection_layers`] (within the tier's); each
+//! lit fragment finds those whose reach holds it in the probe table
+//! (reflection_atlas.rs `probe_table`) and blends at most two, the
+//! smallest box first, with the environment by the distance past their
+//! faces. No draw binds a group of its own for its probe.
 
 use crate::frame::FrameUniform;
 use crate::scene::{Camera, Projection};
 use crate::{DEPTH_FORMAT, EnvironmentMapHandle, HDR_FORMAT};
 use glam::{Vec2, Vec3};
 
-/// Probes sampled in one frame: the first ones of [`crate::RenderScene::reflection_probes`].
-pub const MAX_REFLECTION_PROBES: usize = 8;
+/// The most probes one frame samples (the highest quality's reflection
+/// atlas layers): the first ones of [`crate::RenderScene::reflection_probes`].
+pub const MAX_REFLECTION_PROBES: usize = 16;
 /// A probe's capture read back: its prefiltered cube's face size and its
 /// [`crate::ENVIRONMENT_MAP_LEVELS`] prefiltered levels, each six faces of
 /// linear RGB floats (`environment::bake::PrefilteredCube`'s layout).
@@ -130,16 +129,14 @@ impl ReflectionProbe {
         let fade = Vec3::splat(self.fade.max(0.0));
         (lo - fade, hi + fade)
     }
+}
 
-    /// The frame uniform's probe rows (`FrameUniform::probe`).
-    fn rows(&self) -> [[f32; 4]; 3] {
-        let (lo, hi) = self.bounds();
-        [
-            lo.extend(1.0).to_array(),
-            hi.extend(self.intensity.max(0.0)).to_array(),
-            self.position.extend(self.fade.max(0.0)).to_array(),
-        ]
-    }
+/// Whether a sphere is near a probe's box (min, max): within the box's own
+/// half extent of it. A capture draws scattered copies only there.
+pub(crate) fn near_box((lo, hi): (Vec3, Vec3)) -> impl Fn(Vec3, f32) -> bool {
+    let margin = (hi - lo) * 0.5;
+    let (lo, hi) = (lo - margin, hi + margin);
+    move |c: Vec3, r: f32| c.clamp(lo, hi).distance_squared(c) <= r * r
 }
 
 /// The camera that draws cube face `face` (wgpu's order: +x, -x, +y, -y,
@@ -174,6 +171,8 @@ pub(crate) struct ProbeSlot {
     samples: u32,
     /// The tick of the last capture (`None`: never drawn).
     pub captured: Option<u64>,
+    /// The atlas layer its last capture was filtered into.
+    pub layer: Option<u32>,
     /// The six faces as drawn (one level): each one's view, the MSAA
     /// target it resolves from and the depth.
     pub faces: [wgpu::TextureView; 6],
@@ -182,13 +181,8 @@ pub(crate) struct ProbeSlot {
     pub capture: wgpu::Texture,
     pub msaa: Option<wgpu::TextureView>,
     pub depth: wgpu::TextureView,
-    /// Its filtering into `prefiltered`: `None` for a light volume probe,
-    /// whose capture is projected onto harmonics instead (probe_grid.rs).
-    pub filter: Option<crate::ibl::ProbeFilter>,
-    /// The prefiltered cube the lit shaders sample (and `og bake probes`
-    /// reads); one texel for a light volume probe.
-    pub prefiltered: wgpu::Texture,
-    pub view: wgpu::TextureView,
+    /// Its radiance cube and its filtering into its atlas layer.
+    pub filter: (wgpu::Texture, crate::ibl::ProbeFilter),
     _textures: Vec<wgpu::Texture>,
 }
 
@@ -223,14 +217,14 @@ fn texture(
 }
 
 impl ProbeSlot {
+    /// A probe's slot, its capture filtered into a layer of an atlas of
+    /// `atlas` (side and levels).
     fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         ibl: &crate::ibl::IblGenerator,
-        id: u64,
-        size: u32,
-        samples: u32,
-        filtered: bool,
+        (id, size, samples): (u64, u32, u32),
+        atlas: (u32, u32),
     ) -> ProbeSlot {
         let attach = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         let capture = texture(
@@ -239,24 +233,6 @@ impl ProbeSlot {
             size,
             6,
             1,
-            1,
-            HDR_FORMAT,
-            attach | wgpu::TextureUsages::COPY_SRC,
-        );
-        let (prefiltered_size, levels) = if filtered {
-            (
-                size.max(crate::ENVIRONMENT_MAP_MIN_SIZE),
-                crate::ibl::PREFILTER_MIPS,
-            )
-        } else {
-            (1, 1)
-        };
-        let prefiltered = texture(
-            device,
-            "probe prefiltered",
-            prefiltered_size,
-            6,
-            levels,
             1,
             HDR_FORMAT,
             attach | wgpu::TextureUsages::COPY_SRC,
@@ -292,44 +268,33 @@ impl ProbeSlot {
                 ..Default::default()
             })
         });
-        let mut textures = Vec::new();
-        let filter = filtered.then(|| {
-            let radiance = texture(
-                device,
-                "probe radiance",
-                size,
-                6,
-                size.ilog2() + 1,
-                1,
-                HDR_FORMAT,
-                attach,
-            );
-            let filter =
-                ibl.probe_filter(device, queue, &capture, &radiance, None, &prefiltered, size);
-            textures.push(radiance);
-            filter
-        });
-        let view = prefiltered.create_view(&wgpu::TextureViewDescriptor {
-            label: Some("probe"),
-            dimension: Some(wgpu::TextureViewDimension::Cube),
-            ..Default::default()
-        });
+        let radiance = texture(
+            device,
+            "probe radiance",
+            size,
+            6,
+            size.ilog2() + 1,
+            1,
+            HDR_FORMAT,
+            attach,
+        );
+        let filter = ibl.probe_filter(device, queue, &capture, &radiance, None, size, atlas);
+        let filter = (radiance, filter);
         let depth_view = depth.create_view(&Default::default());
         let msaa_view = msaa.as_ref().map(|t| t.create_view(&Default::default()));
-        textures.push(depth);
+        let mut textures = vec![depth];
         textures.extend(msaa);
         ProbeSlot {
             id,
             size,
             samples,
             captured: None,
+            layer: None,
             faces,
             capture,
             msaa: msaa_view,
             depth: depth_view,
             filter,
-            prefiltered,
-            view,
             _textures: textures,
         }
     }
@@ -351,24 +316,20 @@ pub(crate) struct FaceTargets {
 /// What the frame does with its probes ([`Probes::prepare`]).
 #[derive(Default)]
 pub(crate) struct ProbeFrame {
-    /// The probes sampled this frame (the scene's first
-    /// [`MAX_REFLECTION_PROBES`]), each with its slot (`None`: baked from
-    /// an environment map).
+    /// The probes this frame (the scene's first
+    /// [`crate::RenderQuality::reflection_layers`]), each with its slot
+    /// (`None`: baked from an environment map).
     pub active: Vec<(ReflectionProbe, Option<usize>)>,
+    /// Their atlas layers, in `active`'s order.
+    pub layers: Vec<u32>,
     /// Slots whose capture is drawn this frame, with their active index.
     pub due: Vec<(usize, usize)>,
-    /// How many of `active` are sampled: the rest are the realtime light
-    /// volumes' probes relit this frame (probe_grid.rs), `grid[i - sampled]`
-    /// for active `i`, captured but never reflected.
-    pub sampled: usize,
-    pub grid: Vec<crate::probe_grid::GridCapture>,
 }
 
 impl ProbeFrame {
-    /// The light volume probe a due capture relights, if it is one.
-    pub fn grid_capture(&self, due: usize) -> Option<&crate::probe_grid::GridCapture> {
-        let i = self.due[due].1;
-        i.checked_sub(self.sampled).map(|k| &self.grid[k])
+    /// The atlas layer due capture `due` is filtered into.
+    pub fn layer(&self, due: usize) -> u32 {
+        self.layers[self.due[due].1]
     }
 }
 
@@ -385,12 +346,16 @@ pub(crate) struct FaceCameraCache {
 #[derive(Default)]
 pub(crate) struct Probes {
     pub slots: Vec<ProbeSlot>,
-    /// Frame uniforms: one per active probe, then six per due capture.
+    /// Frame uniforms: six per due capture.
     pub uniforms: Option<(wgpu::Buffer, u64)>,
     /// The due faces' depth and copy, by face size (`face_target_sizes`).
     pub targets: Vec<FaceTargets>,
     /// Reusable particle and line camera buffers/bind groups for due faces.
     pub face_cameras: std::sync::Mutex<Vec<FaceCameraCache>>,
+    /// Per probe layer of the atlas (layer 1 first): the probe that holds
+    /// it, and the map copied into it for a probe that brings its bake.
+    owners: Vec<Option<u64>>,
+    maps: Vec<Option<(u64, usize)>>,
 }
 
 impl Probes {
@@ -402,6 +367,7 @@ impl Probes {
             .iter()
             .map(|s| {
                 texture_bytes(&s.capture)
+                    + texture_bytes(&s.filter.0)
                     + s.msaa.as_ref().map_or(0, view_bytes)
                     + view_bytes(&s.depth)
             })
@@ -421,56 +387,91 @@ impl Probes {
         slots + targets
     }
 
+    /// Lets every slot and layer go: the atlas was made again, and each
+    /// probe draws its capture again into it.
+    pub fn forget_layers(&mut self) {
+        self.slots.clear();
+        self.owners.clear();
+        self.maps.clear();
+    }
+
     /// The frame's probes: slots made for new ones (and remade for a new
-    /// face size or sample count), dropped for those gone, and the
-    /// captures due at `tick`. `baked` tells whether a baked probe's
-    /// environment map is loaded. The light volume probes of `grid` are
-    /// captured after them, each in a slot of its own this frame.
+    /// face size or sample count), dropped for those gone, each sampled
+    /// probe's atlas layer, the captures due at `tick`, a baked map copied
+    /// into its probe's layer (`baked`: a loaded map's cube), and the probe
+    /// table written into `probe_buffer` (reflection_atlas.rs
+    /// `probe_table`).
     #[allow(clippy::too_many_arguments)]
-    pub fn prepare(
+    pub fn prepare<'m>(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         ibl: &crate::ibl::IblGenerator,
+        (atlas, probe_buffer): (&crate::reflection_atlas::ReflectionAtlas, &wgpu::Buffer),
         probes: &[ReflectionProbe],
         tick: u64,
         samples: u32,
-        baked: impl Fn(EnvironmentMapHandle) -> bool,
-        grid: Vec<crate::probe_grid::GridCapture>,
+        baked: impl Fn(EnvironmentMapHandle) -> Option<&'m wgpu::TextureView>,
     ) -> ProbeFrame {
         let mut frame = ProbeFrame::default();
-        let mut active: Vec<ReflectionProbe> = probes
+        let active: Vec<ReflectionProbe> = probes
             .iter()
             .filter(|p| p.size.cmpgt(Vec3::ZERO).all())
-            .take(MAX_REFLECTION_PROBES)
+            .take(atlas.probes as usize)
             .copied()
             .collect();
-        frame.sampled = active.len();
-        // Each light volume probe a realtime capture due every frame, in
-        // the slot of its place in the frame's list.
-        active.extend(grid.iter().enumerate().map(|(k, c)| ReflectionProbe {
-            resolution: crate::probe_grid::GRID_FACE,
-            mode: ProbeMode::Realtime,
-            interval: 0,
-            ..ReflectionProbe::new(
-                crate::probe_grid::GRID_SLOT_IDS + k as u64,
-                c.position,
-                (c.cell * 2.0).max(Vec3::splat(0.1)),
-            )
-        }));
-        frame.grid = grid;
-        let own =
-            |p: &ReflectionProbe| !(p.mode == ProbeMode::Baked && p.baked.is_some_and(&baked));
+        // Each probe keeps its layer; a new one takes a layer no probe
+        // holds.
+        self.owners.resize(atlas.probes as usize, None);
+        self.maps.resize(atlas.probes as usize, None);
+        for o in &mut self.owners {
+            if o.is_some_and(|id| !active.iter().any(|p| p.id == id)) {
+                *o = None;
+            }
+        }
+        frame.layers = active
+            .iter()
+            .map(|p| {
+                let i = match self.owners.iter().position(|o| *o == Some(p.id)) {
+                    Some(i) => i,
+                    None => {
+                        let i = self
+                            .owners
+                            .iter()
+                            .position(Option::is_none)
+                            .expect("a layer for each sampled probe");
+                        self.owners[i] = Some(p.id);
+                        i
+                    }
+                };
+                i as u32 + 1
+            })
+            .collect();
+        let map = |p: &ReflectionProbe| {
+            p.baked
+                .filter(|_| p.mode == ProbeMode::Baked)
+                .and_then(|h| baked(h).map(|v| (h, v)))
+        };
         self.slots.retain(|s| {
-            active
-                .iter()
-                .any(|p| p.id == s.id && own(p) && p.face_size() == s.size && samples == s.samples)
+            active.iter().any(|p| {
+                p.id == s.id && map(p).is_none() && p.face_size() == s.size && samples == s.samples
+            })
         });
+        let dims = (atlas.layers.size, atlas.layers.levels());
         for (i, p) in active.iter().enumerate() {
-            if !own(p) {
+            let layer = frame.layers[i];
+            if let Some((h, view)) = map(p) {
+                // A baked map: copied into its layer when the layer holds
+                // anything else.
+                let held = &mut self.maps[layer as usize - 1];
+                if *held != Some((p.id, h.index())) {
+                    ibl.copy_map(device, queue, view, &atlas.layers, layer);
+                    *held = Some((p.id, h.index()));
+                }
                 frame.active.push((*p, None));
                 continue;
             }
+            self.maps[layer as usize - 1] = None;
             let slot = match self.slots.iter().position(|s| s.id == p.id) {
                 Some(s) => s,
                 None => {
@@ -478,31 +479,43 @@ impl Probes {
                         device,
                         queue,
                         ibl,
-                        p.id,
-                        p.face_size(),
-                        samples,
-                        i < frame.sampled,
+                        (p.id, p.face_size(), samples),
+                        dims,
                     ));
                     self.slots.len() - 1
                 }
             };
-            let due = match (p.mode, self.slots[slot].captured) {
-                (_, None) => true,
-                (ProbeMode::Baked, Some(_)) => false,
-                (ProbeMode::Realtime, Some(at)) => {
-                    tick.saturating_sub(at) >= p.interval as u64 || tick < at
-                }
-            };
+            let s = &mut self.slots[slot];
+            let due = s.layer != Some(layer)
+                || match (p.mode, s.captured) {
+                    (_, None) => true,
+                    (ProbeMode::Baked, Some(_)) => false,
+                    (ProbeMode::Realtime, Some(at)) => {
+                        tick.saturating_sub(at) >= p.interval as u64 || tick < at
+                    }
+                };
             if due {
+                s.layer = Some(layer);
                 frame.due.push((slot, i));
             }
             frame.active.push((*p, Some(slot)));
         }
+        let table: Vec<(ReflectionProbe, u32)> = active
+            .iter()
+            .copied()
+            .zip(frame.layers.iter().copied())
+            .collect();
+        crate::traffic::write_buffer(
+            queue,
+            probe_buffer,
+            (crate::reflection_atlas::REFLECT_AT * 16) as u64,
+            bytemuck::cast_slice(&crate::reflection_atlas::probe_table(&table)),
+        );
         // Face targets only for the sizes a capture needs now or will again
         // soon: a baked probe's (up to 71 MB at 1024²) go after its capture.
         let sizes = face_target_sizes(&frame);
         self.targets.retain(|t| sizes.contains(&t.size));
-        let slots = frame.active.len() + 6 * frame.due.len();
+        let slots = 6 * frame.due.len();
         let stride = (std::mem::size_of::<FrameUniform>() as u64)
             .next_multiple_of(device.limits().min_uniform_buffer_offset_alignment as u64);
         if slots > 0
@@ -516,8 +529,7 @@ impl Probes {
                     device,
                     &wgpu::BufferDescriptor {
                         label: Some("probe frames"),
-                        size: stride
-                            * ((MAX_REFLECTION_PROBES + crate::MAX_GRID_CAPTURES) * 7) as u64,
+                        size: stride * (MAX_REFLECTION_PROBES * 6) as u64,
                         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     },
@@ -573,7 +585,7 @@ impl Probes {
             .expect("made by ensure_targets")
     }
 
-    /// The uniform binding of slot `k` of the frame's uniforms.
+    /// The uniform binding of due face `k` (six per due capture).
     pub fn binding(&self, k: usize) -> wgpu::BindingResource<'_> {
         let (buffer, stride) = self.uniforms.as_ref().expect("made with the probes");
         wgpu::BindingResource::Buffer(wgpu::BufferBinding {
@@ -583,17 +595,15 @@ impl Probes {
         })
     }
 
-    /// Writes the probes' frame uniforms from the frame's own `base`: each
-    /// active probe's (its rows set), then each due capture's six faces
-    /// (`faces[i]`: the face cameras' view-projection, inverse, position
-    /// and forward), drawn with their light lists (`lights`, the faces'
-    /// in order: clusters.rs `FaceLights`) and without caustics,
-    /// stylisation or probe.
+    /// Writes the due captures' faces' frame uniforms from the frame's own
+    /// `base` (`faces[i]`: the face cameras' view-projection, inverse,
+    /// position and forward), drawn with their light lists (`lights`, the
+    /// faces' in order: clusters.rs `FaceLights`) and without caustics or
+    /// stylisation.
     pub fn write(
         &self,
         queue: &wgpu::Queue,
         base: &FrameUniform,
-        frame: &ProbeFrame,
         faces: &[[crate::frame::CameraFrame; 6]],
         positions: &[Vec3],
         lights: &crate::clusters::FaceLights,
@@ -602,27 +612,15 @@ impl Probes {
             return;
         };
         let stride = *stride as usize;
-        let count = frame.active.len() + 6 * frame.due.len();
+        let count = 6 * faces.len();
         let mut bytes = vec![0u8; stride * count];
         let size = std::mem::size_of::<FrameUniform>();
-        let mut put = |k: usize, u: &FrameUniform| {
-            bytes[k * stride..k * stride + size].copy_from_slice(bytemuck::bytes_of(u));
-        };
-        for (k, (p, _)) in frame.active.iter().enumerate() {
-            let mut u = *base;
-            u.probe = p.rows();
-            // The capture is the light around the probe as drawn, the
-            // ambient's strength already in it; the shaders scale what
-            // reflected_light and ambient_light return by that strength
-            // (params.x) as the environment's, so it is undone here.
-            u.probe[1][3] /= base.params[0].max(1e-4);
-            put(k, &u);
-        }
         for (d, cams) in faces.iter().enumerate() {
             for (face, f) in cams.iter().enumerate() {
                 let mut u = face_uniform(base, f, positions[d]);
                 u.cluster = lights.cluster[6 * d + face];
-                put(frame.active.len() + 6 * d + face, &u);
+                let k = 6 * d + face;
+                bytes[k * stride..k * stride + size].copy_from_slice(bytemuck::bytes_of(&u));
             }
         }
         crate::traffic::write_buffer(queue, buffer, 0, &bytes);
@@ -649,7 +647,8 @@ fn face_target_sizes(frame: &ProbeFrame) -> Vec<u32> {
 /// The frame uniform of a cube face drawn by camera `f` from `at`: the
 /// frame's own `base` with the face camera's matrices, drawn without
 /// clusters (every light; a probe's face then takes its light list:
-/// [`Probes::write`]), caustics, stylisation, probe or screen-space
+/// [`Probes::write`]), caustics, stylisation, the reflection probes
+/// (`drawn.z` 1: reflect.wgsl `reflection_at`) or screen-space
 /// reflections.
 pub(crate) fn face_uniform(
     base: &FrameUniform,
@@ -676,8 +675,8 @@ pub(crate) fn face_uniform(
     // The capture holds the light as it reaches surfaces, as the frame
     // draws them: its sky by the environment's intensity, as a surface
     // outside the box takes the sky's light (the lit surfaces carry it
-    // already). The shaders then take the capture as it is (the probe's
-    // and the light volumes' intensity over params.x).
+    // already). The shaders then take the capture as it is, at the probe's
+    // intensity alone (reflect.wgsl).
     u.view_up[3] = 1.0 - base.params[0].max(0.0);
     // Its sky under the horizon is the light of the ground round the
     // point, which the fog 5 km out does not hide (sky.wgsl `land_fog`).
@@ -685,7 +684,6 @@ pub(crate) fn face_uniform(
     u.cluster = [0.0; 4];
     u.caustics = [[0.0; 4]; 6];
     u.stylise = [0.0; 4];
-    u.probe = [[0.0; 4]; 3];
     u.ssr = [0.0; 4];
     u.vol_froxel = [0.0; 4];
     u
@@ -700,16 +698,21 @@ pub(crate) fn face_frames(base: &Camera, at: Vec3, far: f32) -> [crate::frame::C
 
 pub(crate) use og_core::half::f16_to_f32;
 
-/// Reads a slot's prefiltered cube back (blocking): its face size and its
+/// Reads a slot's capture back (blocking), prefiltered as a cooked map
+/// is: its face size (at least [`crate::ENVIRONMENT_MAP_MIN_SIZE`]) and its
 /// [`crate::ENVIRONMENT_MAP_LEVELS`] levels, each six faces of linear RGB
-/// floats in `environment::bake::PrefilteredCube`'s layout (what
-/// `og bake probes` turns into an environment map).
+/// floats in `environment::bake::PrefilteredCube`'s layout (what `og bake
+/// probes` turns into an environment map). `None` for a light volume's
+/// probe, which keeps no radiance.
 pub(crate) fn read_back(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
+    ibl: &crate::ibl::IblGenerator,
     slot: &ProbeSlot,
-) -> Result<ProbeCapture, String> {
-    let size = slot.prefiltered.width();
+) -> Option<Result<ProbeCapture, String>> {
+    let (radiance, _) = &slot.filter;
+    let size = slot.size.max(crate::ENVIRONMENT_MAP_MIN_SIZE);
+    let cube = ibl.prefilter_cube(device, queue, radiance, slot.size, size);
     let mut levels = Vec::new();
     for mip in 0..crate::ibl::PREFILTER_MIPS {
         let n = (size >> mip).max(1);
@@ -726,7 +729,7 @@ pub(crate) fn read_back(
         let mut encoder = device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
-                texture: &slot.prefiltered,
+                texture: &cube,
                 mip_level: mip,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
@@ -748,11 +751,13 @@ pub(crate) fn read_back(
         queue.submit(Some(encoder.finish()));
         let slice = buffer.slice(..);
         crate::traffic::map_async(&slice, wgpu::MapMode::Read, |_| {});
-        crate::traffic::poll(device, wgpu::PollType::wait_indefinitely())
-            .map_err(|e| format!("reading the probe back: {e}"))?;
-        let data = slice
-            .get_mapped_range()
-            .map_err(|e| format!("reading the probe back: {e:?}"))?;
+        if let Err(e) = crate::traffic::poll(device, wgpu::PollType::wait_indefinitely()) {
+            return Some(Err(format!("reading the probe back: {e}")));
+        }
+        let data = match slice.get_mapped_range() {
+            Ok(d) => d,
+            Err(e) => return Some(Err(format!("reading the probe back: {e:?}"))),
+        };
         let mut rgb = Vec::with_capacity((n * n * 18) as usize);
         for y in 0..n * 6 {
             let line = &data[(y * row) as usize..(y * row + n * 8) as usize];
@@ -766,5 +771,5 @@ pub(crate) fn read_back(
         buffer.unmap();
         levels.push(rgb);
     }
-    Ok((size, levels))
+    Some(Ok((size, levels)))
 }

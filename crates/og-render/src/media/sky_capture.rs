@@ -8,11 +8,12 @@
 //! `fs_sky_look`), the sky is drawn from the camera into a
 //! [`CAPTURE_SIZE`]² cube with the same shader and the frame's uniform
 //! under each face camera (stars off), then filtered as a reflection
-//! probe is (`ibl.rs`'s probe filter: the mip chain, the irradiance
-//! convolution and the GGX-prefiltered levels, the latter at the bound
-//! cube's [`crate::ibl::PREFILTER_SIZE`]) into cubes of its own, and
-//! copied into the cubes the frame binds when they are complete, so a
-//! frame never samples a half-made sky and no binding is added. The work
+//! probe is (`ibl.rs`'s probe filter: the mip chain, the harmonics and
+//! the GGX-prefiltered levels of an atlas layer) into a layer and
+//! harmonics of its own, and copied into the reflection atlas's
+//! environment layer and the environment's harmonics (and the probe
+//! buffer's header) when they are complete, so a frame never samples a
+//! half-made sky and no binding is added. The work
 //! completes in the current frame by default: delayed daylight otherwise
 //! keeps terrain bright after sunset while the visible sky has darkened.
 //! Low quality may spread it over [`STEPS`] frames, trading lighting
@@ -22,22 +23,27 @@
 //! so their lighting does not feed back into itself.
 
 use crate::frame::FrameUniform;
-use crate::ibl::{IblGenerator, PREFILTER_MIPS, ProbeFilter};
+use crate::ibl::{IblGenerator, ProbeFilter};
+use crate::reflection_atlas::AtlasLayers;
 use crate::scene::Camera;
+use crate::sky_sh::SkySh;
 use crate::{Encoder, HDR_FORMAT};
 use std::ops::Range;
 
 /// The face size of the capture: its sky shader is drawn over six of
-/// them whenever it is due (every fourth tick under moving clouds), so it
-/// stays a quarter of the prefiltered cube's level 0, which is resampled
-/// from it.
+/// them whenever it is due.
 pub(crate) const CAPTURE_SIZE: u32 = 128;
+/// How often drifting clouds are captured again, in seconds of the scene's
+/// clock: each time spread over [`STEPS`] frames (a face a frame, then the
+/// filter), so a moving deck costs one face's march a frame at most
+/// instead of six every few ticks.
+const CLOUD_REFRESH_SECONDS: f32 = 1.0;
 /// The frames one capture is spread over (6 single-face capture frames from
 /// one frozen snapshot + 6 filter frames + 1 copy frame).
 pub(crate) const STEPS: usize = 13;
 
 /// What one step draws: capture faces, the filter's passes, and whether
-/// it copies the filtered cubes into the bound ones.
+/// it copies the filtered layer and harmonics into the bound ones.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Step {
     pub faces: Range<u32>,
@@ -45,14 +51,13 @@ pub(crate) struct Step {
     pub copy: bool,
 }
 
-/// Step `k` of a capture whose radiance has `mips` levels (`None`: every
-/// step at once). The filter's passes are the probe filter's with
-/// irradiance: 6 copies, 6 per lower level, 6 irradiance, 6 per
-/// prefiltered level ([`ProbeFilter::len`]).
-pub(crate) fn step(k: Option<usize>, mips: u32) -> Step {
-    const { assert!(PREFILTER_MIPS >= 3) };
-    let p = 6 * (mips as usize + 1);
-    let all = p + 6 * PREFILTER_MIPS as usize;
+/// Step `k` of a capture whose radiance has `mips` levels and whose atlas
+/// layer `levels` (`None`: every step at once). The filter's passes are
+/// the probe filter's with harmonics: 6 copies, 6 per lower level, the
+/// harmonics, one per atlas level ([`ProbeFilter::len`]).
+pub(crate) fn step(k: Option<usize>, mips: u32, levels: u32) -> Step {
+    let p = 6 * mips as usize + 1;
+    let all = p + levels as usize;
     let s = |faces: Range<u32>, filter: Range<usize>, copy| Step {
         faces,
         filter,
@@ -66,15 +71,15 @@ pub(crate) fn step(k: Option<usize>, mips: u32) -> Step {
         Some(f @ 0..=5) => s(f as u32..f as u32 + 1, 0..0, false),
         // Mip chain (6 copies + downsamples).
         Some(6) => s(0..0, 0..6 * mips as usize, false),
-        // Irradiance convolution (6 faces).
+        // The harmonics.
         Some(7) => s(0..0, 6 * mips as usize..p, false),
-        // The prefiltered levels by their GGX samples (`prefilter_samples`):
-        // level 0 (one sample a texel) with half of level 1, the other half
-        // of level 1, level 2 alone, the four smallest together.
-        Some(8) => s(0..0, p..p + 9, false),
-        Some(9) => s(0..0, p + 9..p + 12, false),
-        Some(10) => s(0..0, p + 12..p + 18, false),
-        Some(11) => s(0..0, p + 18..all, false),
+        // The atlas levels by their GGX samples (reflection_atlas.rs
+        // `level_samples`): level 0 (one sample a texel) with level 1, then
+        // level 2 alone, the smaller ones together.
+        Some(8) => s(0..0, p..(p + 2).min(all), false),
+        Some(9) => s(0..0, (p + 2).min(all)..(p + 3).min(all), false),
+        Some(10) => s(0..0, (p + 3).min(all)..all, false),
+        Some(11) => s(0..0, 0..0, false),
         Some(_) => s(0..0, 0..0, true),
     }
 }
@@ -87,8 +92,10 @@ pub(crate) struct SkyCapture {
     /// frame's live sky pass draws with it.
     pipeline: crate::deferred::Deferred<wgpu::RenderPipeline>,
     faces: [wgpu::TextureView; 6],
-    irradiance: wgpu::Texture,
-    prefiltered: wgpu::Texture,
+    /// The layer and harmonics the filter fills, copied into the atlas's
+    /// environment layer and the environment's harmonics when complete.
+    layer: AtlasLayers,
+    sh: SkySh,
     filter: ProbeFilter,
     mips: u32,
     /// The faces' frame uniforms, `stride` apart.
@@ -108,10 +115,12 @@ pub(crate) struct SkyCapture {
 }
 
 impl SkyCapture {
+    /// The capture for an atlas of side `atlas_size`.
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         ibl: &IblGenerator,
+        atlas_size: u32,
         layouts: [&wgpu::BindGroupLayout; 2],
         off: crate::pipeline_features::Features,
     ) -> SkyCapture {
@@ -182,24 +191,18 @@ impl SkyCapture {
         });
         let mips = CAPTURE_SIZE.ilog2() + 1;
         let radiance = crate::ibl::cube_texture(device, "live sky radiance", CAPTURE_SIZE, mips);
-        let irradiance =
-            crate::ibl::cube_texture(device, "live sky irradiance", ibl.bound().0.width(), 1);
-        let prefiltered = crate::ibl::cube_texture(
-            device,
-            "live sky prefiltered",
-            ibl.bound().1.width(),
-            PREFILTER_MIPS,
-        );
+        let layer = AtlasLayers::new(device, "live sky layer", 1, atlas_size);
+        let sh = SkySh::new(device, "live sky harmonics");
         let filter = ibl.probe_filter(
             device,
             queue,
             &capture,
             &radiance,
-            Some(&irradiance),
-            &prefiltered,
+            Some(&sh.target),
             CAPTURE_SIZE,
+            (layer.size, layer.levels()),
         );
-        debug_assert_eq!(filter.len(), step(None, mips).filter.end);
+        debug_assert_eq!(filter.len(), step(None, mips, layer.levels()).filter.end);
         let faces = std::array::from_fn(|face| {
             capture.create_view(&wgpu::TextureViewDescriptor {
                 label: Some("live sky face"),
@@ -223,8 +226,8 @@ impl SkyCapture {
         SkyCapture {
             pipeline,
             faces,
-            irradiance,
-            prefiltered,
+            layer,
+            sh,
             filter,
             mips,
             uniforms,
@@ -238,12 +241,12 @@ impl SkyCapture {
         }
     }
 
-    /// GPU bytes of its cubes.
+    /// GPU bytes of its cubes and its layer.
     pub(crate) fn bytes(&self) -> u64 {
         use crate::gpu::texture::texture_bytes;
         self._textures
             .iter()
-            .chain([&self.irradiance, &self.prefiltered])
+            .chain([&self.layer.texture, &self.sh.texture])
             .map(texture_bytes)
             .sum()
     }
@@ -269,28 +272,22 @@ impl SkyCapture {
 
     /// This frame's step.
     pub fn due(&self) -> Step {
-        step(self.next.get(), self.mips)
+        step(self.next.get(), self.mips, self.layer.levels())
     }
 
-    /// Writes one coherent snapshot for every face. Unsliced captures
-    /// complete now; sliced captures retain that snapshot for their cycle.
+    /// Writes one coherent snapshot for every face when a capture is due.
+    /// A sky that changed (sun, weather, flash, altitude in 10 m bands or,
+    /// under clouds, large horizontal travel), an aurora (it evolves
+    /// rapidly) and a first capture are captured whole at once, unless the
+    /// quality slices every capture (`sliced`); clouds that only drift are
+    /// captured again every [`CLOUD_REFRESH_SECONDS`] of the clock
+    /// (never while it is paused), sliced over [`STEPS`] frames, each
+    /// slice from the one snapshot taken at its start.
     pub fn write(&self, queue: &wgpu::Queue, base: &FrameUniform, camera: &Camera, sliced: bool) {
-        if !sliced {
-            self.next.set(None);
-        }
-        if !matches!(self.next.get(), None | Some(0)) {
-            return;
-        }
-        // Aurora evolves rapidly; steady cloud wind drifts slowly and refreshes
-        // on a deterministic 4-tick cadence once complete (skipping paused frames),
-        // while sun, weather, flash, altitude (10 m bands) or, under clouds,
-        // large horizontal travel refresh immediately with zero temporal
-        // latency.
         let mut atmosphere = base.atmosphere;
         let clouds_on = crate::clouds::on(&atmosphere.clouds);
         let aurora_on = atmosphere.aurora[0][1] > 0.5;
         let seconds = atmosphere.time[0];
-        let tick = atmosphere.time[1].max(0.0) as u64;
         atmosphere.time = [0.0; 4];
         if clouds_on {
             crate::clouds::still(&mut atmosphere.clouds);
@@ -324,10 +321,17 @@ impl SkyCapture {
             key.extend_from_slice(&y.to_le_bytes());
         }
         let changed = *self.clear_key.borrow() != key;
-        let time_moved = (seconds - self.last_seconds.get()).abs() > 1e-6;
-        let cloud_due = clouds_on && time_moved && tick.is_multiple_of(4);
-        self.active
-            .set(aurora_on || cloud_due || changed || !self.complete.get());
+        // NaN after a restart: due.
+        let since = seconds - self.last_seconds.get();
+        let cloud_due = clouds_on && (since.is_nan() || since >= CLOUD_REFRESH_SECONDS);
+        let urgent = aurora_on || changed || !self.complete.get();
+        if urgent && !sliced {
+            self.next.set(None);
+        } else if !matches!(self.next.get(), None | Some(0)) {
+            // Mid-way through a sliced capture: it keeps its snapshot.
+            return;
+        }
+        self.active.set(urgent || cloud_due);
         if !self.active.get() {
             return;
         }
@@ -342,6 +346,7 @@ impl SkyCapture {
             // as drawn: it is the environment the intensity then scales.
             u.view_up[3] = 0.0;
             u.atmosphere.sky[2][3] = 0.0;
+            crate::clouds::for_capture(&mut u.atmosphere.clouds);
             let at = face as usize * self.stride as usize;
             bytes[at..at + size].copy_from_slice(bytemuck::bytes_of(&u));
         }
@@ -350,12 +355,14 @@ impl SkyCapture {
 
     /// Records this frame's step: its faces (each with `frame(uniform)`,
     /// the frame group over the face's uniform, and the sky group), its
-    /// filter passes and its copy into `ibl`'s bound cubes; then moves to
-    /// the next.
+    /// filter passes and its copy into the `atlas`'s environment layer,
+    /// `ibl`'s harmonics and the probe buffer `probes`' header; then moves
+    /// to the next.
     pub fn record(
         &self,
         encoder: &mut Encoder,
         ibl: &IblGenerator,
+        (atlas, probes): (&AtlasLayers, &wgpu::Buffer),
         frame: impl Fn(wgpu::BindingResource) -> wgpu::BindGroup,
         sky_group: &wgpu::BindGroup,
     ) {
@@ -391,39 +398,14 @@ impl SkyCapture {
             pass.set_bind_group(1, sky_group, &[]);
             pass.draw(0..3, 0..1);
         }
-        ibl.record_filter_range(encoder, &self.filter, filter);
+        ibl.record_filter_range(encoder, &self.filter, filter, self.layer.layer(0));
         if copy {
             self.complete.set(true);
-            let (irradiance, prefiltered) = ibl.bound();
-            for (from, to) in [
-                (&self.irradiance, irradiance),
-                (&self.prefiltered, prefiltered),
-            ] {
-                for mip in 0..from.mip_level_count() {
-                    let side = (from.width() >> mip).max(1);
-                    encoder.copy_texture_to_texture(
-                        level(from, mip),
-                        level(to, mip),
-                        wgpu::Extent3d {
-                            width: side,
-                            height: side,
-                            depth_or_array_layers: 6,
-                        },
-                    );
-                }
-            }
+            self.layer.copy_layer(encoder, 0, atlas, 0);
+            self.sh.copy_into(encoder, &ibl.sh);
+            self.sh.publish(encoder, probes);
         }
         self.next
             .set(Some(self.next.get().map_or(0, |k| (k + 1) % STEPS)));
-    }
-}
-
-/// A texture's level `mip` as a copy's source or destination.
-fn level(texture: &wgpu::Texture, mip: u32) -> wgpu::TexelCopyTextureInfo<'_> {
-    wgpu::TexelCopyTextureInfo {
-        texture,
-        mip_level: mip,
-        origin: wgpu::Origin3d::ZERO,
-        aspect: wgpu::TextureAspect::All,
     }
 }

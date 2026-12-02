@@ -183,7 +183,7 @@ pub(super) fn terrain_passes(
     let shadow = |label: &'static str,
                   layout: &wgpu::PipelineLayout,
                   vs: &'static str,
-                  fs: &'static str,
+                  fs: Option<&'static str>,
                   buffers: &'static [Option<wgpu::VertexBufferLayout<'static>>]| {
         let (device, layout, module) = (device.clone(), layout.clone(), shadow_module.clone());
         Deferred::anywhere(move || {
@@ -200,19 +200,19 @@ pub(super) fn terrain_passes(
                         buffers,
                     },
                     primitive: wgpu::PrimitiveState {
-                        cull_mode: crate::ShadowTarget::cull(crate::Side::Double),
+                        cull_mode: crate::caster_cull(crate::Side::Double),
                         unclipped_depth: device
                             .features()
                             .contains(wgpu::Features::DEPTH_CLIP_CONTROL),
                         ..Default::default()
                     },
-                    depth_stencil: Some(crate::ShadowTarget::depth()),
+                    depth_stencil: Some(crate::caster_depth()),
                     multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState {
+                    fragment: fs.map(|fs| wgpu::FragmentState {
                         module,
                         entry_point: Some(fs),
                         compilation_options: options(),
-                        targets: &[Some(crate::ShadowTarget::color())],
+                        targets: &[],
                     }),
                     multiview_mask: None,
                     cache: crate::pipeline_cache::of(&device).as_ref(),
@@ -236,7 +236,7 @@ pub(super) fn terrain_passes(
             "terrain shadow",
             &shadow_layout,
             "vs_shadow",
-            "fs_shadow",
+            Some("fs_shadow"),
             &[],
         )),
         stamp_lit: [false, true].map(|m| {
@@ -263,7 +263,7 @@ pub(super) fn terrain_passes(
             "terrain stamp shadow",
             &stamp_shadow_layout,
             "vs_stamp_shadow",
-            "fs_stamp_shadow",
+            None,
             STAMP_BUFFERS,
         )),
         corners: Rc::new({

@@ -17,7 +17,7 @@ pub(super) struct PrepareFramePipelinesInputs<'a> {
     pub(super) view_plans: &'a [views::ViewPlan],
     pub(super) probe_frame: &'a probes::ProbeFrame,
     pub(super) fluids_3d: bool,
-    pub(super) scene_water: &'a [Water],
+    pub(super) scene_water: &'a [crate::WaterBody],
     pub(super) prepass: bool,
 }
 

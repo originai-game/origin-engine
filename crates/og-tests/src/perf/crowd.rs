@@ -1,8 +1,10 @@
 //! Crowds at scale: thousands of walkers playing one baked walk on the
 //! GPU-driven crowd path.
 
-use crate::fx_scenes::{CROWD_FRAMES, terrain, unit, walker_clip, walker_mesh};
 use crate::registry::GfxScene;
+use crate::stage::ground::terrain;
+use crate::stage::textures::hash01;
+use crate::stage::walker::{CROWD_FRAMES, walker_clip, walker_mesh};
 use glam::{Mat4, Vec3};
 use og_render::{Camera, Material, RenderScene, shapes};
 
@@ -40,19 +42,19 @@ fn walker_at(i: u32, side: u32, t: f32) -> (Mat4, f32) {
     let (x, z) = ((i % side) as f32, (i / side) as f32);
     let half = side as f32 * 0.5;
     let cell = Vec3::new(
-        (x - half + unit(i, 1) * 0.6) * 1.3,
+        (x - half + hash01(i, 1) * 0.6) * 1.3,
         0.0,
-        -(z + unit(i, 2) * 0.6) * 1.3,
+        -(z + hash01(i, 2) * 0.6) * 1.3,
     );
     let r = 1.5;
-    let dir = if unit(i, 3) < 0.5 { 1.0 } else { -1.0 };
-    let a = unit(i, 4) * std::f32::consts::TAU + dir * t * CROWD_SPEED / r;
+    let dir = if hash01(i, 3) < 0.5 { 1.0 } else { -1.0 };
+    let a = hash01(i, 4) * std::f32::consts::TAU + dir * t * CROWD_SPEED / r;
     let at = cell + Vec3::new(a.cos(), 0.0, a.sin()) * r * 0.3;
     // Facing along the circle's tangent.
     let heading = -a - dir * std::f32::consts::FRAC_PI_2;
-    let scale = 0.9 + unit(i, 5) * 0.2;
+    let scale = 0.9 + hash01(i, 5) * 0.2;
     let stride = 1.4 * scale;
-    let phase = (unit(i, 6) + t * CROWD_SPEED / stride).rem_euclid(1.0);
+    let phase = (hash01(i, 6) + t * CROWD_SPEED / stride).rem_euclid(1.0);
     (
         Mat4::from_translation(at)
             * Mat4::from_rotation_y(heading)

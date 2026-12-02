@@ -157,8 +157,8 @@ fn sample_layer(i: u32, p: vec3<f32>, n: vec3<f32>, lay: Lay, face: vec3<f32>, l
   s.normal = n;
   if (!has_albedo && !has_normal) {
     let g = layer_grain(i, mat, n, footprint);
-    s.albedo = vec4<f32>(vec3<f32>(g.x), 1.0);
-    s.normal = g.yzw;
+    s.albedo = vec4<f32>(g.tint, 1.0);
+    s.normal = g.normal;
     return s;
   }
   let proj = layer_projection(i, lay);

@@ -1,15 +1,16 @@
 //! The scenes' shared set dressing (`assets/kit`, its origins and licences
 //! in `assets/kit/README.md`): ruins, a town and a yard's wares
-//! ([`MODELS`]) and tiling surfaces (grass, cobbles, planks, a rubble stone
-//! wall and a rock face: [`SURFACES`]), so a scene stands in a
+//! (`assets/kit/<name>.glb`, [`prop`]) and tiling surfaces (grass, cobbles,
+//! planks, a rubble stone wall and a rock face:
+//! `assets/kit/ground/<name>.*.jpg`, [`surface`]), so a scene stands in a
 //! place instead of on a checker. A scene still builds its subject itself; this is what
 //! stands around it.
 //!
 //! Every file is decoded once per process and shared by the scenes that
 //! place it.
 
-use crate::fx_scenes::{noise2, smooth};
 use crate::stage::assets::asset;
+use crate::stage::textures::{noise2, smooth};
 use glam::{Mat4, Vec2, Vec3};
 use og_render::gltf::{GltfModel, ModelParts, load_glb};
 use og_render::{
@@ -17,30 +18,6 @@ use og_render::{
     Vertex,
 };
 use std::sync::{Arc, Mutex};
-
-/// The kit's models (`assets/kit/<name>.glb`).
-pub const MODELS: &[&str] = &[
-    "column",
-    "column_broken",
-    "arch",
-    "watchtower",
-    "pine",
-    "ladder",
-    "townhouse",
-    "streetlamp",
-    "car",
-    "adobe",
-    "counter",
-    "crate",
-    "barrel",
-    "palm",
-    "winebarrel",
-    "torii",
-    "stone_bench",
-    "toro",
-];
-/// The kit's surfaces (`assets/kit/ground/<name>.{color,normal,orm}.jpg`).
-pub const SURFACES: &[&str] = &["grass", "cobbles", "planks", "stone"];
 
 /// A committed asset is part of the harness: a missing or broken one is a
 /// defect of the checkout, not a condition a scene handles.
@@ -405,10 +382,10 @@ pub fn hills_height(x: f32, z: f32, open: Option<Vec2>) -> f32 {
 }
 
 /// Where the hills leave the ground and where they are at their height.
-pub const HILLS_FOOT: f32 = 190.0;
-pub const HILLS_REACH: f32 = 620.0;
+const HILLS_FOOT: f32 = 190.0;
+const HILLS_REACH: f32 = 620.0;
 /// The hills' extent: a square this many metres across.
-pub const HILLS_SIZE: f32 = 2400.0;
+const HILLS_SIZE: f32 = 2400.0;
 
 /// The hills around a scene's ground ([`hills_height`]): a ring of land
 /// from the ground's edge to the horizon, of the kit's grass, so the view

@@ -43,10 +43,10 @@ fn lod_camera() -> Camera {
 /// included, is drawn as the level chosen here, as a game without the
 /// meshlet path draws it.
 pub(super) fn lod_levels(g: &mut GfxScene) -> Result<(), String> {
-    let root = crate::cooked::depth_render_scenes::cooked()?;
+    let root = crate::stage::models::cooked_pine()?;
     let bundle = Bundle::open(&root.join("cooked")).map_err(|e| e.to_string())?;
     let (model, textures) = bundle
-        .load_model_with_textures(crate::cooked::depth_render_scenes::PINE)
+        .load_model_with_textures(crate::stage::models::PINE)
         .map_err(|e| e.to_string())?;
     use crate::stage::kit;
     let mut scene = RenderScene::new();
@@ -85,11 +85,7 @@ pub(super) fn lod_levels(g: &mut GfxScene) -> Result<(), String> {
     scene.add_instance(wall, stone, Mat4::IDENTITY);
     let pine = kit::prop(&mut scene, "pine");
     for k in 0..260i32 {
-        let h = |i: i32| {
-            let mut v = (k as u32).wrapping_mul(0x8da6_b343) ^ (i as u32).wrapping_mul(0xd816_3841);
-            v = (v ^ (v >> 13)).wrapping_mul(0x85eb_ca6b);
-            ((v ^ (v >> 16)) & 0xffff) as f32 / 65536.0
-        };
+        let h = |i: i32| crate::stage::textures::hash2(k, i, 0);
         let (x, z) = (-200.0 + 400.0 * h(1), -182.0 - 60.0 * h(2));
         if x.abs() < 3.0 {
             continue;
@@ -122,11 +118,7 @@ pub(super) fn lod_levels(g: &mut GfxScene) -> Result<(), String> {
     }
     let boulder = kit::prop(&mut scene, "boulder");
     for k in 0..30u32 {
-        let h = |i: u32| {
-            let mut v = k.wrapping_mul(0x27d4_eb2d) ^ i.wrapping_mul(0x1656_67b1);
-            v = (v ^ (v >> 15)).wrapping_mul(0x85eb_ca6b);
-            ((v ^ (v >> 16)) & 0xffff) as f32 / 65536.0
-        };
+        let h = |i: u32| crate::stage::textures::hash01(k, i);
         let side = if h(1) < 0.5 { -1.0 } else { 1.0 };
         let (x, z) = (
             side * (5.6 + 2.4 * h(2)),
@@ -148,7 +140,7 @@ pub(super) fn lod_levels(g: &mut GfxScene) -> Result<(), String> {
     kit::prop(&mut scene, "arch").place(&mut scene, Vec3::new(0.0, -0.1, -175.6), 0.0, 6.5);
     kit::hills(&mut scene, None);
     // Afternoon: the sun behind the left shoulder.
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(-0.4, 0.7, 0.5));
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(-0.4, 0.7, 0.5));
     scene.lighting.light.cast_shadows = true;
     // Every copy through the level chosen below ([`lod_levels`]).
     scene.objects.meshlets = false;

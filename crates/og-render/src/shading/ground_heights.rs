@@ -15,7 +15,6 @@
 
 use glam::{Mat4, Vec3, Vec4};
 
-use crate::ShadowMap;
 use crate::deferred::{self, Deferred, Sampled};
 use std::sync::Mutex;
 
@@ -56,10 +55,11 @@ pub(crate) struct GroundCatcher {
     pub(crate) maps: Option<GroundMaps>,
 }
 
-/// The ground's maps: the heights (drawn by the casters), its uniform,
-/// the openness baked from them, and the groups that read them.
+/// The ground's maps: the heights (the casters' depth, drawn by the shadow
+/// casters as a shadow view is; read back as unfilterable floats), its
+/// uniform, the openness baked from them, and the groups that read them.
 pub(crate) struct GroundMaps {
-    pub(crate) heights: ShadowMap,
+    pub(crate) heights: wgpu::TextureView,
     uniform: wgpu::Buffer,
     open: wgpu::TextureView,
     bake_group: wgpu::BindGroup,
@@ -178,16 +178,15 @@ impl GroundCatcher {
         if self.maps.is_some() || !wanted(scene) {
             return;
         }
-        let heights = ShadowMap::new(
+        let heights = crate::gpu::texture::target_texture(
             device,
             "ground heights",
             GROUND_SIZE,
-            1,
-            wgpu::TextureFormat::R32Float,
-            // Its one layer is bound as a 2D texture (the bake reads it).
-            wgpu::TextureViewDimension::D2,
-            false,
-        );
+            GROUND_SIZE,
+            crate::SHADOW_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        )
+        .create_view(&Default::default());
         let uniform = crate::traffic::create_buffer(
             device,
             &wgpu::BufferDescriptor {
@@ -220,7 +219,7 @@ impl GroundCatcher {
             "ground open",
             &self.bake_layout,
             &[
-                wgpu::BindingResource::TextureView(&heights.layers[0]),
+                wgpu::BindingResource::TextureView(&heights),
                 uniform.as_entire_binding(),
             ],
         );

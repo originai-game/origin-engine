@@ -1,8 +1,9 @@
 //! Baked light: og-bake's lightmaps and light volume in a cellar.
 
-use crate::light_scenes::{dark, glow, matte, put, quad, transformed};
 use crate::registry::GfxScene;
 use crate::stage::kit;
+use crate::stage::light::dark;
+use crate::stage::mesh::{glow, matte, put, quad, transformed};
 use glam::{Mat4, Quat, Vec3};
 use og_render::{
     Camera, ColorSpace, LightDesc, LightKind, MeshData, Mips, RenderScene, StandardMaterial,

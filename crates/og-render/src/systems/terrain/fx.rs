@@ -2,8 +2,12 @@
 //! effects uniform, the screen AO, the decals' atlas, sampler, records and
 //! clusters), then the trample map its lying snow and sand keep tracks by,
 //! read-only storage (the stage's sixteen texture slots are taken), and
-//! the map's grid.
+//! the map's grid; then the cover field (cover/field.rs, read-only
+//! storage likewise) at [`COVER_BINDING`].
 use crate::frame::fx::FxUniform;
+
+/// The cover field's first binding in the group (its view, then its texels).
+pub(crate) const COVER_BINDING: u32 = 9;
 
 pub(crate) struct TerrainFx {
     pub layout: wgpu::BindGroupLayout,
@@ -11,7 +15,7 @@ pub(crate) struct TerrainFx {
     /// clusters or screen AO (planar reflections, render-to-texture views,
     /// reflection probes): the main camera's, unclustered, without AO.
     unclustered: wgpu::Buffer,
-    /// `trample_grid` in terrain_lit.wgsl (`Trample::grid`).
+    /// `trample_grid` in terrain_weather.wgsl (`Trample::grid`).
     trample: wgpu::Buffer,
     groups: Option<[wgpu::BindGroup; 2]>,
 }
@@ -27,6 +31,7 @@ pub(crate) struct TerrainFxBinds<'a> {
     pub sampler: &'a wgpu::Sampler,
     pub records: &'a crate::decals::DecalBuffers,
     pub trample: &'a wgpu::TextureView,
+    pub cover: &'a crate::systems::cover::field::CoverField,
 }
 
 impl TerrainFx {
@@ -43,6 +48,10 @@ impl TerrainFx {
             count: None,
         });
         entries.push(crate::uniform_entry(8, wgpu::ShaderStages::FRAGMENT));
+        entries.extend(crate::systems::cover::field::reader_layout_entries(
+            COVER_BINDING,
+            wgpu::ShaderStages::FRAGMENT,
+        ));
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("terrain effects"),
             entries: &entries,
@@ -111,6 +120,7 @@ impl TerrainFx {
                 binding: 8,
                 resource: self.trample.as_entire_binding(),
             });
+            entries.extend(b.cover.reader_entries(COVER_BINDING));
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(label),
                 layout: &self.layout,

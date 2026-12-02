@@ -32,9 +32,12 @@ pub const ATLAS_TILE: u32 = 256;
 /// The atlas's side in texels.
 pub const ATLAS_TEXELS: u32 = ATLAS_TILES * ATLAS_TILE;
 /// Tiles for near cards (the atlas's first three rows) and far cards (its
-/// last row).
+/// last row but one tile), and that tile: the leaves' own texture (a
+/// tuft's needles, else opaque white), so the full level's leaves read the
+/// same atlas and one material draws every level.
 const NEAR_TEMPLATES: usize = 12;
-const FAR_TEMPLATES: usize = 4;
+const FAR_TEMPLATES: usize = 3;
+const OWN_TILE: usize = 15;
 /// Samples along each side of a texel.
 const SUPER: usize = 3;
 /// The tile's margin in texels, so filtering never reads a neighbour.
@@ -72,6 +75,8 @@ pub(super) struct Cards {
     pub near: PlantMesh,
     pub far: PlantMesh,
     pub atlas: Vec<u8>,
+    /// Where the leaves' own texture lies in the atlas: (u0, v0, u1, v1).
+    pub own: [f32; 4],
 }
 
 /// A crown's cards (see the module's doc), from its skeleton and its full
@@ -136,11 +141,46 @@ pub(super) fn cards(
             &mut atlas,
         ));
     }
+    let own = own_tile(cut.as_ref(), &mut atlas);
     Some(Cards {
         near: emit(&near, &near_t, &near_tiles, sk, env),
         far: emit(&far, &far_t, &far_tiles, sk, env),
         atlas,
+        own,
     })
+}
+
+/// Writes the leaves' own texture into [`OWN_TILE`]: `cut` resampled
+/// (nearest), else opaque white; answers its rectangle, half a texel in.
+fn own_tile(cut: Option<&Cut>, atlas: &mut [u8]) -> [f32; 4] {
+    let tile = ATLAS_TILE as usize;
+    let side = ATLAS_TEXELS as usize;
+    let (col, row) = (
+        OWN_TILE % ATLAS_TILES as usize,
+        OWN_TILE / ATLAS_TILES as usize,
+    );
+    for y in 0..tile {
+        for x in 0..tile {
+            let at = ((row * tile + y) * side + col * tile + x) * 4;
+            let texel: [u8; 4] = match cut {
+                Some(c) => {
+                    let (sx, sy) = (x * c.side / tile, y * c.side / tile);
+                    let i = (sy * c.side + sx) * 4;
+                    [c.rgba[i], c.rgba[i + 1], c.rgba[i + 2], c.rgba[i + 3]]
+                }
+                None => [255; 4],
+            };
+            atlas[at..at + 4].copy_from_slice(&texel);
+        }
+    }
+    let t = ATLAS_TEXELS as f32;
+    let (u0, v0) = ((col * tile) as f32 + 0.5, (row * tile) as f32 + 0.5);
+    [
+        u0 / t,
+        v0 / t,
+        (u0 + tile as f32 - 1.0) / t,
+        (v0 + tile as f32 - 1.0) / t,
+    ]
 }
 
 /// The card of the leaves `g`.
@@ -225,7 +265,7 @@ fn templates(cs: &[Cluster], k: usize) -> Vec<usize> {
 }
 
 /// A baked template's tile: its texel rectangle in the atlas (u0, v0, u1,
-/// v1 as shares of it) and its mean colour as stored over as it is.
+/// v1 as shares of it) and the colour its mean leaf is stored as.
 struct Tile {
     uv: [f64; 4],
     /// The stored colour of the template's mean leaf: a card tinted by its

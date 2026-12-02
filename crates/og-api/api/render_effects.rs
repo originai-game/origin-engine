@@ -501,12 +501,12 @@ pub struct PostEffects {
     /// Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On by default in 3D; an authored false turns it off, and a look keeps it unless the look names it.
     pub ssr: bool,
     /// How far a reflected ray marches, in world units; the last fifth fades into the probes'. The march's cost is set by ssrSteps, not by the distance.
-    #[og::default(100)]
+    #[og::default(1000)]
     #[og::min(0)]
     #[og::unit(m)]
     #[og::tunable]
     pub ssrMaxDistance: f32,
-    /// How far behind the depth buffer a surface is taken to extend: a ray passing behind a surface by less than this hits it.
+    /// How far behind the depth buffer a surface is taken to extend: a ray passing behind a surface by less than this, and 2 % of the surface's depth on top, hits it.
     #[og::default(0.3)]
     #[og::min(0)]
     #[og::unit(m)]

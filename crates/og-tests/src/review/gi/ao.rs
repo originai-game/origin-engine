@@ -4,7 +4,7 @@
 use crate::registry::GfxScene;
 use crate::stage::kit;
 use glam::{Mat4, Vec2, Vec3};
-use og_render::{AmbientOcclusion, AoMethod, Camera, Material, RenderScene, Water};
+use og_render::{AmbientOcclusion, AoMethod, Camera, Material, RenderScene};
 
 /// Ambient occlusion (the default method, GTAO), its occlusion on the
 /// direct and local light too (`AmbientOcclusion::direct` 1): a corner of
@@ -29,17 +29,12 @@ pub(super) fn gi_ao(g: &mut GfxScene) -> Result<(), String> {
     });
     let yard = scene.add_mesh(kit::slab(Vec2::splat(-40.0), Vec2::splat(40.0), 0.0, 2.0));
     scene.add_instance(yard, flags, Mat4::IDENTITY);
-    let grass = kit::surface_tinted(&mut scene, "grass", [0.86, 1.0, 0.72]);
-    for (min, max) in [
-        (Vec2::new(-260.0, -260.0), Vec2::new(-40.0, 260.0)),
-        (Vec2::new(40.0, -260.0), Vec2::new(260.0, 260.0)),
-        (Vec2::new(-40.0, -260.0), Vec2::new(40.0, -40.0)),
-        (Vec2::new(-40.0, 40.0), Vec2::new(40.0, 260.0)),
-    ] {
-        let m = scene.add_mesh(kit::slab(min, max, 0.0, 7.0));
-        scene.add_instance(m, grass, Mat4::IDENTITY);
-    }
-    kit::hills(&mut scene, None);
+    crate::stage::ground::meadow(
+        &mut scene,
+        Some([Vec2::new(-40.0, -40.0), Vec2::new(40.0, 40.0)]),
+        0.0,
+        None,
+    );
     let stone = kit::surface_tinted(&mut scene, "stone", [0.95, 0.9, 0.84]);
     let limewash = kit::plaster(&mut scene, [0.5, 0.47, 0.41]);
     let block = |s: &mut RenderScene, min: Vec3, max: Vec3, material| {
@@ -126,7 +121,7 @@ pub(super) fn gi_ao(g: &mut GfxScene) -> Result<(), String> {
     kit::prop(&mut scene, "column_broken").place(&mut scene, Vec3::new(0.6, 0.0, 0.2), 0.8, 1.3);
     kit::boulder(&mut scene).place(&mut scene, Vec3::new(-3.0, -0.15, 0.9), 2.0, 0.8);
     // The sun behind the back wall: its shadow covers the corner.
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(0.5, 0.75, -0.45));
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(0.5, 0.75, -0.45));
     scene.look.post.ao = Some(AmbientOcclusion {
         direct: 1.0,
         ..Default::default()
@@ -193,17 +188,12 @@ pub(super) fn gi_ao_screen(g: &mut GfxScene) -> Result<(), String> {
         let m = scene.add_mesh(kit::slab(min, max, 1.4, 2.0));
         scene.add_instance(m, setts, Mat4::IDENTITY);
     }
-    let grass = kit::surface_tinted(&mut scene, "grass", [0.86, 1.0, 0.72]);
-    for (min, max) in [
-        (Vec2::new(-260.0, -260.0), Vec2::new(-30.0, 260.0)),
-        (Vec2::new(30.0, -260.0), Vec2::new(260.0, 260.0)),
-        (Vec2::new(-30.0, -260.0), Vec2::new(30.0, -30.0)),
-        (Vec2::new(-30.0, 30.0), Vec2::new(30.0, 260.0)),
-    ] {
-        let m = scene.add_mesh(kit::slab(min, max, 1.4, 7.0));
-        scene.add_instance(m, grass, Mat4::IDENTITY);
-    }
-    kit::hills(&mut scene, None);
+    crate::stage::ground::meadow(
+        &mut scene,
+        Some([Vec2::new(-30.0, -30.0), Vec2::new(30.0, 30.0)]),
+        1.4,
+        None,
+    );
     // The column standing in the water and the block sunk beside it.
     let column = kit::prop(&mut scene, "column");
     column.place(&mut scene, POOL_POST - Vec3::Y * 1.5, 0.3, 3.0);
@@ -235,15 +225,11 @@ pub(super) fn gi_ao_screen(g: &mut GfxScene) -> Result<(), String> {
         house.place(&mut scene, Vec3::new(x, 1.4, z), turn, 9.0);
     }
     let sun = Vec3::new(0.4, 0.8, 0.6);
-    crate::sky_scenes::physical_light_under(&mut scene, sun);
-    scene.world.water.push(Water {
-        transform: Mat4::from_translation(Vec3::new(0.0, POOL_LEVEL, 0.0)),
-        size: Vec2::splat(8.0),
-        segments: 1,
-        foam_width: 0.0,
-        wave_strength: 0.0,
-        ..Default::default()
-    });
+    crate::stage::light::physical_light_under(&mut scene, sun);
+    scene.world.water.push(crate::review::water::forms::lake(
+        Vec3::new(0.0, POOL_LEVEL, 0.0),
+        Vec2::splat(8.0),
+    ));
     scene.look.post.ao = Some(AmbientOcclusion {
         method: AoMethod::Screen,
         direct: 1.0,

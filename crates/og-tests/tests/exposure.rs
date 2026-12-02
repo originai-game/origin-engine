@@ -5,17 +5,18 @@
 //! settles on the metered exposure.
 
 use og_render::{Exposure, RenderScene, RenderTarget, Renderer, RendererState, RgbaImage};
+use og_tests::contract::exposure::dim_light;
 use og_tests::registry;
 
 /// The dusk scene lit `brightness` times, adapting at 1 EV/s up, 2 down.
 fn scene(brightness: f32) -> RenderScene {
-    let mut s = og_tests::scenes::dim_scene(1.0);
+    let mut s = og_tests::contract::exposure::dim_scene();
     // Each frame is the exposure's alone: nothing carries an earlier
     // frame's light into it (GI, reflections; TAA is off in `renderer`).
     s.look.post.gi = None;
     s.look.post.gi_probes = None;
     s.look.post.ssr = None;
-    light(&mut s, brightness);
+    dim_light(&mut s, brightness);
     s.frame.camera.exposure = Exposure::Auto {
         compensation: 0.0,
         min_ev: -10.0,
@@ -24,13 +25,6 @@ fn scene(brightness: f32) -> RenderScene {
         adapt_speed_down: 2.0,
     };
     s
-}
-
-fn light(s: &mut RenderScene, brightness: f32) {
-    s.lighting.light.intensity = 0.15 * brightness;
-    s.lighting.environment.intensity = 0.03 * brightness;
-    s.lighting.environment.background =
-        og_render::Background::Color(glam::Vec3::new(0.01, 0.012, 0.02) * brightness);
 }
 
 /// The scene is 16x bright before tick 30, then dim: the view darkens by
@@ -43,7 +37,7 @@ fn brightness_at(tick: u64) -> f32 {
 /// Renders ticks `from..=to` (60 per second) and reads back the last.
 fn run(r: &mut Renderer, s: &mut RenderScene, from: u64, to: u64) -> RgbaImage {
     for tick in from..=to {
-        light(s, brightness_at(tick));
+        dim_light(s, brightness_at(tick));
         s.frame.tick = tick;
         s.frame.tick_rate = 60.0;
         r.render(s, &RenderTarget::Offscreen).expect("render");

@@ -98,7 +98,7 @@ pub(crate) enum Oit {
 }
 
 impl Oit {
-    /// Whether its passes bind the arena (the frame group's binding 13).
+    /// Whether its passes bind the arena (the frame group's binding 14).
     pub fn arena(self) -> bool {
         self != Oit::Weighted
     }
@@ -234,12 +234,15 @@ pub(crate) fn pipeline(
     )
 }
 
-/// The arena's entry in the linked-list frame group: right after the
-/// frame group's own `frame` entries (`frame.wgsl`, bindings 0 to 12, so
-/// 13), as the bind group appends it (frame_binds.rs).
-pub(crate) fn arena_layout_entry(frame: usize) -> wgpu::BindGroupLayoutEntry {
+/// The arena's binding in the linked-list frame group (oit_arena.wgsl):
+/// past the frame group's own (`frame.wgsl`, bindings 0 to 13), as the
+/// bind group appends it (frame_binds.rs).
+pub(crate) const ARENA_BINDING: u32 = 14;
+
+/// The arena's entry in the linked-list frame group ([`ARENA_BINDING`]).
+pub(crate) fn arena_layout_entry() -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
-        binding: frame as u32,
+        binding: ARENA_BINDING,
         visibility: wgpu::ShaderStages::FRAGMENT,
         ty: wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Storage { read_only: false },
@@ -585,7 +588,7 @@ pub(crate) struct OitState {
     pub layers: u32,
     /// The device's arena budget ([`arena_budget`]).
     pub budget: u64,
-    /// The frame group with binding 13, the arena (the linked lists, and
+    /// The frame group with binding 14, the arena (the linked lists, and
     /// the weighted mode's front layer), where the device writes storage
     /// from fragment shaders.
     pub frame_list_layout: Option<wgpu::BindGroupLayout>,
@@ -617,7 +620,7 @@ impl OitState {
         };
         let frame_list_layout = supports_lists(flags, limits).then(|| {
             let mut entries = frame_entries.to_vec();
-            entries.push(arena_layout_entry(frame_entries.len()));
+            entries.push(arena_layout_entry());
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("frame (oit arena)"),
                 entries: &entries,

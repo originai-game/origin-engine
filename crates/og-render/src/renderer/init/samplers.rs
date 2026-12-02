@@ -19,8 +19,7 @@ pub(super) struct SamplersAndShadowMapsOutputs {
     pub sprite_sampler: wgpu::Sampler,
     pub trilinear_sampler: wgpu::Sampler,
     pub sprite_sampler_nearest: wgpu::Sampler,
-    pub cascade_map: ShadowMap,
-    pub local_map: ShadowMap,
+    pub shadow_atlas: ShadowAtlas,
 }
 
 impl Renderer {
@@ -72,40 +71,22 @@ impl Renderer {
             mipmap_filter: wgpu::MipmapFilterMode::Nearest,
             ..Default::default()
         });
-        // The default quality's cascades; a frame that asks another count
-        // makes the array again (`fit_shelter_layer`).
-        let cascade_map = ShadowMap::new(
+        // The default quality's cascades and room for two point lights'
+        // views; a frame that asks for more makes it again
+        // (`fit_shadow_atlas`).
+        let shadow_atlas = ShadowAtlas::new(
             device,
-            "cascades",
             shadow_size,
             cascades.min(crate::RenderQuality::default().shadow_cascades),
-            wgpu::TextureFormat::R32Float,
-            wgpu::TextureViewDimension::D2Array,
-            true,
-        );
-        // Twelve layers to begin with; a frame that needs more grows it
-        // (`grow_local_shadows`).
-        let local_map = ShadowMap::new(
-            device,
-            "local shadows",
-            LOCAL_SHADOW_SIZE,
-            shadows::INITIAL_LOCAL_LAYERS
-                .min(shadows::capacity(
-                    info.shadowed_lights as usize,
-                    info.point_shadows,
-                ))
-                .max(1) as u32,
-            LOCAL_SHADOW_FORMAT,
-            wgpu::TextureViewDimension::D2Array,
             false,
+            12,
         );
         SamplersAndShadowMapsOutputs {
             material_sampler,
             sprite_sampler,
             trilinear_sampler,
             sprite_sampler_nearest,
-            cascade_map,
-            local_map,
+            shadow_atlas,
         }
     }
 }

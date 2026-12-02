@@ -21,14 +21,15 @@ fn off_sun(r: vec3<f32>, mip: f32) -> vec3<f32> {
   return l * cos(edge) + t * sin(edge);
 }
 
-// The environment along `r` from `p` for a surface of `rough`, as bright as the sky is drawn (the reflection maps
-// times the environment's intensity, without the twilight's adaptation, which lifts surfaces' light but not the sky
-// they mirror: body.look.z), relit and occluded as every surface's reflection.
-fn water_environment(r: vec3<f32>, p: vec3<f32>, rough: f32, at: ShadeAt, gi: GiSample) -> vec3<f32> {
+// The environment along `r` from `p` for a surface of `rough`, as bright as the sky is drawn (the reflection atlas:
+// the probes holding `p` and the sky, without the twilight's adaptation, which lifts surfaces' light but not the sky
+// they mirror: body.look.z). Not occluded by the probe GI's harmonics as the lit surfaces' reflections are
+// (surface_shade.wgsl `surface_reflection`): their second order cannot tell the horizon from the water under it,
+// where nothing they trace stands, and the water mirrors mostly the low sky; a body under a roof mirrors the probes.
+fn water_environment(r: vec3<f32>, p: vec3<f32>, rough: f32) -> vec3<f32> {
   let mip = prefilter_lod(rough);
-  let rr = off_sun(r, mip);
-  let drawn = frame.params.x * water.body.look.z;
-  return surface_reflected(reflected_light(rr, p, mip) * drawn, at, rr, rough, gi);
+  let o = reflection_at(off_sun(r, mip), p, mip);
+  return (o.probes + o.sky) * water.body.look.z;
 }
 
 // The scene mirrored in this surface by the planar reflection pass (its frame flipped left to right), read where the
@@ -40,21 +41,67 @@ fn water_planar(uv: vec2<f32>, tilt: vec2<f32>, dist: f32) -> vec3<f32> {
   return textureSampleLevel(reflection_tex, water_clamp, puv, 0.0).rgb;
 }
 
-// The light reflected along `r` (after the visible facets' tilt) where the slopes along the view spread by `sigma`:
-// above the horizon the environment (with the screen's reflections where traced); a ray under it meets the back of
-// a wave nearby, whose light is the water's own (`deep`, what the body sends up with no floor under it) and the sky
-// it mirrors in turn at the steeper angle of that face (Fresnel at the ray's incidence on a facet turned to it,
-// about its depression plus the slopes' spread). The two are mixed over the share of the lobe under the horizon.
+// The standard normal's density and distribution (Abramowitz and Stegun 7.1.26 for erf, within 1.5e-7).
+fn std_normal_pdf(x: f32) -> f32 {
+  return 0.39894228 * exp(-0.5 * x * x);
+}
+
+fn std_normal_cdf(x: f32) -> f32 {
+  let z = abs(x) * 0.70710678;
+  let t = 1.0 / (1.0 + 0.3275911 * z);
+  let erf = 1.0 - t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))))
+    * exp(-z * z);
+  return 0.5 + 0.5 * sign(x) * erf;
+}
+
+// The share of the facets the eye sees at elevation `a` over the mean surface (sin of it) whose reflection runs
+// under the horizon, their slopes along the view Gaussian of deviation `sigma`. A facet tilted by s along the view
+// is seen where a + s > 0, in proportion to its projected area a + s, and mirrors the view to elevation a + 2s: under
+// the horizon for -a < s < -a/2. So no facet seen at grazing (a → 0) sends its ray down, and a steep view none
+// either; the share peaks, at a few per cent, where the view's elevation is about the slopes' spread.
+fn under_horizon(a: f32, sigma: f32) -> f32 {
+  let sg = max(sigma, 1e-4);
+  let lo = -a / sg;
+  let hi = -0.5 * a / sg;
+  let part = a * (std_normal_cdf(hi) - std_normal_cdf(lo)) + sg * (std_normal_pdf(lo) - std_normal_pdf(hi));
+  let all = a * (1.0 - std_normal_cdf(lo)) + sg * std_normal_pdf(lo);
+  return clamp(part / max(all, 1e-6), 0.0, 1.0);
+}
+
+// The sky the visible facets mirror about `r` for a surface of `rough` whose slopes along the view spread by `sigma`:
+// their reflections spread twice as far in elevation as the slopes, but none of the facets the eye sees sends its ray
+// under the horizon (those are `under_horizon`'s), so the lobe is read above it in three taps along the elevation
+// (the middle one and one either side, a binomial filter), each at most of roughness 0.25. A single read prefiltered
+// over the whole lobe would average the ground under the horizon into a grazing view's mirror and darken the far
+// water against the sky over it.
+fn water_sky(r: vec3<f32>, p: vec3<f32>, rough: f32, sigma: f32) -> vec3<f32> {
+  let h = normalize(vec2<f32>(r.x, r.z) + vec2<f32>(1e-5, 0.0));
+  let el = asin(clamp(r.y, -1.0, 1.0));
+  let spread = 1.6 * sigma;
+  let sharp = min(rough, 0.25);
+  var sum = vec3<f32>(0.0);
+  for (var k = -1; k <= 1; k++) {
+    let e = clamp(el + f32(k) * spread, 0.02, 1.55);
+    let d = vec3<f32>(h.x * cos(e), sin(e), h.y * cos(e));
+    sum += water_environment(d, p, sharp) * select(0.25, 0.5, k == 0);
+  }
+  return sum;
+}
+
+// The light reflected along `r` (the visible facets' mean reflection) where the slopes along the view spread by
+// `sigma`: the environment above the horizon (with the screen's reflections where traced), and for the share of the
+// facets that mirror the view under it (`under_horizon`), the back of a wave nearby: its own light (`deep`, what the
+// body sends up with no floor under it) and the sky it mirrors in turn at the steeper angle of that face (Fresnel at
+// the ray's incidence on a facet turned to it, about its depression plus the slopes' spread).
 fn water_reflected(
-  r: vec3<f32>, p: vec3<f32>, rough: f32, sigma: f32, deep: vec3<f32>, at: ShadeAt, gi: GiSample, frag: vec2<f32>,
+  r: vec3<f32>, p: vec3<f32>, rough: f32, sigma: f32, deep: vec3<f32>, at: ShadeAt, frag: vec2<f32>,
 ) -> vec3<f32> {
-  let w = 2.0 * sigma + 0.02;
-  let above = normalize(vec3<f32>(r.x, max(r.y, 0.0), r.z) + vec3<f32>(0.0, 1e-4, 0.0));
-  var sky = water_environment(above, p, rough, at, gi);
+  var sky = water_sky(r, p, rough, sigma);
   if (water.body.look.y > 0.5) { sky = ssr_reflected(sky, p, frag); }
-  if (r.y >= w) { return sky; }
+  let share = under_horizon(max(dot(at.n, at.v), 0.0), sigma);
+  if (share <= 1e-4) { return sky; }
   let up = normalize(vec3<f32>(r.x, abs(r.y), r.z));
   let back = water_fresnel(clamp(-r.y + 2.0 * sigma, 0.05, 1.0), 0.0);
-  let under = (1.0 - back) * deep + back * water_environment(up, p, rough, at, gi);
-  return mix(under, sky, smoothstep(-w, w, r.y));
+  let under = (1.0 - back) * deep + back * water_environment(up, p, rough);
+  return mix(sky, under, share);
 }

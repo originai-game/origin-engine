@@ -1,9 +1,9 @@
 //! The aurora over the colonnade on a clear moonless night under the
 //! physical sky: a substorm's breakup, and two quiet arcs.
 
-use crate::atmo_scenes::{colonnade, colonnade_camera};
 use crate::registry::GfxScene;
-use crate::sky_scenes::physical_look;
+use crate::stage::colonnade::{colonnade, colonnade_camera};
+use crate::stage::light::physical_look;
 use glam::Vec3;
 use og_render::{Aurora, PhysicalAtmosphere, RenderScene, day_night};
 

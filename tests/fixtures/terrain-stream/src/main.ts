@@ -63,7 +63,9 @@ export default og.game({
     const entity = must(world.spawn({ name: "terrain", position: { x: 3000, y: 0, z: 0 } }));
     world.insert(entity, og.Terrain, { data: info.data });
     // The terrain's stream and pools, from its water stage.
-    world.insert(must(world.spawn({ name: "water" })), og.Water, { terrain: entity });
+    const waters = must(world.spawn({ name: "water" }));
+    world.insert(waters, og.Water, {});
+    world.insert(waters, og.TerrainWater, { terrain: entity });
     // The path's bridges, laid by the terrain's roads stage.
     must(world.instantiate(must(og.load.scene(world, "base/scatter/path")), { position: { x: 3000, y: 0, z: 0 } }));
     // The sky by scattering: below the horizon, past the valley's edge, it

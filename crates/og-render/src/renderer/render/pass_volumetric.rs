@@ -76,18 +76,18 @@ impl Pass for VolumetricPass {
 
     fn encode<'f>(st: &Self::State, _: &(), _: FramePass, cx: &mut EncodeCx<'_, 'f>) {
         let r = cx.ctx.r;
-        let ibl = r.lights.ibl.views();
         st.encode_froxels(
             &r.device,
             cx.encoder,
             &r.lights.frame_buffer,
-            &r.shadows.cascade_map.array_view,
-            &r.shadows.local_map.array_view,
+            (
+                &r.shadows.atlas.array_view,
+                &r.shadows.compare,
+                &r.shadows.cookies.view,
+            ),
             &r.lights.light_tables,
             &crate::volumetric::FroxelAmbient {
-                irradiance: &ibl.irradiance,
-                prefiltered: &ibl.prefiltered,
-                sampler: &ibl.sampler,
+                sampler: &r.lights.ibl.views().sampler,
                 probes: &r.lights.lightmaps.probe_buffer,
             },
             (&r.lights.caustic_grid, &r.sky.cloud_shadow.view),

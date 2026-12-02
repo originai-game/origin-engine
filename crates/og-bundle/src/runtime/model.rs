@@ -1143,18 +1143,10 @@ impl CookedModel {
                 drawn.iter().map(|&i| p.vertices[i as usize].position[1])
             })
             .fold(f32::MIN, f32::max);
-        let any_leaves = foliage().any(|(_, f)| f.1);
-        let (lo, hi) = foliage()
-            .filter(|(_, f)| f.1 || !any_leaves)
-            .flat_map(|(_, f)| {
-                f.0.iter()
-                    .map(|v| Vec3::new(v.leaf[0], v.leaf[1], v.leaf[2]))
-            })
-            .fold(
-                (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
-                |(lo, hi), a| (lo.min(a), hi.max(a)),
-            );
-        let center = (lo + hi) * 0.5;
+        let center = og_render_data::meshlet::canopy_center(foliage().flat_map(|(_, f)| {
+            f.0.iter()
+                .map(move |v| (f.1, Vec3::new(v.leaf[0], v.leaf[1], v.leaf[2])))
+        }));
         // The crown: the box of the leaf cards' full meshes about the
         // canopy centre, as an ellipsoid, and their one-sided area in it,
         // each card's as much as its material covers (a needle texture's

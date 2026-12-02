@@ -11,7 +11,9 @@
 
 #[cfg(target_arch = "wasm32")]
 mod web {
-    use og_render::{Backend, RenderTarget, Renderer};
+    use og_render::{Backend, RenderDesc, RenderTarget, Renderer};
+    use og_tests::contract::scatter::ScatterCheck;
+    use og_tests::contract::taau::{TAAU_CASES, TAAU_FRAMES};
     use og_tests::registry::{self, GfxScene};
     use std::cell::{Cell, RefCell};
     use wasm_bindgen::prelude::*;
@@ -63,71 +65,14 @@ mod web {
         serde_json::Value::from(all).to_string()
     }
 
-    /// Every visible scattered cube must reach the rendered image, not
-    /// just the cull's counters. A browser scan once counted correctly but
-    /// wrote copies at corrupt offsets, leaving holes in the drawn grass.
+    /// Every visible scattered copy must reach the rendered image, not
+    /// just the cull's counters (`og_tests::contract::scatter`).
     #[wasm_bindgen]
     pub async fn og_gfx_check_scatter() -> Result<u32, JsValue> {
-        use og_render::{
-            Antialias, Background, Camera, Exposure, Material, Projection, RenderDesc, RenderScene,
-            Terrain, TerrainData, TerrainScatter, Tonemap, shapes,
-        };
-        let mut scene = RenderScene::new();
-        let data = TerrainData::flat([32.0; 2].into(), 33, 33);
-        let ground = scene.add_terrain(data.clone());
-        scene.world.terrains.push(Terrain {
-            cast_shadows: false,
-            ..Terrain::new(ground)
-        });
-        let cube = scene.add_mesh(shapes::cuboid([1.0; 3].into()));
-        let red = scene.add_material(Material {
-            base_color: [0.0, 0.0, 0.0, 1.0],
-            emissive: [8.0, 0.0, 0.0],
-            ..Default::default()
-        });
-        let scatter = TerrainScatter {
-            density: 0.3,
-            distance: 100.0,
-            fade: 0.0,
-            scale: [0.75; 2],
-            seed: 5,
-            gpu: false,
-            ..Default::default()
-        };
-        scene.world.scatters.push(og_render::ScatterDraw {
-            id: 0,
-            terrain: 0,
-            mesh: cube,
-            material: red,
-            scatter,
-            cast_shadows: false,
-            impostor: None,
-            impostor_distance: 0.0,
-            with: None,
-            lods: [None; 2],
-            lod_materials: [None; 2],
-            instances: None,
-        });
-        scene.frame.camera = Camera {
-            position: [0.0, 60.0, 0.0].into(),
-            target: [0.0; 3].into(),
-            up: [0.0, 0.0, -1.0].into(),
-            projection: Projection::Orthographic { height: 40.0 },
-            exposure: Exposure::linear(1.0),
-            ..Default::default()
-        };
-        scene.lighting.environment.background = Background::Color([0.0; 3].into());
-        scene.lighting.light.cast_shadows = false;
-        scene.look.post.tonemap = Tonemap::None;
-        scene.atmosphere.fog = None;
-        let expected =
-            scene.world.terrains[0].scatter(&data, &scatter, scene.frame.camera.position);
+        let check = ScatterCheck::new();
         let mut renderer = Renderer::new(&RenderDesc {
-            width: 256,
-            height: 256,
             backend: Backend::WebGpu,
-            antialias: Antialias::Off,
-            ..registry::default_desc()
+            ..ScatterCheck::desc()
         })
         .await
         .map_err(err)?;
@@ -137,180 +82,33 @@ mod web {
                 web_sys::console::error_1(&e.to_string().into())
             }));
         renderer
-            .render(&scene, &RenderTarget::Offscreen)
+            .render(&check.scene, &RenderTarget::Offscreen)
             .map_err(err)?;
         tick().await?;
         renderer
-            .render(&scene, &RenderTarget::Offscreen)
+            .render(&check.scene, &RenderTarget::Offscreen)
             .map_err(err)?;
         // Background pipelines are released after the second frame.
         // Wait for compilation, not for an image assertion to pass.
-        for _ in 0..10_000 {
-            let pipelines = og_render::pipeline_stats();
-            if pipelines.requested == pipelines.settled {
-                break;
-            }
-            tick().await?;
-        }
-        let pipelines = og_render::pipeline_stats();
-        if pipelines.requested != pipelines.settled {
-            return Err(err("scatter pipelines did not finish compiling"));
-        }
+        settle("scatter").await?;
         renderer
-            .render(&scene, &RenderTarget::Offscreen)
+            .render(&check.scene, &RenderTarget::Offscreen)
             .map_err(err)?;
-        let mut request = renderer.begin_capture().map_err(err)?;
-        for _ in 0..10_000 {
-            if let Some(image) = request.try_finish(&renderer).map_err(err)? {
-                let missing = expected
-                    .iter()
-                    .filter(|(_, transform)| {
-                        let p = transform.w_axis;
-                        let x = (128.0 + p.x * 256.0 / 40.0).floor() as usize;
-                        let y = (128.0 + p.z * 256.0 / 40.0).floor() as usize;
-                        let pixel = &image.pixels[(y * 256 + x) * 4..][..4];
-                        pixel[0] < 200 || u16::from(pixel[0]) < 2 * u16::from(pixel[1])
-                    })
-                    .count();
-                if missing != 0 || expected.len() < 128 {
-                    return Err(err(format!(
-                        "scatter lost {missing} of {} visible copies",
-                        expected.len()
-                    )));
-                }
-                return Ok(expected.len() as u32);
-            }
-            tick().await?;
-        }
-        Err(err("scatter capture did not land in 10000 polls"))
+        let image = capture(&renderer, "scatter").await?;
+        check.verify(&image).map_err(err)
     }
 
     /// Foreground geometry must not borrow background history under
-    /// camera or object motion. Integer/fractional pans exercise thin
-    /// bars; a rotating sphere also changes the previous surface depth.
+    /// camera or object motion (`og_tests::contract::taau`).
     #[wasm_bindgen]
     pub async fn og_gfx_check_taau_motion() -> Result<u32, JsValue> {
-        use og_render::{
-            AmbientOcclusion, Antialias, Background, Camera, Exposure, Material, Projection,
-            RenderDesc, RenderScene, Tonemap, Upscaler, shapes,
-        };
         let mut checked = 0;
-        for (name, scale, pan, prepass, uncover_pixels, corners) in [
-            ("stationary half", 0.5, 0.0, false, 0, false),
-            ("moving full", 1.0, 1.0, false, 0, false),
-            ("moving half", 0.5, 1.0, false, 0, false),
-            ("moving half with prepass", 0.5, 1.0, true, 0, false),
-            ("uncovered half with prepass", 0.5, 0.0, true, 16, false),
-            (
-                "uncovered edge half with prepass",
-                0.5,
-                0.0,
-                true,
-                14,
-                false,
-            ),
-            (
-                "uncovered corner half with prepass",
-                0.5,
-                0.0,
-                true,
-                14,
-                true,
-            ),
-            ("fractional pan half with prepass", 0.5, 0.5, true, 0, false),
-            (
-                "fractional uncover half with prepass",
-                0.5,
-                0.25,
-                true,
-                14,
-                false,
-            ),
-            ("moving sphere half with prepass", 0.5, 0.0, true, 0, false),
-        ] {
-            let uncover = uncover_pixels > 0;
-            let sphere = name == "moving sphere half with prepass";
-            let mut scene = RenderScene::new();
-            scene.frame.quality.upscaler = Upscaler::Taau;
-            // At z=0, one world step of 6/64 projects to exactly one
-            // output pixel; the plane's width projects to two.
-            scene.frame.camera = Camera {
-                position: [0.0, 0.0, 6.0].into(),
-                target: [0.0; 3].into(),
-                projection: Projection::Perspective {
-                    fov_y_degrees: 90.0,
-                },
-                exposure: Exposure::linear(1.0),
-                ..Default::default()
-            };
-            scene.lighting.environment.background = Background::Color([1.0; 3].into());
-            scene.lighting.light.cast_shadows = false;
-            if sphere {
-                // Isolate background leakage from the sphere's specular light.
-                scene.lighting.light.intensity = 0.0;
-                scene.lighting.environment.intensity = 0.0;
-            }
-            scene.look.post.tonemap = Tonemap::None;
-            // AO requests the real depth/velocity prepass. The emissive
-            // bars do not take ambient lighting or its occlusion.
-            scene.look.post.ao = prepass.then(AmbientOcclusion::default);
-            scene.atmosphere.fog = None;
-            let mesh = scene.add_mesh(if sphere {
-                shapes::sphere(64, 32)
-            } else {
-                shapes::plane_xy(0.1875, if corners { 0.1875 } else { 4.0 })
-            });
-            let red = scene.add_material(Material {
-                base_color: [0.0, 0.0, 0.0, 1.0],
-                emissive: [1.0, 0.0, 0.0],
-                ..Default::default()
-            });
-            let centers: Vec<i32> = if sphere {
-                vec![128]
-            } else if uncover {
-                (0..64).map(|i| 3 + 4 * i).collect()
-            } else {
-                vec![48, 80, 112, 144, 176, 208]
-            };
-            for &x in &centers {
-                scene.add_instance(mesh, red, Default::default());
-                let instance = scene.objects.instances.last_mut().unwrap();
-                instance.transform.w_axis.x = (x as f32 - 128.0) * 0.09375;
-                if corners {
-                    // A two-pixel square covers y=64..66. At its corner
-                    // the bilinear footprint can be mostly white even
-                    // though the current sample and output pixel are red.
-                    instance.transform.w_axis.y = -0.09375;
-                }
-            }
-            if uncover {
-                // The grey occluder covers x=64..128 at z=1. Moving it
-                // fourteen or sixteen output pixels exposes white gaps
-                // among the red bars. Grey lies inside their colour box, so
-                // colour clipping alone cannot reject the old occluder.
-                let cover = scene.add_mesh(shapes::plane_xy(5.0, 4.0));
-                let grey = scene.add_material(Material {
-                    base_color: [0.0, 0.0, 0.0, 1.0],
-                    emissive: [0.25; 3],
-                    ..Default::default()
-                });
-                scene.add_instance(cover, grey, Default::default());
-                let cover = scene.objects.instances.last_mut().unwrap();
-                cover.transform.w_axis.x = -2.5;
-                cover.transform.w_axis.z = 1.0;
-                if pan > 0.0 {
-                    // Put the old edge at x=62. Its depth footprint
-                    // spans the cover and background, so whole-footprint
-                    // rejection deliberately leaves the per-tap test.
-                    cover.transform.w_axis.x -= 2.0 * (5.0 / 64.0);
-                }
-            }
+        for case in TAAU_CASES {
+            let name = case.name;
+            let mut scene = case.scene();
             let mut renderer = Renderer::new(&RenderDesc {
-                width: 256,
-                height: 128,
                 backend: Backend::WebGpu,
-                antialias: Antialias::Taa,
-                ..registry::default_desc()
+                ..case.desc()
             })
             .await
             .map_err(err)?;
@@ -320,7 +118,7 @@ mod web {
                     GPU_ERRORS.with(|errors| errors.borrow_mut().push(e.to_string()));
                 },
             ));
-            renderer.set_render_scale(scale);
+            renderer.set_render_scale(case.scale);
             // Release and settle background compilation, not an image
             // assertion: each case below has a fixed number of renders.
             for _ in 0..2 {
@@ -329,167 +127,46 @@ mod web {
                     .map_err(err)?;
                 tick().await?;
             }
-            for _ in 0..10_000 {
-                let pipelines = og_render::pipeline_stats();
-                if pipelines.requested == pipelines.settled {
-                    break;
-                }
-                tick().await?;
-            }
-            let pipelines = og_render::pipeline_stats();
-            if pipelines.requested != pipelines.settled {
-                return Err(err(format!(
-                    "TAAU {name}: pipelines did not finish compiling"
-                )));
-            }
+            settle(&format!("TAAU {name}")).await?;
             renderer.reset_history();
-            for frame in 0_u32..88 {
-                let step = if uncover && pan > 0.0 {
-                    u32::from(frame == 87)
-                } else {
-                    frame.saturating_sub(64)
-                };
-                let x = step as f32 * 0.09375 * pan;
-                scene.frame.camera.position.x = x;
-                scene.frame.camera.target.x = x;
-                if uncover || sphere {
-                    scene.objects.previous_transforms = scene
-                        .objects
-                        .instances
-                        .iter()
-                        .map(|i| i.transform)
-                        .collect();
-                    if sphere {
-                        let (s, c) = (-0.12 * step as f32).sin_cos();
-                        let transform = &mut scene.objects.instances[0].transform;
-                        transform.x_axis = [8.0 * c, 0.0, -8.0 * s, 0.0].into();
-                        transform.y_axis = [0.0, 8.0, 0.0, 0.0].into();
-                        transform.z_axis = [8.0 * s, 0.0, 8.0 * c, 0.0].into();
-                        transform.w_axis = [step as f32 * 0.08, 0.0, 0.0, 1.0].into();
-                    } else if frame == 87 {
-                        scene
-                            .objects
-                            .instances
-                            .last_mut()
-                            .unwrap()
-                            .transform
-                            .w_axis
-                            .x += uncover_pixels as f32 * (5.0 / 64.0);
-                    }
-                }
+            for frame in 0..TAAU_FRAMES {
+                case.step(&mut scene, frame);
                 renderer
                     .render(&scene, &RenderTarget::Offscreen)
                     .map_err(err)?;
             }
-            let mut request = renderer.begin_capture().map_err(err)?;
-            let mut image = None;
-            for _ in 0..10_000 {
-                image = request.try_finish(&renderer).map_err(err)?;
-                if image.is_some() {
-                    break;
-                }
-                tick().await?;
-            }
-            let image = image
-                .ok_or_else(|| err(format!("TAAU {name}: capture did not land in 10000 polls")))?;
+            let image = capture(&renderer, &format!("TAAU {name}")).await?;
             let errors = GPU_ERRORS.with(|errors| std::mem::take(&mut *errors.borrow_mut()));
             if !errors.is_empty() {
                 return Err(err(format!("TAAU {name}: {}", errors.join("\n"))));
             }
-            if sphere {
-                // A radius-four sphere at x=23*.08, z=0, viewed from z=6.
-                // The tangent rays bound its silhouette independently of
-                // the renderer. These pixels are wholly inside it, not
-                // half-covered edge pixels: at most 1/4 white (sRGB 137)
-                // is a generous allowance for the red surface's resolve.
-                let cx = 23.0_f32 * 0.08;
-                let root = 4.0 * (cx * cx + 20.0).sqrt();
-                for side in [-1.0, 1.0] {
-                    let edge = 128.0 + 64.0 * (6.0 * cx + side * root) / 20.0;
-                    let x = if side < 0.0 {
-                        edge.ceil() + 1.0
-                    } else {
-                        edge.floor() - 2.0
-                    } as usize;
-                    let pixel = &image.pixels[(64 * 256 + x) * 4..][..4];
-                    if !(pixel[0] > 188 && pixel[1] < 137 && pixel[2] < 137) {
-                        return Err(err(format!(
-                            "TAAU {name}: fully covered sphere mixed background at ({x},64): {pixel:?}"
-                        )));
-                    }
-                    checked += 1;
-                }
-                continue;
-            }
-            if uncover {
-                if pan > 0.0 {
-                    // The last-frame quarter-pixel pan puts this bar at
-                    // x=62.75, fully covering pixel 62. The moving cover
-                    // is now fourteen pixels away; its old history tap
-                    // must not dilute the uncovered red foreground.
-                    let pixel = &image.pixels[(64 * 256 + 62) * 4..][..4];
-                    if !(pixel[0] > 188 && pixel[1] < 188 && pixel[2] < 188) {
-                        return Err(err(format!(
-                            "TAAU {name}: uncovered foreground retained the occluder at (62,64): {pixel:?}"
-                        )));
-                    }
-                    checked += 1;
-                    continue;
-                }
-                if corners {
-                    let pixel = &image.pixels[(64 * 256 + 74) * 4..][..4];
-                    if !(pixel[0] > 188 && pixel[1] < 188 && pixel[2] < 188) {
-                        return Err(err(format!(
-                            "TAAU {name}: uncovered foreground mixed with another surface at (74,64): {pixel:?}"
-                        )));
-                    }
-                    checked += 1;
-                }
-                // A fourteen-pixel shift is not a multiple of the bar
-                // spacing: borrowing the cover's motion lands a white
-                // gap on a red bar in the old frame, exposing the error.
-                for x in [68, 72, 76, 77] {
-                    let pixel = &image.pixels[(64 * 256 + x) * 4..][..4];
-                    if !pixel[..3].iter().all(|c| *c > 188) {
-                        return Err(err(format!(
-                            "TAAU {name}: uncovered background took unrelated history at ({x},64): {pixel:?}"
-                        )));
-                    }
-                    checked += 1;
-                }
-                continue;
-            }
-            for center in centers {
-                for dx in [-1, 0, 8] {
-                    let at = center as f32 - 23.0 * pan;
-                    let x = (at.floor() as i32 + dx) as usize;
-                    // Only a fully covered pixel has an unambiguous red
-                    // result. A fractional pan leaves one such pixel in
-                    // each two-pixel bar; integer pans leave two.
-                    if dx != 8 && ((x as f32) < at - 1.0 || x as f32 + 1.0 > at + 1.0) {
-                        continue;
-                    }
-                    let pixel = &image.pixels[(64 * 256 + x) * 4..][..4];
-                    // 188 is half linear light encoded as sRGB. Inside a
-                    // bar, its colour must be nearer red than white or
-                    // black; between bars, nearer white than red.
-                    let foreground = pixel[0] > 188 && pixel[1] < 188 && pixel[2] < 188;
-                    let background = pixel[..3].iter().all(|c| *c > 188);
-                    if if dx == 8 { !background } else { !foreground } {
-                        return Err(err(format!(
-                            "TAAU {name}: {} at ({x},64): {pixel:?}",
-                            if dx == 8 {
-                                "foreground trailed into sky"
-                            } else {
-                                "bar took background history"
-                            }
-                        )));
-                    }
-                    checked += 1;
-                }
-            }
+            checked += case.check(&image).map_err(err)?;
         }
         Ok(checked)
+    }
+
+    /// Waits for every pipeline the renderer requested to compile.
+    async fn settle(what: &str) -> Result<(), JsValue> {
+        for _ in 0..10_000 {
+            let pipelines = og_render::pipeline_stats();
+            if pipelines.requested == pipelines.settled {
+                return Ok(());
+            }
+            tick().await?;
+        }
+        Err(err(format!("{what}: pipelines did not finish compiling")))
+    }
+
+    /// The renderer's last frame, read back.
+    async fn capture(renderer: &Renderer, what: &str) -> Result<og_render::RgbaImage, JsValue> {
+        let mut request = renderer.begin_capture().map_err(err)?;
+        for _ in 0..10_000 {
+            if let Some(image) = request.try_finish(renderer).map_err(err)? {
+                return Ok(image);
+            }
+            tick().await?;
+        }
+        Err(err(format!("{what}: capture did not land in 10000 polls")))
     }
 
     /// Whether the scenes opened from now on cull on the CPU

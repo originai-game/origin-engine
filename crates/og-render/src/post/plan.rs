@@ -53,6 +53,7 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             | FramePass::Visual
             | FramePass::Surfaces
             | FramePass::TerrainCorners
+            | FramePass::CoverField
             | FramePass::Grass
             | FramePass::Scatter
             | FramePass::Cascade(_)
@@ -60,6 +61,7 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             | FramePass::Shelter
             | FramePass::GroundHeights
             | FramePass::Prepass
+            | FramePass::WaterPrepass
             | FramePass::Particles
             | FramePass::Light2d
             | FramePass::Metaballs

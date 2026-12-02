@@ -1,9 +1,9 @@
 //! Motion blur: a car and a barrel crossing the market square at noon.
 
-use crate::lighting_scenes::{market_square, wares};
 use crate::registry::GfxScene;
-use crate::sky_scenes::physical_light_under;
 use crate::stage::kit;
+use crate::stage::light::physical_light_under;
+use crate::stage::square::{market_square, wares};
 use glam::{Mat4, Vec3};
 use og_render::{Camera, MotionBlur, RenderScene};
 
@@ -76,5 +76,5 @@ fn move_street_blur(scene: &mut RenderScene, frame: u32) {
     scene.objects.instances[0].transform = car_at(frame);
     scene.objects.instances[1].transform = barrel_at(frame);
     scene.frame.camera = street_blur_camera(frame);
-    crate::fx_scenes::tick_all(scene, frame as u64);
+    crate::stage::clock::tick_all(scene, frame as u64);
 }

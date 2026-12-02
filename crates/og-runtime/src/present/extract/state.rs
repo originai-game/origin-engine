@@ -51,7 +51,7 @@ pub(crate) struct ModelLods {
     pub radius: f32,
     /// Raw primitive meshes paired with their placed, model-space scatter
     /// mesh and that mesh's coarser levels with their errors, placed alike:
-    /// og.TerrainScatter's, so 3D only.
+    /// og.GroundCover's, so 3D only.
     pub scatter_meshes: Vec<(MeshHandle, MeshHandle, ScatterLods)>,
     /// The model's impostor and its error: the level after the parts'
     /// coarsest (`og_render::Impostor`).

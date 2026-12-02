@@ -466,7 +466,7 @@ pub(crate) fn insert_model(
         }
     }
     let texture_handles = parts.textures.clone();
-    // A model's copies (og.TerrainScatter, a scatter's roads) draw each
+    // A model's copies (og.GroundCover, a scatter's roads) draw each
     // part where its node places it: a model whose nodes move or scale a
     // part carries that part placed in the model's space, which the
     // copies draw (the parts as made when every node is the identity).

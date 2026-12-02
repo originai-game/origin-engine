@@ -35,9 +35,9 @@ pub(super) fn world(g: &mut GfxScene) -> Result<(), String> {
     };
     use std::sync::Arc;
     let mut scene = RenderScene::new();
-    let font = crate::scenes::load_font(&mut scene)?;
-    let atlas = crate::scenes::sprite_textures(&mut scene)[1];
-    crate::scenes::ground(&mut scene, 60.0, 1.0, 0.8);
+    let font = crate::stage::text::load_font(&mut scene)?;
+    let atlas = crate::stage::sprites::sprite_textures(&mut scene)[1];
+    crate::stage::ground::ground(&mut scene, 60.0, 1.0, 0.8);
     let wall = scene.add_mesh(shapes::cuboid(Vec3::new(4.0, 4.0, 0.4)));
     let stone = scene.add_material(Material {
         base_color: [0.55, 0.5, 0.45, 1.0],
@@ -341,7 +341,7 @@ pub(super) fn world(g: &mut GfxScene) -> Result<(), String> {
 pub(super) fn panel(g: &mut GfxScene) -> Result<(), String> {
     use og_render::{Camera, Material, Projection, RenderTargetDesc, TargetFormat, shapes};
     let mut scene = RenderScene::new();
-    crate::scenes::ground(&mut scene, 40.0, 1.0, 0.8);
+    crate::stage::ground::ground(&mut scene, 40.0, 1.0, 0.8);
     let target = scene.add_render_target(RenderTargetDesc {
         width: 480,
         height: 320,

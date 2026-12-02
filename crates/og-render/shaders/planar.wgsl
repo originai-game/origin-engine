@@ -17,7 +17,7 @@ fn planar_reflection(p: vec3<f32>, shift: vec2<f32>) -> vec4<f32> {
   let m = p - n * (2.0 * (dot(p, n) - fx.planar.w));
   let c = fx.view_proj_unjittered * vec4<f32>(m, 1.0);
   let ndc = c.xy / max(c.w, 1e-4);
-  // The mirrored camera's image is flipped left to right (water.wgsl).
+  // The mirrored camera's image is flipped left to right (water_reflect.wgsl water_planar).
   let uv = vec2<f32>(0.5 - 0.5 * ndc.x, 0.5 - 0.5 * ndc.y) + shift;
   let rgb = textureSampleLevel(planar_tex, fx_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
   return vec4<f32>(rgb, 1.0);

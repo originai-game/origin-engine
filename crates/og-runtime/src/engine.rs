@@ -13,8 +13,8 @@ pub(crate) use creation::assemble;
 pub(crate) use creation::initial;
 pub(crate) use creation::run_ui_registration;
 pub use creation::{
-    antialias_name, create, destroy, point_shadows_name, render_desc, render_options,
-    set_render_backend, transparency_name, warm_renderer,
+    antialias_name, create, destroy, render_desc, render_options, set_render_backend,
+    transparency_name, warm_renderer,
 };
 use creation::{boot_scene, err, run_start};
 mod dispatch;

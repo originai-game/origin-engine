@@ -1,23 +1,28 @@
-// IBL generation by render passes:
-// a procedural sky into a cubemap, its irradiance convolution, GGX-prefiltered
-// specular mips, and the split-sum BRDF LUT. Each cube face is a fullscreen
-// triangle whose fragment direction is derived from the face index.
+// IBL generation by render passes: a procedural sky into a cubemap, its
+// light's harmonics (fs_sky_sh), its GGX-prefiltered levels into a layer of
+// the reflection atlas (fs_oct_prefilter, reflect.wgsl's octahedral map),
+// and the split-sum BRDF LUT. Each cube face is a fullscreen triangle whose
+// fragment direction is derived from the face index; each atlas texel's
+// direction is its place on the layer's map.
 
 struct Params {
   face: u32,
   roughness: f32,
   sample_count: u32,
   source_size: f32,
+  // An atlas layer's level drawn (fs_oct_*): x its side in texels, y the
+  // octahedral map's share of it (reflection_atlas.rs CONTENT).
+  oct: vec4<f32>,
   sun_dir: vec4<f32>,
   sun_color: vec4<f32>,
   // A chosen look (`SkyLook::gpu`): zenith (w: 1 when set), horizon (w:
   // brightness), ground (w: stars), disc (outer, inner, intensity, glow),
   // glow power and sun colour. Unset: the built-in sky below.
   look: array<vec4<f32>, 5>,
-  // A cooked environment map (fs_env_*): [0] (cos, sin) of its turn about
-  // +y, the scale of what is copied and the blended map's weight; [1..8] its 27 irradiance harmonic
-  // floats (coefficient k's channel c at float 3k + c).
-  env: array<vec4<f32>, 8>,
+  // A cooked environment map (fs_env_copy, fs_oct_env_copy): (cos, sin) of
+  // its turn about +y, the scale of what is copied and the blended map's
+  // weight.
+  env: vec4<f32>,
   // The physical sky (sky_scatter.wgsl, appended to this module; [0].w 0: off).
   scatter: array<vec4<f32>, 38>,
   // The moon the physical sky scatters: [0] xyz towards it, [1] rgb its
@@ -84,24 +89,67 @@ fn fs_sky(in: VsOut) -> @location(0) vec4<f32> {
   return vec4<f32>(color, 1.0);
 }
 
+// The standard real spherical harmonic `k` (0 to 8; z up, the cook's
+// order: sky_sh.wgsl `sky_irradiance`) at unit `d`.
+fn sh_basis(k: u32, d: vec3<f32>) -> f32 {
+  switch k {
+    case 0u: { return 0.282095; }
+    case 1u: { return 0.488603 * d.y; }
+    case 2u: { return 0.488603 * d.z; }
+    case 3u: { return 0.488603 * d.x; }
+    case 4u: { return 1.092548 * d.x * d.y; }
+    case 5u: { return 1.092548 * d.y * d.z; }
+    case 6u: { return 0.315392 * (3.0 * d.z * d.z - 1.0); }
+    case 7u: { return 1.092548 * d.x * d.z; }
+    default: { return 0.546274 * (d.x * d.x - d.y * d.y); }
+  }
+}
+
+// Coefficient `pixel x` (a 9 × 1 target) of the irradiance over π of the
+// radiance in `source_cube`: the radiance projected onto harmonic k over
+// SH_TEXELS² texels a face, each weighed by its solid angle, read at the
+// level as fine as them (the sun's disc kept whole, not aliased), then
+// convolved with the cosine lobe over π (1, 2/3 and 1/4 per band:
+// Ramamoorthi and Hanrahan 2001).
+const SH_TEXELS: u32 = 16u;
+
 @fragment
-fn fs_irradiance(in: VsOut) -> @location(0) vec4<f32> {
-  let n = face_dir(params.face, in.uv);
-  let frame = orthonormal_basis(n);
+fn fs_sky_sh(in: VsOut) -> @location(0) vec4<f32> {
+  let k = u32(in.pos.x);
+  let lod = max(log2(params.source_size / f32(SH_TEXELS)), 0.0);
   var sum = vec3<f32>(0.0);
-  var count = 0.0;
-  let step_phi = 2.0 * PI / 64.0;
-  let step_theta = 0.5 * PI / 16.0;
-  for (var p = 0.0; p < 2.0 * PI; p += step_phi) {
-    for (var t = 0.0; t < 0.5 * PI; t += step_theta) {
-      let tangent = vec3<f32>(sin(t) * cos(p), sin(t) * sin(p), cos(t));
-      let dir = frame * tangent;
-      // Sample a blurred mip so the sun disc does not alias into the convolution.
-      sum += textureSampleLevel(source_cube, cube_sampler, dir, 3.0).rgb * cos(t) * sin(t);
-      count += 1.0;
+  for (var face = 0u; face < 6u; face++) {
+    for (var j = 0u; j < SH_TEXELS; j++) {
+      for (var i = 0u; i < SH_TEXELS; i++) {
+        let uv = (vec2<f32>(f32(i), f32(j)) + 0.5) * (2.0 / f32(SH_TEXELS)) - 1.0;
+        let w = 1.0 / pow(1.0 + dot(uv, uv), 1.5);
+        let d = face_dir(face, uv);
+        sum += textureSampleLevel(source_cube, cube_sampler, d, lod).rgb * (sh_basis(k, d) * w);
+      }
     }
   }
-  return vec4<f32>(PI * sum / count, 1.0);
+  let texel = 4.0 / f32(SH_TEXELS * SH_TEXELS);
+  let band = select(select(0.25, 2.0 / 3.0, k <= 3u), 1.0, k == 0u);
+  return vec4<f32>(sum * (texel * band), 0.0);
+}
+
+// The direction of the texel at `pos` (pixels) of an atlas layer's level
+// `side` texels wide whose octahedral map takes `content` of it
+// (reflect.wgsl `reflect_uv`'s inverse): in the border, the map folded
+// over its edge (an edge's point and its mirror across the edge's middle
+// are one direction; a corner's four are one).
+fn oct_texel_dir(pos: vec2<f32>, side: f32, content: f32) -> vec3<f32> {
+  var e = (pos / side * 2.0 - 1.0) / content;
+  let s = select(vec2<f32>(-1.0), vec2<f32>(1.0), e >= vec2<f32>(0.0));
+  let out = abs(e) > vec2<f32>(1.0);
+  if (out.x && out.y) {
+    e = 2.0 * s - e;
+  } else if (out.x) {
+    e = vec2<f32>(2.0 * s.x - e.x, -e.y);
+  } else if (out.y) {
+    e = vec2<f32>(-e.x, 2.0 * s.y - e.y);
+  }
+  return oct_decode(e).xzy;
 }
 
 fn radical_inverse(bits_in: u32) -> f32 {
@@ -127,9 +175,11 @@ fn importance_sample_ggx(xi: vec2<f32>, n: vec3<f32>, roughness: f32) -> vec3<f3
   return normalize(orthonormal_basis(n) * h);
 }
 
-@fragment
-fn fs_prefilter(in: VsOut) -> @location(0) vec4<f32> {
-  let n = face_dir(params.face, in.uv);
+// The radiance in `source_cube` (`params.source_size` a face) about `n`
+// GGX-filtered at `params.roughness` with `params.sample_count` samples,
+// each read at the level of its own solid angle and none finer than
+// `floor_mip`.
+fn ggx_prefilter(n: vec3<f32>, floor_mip: f32) -> vec3<f32> {
   let v = n;
   var sum = vec3<f32>(0.0);
   var weight = 0.0;
@@ -148,11 +198,28 @@ fn fs_prefilter(in: VsOut) -> @location(0) vec4<f32> {
       let sa_sample = 1.0 / (f32(count) * pdf + 1e-4);
       var mip = 0.0;
       if (params.roughness > 0.0) { mip = 0.5 * log2(sa_sample / sa_texel) + 1.0; }
-      sum += textureSampleLevel(source_cube, cube_sampler, l, max(mip, 0.0)).rgb * n_dot_l;
+      sum += textureSampleLevel(source_cube, cube_sampler, l, max(mip, floor_mip)).rgb * n_dot_l;
       weight += n_dot_l;
     }
   }
-  return vec4<f32>(sum / max(weight, 1e-4), 1.0);
+  return sum / max(weight, 1e-4);
+}
+
+// A GGX-prefiltered level of a cube (an uncooked environment's bake).
+@fragment
+fn fs_prefilter(in: VsOut) -> @location(0) vec4<f32> {
+  return vec4<f32>(ggx_prefilter(face_dir(params.face, in.uv), 0.0), 1.0);
+}
+
+// A GGX-prefiltered level of a radiance cube into a level of an atlas
+// layer: the environment's (the sky's cube) or a probe's (its capture's).
+// None of its samples reads the source finer than the level's own texels.
+@fragment
+fn fs_oct_prefilter(in: VsOut) -> @location(0) vec4<f32> {
+  let n = oct_texel_dir(in.pos.xy, params.oct.x, params.oct.y);
+  let content = params.oct.x * params.oct.y;
+  let floor_mip = max(0.5 * log2(6.0 * params.source_size * params.source_size / (content * content)), 0.0);
+  return vec4<f32>(ggx_prefilter(n, floor_mip), 1.0);
 }
 
 @fragment
@@ -238,54 +305,40 @@ fn fs_downsample(in: VsOut) -> @location(0) vec4<f32> {
 // A cooked environment map turned about +y: the map's direction for world
 // direction `d` (what was at +x is seen at -z after a quarter turn).
 fn env_turned(d: vec3<f32>) -> vec3<f32> {
-  let c = params.env[0].x;
-  let s = params.env[0].y;
+  let c = params.env.x;
+  let s = params.env.y;
   return vec3<f32>(c * d.x - s * d.z, d.y, s * d.x + c * d.z);
 }
 
-// One level of a cooked environment map (level `roughness`), turned and
-// scaled: the sky cube from level 0, each prefiltered mip from its level.
+// A cooked environment map turned about +y at level `roughness` along world
+// direction `d`, scaled: with a second map, the mix of the two (the GGX
+// filter is linear, so the blend of two prefiltered levels is the
+// prefiltered blend).
+fn env_level(d: vec3<f32>) -> vec3<f32> {
+  let m = env_turned(d);
+  var c = textureSampleLevel(source_cube, cube_sampler, m, params.roughness).rgb;
+  if (params.env.w > 0.0) {
+    let b = textureSampleLevel(blend_cube, cube_sampler, m, params.roughness).rgb;
+    c = mix(c, b, params.env.w);
+  }
+  return c * params.env.z;
+}
+
+// A cooked environment map's level 0 into the sky cube.
 @fragment
 fn fs_env_copy(in: VsOut) -> @location(0) vec4<f32> {
-  let d = env_turned(face_dir(params.face, in.uv));
-  var c = textureSampleLevel(source_cube, cube_sampler, d, params.roughness).rgb;
-  if (params.env[0].w > 0.0) {
-    // A blend of two maps: each level the mix of theirs (the GGX filter is
-    // linear, so the blend of two prefiltered levels is the prefiltered
-    // blend).
-    let b = textureSampleLevel(blend_cube, cube_sampler, d, params.roughness).rgb;
-    c = mix(c, b, params.env[0].w);
-  }
-  return vec4<f32>(c * params.env[0].z, 1.0);
+  return vec4<f32>(env_level(face_dir(params.face, in.uv)), 1.0);
 }
 
-fn env_float(k: u32) -> f32 {
-  let v = params.env[1u + k / 4u];
-  switch k % 4u {
-    case 0u: { return v.x; }
-    case 1u: { return v.y; }
-    case 2u: { return v.z; }
-    default: { return v.w; }
-  }
-}
-
-fn env_sh(k: u32) -> vec3<f32> {
-  return vec3<f32>(env_float(3u * k), env_float(3u * k + 1u), env_float(3u * k + 2u));
-}
-
-// The irradiance over pi of a cooked environment map: its order-2
-// harmonics (already convolved with the cosine lobe) at the turned direction.
+// A cooked environment map's prefiltered level `roughness` into a level of
+// the atlas's environment layer: 2 × 2 reads a texel, as the map's levels
+// are finer than the layer's.
 @fragment
-fn fs_env_irradiance(in: VsOut) -> @location(0) vec4<f32> {
-  let d = env_turned(face_dir(params.face, in.uv));
-  var e = env_sh(0u) * 0.282095;
-  e += env_sh(1u) * (0.488603 * d.y);
-  e += env_sh(2u) * (0.488603 * d.z);
-  e += env_sh(3u) * (0.488603 * d.x);
-  e += env_sh(4u) * (1.092548 * d.x * d.y);
-  e += env_sh(5u) * (1.092548 * d.y * d.z);
-  e += env_sh(6u) * (0.315392 * (3.0 * d.z * d.z - 1.0));
-  e += env_sh(7u) * (1.092548 * d.x * d.z);
-  e += env_sh(8u) * (0.546274 * (d.x * d.x - d.y * d.y));
-  return vec4<f32>(max(e, vec3<f32>(0.0)), 1.0);
+fn fs_oct_env_copy(in: VsOut) -> @location(0) vec4<f32> {
+  var sum = vec3<f32>(0.0);
+  for (var i = 0u; i < 4u; i++) {
+    let o = vec2<f32>(f32(i & 1u), f32(i >> 1u)) * 0.5 - 0.25;
+    sum += env_level(oct_texel_dir(in.pos.xy + o, params.oct.x, params.oct.y));
+  }
+  return vec4<f32>(sum * 0.25, 1.0);
 }

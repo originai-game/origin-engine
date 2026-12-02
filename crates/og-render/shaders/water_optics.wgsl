@@ -14,7 +14,8 @@ struct Optics {
   // The share of the light from what lies below that reaches the eye.
   through: vec3<f32>,
   // The sun's light scattered to the eye per unit of its irradiance and phase, and the sky's per unit of its
-  // irradiance (an albedo's: its light from every side, scattered evenly, its path down about the depth).
+  // irradiance (an albedo's: its light from above, what the phase function sends back up, its path down about the
+  // depth).
   scatter: vec3<f32>,
   scatter_sky: vec3<f32>,
 };
@@ -39,9 +40,15 @@ fn water_optics(v: vec3<f32>, l: vec3<f32>, path: f32) -> Optics {
   let k_sun = 1.0 + vy / ly;
   o.scatter = b * (1.0 - exp(-ext * s * k_sun)) / (ext * k_sun);
   let k_sky = 1.0 + vy;
-  o.scatter_sky = b * (1.0 - exp(-ext * s * k_sky)) / (ext * k_sky);
+  o.scatter_sky = WATER_BACKSCATTER * b * (1.0 - exp(-ext * s * k_sky)) / (ext * k_sky);
   return o;
 }
+
+// The share of the light water scatters into the hemisphere it came from (hg_water's backscatter: a Henyey–Greenstein
+// lobe of g passes (1 - g) / 2g · ((1 + g) / √(1 + g²) - 1) of it back, 0.023 at 0.9; the even fifth passes half),
+// twice over: the sky's light comes down from the whole hemisphere and leaves up into it, where an even phase would
+// pass half.
+const WATER_BACKSCATTER: f32 = 2.0 * (0.8 * 0.0229 + 0.2 * 0.5);
 
 // Water's phase function: a Henyey–Greenstein lobe of g 0.9 (particles scatter forward; Mobley, Light and Water,
 // ch. 3) mixed with a fifth of an even share for the water's own molecular scattering.

@@ -225,7 +225,6 @@ impl Renderer {
             shadow_map_size: shadow_size,
             shadow_cascades: cascades,
             shadowed_lights: MAX_SHADOWED_LIGHTS as u32,
-            point_shadows: desc.point_shadows.resolve(),
             texture_formats,
             pipeline_cache: false,
             max_texture_size: limits.max_texture_dimension_2d,
@@ -251,6 +250,7 @@ impl Renderer {
             caps,
             adapter_features: adapter.features(),
             tier,
+            reflection_probes: reflection_atlas::layer_cap(tier),
         };
         info.volumetric_lights = volumetric::lights(info.volumetric);
         log::info!(

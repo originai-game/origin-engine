@@ -1,10 +1,10 @@
 //! Screen effects over the old town's market square: the grading stack,
 //! a lens distortion and a custom post pass.
 
-use crate::lighting_scenes::{Lantern, light_lanterns, market_square, wares};
 use crate::registry::GfxScene;
-use crate::sky_scenes::physical_light_under;
 use crate::stage::kit;
+use crate::stage::light::physical_light_under;
+use crate::stage::square::{Lantern, light_lanterns, market_square, wares};
 use glam::Vec3;
 use og_render::{Camera, ColorAdjust, LensDistortion, Projection, RenderScene};
 
@@ -17,7 +17,7 @@ use og_render::{Camera, ColorAdjust, LensDistortion, Projection, RenderScene};
 /// strongest, so the setts' and the far roofs' detail shows it).
 pub(super) fn grade(g: &mut GfxScene) -> Result<(), String> {
     g.scene = square_golden();
-    crate::fx_scenes::grade(&mut g.scene);
+    crate::stage::grade::grade(&mut g.scene);
     g.scene.look.post.color_adjust = Some(ColorAdjust {
         temperature: 0.06,
         contrast: 0.15,

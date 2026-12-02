@@ -1,5 +1,6 @@
-// Area lights and light cookies (area.rs), after lighting.wgsl in the lit
-// shaders (pbr.wgsl's local_light, physical.wgsl's physical_local).
+// Area lights and light cookies (area.rs), after lighting.wgsl and
+// shadow_local.wgsl in the lit shaders (pbr.wgsl's local_light,
+// physical.wgsl's physical_local).
 //
 // A rect light rides in the light tables as a LocalLight with color_kind.w
 // -1 (one-sided) or -2 (two-sided): position_range its centre and range,
@@ -9,10 +10,10 @@
 // resampled to 32 x 32 and held in a 16 KiB uniform so the lit pipelines
 // keep their texture slots: frame binding 11).
 //
-// Cookies are packed 8:8:8 in exact integers in layers of the local shadow
-// array past the shadow layers (read with textureLoad, as the shadows): a
+// Cookies are layers of their own array (frame.wgsl `light_cookies`): a
 // spot's layer in color_kind.w - 2 (w >= 2), a point's six faces from
-// -cone.y - 1 (cone.y < 0).
+// -cone.y - 1 (cone.y < 0). A shadowed rect light's views are tiles of the
+// shadow atlas (shadow_local.wgsl `rect_shadow`).
 
 // Four words to a vec4, a uniform array's element.
 struct LtcWords { v: array<vec4<u32>, 1024> };
@@ -152,95 +153,9 @@ fn area_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: ve
   return (o.diffuse + o.specular) * rect_shadow(light, p, leaf_shadow_normal(s, geo, light.position_range.xyz - p));
 }
 
-// tan(RECT_SHADOW_FOV / 2): the half-width of a rect shadow view at a
-// distance of one metre (area.rs; 150°).
-const RECT_SHADOW_TAN: f32 = 3.7320508;
-
-// The tap at i of n on a unit disc (a golden-angle spiral turned by
-// `turn` radians).
-fn rect_shadow_tap(i: u32, n: u32, turn: f32) -> vec2<f32> {
-  let r = sqrt((f32(i) + 0.5) / f32(n));
-  let a = f32(i) * 2.3999632 + turn;
-  return vec2<f32>(cos(a), sin(a)) * r;
-}
-
-// How much of a shadowed rect light reaches p (normal n): 1 without a
-// shadow slot (direction_slot.w < 0). Its layer (the back's next when
-// two-sided) is a perspective view from the centre storing distance /
-// range; read as PCSS: 16 taps find the mean blocker distance within the
-// light's footprint, then 24 bilinear taps filter over the penumbra the
-// rectangle's size casts, size × (receiver - blocker) / blocker (taps
-// over a disc whose radius is half of it).
-fn rect_shadow(light: LocalLight, p: vec3<f32>, n: vec3<f32>) -> f32 {
-  let slot = i32(light.direction_slot.w);
-  if (!OG_AREA || slot < 0) { return 1.0; }
-  let center = light.position_range.xyz;
-  let range = light.position_range.w;
-  let hw = light.direction_slot.xyz;
-  let hh = light.cone.xyz;
-  let to = p - center;
-  var layer = u32(slot);
-  if (dot(to, cross(hw, hh)) > 0.0) {
-    // Behind its face: lit only from the back of a two-sided panel.
-    if (light.color_kind.w > -1.5) { return 1.0; }
-    layer += 1u;
-  }
-  let dist = length(to);
-  // Normal offset: about two texels of the view at this distance.
-  let texels = f32(textureDimensions(local_shadow_map).x);
-  let offset = p + n * (4.0 * RECT_SHADOW_TAN / texels) * dist;
-  let clip = frame.local_view_proj[layer] * vec4<f32>(offset, 1.0);
-  if (clip.w <= 0.0) { return 1.0; }
-  let ndc = clip.xy / clip.w;
-  let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-  if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) { return 1.0; }
-  let receiver = length(offset - center);
-  let ref_depth = receiver / range - 0.002;
-  // The rectangle's half-width (the taps' disc is a radius), in the
-  // view's uv at the receiver.
-  let size = max(length(hw), length(hh));
-  let per_metre = 1.0 / (2.0 * receiver * RECT_SHADOW_TAN);
-  let texel = 1.0 / texels;
-  let search = clamp(size * per_metre, 2.0 * texel, 48.0 * texel);
-  let size_i = vec2<i32>(textureDimensions(local_shadow_map));
-  let turn = shadow_turn(uv * texels);
-  var blockers = 0.0;
-  var count = 0.0;
-  for (var i = 0u; i < 8u; i++) {
-    let q = clamp(uv + rect_shadow_tap(i, 8u, turn) * search, vec2<f32>(0.0), vec2<f32>(1.0));
-    let at = clamp(vec2<i32>(q * vec2<f32>(size_i)), vec2<i32>(0), size_i - 1);
-    let d = local_depth(at, layer);
-    if (d < ref_depth) {
-      blockers += d;
-      count += 1.0;
-    }
-  }
-  if (count < 0.5) { return 1.0; }
-  let blocker = max(blockers / count * range, 1e-3);
-  let penumbra = clamp(size * (receiver - blocker) / blocker * per_metre, texel, 48.0 * texel);
-  var lit = 0.0;
-  for (var i = 0u; i < 12u; i++) {
-    let q = clamp(uv + rect_shadow_tap(i, 12u, turn) * penumbra, vec2<f32>(0.0), vec2<f32>(1.0));
-    lit += pcf_local(q, layer, ref_depth);
-  }
-  return lit / 12.0;
-}
-
-fn cookie_texel(layer: u32, at: vec2<i32>) -> vec3<f32> {
-  let u = u32(textureLoad(local_shadow_map, at, i32(layer), 0).r);
-  return vec3<f32>(f32((u >> 16u) & 255u), f32((u >> 8u) & 255u), f32(u & 255u)) / 255.0;
-}
-
+// A cookie's colour at `uv` of its layer `layer` (frame.wgsl light_cookies).
 fn cookie_sample(layer: u32, uv: vec2<f32>) -> vec3<f32> {
-  let size = vec2<i32>(textureDimensions(local_shadow_map));
-  let q = clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)) * vec2<f32>(size) - 0.5;
-  let base = vec2<i32>(floor(q));
-  let f = q - floor(q);
-  let a = cookie_texel(layer, clamp(base, vec2<i32>(0), size - 1));
-  let b = cookie_texel(layer, clamp(base + vec2<i32>(1, 0), vec2<i32>(0), size - 1));
-  let c = cookie_texel(layer, clamp(base + vec2<i32>(0, 1), vec2<i32>(0), size - 1));
-  let d = cookie_texel(layer, clamp(base + vec2<i32>(1, 1), vec2<i32>(0), size - 1));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  return textureSampleLevel(light_cookies, ibl_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), layer, 0.0).rgb;
 }
 
 // What a light's cookie lets through towards d (from the light to the

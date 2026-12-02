@@ -1,6 +1,6 @@
 use super::*;
 
-/// Hexagons per texture repeat along the lattice (terrain_lit.wgsl
+/// Hexagons per texture repeat along the lattice (terrain_layers.wgsl
 /// `HEX_SCALE`, 2√3 as Mikkelsen's demo).
 pub(super) const HEX_SCALE: f64 = 3.464_101_615_137_754_6;
 
@@ -142,7 +142,6 @@ pub(crate) fn terrain_lit_source(vertex_storage: bool) -> String {
             &SHADING.text(),
             crate::wind::WIND_COMMON_WGSL,
             crate::trample::READ_WGSL,
-            GRASS_COMMON_WGSL,
             TERRAIN_WGSL,
             TERRAIN_LAYERS_WGSL,
             &vertex,
@@ -150,7 +149,8 @@ pub(crate) fn terrain_lit_source(vertex_storage: bool) -> String {
             wgsl!("terrain_weather.wgsl"),
             wgsl!("terrain_look.wgsl"),
             wgsl!("terrain_far.wgsl"),
-            wgsl!("terrain_grass_far.wgsl"),
+            &crate::systems::cover::field::reader_wgsl(3, crate::terrain::fx::COVER_BINDING),
+            wgsl!("terrain_cover.wgsl"),
             wgsl!("terrain_debug.wgsl"),
             wgsl!("terrain_lit.wgsl"),
             wgsl!("terrain_stamp.wgsl"),
@@ -162,7 +162,7 @@ pub(crate) fn terrain_lit_source(vertex_storage: bool) -> String {
 /// The far albedo's bake module (`renderer/far.rs`).
 pub(crate) fn terrain_far_bake_source() -> String {
     format!(
-        "{}{}{GRASS_COMMON_WGSL}{TERRAIN_WGSL}{TERRAIN_LAYERS_WGSL}{}{}",
+        "{}{}{TERRAIN_WGSL}{TERRAIN_LAYERS_WGSL}{}{}",
         crate::LIBRARY_WGSL,
         crate::wind::WIND_COMMON_WGSL,
         wgsl!("terrain_macro.wgsl"),
@@ -184,7 +184,7 @@ pub(crate) fn terrain_corners_source(vertex_storage: bool) -> String {
         corners.to_string()
     };
     format!(
-        "{}{}{GRASS_COMMON_WGSL}{TERRAIN_WGSL}{TERRAIN_LAYERS_WGSL}{vertex}{corners}",
+        "{}{}{TERRAIN_WGSL}{TERRAIN_LAYERS_WGSL}{vertex}{corners}",
         crate::LIBRARY_WGSL,
         crate::wind::WIND_COMMON_WGSL,
     )
@@ -194,7 +194,7 @@ pub(crate) fn terrain_corners_source(vertex_storage: bool) -> String {
 pub(crate) fn terrain_shadow_source(vertex_storage: bool) -> String {
     let vertex = terrain_vertex_wgsl(vertex_storage);
     format!(
-        "{}{}{GRASS_COMMON_WGSL}{TERRAIN_WGSL}{TERRAIN_LAYERS_WGSL}{vertex}{}{}",
+        "{}{}{TERRAIN_WGSL}{TERRAIN_LAYERS_WGSL}{vertex}{}{}",
         crate::LIBRARY_WGSL,
         crate::wind::WIND_COMMON_WGSL,
         crate::SHADOW_PASS_WGSL,

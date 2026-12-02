@@ -3,10 +3,11 @@
 //! occlusion test, and `og_render::Crowd`'s levels and walking cards down
 //! an avenue.
 
-use crate::fx_scenes::{CROWD_FRAMES, unit, walker_clip, walker_parts};
 use crate::registry::GfxScene;
-use crate::sky_scenes::physical_light_under;
 use crate::stage::kit;
+use crate::stage::light::physical_light_under;
+use crate::stage::textures::hash01;
+use crate::stage::walker::{CROWD_FRAMES, walker_clip, walker_parts};
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{
     Camera, JointPalette, MaterialHandle, RenderScene, SkinnedInstance, StandardMaterial, shapes,
@@ -211,7 +212,7 @@ pub(super) fn characters_culling(g: &mut GfxScene) -> Result<(), String> {
 /// across them.
 pub(super) fn characters_crowd(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    crate::shadow_scenes::meadow(&mut scene, None);
+    crate::stage::ground::meadow(&mut scene, None, 0.0, None);
     let cobbles = kit::surface(&mut scene, "cobbles");
     let avenue = scene.add_mesh(kit::slab(
         Vec2::new(-26.0, -200.0),
@@ -338,33 +339,34 @@ fn lod_crowd(scene: &mut RenderScene) {
     let (cols, rows) = (24u32, 100u32);
     let outfits = scene.objects.crowds.len() as u32;
     for i in 0..cols * rows {
-        if unit(i, 9) < 0.125 {
+        if hash01(i, 9) < 0.125 {
             continue;
         }
         let (x, z) = ((i % cols) as f32, (i / cols) as f32);
         let at = Vec3::new(
-            (x - (cols - 1) as f32 * 0.5 + (unit(i, 1) - 0.5) * 0.9) * 1.3,
+            (x - (cols - 1) as f32 * 0.5 + (hash01(i, 1) - 0.5) * 0.9) * 1.3,
             0.0,
-            -4.0 - (z + (unit(i, 2) - 0.5) * 0.9) * 1.6,
+            -4.0 - (z + (hash01(i, 2) - 0.5) * 0.9) * 1.6,
         );
-        let heading = if unit(i, 4) < 0.7 {
-            let way = if unit(i, 10) < 0.5 {
+        let heading = if hash01(i, 4) < 0.7 {
+            let way = if hash01(i, 10) < 0.5 {
                 0.0
             } else {
                 std::f32::consts::PI
             };
-            way + (unit(i, 3) - 0.5) * 50f32.to_radians()
+            way + (hash01(i, 3) - 0.5) * 50f32.to_radians()
         } else {
-            unit(i, 3) * std::f32::consts::TAU
+            hash01(i, 3) * std::f32::consts::TAU
         };
-        let scale = 0.92 + unit(i, 5) * 0.16;
+        let scale = 0.92 + hash01(i, 5) * 0.16;
         let m = Mat4::from_translation(at)
             * Mat4::from_rotation_y(heading)
             * Mat4::from_scale(Vec3::splat(scale));
-        let mut member = og_render::CrowdMember::new(m, 0, unit(i, 6) * (CROWD_FRAMES - 1) as f32);
-        let shade = 0.78 + unit(i, 7) * 0.22;
-        member.fx.tint = Vec3::new(shade, shade * (0.97 + unit(i, 8) * 0.03), shade);
-        let outfit = ((unit(i, 11) * outfits as f32) as u32).min(outfits - 1);
+        let mut member =
+            og_render::CrowdMember::new(m, 0, hash01(i, 6) * (CROWD_FRAMES - 1) as f32);
+        let shade = 0.78 + hash01(i, 7) * 0.22;
+        member.fx.tint = Vec3::new(shade, shade * (0.97 + hash01(i, 8) * 0.03), shade);
+        let outfit = ((hash01(i, 11) * outfits as f32) as u32).min(outfits - 1);
         scene.objects.crowds[outfit as usize].members.push(member);
     }
 }

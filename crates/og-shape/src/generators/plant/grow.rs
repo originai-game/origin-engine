@@ -212,8 +212,8 @@ pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
     }
     let free = run(p, topo, None);
     // The crown: where the limbs past the trunk and the leaves reached,
-    // from the foot of the lowest limb that leaves the trunk.
-    let trunk_foot = free.limbs[0].sections[0].origin;
+    // from the foot of the lowest limb that leaves the trunk, round their
+    // mean (a crown combed by the wind leans as it grew).
     let base = free
         .limbs
         .iter()
@@ -227,9 +227,10 @@ pub(super) fn grow(p: &Plant, topo: &Topology) -> Result<Skeleton, String> {
         .flat_map(|l| l.sections.iter().map(|s| s.origin))
         .chain(free.leaves.iter().map(|l| l.origin))
         .collect();
+    let mid = points.iter().sum::<DVec3>() / points.len().max(1) as f64;
     let envelope = base
         .is_finite()
-        .then(|| Envelope::fit(p.crown_shape(), &points, [trunk_foot.x, trunk_foot.z], base));
+        .then(|| Envelope::fit(p.crown_shape(), &points, [mid.x, mid.z], base));
     let Some(Some(env)) = envelope else {
         return Ok(free);
     };

@@ -13,15 +13,19 @@ use og_render::{Antialias, Background, Camera, ColorSpace, RenderScene, Standard
 pub(super) fn materials_alpha_to_coverage(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
     scene.lighting.light.intensity = 0.0;
-    let ramp = scene.add_texture(crate::scenes::texture(256, ColorSpace::Srgb, |u, v| {
-        let r = (Vec2::new(u, v) - 0.5).length() * 2.0;
-        [
-            255,
-            255,
-            255,
-            ((1.0 - r).clamp(0.0, 1.0) * 255.0).round() as u8,
-        ]
-    }));
+    let ramp = scene.add_texture(crate::stage::textures::texture(
+        256,
+        ColorSpace::Srgb,
+        |u, v| {
+            let r = (Vec2::new(u, v) - 0.5).length() * 2.0;
+            [
+                255,
+                255,
+                255,
+                ((1.0 - r).clamp(0.0, 1.0) * 255.0).round() as u8,
+            ]
+        },
+    ));
     let card = scene.add_mesh(shapes::plane_xy(4.0, 4.0));
     let m = scene.add_standard_material(StandardMaterial {
         color: Vec3::new(0.0, 1.0, 0.0),

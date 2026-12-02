@@ -42,13 +42,14 @@ pub fn shader_sources() -> Vec<ShaderSource> {
 }
 
 /// The shadow pass slot of the weather occlusion map (weather.rs
-/// `shelter_view`), after the cascades' and the local faces'.
-pub(crate) const SHELTER_SLOT: usize = CASCADES + LOCAL_SHADOW_LAYERS;
+/// `shelter_view`), after the cascades' and the local lights' tiles'.
+pub(crate) const SHELTER_SLOT: usize = CASCADES + og_render_data::clusters::SHADOW_TILES;
 /// The shadow pass slot of the grounded ground's height map (ground_heights.rs
 /// `ground_view`), after the shelter map's.
 pub(crate) const GROUND_SLOT: usize = SHELTER_SLOT + 1;
 /// Uniform slots of the shadow passes (dynamic offsets): the cascades, the
-/// local faces, the weather occlusion map, then the ground's height map.
+/// local lights' tiles, the weather occlusion map, then the ground's height
+/// map.
 pub(crate) const SHADOW_SLOTS: usize = GROUND_SLOT + 1;
 /// A shadow pass slot's stride: its uniform rounded up to the dynamic
 /// offset alignment.

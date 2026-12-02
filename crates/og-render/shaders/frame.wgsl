@@ -1,12 +1,11 @@
 // Per-frame bindings shared by the passes that draw into the HDR target
 // (pbr.wgsl, sky.wgsl, sprite.wgsl): the camera, the directional light and
-// its cascades, the shadow maps and the image-based lighting. The renderer
+// its cascades, the shadow atlas and the image-based lighting. The renderer
 // prepends this file to those shaders; the Rust side is `FrameUniform` in
-// frame.rs. The local lights and their clusters (bindings 7 to 9) are
-// declared after it in the lit shader only (clusters.rs).
+// frame.rs. The local lights, their shadow views and their clusters
+// (binding 7) are declared after it in the lit shader only (clusters.rs).
 
 const CASCADES: u32 = 4u;
-const LOCAL_SHADOW_LAYERS: u32 = 96u;
 
 // Magenta/black checker: this surface has no implementation of the selected
 // diagnostic. Never substitute beauty shading for a missing diagnostic term.
@@ -19,8 +18,8 @@ fn debug_unsupported(pixel: vec2<f32>) -> vec4<f32> {
 struct LocalLight {
   position_range: vec4<f32>,  // xyz: position, w: range
   color_kind: vec4<f32>,      // rgb: color * intensity, w: 0 point, 1 spot
-  direction_slot: vec4<f32>,  // xyz: spot axis (away from the light), w: first shadow layer (-1: none)
-  cone: vec4<f32>,            // x: cos outer, y: 1 / (cos inner - cos outer), z: normal offset per metre, w: depth bias
+  direction_slot: vec4<f32>,  // xyz: spot axis (away from the light), w: its first shadow view (clusters.rs shadow_tile; -1: none), a quarter per contact mask channel past it
+  cone: vec4<f32>,            // x: cos outer, y: 1 / (cos inner - cos outer); a rect light's half height in xyz
   source: vec4<f32>,          // x: spherical source radius in metres, y: a static light's reach (0: none; static_far.rs); zw unused
 };
 
@@ -65,16 +64,14 @@ struct Frame {
   view_pos: vec4<f32>,        // xyz: camera position, w: 1 orthographic, 0 perspective
   light_dir: vec4<f32>,       // xyz: towards the light, w: cascades in use (0: no shadows)
   light_color: vec4<f32>,     // rgb: radiance, w: debug view (DebugView::lit_code: 1 cascades, 2 AO, 3 albedo, 4 IBL diffuse, 5 IBL specular, 6 direct)
-  params: vec4<f32>,          // x: ibl intensity, y: prefiltered mips - 1, z: local lights drawn, w: 1 / cascade map size
-  view_forward: vec4<f32>,    // xyz: camera forward, w: 1 / local shadow map size
+  params: vec4<f32>,          // x: the environment's intensity, y: the reflection atlas's levels - 1 (reflect.wgsl), z: local lights drawn, w unused
+  view_forward: vec4<f32>,    // xyz: camera forward
   cascade_view_proj: array<mat4x4<f32>, CASCADES>,
-  // x: normal offset (world), y: depth bias (normalized), z: how far from cascade_anchor it shades, w: where it
-  // fades into the next (from the anchor; z: no blending; negative: a fixed shadow box, every receiver compared
-  // towards the light)
+  // x: a texel in metres, y: a texel of the cascade's normalized depth, z: how far from cascade_anchor it shades,
+  // w: where it fades into the next (from the anchor; z: no blending)
   cascade_bias: array<vec4<f32>, CASCADES>,
   cascade_anchor: vec4<f32>,  // xyz: the point the cascades are nested round (shadow_fit.rs), the same in every view
   cluster: vec4<f32>,         // x, y: clusters per pixel across and down, z, w: depth slice scale and bias (of log2 depth in perspective); x -1 in a cube face with a light list, y and z its first reference and count (clusters.rs frame_lights)
-  local_view_proj: array<mat4x4<f32>, LOCAL_SHADOW_LAYERS>,  // per layer: a spot's view or a cube face (paraboloid layers: unused)
   // The atmosphere (`AtmosphereGpu` in atmosphere.rs).
   fog_color: vec4<f32>,       // rgb: colour, w: 1 when fog is on, 2 under water (`underwater_light`: fog_height is x the surface's height, y the daylight's attenuation per metre; fog_sun.w the shafts' strength)
   fog_distance: vec4<f32>,    // x: density, y: start, z: end, w: max opacity
@@ -97,7 +94,7 @@ struct Frame {
   weather_dust: vec4<f32>,    // rgb: dust colour, w: dust cover
   weather_depth: vec4<f32>,   // x: lying snow (m)
   weather_view_proj: mat4x4<f32>,  // the weather occlusion map's view (weather.rs shelter_view)
-  weather_shelter: vec4<f32>,  // x: its cascade_map layer + 1 (0: none), y: drip edge (texels), z: map side (texels), w: depth bias
+  weather_shelter: vec4<f32>,  // x: its shadow atlas layer + 1 (0: none), y: drip edge (texels), z: map side (texels), w: depth bias
   // Water (`water.rs`): caustics on what lies below the first surface that has them.
   caustics: vec4<f32>,        // x: the surface's height, y: strength (0: none), z: cells per metre, w: fade per metre of depth
   caustics_area: vec4<f32>,   // xy: the surface's min xz, zw: its max xz
@@ -105,18 +102,12 @@ struct Frame {
   // W1: the shore a sea's surf wets (water.rs caustics; weather_surface.wgsl shore_wetness).
   shore_wet: vec4<f32>,       // x: the sea's rest level, y: how high above it the surf wets (m), z: how wet (0: none)
   shore_area: vec4<f32>,      // its seabed's xz rectangle: xy min, zw max
-  shadow: vec4<f32>,          // x: the sun's softness (0: hard), y: 1 when point lights' shadows are paraboloids, z: how much of the sun's shadow the cover scattered away (0: none), w: 1 + the drawn frame of 16 under TAA (0: not temporal)
+  shadow: vec4<f32>,          // x: the tangent of the sun's angular radius (0: a point), y: the lit surfaces' filter (shadow_filter.wgsl: 0 hard, 1 soft, 2 contact), z: how much of the sun's shadow the cover scattered away (0: none), w: 1 + the drawn frame of 16 under TAA (0: not temporal)
   // Stylisation (stylise.rs): the retro-3D vertex path and the material style.
   stylise: vec4<f32>,         // xy: the vertex snap grid in cells (0: none), z: affine texturing, w: depth bits (0: full)
   shadow_tint: vec4<f32>,     // rgb: the tint shadowed light moves towards, w: amount (0: off)
   outline_style: vec4<f32>,   // x: outline distance (0: constant), y: shadow darkness, z: toon terrain, w: near-camera outline width cap (multiple of base width)
   style_line: vec4<f32>,      // rgb: the style's outline colour, w: its width in pixels (0: none), for surfaces without a material (the terrain)
-  // A reflection probe (probes.rs): set in the frame group bound for a
-  // draw inside the probe's box, whose irradiance_map is then the
-  // environment's prefiltered cube and prefiltered_map the probe's.
-  probe_min: vec4<f32>,       // xyz: the box's min corner, w: 1 with a probe
-  probe_max: vec4<f32>,       // xyz: the box's max corner, w: the probe's intensity
-  probe_pos: vec4<f32>,       // xyz: the capture point, w: the fade past the box's faces (m; 0: a hard edge)
   // The camera's axes in the world: billboards face the camera of the
   // group they are drawn with (sprite.wgsl face_axes).
   view_right: vec4<f32>,      // xyz: right
@@ -189,13 +180,13 @@ fn params_moved(stamp: u32) -> bool {
   return stamp == frame.drawn.x;
 }
 
-// Shadow depths stored in R32Float colour targets and read with textureLoad
-// (lighting.wgsl's explicit compares). The cascades are a read-only storage
-// texture, so they take none of the lit pipelines' sixteen texture slots.
-@group(0) @binding(1) var cascade_map: texture_storage_2d_array<r32float, read>;
-@group(0) @binding(2) var local_shadow_map: texture_2d_array<f32>;
-@group(0) @binding(3) var irradiance_map: texture_cube<f32>;
-@group(0) @binding(4) var prefiltered_map: texture_cube<f32>;
+// The shadow atlas (shadow_atlas.rs): every light's casters' depth, the
+// cascades, the weather occlusion map and the local lights' views in one
+// Depth32Float array, read only through the comparison sampler
+// (shadow_filter.wgsl), whose bilinear filter makes each read a 2x2 PCF.
+@group(0) @binding(1) var shadow_atlas: texture_depth_2d_array;
+@group(0) @binding(2) var shadow_compare: sampler_comparison;
+// Binding 3 is the reflection atlas (reflect.wgsl).
 @group(0) @binding(5) var brdf_lut: texture_2d<f32>;
 @group(0) @binding(6) var ibl_sampler: sampler;
 // Screen-space reflections (ssr.rs): rgb the reflected radiance over the
@@ -206,9 +197,12 @@ fn params_moved(stamp: u32) -> bool {
 // (the array's layers: low, middle, high), over one period of the cloud field. A storage texture as the reflections
 // are, read by `cloud_through`.
 @group(0) @binding(12) var cloud_shadow_map: texture_storage_2d_array<r32float, read>;
+// The local lights' cookies (area.rs `Cookies`): a spot's square, a point
+// light's six cube faces, a layer each, read with the IBL sampler.
+@group(0) @binding(13) var light_cookies: texture_2d_array<f32>;
 
 // The radiance a surface at `p` drawn at fragment `clip` reflects:
-// `prefiltered` (the probes, the probe GI and the environment) with the
+// `prefiltered` (the probes, the probe GI and the environment: reflect.wgsl) with the
 // main camera's screen-space reflections over it where they resolved the
 // surface's lobe. Only the opaque surface the camera drew at the pixel
 // reads them: one more than a pixel and a half off where `p` projects lies
@@ -238,63 +232,20 @@ fn box_outside(p: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> f32 {
   return length(max(max(lo - p, p - hi), vec3<f32>(0.0)));
 }
 
-// How much of the probe's light reaches `p`: whole inside its box, fading
-// out over its fade past the faces.
-fn probe_weight(p: vec3<f32>) -> f32 {
-  return region_weight(box_outside(p, frame.probe_min.xyz, frame.probe_max.xyz), frame.probe_pos.w);
-}
-
-// The probe's cube direction for a ray from `p` along `r`: where the ray
-// leaves the box, seen from the capture point (box projection).
-fn probe_direction(r: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
-  let safe = select(r, vec3<f32>(1e-6), abs(r) < vec3<f32>(1e-6));
-  let f = max((frame.probe_max.xyz - p) / safe, (frame.probe_min.xyz - p) / safe);
-  let t = max(min(f.x, min(f.y, f.z)), 0.0);
-  return p + r * t - frame.probe_pos.xyz;
-}
-
-// The environment's diffuse light along `n` at `p`: the irradiance cube,
-// or with a probe the roughest prefiltered level of the environment and of
-// the probe, blended by `probe_weight`; where the probe GI reaches
-// (gi_probes.rs), its light over that, from its gather `s` there.
-fn ambient_light_from(n: vec3<f32>, p: vec3<f32>, s: GiSample) -> vec3<f32> {
-  // The irradiance cube has one level: read without screen derivatives, so
-  // a shader may gather after a fragment has returned.
-  if (frame.probe_min.w < 0.5) {
-    return gi_ambient_from(textureSampleLevel(irradiance_map, ibl_sampler, n, 0.0).rgb * frame.params.x, s, n);
-  }
-  let top = frame.params.y;
-  let env = textureSampleLevel(irradiance_map, ibl_sampler, n, top).rgb;
-  let probe = textureSampleLevel(prefiltered_map, ibl_sampler, n, top).rgb * frame.probe_max.w;
-  return gi_ambient_from(mix(env, probe, probe_weight(p)) * frame.params.x, s, n);
+// The diffuse light along `n` around a surface: the sky's (sky_sh.wgsl
+// `sky_irradiance`) at the environment's intensity; where the probe GI
+// reaches (gi_probes.rs), its light over that, from its gather `s` there.
+// No texture and no screen derivatives, so a shader may gather after a
+// fragment has returned.
+fn ambient_light_from(n: vec3<f32>, s: GiSample) -> vec3<f32> {
+  return gi_ambient_from(sky_irradiance(n) * frame.params.x, s, n);
 }
 
 // ambient_light_from with the probe GI's own gather at `p`.
 fn ambient_light(n: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
-  return ambient_light_from(n, p, gi_sample_at(p, n));
+  return ambient_light_from(n, gi_sample_at(p, n));
 }
 
-// The environment's diffuse light alone, without the probe GI: what the
-// GI weighs its sky against, the style's flat ambient, the water's sky.
-fn ambient_light_level(n: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
-  if (frame.probe_min.w < 0.5) { return textureSampleLevel(irradiance_map, ibl_sampler, n, 0.0).rgb; }
-  let top = frame.params.y;
-  let env = textureSampleLevel(irradiance_map, ibl_sampler, n, top).rgb;
-  let probe = textureSampleLevel(prefiltered_map, ibl_sampler, n, top).rgb * frame.probe_max.w;
-  return mix(env, probe, probe_weight(p));
-}
-
-// The prefiltered level holding perceptual roughness `roughness`: r (2 - r)
-// of the last level (og-render-data's ibl.rs prefilter_lod, the mapping
-// every prefiltered cube is baked with).
-fn prefilter_lod(roughness: f32) -> f32 {
-  let r = saturate(roughness);
-  return r * (2.0 - r) * frame.params.y;
-}
-
-// The environment reflected along `r` at `p` at prefiltered level `mip`
-// (prefilter_lod of its roughness):
-// with a probe its box-projected capture blended with the environment.
 // Where the environment is looked up for the ray from `eye` along unit
 // `dir`: along it, or on a grounded dome (three.js GroundedSkybox) from the
 // dome's centre towards where the ray leaves the dome or meets its flat
@@ -317,14 +268,6 @@ fn dome_lookup(eye: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     if (tg > 0.0) { t = min(t, tg); }
   }
   return normalize(o + dir * t);
-}
-
-fn reflected_light(r_in: vec3<f32>, p: vec3<f32>, mip: f32) -> vec3<f32> {
-  let r = dome_lookup(p, r_in);
-  if (frame.probe_min.w < 0.5) { return textureSampleLevel(prefiltered_map, ibl_sampler, r, mip).rgb; }
-  let env = textureSampleLevel(irradiance_map, ibl_sampler, r, mip).rgb;
-  let probe = textureSampleLevel(prefiltered_map, ibl_sampler, probe_direction(r_in, p), mip).rgb * frame.probe_max.w;
-  return mix(env, probe, probe_weight(p));
 }
 
 // The prepass's reflectivity (lindepth's y, read by ssr.wgsl

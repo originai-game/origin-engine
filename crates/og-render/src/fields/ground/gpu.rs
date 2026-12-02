@@ -1,6 +1,5 @@
 //! The ground on the GPU, as what grows on it reads it.
 
-use crate::wind::WindFieldGpu;
 use glam::Vec2;
 
 /// The grounds on the GPU as what grows on them reads them; the terrain
@@ -17,6 +16,9 @@ pub(crate) trait GroundGpu {
     /// A terrain data's size along x and z and its height range, once
     /// uploaded.
     fn extent_of(&self, data: usize) -> Option<(Vec2, (f32, f32))>;
+
+    /// How a terrain data is cut into tiles, once uploaded.
+    fn layout_of(&self, data: usize) -> Option<crate::terrain_tiles::TerrainLayout>;
 }
 
 /// One ground drawn this frame, as what grows on it binds it.
@@ -28,18 +30,5 @@ pub(crate) trait GroundDraw {
 }
 
 pub(crate) const TERRAIN_WGSL: &str = wgsl!("terrain.wgsl");
-/// What terrain.wgsl's far grass needs declared (after wind_common.wgsl).
+/// The blades' shared WGSL (after wind_common.wgsl).
 pub(crate) const GRASS_COMMON_WGSL: &str = wgsl!("grass_common.wgsl");
-
-/// `TerrainGrass` in terrain.wgsl: the far colour of a field.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct FarGpu {
-    pub(crate) color: [f32; 4],
-    pub(crate) fade: [f32; 4],
-    pub(crate) clump: [f32; 4],
-    pub(crate) dry: [f32; 4],
-    pub(crate) root: [f32; 4],
-    pub(crate) canopy: [f32; 4],
-    pub(crate) wind: WindFieldGpu,
-}

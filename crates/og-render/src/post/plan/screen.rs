@@ -10,11 +10,6 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     let names = &cx.names;
     let prepass = cx.prepass;
     let (aa, after_dof, lit) = (cx.aa, cx.after_dof, cx.lit);
-    let sdepth = if cx.front_depth {
-        "front-depth"
-    } else {
-        "lindepth"
-    };
     // After TAA its resolve of the view depth too (`depth.resolved`,
     // `BindCx::after_depth`), which the passes after it bind.
     let after = |reads: &[&'static str]| {
@@ -26,19 +21,21 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     };
     let name = p.name();
     match p {
-        FramePass::DepthRange(0) => g.pass(name, &["hdr", sdepth, "gbuffer"], &["depth.range0"]),
+        FramePass::DepthRange(0) => {
+            g.pass(name, &["hdr", "lindepth", "gbuffer"], &["depth.range0"])
+        }
         FramePass::DepthRange(1) => g.pass(
             name,
-            &["depth.range0", sdepth, "gbuffer"],
+            &["depth.range0", "lindepth", "gbuffer"],
             &["depth.range1"],
         ),
         FramePass::DepthRange(2) => g.pass(
             name,
-            &["depth.range1", sdepth, "gbuffer"],
+            &["depth.range1", "lindepth", "gbuffer"],
             &["depth.range2"],
         ),
         FramePass::DepthBands => {
-            let mut reads = vec!["hdr", sdepth, "gbuffer"];
+            let mut reads = vec!["hdr", "lindepth", "gbuffer"];
             if cx.has(FramePass::DepthRange(2)) {
                 reads.push("depth.range2");
             }
@@ -47,7 +44,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
         FramePass::FogOfWar => {
             let mut reads = vec![names.banded];
             if prepass {
-                reads.push(sdepth);
+                reads.push("lindepth");
             }
             g.pass(name, &reads, &["hdr.sight"])
         }
@@ -97,27 +94,24 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
         // Every effect pass binds the prepass's depth and gbuffer
         // (`fx_group`), so each declares them: a target written here may
         // not alias a texture the pass still has bound.
-        FramePass::DofCoc => g.pass(name, &after(&[aa, sdepth, "gbuffer"]), &["dof.coc"]),
+        FramePass::DofCoc => g.pass(name, &after(&[aa, "lindepth", "gbuffer"]), &["dof.coc"]),
         FramePass::DofBlur => g.pass(
             name,
-            &after(&["dof.coc", sdepth, "gbuffer"]),
+            &after(&["dof.coc", "lindepth", "gbuffer"]),
             &["dof.gather"],
         ),
         FramePass::DofFill => g.pass(
             name,
-            &after(&["dof.gather", "dof.coc", sdepth, "gbuffer"]),
+            &after(&["dof.gather", "dof.coc", "lindepth", "gbuffer"]),
             &["dof.blur"],
         ),
         FramePass::DofComposite => g.pass(
             name,
-            &after(&[aa, "dof.blur", sdepth, "gbuffer"]),
+            &after(&[aa, "dof.blur", "lindepth", "gbuffer"]),
             &["hdr.dof"],
         ),
         FramePass::MotionBlur => {
-            let mut reads = after(&[after_dof, "gbuffer", "lindepth"]);
-            if cx.front_depth {
-                reads.push("front-depth");
-            }
+            let reads = after(&[after_dof, "gbuffer", "lindepth"]);
             g.pass(
                 name,
                 &reads,

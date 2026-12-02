@@ -47,14 +47,15 @@ pub struct Rule {
 /// The longest radius or footprint a rule keeps (units, 64 m).
 pub const MAX_DISTANCE: u32 = 64 * 256;
 
-/// A rule's terrain layer: it grows by `layer`'s lead over the ground's
+/// A rule's terrain layers: it grows by their lead over the ground's
 /// other layers ([`presence`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Presence {
-    pub layer: u32,
+    /// The layers it grows on, a bit each (bit 0 the first layer).
+    pub layers: u32,
     /// The width of its edge in its least radius, Q8 (0: as hard as the
-    /// layer's weights). The edge is at least two texels of the layer's
-    /// control raster wide.
+    /// layers' weights). The edge is at least two texels of its first
+    /// layer's control raster wide.
     pub edge: u32,
 }
 
@@ -207,11 +208,12 @@ pub struct Ground {
 pub const MAX_LAYERS: usize = 16;
 pub const MAX_BOXES: usize = 16;
 
-/// How much `layer` holds the ground at `(x, z)` (Q16): each layer's
-/// control share times its slope and altitude bands, then `layer`'s lead
-/// over the strongest other as a share of their sum, from 0.45 behind to
-/// 0.25 ahead along the fade curve (the first layer where none shows).
-pub fn presence(ground: &Ground, r: &Rasters, layer: u32, x: i32, z: i32) -> u32 {
+/// How much the layers of the mask `layers` hold the ground at `(x, z)`
+/// (Q16): each layer's control share times its slope and altitude bands,
+/// then the sum of the mask's lead over the strongest other layer as a
+/// share of all of them, from 0.45 behind to 0.25 ahead along the fade
+/// curve (the first layer where none shows).
+pub fn presence(ground: &Ground, r: &Rasters, layers: u32, x: i32, z: i32) -> u32 {
     let count = ground.layers.len() as u32;
     let (steep, altitude) = match ground.height {
         Some(h) => (steepness(r.gradient(h, x, z)), r.sample(h, x, z)),
@@ -224,16 +226,16 @@ pub fn presence(ground: &Ground, r: &Rasters, layer: u32, x: i32, z: i32) -> u32
             band(altitude, l.altitude),
         );
         sum += w;
-        if i as u32 == layer {
-            mine = w;
+        if layers >> i & 1 != 0 {
+            mine += w;
         } else {
             other = other.max(w);
         }
     }
     if sum < 8 {
-        return if layer == 0 { ONE } else { 0 };
+        return if layers & 1 != 0 { ONE } else { 0 };
     }
-    if layer >= count {
+    if layers & ((1u64 << count) - 1) as u32 == 0 {
         return 0;
     }
     // (mine − other) / sum through 0.45 behind .. 0.25 ahead, the sums
@@ -266,7 +268,7 @@ pub fn prepare(rule: &Rule, ground: &Ground, table: &[Raster]) -> Prepared {
     let width = rule.presence.map_or(0, |p| {
         let texel = ground
             .layers
-            .get(p.layer as usize)
+            .get(p.layers.trailing_zeros() as usize)
             .filter(|l| l.control != NONE)
             .map_or(0, |l| {
                 let s = table[l.control as usize].step;
@@ -333,8 +335,20 @@ pub fn chance(
             let ox = ((draw16(h, 11) as i32 - 32768) * half) >> 15;
             let oz = ((draw16(h, 12) as i32 - 32768) * half) >> 15;
             let (cx, cz) = (x.wrapping_add(wx), z.wrapping_add(wz));
-            let a = presence(ground, r, p.layer, cx.wrapping_add(ox), cz.wrapping_add(oz));
-            let b = presence(ground, r, p.layer, cx.wrapping_sub(ox), cz.wrapping_sub(oz));
+            let a = presence(
+                ground,
+                r,
+                p.layers,
+                cx.wrapping_add(ox),
+                cz.wrapping_add(oz),
+            );
+            let b = presence(
+                ground,
+                r,
+                p.layers,
+                cx.wrapping_sub(ox),
+                cz.wrapping_sub(oz),
+            );
             (a + b) >> 1
         }
     };

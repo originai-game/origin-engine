@@ -85,7 +85,11 @@ pub(super) fn drawn(clouds: &Clouds, quality: CloudQuality) -> [bool; 3] {
 /// `scale`: how many, the first's length, each one's growth over the last,
 /// so that together they reach [`LIGHT_REACH`] of the scale.
 fn light_samples(step_scale: f32, scale: f32) -> [f32; 4] {
-    let n = (LIGHT_SAMPLES * step_scale).round().clamp(2.0, 6.0);
+    light_samples_of((LIGHT_SAMPLES * step_scale).round().clamp(2.0, 6.0), scale)
+}
+
+/// [`light_samples`] for `n` of them.
+fn light_samples_of(n: f32, scale: f32) -> [f32; 4] {
     let first = LIGHT_FIRST * scale;
     let reach = LIGHT_REACH * scale;
     // The growth g whose n lengths (1 + g + ... + g^(n-1)) first reach it.
@@ -293,6 +297,26 @@ pub(crate) fn still(block: &mut [[f32; 4]; CLOUD_VEC4S]) {
         block[at] = [0.0; 4];
     }
     block[ROW_FIELD][2] = 0.0;
+}
+
+/// A frame uniform's cloud block as the live sky's capture marches it
+/// (media/sky_capture.rs): half the samples along a ray, through the rain
+/// and towards the key, and none of the fine work. Its faces are 128
+/// texels across and filtered into the image-based light; marched as the
+/// frame is, the capture of a stormy sky, which the moving clouds keep
+/// refreshing, cost as much again as the frame's own clouds.
+pub(crate) fn for_capture(block: &mut [[f32; 4]; CLOUD_VEC4S]) {
+    if !on(block) {
+        return;
+    }
+    let march = &mut block[MARCH_ROW];
+    march[1] = (march[1] * 0.5).round().max(8.0);
+    march[2] = 0.0;
+    if march[3] > 0.0 {
+        march[3] = (march[3] * 0.5).round().max(6.0);
+    }
+    let n = (block[ROW_LIGHT][0] * 0.5).round().max(2.0);
+    block[ROW_LIGHT] = light_samples_of(n, block[ROW_FIELD][0]);
 }
 
 /// Whether a frame uniform's cloud block draws clouds.

@@ -1,10 +1,10 @@
 //! `fx-decals`: the struck corner of the shrine court, every mark on its
 //! wall and flags a projected decal.
 
-use crate::fx_scenes::{fbm, hash2, smooth};
 use crate::registry::GfxScene;
-use crate::scenes::texture;
 use crate::stage::kit;
+use crate::stage::textures::texture;
+use crate::stage::textures::{fbm, hash2, smooth};
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{Camera, ColorSpace, Decal, LightDesc, RenderScene, TextureHandle};
 
@@ -193,7 +193,7 @@ fn sheet_texel(u: f32, v: f32) -> [u8; 4] {
 /// and the flags at once. The marks are cells of one atlas (`uv_rect`).
 pub(super) fn fx_decals(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
-    let rubble = crate::shadow_scenes::court(&mut scene);
+    let rubble = crate::stage::court::court(&mut scene);
     // The wall the marks stand on: its plastered face to the court.
     let plaster = kit::plaster(&mut scene, [0.62, 0.58, 0.52]);
     let face = scene.add_mesh(kit::block(
@@ -216,7 +216,7 @@ pub(super) fn fx_decals(g: &mut GfxScene) -> Result<(), String> {
     ));
     scene.add_instance(end, rubble, Mat4::IDENTITY);
     let toro = kit::prop(&mut scene, "toro");
-    let fire = crate::shadow_scenes::toro(&mut scene, &toro, Vec3::new(-3.9, 0.0, -1.6), 0.4, 1.7);
+    let fire = crate::stage::court::toro(&mut scene, &toro, Vec3::new(-3.9, 0.0, -1.6), 0.4, 1.7);
     // The lantern lit for the evening: the puddle mirrors it.
     scene.lighting.lights.push(LightDesc {
         position: fire,
@@ -303,7 +303,7 @@ pub(super) fn fx_decals(g: &mut GfxScene) -> Result<(), String> {
         ..Default::default()
     });
     // Dusk: the sun 5° up from the right, raking along the wall.
-    crate::sky_scenes::physical_light_under(&mut scene, Vec3::new(0.9, 0.09, 0.42));
+    crate::stage::light::physical_light_under(&mut scene, Vec3::new(0.9, 0.09, 0.42));
     scene.frame.camera = Camera {
         position: Vec3::new(0.5, 0.75, 3.7),
         target: Vec3::new(-0.6, 0.8, -3.0),

@@ -1,8 +1,8 @@
-//! og.Water.seabed (W1): the sea's floor from an og.Terrain, as
+//! og.Sea.seabed: the sea's floor from an og.Terrain, as
 //! `og_env::shore::Shore` (its depth under the water's rest level and the
-//! distance to the waterline), and the trains rolling in on it, for both the
-//! tick (og-physics' `WaterShape::Sea`/`Plane` shore, which og.Buoyancy and
-//! og.physics.waterHeight read) and the frame (og-render's `Water::shore`).
+//! distance to the waterline), for both the tick (og-physics'
+//! `WaterShape::Sea`/`Plane` shore, which og.Buoyancy and
+//! og.physics.waterHeight read) and the frame (og-render's `WaterShore`).
 //! Both read it through [`shore_of`], from the same packed
 //! component bytes the same way, so a floater rides the sea that is drawn.
 //! Derived state: it is made from the terrain (cooked, and its edits, which

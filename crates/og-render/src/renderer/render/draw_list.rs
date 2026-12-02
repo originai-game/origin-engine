@@ -31,7 +31,6 @@ pub(super) struct DrawListInputs<'a, P, F0> {
     pub(super) lit: bool,
     pub(super) current: &'a mut Option<LitDrawKey>,
     pub(super) physical_fx: Option<(&'a wgpu::BindGroup, &'a wgpu::BindGroup)>,
-    pub(super) probes: Option<probe_select::ProbeGroups<'a>>,
     pub(super) fx: Option<&'a wgpu::BindGroup>,
     pub(super) batches: &'a [Batch],
     pub(super) culled_gpu: Option<&'a cull_gpu::GpuCulling>,
@@ -50,7 +49,6 @@ impl Renderer {
             lit,
             current,
             physical_fx,
-            probes,
             fx,
             batches,
             culled_gpu,
@@ -68,8 +66,6 @@ impl Renderer {
         // for its standard lightmapped batches (`fx_lean_group`).
         let lean = fx.and_then(fx_lean_of);
         let mut lean_bound = false;
-        // The batch's reflection probe's frame group (probe_select.rs).
-        let mut binder = probe_select::Binder::new(probes);
         // The lightmap pages bound at group 3 (lightmap.rs: one
         // group per baked scene).
         let mut pages_bound: Option<usize> = None;
@@ -135,7 +131,6 @@ impl Renderer {
             let mut lit_key_cur: Option<LitDrawKey> = None;
             let mut shadow_key_cur: Option<(ShadowKey, Option<usize>, bool, bool)> = None;
             let mut shadow_needs_mat = false;
-            binder.bind(pass, batch.probe);
             if lit {
                 let physical = batch.physical && physical_fx.is_some();
                 let key = (
@@ -318,7 +313,7 @@ impl Renderer {
             if Bound::set(&mut bound.indices, batch.mesh) {
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             }
-            // Coalesce contiguous batches sharing pipeline, mesh, probe, and
+            // Coalesce contiguous batches sharing pipeline, mesh, and
             // bindings (or any materials under bindless / pos-only shadow) into
             // one multi_draw_indexed_indirect submission.
             let mut run_len = 1u32;
@@ -330,10 +325,7 @@ impl Renderer {
                         break;
                     }
                     let next = &batches[nb as usize];
-                    if next.mesh != batch.mesh
-                        || next.compact != batch.compact
-                        || (probes.is_some() && next.probe != batch.probe)
-                    {
+                    if next.mesh != batch.mesh || next.compact != batch.compact {
                         break;
                     }
                     let compatible = if lit {
@@ -414,6 +406,5 @@ impl Renderer {
         if let (true, Some(f)) = (lean_bound, fx) {
             pass.set_bind_group(2, f, &[]);
         }
-        binder.reset(pass);
     }
 }

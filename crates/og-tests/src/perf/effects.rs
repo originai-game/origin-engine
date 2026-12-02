@@ -1,7 +1,10 @@
 //! The effects' on-screen budget: twenty campfires at once.
 
-use crate::fx_scenes::{camp_night, campfire, light_campfire, terrain, tick_update};
 use crate::registry::GfxScene;
+use crate::stage::campfire::{campfire, light_campfire};
+use crate::stage::clock::tick_update;
+use crate::stage::ground::terrain;
+use crate::stage::light::night;
 use glam::Vec3;
 use og_render::{Camera, RenderScene};
 
@@ -11,7 +14,7 @@ use og_render::{Camera, RenderScene};
 pub(super) fn busy(g: &mut GfxScene) -> Result<(), String> {
     let mut scene = RenderScene::new();
     terrain(&mut scene, 40.0);
-    camp_night(&mut scene);
+    night(&mut scene);
     let fire = campfire(&mut scene);
     for i in 0..20u64 {
         let at = Vec3::new((i % 5) as f32 * 3.0 - 6.0, 0.0, (i / 5) as f32 * -3.0 + 2.0);
