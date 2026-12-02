@@ -14,7 +14,7 @@ files give, keys are ones the default pack declares, and the art draws.
 | `shape` | `art` (the generator's shape: `family`, `radius`, `cut`, `step`, `wobble`), `radius` (the eight radius tokens) | the art spec's `shape`; `theme.radius` |
 | `type` | `fonts` (files), `families` (each role's family, as the file names it), `cjk` (the CJK fallback family), `fontFamily` (the pack's four lists), `tracking` (fixes per step, merged over the default's) | `fonts`, `theme.fontFamily`, `theme.tracking` |
 | `motion` | `variants` (every motion slot's classes), `theme` (the HUD's `duration`, `scale`, `opacity` and `stroke` steps), `params` (`switch-motion`, the switch's transition a frame takes) | `variants`, `theme` |
-| `frame` (lipped, flat, line, edge) | `variants` (the controls' slots on the pack's drawn parts: panels, buttons, tabs, ranges, checks, bars, tooltips, toasts, rows, the prompt), `params` | `variants` |
+| `frame` (lipped, flat, line, edge, gilt) | `variants` (the controls' slots on the pack's drawn parts: panels, buttons, tabs, ranges, checks, bars, tooltips, toasts, rows, the prompt), `params` | `variants` |
 | `selection` (sticker, ribbon, cursor, underline, bar) | `variants` (the menu's current entry and a selected row), `params` | `variants` |
 | `pattern` (stripes, sunburst, speed-lines, scanlines, grid, grain) | `variants` (the screen's backdrop, glow and texture), `params` | `variants` |
 | `heading` (drop, outline, glow, slant, engraved) | `variants` (the screen heading, the title wordmark and the note), `params` | `variants` |

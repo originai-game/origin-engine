@@ -1,0 +1,85 @@
+//! Screen chrome: the hint bar, input glyph keycaps, the screen veil and the
+//! prompt.
+
+use super::look::Look;
+use super::recipe::*;
+
+pub(super) fn chrome(look: &Look, set: &mut impl FnMut(&str, String)) {
+    let Look {
+        c,
+        chip_radius,
+        label_type,
+        plate_surface,
+        ..
+    } = look;
+    // The hint bar and the input glyph keycap.
+    let hint_bar = match (look.frame, look.material) {
+        (FrameKind::Edge, _) => format!(
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-control bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim surface-ticks inset-ring-hairline inset-ring-border shadow-plate text-xs font-semibold uppercase tracking-label text-fg"
+        ),
+        (FrameKind::Line, _) => format!(
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-control bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim inset-ring-hairline inset-ring-accent/75 shadow-plate text-xs font-bold uppercase tracking-label text-fg"
+        ),
+        (_, MaterialKind::Wood) => format!(
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-wood surface-bevel border-hairline border-gold/60 shadow-plate text-sm font-display font-semibold text-fg"
+        ),
+        (_, MaterialKind::Pixel) => format!(
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-card bg-surface surface-bevel border-regular border-border-strong shadow-plate text-sm font-display text-fg"
+        ),
+        (FrameKind::Lipped, MaterialKind::Flat) => format!(
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-card bg-surface-raised surface-lip border-regular border-border-strong inset-ring-hairline inset-ring-lit shadow-plate text-sm font-display font-bold text-fg"
+        ),
+        (FrameKind::Lipped, MaterialKind::Plastic) => format!(
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-capsule bg-linear-to-b from-surface-raised to-layer-2 surface-lip surface-rim inset-ring-regular inset-ring-border shadow-plate text-sm font-display font-bold text-fg"
+        ),
+        _ => format!(
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} {chip_radius} bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim inset-ring-hairline inset-ring-border shadow-plate text-sm font-semibold text-fg"
+        ),
+    };
+    set("Hint.bar", hint_bar.clone());
+    set("HintBar.frame", hint_bar);
+
+    let keycap = match (look.frame, look.material) {
+        (FrameKind::Edge, _) => format!(
+            "{c} px-1.5 py-0.5 rounded-control bg-linear-to-b from-key-hi to-key-lo surface-rim text-key-fg shadow-key inset-ring-hairline inset-ring-border-strong font-mono font-bold uppercase"
+        ),
+        (FrameKind::Line, _) => format!(
+            "{c} px-2 py-0.5 rounded-control bg-well text-accent-ink inset-ring-hairline inset-ring-accent shadow-glow-sm font-mono font-bold uppercase"
+        ),
+        (_, MaterialKind::Wood) => format!(
+            "{c} px-2 py-0.5 rounded-control bg-linear-to-b from-key-hi to-key-lo surface-bevel text-key-fg border-hairline border-gold/65 shadow-key font-display font-bold"
+        ),
+        (_, MaterialKind::Pixel) => format!(
+            "{c} px-2 py-0.5 rounded-control bg-key-lo surface-bevel text-key-fg border-regular border-border-strong shadow-key font-display font-bold"
+        ),
+        (FrameKind::Lipped, MaterialKind::Flat) => format!(
+            "{c} px-2 py-0.5 rounded-control bg-gold text-gold-fg border-regular border-border-strong shadow-key font-display font-bold"
+        ),
+        (FrameKind::Lipped, MaterialKind::Plastic) => format!(
+            "{c} px-2 py-0.5 rounded-capsule bg-linear-to-b from-surface-raised to-layer-3 surface-lip text-fg inset-ring-hairline inset-ring-border-strong shadow-key font-display font-bold"
+        ),
+        (FrameKind::Gilt, _) => format!(
+            "{c} px-2 py-0.5 rounded-control bg-linear-to-b from-key-hi to-key-lo surface-rim text-key-fg shadow-key inset-ring-hairline inset-ring-gold/55 font-display font-bold"
+        ),
+        _ => format!(
+            "{c} px-1.5 py-0.5 rounded-control bg-linear-to-b from-key-hi to-key-lo surface-rim text-key-fg shadow-key inset-ring-hairline inset-ring-border font-mono font-bold"
+        ),
+    };
+    set("InputGlyph.key", keycap);
+
+    // The screen veil (blurred, except on pixel themes) and the prompt.
+    set(
+        "Screen.veil.full",
+        if look.is_pixel {
+            "bg-scrim".into()
+        } else {
+            "bg-scrim backdrop-blur-thin".into()
+        },
+    );
+    set(
+        "Screen.prompt",
+        format!(
+            "flex-row items-center gap-x-3 px-6 py-2.5 {plate_surface} font-display text-lg {label_type}"
+        ),
+    );
+}
