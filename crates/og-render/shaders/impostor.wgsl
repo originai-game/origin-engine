@@ -279,7 +279,7 @@ fn imp_crown(in: ImpostorOut, world: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> f
   let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
   let unscale = scatter.impostor.w / max(in.root_extent.w, 1e-6);
   let p = scatter.impostor.xyz + transpose(m3) * (world - (in.world - in.rest) - in.centre) * unscale;
-  return meshlet_crown(p, transpose(m3) * n, transpose(m3) * l, scatter.card_crown[0], scatter.card_crown[1]).x;
+  return meshlet_crown(p, transpose(m3) * n, transpose(m3) * l, scatter.card_crown[0], scatter.card_crown[1], scatter.card_crown[0].w).x;
 }
 
 // How far from the model's centre (radii) a surface point the card stands

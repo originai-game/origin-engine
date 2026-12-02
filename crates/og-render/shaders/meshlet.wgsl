@@ -127,7 +127,7 @@ fn vs_meshlet(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) 
     let f = meshlet_rows(p.region, p.index);
     let axis = meshlet_crown_axis(p.v.normal, f[2], f[0], meshlet_foliage[p.region]);
     let sun = meshlet_model_dir(p.model, frame.light_dir.xyz);
-    o.crown = meshlet_crown(p.rest, axis, sun, f[0], meshlet_foliage[p.region + 3u]);
+    o.crown = meshlet_crown(p.rest, axis, sun, f[0], meshlet_foliage[p.region + 3u], meshlet_foliage[p.region].w);
   }
   return o;
 }
@@ -335,7 +335,7 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
       let fr = meshlet_rows(c.w, locals[j]);
       season += meshlet_leaf_color(meshlet_foliage[c.w + 1u], meshlet_foliage[c.w + 2u], vis_leaf(locals[j], c.w, model)) * b[j];
       let axis = meshlet_crown_axis(vn, fr[2], fr[0], meshlet_foliage[c.w]);
-      crown += meshlet_crown(at[j], axis, sun, fr[0], meshlet_foliage[c.w + 3u]) * b[j];
+      crown += meshlet_crown(at[j], axis, sun, fr[0], meshlet_foliage[c.w + 3u], meshlet_foliage[c.w].w) * b[j];
     }
   }
 

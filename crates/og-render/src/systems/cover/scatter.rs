@@ -410,9 +410,9 @@ struct ScatterGpu {
     /// The trample map (`trample.rs` `Trample::grid`).
     trample: [f32; 4],
     /// The mesh's foliage header ([`crate::meshlet::MeshFoliage::pool_rows`]'s
-    /// first five rows: canopy centre and top, flags, season and shift, the
-    /// two autumn colours, the crown and its extinction), row 1's w 1 when
-    /// it has foliage; zero without.
+    /// first five rows: canopy centre and top, flags, season, shift and
+    /// the crown's reach, the two autumn colours, the crown and its
+    /// extinction); zero without.
     foliage: [[f32; 4]; 5],
     /// The year the seasonal leaves are drawn in (foliage_season.wgsl `LeafYear`).
     leaf_year: [[f32; 4]; 2],
@@ -422,9 +422,10 @@ struct ScatterGpu {
     /// that part's own colour before its texture; zero for a card as baked.
     card_leaves: [[f32; 4]; 4],
     /// The crown the impostor card's leaf texels stand in
-    /// ([`card_crown_gpu`]): rows 0 and 4 of the header of the plant's
-    /// first part with a crown (its centre, its half-extents and
-    /// extinction), so a card hides the sky and the sun from its leaves as
+    /// ([`card_crown_gpu`]): of the header of the plant's first part with
+    /// a crown, its centre with its reach (the header's row 1's w) and its
+    /// half-extents with its extinction (row 4), so a card hides the sky
+    /// and the sun from its leaves as
     /// its mesh's crown does (impostor.wgsl imp_crown); zero without.
     card_crown: [[f32; 4]; 2],
     /// xyz: where the terrain's copies stand in the frame: its place, which
@@ -470,7 +471,7 @@ fn card_leaves_gpu(
 
 /// [`ScatterGpu::card_crown`] of a plant of `parts` (mesh, material): the
 /// crown of its first part that has one (foliage_canopy.wgsl `meshlet_crown`'s
-/// `h0` and `h4`).
+/// `h0`, its w the crown's `outline`, and `h4`).
 fn card_crown_gpu(
     scene: &crate::RenderScene,
     parts: impl IntoIterator<Item = (crate::MeshHandle, crate::MaterialHandle)>,
@@ -480,16 +481,17 @@ fn card_crown_gpu(
         .filter_map(|(mesh, _)| scene.mesh_foliage(mesh))
         .map(|f| f.pool_rows())
         .find(|rows| rows[4][3] > 0.0)
-        .map_or([[0.0; 4]; 2], |rows| [rows[0], rows[4]])
+        .map_or([[0.0; 4]; 2], |rows| {
+            let [x, y, z, _] = rows[0];
+            [[x, y, z, rows[1][3]], rows[4]]
+        })
 }
 
 /// [`ScatterGpu::foliage`] of a mesh's foliage.
 fn foliage_gpu(f: Option<&crate::meshlet::MeshFoliage>) -> [[f32; 4]; 5] {
     let Some(f) = f else { return [[0.0; 4]; 5] };
     let rows = f.pool_rows();
-    let mut out = [rows[0], rows[1], rows[2], rows[3], rows[4]];
-    out[1][3] = 1.0;
-    out
+    [rows[0], rows[1], rows[2], rows[3], rows[4]]
 }
 
 /// [`ScatterGpu::impostor_trim`] for `t`.

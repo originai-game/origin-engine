@@ -34,6 +34,7 @@ macro_rules! wgsl {
 
 pub mod camera;
 pub mod clusters;
+pub mod crown;
 pub mod custom;
 pub mod effect;
 pub mod effects;

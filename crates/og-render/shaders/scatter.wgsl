@@ -96,7 +96,7 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
     o.season = meshlet_leaf_color(scatter.foliage[2], scatter.foliage[3], leaf);
     let axis = meshlet_crown_axis(v.normal, f.leaf, scatter.foliage[0], scatter.foliage[1]);
     let sun = meshlet_model_dir(model, frame.light_dir.xyz);
-    o.crown = meshlet_crown(rest, axis, sun, scatter.foliage[0], scatter.foliage[4]);
+    o.crown = meshlet_crown(rest, axis, sun, scatter.foliage[0], scatter.foliage[4], scatter.foliage[1].w);
   }
   var h: Hook;
   h.world = world.xyz;

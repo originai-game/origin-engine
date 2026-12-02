@@ -847,6 +847,7 @@ impl UncookedGltf {
             impostor: None,
             // Uncooked models are not measured: og.load.gltfData reads no shape.
             shape: None,
+            crown: Default::default(),
         };
         // The default scene's bounds, with the nodes' transforms.
         let world = model.node_world();

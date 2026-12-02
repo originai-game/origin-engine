@@ -182,11 +182,14 @@ pub struct MeshFoliage {
     /// The crown its leaves fill, for the sky they hide from each other
     /// (foliage_canopy.wgsl `meshlet_crown`): the half-extents of an
     /// ellipsoid about [`Self::canopy_center`] (zero: no crown), and its
-    /// leaves' extinction, half their one-sided area per unit of the
-    /// ellipsoid's volume (randomly oriented leaves, Ross's G of 1/2), both
-    /// in the model's units.
+    /// leaves' extinction per unit of length ([`crate::crown::Crown`]'s),
+    /// both in the model's units.
     pub crown: Vec3,
     pub extinction: f32,
+    /// Where in that ellipsoid the crown's surface lies each way
+    /// ([`crate::crown::CrownReach`]): a cone's leaves end well inside its
+    /// box's ellipsoid at its sides.
+    pub crown_reach: crate::crown::CrownReach,
     /// Its leaves' mean linear albedo, for what stands in for the crown
     /// from afar (a ground cover's canopy colour): over the area their
     /// materials cover, vertex colour (the crown's shade baked in it) ×
@@ -220,7 +223,8 @@ pub const FOLIAGE_LEVEL_SCALES: usize = 8;
 
 /// vec4 rows of a foliage mesh's header in the vertex pool (meshlet_gpu.rs
 /// `pool_foliage`), before its two rows per vertex: (canopy centre, top),
-/// (flags: 1 leaves, its season, its season shift, 0), (autumn colour, 0),
+/// (flags: 1 leaves, its season, its season shift; the crown's reach,
+/// [`crate::crown::CrownReach::packed`]), (autumn colour, 0),
 /// (the second autumn colour, 0), (the crown's half-extents, its
 /// extinction), then the leaf scales of levels 0 to 3 and of 4 to 7.
 pub const FOLIAGE_HEADER_ROWS: u32 = 7;
@@ -261,6 +265,7 @@ impl MeshFoliage {
         }
         if !(self.crown.is_finite() && self.crown.min_element() >= 0.0)
             || !(self.extinction.is_finite() && self.extinction >= 0.0)
+            || !self.crown_reach.0.iter().all(|r| r.is_finite() && *r > 0.0)
             || !(self.albedo.is_finite() && self.albedo.min_element() >= 0.0)
         {
             return Err("its crown and albedo must be finite and not negative".into());
@@ -328,7 +333,7 @@ impl MeshFoliage {
             self.leaves as u32 as f32,
             s.season.clamp(0.0, 1.0),
             s.shift,
-            0.0,
+            self.crown_reach.packed(),
         ]);
         let [r, g, b] = s.autumn_color;
         rows.push([r, g, b, 0.0]);

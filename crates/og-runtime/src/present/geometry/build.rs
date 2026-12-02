@@ -104,7 +104,8 @@ pub fn og_render_set_geometry_foliage(
 /// og-render's foliage for a geometry of `vertices` vertices from `d`
 /// (og.render.setGeometryFoliage): its crown an ellipsoid of the given half
 /// size, its leaves' extinction half their one-sided area per unit of its
-/// volume, as a cooked model's (og-bundle `CookedModel::mesh_foliage`).
+/// volume (a cooked model's is fitted to its leaves: og-bundle
+/// `CookedModel::mesh_foliage`).
 fn foliage_of(
     d: wire::GeometryFoliageDesc,
     vertices: usize,
@@ -147,6 +148,7 @@ fn foliage_of(
         } else {
             0.0
         },
+        crown_reach: Default::default(),
         albedo: glam::Vec3::new(d.albedo.r, d.albedo.g, d.albedo.b),
         level_scales: Vec::new(),
     };

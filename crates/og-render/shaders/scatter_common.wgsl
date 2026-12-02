@@ -19,8 +19,8 @@ struct ScatterUniform {
   trample: vec4<f32>,         // the trample map (trample.rs): min corner (x, z from the frame's origin), cell, cells a side (0: none)
   // The mesh's foliage header (meshlet.rs MeshFoliage::pool_rows' first
   // five: canopy centre and top, flags (x 1 leaf cards, y season, z its
-  // shift, w 1 when the mesh has foliage), the two autumn colours, the
-  // crown's half-extents and extinction); zero without.
+  // shift, w the crown's reach), the two autumn colours, the crown's
+  // half-extents and extinction); zero without.
   foliage: array<vec4<f32>, 5>,
   leaf_year: LeafYear,        // the year the seasonal leaves are drawn in (foliage_season.wgsl)
   // The impostor card's leaves' year: rows 1 to 3 of the foliage header
@@ -28,9 +28,10 @@ struct ScatterUniform {
   // then that part's own colour before its texture (rgb); zero for a
   // card as baked.
   card_leaves: array<vec4<f32>, 4>,
-  // The crown the card's texels stand in: the foliage header's rows 0 and
-  // 4 (its centre; its half-extents and extinction) of the plant's first
-  // part with one (impostor.wgsl imp_crown); zero without.
+  // The crown the card's texels stand in, of the plant's first part with
+  // one (impostor.wgsl imp_crown): its centre and its reach (the foliage
+  // header's row 0's xyz, row 1's w), its half-extents and extinction
+  // (row 4); zero without.
   card_crown: array<vec4<f32>, 2>,
   // xyz: where the terrain stands in the frame; a copy is placed about it
   // (scatter.rs) and drawn moved to it (scatter_placed). Zero for a model

@@ -82,7 +82,29 @@ pub struct LeafSurface {
     pub albedo: Vec3,
 }
 
+/// A leaf card's one-sided area.
+fn card_area([a, b, c]: &[Vec3; 3]) -> f32 {
+    0.5 * (*b - *a).cross(*c - *a).length()
+}
+
 impl CookedPrimitive {
+    /// Its full mesh's leaf cards (none for a primitive that is not leaf
+    /// cards): each triangle and the share of it its material covers (a
+    /// needle texture's card is mostly gaps the sky shows through).
+    fn leaf_cards(&self) -> impl Iterator<Item = og_render_data::crown::CrownLeaf> + '_ {
+        let cards = self.foliage.as_ref().filter(|f| f.1);
+        cards.into_iter().flat_map(move |f| {
+            let full = self.lods[0];
+            let at = |i: u32| Vec3::from_array(self.vertices[i as usize].position);
+            let covered = f.2.coverage.clamp(0.0, 1.0);
+            self.indices[full.first..full.first + full.count]
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(move |[i, j, k]| ([at(*i), at(*j), at(*k)], covered))
+        })
+    }
+
     /// The cooked raycast BVH over `mesh` (LOD 0's, as [`Self::mesh`]
     /// answers it), without building anything; `None` when none was cooked.
     pub fn bvh(&self, mesh: &MeshData) -> Option<Result<og_render_data::geometry::Bvh, String>> {
@@ -337,6 +359,8 @@ pub struct CookedModel {
     /// Its shape facts in model space ([`crate::format::ShapeRow`]): none
     /// for a model without triangles, or a blob of a cook before them.
     pub shape: Option<ShapeRow>,
+    /// Its leaves' crown ([`CookedModel::mesh_foliage`]'s), once fitted.
+    pub(crate) crown: std::sync::OnceLock<og_render_data::crown::Crown>,
 }
 
 /// A model's octahedral impostor ([`crate::format::ImpostorRow`]): drawn
@@ -961,6 +985,7 @@ impl CookedModel {
             skipped_skins: meta.skipped_skins,
             skin_binds,
             shape,
+            crown: Default::default(),
         })
     }
 
@@ -1134,6 +1159,30 @@ impl CookedModel {
         Some(f)
     }
 
+    /// The model's canopy centre: of the box of its leaf cards' anchors,
+    /// of every foliage anchor without leaf cards.
+    fn canopy_center(&self) -> Vec3 {
+        let foliage = self.primitives.iter().filter_map(|p| p.foliage.as_ref());
+        og_render_data::meshlet::canopy_center(foliage.flat_map(|f| {
+            f.0.iter()
+                .map(move |v| (f.1, Vec3::new(v.leaf[0], v.leaf[1], v.leaf[2])))
+        }))
+    }
+
+    /// The crown its leaf cards' full meshes fill about the canopy centre
+    /// ([`og_render_data::crown::Crown::of`]), fitted the first time it is
+    /// asked for.
+    fn crown(&self) -> og_render_data::crown::Crown {
+        *self.crown.get_or_init(|| {
+            let cards: Vec<_> = self
+                .primitives
+                .iter()
+                .flat_map(CookedPrimitive::leaf_cards)
+                .collect();
+            og_render_data::crown::Crown::of(self.canopy_center(), &cards)
+        })
+    }
+
     /// Primitive `i`'s foliage for [`SceneResources::set_mesh_foliage`] on
     /// its mesh, `None` without: its vertices' pivots and anchors and what
     /// the model's foliage shares, so its bark and leaves bend as one tree
@@ -1157,49 +1206,28 @@ impl CookedModel {
                 drawn.iter().map(|&i| p.vertices[i as usize].position[1])
             })
             .fold(f32::MIN, f32::max);
-        let center = og_render_data::meshlet::canopy_center(foliage().flat_map(|(_, f)| {
-            f.0.iter()
-                .map(move |v| (f.1, Vec3::new(v.leaf[0], v.leaf[1], v.leaf[2])))
-        }));
-        // The crown: the box of the leaf cards' full meshes about the
-        // canopy centre, as an ellipsoid, and their one-sided area in it,
-        // each card's as much as its material covers (a needle texture's
-        // card is mostly gaps the sky shows through); their albedo the
-        // mean of every leaf primitive's over that area.
-        let mut crown = Vec3::ZERO;
+        let center = self.canopy_center();
+        // Their albedo: the mean of every leaf primitive's over the area
+        // its material covers of its cards.
         let mut area = 0.0f32;
         let mut albedo = Vec3::ZERO;
         for (p, f) in foliage().filter(|(_, f)| f.1) {
-            let covered = f.2.coverage.clamp(0.0, 1.0);
-            let full = p.lods[0];
-            let at = |i: u32| Vec3::from_array(p.vertices[i as usize].position);
-            let mut own = 0.0f32;
-            for [i, j, k] in p.indices[full.first..full.first + full.count]
-                .as_chunks::<3>()
-                .0
-            {
-                let (a, b, c) = (at(*i), at(*j), at(*k));
-                own += 0.5 * (b - a).cross(c - a).length() * covered;
-                for v in [a, b, c] {
-                    crown = crown.max((v - center).abs());
-                }
-            }
+            let own: f32 = p
+                .leaf_cards()
+                .map(|(t, covered)| card_area(&t) * covered)
+                .sum();
             area += own;
             albedo += own * f.2.albedo;
         }
-        let volume = 4.0 / 3.0 * std::f32::consts::PI * crown.x * crown.y * crown.z;
-        let extinction = if volume > 0.0 {
-            0.5 * area / volume
-        } else {
-            0.0
-        };
+        let crown = self.crown();
         Some(og_render_data::meshlet::MeshFoliage {
             vertices: vertices.clone(),
             top,
             canopy_center: center,
             leaves: *leaves,
-            crown: if volume > 0.0 { crown } else { Vec3::ZERO },
-            extinction,
+            crown: crown.half_extents,
+            extinction: crown.extinction,
+            crown_reach: crown.reach,
             albedo: if area > 0.0 {
                 albedo / area
             } else {

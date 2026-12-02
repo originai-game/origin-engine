@@ -37,6 +37,27 @@ fn meshlet_crown_path(q: vec3<f32>, d: vec3<f32>, h: vec3<f32>) -> f32 {
   return select(max(2.0 * root / qa, 0.0) * f32(qb < 0.0), (root - qb) / qa, qc < 0.0);
 }
 
+// The least reach a crown's outline states and the step between two
+// (crown.rs `CrownReach`).
+const CROWN_REACH_MIN: f32 = 0.2;
+const CROWN_REACH_STEP: f32 = 0.08;
+
+// Where a crown's surface lies towards a direction `up` high (its y over
+// its length, in the crown ellipsoid's own proportions), as a share of
+// the ellipsoid's radius that way: `outline` holds six reaches (each the
+// typical leaf's that way), from straight down to straight up, four bits
+// each (crown.rs `CrownReach::packed`), linear between two. A crown is
+// its box's ellipsoid only when it is round: a conifer's sides end well
+// inside it.
+fn crown_reach(outline: f32, up: f32) -> f32 {
+  let bits = u32(outline);
+  let at = clamp(up * 2.5 + 2.5, 0.0, 4.999);
+  let band = u32(at);
+  let below = f32((bits >> (4u * band)) & 15u);
+  let above = f32((bits >> (4u * band + 4u)) & 15u);
+  return CROWN_REACH_MIN + CROWN_REACH_STEP * mix(below, above, at - f32(band));
+}
+
 // A world direction `d` in the mesh's own space (normalised: a scaled
 // instance turns it as its shape turns).
 fn meshlet_model_dir(model: mat4x4<f32>, d: vec3<f32>) -> vec3<f32> {
@@ -56,13 +77,19 @@ fn meshlet_model_dir(model: mat4x4<f32>, d: vec3<f32>) -> vec3<f32> {
 // reaches `p` along a direction through the leaves' transmittance,
 // exp(-extinction x the path inside the crown), whether it comes from the
 // sky or the ground: seven directions of the hemisphere about `axis`,
-// cosine-weighted, and the sun's own.
-fn meshlet_crown(p: vec3<f32>, axis: vec3<f32>, sun: vec3<f32>, h0: vec4<f32>, h4: vec4<f32>) -> vec2<f32> {
+// cosine-weighted, and the sun's own. The ellipsoid a point lies in is
+// the crown's drawn in to its surface the point's way (`outline`:
+// `crown_reach`'s), so a leaf on the crown's face is on the ellipsoid's
+// whatever the crown's shape.
+fn meshlet_crown(p: vec3<f32>, axis: vec3<f32>, sun: vec3<f32>, h0: vec4<f32>, h4: vec4<f32>, outline: f32) -> vec2<f32> {
   if (h4.w <= 0.0 || min(h4.x, min(h4.y, h4.z)) <= 0.0 || dot(axis, axis) <= 1e-12) { return vec2<f32>(0.0); }
   let z = normalize(axis);
   let x = normalize(cross(select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(z.y) > 0.9), z));
   let y = cross(z, x);
-  let q = (p - h0.xyz) / h4.xyz;
+  let from_centre = p - h0.xyz;
+  let way = from_centre / h4.xyz;
+  let h = h4.xyz * crown_reach(outline, way.y / max(length(way), 1e-6));
+  let q = from_centre / h;
   var seen = 0.0;
   for (var k = 0u; k < 7u; k++) {
     // The axis, then six at 50 degrees from it.
@@ -73,9 +100,9 @@ fn meshlet_crown(p: vec3<f32>, axis: vec3<f32>, sun: vec3<f32>, h0: vec4<f32>, h
       d = z * 0.643 + (x * cos(a) + y * sin(a)) * 0.766;
       w = 0.125;
     }
-    seen += w * exp(-h4.w * meshlet_crown_path(q, d, h4.xyz));
+    seen += w * exp(-h4.w * meshlet_crown_path(q, d, h));
   }
-  return vec2<f32>(1.0 - seen, 1.0 - exp(-h4.w * meshlet_crown_path(q, sun, h4.xyz)));
+  return vec2<f32>(1.0 - seen, 1.0 - exp(-h4.w * meshlet_crown_path(q, sun, h)));
 }
 
 // `meshlet_crown`'s axis for a vertex of normal `n` (the mesh's own
