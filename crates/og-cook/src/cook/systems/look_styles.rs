@@ -14,14 +14,12 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 /// Whether a file is a licence (`LICENSES.md`, a font's `OFL.txt` or
-/// `OFL-<family>.txt`) or a generated style's `art-requests.json` (the art
-/// it asks for): never cooked into a game's bundle, only written beside the
-/// rest when copying a style, since a copied font travels with its licence.
+/// `OFL-<family>.txt`) or pack metadata (`extension.json`): never cooked into a
+/// game's bundle, only written beside the rest when copying a style, since a
+/// copied font travels with its licence.
 fn licence(file: &str) -> bool {
     file.ends_with(".md")
         || file == "extension.json"
-        || file == "choices.json"
-        || file == "art-requests.json"
         || (file.starts_with("OFL") && file.ends_with(".txt"))
 }
 
@@ -256,7 +254,7 @@ pub fn styles() -> &'static [StyleFile] {
     &table().styles
 }
 
-/// The built-in styles' licence files and art requests, sorted by id.
+/// The built-in styles' licence files, sorted by id.
 pub fn style_licences() -> &'static [StyleFile] {
     &table().licences
 }

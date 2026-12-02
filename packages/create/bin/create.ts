@@ -16,8 +16,8 @@ export type { CreationCompat, CreationDocument, PreviewFile, PreviewSlot } from 
 export { canonicalTag, fontPackFor, isRtl, localeScript } from "./languages.ts";
 export type { FontPackLanguages, LocaleScript } from "./languages.ts";
 export { PSEUDO_LOCALE, pseudoMessage, pseudoTable } from "./pseudo-locale.ts";
-export { ART_KINDS, ART_RESOURCES, artBrief, authoredArt, colourName, MOODS, parsePalette, presetLook, profileOf, readLook, styleArtBriefs } from "./knowledge.ts";
-export type { ArtBlocks, ArtBrief, ArtKind, ArtResource, ArtValue, AuthoredArt, BriefLook, BriefOptions, BriefPalette, BriefReference, BriefStyle, ImageParams, ModelParams, Mood, PaletteColour, ReadLookOptions, StyleArtBrief, StyleArtRequests } from "./knowledge.ts";
+export { ART_KINDS, ART_RESOURCES, artBrief, authoredArt, colourName, MOODS, parsePalette, presetLook, profileOf, readLook } from "./knowledge.ts";
+export type { ArtBlocks, ArtBrief, ArtKind, ArtResource, ArtValue, AuthoredArt, BriefLook, BriefOptions, BriefPalette, BriefReference, BriefStyle, ImageParams, ModelParams, Mood, PaletteColour, ReadLookOptions } from "./knowledge.ts";
 export { audioBrief, MUSIC_STYLES, readAudioChoices, SFX_PRESETS } from "./knowledge.ts";
 export type { AudioBrief, AudioBriefInput, AudioFormat, MusicCueBrief, MusicRole, MusicStyle, SfxBrief, SfxPreset, SfxPresetBrief } from "./knowledge.ts";
 export { RIG_TEMPLATES, rigParts } from "./knowledge.ts";

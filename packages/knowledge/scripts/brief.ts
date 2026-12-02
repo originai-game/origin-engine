@@ -35,7 +35,6 @@ export { colourName, parsePalette } from "./brief-colour.ts";
 export { authoredArt, catalogueFile, presetLook, presetsDir, profileOf, readLook, type ReadLookOptions } from "./brief-look.ts";
 export * from "./brief-audio.ts";
 export * from "./brief-rig.ts";
-export * from "./brief-style.ts";
 
 if (import.meta.main) {
   try {
