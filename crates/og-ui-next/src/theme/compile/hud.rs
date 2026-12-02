@@ -117,7 +117,7 @@ pub(super) fn hud(look: &Look, set: &mut impl FnMut(&str, String)) {
     set(
         "Hud.counter",
         match (look.frame, look.material) {
-            (FrameKind::Line, _) => "font-display text-display-sm leading-none font-black tabular-nums text-fg text-shadow-glow".into(),
+            (FrameKind::Line, _) => "font-display text-display-sm leading-none font-black tabular-nums text-fg text-stroke-2 text-stroke-plate-lo text-shadow-glow".into(),
             (FrameKind::Edge, _) => "font-display text-display-sm leading-none font-bold tabular-nums tracking-tight text-fg text-shadow-tag".into(),
             (_, MaterialKind::Wood) => "font-display text-display-sm leading-none font-bold tabular-nums text-fg text-shadow-lift".into(),
             (_, MaterialKind::Pixel) => "font-display text-display-sm leading-none tabular-nums text-fg text-shadow-tag".into(),

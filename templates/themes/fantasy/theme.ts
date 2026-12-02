@@ -53,7 +53,7 @@ export default file.theme({
         "layer-4": "#402b1c",
         "fg": "#f5e6c8",
         "fg-muted": "#dec89f",
-        "fg-subtle": "#c4aa80",
+        "fg-subtle": "#d0b78d",
         "gold": "#f0c463",
         "gold-hi": "#fff0b8",
         "gold-fg": "#1c1106",

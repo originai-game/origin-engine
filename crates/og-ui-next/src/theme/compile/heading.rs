@@ -23,7 +23,7 @@ pub(super) fn heading(look: &Look, set: &mut impl FnMut(&str, String)) {
             );
             set(
                 "Title.wordmark",
-                "font-display font-black text-display-3xl leading-tight text-fg text-shadow-soft"
+                "font-display font-black text-display-3xl leading-tight text-fg text-stroke-4 text-stroke-bg text-shadow-soft"
                     .into(),
             );
         }
@@ -58,7 +58,7 @@ pub(super) fn heading(look: &Look, set: &mut impl FnMut(&str, String)) {
             );
             set(
                 "Title.wordmark",
-                "font-display font-bold text-display-3xl leading-tight uppercase text-fg text-shadow-lift".into(),
+                "font-display font-bold text-display-3xl leading-tight uppercase text-fg text-stroke-2 text-stroke-bg text-shadow-lift".into(),
             );
         }
         HeadingKind::Default => {}

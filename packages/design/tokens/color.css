@@ -29,7 +29,7 @@
   --color-well-rim: #707a8b;
   --color-fg: #f2f4f8;
   --color-fg-muted: #bbc1cc;
-  --color-fg-subtle: #959dab;
+  --color-fg-subtle: #a7afbc;
   --color-fg-inverse: #0c1017;
   /* Primary fill (obsidian) and accent (deep titanium teal) */
   --color-accent-tone: #3ce6d8;
@@ -47,7 +47,7 @@
   --color-focus: #7ff2e8;
   --color-shadow: #10141c;
   /* Status tonal ramps */
-  --color-danger: #ff8591;
+  --color-danger: #ff9aa3;
   --color-danger-hi: #d3344a;
   --color-danger-lo: #b01f35;
   --color-danger-fill-fg: #ffffff;

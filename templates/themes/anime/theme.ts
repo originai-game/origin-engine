@@ -58,7 +58,7 @@ export default file.theme({
         "plate-lo": "#121320cc",
         "fg": "#f7f1e5",
         "fg-muted": "#cdc4b0",
-        "fg-subtle": "#a39b89",
+        "fg-subtle": "#b8b09e",
         "border": "#353244",
         "border-muted": "#272636",
         "border-strong": "#5c5240",

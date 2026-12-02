@@ -1292,7 +1292,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Reveal.reward-tier",
         "a reward's rarity in words",
-        "text-xs font-bold tracking-kicker uppercase text-fg-muted group-data-tier-uncommon/reward:text-uncommon group-data-tier-rare/reward:text-rare group-data-tier-epic/reward:text-epic group-data-tier-legendary/reward:text-legendary group-data-tier-mythic/reward:text-mythic",
+        "text-xs font-bold tracking-kicker uppercase text-fg-muted group-data-tier-uncommon/reward:text-uncommon group-data-tier-rare/reward:text-rare group-data-tier-epic/reward:text-epic group-data-tier-legendary/reward:text-legendary group-data-tier-mythic/reward:text-mythic text-shadow-tag",
     ),
     (
         "Reveal.root",

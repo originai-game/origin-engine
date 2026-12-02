@@ -530,7 +530,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "PuzzleSummary.record",
         "the new-best badge",
-        "font-bold text-xs leading-4.5 tabular-nums rounded-control bg-gold-hi text-gold-fg transition duration-control tracking-label uppercase",
+        "font-bold text-xs leading-4.5 tabular-nums rounded-control bg-gold text-gold-fg transition duration-control tracking-label uppercase",
     ),
     (
         "PuzzleSummary.breakdown",

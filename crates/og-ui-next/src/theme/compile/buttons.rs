@@ -128,11 +128,10 @@ pub(super) fn buttons(look: &Look, set: &mut impl FnMut(&str, String)) {
     };
     set("Button.plate", btn_base);
     // A filled button stays filled when selected or pressed: the neutral
-    // base clears its gradient for those states, the fills bring it back.
-    let held = "selected:bg-linear-to-b aria-pressed:bg-linear-to-b";
-    set("Button.plate.primary", format!("{btn_primary} {held}"));
-    set("Button.plate.danger", format!("{btn_danger} {held}"));
-    set("Button.plate.warning", format!("{btn_warning} {held}"));
+    // base gives those states its own ground, the fill brings its back.
+    set("Button.plate.primary", held(&btn_primary));
+    set("Button.plate.danger", held(&btn_danger));
+    set("Button.plate.warning", held(&btn_warning));
     set(
         "Button.plate.outline",
         format!(
@@ -164,4 +163,24 @@ pub(super) fn buttons(look: &Look, set: &mut impl FnMut(&str, String)) {
             "min-h-12 w-full max-w-50 py-3 px-4 gap-x-3 {c} rounded-card {label_type} bg-linear-to-b from-accent-hi to-accent-lo surface-rim text-accent-fill-fg shadow-raise inset-ring-hairline inset-ring-lit transition duration-fast hover:brightness-110 hover:-translate-y-px active:translate-y-0.5 disabled:opacity-dim"
         ),
     );
+}
+
+/// `fill` (a filled button's classes) with its ground kept when selected or
+/// pressed: its gradient, or its flat `bg-*` fill.
+fn held(fill: &str) -> String {
+    let ground = if fill
+        .split_ascii_whitespace()
+        .any(|c| c.starts_with("bg-linear-"))
+    {
+        "bg-linear-to-b".to_owned()
+    } else {
+        match fill
+            .split_ascii_whitespace()
+            .find(|c| c.starts_with("bg-") && !c.contains(':'))
+        {
+            Some(bg) => bg.to_owned(),
+            None => return fill.to_owned(),
+        }
+    };
+    format!("{fill} selected:{ground} aria-pressed:{ground}")
 }

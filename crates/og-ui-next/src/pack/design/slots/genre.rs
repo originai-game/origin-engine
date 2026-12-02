@@ -592,7 +592,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RhythmDifficulty.frame",
         "the difficulty picker's ink",
-        "text-fg",
+        "text-fg text-shadow-tag",
     ),
     (
         "RhythmDifficulty.title",
@@ -1031,7 +1031,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "StrategyGroups.key",
         "a group's number key; lit when the group is selected",
-        "text-xs group-data-selected/grp:from-hud-accent-hi group-data-selected/grp:to-hud-accent group-data-selected/grp:text-hud-accent-fg",
+        "text-xs group-data-selected/grp:bg-linear-to-b group-data-selected/grp:from-hud-accent-hi group-data-selected/grp:to-hud-accent group-data-selected/grp:text-hud-accent-fg",
     ),
     (
         "StrategyGroups.icon",
@@ -1912,7 +1912,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "IdleResources.frame",
         "the resource bar's ink",
-        "text-fg disabled:text-fg-subtle",
+        "text-fg disabled:text-fg-subtle text-shadow-tag",
     ),
     (
         "IdleResources.item",
