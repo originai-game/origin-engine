@@ -5,4 +5,5 @@ export const RunnerItemRow = defineComponent("RunnerItemRow", {
   score: u32(100),
   boostRefill: u32(0),
   shieldTicks: u32(0),
+  magnetTicks: u32(0),
 });

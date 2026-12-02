@@ -36,9 +36,9 @@ export default file.table({
       values: {
         nameKey: "kit.arena.wave.imperators",
         wave: 3,
-        count: 2,
+        count: 3,
         hp: 5,
-        speed: 2.9,
+        speed: 2.8,
         damage: 2,
         telegraphTicks: 24,
         attackRange: 1.6,

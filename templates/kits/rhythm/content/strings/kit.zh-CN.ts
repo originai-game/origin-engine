@@ -3,7 +3,9 @@ import { file } from "@origingame/engine/author";
 export default file.strings({
   locale: "zh-CN",
   entries: {
-    "kit.rhythm.songTitle": "霓虹节拍 · 120 BPM",
+    "kit.rhythm.songTitle": "霓虹节拍",
+    "kit.rhythm.artist": "原点合成",
+    "kit.rhythm.chartName": "标准",
     "kit.rhythm.life": "生命",
     "kit.rhythm.fever": "狂热",
     "kit.rhythm.feverActive": "狂热 ×2",

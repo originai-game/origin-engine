@@ -32,6 +32,11 @@ export interface RacingPresentation {
   readonly redline: number;
   readonly lights: number;
   readonly boosting: boolean;
+  readonly drifting: boolean;
+  readonly driftCharge: number;
+  readonly bonusPoints: string;
+  readonly bonusDetailKey: string;
+  readonly bonusAt: number;
   readonly boostValue: number;
   readonly boostMax: number;
   readonly boostCharges: number;
@@ -40,10 +45,12 @@ export interface RacingPresentation {
   readonly boostCooldownMax: number;
   readonly boostKey: string;
   readonly bannerKind: string;
+  readonly countdownFigure: number;
   readonly bannerKey: string;
   readonly bannerDetailKind: string;
   readonly bannerAt: number;
   readonly bannerPlace: number;
+  readonly drivenPath: string;
   readonly cars: readonly TrackMapCar[];
 }
 
@@ -68,6 +75,11 @@ export const INITIAL_RACING_HUD: RacingPresentation = {
   redline: 7600,
   lights: 0,
   boosting: false,
+  drifting: false,
+  driftCharge: 0,
+  bonusPoints: "",
+  bonusDetailKey: "",
+  bonusAt: 0,
   boostValue: 100,
   boostMax: 100,
   boostCharges: 2,
@@ -75,16 +87,18 @@ export const INITIAL_RACING_HUD: RacingPresentation = {
   boostCooldownLeft: 0,
   boostCooldownMax: 2.5,
   boostKey: "Space",
-  bannerKind: "go",
+  bannerKind: "countdown",
+  countdownFigure: 3,
   bannerKey: "",
-  bannerDetailKind: "lap",
+  bannerDetailKind: "",
   bannerAt: 1,
   bannerPlace: 0,
+  drivenPath: "",
   cars: [
     {
       id: "player",
       x: TRACK_MAP_START.x,
-      y: TRACK_MAP_START.y + 18,
+      y: TRACK_MAP_START.y + 14,
       heading: 0,
       color: "#1ab8f5",
       player: true,

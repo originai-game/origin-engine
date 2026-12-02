@@ -1,8 +1,10 @@
 import type { World } from "@origingame/engine";
-import { View, t, useStore } from "@origingame/engine/ui";
+import { Show, View, t, useStore } from "@origingame/engine/ui";
 import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import {
+  Panel,
   RacingBanner,
+  RacingBonus,
   RacingBoost,
   RacingLapHud,
   RacingTelemetry,
@@ -28,6 +30,16 @@ export function RacingHud(props: { state: () => RacingPresentation; class?: stri
     s().bannerDetailKind === "lap"
       ? t("kit.racing.lapDetail", { lap: s().lap, laps: s().laps })
       : "";
+  const bonusDetail = () => (s().bonusDetailKey ? t(s().bonusDetailKey) : "");
+  const showBonus = () =>
+    s().bannerKind === "none" && (s().driftCharge > 0.04 || s().bonusPoints !== "");
+  const telemetryMode = () =>
+    s().boosting
+      ? t("kit.racing.mode.boost")
+      : s().drifting
+        ? t("kit.racing.mode.drift")
+        : t("kit.racing.mode.auto");
+
   return (
     <View class={`absolute inset-0 pointer-events-none @container text-fg ${props.class ?? ""}`}>
       <HudDock slot="lap" fallbackZone="top-start" class="w-full max-w-pane-xs">
@@ -50,19 +62,30 @@ export function RacingHud(props: { state: () => RacingPresentation; class?: stri
         />
       </HudDock>
       <HudDock slot="banner" fallbackZone="top-center" class="max-w-pane-sm">
-        <RacingBanner
-          kind={s().bannerKind}
-          figure={0}
-          text={bannerText()}
-          at={s().bannerAt}
-          place={s().bannerPlace}
-          detail={bannerDetail()}
-        />
+        <Show when={s().bannerKind !== "none"}>
+          <RacingBanner
+            kind={s().bannerKind}
+            figure={s().countdownFigure}
+            text={bannerText()}
+            at={s().bannerAt}
+            place={s().bannerPlace}
+            detail={bannerDetail()}
+          />
+        </Show>
+        <Show when={showBonus()}>
+          <RacingBonus
+            meter={s().driftCharge > 0.04 ? t("kit.racing.driftCharge") : ""}
+            value={s().driftCharge}
+            points={s().bonusPoints}
+            detail={bonusDetail()}
+            at={s().bonusAt}
+          />
+        </Show>
       </HudDock>
       <HudDock slot="minimap" fallbackZone="top-end" class="max-w-pane-xs">
         <RacingTrackMap
           path={TRACK_MAP_PATH}
-          driven=""
+          driven={s().drivenPath}
           startX={TRACK_MAP_START.x}
           startY={TRACK_MAP_START.y}
           startAngle={0}
@@ -80,15 +103,17 @@ export function RacingHud(props: { state: () => RacingPresentation; class?: stri
         />
       </HudDock>
       <HudDock slot="boost" fallbackZone="bottom-start" class="w-waypoint max-w-full">
-        <RacingBoost
-          label={t("kit.racing.boost")}
-          icon={0}
-          key={s().boostKey}
-          value={s().boostValue}
-          max={s().boostMax}
-          cells={4}
-          firing={s().boosting}
-        />
+        <Panel variant="tight" class="w-full">
+          <RacingBoost
+            label={t("kit.racing.boost")}
+            icon={0}
+            key={s().boostKey}
+            value={s().boostValue}
+            max={s().boostMax}
+            cells={s().boostMaxCharges}
+            firing={s().boosting}
+          />
+        </Panel>
       </HudDock>
       <HudDock slot="telemetry" fallbackZone="bottom-end" class="w-tile data-compact:w-card">
         <RacingTelemetry
@@ -96,7 +121,7 @@ export function RacingHud(props: { state: () => RacingPresentation; class?: stri
           speed={s().speedKmh}
           units={t("kit.racing.units")}
           gear={s().gear}
-          mode={s().boosting ? t("kit.racing.mode.boost") : t("kit.racing.mode.auto")}
+          mode={telemetryMode()}
           rpm={s().rpm}
           rpmMax={s().rpmMax}
           redline={s().redline}

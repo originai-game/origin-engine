@@ -1,15 +1,114 @@
 import { file } from "@origingame/engine/author";
 
-const STRAIGHT_HALF = 10;
-const CENTER_R = 14;
-const INNER_R = 9.4;
-const OUTER_R = 18.6;
-const CURB_INNER_R = 9.25;
-const CURB_OUTER_R = 18.75;
-const WALL_INNER_R = 8.4;
-const WALL_OUTER_R = 19.65;
+const CURB_HALF_WIDTH = 4.75;
+const WALL_HALF_WIDTH = 5.5;
 
-const quatZ = (angle: number): [number, number, number, number] => [0, 0, Math.sin(angle * 0.5), Math.cos(angle * 0.5)];
+// 3D (x, z) -> 2D (x, -z) so West straight runs UP (+Y) and turns sweep clockwise.
+const CIRCUIT_CTRL: readonly (readonly [number, number])[] = [
+  [-24.0, 0.0],
+  [-24.0, -14.0],
+  [-18.0, -27.0],
+  [-4.0, -33.0],
+  [12.0, -32.0],
+  [24.0, -23.0],
+  [24.0, -10.0],
+  [14.0, 1.0],
+  [14.0, 14.0],
+  [23.0, 26.0],
+  [20.0, 37.0],
+  [8.0, 40.0],
+  [-4.0, 35.0],
+  [-14.0, 26.0],
+  [-24.0, 14.0],
+];
+
+const quatZ = (angle: number): [number, number, number, number] => [
+  0,
+  0,
+  Math.sin(angle * 0.5),
+  Math.cos(angle * 0.5),
+];
+
+function cr(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+}
+
+interface Pt {
+  readonly x: number;
+  readonly z: number;
+}
+
+function sampleOffsetLoop(count: number, offset: number): Pt[] {
+  const n = CIRCUIT_CTRL.length;
+  const raw: Pt[] = [];
+  for (let i = 0; i < count; i++) {
+    const u = (i / count) * n;
+    const seg = Math.floor(u) % n;
+    const t = u - Math.floor(u);
+    const p0 = CIRCUIT_CTRL[(seg - 1 + n) % n]!;
+    const p1 = CIRCUIT_CTRL[seg]!;
+    const p2 = CIRCUIT_CTRL[(seg + 1) % n]!;
+    const p3 = CIRCUIT_CTRL[(seg + 2) % n]!;
+    raw.push({ x: cr(p0[0], p1[0], p2[0], p3[0], t), z: cr(p0[1], p1[1], p2[1], p3[1], t) });
+  }
+  const out: Pt[] = [];
+  for (let i = 0; i < count; i++) {
+    const prev = raw[(i - 1 + count) % count]!;
+    const cur = raw[i]!;
+    const next = raw[(i + 1) % count]!;
+    const dx = next.x - prev.x;
+    const dz = next.z - prev.z;
+    const len = Math.hypot(dx, dz) || 1;
+    out.push({ x: cur.x + (dz / len) * offset, z: cur.z + (-dx / len) * offset });
+  }
+  return out;
+}
+
+function resampleArcSegments2D(loop: readonly Pt[], targetLen: number) {
+  const n = loop.length;
+  const cum: number[] = [0];
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const a = loop[i]!;
+    const b = loop[(i + 1) % n]!;
+    total += Math.hypot(b.x - a.x, b.z - a.z);
+    cum.push(total);
+  }
+  const count = Math.max(8, Math.round(total / targetLen));
+  const step = total / count;
+  const sampleAt = (s: number): Pt => {
+    const wrapped = ((s % total) + total) % total;
+    let lo = 0;
+    let hi = n - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid + 1]! < wrapped) lo = mid + 1;
+      else hi = mid;
+    }
+    const segLen = cum[lo + 1]! - cum[lo]! || 1;
+    const f = (wrapped - cum[lo]!) / segLen;
+    const a = loop[lo]!;
+    const b = loop[(lo + 1) % n]!;
+    return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f };
+  };
+  const out: Array<{ x: number; y: number; rotZ: number; len: number }> = [];
+  for (let i = 0; i < count; i++) {
+    const a = sampleAt(i * step);
+    const b = sampleAt((i + 1) * step);
+    const dx = b.x - a.x;
+    const dy = -(b.z - a.z);
+    // Local +Y aligns with (dx, dy) -> rotZ = atan2(-dx, dy)
+    out.push({
+      x: (a.x + b.x) * 0.5,
+      y: -(a.z + b.z) * 0.5,
+      rotZ: Math.atan2(-dx, dy),
+      len: Math.hypot(dx, dy),
+    });
+  }
+  return out;
+}
 
 interface ChildDef {
   readonly name: string;
@@ -18,91 +117,61 @@ interface ChildDef {
 
 const children: ChildDef[] = [];
 
-// Straight asphalt sections (West & East).
-children.push(
-  {
-    name: "road-west",
-    components: {
-      "og.Transform": { position: [-CENTER_R, 0, 0.5] },
-      "og.Sprite": { width: 9.4, height: 20.4, color: [0.15, 0.17, 0.21] },
-    },
-  },
-  {
-    name: "road-east",
-    components: {
-      "og.Transform": { position: [CENTER_R, 0, 0.5] },
-      "og.Sprite": { width: 9.4, height: 20.4, color: [0.15, 0.17, 0.21] },
-    },
-  },
-);
-
-// Curved asphalt segments around North (y = +10) and South (y = -10) hairpins.
-const ROAD_SEGS = 24;
-for (let i = 0; i < ROAD_SEGS; i++) {
-  const aN = ((i + 0.5) / ROAD_SEGS) * Math.PI; // 0 .. PI (upper half, +Y)
+// Asphalt road ribbon segments around the full S-chicane & hairpin circuit.
+const roadSegs = resampleArcSegments2D(sampleOffsetLoop(90, 0), 5.2);
+for (let i = 0; i < roadSegs.length; i++) {
+  const s = roadSegs[i]!;
   children.push({
-    name: `road-n-${i}`,
+    name: `road-${i}`,
     components: {
-      "og.Transform": {
-        position: [Math.cos(aN) * CENTER_R, STRAIGHT_HALF + Math.sin(aN) * CENTER_R, 0.5],
-        quaternion: quatZ(aN),
-      },
-      "og.Sprite": { width: 9.4, height: 2.9, color: [0.15, 0.17, 0.21] },
-    },
-  });
-  const aS = Math.PI + ((i + 0.5) / ROAD_SEGS) * Math.PI; // PI .. 2PI (lower half, -Y)
-  children.push({
-    name: `road-s-${i}`,
-    components: {
-      "og.Transform": {
-        position: [Math.cos(aS) * CENTER_R, -STRAIGHT_HALF + Math.sin(aS) * CENTER_R, 0.5],
-        quaternion: quatZ(aS),
-      },
-      "og.Sprite": { width: 9.4, height: 2.9, color: [0.15, 0.17, 0.21] },
+      "og.Transform": { position: [s.x, s.y, 0.5], quaternion: quatZ(s.rotZ) },
+      "og.Sprite": { width: 9.4, height: s.len + 2.2, color: [0.15, 0.17, 0.21] },
     },
   });
 }
 
-// Alternating red & white curbs around straight & curved edges.
+// Dashed center-line markings.
+const dashSegs = resampleArcSegments2D(sampleOffsetLoop(90, 0), 8.0);
+for (let i = 0; i < dashSegs.length; i++) {
+  const s = dashSegs[i]!;
+  if (Math.abs(s.x + 24) < 2.0 && Math.abs(s.y) < 2.2) continue;
+  children.push({
+    name: `dash-${i}`,
+    components: {
+      "og.Transform": { position: [s.x, s.y, 0.65], quaternion: quatZ(s.rotZ) },
+      "og.Sprite": { width: 0.24, height: 2.2, color: [0.92, 0.94, 0.96] },
+    },
+  });
+}
+
+// Alternating red & white curbs around both edges.
 let curbIdx = 0;
-function addCurb(x: number, y: number, rotZ: number) {
-  const red = curbIdx % 2 === 0;
-  children.push({
-    name: `curb-${curbIdx++}`,
-    components: {
-      "og.Transform": { position: [x, y, 0.7], quaternion: quatZ(rotZ) },
-      "og.Sprite": {
-        width: 0.45,
-        height: 1.9,
-        color: red ? [0.88, 0.16, 0.16] : [0.95, 0.96, 0.98],
+for (const side of [CURB_HALF_WIDTH, -CURB_HALF_WIDTH]) {
+  const segs = resampleArcSegments2D(sampleOffsetLoop(90, side), 4.8);
+  for (const s of segs) {
+    const red = curbIdx % 2 === 0;
+    children.push({
+      name: `curb-${curbIdx++}`,
+      components: {
+        "og.Transform": { position: [s.x, s.y, 0.7], quaternion: quatZ(s.rotZ) },
+        "og.Sprite": {
+          width: 0.48,
+          height: s.len + 0.35,
+          color: red ? [0.88, 0.16, 0.16] : [0.95, 0.96, 0.98],
+        },
       },
-    },
-  });
-}
-for (const sideX of [-OUTER_R - 0.15, -INNER_R + 0.15, INNER_R - 0.15, OUTER_R + 0.15]) {
-  for (let i = 0; i < 10; i++) addCurb(sideX, -STRAIGHT_HALF + 1 + i * 2, 0);
-}
-for (let i = 0; i < 20; i++) {
-  const aN = ((i + 0.5) / 20) * Math.PI;
-  addCurb(Math.cos(aN) * CURB_OUTER_R, STRAIGHT_HALF + Math.sin(aN) * CURB_OUTER_R, aN);
-  const aS = Math.PI + ((i + 0.5) / 20) * Math.PI;
-  addCurb(Math.cos(aS) * CURB_OUTER_R, -STRAIGHT_HALF + Math.sin(aS) * CURB_OUTER_R, aS);
-}
-for (let i = 0; i < 12; i++) {
-  const aN = ((i + 0.5) / 12) * Math.PI;
-  addCurb(Math.cos(aN) * CURB_INNER_R, STRAIGHT_HALF + Math.sin(aN) * CURB_INNER_R, aN);
-  const aS = Math.PI + ((i + 0.5) / 12) * Math.PI;
-  addCurb(Math.cos(aS) * CURB_INNER_R, -STRAIGHT_HALF + Math.sin(aS) * CURB_INNER_R, aS);
+    });
+  }
 }
 
-// Checkered start/finish line across West straight (-14, 0).
+// Checkered start/finish line across West straight (-24, 0).
 for (let row = 0; row < 2; row++) {
   for (let col = 0; col < 10; col++) {
     const light = (row + col) % 2 === 0;
     children.push({
       name: `sf-${row}-${col}`,
       components: {
-        "og.Transform": { position: [-18.2 + col * 0.92, -0.46 + row * 0.92, 0.85] },
+        "og.Transform": { position: [-28.2 + col * 0.92, -0.46 + row * 0.92, 0.85] },
         "og.Sprite": {
           width: 0.9,
           height: 0.9,
@@ -113,147 +182,86 @@ for (let row = 0; row < 2; row++) {
   }
 }
 
-// Start/Finish overhead gantry posts & sector beacons.
+// Start/Finish overhead gantry posts, infield tower, and sector checkpoint stripes.
+const rot2DAtCtrl = (idx: number) => {
+  const n = CIRCUIT_CTRL.length;
+  const prev = CIRCUIT_CTRL[(idx - 1 + n) % n]!;
+  const next = CIRCUIT_CTRL[(idx + 1) % n]!;
+  return Math.atan2(-(next[0] - prev[0]), -(next[1] - prev[1]));
+};
+
 children.push(
   {
     name: "gantry-left",
     components: {
-      "og.Transform": { position: [-19.4, 0, 1.0] },
+      "og.Transform": { position: [-29.4, 0, 1.0] },
       "og.Sprite": { width: 0.7, height: 1.4, color: [0.16, 0.85, 0.98] },
     },
   },
   {
     name: "gantry-right",
     components: {
-      "og.Transform": { position: [-8.6, 0, 1.0] },
+      "og.Transform": { position: [-18.6, 0, 1.0] },
       "og.Sprite": { width: 0.7, height: 1.4, color: [0.16, 0.85, 0.98] },
     },
   },
   {
     name: "infield-tower",
     components: {
-      "og.Transform": { position: [0, 0, 0.8] },
-      "og.Sprite": { width: 5.4, height: 7.0, color: [0.12, 0.18, 0.28] },
+      "og.Transform": { position: [-2, 5, 0.8] },
+      "og.Sprite": { width: 5.2, height: 6.6, color: [0.12, 0.18, 0.28] },
     },
   },
   {
     name: "infield-tower-trim",
     components: {
-      "og.Transform": { position: [0, 0, 0.9] },
-      "og.Sprite": { width: 4.4, height: 5.6, color: [0.16, 0.80, 0.95] },
+      "og.Transform": { position: [-2, 5, 0.9] },
+      "og.Sprite": { width: 4.2, height: 5.2, color: [0.16, 0.80, 0.95] },
     },
   },
   {
     name: "sector-1-stripe",
     components: {
-      "og.Transform": { position: [0, 24, 0.75] },
-      "og.Sprite": { width: 0.35, height: 9.2, color: [0.98, 0.74, 0.18] },
+      "og.Transform": { position: [-4, 33, 0.75], quaternion: quatZ(rot2DAtCtrl(3)) },
+      "og.Sprite": { width: 9.2, height: 0.36, color: [0.98, 0.74, 0.18] },
     },
   },
   {
     name: "sector-2-stripe",
     components: {
-      "og.Transform": { position: [14, 0, 0.75] },
-      "og.Sprite": { width: 9.2, height: 0.35, color: [0.98, 0.74, 0.18] },
+      "og.Transform": { position: [14, -1, 0.75], quaternion: quatZ(rot2DAtCtrl(7)) },
+      "og.Sprite": { width: 9.2, height: 0.36, color: [0.98, 0.74, 0.18] },
     },
   },
   {
     name: "sector-3-stripe",
     components: {
-      "og.Transform": { position: [0, -24, 0.75] },
-      "og.Sprite": { width: 0.35, height: 9.2, color: [0.98, 0.74, 0.18] },
+      "og.Transform": { position: [8, -40, 0.75], quaternion: quatZ(rot2DAtCtrl(11)) },
+      "og.Sprite": { width: 9.2, height: 0.36, color: [0.98, 0.74, 0.18] },
     },
   },
 );
 
 // Static 2D outer & inner track barrier colliders (at z = 2 relative to backdrop z = -2 -> world z = 0).
-children.push(
-  {
-    name: "wall-west-out",
-    components: {
-      "og.Transform": { position: [-WALL_OUTER_R, 0, 2] },
-      "og.Sprite": { width: 0.5, height: 20.6, color: [0.76, 0.80, 0.86] },
-      "og.Collider": { shape: "box", size: [0.6, 20.6, 1], friction: 0.04, restitution: 0.15, layers: 1 },
-    },
-  },
-  {
-    name: "wall-east-out",
-    components: {
-      "og.Transform": { position: [WALL_OUTER_R, 0, 2] },
-      "og.Sprite": { width: 0.5, height: 20.6, color: [0.76, 0.80, 0.86] },
-      "og.Collider": { shape: "box", size: [0.6, 20.6, 1], friction: 0.04, restitution: 0.15, layers: 1 },
-    },
-  },
-  {
-    name: "wall-west-in",
-    components: {
-      "og.Transform": { position: [-WALL_INNER_R, 0, 2] },
-      "og.Sprite": { width: 0.5, height: 20.6, color: [0.76, 0.80, 0.86] },
-      "og.Collider": { shape: "box", size: [0.6, 20.6, 1], friction: 0.04, restitution: 0.15, layers: 1 },
-    },
-  },
-  {
-    name: "wall-east-in",
-    components: {
-      "og.Transform": { position: [WALL_INNER_R, 0, 2] },
-      "og.Sprite": { width: 0.5, height: 20.6, color: [0.76, 0.80, 0.86] },
-      "og.Collider": { shape: "box", size: [0.6, 20.6, 1], friction: 0.04, restitution: 0.15, layers: 1 },
-    },
-  },
-);
-
-const ARC_SEGS = 12;
-for (let i = 0; i < ARC_SEGS; i++) {
-  const aN = ((i + 0.5) / ARC_SEGS) * Math.PI;
-  children.push(
-    {
-      name: `wall-n-out-${i}`,
+for (const [tag, side] of [["out", WALL_HALF_WIDTH], ["in", -WALL_HALF_WIDTH]] as const) {
+  const segs = resampleArcSegments2D(sampleOffsetLoop(90, side), 7.2);
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i]!;
+    children.push({
+      name: `wall-${tag}-${i}`,
       components: {
-        "og.Transform": {
-          position: [Math.cos(aN) * WALL_OUTER_R, STRAIGHT_HALF + Math.sin(aN) * WALL_OUTER_R, 2],
-          quaternion: quatZ(aN),
+        "og.Transform": { position: [s.x, s.y, 2], quaternion: quatZ(s.rotZ) },
+        "og.Sprite": { width: 0.52, height: s.len + 0.65, color: [0.76, 0.80, 0.86] },
+        "og.Collider": {
+          shape: "box",
+          size: [0.65, s.len + 0.65, 1],
+          friction: 0.35,
+          restitution: 0.12,
+          layers: 1,
         },
-        "og.Sprite": { width: 0.5, height: 5.5, color: [0.76, 0.80, 0.86] },
-        "og.Collider": { shape: "box", size: [0.6, 5.5, 1], friction: 0.04, restitution: 0.15, layers: 1 },
       },
-    },
-    {
-      name: `wall-n-in-${i}`,
-      components: {
-        "og.Transform": {
-          position: [Math.cos(aN) * WALL_INNER_R, STRAIGHT_HALF + Math.sin(aN) * WALL_INNER_R, 2],
-          quaternion: quatZ(aN),
-        },
-        "og.Sprite": { width: 0.5, height: 2.5, color: [0.76, 0.80, 0.86] },
-        "og.Collider": { shape: "box", size: [0.6, 2.5, 1], friction: 0.04, restitution: 0.15, layers: 1 },
-      },
-    },
-  );
-  const aS = Math.PI + ((i + 0.5) / ARC_SEGS) * Math.PI;
-  children.push(
-    {
-      name: `wall-s-out-${i}`,
-      components: {
-        "og.Transform": {
-          position: [Math.cos(aS) * WALL_OUTER_R, -STRAIGHT_HALF + Math.sin(aS) * WALL_OUTER_R, 2],
-          quaternion: quatZ(aS),
-        },
-        "og.Sprite": { width: 0.5, height: 5.5, color: [0.76, 0.80, 0.86] },
-        "og.Collider": { shape: "box", size: [0.6, 5.5, 1], friction: 0.04, restitution: 0.15, layers: 1 },
-      },
-    },
-    {
-      name: `wall-s-in-${i}`,
-      components: {
-        "og.Transform": {
-          position: [Math.cos(aS) * WALL_INNER_R, -STRAIGHT_HALF + Math.sin(aS) * WALL_INNER_R, 2],
-          quaternion: quatZ(aS),
-        },
-        "og.Sprite": { width: 0.5, height: 2.5, color: [0.76, 0.80, 0.86] },
-        "og.Collider": { shape: "box", size: [0.6, 2.5, 1], friction: 0.04, restitution: 0.15, layers: 1 },
-      },
-    },
-  );
+    });
+  }
 }
 
 export default file.prefab({
@@ -261,7 +269,7 @@ export default file.prefab({
     name: "kit-backdrop",
     components: {
       "og.Transform": { position: [0, 0, -2] },
-      "og.Sprite": { width: 110, height: 120, color: [0.19, 0.46, 0.23] },
+      "og.Sprite": { width: 140, height: 180, color: [0.19, 0.46, 0.23] },
     },
     children,
   },

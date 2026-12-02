@@ -3,7 +3,9 @@ import { file } from "@origingame/engine/author";
 export default file.strings({
   locale: "en",
   entries: {
-    "kit.rhythm.songTitle": "Neon Pulse · 120 BPM",
+    "kit.rhythm.songTitle": "Neon Pulse",
+    "kit.rhythm.artist": "Origin Synth",
+    "kit.rhythm.chartName": "Standard",
     "kit.rhythm.life": "Life",
     "kit.rhythm.fever": "Fever",
     "kit.rhythm.feverActive": "FEVER ×2",

@@ -6,6 +6,7 @@ export default file.prefab({
     components: {
       "og.Sprite": { width: 0.95, height: 0.95, color: [0.84, 0.22, 0.22] },
       "og.Health": { value: 3, max: 3 },
+      "og.Hurt": { knockback: 4.5 },
       "og.HurtVolume": { shape: "box", size: [1.15, 1.15, 1], team: 2 },
       "og.Collider": { shape: "box", size: [1.15, 1.15, 1], sensor: true, layers: 2 },
       "og.Perception": {

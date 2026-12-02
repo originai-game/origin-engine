@@ -6,6 +6,7 @@ export default file.prefab({
     model: ref("base/kit/rival-model"),
     components: {
       "og.Health": { value: 3, max: 3 },
+      "og.Hurt": { knockback: 4.5 },
       "og.HurtVolume": { shape: "box", size: [1.15, 1.65, 1.15], offset: [0, 0.82, 0], team: 2 },
       "og.Collider": { shape: "box", size: [1.15, 1.65, 1.15], offset: [0, 0.82, 0], sensor: true, layers: 2 },
       "og.Perception": {

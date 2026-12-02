@@ -3,8 +3,11 @@ import { useStore, Show, View, Text, t } from "@origingame/engine/ui";
 import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import {
   AbilityBar,
+  BannerQueue,
   Combo,
   DamageNumbers,
+  OverheadBars,
+  Panel,
   StatBar,
   StatusGrid,
 } from "@origingame/engine/ui/components";
@@ -16,20 +19,21 @@ export function renderKitHud(world: World) {
   const state = useStore(arenaHud(world));
   return (
     <View class="absolute inset-0 pointer-events-none @container text-fg">
-      <HudDock slot="banner" fallbackZone="top-center" class="max-w-pane-md">
-        <View class="@container px-3 py-2 bg-surface rounded-panel flex-row items-center gap-2">
-          <Text class="text-sm font-semibold text-fg whitespace-nowrap">
+      <OverheadBars bars={state().enemyBars} height={0} />
+      <DamageNumbers hits={state().hits} />
+      <HudDock slot="status" fallbackZone="top-start" class="max-w-pane-md gap-2">
+        <Panel variant="tight" bodyClass="flex-row items-center gap-2">
+          <Text class="text-sm font-semibold text-fg whitespace-nowrap tabular-nums">
             {t("kit.arena.banner", {
               wave: state().wave,
               waves: state().waves,
+              name: t(state().waveNameKey),
               left: state().left,
               score: state().score,
             })}
           </Text>
-        </View>
-      </HudDock>
-      <Show when={state().buffs.length > 0}>
-        <HudDock slot="status" fallbackZone="top-start" class="max-w-pane-xs">
+        </Panel>
+        <Show when={state().buffs.length > 0}>
           <StatusGrid
             buffs={state().buffs.map((b) => ({
               id: b.id,
@@ -40,29 +44,41 @@ export function renderKitHud(world: World) {
               expiring: b.expiring,
             }))}
           />
-        </HudDock>
-      </Show>
+        </Show>
+      </HudDock>
+      <BannerQueue
+        sound={false}
+        items={state().banners.map((b) => ({
+          id: b.id,
+          glyph: b.glyph,
+          kicker: b.kickerWave !== undefined ? t(b.kickerKey, { wave: b.kickerWave }) : t(b.kickerKey),
+          title: t(b.titleKey),
+          ...(b.subtitleKey ? { subtitle: t(b.subtitleKey) } : {}),
+          tone: b.tone,
+          leaving: b.ttl <= 18,
+        }))}
+      />
       <HudDock slot="feed" fallbackZone="top-end" class="max-w-pane-xs">
         <Combo
           count={state().comboCount}
-          multiplier={state().comboCount >= 3 ? 2 : 1}
+          multiplier={state().comboMultiplier}
           remaining={state().comboRemaining}
           state={state().comboState}
           label={t("kit.arena.combo")}
           hideWhenIdle={true}
         />
       </HudDock>
-      <DamageNumbers hits={state().hits} />
       <HudDock slot="vitals" fallbackZone="bottom-start" class="w-full max-w-pane-xs">
-        <View class="@container w-full p-3 bg-surface rounded-panel">
+        <Panel variant="tight" class="w-full">
           <StatBar
             value={state().health}
             max={state().healthMax}
             kind="health"
             icon="heart"
             showValue={true}
+            bare={true}
           />
-        </View>
+        </Panel>
       </HudDock>
       <HudDock slot="abilities" fallbackZone="bottom-center" class="max-w-pane-sm pointer-events-auto">
         <AbilityBar
@@ -81,7 +97,9 @@ export function renderKitHud(world: World) {
             count: s.count,
           }))}
           onUse={(_, id) => {
-            if (id === "dash" || id === "shockwave") sendArenaUi(world, "cast-ability", id);
+            if (id === "slash" || id === "dash" || id === "shockwave") {
+              sendArenaUi(world, "cast-ability", id);
+            }
           }}
         />
       </HudDock>

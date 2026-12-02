@@ -1,13 +1,5 @@
 import { file } from "@origingame/engine/author";
 
-const beatStripes = [-1.4, 0.6, 2.6, 4.6, 6.6].map((y, idx) => ({
-  name: `beat-line-${idx}`,
-  components: {
-    "og.Transform": { position: [0, y, 0.22] as [number, number, number] },
-    "og.Sprite": { width: 7.2, height: 0.06, color: [0.24, 0.31, 0.48] as [number, number, number] },
-  },
-}));
-
 export default file.prefab({
   entity: {
     name: "kit-backdrop",
@@ -75,7 +67,6 @@ export default file.prefab({
           "og.Sprite": { width: 0.07, height: 15.2, color: [0.34, 0.44, 0.64] },
         },
       },
-      ...beatStripes,
       // Outer metallic rails + neon inner trim
       {
         name: "rail-left",

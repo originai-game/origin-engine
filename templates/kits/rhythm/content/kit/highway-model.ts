@@ -1,10 +1,5 @@
 import { file } from "@origingame/engine/author";
 
-const beatBarPositions: Array<{ transform: { position: [number, number, number] } }> = [];
-for (let z = -26; z <= 0; z += 4) {
-  beatBarPositions.push({ transform: { position: [0, 0.03, z] } });
-}
-
 const pylonZ = [-24, -17, -10, -3];
 const leftPylons = pylonZ.map((z) => ({ transform: { position: [-5.6, 1.3, z] as [number, number, number] } }));
 const rightPylons = pylonZ.map((z) => ({ transform: { position: [5.6, 1.3, z] as [number, number, number] } }));
@@ -111,18 +106,6 @@ export default file.model({
               { transform: { position: [0.0, 0.02, -12] } },
               { transform: { position: [1.8, 0.02, -12] } },
             ],
-          },
-        },
-      },
-      // Transverse beat bars along the highway
-      {
-        name: "beat-bars",
-        input: {
-          kind: "part",
-          desc: {
-            material: "divider-glow",
-            geometry: { kind: "boxGeometry", desc: { width: 7.2, height: 0.025, depth: 0.09 } },
-            placements: beatBarPositions,
           },
         },
       },

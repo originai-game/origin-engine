@@ -19,7 +19,7 @@ export default file.prefab({
         friction: 0.04,
         restitution: 0.12,
         layers: 2,
-        mask: 9,
+        mask: 13,
       },
     },
     children: [

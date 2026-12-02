@@ -5,7 +5,7 @@ export default file.prefab({
     name: "track",
     model: ref("base/kit/track-model"),
     components: {
-      "og.Collider": { shape: "box", size: [9.0, 0.5, 84], offset: [0, -0.25, -36] },
+      "og.Collider": { shape: "box", size: [9.0, 0.5, 20.4], offset: [0, -0.25, -10] },
     },
   },
 });
