@@ -122,6 +122,17 @@ pub const SURFACE_WOOD: u16 = 1 << 5;
 pub const SURFACE_SCANLINES: u16 = 1 << 6;
 pub const SURFACE_HALFTONE: u16 = 1 << 7;
 pub const SURFACE_PIXELATED: u16 = 1 << 8;
+/// Four sharp L-shaped corner brackets on the box's own edge (`surface-brackets`),
+/// following its corner shape, in an ink of the fill's opposite lightness.
+pub const SURFACE_BRACKETS: u16 = 1 << 9;
+/// A hairline inner rule a few pixels inside the edge with small diamond
+/// studs at its midpoints (`surface-filigree`); studs drop on small boxes.
+pub const SURFACE_FILIGREE: u16 = 1 << 10;
+/// Faint evenly spaced ticks along the bottom edge, every fourth longer
+/// (`surface-ticks`), kept clear of the corners.
+pub const SURFACE_TICKS: u16 = 1 << 11;
+/// The surface flags that draw marks (and lift the fill's alpha under them).
+pub const SURFACE_MARKS: u16 = SURFACE_BRACKETS | SURFACE_FILIGREE | SURFACE_TICKS;
 
 /// Bitmask for the [`PaintBlend`] value in [`PaintQuad::blend`].
 pub const BLEND_MASK: u32 = 0x0f;

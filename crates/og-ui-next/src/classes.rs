@@ -762,7 +762,7 @@ mod tests {
     fn gpu_paint_and_layout_utilities_parse_cleanly() {
         let (mut c, _) = Classes::new(None).unwrap();
         let env = Env::default();
-        let classes = "fixed corner-cut surface-rim surface-grain pixelated bg-clip-text mask-scroll-y mix-blend-overlay break-all whitespace-pre-wrap border-t-[#ff0000] border-r-[#00ff00] border-b-[#0000ff] border-l-[#ffff00]";
+        let classes = "fixed corner-cut surface-rim surface-grain surface-brackets surface-filigree surface-ticks pixelated bg-clip-text mask-scroll-y mix-blend-overlay break-all whitespace-pre-wrap border-t-[#ff0000] border-r-[#00ff00] border-b-[#0000ff] border-l-[#ffff00]";
         assert!(
             c.unknown(classes).is_empty(),
             "unknown: {:?}",
@@ -778,6 +778,7 @@ mod tests {
             r.skin.surface,
             og_draw::paint::SURFACE_RIM
                 | og_draw::paint::SURFACE_GRAIN
+                | og_draw::paint::SURFACE_MARKS
                 | og_draw::paint::SURFACE_PIXELATED
         );
         assert!(r.bg_clip_text);

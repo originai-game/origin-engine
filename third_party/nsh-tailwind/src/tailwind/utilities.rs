@@ -1952,6 +1952,9 @@ fn keyword(u: &str) -> Option<Vec<Decl>> {
         "surface-scanlines" => Decl::Prop(PropDecl::SurfaceSet(1 << 6)),
         "surface-halftone" => Decl::Prop(PropDecl::SurfaceSet(1 << 7)),
         "pixelated" | "image-pixelated" => Decl::Prop(PropDecl::SurfaceSet(1 << 8)),
+        "surface-brackets" => Decl::Prop(PropDecl::SurfaceSet(1 << 9)),
+        "surface-filigree" => Decl::Prop(PropDecl::SurfaceSet(1 << 10)),
+        "surface-ticks" => Decl::Prop(PropDecl::SurfaceSet(1 << 11)),
         "image-auto" => Decl::Prop(PropDecl::SurfaceClear(1 << 8)),
         "bg-clip-text" => Decl::Prop(PropDecl::BgClipText(true)),
         "bg-clip-border" | "bg-clip-padding" | "bg-clip-content" => {

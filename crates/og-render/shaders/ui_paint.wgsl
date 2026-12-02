@@ -442,7 +442,8 @@ fn gradient_alpha(gi: u32, p: vec2<f32>, half: vec2<f32>) -> f32 {
 }
 
 // Procedural GPU surface shading applied in perceptual sRGB-encoded space.
-// `flags`: bit 0 rim, 1 bevel, 2 lip, 3 grain, 4 brushed, 5 wood, 6 scanlines, 7 halftone.
+// `flags`: bit 0 rim, 1 bevel, 2 lip, 3 grain, 4 brushed, 5 wood, 6 scanlines, 7 halftone
+// (bits 9..11, the drawn marks, are `surface_marks`).
 fn apply_surface(
   base_srgb: vec3<f32>,
   local: vec2<f32>,
@@ -555,6 +556,76 @@ fn apply_surface(
   return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+// A stroke of width `w` centred `inset` CSS px inside the shaped edge (`d` < 0 inside).
+fn stroke_cov(d: f32, inset: f32, w: f32, scale: f32) -> f32 {
+  return clamp(0.5 - (abs(d + inset) - 0.5 * w) * scale, 0.0, 1.0);
+}
+
+// The drawn HUD marks (`flags` bits 9 brackets, 10 filigree, 11 ticks):
+// x is their coverage, y how strongly they lift the fill's alpha. Every
+// length is in CSS px, so they stay crisp at any device scale and size.
+fn surface_marks(local: vec2<f32>, half: vec2<f32>, d: f32, scale: f32, flags: u32) -> vec2<f32> {
+  var cov = 0.0;
+  var lift = 0.0;
+  let small = min(half.x, half.y);
+  if ((flags & 512u) != 0u) {
+    // Four L brackets on the edge itself: the edge stroke kept only where
+    // both axes are within an arm's length of a corner, so it follows a
+    // chamfer, scoop or round exactly.
+    let arm = clamp(small * 0.55, 5.0, 16.0);
+    let near = step(half.x - arm, abs(local.x)) * step(half.y - arm, abs(local.y));
+    let w = select(1.25, 1.75, small >= 14.0);
+    let s = stroke_cov(d, 0.5 * w, w, scale) * near;
+    cov = max(cov, s);
+    lift = max(lift, s);
+  }
+  if ((flags & 1024u) != 0u && small >= 12.0) {
+    // A hairline rule inside the rim and diamond studs at the long edges'
+    // midpoints (and the short edges' on tall boxes).
+    let inset = select(2.5, 3.5, small >= 16.0);
+    let rule = stroke_cov(d, inset, 0.75, scale) * 0.7;
+    cov = max(cov, rule);
+    lift = max(lift, rule * 0.6);
+    if (small >= 15.0) {
+      let r = select(2.25, 3.25, small >= 24.0);
+      let top = abs(local.x) + abs(local.y + half.y - inset);
+      let bot = abs(local.x) + abs(local.y - half.y + inset);
+      var dd = min(top, bot);
+      if (half.y >= 28.0) {
+        dd = min(dd, min(abs(local.x + half.x - inset) + abs(local.y), abs(local.x - half.x + inset) + abs(local.y)));
+      }
+      let stud = clamp(0.5 - (dd - r) * scale, 0.0, 1.0);
+      cov = max(cov, stud);
+      lift = max(lift, stud);
+    }
+  }
+  if ((flags & 2048u) != 0u && half.x >= 24.0) {
+    // Ticks every 8 px up from the bottom edge, every fourth twice as long,
+    // starting clear of the corners.
+    let margin = clamp(small * 0.5, 6.0, 14.0);
+    let x = local.x + half.x - margin;
+    let span = 2.0 * (half.x - margin);
+    let k = floor(x / 8.0 + 0.5);
+    let off = abs(x - k * 8.0);
+    let major = (i32(k) % 4) == 0;
+    let len = select(2.5, 5.0, major);
+    let base = half.y - 1.5;
+    let along = clamp(0.5 - (off - 0.5) * scale, 0.0, 1.0);
+    let height = clamp(0.5 - (local.y - base) * scale, 0.0, 1.0) * clamp(0.5 - (base - len - local.y) * scale, 0.0, 1.0);
+    let inside = step(0.0, x) * step(x, span);
+    let t = along * height * inside * select(0.38, 0.62, major);
+    cov = max(cov, t);
+    lift = max(lift, t * 0.8);
+  }
+  return vec2<f32>(cov, lift);
+}
+
+// The marks' ink: a bright tint of a dark fill, a deep shade of a light one.
+fn mark_ink(base_srgb: vec3<f32>) -> vec3<f32> {
+  let luma = dot(base_srgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+  return select(base_srgb * 0.22, mix(base_srgb, vec3<f32>(1.0), 0.86), luma < 0.52);
+}
+
 // One axis of a nine-slice.
 fn slice_axis(x: f32, w: f32, a: f32, b: f32, sa: f32, sb: f32, n: f32, tile: bool) -> vec3<f32> {
   if (x < a) {
@@ -636,6 +707,11 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         let d = sd_shaped_box(in.local, half, q.r, corner_byte);
         if ((surface_flags & 0xffu) != 0u) {
           rgb = apply_surface(rgb, in.local, half, q.r, corner_byte, d, scale, in.position.xy, surface_flags);
+        }
+        if ((surface_flags & 0xe00u) != 0u) {
+          let m = surface_marks(in.local, half, d, scale, surface_flags);
+          rgb = mix(rgb, mark_ink(rgb), m.x);
+          a += (1.0 - a) * m.y * clamp(a * 2.5, 0.0, 1.0);
         }
         a *= edge(d, scale);
       }
@@ -868,8 +944,17 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
       }
       default: {
         let d = sd_shaped_box(in.local, half, q.r, corner_byte);
-        if ((surface_flags & 0xffu) != 0u) {
-          rgb = apply_surface(srgb_encode(rgb), in.local, half, q.r, corner_byte, d, scale, in.position.xy, surface_flags);
+        if ((surface_flags & 0xeffu) != 0u) {
+          var s = srgb_encode(rgb);
+          if ((surface_flags & 0xffu) != 0u) {
+            s = apply_surface(s, in.local, half, q.r, corner_byte, d, scale, in.position.xy, surface_flags);
+          }
+          if ((surface_flags & 0xe00u) != 0u) {
+            let m = surface_marks(in.local, half, d, scale, surface_flags);
+            s = mix(s, mark_ink(s), m.x);
+            a += (1.0 - a) * m.y * clamp(a * 2.5, 0.0, 1.0);
+          }
+          rgb = s;
           encoded = true;
           dither = true;
         }
