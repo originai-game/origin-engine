@@ -83,42 +83,42 @@ export function Waypoint(props: WaypointProps) {
       data-way-right={edge() === "right"}
     >
       <Show when={props.elevation === "above"}>
-        <View class="size-dot rotate-45 border-l-regular border-t-regular border-fg" />
+        <View class={`size-dot ${packClass("Waypoint", "above")}`} />
       </Show>
       <View class="relative flex-row items-center justify-center gap-x-1">
-        <View class="hidden group-data-way-left:block group-data-edge-left:block size-dot-lg rotate-45 border-l-regular border-b-regular border-gold group-data-danger:border-danger group-data-ally:border-success group-data-loot:border-epic group-data-ping:border-rare" />
+        <View class={`hidden group-data-way-left:block group-data-edge-left:block size-dot-lg ${packClass("Waypoint", "chevron-left")}`} />
         <View class="relative flex-col items-center justify-center gap-y-1">
-          <View class="hidden group-data-edge-top:block size-dot-lg rotate-45 border-l-regular border-t-regular border-gold group-data-danger:border-danger group-data-ally:border-success group-data-loot:border-epic group-data-ping:border-rare" />
+          <View class={`hidden group-data-edge-top:block size-dot-lg ${packClass("Waypoint", "chevron-up")}`} />
           <View class="relative m-1 size-icon-sm items-center justify-center">
             <Show when={kind() === "ping"}>
-              <View class="absolute inset-0 rotate-45 bg-rare opacity-soft animate-ping pointer-events-none" />
+              <View class={`absolute inset-0 ${packClass("Waypoint", "ripple")} pointer-events-none`} />
             </Show>
-            <View class="absolute inset-0 rotate-45 bg-gold shadow-glow shadow-gold ring-regular ring-well group-data-danger:bg-danger group-data-danger:shadow-glow group-data-danger:shadow-foe group-data-danger:ring-regular group-data-danger:ring-well group-data-ally:bg-success group-data-ally:shadow-glow group-data-ally:shadow-boon group-data-ally:ring-regular group-data-ally:ring-well group-data-loot:bg-epic group-data-loot:shadow-glow group-data-loot:shadow-xp group-data-loot:ring-regular group-data-loot:ring-well group-data-ping:bg-rare group-data-ping:shadow-glow group-data-ping:shadow-info group-data-ping:ring-regular group-data-ping:ring-well group-data-near:shadow-glow-lg group-data-near:shadow-gold group-data-near:ring-regular group-data-near:ring-well">
+            <View class={`absolute inset-0 ${packClass("Waypoint", "marker")}`}>
               <Show when={!props.icon}>
-                <View class="absolute inset-8/25 bg-tile" />
+                <View class={`absolute inset-8/25 ${packClass("Waypoint", "core")}`} />
               </Show>
             </View>
             <Show when={props.icon}>
-              <Icon class="relative size-icon-xxs text-bg" name={props.icon} />
+              <Icon class={`relative size-icon-xxs ${packClass("Waypoint", "icon")}`} name={props.icon} />
             </Show>
           </View>
-          <View class="hidden group-data-edge-bottom:block size-dot-lg rotate-45 border-r-regular border-b-regular border-gold group-data-danger:border-danger group-data-ally:border-success group-data-loot:border-epic group-data-ping:border-rare" />
+          <View class={`hidden group-data-edge-bottom:block size-dot-lg ${packClass("Waypoint", "chevron-down")}`} />
         </View>
-        <View class="hidden group-data-way-right:block group-data-edge-right:block size-dot-lg rotate-45 border-r-regular border-t-regular border-gold group-data-danger:border-danger group-data-ally:border-success group-data-loot:border-epic group-data-ping:border-rare" />
+        <View class={`hidden group-data-way-right:block group-data-edge-right:block size-dot-lg ${packClass("Waypoint", "chevron-right")}`} />
       </View>
       <Show when={props.elevation === "below"}>
-        <View class="size-dot rotate-45 border-r-regular border-b-regular border-fg" />
+        <View class={`size-dot ${packClass("Waypoint", "below")}`} />
       </Show>
       <Show when={(label() !== "" && range() !== "far") || (distance() !== "")}>
         <View class="flex-col items-center gap-y-0.5 @Layout.text group-data-way-left:items-start group-data-edge-left:items-start group-data-way-right:items-end group-data-edge-right:items-end">
           <Show when={label() !== "" && range() !== "far"}>
-            <Text class={`@Layout.text max-w-waypoint text-2xs leading-tight font-bold tracking-wide uppercase whitespace-nowrap truncate ${packClass("Plate", "frame", "tag")}`}>{label()}</Text>
+            <Text class={`@Layout.text max-w-waypoint whitespace-nowrap truncate ${packClass("Waypoint", "label")} ${packClass("Plate", "frame", "tag")}`}>{label()}</Text>
           </Show>
           <Show when={distance() !== ""}>
-            <View class="@Layout.content flex-row items-baseline py-0.25 px-1.5 rounded-control bg-raised-pressed">
-              <Text class="text-caption leading-tight font-bold tabular-nums whitespace-nowrap text-fg">{distance()}</Text>
+            <View class={`@Layout.content flex-row items-baseline py-0.25 px-1.5 ${packClass("Waypoint", "distance")}`}>
+              <Text class={`whitespace-nowrap ${packClass("Waypoint", "figure")}`}>{distance()}</Text>
               <Show when={units() !== ""}>
-                <Text class="ms-px text-2xs leading-tight text-fg-muted">{units()}</Text>
+                <Text class={`ms-px ${packClass("Waypoint", "units")}`}>{units()}</Text>
               </Show>
             </View>
           </Show>

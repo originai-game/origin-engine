@@ -46,7 +46,7 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
   const redFrom = () => (props.redline > 0 && max() > 0 && props.redline < max() ? at(props.redline) : 2);
   return (
     <View
-      class={`@container/telemetry-body @Layout.content group/tel flex-row justify-end w-pane-xs max-w-full text-fg ${props.class ?? ""}`}
+      class={`@container/telemetry-body @Layout.content group/tel flex-row justify-end w-pane-xs max-w-full ${packClass("RacingTelemetry", "root")} ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="group"
       label={t("racing.telemetry.name")}
@@ -66,8 +66,8 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
             <For each={[0, 1, 2, 3, 4, 5, 6]}>
               {(i) => {
                 const lit = () => Math.min(Math.max(props.lights ?? 0, 0), 1) >= (i() + 1) / 7 - 0.04;
-                const tone = i() < 3 ? "data-lit:bg-boon data-lit:shadow-glow-sm data-lit:shadow-boon" : i() < 5 ? "data-lit:bg-gold data-lit:shadow-glow-sm data-lit:shadow-gold" : "data-lit:bg-foe data-lit:shadow-glow-sm data-lit:shadow-foe";
-                return <View class={`size-dot-lg rounded-full bg-track group-data-shift/tel:animate-pulse ${tone}`} data-lit={lit()} />;
+                const tone = i() < 3 ? packClass("RacingTelemetry", "light", "green") : i() < 5 ? packClass("RacingTelemetry", "light", "amber") : packClass("RacingTelemetry", "light", "red");
+                return <View class={`size-dot-lg ${packClass("RacingTelemetry", "light")} ${tone}`} data-lit={lit()} />;
               }}
             </For>
           </View>
@@ -81,14 +81,14 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
           valueNow={props.rpm}
           valueText={t("racing.telemetry.rpmValue", { rpm: props.rpm })}
         >
-          <View class="flex-row items-stretch gap-x-0.5 w-full h-meter-lg -skew-x-22 @max-reflow/telemetry-body:h-meter group-data-compact/tel:h-meter">
+          <View class={`flex-row items-stretch gap-x-0.5 w-full h-meter-lg ${packClass("RacingTelemetry", "rev-bar")} @max-reflow/telemetry-body:h-meter group-data-compact/tel:h-meter`}>
             <For each={SEGMENTS}>
               {(i) => {
                 const lit = () => (i() + 0.5) / SEGMENTS.length <= at(props.rpm);
                 const red = () => i() / SEGMENTS.length >= redFrom();
                 return (
                   <View
-                    class={`@Layout.fill h-full ${lit() ? (red() ? "bg-foe shadow-glow-sm shadow-foe" : "bg-linear-to-b from-fg to-fg-muted") : red() ? "bg-foe/30" : "bg-track"}`}
+                    class={`@Layout.fill h-full ${lit() ? (red() ? packClass("RacingTelemetry", "rev", "lit-red") : packClass("RacingTelemetry", "rev", "lit")) : red() ? packClass("RacingTelemetry", "rev", "red") : packClass("RacingTelemetry", "rev", "off")}`}
                   />
                 );
               }}
@@ -101,8 +101,8 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
                   const red = () => props.redline > 0 && s().value >= props.redline;
                   return (
                     <View class="absolute top-0 flex-col items-center -translate-x-1/2" style={{ left: `${at(s().value) * 100}%` }} data-red={red()}>
-                      <View class="w-line h-dot bg-fg-muted data-red:bg-foe" data-red={red()} />
-                      <Text class="text-2xs leading-none font-bold tabular-nums whitespace-nowrap text-fg-muted data-red:text-foe-ink @max-reflow/telemetry-body:hidden" data-red={red()}>
+                      <View class={`w-line h-dot ${packClass("RacingTelemetry", "scale-tick")}`} data-red={red()} />
+                      <Text class={`${packClass("RacingTelemetry", "scale-label")} whitespace-nowrap @max-reflow/telemetry-body:hidden`} data-red={red()}>
                         {s().label}
                       </Text>
                     </View>
@@ -118,14 +118,14 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
             role="group"
             label={t("racing.telemetry.speed", { speed: props.speed, units: props.units })}
           >
-            <HudCounter class="pe-2 text-8xl italic @max-reflow/telemetry-body:text-5xl group-data-compact/tel:text-5xl">{formatNumber(props.speed)}</HudCounter>
+            <HudCounter class={`pe-2 ${packClass("RacingTelemetry", "speed")}`}>{formatNumber(props.speed)}</HudCounter>
             <HudLabel class="max-w-full overflow-hidden pe-2">{props.units}</HudLabel>
           </View>
           <Show when={props.gear !== "" || props.mode !== "" || props.shift}>
             <View class="@Layout.content flex-col items-center gap-y-1 pb-0.5">
               <Show when={props.gear !== ""}>
                 <Text
-                  class="@Layout.content min-w-control-sm py-0.5 px-2 text-center font-display text-display-sm leading-none font-bold tabular-nums whitespace-nowrap text-hud-accent-fg bg-linear-to-b from-hud-accent-hi to-hud-accent rounded-control shadow-glow-sm shadow-hud-accent group-data-shift/tel:from-danger-hi group-data-shift/tel:to-danger group-data-shift/tel:shadow-danger @max-reflow/telemetry-body:text-title"
+                  class={`@Layout.content min-w-control-sm py-0.5 px-2 text-center ${packClass("RacingTelemetry", "gear")} whitespace-nowrap`}
                   role="image"
                   label={t("racing.telemetry.gearValue", { gear: props.gear })}
                 >
@@ -137,7 +137,7 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
                   <HudLabel class="max-w-xxl overflow-hidden">{props.mode}</HudLabel>
                 </Show>
               }>
-                <Text role="status" class={`whitespace-nowrap ${packClass("Hud", "label")} text-foe-ink animate-pulse`}>{t("racing.telemetry.shift")}</Text>
+                <Text role="status" class={`whitespace-nowrap ${packClass("Hud", "label")} ${packClass("RacingTelemetry", "shift")}`}>{t("racing.telemetry.shift")}</Text>
               </Show>
             </View>
           </Show>

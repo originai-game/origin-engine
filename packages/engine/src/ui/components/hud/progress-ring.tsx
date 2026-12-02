@@ -54,7 +54,7 @@ export function ProgressRing(props: ProgressRingProps) {
         </>
       }>
         <>
-          <View class={`absolute inset-0 ${packClass("Ring", "spin")} border-t-accent group-data-tone-success/ring:border-t-success group-data-tone-warn/ring:border-t-warn group-data-tone-danger/ring:border-t-danger group-data-tone-info/ring:border-t-info`} />
+          <View class={`absolute inset-0 ${packClass("Ring", "spin")} ${packClass("ProgressRing", "fill")}`} />
           <Show when={(props.label ?? "") !== ""}>
             <View class="absolute inset-0 flex-row items-center justify-center pointer-events-none">
               <Text class={`whitespace-nowrap ${packClass("Ring", "label")}`}>{props.label}</Text>

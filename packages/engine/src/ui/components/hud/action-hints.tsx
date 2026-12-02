@@ -1,4 +1,4 @@
-import { For, Show, Text, View, createSignal, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Show, Text, View, createSignal, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import "./action-hints.en.strings.ts";
 import { Button } from "../../controls/button";
 
@@ -45,7 +45,7 @@ function HintRow(props: { hold?: boolean | undefined; hint: string; action: stri
   const held = () => progress() > 0;
   return (
     <Button
-      class={`relative flex-row items-center gap-2 min-h-control max-w-full py-0.5 px-2.5 overflow-hidden rounded-control transition duration-control text-fg bg-raised-lo shadow-raise inset-shadow-sunk inset-ring-hairline inset-ring-border active:bg-none active:bg-raised-pressed pointer-coarse:min-h-control pointer-coarse:px-3`}
+      class={`relative flex-row items-center gap-2 min-h-control max-w-full py-0.5 px-2.5 overflow-hidden ${packClass("ActionHints", "hint")} pointer-coarse:min-h-control pointer-coarse:px-3`}
       label={props.hint}
       hold={props.hold ? 0.8 : undefined}
       onHold={props.hold ? (e: UiEvent) => progress.set(e.value === "0" ? 0 : Math.min(Number(e.value), 1)) : undefined}
@@ -55,10 +55,10 @@ function HintRow(props: { hold?: boolean | undefined; hint: string; action: stri
       }}
       data-action={props.action}
     >
-      <Text class={`@Layout.content text-xl leading-none`} glyph={props.action} />
-      <Text class="@Layout.text text-start text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap truncate">{props.hint}</Text>
+      <Text class={`@Layout.content ${packClass("ActionHints", "glyph")}`} glyph={props.action} />
+      <Text class={`@Layout.text text-start ${packClass("ActionHints", "label")} whitespace-nowrap truncate`}>{props.hint}</Text>
       <Show when={held()}>
-        <View class="absolute bottom-0 start-0 h-line-thick bg-fg" style={{ width: `${progress() * 100}%` }} />
+        <View class={`absolute bottom-0 start-0 h-line-thick ${packClass("ActionHints", "hold")}`} style={{ width: `${progress() * 100}%` }} />
       </Show>
     </Button>
   );

@@ -27,13 +27,13 @@ export function RpgHints(props: RpgHintsProps) {
         <View class={`@Layout.text max-w-full ${packClass("Hint", "item")}`} role="listitem">
           <Show when={h().key}>
             <Text
-              class={`min-w-icon max-w-xxl text-xs text-center whitespace-nowrap overflow-hidden text-ellipsis ${packClass("InputGlyph", "key")}`}
+              class={`min-w-icon max-w-xxl ${packClass("RpgHints", "key")} text-center whitespace-nowrap overflow-hidden text-ellipsis ${packClass("InputGlyph", "key")}`}
             >
               {h().key}
             </Text>
           </Show>
           <Text
-            class={`@Layout.text text-xs font-semibold tracking-label uppercase opacity-quiet whitespace-nowrap overflow-hidden text-ellipsis`}
+            class={`@Layout.text ${packClass("RpgHints", "label")} whitespace-nowrap overflow-hidden text-ellipsis`}
           >
             {h().label}
           </Text>

@@ -66,8 +66,8 @@ export interface ArenaDraftProps {
  * and a long word wraps without breaking.
  */
 const CARD = `w-full max-h-full flex-col gap-y-3 ${packClass("Panel", "frame")}`;
-const KEYCAP = "@Layout.content pointer-coarse:hidden text-xl leading-none";
-const CONFIRM = "flex-row flex-wrap items-center justify-center gap-x-1 min-w-action max-w-full text-caption font-bold tracking-label uppercase disabled:opacity-dim @max-reflow/draft-body:@Layout.action";
+const KEYCAP = `@Layout.content pointer-coarse:hidden ${packClass("ArenaDraft", "keycap")}`;
+const CONFIRM = `flex-row flex-wrap items-center justify-center gap-x-1 min-w-action max-w-full ${packClass("ArenaDraft", "confirm")} @max-reflow/draft-body:@Layout.action`;
 
 function Portrait(props: { slot: () => DraftSlot; small?: boolean }) {
   const s = props.slot;
@@ -78,13 +78,13 @@ function Portrait(props: { slot: () => DraftSlot; small?: boolean }) {
     >
       <Show when={(s().portrait ?? 0) != 0} fallback={
         <Show when={(s().icon ?? "") != ""}>
-          <Icon class={`size-icon-sm ${banned() ? "text-fg-muted opacity-dim" : "text-fg"}`} name={s().icon ?? ""} />
+          <Icon class={`size-icon-sm ${banned() ? packClass("ArenaDraft", "portrait-icon", "banned") : packClass("ArenaDraft", "portrait-icon", "open")}`} name={s().icon ?? ""} />
         </Show>
       }>
-        <Image class={`size-full object-cover ${banned() ? "opacity-dim" : ""}`} src={s().portrait ?? 0} />
+        <Image class={`size-full object-cover ${banned() ? packClass("ArenaDraft", "portrait-image", "banned") : ""}`} src={s().portrait ?? 0} />
       </Show>
       <Show when={banned()}>
-        <Icon class="absolute inset-0 size-full text-danger" name="close" />
+        <Icon class={`absolute inset-0 size-full ${packClass("ArenaDraft", "ban-mark")}`} name="close" />
       </Show>
     </View>
   );
@@ -92,15 +92,15 @@ function Portrait(props: { slot: () => DraftSlot; small?: boolean }) {
 
 function DraftTeam(props: { team: "a" | "b"; name: string; active: boolean; slots: ReadonlyArray<DraftSlot> }) {
   const blue = props.team == "a";
-  const ink = blue ? "text-team1" : "text-team2";
-  const rule = blue ? "inset-shadow-underline inset-shadow-team1" : "inset-shadow-underline inset-shadow-team2";
-  const wash = blue ? "border-s-thick border-team1" : "border-s-thick border-team2";
+  const ink = blue ? packClass("ArenaDraft", "ink", "a") : packClass("ArenaDraft", "ink", "b");
+  const rule = blue ? packClass("ArenaDraft", "rule", "a") : packClass("ArenaDraft", "rule", "b");
+  const wash = blue ? packClass("ArenaDraft", "edge", "a") : packClass("ArenaDraft", "edge", "b");
   const bans = () => (props.slots ?? []).filter((s) => s.kind == "ban");
   const picks = () => (props.slots ?? []).filter((s) => s.kind == "pick");
   return (
     <View class="@Layout.fill flex-col gap-y-1.5 @max-reflow/draft-body:@Layout.content" role="group" label={props.name} current={props.active === true}>
-      <Text role="heading" level={3} class={`pb-1 text-lg leading-tight font-bold tracking-sm uppercase ${ink} ${rule}`}>{props.name}</Text>
-      <Text class="text-xs leading-snug font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap">{t("arena.draft.bans")}</Text>
+      <Text role="heading" level={3} class={`pb-1 ${packClass("ArenaDraft", "team")} ${ink} ${rule}`}>{props.name}</Text>
+      <Text class={`${packClass("ArenaDraft", "section")} whitespace-nowrap`}>{t("arena.draft.bans")}</Text>
       <View class="flex-row flex-wrap gap-1.5" role="list" label={t("arena.draft.bans")}>
         <For each={bans()} key={(s) => s.id}>
           {(s) => (
@@ -113,13 +113,13 @@ function DraftTeam(props: { team: "a" | "b"; name: string; active: boolean; slot
                 {s().active ? t("arena.draft.banning") : (s().name ?? "") != "" ? t("arena.draft.banned") : t("arena.draft.open")}
               </Badge>
               <Show when={(s().name ?? "") != ""}>
-                <Text class="max-w-full text-center text-caption leading-tight text-fg-muted">{s().name}</Text>
+                <Text class={`max-w-full text-center ${packClass("ArenaDraft", "ban-name")}`}>{s().name}</Text>
               </Show>
             </View>
           )}
         </For>
       </View>
-      <Text class="text-xs leading-snug font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap">{t("arena.draft.picks")}</Text>
+      <Text class={`${packClass("ArenaDraft", "section")} whitespace-nowrap`}>{t("arena.draft.picks")}</Text>
       <View class={`flex-col gap-y-1.5 ${packClass("List", "cascade")}`} role="list" label={t("arena.draft.picks")}>
         <For each={picks()} key={(s) => s.id}>
           {(s) => (
@@ -131,13 +131,13 @@ function DraftTeam(props: { team: "a" | "b"; name: string; active: boolean; slot
               <Portrait slot={s} />
               <View class="@Layout.fill flex-col">
                 <Text
-                  class={`@Layout.text text-start text-reading leading-tight font-bold ${(s().name ?? "") == "" ? "text-fg-muted" : "text-fg"}`}
+                  class={`@Layout.text text-start ${packClass("ArenaDraft", "pick-name")} ${(s().name ?? "") == "" ? packClass("ArenaDraft", "pick-name", "open") : packClass("ArenaDraft", "pick-name", "chosen")}`}
                 >
                   {(s().name ?? "") != "" ? s().name : t("arena.draft.open")}
                 </Text>
                 <View class="@Layout.text flex-row flex-wrap items-center gap-x-1.5">
                   <Show when={(s().player ?? "") != ""}>
-                    <Text class="@Layout.text text-start text-caption text-fg-muted">{s().player}</Text>
+                    <Text class={`@Layout.text text-start ${packClass("ArenaDraft", "player")}`}>{s().player}</Text>
                   </Show>
                   <Show when={s().active === true}>
                     <Badge tone="accent" variant="solid">{t("arena.draft.picking")}</Badge>
@@ -167,14 +167,14 @@ export function ArenaDraft(props: ArenaDraftProps) {
     <View class={`@container/draft-body @Layout.pane max-w-full ${CARD} ${props.class ?? ""}`} label={heading()}>
       <View class="@Layout.content flex-row flex-wrap items-start justify-between gap-x-3 gap-y-1 w-full">
         <View class="@Layout.fill flex-row flex-wrap items-center gap-x-3 gap-y-1">
-          <Text class="@Layout.text text-title leading-tight font-bold tracking-sm uppercase text-fg">{heading()}</Text>
+          <Text class={`@Layout.text ${packClass("ArenaDraft", "heading")}`}>{heading()}</Text>
           <Show when={props.phase == "ban" || props.phase == "pick" || props.phase == "done"}>
             <Badge tone="gold" variant="solid">
               {props.phase == "ban" ? t("arena.draft.ban") : props.phase == "pick" ? t("arena.draft.pick") : t("arena.draft.done")}
             </Badge>
           </Show>
           <Show when={props.active == "a" || props.active == "b"}>
-            <Text class="@Layout.text text-caption font-semibold text-fg" role="status">
+            <Text class={`@Layout.text ${packClass("ArenaDraft", "turn")}`} role="status">
               {t("arena.draft.turn", { team: props.active == "a" ? nameA() : nameB() })}
             </Text>
           </Show>
@@ -188,7 +188,7 @@ export function ArenaDraft(props: ArenaDraftProps) {
       <Show when={slots().length} fallback={
         <EmptyState icon="shield" title={t("arena.draft.empty")} />
       }>
-        <Scroll class="mask-scroll-y">
+        <Scroll class={packClass("ArenaDraft", "list")}>
           <View class="flex-row items-start gap-x-3 w-full @max-reflow/draft-body:flex-col @max-reflow/draft-body:items-stretch">
             <DraftTeam team="a" name={nameA()} active={props.active == "a"} slots={slots().filter((s) => s.team == "a")} />
             <DraftTeam team="b" name={nameB()} active={props.active == "b"} slots={slots().filter((s) => s.team == "b")} />
@@ -204,7 +204,7 @@ export function ArenaDraft(props: ArenaDraftProps) {
             onPress={(e) => props.onConfirm?.(e)}
           >
             <Text class={KEYCAP} glyph="details" />
-            <Text class="text-caption font-bold tracking-label uppercase">{t("arena.draft.confirm")}</Text>
+            <Text class={packClass("ArenaDraft", "confirm-label")}>{t("arena.draft.confirm")}</Text>
           </Button>
         </View>
       </Show>

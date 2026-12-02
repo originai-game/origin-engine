@@ -24,11 +24,11 @@ export interface CombatLogProps {
  * height it is given and fades at its foot. Read only.
  */
 export function RpgCombatLog(props: CombatLogProps) {
-  const tone = (t?: string) => t === "damage" ? "text-danger" : t === "heal" ? "text-success" : t === "crit" ? "text-warn" : "text-fg";
+  const tone = (t?: string) => t === "damage" ? packClass("RpgCombatLog", "tone", "damage") : t === "heal" ? packClass("RpgCombatLog", "tone", "heal") : t === "crit" ? packClass("RpgCombatLog", "tone", "crit") : packClass("RpgCombatLog", "tone", "plain");
   return (
     <View class={`flex-col w-full h-full @Layout.pane overflow-hidden ${packClass("Plate", "frame")} ${props.class ?? ""}`} role="log" label={t("rpg.log.name")}>
       <View class="flex-row @Layout.content h-control-sm items-center px-3">
-        <Text class="text-sm font-semibold whitespace-nowrap text-fg text-shadow-lift">{t("rpg.log.name")}</Text>
+        <Text class={`${packClass("RpgCombatLog", "title")} whitespace-nowrap`}>{t("rpg.log.name")}</Text>
       </View>
       <View class="relative @Layout.fill">
         <Scroll class="absolute inset-0 @Layout.viewport" contentClass="pb-4">
@@ -40,15 +40,15 @@ export function RpgCombatLog(props: CombatLogProps) {
                 data-tone-heal={l().tone === "heal"}
                 data-tone-crit={l().tone === "crit"}
               >
-                <Text class={`text-caption group-data-tone-damage/line:text-danger group-data-tone-heal/line:text-success group-data-tone-crit/line:text-warn text-shadow-lift`}>{l().text}</Text>
+                <Text class={packClass("RpgCombatLog", "text")}>{l().text}</Text>
                 <Show when={l().detail}>
-                  <Text class="ps-3 text-caption text-fg-muted text-shadow-lift">{l().detail}</Text>
+                  <Text class={`ps-3 ${packClass("RpgCombatLog", "detail")}`}>{l().detail}</Text>
                 </Show>
               </View>
             )}
           </For>
         </Scroll>
-        <View class="absolute inset-x-0 bottom-0 h-xs bg-linear-to-t from-plate-lo to-transparent pointer-events-none" />
+        <View class={`absolute inset-x-0 bottom-0 h-xs ${packClass("RpgCombatLog", "fade")} pointer-events-none`} />
       </View>
     </View>
   );

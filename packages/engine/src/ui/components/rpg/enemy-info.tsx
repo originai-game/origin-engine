@@ -34,17 +34,17 @@ export function RpgEnemyInfo(props: RpgEnemyInfoProps) {
       class={`group/dock-rpg-enemy-info @container/enemy-info-body @Layout.content flex-col items-center w-full gap-y-1.5`}
       data-compact={dock?.().compact}
     >
-      <Text role="heading" level={3} class={`whitespace-nowrap ${packClass("Hud", "label")} text-foe-ink`}>
+      <Text role="heading" level={3} class={`whitespace-nowrap ${packClass("Hud", "label")} ${packClass("RpgEnemyInfo", "label")}`}>
         {t("rpg.enemy.name")}
       </Text>
       <Show when={props.portrait !== 0}>
-        <View class={`w-23/50 max-w-art aspect-square overflow-hidden rounded-card ring ring-foe @max-reflow/enemy-info-body:hidden group-data-compact/dock-rpg-enemy-info:hidden`}>
+        <View class={`w-23/50 max-w-art aspect-square overflow-hidden ${packClass("RpgEnemyInfo", "portrait")} @max-reflow/enemy-info-body:hidden group-data-compact/dock-rpg-enemy-info:hidden`}>
           <Image class={`size-full`} src={props.portrait} label="" />
         </View>
       </Show>
       <View class="flex-row items-baseline justify-center gap-x-2 max-w-full @Layout.text">
-        <Text class={`@Layout.text text-title font-display font-bold text-fg whitespace-nowrap truncate ${packClass("Hud", "text")}`}>{props.name}</Text>
-        <Text class={`@Layout.content text-caption font-bold tabular-nums whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>{t("rpg.party.level", { level: props.level })}</Text>
+        <Text class={`@Layout.text ${packClass("RpgEnemyInfo", "name")} whitespace-nowrap truncate ${packClass("Hud", "text")}`}>{props.name}</Text>
+        <Text class={`@Layout.content ${packClass("RpgEnemyInfo", "level")} whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>{t("rpg.party.level", { level: props.level })}</Text>
       </View>
       <View class="relative self-stretch mx-1">
         <HudBar value={props.health} max={props.healthMax} showValue />
@@ -62,11 +62,11 @@ export function RpgEnemyInfo(props: RpgEnemyInfoProps) {
               data-strong={e().tone === "strong"}
             >
               <Icon
-                class={`size-icon-lg @Layout.content group-data-harm/tone:text-danger group-data-boon/tone:text-success group-data-weak/tone:text-warn group-data-strong/tone:text-info`}
+                class={`size-icon-lg @Layout.content ${packClass("RpgEnemyInfo", "effect-icon")}`}
                 name={e().icon}
               />
               <Text
-                class={`@Layout.text text-caption whitespace-nowrap overflow-hidden text-ellipsis group-data-harm/tone:text-danger group-data-boon/tone:text-success group-data-weak/tone:text-warn group-data-strong/tone:text-info`}
+                class={`@Layout.text ${packClass("RpgEnemyInfo", "effect-label")} whitespace-nowrap overflow-hidden text-ellipsis`}
               >
                 {e().label}
               </Text>

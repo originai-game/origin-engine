@@ -25,7 +25,7 @@ export interface IdleResourcesProps {
 export function IdleResources(props: IdleResourcesProps) {
   const slot = useDockedHudSlot();
   return (
-    <View class={`@container/resources-body group/resources @Layout.content max-w-full flex-row items-center text-fg w-full p-0 gap-2 disabled:text-fg-subtle ${props.class ?? ""}`} label={t("idle.resources.name")} busy={props.loading} data-compact={slot?.().compact}>
+    <View class={`@container/resources-body group/resources @Layout.content max-w-full flex-row items-center ${packClass("IdleResources", "frame")} w-full p-0 gap-2 ${props.class ?? ""}`} label={t("idle.resources.name")} busy={props.loading} data-compact={slot?.().compact}>
       <Show when={(props.currencies ?? []).length} fallback={
           <Text class={`p-3`} role="status">
             {t("idle.resources.empty")}
@@ -34,34 +34,34 @@ export function IdleResources(props: IdleResourcesProps) {
         <View class="flex-row flex-wrap items-center w-full p-0 gap-1">
           <For each={props.currencies}>
             {(c) => (
-            <View class={`flex-row items-center text-fg transition duration-control max-w-full @max-reflow/resources-body:@Layout.fill`} data-loading={props.loading === true} label={props.loading ? t("idle.resources.loading", { name: c().name }) : t("idle.resources.row", { name: c().name, amount: c().value ? c().value : formatCompact(c().amount) })} data-full={c().full} data-trend-down={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'down') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "down")} data-trend-up={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'up') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "up")} data-trend-flat={(c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "flat"}>
+            <View class={`flex-row items-center ${packClass("IdleResources", "item")} max-w-full @max-reflow/resources-body:@Layout.fill`} data-loading={props.loading === true} label={props.loading ? t("idle.resources.loading", { name: c().name }) : t("idle.resources.row", { name: c().name, amount: c().value ? c().value : formatCompact(c().amount) })} data-full={c().full} data-trend-down={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'down') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "down")} data-trend-up={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'up') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "up")} data-trend-flat={(c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "flat"}>
               <HudPlate variant="ribbon" compact accent={c().full ? "start" : "none"} tone="gold" class="gap-x-2 ps-1 min-h-control @max-reflow/resources-body:w-full">
               <View class={`@Layout.content justify-center items-center gap-2 size-icon-art @max-reflow/resources-body:size-icon-xl group-data-compact/resources:size-icon-xl ${packClass("Slot", "frame")}`}>
-                <Icon class="text-shadow-tag size-18/25" name={c().icon} />
+                <Icon class={`${packClass("IdleResources", "icon")} size-18/25`} name={c().icon} />
               </View>
               <View class="@Layout.text gap-0">
                 <HudLabel class="text-ellipsis text-start overflow-hidden">
                   {c().name}
                 </HudLabel>
                 <Show when={!props.loading} fallback={
-                    <View class={`w-lg h-meter bg-tile my-0.5`} />
+                    <View class={`w-lg h-meter ${packClass("IdleResources", "loading")} my-0.5`} />
                 }>
                   <View class="flex-row items-center gap-1">
                     <Show when={c().value} fallback={
-                        <Counter class={`text-fg text-xl font-display font-bold tabular-nums text-shadow-tag`} value={c().amount} format="compact" duration="300" />
+                        <Counter class={`${packClass("IdleResources", "counter")}`} value={c().amount} format="compact" duration="300" />
                     }>
-                      <Text class={`whitespace-nowrap ${packClass("Hud", "counter")} text-xl ${packClass("Count", "roll")}`}>
+                      <Text class={`whitespace-nowrap ${packClass("Hud", "counter")} ${packClass("IdleResources", "value")} ${packClass("Count", "roll")}`}>
                         {c().value}
                       </Text>
                     </Show>
                     <Show when={c().full}>
-                      <Text class={`text-shadow-tag bg-gold rounded-control whitespace-nowrap text-xs font-semibold tracking-label uppercase text-gold-fg py-0 px-0.5`}>
+                      <Text class={`${packClass("IdleResources", "full")} whitespace-nowrap py-0 px-0.5`}>
                         {t("idle.resources.full")}
                       </Text>
                     </Show>
                   </View>
                   <Show when={c().rate || c().perSecond !== 0}>
-                    <Text class={`text-fg-muted whitespace-nowrap text-ellipsis text-xs font-bold tabular-nums text-shadow-tag overflow-hidden data-trend-up:text-success data-trend-down:text-warn`} data-trend-down={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'down') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "down")} data-trend-up={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'up') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "up")} data-trend-flat={(c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "flat"}>
+                    <Text class={`${packClass("IdleResources", "rate")} whitespace-nowrap text-ellipsis overflow-hidden`} data-trend-down={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'down') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "down")} data-trend-up={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'up') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "up")} data-trend-flat={(c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "flat"}>
                       {c().rate ? c().rate : c().perSecond > 0 ? t("idle.resources.perSecond", { rate: formatCompact(c().perSecond) }) : t("idle.resources.perSecondDown", { rate: formatCompact(c().perSecond) })}
                     </Text>
                   </Show>

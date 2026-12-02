@@ -44,18 +44,18 @@ export interface ChatProps {
 export function Chat(props: ChatProps) {
   const virtual = createVirtualizer({ count: () => props.messages.length, size: 48, overscan: 6, datasetKey: () => props.channel });
   return (
-    <View class={`@container/chat-body @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={t("general.chat.name")}>
+    <View class={`@container/chat-body @Layout.fill gap-2 ${packClass("Chat", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={t("general.chat.name")}>
       <Show when={props.channels.length}>
         <Tabs scrollable variant="pills" class="w-full" label={t("general.chat.channels")} value={props.channel} onValueChange={(value, details) => props.onChooseTab?.(details.event!, value)}>
           <For each={props.channels}>
             {(c) => (
             <Tab value={c().id} label={c().unread > 0 ? t("general.chat.unread", { channel: c().label, count: c().unread }) : c().label}>
               <View class="flex-row items-center gap-1.5">
-                <Text class="whitespace-nowrap max-w-xs text-ellipsis font-bold overflow-hidden">
+                <Text class={`whitespace-nowrap max-w-xs text-ellipsis ${packClass("Chat", "channel")} overflow-hidden`}>
                   {c().label}
                 </Text>
                 <Show when={c().unread > 0}>
-                  <Badge tone="gold" variant="solid" class="tabular-nums">
+                  <Badge tone="gold" variant="solid" class={packClass("Chat", "unread")}>
                     {formatNumber(c().unread)}
                   </Badge>
                 </Show>
@@ -76,25 +76,25 @@ export function Chat(props: ChatProps) {
                 <View class={`group/message w-full py-0.5 px-0 gap-0.5 data-kind-own:items-end`} data-kind-own={(m().kind) === 'own'} data-kind-system={(m().kind) === 'system'} onLayout={measure}>
                   <Show when={m().kind !== 'system'} fallback={
                       <View class="flex-row items-baseline w-full gap-2 group-data-kind-own/message:justify-end">
-                        <Icon class="text-gold size-icon-sm" name="bolt" />
-                        <Text class={`tracking-xs text-fg-muted whitespace-nowrap text-ellipsis font-bold overflow-hidden`}>
+                        <Icon class={`${packClass("Chat", "system-icon")} size-icon-sm`} name="bolt" />
+                        <Text class={`${packClass("Chat", "system")} whitespace-nowrap text-ellipsis overflow-hidden`}>
                           {t("general.chat.system")}
                         </Text>
-                        <Text class={`text-caption text-fg-subtle whitespace-nowrap tabular-nums`}>
+                        <Text class={`${packClass("Chat", "time")} whitespace-nowrap`}>
                           {m().time}
                         </Text>
                       </View>
                   }>
                     <View class="flex-row items-baseline w-full gap-2 group-data-kind-own/message:justify-end">
-                      <Text class={`tracking-xs text-info whitespace-nowrap text-ellipsis font-bold overflow-hidden data-kind-own:text-gold`} data-kind-own={(m().kind) === 'own'}>
+                      <Text class={`${packClass("Chat", "author")} whitespace-nowrap text-ellipsis overflow-hidden`} data-kind-own={(m().kind) === 'own'}>
                         {m().kind === 'own' ? t("general.chat.you") : m().sender}
                       </Text>
-                      <Text class={`text-caption text-fg-subtle whitespace-nowrap tabular-nums`}>
+                      <Text class={`${packClass("Chat", "time")} whitespace-nowrap`}>
                         {m().time}
                       </Text>
                     </View>
                   </Show>
-                  <Text class={`text-start text-fg group-data-kind-own/message:text-end group-data-kind-own/message:bg-surface-hover group-data-kind-system/message:text-fg-muted group-data-kind-system/message:max-w-full group-data-kind-system/message:p-0 data-bubble:max-w-22/25 data-bubble:bg-layer-2 data-bubble:rounded-card data-bubble:py-1 data-bubble:px-2`} data-bubble={m().kind !== 'system'}>
+                  <Text class={`text-start ${packClass("Chat", "text")} group-data-kind-own/message:text-end group-data-kind-system/message:max-w-full group-data-kind-system/message:p-0 data-bubble:max-w-22/25 data-bubble:py-1 data-bubble:px-2`} data-bubble={m().kind !== 'system'}>
                     {m().text}
                   </Text>
                 </View>
@@ -105,7 +105,7 @@ export function Chat(props: ChatProps) {
         </Scroll>
       </View>
       <Show when={props.notice}>
-        <Text class={`tracking-xs text-warn`} role="status">
+        <Text class={`${packClass("Chat", "notice")}`} role="status">
           {props.notice}
         </Text>
       </Show>

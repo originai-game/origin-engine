@@ -61,7 +61,7 @@ export function SpeechBubble(props: SpeechBubbleProps) {
       scaleMin={props.scaleMin}
       scaleMax={props.scaleMax}
       occlusion={props.occlusion}
-      class={`@container/speech-bubble -translate-x-1/2 -translate-y-full pointer-events-none group flex-col items-center overflow-visible animate-pop text-fg ${props.class ?? ""}`}
+      class={`@container/speech-bubble -translate-x-1/2 -translate-y-full pointer-events-none group flex-col items-center overflow-visible ${packClass("SpeechBubble", "root")} ${props.class ?? ""}`}
       role="status"
       label={speaker() !== "" ? t("world.speech.name", { speaker: speaker() }) : props.text}
       data-shout={props.shout}
@@ -69,18 +69,18 @@ export function SpeechBubble(props: SpeechBubbleProps) {
       data-reaction-neutral={reaction() === "neutral"}
       data-reaction-player={reaction() === "player"}
     >
-      <HudPlate variant="tactical" class="overflow-hidden gap-y-0.5 @Layout.text max-w-speech text-reading leading-snug group-data-shout:inset-ring-regular group-data-shout:inset-ring-warn">
+      <HudPlate variant="tactical" class={`overflow-hidden gap-y-0.5 @Layout.text max-w-speech ${packClass("SpeechBubble", "plate")}`}>
         <Show when={speaker() !== ""}>
-          <Text class={`@Layout.text max-w-full whitespace-nowrap truncate ${packClass("Hud", "label")} text-success group-data-reaction-hostile:text-danger group-data-reaction-neutral:text-gold group-data-reaction-player:text-hud-accent-ink`}>{speaker()}</Text>
+          <Text class={`@Layout.text max-w-full whitespace-nowrap truncate ${packClass("Hud", "label")} ${packClass("SpeechBubble", "speaker")}`}>{speaker()}</Text>
         </Show>
-        <Text class="@Layout.text group-data-shout:font-bold">{props.text}</Text>
+        <Text class={`@Layout.text ${packClass("SpeechBubble", "line")}`}>{props.text}</Text>
         <Show when={left() >= 0}>
-          <View class="absolute start-sm end-sm bottom-xxs h-line-thick rounded-capsule overflow-hidden bg-track">
-            <View class="h-full rounded-capsule bg-sheen" style={{ width: `${Math.min(Math.max(left(), 0), 1) * 100}%` }} />
+          <View class={`absolute start-sm end-sm bottom-xxs h-line-thick overflow-hidden ${packClass("SpeechBubble", "timer")}`}>
+            <View class={`h-full ${packClass("SpeechBubble", "timer-fill")}`} style={{ width: `${Math.min(Math.max(left(), 0), 1) * 100}%` }} />
           </View>
         </Show>
       </HudPlate>
-      <View class="size-icon-xxs rotate-45 -mt-1.5 bg-plate-lo border-r-regular border-b-regular border-border-strong shadow-plate" />
+      <View class={`size-icon-xxs -mt-1.5 ${packClass("SpeechBubble", "tail")}`} />
     </View>
   );
 }

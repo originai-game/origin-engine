@@ -32,7 +32,7 @@ export function RhythmGauge(props: RhythmGaugeProps) {
   const full = () => (props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value);
   return (
     <View
-      class={`@container/gauge-body @Layout.pane group/gauge flex-col items-center gap-1 h-full text-fg ${props.class ?? ""}`}
+      class={`@container/gauge-body @Layout.pane group/gauge flex-col items-center gap-1 h-full ${packClass("RhythmGauge", "frame")} ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       data-kind-fever={(props.kind ?? "life") === "fever"}
       data-side-end={(props.side ?? "start") === "end"}
@@ -40,7 +40,7 @@ export function RhythmGauge(props: RhythmGaugeProps) {
       data-ready={props.ready}
     >
       <View
-        class={`relative @Layout.fill w-sm @max-reflow/gauge-body:w-xs group-data-compact/gauge:w-xs overflow-hidden -skew-y-12 group-data-side-end/gauge:skew-y-12 bg-linear-to-b from-well to-shade-deep shadow-plate ring ring-rim data-danger:shadow-glow data-danger:shadow-foe data-danger:ring data-danger:ring-foe data-danger:animate-pulse data-ready:shadow-glow-lg data-ready:inset-ring-hairline data-ready:inset-ring-border`}
+        class={`relative @Layout.fill w-sm @max-reflow/gauge-body:w-xs group-data-compact/gauge:w-xs overflow-hidden ${packClass("RhythmGauge", "body")}`}
         role="meter"
         label={(props.kind ?? "life") === "fever" ? t("rhythm.gauge.fever") : t("rhythm.gauge.life")}
         valueMin={0}
@@ -50,35 +50,35 @@ export function RhythmGauge(props: RhythmGaugeProps) {
         data-ready={props.ready}
       >
         <View
-          class={`absolute bottom-0 left-0 w-full bg-linear-to-t from-boon to-boon-ink shadow-glow-sm shadow-boon group-data-kind-fever/gauge:from-fever group-data-kind-fever/gauge:to-fever-ink group-data-kind-fever/gauge:shadow-fever group-data-danger/gauge:from-critical group-data-danger/gauge:to-danger-hi group-data-danger/gauge:shadow-critical`}
+          class={`absolute bottom-0 left-0 w-full ${packClass("RhythmGauge", "fill")}`}
           style={{ height: `${full() * 100}%` }}
         />
         <For each={Array.from({ length: 9 }, (_, i) => i)}>
-          {(i) => <View class={`absolute left-0 right-0 h-indicator -translate-y-1/2 bg-shade-deep`} style={{ top: `${(i() + 1) * 10}%` }} />}
+          {(i) => <View class={`absolute left-0 right-0 h-indicator -translate-y-1/2 ${packClass("RhythmGauge", "cell")}`} style={{ top: `${(i() + 1) * 10}%` }} />}
         </For>
       </View>
-      <Text class={`whitespace-nowrap ${packClass("Hud", "label")} group-data-kind-fever/gauge:text-fever-ink`}>
+      <Text class={`whitespace-nowrap ${packClass("Hud", "label")} ${packClass("RhythmGauge", "label")}`}>
         {(props.kind ?? "life") === "fever" ? t("rhythm.gauge.fever") : t("rhythm.gauge.life")}
       </Text>
       <Show when={props.failed} fallback={
         <Show when={props.danger}>
-          <Text role="status" class={`text-xs font-bold tracking-label uppercase whitespace-nowrap text-danger ${packClass("Hud", "text")}`}>
+          <Text role="status" class={`${packClass("RhythmGauge", "danger")} whitespace-nowrap ${packClass("Hud", "text")}`}>
             {t("rhythm.gauge.danger")}
           </Text>
         </Show>
       }>
-        <Text role="status" class={`text-xs font-bold tracking-label uppercase whitespace-nowrap text-danger ${packClass("Hud", "text")}`}>
+        <Text role="status" class={`${packClass("RhythmGauge", "danger")} whitespace-nowrap ${packClass("Hud", "text")}`}>
           {t("rhythm.gauge.failed")}
         </Text>
       </Show>
       <Show when={props.ready}>
-        <Text role="status" class={`text-xs font-bold tracking-label uppercase whitespace-nowrap text-fever-ink ${packClass("Hud", "text")}`}>
+        <Text role="status" class={`${packClass("RhythmGauge", "ready")} whitespace-nowrap ${packClass("Hud", "text")}`}>
           {t("rhythm.gauge.ready")}
         </Text>
       </Show>
       <Show when={props.key !== ""}>
         <Text
-          class={`max-w-full px-1 text-center text-xs font-bold bg-linear-to-b from-key-hi to-key-lo text-key-fg rounded-control shadow-key data-ready:bg-linear-to-b data-ready:from-hud-accent-hi data-ready:to-hud-accent data-ready:text-hud-accent-fg data-ready:shadow-glow-lg data-ready:inset-shadow-lip`}
+          class={`max-w-full px-1 text-center ${packClass("RhythmGauge", "key")}`}
           data-ready={props.ready}
         >
           {props.key}

@@ -44,23 +44,23 @@ export function Carousel(props: CarouselProps) {
         <For each={props.pages} key={(page) => page.id}>
           {(page, i) => (
           <Show when={i() === active()}>
-            <View class={`w-full @Layout.text gap-1.5 p-0 border border-accent/50 rounded-field overflow-hidden transition duration-fast ease-out starting:opacity-0`}>
+            <View class={`w-full @Layout.text gap-1.5 p-0 ${packClass("Carousel", "page")} overflow-hidden`}>
               <Show when={page().image} fallback={
                   <View class={`relative w-full h-3xl overflow-hidden items-center justify-center ${packClass("Well", "frame")}`}>
-                    <View class="absolute inset-0 bg-radial from-accent/20 to-transparent to-75% pointer-events-none" />
-                    <Icon class="relative size-icon-art text-fg-subtle opacity-dim" name="star" />
+                    <View class={`absolute inset-0 ${packClass("Carousel", "glow")} pointer-events-none`} />
+                    <Icon class={`relative size-icon-art ${packClass("Carousel", "placeholder")}`} name="star" />
                   </View>
               }>
-                <Image class={`object-cover w-full h-3xl rounded-field`} src={page().image} />
+                <Image class={`object-cover w-full h-3xl ${packClass("Carousel", "image")}`} src={page().image} />
               </Show>
               <View class="px-2 pb-2 gap-0.5">
                 <Show when={page().title}>
-                  <Text class={`font-display text-base font-bold leading-tight text-fg`}>
+                  <Text class={`${packClass("Carousel", "title")}`}>
                     {page().title}
                   </Text>
                 </Show>
                 <Show when={page().body}>
-                  <Text class={`text-caption text-fg-muted`}>
+                  <Text class={`${packClass("Carousel", "body")}`}>
                     {page().body}
                   </Text>
                 </Show>
@@ -77,7 +77,7 @@ export function Carousel(props: CarouselProps) {
         <View class="flex-row items-center @Layout.viewport justify-center gap-1.5">
           <For each={props.pages} key={(page) => page.id}>
             {(_, i) => (
-            <View class={`bg-border-strong w-dot-lg h-dot-xs rounded-capsule @Layout.content transition duration-fast data-active:w-icon data-active:bg-accent data-active:shadow-glow-sm`} data-active={i() === active()} />
+            <View class={`${packClass("Carousel", "dot")} w-dot-lg h-dot-xs @Layout.content data-active:w-icon`} data-active={i() === active()} />
             )}
           </For>
         </View>

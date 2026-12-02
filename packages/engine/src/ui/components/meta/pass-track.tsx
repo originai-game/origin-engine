@@ -40,18 +40,18 @@ function PassRewardTile(p: {
         {t("meta.pass.tier", { tier: r().tier })}
       </Badge>
       <View class={`items-center justify-center size-icon-xxl ${packClass("Tile", "frame")} ${r().premium ? packClass("Tile", "rarity", "legendary") : ""}`}>
-        <Icon class={`size-icon-xl text-fg ${claimed() ? "opacity-dim" : ""}`} name={r().icon} />
+        <Icon class={`size-icon-xl ${packClass("PassTrack", "reward-icon", claimed() ? "claimed" : undefined)}`} name={r().icon} />
       </View>
-      <Text class="text-fg max-w-full font-semibold">
+      <Text class={`${packClass("PassTrack", "reward-name")} max-w-full`}>
         {r().name}
       </Text>
       <Show when={r().amount}>
-        <Text class="font-bold text-fg whitespace-nowrap tabular-nums">
+        <Text class={`${packClass("PassTrack", "reward-amount")} whitespace-nowrap`}>
           {r().amount}
         </Text>
       </Show>
       <Show when={r().detail}>
-        <Text class="max-w-full text-xs text-fg-muted">
+        <Text class={`max-w-full ${packClass("PassTrack", "reward-detail")}`}>
           {r().detail}
         </Text>
       </Show>
@@ -128,16 +128,16 @@ export interface PassTrackProps {
  */
 export function PassTrack(props: PassTrackProps) {
   return (
-    <View class={`@container/pass-track-body @Layout.fill w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("meta.pass.title")} busy={(props.loading ?? false)}>
-      <View class="absolute start-lg end-3/10 top-0 h-line bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
-      <View class={`flex-row flex-wrap items-end min-h-control border-b border-border-muted w-full py-1 px-4 gap-3`}>
+    <View class={`@container/pass-track-body @Layout.fill w-full gap-3 ${packClass("PassTrack", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("meta.pass.title")} busy={(props.loading ?? false)}>
+      <View class={`absolute start-lg end-3/10 top-0 h-line ${packClass("PassTrack", "sheen")} pointer-events-none`} />
+      <View class={`flex-row flex-wrap items-end min-h-control ${packClass("PassTrack", "header")} w-full py-1 px-4 gap-3`}>
         <View class="@Layout.viewport w-3xl gap-0.5 @max-reflow/pass-track-body:@Layout.break">
           <Show when={props.season || props.refresh}>
-            <Text class={`text-xs font-semibold tracking-kicker uppercase text-fg-subtle`}>
+            <Text class={`${packClass("PassTrack", "kicker")}`}>
               {props.season && props.refresh ? t("meta.pass.kicker", { season: props.season, refresh: props.refresh }) : props.season || props.refresh}
             </Text>
           </Show>
-          <Text class={`font-display text-base font-bold leading-tight text-fg`}>
+          <Text class={`${packClass("PassTrack", "title")}`}>
             {props.title || t("meta.pass.title")}
           </Text>
         </View>
@@ -153,16 +153,16 @@ export function PassTrack(props: PassTrackProps) {
                   <Scroll class="w-full mask-scroll-y" contentClass="gap-3">
                     <View class={`flex-row items-center w-full gap-3`}>
                       <Show when={props.level}>
-                        <View class={`justify-center items-center text-title font-bold text-accent-fg bg-accent rounded-card shadow-glow-sm gap-2 size-xl`} label={t("meta.pass.level", { level: props.level })}>
+                        <View class={`justify-center items-center ${packClass("PassTrack", "level")} gap-2 size-xl`} label={t("meta.pass.level", { level: props.level })}>
                           <Text>{props.level}</Text>
                         </View>
                       </Show>
                       <View class="@Layout.fill gap-1">
                         <View class="flex-row items-baseline w-full flex-wrap gap-1">
-                          <Text class={`@Layout.fill font-semibold text-xs leading-4.5 text-fg-subtle tracking-kicker uppercase`}>
+                          <Text class={`@Layout.fill ${packClass("PassTrack", "progress-label")}`}>
                             {t("meta.pass.progress")}
                           </Text>
-                          <Text class={`tabular-nums text-fg whitespace-nowrap font-bold`}>
+                          <Text class={`${packClass("PassTrack", "progress")} whitespace-nowrap`}>
                             {props.progressText || `${formatNumber((props.progress ?? 0) * 100, { decimals: 0 })}%`}
                           </Text>
                         </View>
@@ -174,10 +174,10 @@ export function PassTrack(props: PassTrackProps) {
                       </View>
                     </View>
                     <View class={`@Layout.grid @Layout.labelled w-full gap-2 @max-reflow/pass-track-body:grid-cols-1`} role="group" label={t("meta.pass.rewards")}>
-                      <View class="w-action @max-reflow/pass-track-body:w-auto justify-center ps-2 font-bold text-gold border-s-thick border-gold gap-0.5 @max-reflow/pass-track-body:flex-row @max-reflow/pass-track-body:justify-start @max-reflow/pass-track-body:items-baseline @max-reflow/pass-track-body:py-0.5 @max-reflow/pass-track-body:gap-1">
+                      <View class={`w-action @max-reflow/pass-track-body:w-auto justify-center ps-2 ${packClass("PassTrack", "premium")} gap-0.5 @max-reflow/pass-track-body:flex-row @max-reflow/pass-track-body:justify-start @max-reflow/pass-track-body:items-baseline @max-reflow/pass-track-body:py-0.5 @max-reflow/pass-track-body:gap-1`}>
                         <Text>{t("meta.pass.premium")}</Text>
                         <Show when={!(props.premiumUnlocked ?? false)}>
-                          <Text class={`text-caption text-fg-subtle`}>
+                          <Text class={`${packClass("PassTrack", "locked")}`}>
                             {t("meta.locked")}
                           </Text>
                         </Show>
@@ -196,7 +196,7 @@ export function PassTrack(props: PassTrackProps) {
                           )}
                         </For>
                       </Scroll>
-                      <View class="w-action @max-reflow/pass-track-body:w-auto justify-center ps-2 font-bold text-fg-muted border-s-thick border-fg-subtle gap-0.5 @max-reflow/pass-track-body:flex-row @max-reflow/pass-track-body:justify-start @max-reflow/pass-track-body:items-baseline @max-reflow/pass-track-body:py-0.5 @max-reflow/pass-track-body:gap-1">
+                      <View class={`w-action @max-reflow/pass-track-body:w-auto justify-center ps-2 ${packClass("PassTrack", "free")} gap-0.5 @max-reflow/pass-track-body:flex-row @max-reflow/pass-track-body:justify-start @max-reflow/pass-track-body:items-baseline @max-reflow/pass-track-body:py-0.5 @max-reflow/pass-track-body:gap-1`}>
                         <Text>{t("meta.pass.free")}</Text>
                       </View>
                       <Scroll class="@Layout.viewport mask-scroll-x" contentClass={`flex-row items-stretch pe-12 ps-0.5 py-1 gap-2 ${packClass("List", "cascade")}`} label={t("meta.pass.freeRewards")}>

@@ -146,8 +146,8 @@ export function Flourish(props: FlourishProps) {
                     const startX = () => thirds("x", (props.from?.[0] ?? 0) + dx);
                     const startY = () => thirds("y", (props.from?.[1] ?? 240) + dy);
                     return (
-                      <View class={`absolute items-center justify-center transition-transform duration-[${ms(FLIGHT)}ms] delay-[${ms(at)}ms] ease-exit ${startX()} ${startY()} starting:scale-swell`}>
-                        <Icon class={`size-icon-lg transition-opacity duration-instant delay-[${ms(at + FLIGHT)}ms] starting:opacity-100 opacity-0`} name={props.icon ?? "coin"} />
+                      <View class={`absolute items-center justify-center ${packClass("Flourish", "flight")} duration-[${ms(FLIGHT)}ms] delay-[${ms(at)}ms] ${startX()} ${startY()} ${packClass("Flourish", "flight-pop")}`}>
+                        <Icon class={`size-icon-lg ${packClass("Flourish", "flight-icon")} delay-[${ms(at + FLIGHT)}ms]`} name={props.icon ?? "coin"} />
                       </View>
                     );
                   }}
@@ -188,7 +188,7 @@ export function Flourish(props: FlourishProps) {
 }
 
 const ICON = (name: string) => () => (
-  <View class="size-xxl items-center justify-center rounded-field bg-tile border-regular border-border-strong"><Icon class="size-icon-display" name={name} /></View>
+  <View class={`size-xxl items-center justify-center ${packClass("Flourish", "counter")}`}><Icon class="size-icon-display" name={name} /></View>
 );
 
 export const fixtures: Record<string, Partial<FlourishProps>> = {

@@ -1,4 +1,4 @@
-import { formatNumber, t, type UiEvent } from "@origingame/engine/ui";
+import { formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { ResultsStage, type ResultMetric } from "../../layout/results-stage";
 import "./racing.en.strings.ts";
 
@@ -69,10 +69,10 @@ export function RacingResults(props: RacingResultsProps) {
             { text: unplaced(row.state) ? t("racing.results.unplaced") : formatNumber(row.position) },
             { text: row.name, badges: [
               ...(row.player ? [{ text: t("racing.results.you") }] : []),
-              ...(row.fastest ? [{ text: t("racing.results.fastest"), attrs: { class: "text-epic" } }] : []),
+              ...(row.fastest ? [{ text: t("racing.results.fastest"), attrs: { class: packClass("RacingResults", "fastest") } }] : []),
             ] },
             { text: unplaced(row.state) ? stateName(row.state) : row.time,
-              attrs: unplaced(row.state) ? { label: t(row.state === "dsq" ? "racing.results.dsqName" : "racing.results.dnfName"), class: "text-foe-ink" } : {} },
+              attrs: unplaced(row.state) ? { label: t(row.state === "dsq" ? "racing.results.dsqName" : "racing.results.dnfName"), class: packClass("RacingResults", "unplaced") } : {} },
             { text: row.points },
           ],
         })),

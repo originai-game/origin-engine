@@ -23,10 +23,10 @@ export function RpgStats(props: RpgStatsProps) {
           <View class={`flex-col w-full pb-2`} role="group">
             <For each={props.rows ?? []} key={(r) => r.id}>
               {(r) => r().group === g().id ? (
-                <View class={`flex-row items-center min-h-control-sm py-1 w-full inset-shadow-underline inset-shadow-sheen`} role="row">
-                  <Icon class={` size-icon-sm text-fg-muted`} name={r().icon} />
-                  <Text class={`@Layout.viewport text-caption font-semibold text-fg-muted`} role="rowheader">{r().label}</Text>
-                  <Text class={` whitespace-nowrap text-lg font-bold tabular-nums text-fg`} role="cell">{r().value}</Text>
+                <View class={`flex-row items-center min-h-control-sm py-1 w-full ${packClass("RpgStats", "row")}`} role="row">
+                  <Icon class={`size-icon-sm ${packClass("RpgStats", "icon")}`} name={r().icon} />
+                  <Text class={`@Layout.viewport ${packClass("RpgStats", "label")}`} role="rowheader">{r().label}</Text>
+                  <Text class={`whitespace-nowrap ${packClass("RpgStats", "value")}`} role="cell">{r().value}</Text>
                 </View>
               ) : null}
             </For>
@@ -36,10 +36,10 @@ export function RpgStats(props: RpgStatsProps) {
     </View>
   );
   return (
-    <View class={`@container/stats-body @Layout.pane flex-col size-full bg-raised-pressed ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title}>
+    <View class={`@container/stats-body @Layout.pane flex-col size-full ${packClass("RpgStats", "frame")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title}>
       <View class={` flex-row items-center justify-center gap-3 w-full`}>
         <View class="@Layout.content w-icon-xxl h-icon-xs" />
-        <Text class={`@Layout.text text-title leading-tight font-bold tracking-sm uppercase text-fg text-center whitespace-normal`} role="heading" level={2}>
+        <Text class={`@Layout.text ${packClass("RpgStats", "title")} text-center whitespace-normal`} role="heading" level={2}>
           {props.title}
         </Text>
         <View class="@Layout.content w-icon-xxl h-icon-xs" />
@@ -47,7 +47,7 @@ export function RpgStats(props: RpgStatsProps) {
       <Scroll class="@Layout.viewport w-full" contentClass="@Layout.content w-full">
         <View class={`flex-row @max-reflow/stats-body:flex-col items-stretch gap-3 w-full px-1`}>
           {column("a")}
-          <View class={`@Layout.content w-line self-stretch bg-rim @max-reflow/stats-body:hidden`} />
+          <View class={`@Layout.content w-line self-stretch ${packClass("RpgStats", "divider")} @max-reflow/stats-body:hidden`} />
           {column("b")}
         </View>
       </Scroll>

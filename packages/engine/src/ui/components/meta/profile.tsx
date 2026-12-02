@@ -63,11 +63,11 @@ export function Profile(props: ProfileProps) {
                         <Avatar name={props.name || t("profile.player")} showName={false} portrait={props.portrait} level={props.level} status={props.status} />
                       </View>
                       <View class="@Layout.fill items-start gap-1">
-                        <Text class={`font-display text-3xl font-bold leading-flat tracking-sm uppercase text-fg max-w-full @max-reflow/profile-body:text-xl`}>
+                        <Text class={`${packClass("Profile", "name")} max-w-full`}>
                           {props.name || t("profile.player")}
                         </Text>
                         <Show when={props.handle}>
-                          <View class={`text-caption leading-4.5 text-fg-muted max-w-full`}>
+                          <View class={`${packClass("Profile", "handle")} max-w-full`}>
                             <Text>{props.handle}</Text>
                           </View>
                         </Show>
@@ -79,7 +79,7 @@ export function Profile(props: ProfileProps) {
                       </View>
                     </View>
                     <Show when={props.bio}>
-                      <Text class={`text-reading leading-normal text-fg`}>
+                      <Text class={`${packClass("Profile", "bio")}`}>
                         {props.bio}
                       </Text>
                     </Show>
@@ -90,15 +90,15 @@ export function Profile(props: ProfileProps) {
                           <View class={`@Layout.grid grid-cols-fill-tile gap-2.5 @max-reflow/profile-body:grid-cols-1 ${packClass("List", "cascade")}`} role="list" label={t("profile.stats")}>
                             <For each={props.stats}>
                               {(s) => (
-                              <View class={`transition duration-control gap-1 ${packClass("Plate", "frame", "tight")} ${packClass("List", "item")}`} role="listitem">
-                                <View class={`font-semibold text-xs leading-snug text-fg-muted tracking-label uppercase`}>
+                              <View class={`${packClass("Profile", "stat")} gap-1 ${packClass("Plate", "frame", "tight")} ${packClass("List", "item")}`} role="listitem">
+                                <View class={`${packClass("Profile", "stat-label")}`}>
                                   <Text>{s().label}</Text>
                                 </View>
-                                <Text class="text-display-sm @max-reflow/profile-body:text-2xl text-fg leading-flat font-bold tabular-nums">
+                                <Text class={packClass("Profile", "stat-value")}>
                                   {s().value}
                                 </Text>
                                 <Show when={s().detail}>
-                                  <View class={`text-caption leading-4.5 text-fg-muted`}>
+                                  <View class={`${packClass("Profile", "stat-detail")}`}>
                                     <Text>{s().detail}</Text>
                                   </View>
                                 </Show>
@@ -116,11 +116,11 @@ export function Profile(props: ProfileProps) {
                       <For each={props.actions}>
                         {(a) => (
                         <View class="@Layout.fill gap-1">
-                          <Button class="min-h-control text-caption font-bold tracking-label uppercase text-center py-1 px-4 gap-1 disabled:opacity-dim" disabled={a().disabled || a().pending} busy={a().pending} onPress={(e) => props.onAction?.(e, a().id)}>
+                          <Button class={`min-h-control ${packClass("Profile", "action")} text-center py-1 px-4 gap-1`} disabled={a().disabled || a().pending} busy={a().pending} onPress={(e) => props.onAction?.(e, a().id)}>
                             <Text class="whitespace-normal">{a().pending ? t("profile.sending") : a().label}</Text>
                           </Button>
                           <Show when={a().reason}>
-                            <View class={`text-caption leading-4.5 text-fg-muted text-center`}>
+                            <View class={`${packClass("Profile", "action-reason")} text-center`}>
                               <Text>{a().reason}</Text>
                             </View>
                           </Show>
@@ -140,7 +140,7 @@ export function Profile(props: ProfileProps) {
         <View class={`flex-row items-center justify-center gap-2`}>
           <Spinner name={t("profile.loading")} />
         </View>
-        <Text class={`text-center text-base text-fg-muted`} role="status">
+        <Text class={`text-center ${packClass("Profile", "loading")}`} role="status">
           {t("profile.loading")}
         </Text>
       </Show>

@@ -48,7 +48,7 @@ export const NotificationPrimitive = definePrimitive({
       variant: (_s, p) => p.props.presentation ?? "toast",
       variants: ["toast", "notice", "compact", "banner", "announcement"],
       class: (_s, p) =>
-        `@container/notification @Layout.content transition duration-base ease-out starting:opacity-0 starting:-translate-y-sm starting:scale-95 exit:opacity-0 exit:-translate-y-sm exit:duration-fast data-leaving:opacity-0 data-leaving:-translate-y-sm ${packClass("Notification", "border", p.props.tone ?? "neutral")}`,
+        `@container/notification @Layout.content ${packClass("Notification", "motion")} ${packClass("Notification", "border", p.props.tone ?? "neutral")}`,
       attrs: (_s, p) => ({ sound: p.props.cue === false ? undefined : p.props.cue ?? "notify" }),
       on: {
         swipe: (e, c) => {
@@ -70,7 +70,7 @@ export const NotificationPrimitive = definePrimitive({
       pack: "Notification.dismiss",
       role: "button",
       focus: "self",
-      class: "focus-visible:@Focus.ring transition duration-instant active:scale-press",
+      class: `focus-visible:@Focus.ring ${packClass("Notification", "dismiss-press")}`,
       attrs: () => ({ label: "Dismiss" }),
       press: (e, c) => {
         if (c.props.onDismiss) c.props.onDismiss(e);

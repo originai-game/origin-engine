@@ -45,7 +45,7 @@ export function RhythmSongPlate(props: RhythmSongPlateProps) {
   const slot = useDockedHudSlot();
   return (
     <View
-      class={`@container/song-plate-body group/song-plate @Layout.content w-full flex-row max-w-pane-sm text-fg ${props.class ?? ""}`}
+      class={`@container/song-plate-body group/song-plate @Layout.content w-full flex-row max-w-pane-sm ${packClass("RhythmSongPlate", "frame")} ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="group"
       label={t("rhythm.plate.name", { title: props.title })}
@@ -54,18 +54,18 @@ export function RhythmSongPlate(props: RhythmSongPlateProps) {
       <View class={`@Layout.content size-art max-w-full @max-reflow/song-plate-body:size-lg group-data-compact/song-plate:size-lg overflow-hidden ${packClass("Tile", "frame")}`}>
         <Show when={props.jacket} fallback={
           <View class="size-full flex-row items-center justify-center">
-            <Icon class="size-11/25 text-accent-ink" name="music" />
+            <Icon class={`size-11/25 ${packClass("RhythmSongPlate", "icon")}`} name="music" />
           </View>
         }>
           <Image class="size-full object-cover" src={props.jacket} />
         </Show>
       </View>
       <View class={`flex-col gap-0.5 @Layout.viewport`}>
-        <Text class={`text-title @max-reflow/song-plate-body:text-base leading-tight font-bold whitespace-nowrap text-ellipsis overflow-hidden text-fg ${packClass("Hud", "text")}`}>
+        <Text class={`${packClass("RhythmSongPlate", "title")} whitespace-nowrap text-ellipsis overflow-hidden ${packClass("Hud", "text")}`}>
           {props.title}
         </Text>
         <Show when={props.artist !== "" || props.bpm !== ""}>
-          <Text class={`text-base @max-reflow/song-plate-body:text-caption font-semibold whitespace-nowrap text-ellipsis overflow-hidden text-fg-muted ${packClass("Hud", "text")}`}>
+          <Text class={`${packClass("RhythmSongPlate", "artist")} whitespace-nowrap text-ellipsis overflow-hidden ${packClass("Hud", "text")}`}>
             {props.artist !== "" && props.bpm !== "" ? t("rhythm.plate.byline", { artist: props.artist, bpm: props.bpm }) : (props.artist !== "" ? props.artist : t("rhythm.songs.bpm", { bpm: props.bpm }))}
           </Text>
         </Show>

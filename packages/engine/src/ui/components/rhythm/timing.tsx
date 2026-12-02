@@ -1,4 +1,4 @@
-import { For, Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
+import { For, Show, Text, View, formatNumber, t, packClass } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudLabel, HudPlate } from "../hud/hud-plate";
@@ -34,15 +34,15 @@ export function RhythmTiming(props: RhythmTimingProps) {
               <View
                 role="listitem"
                 label={c().label}
-                class={`flex-row items-baseline gap-4 @max-reflow/timing-body:gap-1 text-fg text-shadow-tag data-judgement-perfect:text-gold data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted`}
+                class={`flex-row items-baseline gap-4 @max-reflow/timing-body:gap-1 ${packClass("RhythmTiming", "verdict")}`}
                 data-judgement-perfect={c().judgement === "perfect"}
                 data-judgement-great={c().judgement === "great"}
                 data-judgement-good={c().judgement === "good"}
                 data-judgement-bad={c().judgement === "bad"}
                 data-judgement-miss={c().judgement === "miss"}
               >
-                <Text class={`@Layout.fill text-base @max-reflow/timing-body:text-caption group-data-compact/timing:text-caption font-bold whitespace-nowrap text-ellipsis overflow-hidden`}>{c().label}</Text>
-                <Text class={`text-base @max-reflow/timing-body:text-caption group-data-compact/timing:text-caption font-bold tabular-nums whitespace-nowrap`}>{formatNumber(c().count)}</Text>
+                <Text class={`@Layout.fill ${packClass("RhythmTiming", "word")} whitespace-nowrap text-ellipsis overflow-hidden`}>{c().label}</Text>
+                <Text class={`${packClass("RhythmTiming", "offset")} whitespace-nowrap`}>{formatNumber(c().count)}</Text>
               </View>
             )}
           </For>
@@ -51,12 +51,12 @@ export function RhythmTiming(props: RhythmTimingProps) {
       <View class={`flex-col gap-0.5`}>
         <HudLabel>{t("rhythm.timing.label")}</HudLabel>
         <View class={`flex flex-row flex-wrap justify-between items-center gap-y-0.5 gap-x-1`}>
-          <View class={`relative h-meter @Layout.fill @Layout.break bg-linear-to-r from-info/25 via-track to-warn/25 ring ring-rim`}>
-            <View class={`absolute left-1/2 -translate-x-1/2 top-0 -mt-1 w-line-thick h-meter-lg bg-sheen`} />
+          <View class={`relative h-meter @Layout.fill @Layout.break ${packClass("RhythmTiming", "track")}`}>
+            <View class={`absolute left-1/2 -translate-x-1/2 top-0 -mt-1 w-line-thick h-meter-lg ${packClass("RhythmTiming", "center")}`} />
             <For each={props.hits ?? []} key={(h) => h.id}>
               {(h) => (
                 <View
-                  class={`absolute top-0 -translate-x-1/2 w-indicator h-meter-lg -mt-0.75 bg-gold data-judgement-great:bg-hud-accent data-judgement-good:bg-boon data-judgement-bad:bg-warn data-judgement-miss:bg-fg-muted`}
+                  class={`absolute top-0 -translate-x-1/2 w-indicator h-meter-lg -mt-0.75 ${packClass("RhythmTiming", "marker")}`}
                   style={{
                     left: `${(h().offset <= -1 ? 0 : h().offset >= 1 ? 1 : (h().offset + 1) / 2) * 100}%`,
                     opacity: 1 - (h().age <= 0 ? 0 : h().age >= 1 ? 1 : h().age) * 0.8,

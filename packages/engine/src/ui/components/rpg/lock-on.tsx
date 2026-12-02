@@ -1,5 +1,5 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { Show, View, t } from "@origingame/engine/ui";
+import { Show, View, t, packClass } from "@origingame/engine/ui";
 import "./rpg.en.strings.ts";
 
 export interface RpgLockOnProps {
@@ -21,11 +21,11 @@ export function RpgLockOn(props: RpgLockOnProps) {
         {/* The reticle: the svelte's four conic arcs (white, 40° each at
             0°, 70°, 160° and 250°, clockwise from up) as nine-ring Views;
             the accent glow went with the mask. */}
-        <View class={`absolute inset-0 animate-pop`}>
-          <View class={`absolute inset-0 nine-ring bg-fg`} wipe={1 / 9} wipeStart={0} />
-          <View class={`absolute inset-0 nine-ring bg-fg`} wipe={1 / 9} wipeStart={1.2217} />
-          <View class={`absolute inset-0 nine-ring bg-fg`} wipe={1 / 9} wipeStart={2.7925} />
-          <View class={`absolute inset-0 nine-ring bg-fg`} wipe={1 / 9} wipeStart={4.3633} />
+        <View class={`absolute inset-0 ${packClass("RpgLockOn", "reticle")}`}>
+          <View class={`absolute inset-0 ${packClass("RpgLockOn", "arc")}`} wipe={1 / 9} wipeStart={0} />
+          <View class={`absolute inset-0 ${packClass("RpgLockOn", "arc")}`} wipe={1 / 9} wipeStart={1.2217} />
+          <View class={`absolute inset-0 ${packClass("RpgLockOn", "arc")}`} wipe={1 / 9} wipeStart={2.7925} />
+          <View class={`absolute inset-0 ${packClass("RpgLockOn", "arc")}`} wipe={1 / 9} wipeStart={4.3633} />
         </View>
       </Show>
     </View>

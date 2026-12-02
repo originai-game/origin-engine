@@ -35,21 +35,21 @@ export interface IdleOfflineProps {
  */
 export function IdleOffline(props: IdleOfflineProps) {
   return (
-    <View class={`@container/offline-body @Layout.pane w-full max-w-pane-sm max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("idle.offline.name")}>
-      <View class="absolute left-lg right-3/10 top-0 h-line bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
-      <View class={`min-h-header border-b border-border-muted w-full items-start py-1 px-4 gap-0`}>
-        <Text class={`whitespace-nowrap text-ellipsis text-xs font-semibold tracking-kicker uppercase text-fg-muted overflow-hidden`}>
+    <View class={`@container/offline-body @Layout.pane w-full max-w-pane-sm max-h-full gap-3 ${packClass("IdleOffline", "frame")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("idle.offline.name")}>
+      <View class={`absolute left-lg right-3/10 top-0 h-line ${packClass("IdleOffline", "sheen")} pointer-events-none`} />
+      <View class={`min-h-header ${packClass("IdleOffline", "header")} w-full items-start py-1 px-4 gap-0`}>
+        <Text class={`whitespace-nowrap text-ellipsis ${packClass("IdleOffline", "kicker")} overflow-hidden`}>
           {t("idle.offline.kicker")}
         </Text>
-        <Text class={`font-display text-base font-bold leading-tight text-fg text-start`}>
+        <Text class={`${packClass("IdleOffline", "title")} text-start`}>
           {props.title !== '' ? props.title : t("idle.offline.name")}
         </Text>
       </View>
       <View class={`flex-row flex-wrap items-baseline gap-1`} role="status" label={t("idle.offline.away", { time: props.away !== '' ? props.away : formatDuration(props.seconds) })}>
-        <Text class={`tabular-nums text-fg text-display-md font-bold `}>
+        <Text class={`${packClass("IdleOffline", "away")}`}>
           {props.away !== '' ? props.away : formatDuration(props.seconds)}
         </Text>
-        <Text class={`tracking-xs text-fg-muted text-xs font-semibold `}>
+        <Text class={`${packClass("IdleOffline", "away-label")}`}>
           {t("idle.offline.awayLabel")}
         </Text>
       </View>
@@ -62,12 +62,12 @@ export function IdleOffline(props: IdleOfflineProps) {
               {(e) => (
               <View class={`w-full @Layout.fill items-center min-w-xxl max-w-4xl p-2 gap-1 @max-reflow/offline-body:min-w-xl ${packClass("Plate", "frame", "tight")} ${packClass("List", "item")}`} label={t("idle.offline.row", { name: e().name, amount: e().amount })}>
                 <View class={`justify-center items-center size-icon-xxl ${packClass("Tile", "frame")}`}>
-                  <Icon class="size-icon-lg text-fg" name={e().icon} />
+                  <Icon class={`size-icon-lg ${packClass("IdleOffline", "icon")}`} name={e().icon} />
                 </View>
-                <Text class={`max-w-full whitespace-nowrap text-ellipsis text-lg font-bold tabular-nums text-fg overflow-hidden`}>
+                <Text class={`max-w-full whitespace-nowrap text-ellipsis ${packClass("IdleOffline", "amount")} overflow-hidden`}>
                   {e().amount}
                 </Text>
-                <Text class={`text-fg-muted max-w-full whitespace-nowrap text-ellipsis text-xs font-semibold overflow-hidden`}>
+                <Text class={`${packClass("IdleOffline", "name")} max-w-full whitespace-nowrap text-ellipsis overflow-hidden`}>
                   {e().name}
                 </Text>
               </View>
@@ -82,7 +82,7 @@ export function IdleOffline(props: IdleOfflineProps) {
             <View class="items-center max-w-full gap-0">
               <Text>{t("idle.offline.double")}</Text>
               <Show when={props.doubleText !== ''}>
-                <Text class="whitespace-nowrap text-ellipsis max-w-full text-xs overflow-hidden">
+                <Text class={`whitespace-nowrap text-ellipsis max-w-full ${packClass("IdleOffline", "double")} overflow-hidden`}>
                   {props.doubleText}
                 </Text>
               </Show>

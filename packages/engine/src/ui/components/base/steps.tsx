@@ -1,5 +1,5 @@
 import { Button } from "../../controls/button";
-import { For, Icon, Show, Text, View, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Show, Text, View, t, type UiEvent, packClass } from "@origingame/engine/ui";
 import "./states.en.strings.ts";
 
 export interface StepsProps {
@@ -23,40 +23,40 @@ export interface StepsProps {
 export function Steps(props: StepsProps) {
   return (
     <View class={`@container/steps-body @Layout.fill h-auto gap-2 ${props.class ?? ""}`}>
-      <View class={`group/steps text-fg p-0 gap-3 disabled:text-fg-subtle`} label={props.title || t("base.steps.title")} data-column={(props.column ?? false)}>
+      <View class={`group/steps ${packClass("Steps", "root")} p-0 gap-3`} label={props.title || t("base.steps.title")} data-column={(props.column ?? false)}>
         <Show when={props.title}>
-          <Text class={`font-display text-base font-bold leading-snug text-fg`}>
+          <Text class={`${packClass("Steps", "title")}`}>
             {props.title}
           </Text>
         </Show>
         <View class={`flex-row p-0 group-data-column/steps:flex-col @max-reflow/steps-body:flex-col`}>
-          <Show when={(props.steps ?? []).length} fallback={<View class={`text-caption text-fg-muted `} role="status"><Text>{t("base.steps.empty")}</Text></View>}>
+          <Show when={(props.steps ?? []).length} fallback={<View class={`${packClass("Steps", "empty")}`} role="status"><Text>{t("base.steps.empty")}</Text></View>}>
           <For each={(props.steps ?? [])}>
             {(step, i) => (
             <View class={`group/step flex-row @Layout.fill group-data-column/steps:@Layout.content @max-reflow/steps-body:@Layout.content`} data-last={i() === (props.steps ?? []).length - 1} data-state-done={(step().state) === 'done'} data-state-upcoming={(step().state) === 'upcoming'}>
-              <Button class="group/row text-fg transition duration-control items-start w-full min-h-control text-start p-2 rounded-control disabled:text-fg-subtle" variant="ghost" disabled={step().disabled} current={(step().state === 'current' ? 'step' : null) != null} label={step().label} description={step().detail} onPress={(e) => props.onChoose?.(e, step().id)}>
+              <Button class={`group/row ${packClass("Steps", "step")} items-start w-full min-h-control text-start p-2`} variant="ghost" disabled={step().disabled} current={(step().state === 'current' ? 'step' : null) != null} label={step().label} description={step().detail} onPress={(e) => props.onChoose?.(e, step().id)}>
                 <View class="@Layout.grid self-start grid-cols-1 gap-y-2 gap-x-3 w-full group-data-column/steps:@Layout.labelled @max-reflow/steps-body:@Layout.labelled">
                   <View class="flex-row items-center gap-1 group-data-column/steps:flex-col @max-reflow/steps-body:flex-col">
-                    <View class="bg-accent text-accent-fg justify-center items-center gap-2 size-md rounded-capsule group-data-state-upcoming/step:border-border group-data-state-upcoming/step:bg-tile group-data-state-upcoming/step:text-fg-muted group-data-state-upcoming/step:border data-tone-success:bg-success data-tone-success:text-success-fg data-tone-danger:bg-danger data-tone-danger:text-danger-fg data-tone-primary:bg-accent data-tone-primary:text-accent-fg data-play-pop:animate-pop" data-play-pop={(step().state === 'current' ? 'pop' : null) === "pop"} data-tone-success={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "success"} data-tone-danger={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "danger"} data-tone-primary={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "primary"}>
+                    <View class={`${packClass("Steps", "marker")} justify-center items-center gap-2 size-md`} data-play-pop={(step().state === 'current' ? 'pop' : null) === "pop"} data-tone-success={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "success"} data-tone-danger={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "danger"} data-tone-primary={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "primary"}>
                       <Show when={step().state === 'done' || step().state === 'error'} fallback={
                           <Text>{step().number}</Text>
                       }>
                         <Icon class="size-icon-sm" name={step().state === 'done' ? 'check' : 'close'} />
                       </Show>
                     </View>
-                    <View class={`flex-row bg-rim-soft @Layout.fill min-w-icon-xxs h-indicator -me-3 rounded-capsule overflow-hidden group-data-last/step:invisible group-data-column/steps:@Layout.text group-data-column/steps:h-auto group-data-column/steps:me-0 group-data-column/steps:flex-col group-data-column/steps:w-indicator group-data-column/steps:min-h-icon-xxs group-data-column/steps:-mb-3 @max-reflow/steps-body:@Layout.text @max-reflow/steps-body:h-auto @max-reflow/steps-body:me-0 @max-reflow/steps-body:flex-col @max-reflow/steps-body:w-indicator @max-reflow/steps-body:min-h-icon-xxs @max-reflow/steps-body:-mb-3`}>
-                      <View class={`hidden bg-success text-success @Layout.fill group-data-state-done/step:flex`} />
+                    <View class={`flex-row ${packClass("Steps", "track")} @Layout.fill min-w-icon-xxs h-indicator -me-3 overflow-hidden group-data-last/step:invisible group-data-column/steps:@Layout.text group-data-column/steps:h-auto group-data-column/steps:me-0 group-data-column/steps:flex-col group-data-column/steps:w-indicator group-data-column/steps:min-h-icon-xxs group-data-column/steps:-mb-3 @max-reflow/steps-body:@Layout.text @max-reflow/steps-body:h-auto @max-reflow/steps-body:me-0 @max-reflow/steps-body:flex-col @max-reflow/steps-body:w-indicator @max-reflow/steps-body:min-h-icon-xxs @max-reflow/steps-body:-mb-3`}>
+                      <View class={`hidden ${packClass("Steps", "track-fill")} @Layout.fill group-data-state-done/step:flex`} />
                     </View>
                   </View>
                   <View class="min-w-0 gap-0.5">
-                    <Text class={`text-caption text-fg-muted data-tone-success:text-success data-tone-danger:text-danger data-tone-primary:text-accent-ink`} data-tone-success={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "success"} data-tone-danger={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "danger"} data-tone-primary={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "primary"}>
+                    <Text class={`${packClass("Steps", "status")}`} data-tone-success={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "success"} data-tone-danger={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "danger"} data-tone-primary={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "primary"}>
                       {step().state === 'done' ? t("base.steps.done") : step().state === 'error' ? t("base.steps.error") : step().state === 'current' ? t("base.steps.current") : t("base.steps.upcoming")}
                     </Text>
-                    <Text class={`font-semibold text-lg text-fg group-disabled/row:text-fg-subtle group-data-state-upcoming/step:text-fg-muted`}>
+                    <Text class={`${packClass("Steps", "label")}`}>
                       {step().label}
                     </Text>
                     <Show when={step().detail}>
-                      <Text class={`text-caption text-fg-muted`}>
+                      <Text class={`${packClass("Steps", "detail")}`}>
                         {step().detail}
                       </Text>
                     </Show>

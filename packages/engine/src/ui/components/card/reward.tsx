@@ -35,14 +35,14 @@ export interface CardRewardProps {
  */
 export function CardReward(props: CardRewardProps) {
   return (
-    <View class={`@container/reward-body @Layout.fill w-full max-w-full text-fg items-center justify-center p-4 gap-4 disabled:text-fg-subtle ${props.class ?? ""}`} label={props.title} onAction={{ back: (e) => props.onSkip?.(e) }}>
+    <View class={`@container/reward-body @Layout.fill w-full max-w-full ${packClass("CardReward", "frame")} items-center justify-center p-4 gap-4 ${props.class ?? ""}`} label={props.title} onAction={{ back: (e) => props.onSkip?.(e) }}>
       <View class={`items-center py-2 px-6 gap-0.5 ${packClass("Plate", "frame", "tight")}`}>
         <Show when={props.kicker}>
-          <Text class={`text-center whitespace-nowrap text-ellipsis text-xs font-semibold tracking-kicker uppercase text-fg-muted overflow-hidden`}>
+          <Text class={`text-center whitespace-nowrap text-ellipsis ${packClass("CardReward", "kicker")} overflow-hidden`}>
             {props.kicker}
           </Text>
         </Show>
-        <Text class={`font-display text-xl font-bold leading-tight text-fg text-center`}>
+        <Text class={`${packClass("CardReward", "title")} text-center`}>
           {props.title}
         </Text>
       </View>
@@ -65,16 +65,16 @@ export function CardReward(props: CardRewardProps) {
               <View class={`flex-row items-stretch gap-1 group/relic w-4xl min-w-xxl aspect-7/10 justify-stretch p-0 @max-reflow/reward-body:@Layout.content ${packClass("Reward", "pop")}`} role="option" disabled={!c().enabled} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onPick?.(e, c().id)}>
                 <View class="@Layout.viewport w-full">
                   <View class={`@Layout.viewport w-full items-center justify-center text-center gap-1 overflow-hidden ${packClass("Plate", "frame", "tight")}`}>
-                    <View class={`flex-row items-center w-21/50 aspect-square justify-center bg-tile-pressed gap-0`}>
-                      <Icon class="text-gold size-29/50 " name={c().icon} />
+                    <View class={`flex-row items-center w-21/50 aspect-square justify-center ${packClass("CardReward", "relic-art")} gap-0`}>
+                      <Icon class={`${packClass("CardReward", "relic-icon")} size-29/50`} name={c().icon} />
                     </View>
-                    <Text class={`w-full whitespace-nowrap text-ellipsis text-2xs font-bold tracking-label uppercase text-gold overflow-hidden`}>
+                    <Text class={`w-full whitespace-nowrap text-ellipsis ${packClass("CardReward", "relic-kind")} overflow-hidden`}>
                       {c().typeLabel || t("card.reward.relic")}
                     </Text>
-                    <Text class={`w-full line-clamp-2 text-base font-bold overflow-hidden`}>
+                    <Text class={`w-full line-clamp-2 ${packClass("CardReward", "relic-name")} overflow-hidden`}>
                       {c().name}
                     </Text>
-                    <Text class={`w-full line-clamp-5 text-caption overflow-hidden`}>
+                    <Text class={`w-full line-clamp-5 ${packClass("CardReward", "relic-text")} overflow-hidden`}>
                       {c().text}
                     </Text>
                   </View>

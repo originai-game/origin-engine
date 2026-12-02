@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { For, Scroll, Show, Text, type UiEvent, View, t } from "@origingame/engine/ui";
+import { For, Scroll, Show, Text, type UiEvent, View, t, packClass } from "@origingame/engine/ui";
 import { HudPlate } from "../hud/hud-plate";
 import { Button } from "../../controls/button";
 import { useDockedHudSlot } from "../../layout/hud-stage";
@@ -31,7 +31,7 @@ export function CardHand(props: CardHandProps) {
   const slot = useDockedHudSlot();
   return (
     <View
-      class={`@container/hand-body group/hand @Layout.fill w-full max-w-full text-fg justify-center p-0 gap-0 disabled:text-fg-subtle ${props.class ?? ""}`}
+      class={`@container/hand-body group/hand @Layout.fill w-full max-w-full ${packClass("CardHand", "frame")} justify-center p-0 gap-0 ${props.class ?? ""}`}
       label={props.label || t("card.hand.name")}
       data-compact={slot?.().compact}
     >
@@ -40,7 +40,7 @@ export function CardHand(props: CardHandProps) {
         fallback={
           <View class="@Layout.fill justify-center items-center w-full gap-2" role="status">
             <HudPlate variant="tactical">
-              <Text class="text-sm font-semibold text-fg-muted">{t("card.hand.empty")}</Text>
+              <Text class={`${packClass("CardHand", "empty")}`}>{t("card.hand.empty")}</Text>
             </HudPlate>
           </View>
         }
@@ -54,7 +54,7 @@ export function CardHand(props: CardHandProps) {
           <For each={props.cards}>
             {(c) => (
               <View
-                class="group/card relative @Layout.text w-card aspect-32/45 origin-[50%_100%] @max-reflow/hand-body:@Layout.content data-tail:@Layout.content hover:z-20 hover:-translate-y-md hover:scale-lift data-selected:-translate-y-section data-selected:z-30 transition-transform duration-fast ease-out"
+                class={`group/card relative @Layout.text w-card aspect-32/45 origin-[50%_100%] @max-reflow/hand-body:@Layout.content data-tail:@Layout.content hover:z-20 ${packClass("CardHand", "slot")} data-selected:-translate-y-section data-selected:z-30`}
                 data-playable={c().playable}
                 data-tail={c().at === 1 || props.cards.length === 1}
                 data-selected={c().id === props.selected}
@@ -62,7 +62,7 @@ export function CardHand(props: CardHandProps) {
               >
                 <View class="absolute left-0 inset-y-0 w-card @max-reflow/hand-body:relative @max-reflow/hand-body:size-full">
                   <View
-                    class="relative flex-row items-stretch size-full justify-stretch p-0 rounded-card transition duration-control focus-visible:@Focus.ring group-data-selected/card:ring-regular group-data-selected/card:ring-accent group-data-selected/card:shadow-glow-sm"
+                    class={`relative flex-row items-stretch size-full justify-stretch p-0 ${packClass("CardHand", "card")} focus-visible:@Focus.ring`}
                     role="option"
                     tabIndex={0}
                     data-playable={c().playable}
@@ -91,7 +91,7 @@ export function CardHand(props: CardHandProps) {
                     <Button
                       variant="primary"
                       size="sm"
-                      class="absolute left-1/10 top-full mt-1.5 w-4/5 min-h-control-sm shadow-overlay"
+                      class={`absolute left-1/10 top-full mt-1.5 w-4/5 min-h-control-sm ${packClass("CardHand", "play")}`}
                       onPress={(e) => props.onPlay?.(e, c().id)}
                     >
                       <Text>{t("card.hand.play")}</Text>

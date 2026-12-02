@@ -44,23 +44,23 @@ const KIND_ICON: Record<string, string> = {
  */
 export function Killfeed(props: KillfeedProps) {
   return (
-    <View class={`flex-col items-end max-w-full gap-y-1 text-fg ${props.class ?? ""}`} role="log" label={t("shooter.killfeed.name")}>
+    <View class={`flex-col items-end max-w-full gap-y-1 ${packClass("Killfeed", "root")} ${props.class ?? ""}`} role="log" label={t("shooter.killfeed.name")}>
       <For each={props.rows ?? []} key={(r) => r.id}>
         {(r) => {
           const team = () => r().team ?? "";
           const kindIcon = () => KIND_ICON[r().kind ?? ""] ?? "";
           const killerTone = () =>
             team() === "ally"
-              ? r().self ? "text-hud-accent-ink" : "text-ally-ink"
+              ? r().self ? packClass("Killfeed", "ink", "self") : packClass("Killfeed", "ink", "ally")
               : team() === "enemy"
-                ? "text-foe-ink"
-                : r().self ? "text-hud-accent-ink" : "text-fg";
+                ? packClass("Killfeed", "ink", "foe")
+                : r().self ? packClass("Killfeed", "ink", "self") : packClass("Killfeed", "ink", "neutral");
           const victimTone = () =>
             team() === "ally"
-              ? "text-foe-ink"
+              ? packClass("Killfeed", "ink", "foe")
               : team() === "enemy"
-                ? r().self ? "text-hud-accent-ink" : "text-ally-ink"
-                : "text-fg-muted";
+                ? r().self ? packClass("Killfeed", "ink", "self") : packClass("Killfeed", "ink", "ally")
+                : packClass("Killfeed", "ink", "victim");
           return (
             <HudPlate
               variant="ribbon"
@@ -74,7 +74,7 @@ export function Killfeed(props: KillfeedProps) {
                 {r().killer}
               </Text>
               <Show when={kindIcon() !== ""}>
-                <Icon class="@Layout.content size-icon-xs text-fg-muted" name={kindIcon()} />
+                <Icon class={`@Layout.content size-icon-xs ${packClass("Killfeed", "weapon")}`} name={kindIcon()} />
               </Show>
               <Show when={(r().weapon ?? "") !== ""}>
                 <Text class={`@Layout.text whitespace-nowrap truncate ${packClass("Feed", "weapon")}`}>{r().weapon ?? ""}</Text>
@@ -83,7 +83,7 @@ export function Killfeed(props: KillfeedProps) {
                 {r().victim}
               </Text>
               <Show when={r().headshot}>
-                <Text class={`@Layout.content text-xs font-bold tracking-label uppercase whitespace-nowrap text-foe-ink text-shadow-none ${packClass("Chip", "frame")}`}>
+                <Text class={`@Layout.content ${packClass("Killfeed", "headshot")} whitespace-nowrap ${packClass("Chip", "frame")}`}>
                   {t("shooter.killfeed.hs")}
                 </Text>
               </Show>

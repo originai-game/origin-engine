@@ -27,24 +27,24 @@ export interface EmptyStateProps {
 export function EmptyState(props: EmptyStateProps) {
   return (
     <View
-      class={`@Layout.content text-fg items-center text-center p-6 gap-4 disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-sm ${packClass("EmptyState", "frame")} ${props.class ?? ""}`}
+      class={`@Layout.content ${packClass("EmptyState", "root")} items-center text-center p-6 gap-4 ${packClass("EmptyState", "frame")} ${props.class ?? ""}`}
       role="status"
       label={props.title || t("base.empty.title")}
     >
       <Show when={props.icon ?? "bag"}>
-        <View class={`${packClass("Well", "frame")} p-0 justify-center items-center gap-4 size-xl rounded-capsule`}>
-          <Icon class="text-fg-muted size-icon-xl" name={props.icon ?? "bag"} />
+        <View class={`${packClass("Well", "frame")} p-0 justify-center items-center gap-4 size-xl ${packClass("EmptyState", "icon-well")}`}>
+          <Icon class={`${packClass("EmptyState", "icon")} size-icon-xl`} name={props.icon ?? "bag"} />
         </View>
       </Show>
       <View class="items-center max-w-md gap-1">
-        <Text class="font-semibold text-lg text-fg">
+        <Text class={packClass("EmptyState", "title")}>
           {props.title || t("base.empty.title")}
         </Text>
         <Show when={props.body}>
-          <Text class="text-fg-muted text-center">{props.body}</Text>
+          <Text class={`${packClass("EmptyState", "body")} text-center`}>{props.body}</Text>
         </Show>
         <Show when={props.hint}>
-          <Text class="text-caption text-fg-muted text-center">
+          <Text class={`${packClass("EmptyState", "hint")} text-center`}>
             {props.hint}
           </Text>
         </Show>

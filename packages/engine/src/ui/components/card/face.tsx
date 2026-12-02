@@ -58,7 +58,7 @@ export function CardFace(props: CardFaceProps) {
   const rulesSpans = () => props.spans ?? (props.text ? parseRulesSpans(props.text) : []);
   return (
     <View
-      class={`@container/card-face-body group/cardface relative flex-col size-full overflow-hidden @Layout.viewport p-1.5 gap-1 text-fg ${packClass("Card", "frame")} ${packClass("Card", "rarity", rarity())} data-type-attack:text-danger data-type-skill:text-info data-type-power:text-epic data-type-curse:text-fg-muted data-type-status:text-fg-muted data-type-relic:text-gold ${props.class ?? ""}`}
+      class={`@container/card-face-body group/cardface relative flex-col size-full overflow-hidden @Layout.viewport p-1.5 gap-1 ${packClass("CardFace", "frame")} ${packClass("Card", "frame")} ${packClass("Card", "rarity", rarity())} ${packClass("CardFace", "type")} ${props.class ?? ""}`}
       data-framed={props.rarity === "rare" || props.rarity === "epic" || props.rarity === "legendary" || props.rarity === "mythic"}
       data-type-attack={props.type === "attack"}
       data-type-curse={props.type === "curse"}
@@ -71,13 +71,13 @@ export function CardFace(props: CardFaceProps) {
       data-small={isSmall()}
       data-tiny={isTiny()}
     >
-      <View class="absolute inset-0 bg-linear-to-b from-current to-transparent to-32% opacity-faint pointer-events-none" />
+      <View class={`absolute inset-0 ${packClass("CardFace", "tint")} pointer-events-none`} />
       <View class={`relative flex-row items-center @Layout.fill min-h-9/50 justify-center overflow-hidden ${packClass("Card", "art")}`}>
         <Show
           when={props.art}
-          fallback={<Icon class="w-14/25 h-19/25 text-fg group-data-dim/cardface:opacity-dim group-data-dim/cardface:grayscale" name={props.icon} />}
+          fallback={<Icon class={`w-14/25 h-19/25 ${packClass("CardFace", "icon")}`} name={props.icon} />}
         >
-          <Image class="absolute object-cover inset-0 size-full group-data-dim/cardface:opacity-dim group-data-dim/cardface:grayscale" src={props.art} />
+          <Image class={`absolute object-cover inset-0 size-full ${packClass("CardFace", "art")}`} src={props.art} />
         </Show>
         <Show when={(props.lockReason ?? "") !== ""}>
           <Badge
@@ -91,12 +91,12 @@ export function CardFace(props: CardFaceProps) {
         </Show>
       </View>
       <View class={`@Layout.content w-full px-1.5 py-0.5 ${packClass("Card", "header")}`}>
-        <Text class="text-center line-clamp-2 text-caption @max-xs/card-face-body:text-xs font-bold leading-tight text-fg overflow-hidden group-data-medium/cardface:line-clamp-1">
+        <Text class={`text-center line-clamp-2 ${packClass("CardFace", "name")} overflow-hidden group-data-medium/cardface:line-clamp-1`}>
           {props.name}
         </Text>
       </View>
       <Show when={props.typeLabel && !isTiny()}>
-        <Text class="text-center whitespace-nowrap text-ellipsis text-2xs leading-snug py-0.5 font-bold tracking-label uppercase text-fg-muted overflow-hidden group-data-type-attack/cardface:text-danger group-data-type-skill/cardface:text-info group-data-type-power/cardface:text-epic group-data-type-curse/cardface:text-fg-muted">
+        <Text class={`text-center whitespace-nowrap text-ellipsis ${packClass("CardFace", "kind")} py-0.5 overflow-hidden`}>
           {props.typeLabel}
         </Text>
       </Show>
@@ -105,24 +105,24 @@ export function CardFace(props: CardFaceProps) {
           <Show
             when={props.spans || (!isSmall() && props.text.length <= 120)}
             fallback={
-              <Text class="text-center line-clamp-4 text-xs leading-snug text-fg overflow-hidden group-data-medium/cardface:line-clamp-3 group-data-small/cardface:line-clamp-2 group-data-tiny/cardface:line-clamp-1">
+              <Text class={`text-center line-clamp-4 ${packClass("CardFace", "text")} overflow-hidden group-data-medium/cardface:line-clamp-3 group-data-small/cardface:line-clamp-2 group-data-tiny/cardface:line-clamp-1`}>
                 {props.text}
               </Text>
             }
           >
             <RichText
               spans={rulesSpans()}
-              class="justify-center text-center text-xs leading-snug text-fg"
+              class={`justify-center text-center ${packClass("CardFace", "text")}`}
             />
           </Show>
         </View>
       </Show>
       <Show when={props.cost}>
         <View
-          class={`flex-row items-center justify-center absolute start-xs top-xs size-sm gap-0 text-base font-bold ${packClass("Card", "cost")}`}
+          class={`flex-row items-center justify-center absolute start-xs top-xs size-sm gap-0 ${packClass("CardFace", "cost")} ${packClass("Card", "cost")}`}
           label={t("card.face.cost", { cost: props.cost })}
         >
-          <Text class="whitespace-nowrap tabular-nums">{props.cost}</Text>
+          <Text class={`whitespace-nowrap ${packClass("CardFace", "cost-value")}`}>{props.cost}</Text>
         </View>
       </Show>
     </View>

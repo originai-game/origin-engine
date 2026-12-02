@@ -32,25 +32,25 @@ export interface ErrorStateProps {
 export function ErrorState(props: ErrorStateProps) {
   return (
     <View
-      class={`@Layout.content text-fg items-center text-center p-6 gap-4 disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-sm ${packClass("EmptyState", "frame")} ${props.class ?? ""}`}
+      class={`@Layout.content ${packClass("ErrorState", "root")} items-center text-center p-6 gap-4 ${packClass("EmptyState", "frame")} ${props.class ?? ""}`}
       role="alert"
       sound="error"
       busy={props.busy ?? false}
       label={props.title || t("base.error.title")}
     >
-      <View class="border-danger bg-danger text-danger-fg justify-center items-center gap-4 size-xl rounded-capsule border-regular animate-pop">
-        <Icon class="text-danger-fg size-icon-xl" name="close" />
+      <View class={`${packClass("ErrorState", "icon-well")} justify-center items-center gap-4 size-xl`}>
+        <Icon class={`${packClass("ErrorState", "icon")} size-icon-xl`} name="close" />
       </View>
       <View class="items-center max-w-md gap-1">
-        <Text class="font-semibold text-lg text-fg">
+        <Text class={packClass("ErrorState", "title")}>
           {props.title || t("base.error.title")}
         </Text>
         <Show when={props.body}>
-          <Text class="text-fg-muted text-center">{props.body}</Text>
+          <Text class={`${packClass("ErrorState", "body")} text-center`}>{props.body}</Text>
         </Show>
         <Show when={props.code}>
           <Badge tone="neutral" variant="soft" class="mt-1">
-            <Text class="tabular-nums">{props.code}</Text>
+            <Text class={packClass("ErrorState", "code")}>{props.code}</Text>
           </Badge>
         </Show>
       </View>

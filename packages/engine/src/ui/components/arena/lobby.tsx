@@ -66,8 +66,8 @@ export interface ArenaLobbyProps {
  * dropped, and a long word wraps without breaking.
  */
 const CARD = `w-full max-h-full flex-col gap-y-3 ${packClass("Panel", "frame")}`;
-const BUTTON = "flex-row flex-wrap items-center justify-center gap-x-1 min-w-action max-w-full text-caption font-bold tracking-label uppercase disabled:opacity-dim @max-reflow/lobby-body:@Layout.action";
-const KEYCAP = "@Layout.content pointer-coarse:hidden text-xl leading-none";
+const BUTTON = `flex-row flex-wrap items-center justify-center gap-x-1 min-w-action max-w-full ${packClass("ArenaLobby", "button")} @max-reflow/lobby-body:@Layout.action`;
+const KEYCAP = `@Layout.content pointer-coarse:hidden ${packClass("ArenaLobby", "keycap")}`;
 const PORTRAIT = `@Layout.content size-touch p-0.75 @max-reflow/lobby-body:size-control ${packClass("Avatar", "frame")}`;
 const SEAT = "flex-row flex-wrap items-center gap-x-2 gap-y-1 min-h-control py-1.5 px-sm @max-reflow/lobby-body:min-h-control-sm @max-reflow/lobby-body:py-1";
 
@@ -83,15 +83,15 @@ export function ArenaLobby(props: ArenaLobbyProps) {
   return (
     <View class={`@container/lobby-body @Layout.pane max-w-full ${CARD} ${props.class ?? ""}`} label={heading()}>
       <View class="flex-row flex-wrap items-baseline gap-x-3 gap-y-1">
-        <Text class="@Layout.text text-title leading-tight font-bold uppercase tracking-sm text-fg">{heading()}</Text>
+        <Text class={`@Layout.text ${packClass("ArenaLobby", "heading")}`}>{heading()}</Text>
         <Show when={(props.detail ?? "") != ""}>
-          <Text class="@Layout.text text-caption font-semibold text-fg-muted">{props.detail}</Text>
+          <Text class={`@Layout.text ${packClass("ArenaLobby", "detail")}`}>{props.detail}</Text>
         </Show>
       </View>
       <Show when={slots().length} fallback={
         <EmptyState icon="people" title={t("arena.lobby.empty")} />
       }>
-        <Scroll class="mask-scroll-y">
+        <Scroll class={packClass("ArenaLobby", "list")}>
           <View class="flex-col gap-y-1" role="list" label={t("arena.lobby.players")}>
             <For each={slots()} key={(s) => s.id}>
               {(s) => (
@@ -100,17 +100,17 @@ export function ArenaLobby(props: ArenaLobbyProps) {
                   role="listitem"
                   label={s().open ? t("arena.lobby.open") : s().name}
                 >
-                  <View class={`${PORTRAIT} ${s().open ? "opacity-dim" : ""}`}>
-                    <View class="size-full rounded-card bg-well flex-row items-center justify-center overflow-hidden">
+                  <View class={`${PORTRAIT} ${s().open ? packClass("ArenaLobby", "portrait", "open") : ""}`}>
+                    <View class={`size-full ${packClass("ArenaLobby", "portrait-ground")} flex-row items-center justify-center overflow-hidden`}>
                       <Show when={(s().portrait ?? 0) != 0 && !s().open} fallback={
-                        <Icon class={s().open ? "size-icon-lg text-fg-muted" : "size-icon-lg text-fg"} name={s().open ? "plus" : (s().icon ?? "")} />
+                        <Icon class={s().open ? `size-icon-lg ${packClass("ArenaLobby", "portrait-icon", "open")}` : `size-icon-lg ${packClass("ArenaLobby", "portrait-icon", "taken")}`} name={s().open ? "plus" : (s().icon ?? "")} />
                       }>
                         <Image class="size-full object-cover" src={s().portrait ?? 0} />
                       </Show>
                     </View>
                   </View>
                   <View class="@Layout.fill flex-col gap-y-0.5 @max-reflow/lobby-body:w-xxl">
-                    <Text class={`text-start text-reading leading-tight font-bold ${s().open ? "text-fg-muted" : "text-fg"}`}>{s().open ? t("arena.lobby.open") : s().name}</Text>
+                    <Text class={`text-start ${packClass("ArenaLobby", "name")} ${s().open ? packClass("ArenaLobby", "name", "open") : packClass("ArenaLobby", "name", "taken")}`}>{s().open ? t("arena.lobby.open") : s().name}</Text>
                     <Show when={s().host || s().local}>
                       <View class="flex-row flex-wrap gap-x-1 gap-y-0.5">
                         <Show when={s().host}>
@@ -124,7 +124,7 @@ export function ArenaLobby(props: ArenaLobbyProps) {
                   </View>
                   <Show when={!s().open}>
                     <View
-                      class={`flex-row items-center gap-x-1 whitespace-nowrap text-caption font-bold tracking-label uppercase @max-reflow/lobby-body:ms-auto ${s().ready ? "text-success" : "text-fg-muted"}`}
+                      class={`flex-row items-center gap-x-1 whitespace-nowrap ${packClass("ArenaLobby", "state")} @max-reflow/lobby-body:ms-auto ${s().ready ? packClass("ArenaLobby", "state", "ready") : packClass("ArenaLobby", "state", "waiting")}`}
                     >
                       <Icon class="size-icon-sm" name={s().ready ? "check" : "clock"} />
                       <Text class="whitespace-nowrap">{s().ready ? t("arena.lobby.ready") : t("arena.lobby.notReady")}</Text>
@@ -152,12 +152,12 @@ export function ArenaLobby(props: ArenaLobbyProps) {
         <Show when={props.isReady} fallback={
           <Button class={BUTTON} label={t("arena.lobby.readyUp")} disabled={!(props.canReady ?? false)} onPress={(e) => props.onReady?.(e)} onAction={{ details: (e) => { if (props.canReady) props.onReady?.(e); } }}>
             <Text class={KEYCAP} glyph="details" />
-            <Text class="text-caption font-bold tracking-label uppercase">{t("arena.lobby.readyUp")}</Text>
+            <Text class={packClass("ArenaLobby", "button-label")}>{t("arena.lobby.readyUp")}</Text>
           </Button>
         }>
           <Button class={BUTTON} label={t("arena.lobby.unready")} disabled={!(props.canReady ?? false)} onPress={(e) => props.onUnready?.(e)} onAction={{ details: (e) => { if (props.canReady) props.onUnready?.(e); } }}>
             <Text class={KEYCAP} glyph="details" />
-            <Text class="text-caption font-bold tracking-label uppercase">{t("arena.lobby.unready")}</Text>
+            <Text class={packClass("ArenaLobby", "button-label")}>{t("arena.lobby.unready")}</Text>
           </Button>
         </Show>
         <Show when={props.isHost}>
@@ -167,7 +167,7 @@ export function ArenaLobby(props: ArenaLobbyProps) {
             disabled={!(props.canStart ?? false)}
             onPress={(e) => props.onStart?.(e)}
           >
-            <Text class="text-caption font-bold tracking-label uppercase">{t("arena.lobby.start")}</Text>
+            <Text class={packClass("ArenaLobby", "button-label")}>{t("arena.lobby.start")}</Text>
           </Button>
         </Show>
       </Toolbar>

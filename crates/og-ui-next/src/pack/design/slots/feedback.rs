@@ -491,4 +491,14 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Notification.press",
         "absolute inset-0 min-h-0 p-0 rounded-card",
     ),
+    (
+        "Notification.dismiss-press",
+        "the dismiss button's motion and press",
+        "transition duration-instant active:scale-press",
+    ),
+    (
+        "Notification.motion",
+        "how a notification enters and leaves",
+        "transition duration-base ease-out starting:opacity-0 starting:-translate-y-sm starting:scale-95 exit:opacity-0 exit:-translate-y-sm exit:duration-fast data-leaving:opacity-0 data-leaving:-translate-y-sm",
+    ),
 ];

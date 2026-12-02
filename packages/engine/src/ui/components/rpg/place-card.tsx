@@ -35,27 +35,27 @@ export function RpgPlaceCard(props: RpgPlaceCardProps) {
     <HudPlate variant="minimal" class={`w-full ${props.class ?? ""}`} role="region" label={props.name}>
     <View class={`@container/place-card-body flex-row items-stretch w-full @Layout.text gap-x-4 @max-reflow/place-card-body:gap-x-3`}>
       <Show when={props.picture}>
-        <View class="relative @Layout.content w-17/50 @max-reflow/place-card-body:w-13/50 overflow-hidden rounded-card shadow-plate">
+        <View class={`relative @Layout.content w-17/50 @max-reflow/place-card-body:w-13/50 overflow-hidden ${packClass("RpgPlaceCard", "picture")}`}>
           <Image class="absolute inset-0 size-full" src={props.picture} />
-          <View class="absolute inset-x-0 bottom-0 h-1/2 bg-linear-to-t from-shade-deep to-transparent" />
+          <View class={`absolute inset-x-0 bottom-0 h-1/2 ${packClass("RpgPlaceCard", "picture-shade")}`} />
         </View>
       </Show>
       <View class={`flex-col justify-center @Layout.viewport gap-y-1.5 py-md`}>
-        <Text role="heading" level={3} class={`max-w-full text-start font-display text-display-lg leading-flat font-bold tracking-wide whitespace-nowrap overflow-hidden text-fg ${packClass("Hud", "text")} @max-reflow/place-card-body:text-3xl`}>
+        <Text role="heading" level={3} class={`max-w-full text-start ${packClass("RpgPlaceCard", "name")} whitespace-nowrap overflow-hidden ${packClass("Hud", "text")}`}>
           {props.name}
         </Text>
-        <View class="w-full h-line @Layout.content bg-linear-to-r from-gold via-gold/60 to-transparent" />
+        <View class={`w-full h-line @Layout.content ${packClass("RpgPlaceCard", "rule")}`} />
         <Show when={props.about}>
-          <Text class={`line-clamp-2 text-start text-base leading-normal text-fg-muted text-shadow-tag overflow-hidden @max-reflow/place-card-body:hidden`}>
+          <Text class={`line-clamp-2 text-start ${packClass("RpgPlaceCard", "about")} overflow-hidden @max-reflow/place-card-body:hidden`}>
             {props.about}
           </Text>
         </Show>
         <View class="flex-row w-full @Layout.content gap-1 pt-1">
-          <Button class={`transition duration-fast @Layout.action flex-row items-center justify-center gap-1 px-sm text-caption font-bold tracking-label uppercase `} variant="neutral" label={props.marked ? t("rpg.place.unmark") : t("rpg.place.mark")} pressed={props.marked} selected={props.marked} data-marked={props.marked} onPress={(e) => props.onMark?.(e)}>
+          <Button class={`${packClass("RpgPlaceCard", "action")} @Layout.action flex-row items-center justify-center gap-1 px-sm`} variant="neutral" label={props.marked ? t("rpg.place.unmark") : t("rpg.place.mark")} pressed={props.marked} selected={props.marked} data-marked={props.marked} onPress={(e) => props.onMark?.(e)}>
             <Icon class="@Layout.content size-icon-xs @max-reflow/place-card-body:hidden" name="flag" />
             <Text class="whitespace-nowrap">{props.marked ? t("rpg.place.unmark") : t("rpg.place.mark")}</Text>
           </Button>
-          <Button class={`transition duration-fast @Layout.action flex-row items-center justify-center gap-1 px-sm text-caption font-bold tracking-label uppercase disabled:opacity-dim `} variant={"primary"} label={t("rpg.place.travel")} disabled={!props.canTravel} onPress={(e) => props.onTravel?.(e)}>
+          <Button class={`${packClass("RpgPlaceCard", "travel")} @Layout.action flex-row items-center justify-center gap-1 px-sm`} variant={"primary"} label={t("rpg.place.travel")} disabled={!props.canTravel} onPress={(e) => props.onTravel?.(e)}>
             <Icon class="@Layout.content size-icon-xs @max-reflow/place-card-body:hidden" name="map" />
             <Text class="whitespace-nowrap">{t("rpg.place.travel")}</Text>
           </Button>

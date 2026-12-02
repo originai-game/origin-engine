@@ -37,7 +37,7 @@ export function RpgCommands(props: RpgCommandsProps) {
         <For each={props.commands ?? []} key={(c) => c.id}>
           {(c) => (
           <Button
-            class={`flex-row items-center justify-center gap-1 group/cmd flex h-xl @Layout.text p-0 hover:inset-ring-hairline hover:inset-ring-well-rim data-selected:inset-shadow-lit data-selected:inset-ring-regular data-selected:inset-ring-accent disabled:text-fg-subtle `}
+            class={`flex-row items-center justify-center gap-1 group/cmd flex h-xl @Layout.text p-0 ${packClass("RpgCommands", "command")}`}
             variant={c().id === props.selected ? "primary" : undefined}
             label={c().label}
             selected={c().id === props.selected}
@@ -46,9 +46,9 @@ export function RpgCommands(props: RpgCommandsProps) {
             onPress={(e) => props.onChoose?.(e, c().id)}
           >
             <View class={`flex-col justify-center items-center gap-1 w-full h-full`}>
-              <Icon class={`size-icon-art text-fg group-disabled/cmd:text-fg-subtle`} name={c().icon} />
+              <Icon class={`size-icon-art ${packClass("RpgCommands", "icon")}`} name={c().icon} />
               <Text
-                class={`max-w-full px-1 text-caption font-semibold whitespace-nowrap overflow-hidden text-ellipsis`}
+                class={`max-w-full px-1 ${packClass("RpgCommands", "label")} whitespace-nowrap overflow-hidden text-ellipsis`}
               >
                 {c().label}
               </Text>

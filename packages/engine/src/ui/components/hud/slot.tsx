@@ -58,7 +58,7 @@ export function HudSlot(props: HudSlotProps) {
   /** Words stand over the art (the time left, the reason, the charge): the art sinks under them. */
   const worded = () => (cooling() && (props.time ?? "") !== "") || (unaffordable() && (props.reason ?? "") !== "" && cooldown() <= 0) || (ultimate() && charge() < 1);
   /** The time left in the largest step its length fits the cell in. */
-  const timeSize = () => ((props.time ?? "").length > 5 ? "text-xs" : (props.time ?? "").length > 4 || ultimate() ? "text-base" : "text-title");
+  const timeSize = () => ((props.time ?? "").length > 5 ? packClass("HudSlot", "time-size", "long") : (props.time ?? "").length > 4 || ultimate() ? packClass("HudSlot", "time-size", "medium") : packClass("HudSlot", "time-size", "short"));
   return (
     <View
       class={`relative w-fit max-w-full flex-col items-center gap-y-1.25 ${props.class ?? ""}`}
@@ -80,9 +80,9 @@ export function HudSlot(props: HudSlotProps) {
         >
           <For each={Array.from({ length: chargesMax() }, (_, i) => i)} key={(i) => i}>
             {(i) => (
-              <View class="relative w-icon-xxs h-meter-thin rounded-control bg-sheen overflow-hidden">
+              <View class={`relative w-icon-xxs h-meter-thin ${packClass("HudSlot", "charge-track")} overflow-hidden`}>
                 <View
-                  class="absolute inset-y-0 start-0 bg-hud-accent shadow-glow-sm"
+                  class={`absolute inset-y-0 start-0 ${packClass("HudSlot", "charge-fill")}`}
                   style={{ width: `${Math.min(Math.max(charges() - i(), 0), 1) * 100}%` }}
                 />
               </View>
@@ -91,58 +91,58 @@ export function HudSlot(props: HudSlotProps) {
         </View>
       </Show>
       <View
-        class={`relative size-ability max-w-full aspect-square rounded-card ${ready() ? "shadow-glow" : ""} ${ready() && ultimate() ? "shadow-glow shadow-gold" : ""} ${ultimate() ? packClass("Slot", "frame", "ultimate") : packClass("Slot", "frame")}`}
+        class={`relative size-ability max-w-full aspect-square ${packClass("HudSlot", "root")} ${ready() ? packClass("HudSlot", "glow") : ""} ${ready() && ultimate() ? packClass("HudSlot", "glow", "ultimate") : ""} ${ultimate() ? packClass("Slot", "frame", "ultimate") : packClass("Slot", "frame")}`}
       >
         <Show when={ultimate()}>
           <View
-            class="absolute inset-0 rounded-full border-thick border-rim overflow-hidden"
+            class={`absolute inset-0 ${packClass("HudSlot", "rim")} overflow-hidden`}
             role="meter"
             label={t("hud.slot.charge")}
             valueMin={0}
             valueMax={100}
             valueNow={charge() <= 0 ? 0 : charge() >= 1 ? 100 : charge() * 100}
           >
-            <View class="absolute inset-0 nine-ring bg-gold" wipe={Math.min(Math.max(charge(), 0), 1)} />
+            <View class={`absolute inset-0 ${packClass("HudSlot", "ring-fill")}`} wipe={Math.min(Math.max(charge(), 0), 1)} />
           </View>
         </Show>
         <View
-          class={`absolute inset-xxs rounded-field data-ultimate:inset-xs data-ultimate:rounded-capsule overflow-hidden ${ultimate() ? packClass("Slot", "face", "ultimate") : packClass("Slot", "face")} ${ready() ? packClass("Slot", "face", "ready") : ""}`}
+          class={`absolute inset-xxs ${packClass("HudSlot", "face")} data-ultimate:inset-xs overflow-hidden ${ultimate() ? packClass("Slot", "face", "ultimate") : packClass("Slot", "face")} ${ready() ? packClass("Slot", "face", "ready") : ""}`}
           data-ultimate={ultimate()}
         >
           <Show when={(props.icon ?? 0) > 0} fallback={
             <View class={`absolute inset-0 flex-col items-center justify-center ${packClass("Slot", "glyph")}`}>
               <Show when={(props.glyph ?? "") !== ""}>
-                <Icon class={`size-1/2 text-fg text-shadow-tag ${worded() ? "opacity-faint" : cooling() || unaffordable() ? "opacity-dim" : ""}`} name={props.glyph} />
+                <Icon class={`size-1/2 ${packClass("HudSlot", "icon")} ${worded() ? packClass("HudSlot", "art", "worded") : cooling() || unaffordable() ? packClass("HudSlot", "art", "dimmed") : ""}`} name={props.glyph} />
               </Show>
             </View>
           }>
-            <Image class={`absolute inset-0 size-full ${worded() ? "opacity-faint" : cooling() || unaffordable() ? "opacity-dim" : ""}`} src={props.icon ?? 0} />
+            <Image class={`absolute inset-0 size-full ${worded() ? packClass("HudSlot", "art", "worded") : cooling() || unaffordable() ? packClass("HudSlot", "art", "dimmed") : ""}`} src={props.icon ?? 0} />
           </Show>
           <Show when={unaffordable()}>
-            <View class="absolute inset-0 bg-scrim opacity-soft pointer-events-none" />
+            <View class={`absolute inset-0 ${packClass("HudSlot", "dim")} pointer-events-none`} />
           </Show>
           <Show when={cooling() && !unaffordable()}>
-            <View class="absolute inset-0 nine-disc bg-scrim" wipe={Math.min(cooldown(), 1)} wipeCcw />
+            <View class={`absolute inset-0 ${packClass("HudSlot", "sweep")}`} wipe={Math.min(cooldown(), 1)} wipeCcw />
           </Show>
           <Show when={cooling() && (props.time ?? "") !== ""}>
             <View class="absolute inset-0 flex-row items-center justify-center">
-              <Text class={`${timeSize()} leading-none font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")}`}>{props.time}</Text>
+              <Text class={`${timeSize()} ${packClass("HudSlot", "time")} whitespace-nowrap ${packClass("Hud", "text")}`}>{props.time}</Text>
             </View>
           </Show>
           <Show when={unaffordable() && (props.reason ?? "") !== "" && cooldown() <= 0}>
             <View class="absolute inset-0 flex-row items-center justify-center px-0.5">
-              <Text class="max-w-full max-h-21/25 px-1 py-0.5 text-center text-xs leading-none font-bold tracking-normal uppercase overflow-hidden rounded-control bg-well text-info">{props.reason}</Text>
+              <Text class={`max-w-full max-h-21/25 px-1 py-0.5 text-center ${packClass("HudSlot", "reason")} overflow-hidden`}>{props.reason}</Text>
             </View>
           </Show>
           <Show when={ultimate() && charge() < 1}>
             <View class="absolute inset-0 flex-row items-center justify-center">
-              <Text class={`text-base leading-none font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")}`}>{`${formatNumber(charge() * 100, { decimals: 0 })}%`}</Text>
+              <Text class={`${packClass("HudSlot", "charge")} whitespace-nowrap ${packClass("Hud", "text")}`}>{`${formatNumber(charge() * 100, { decimals: 0 })}%`}</Text>
             </View>
           </Show>
         </View>
         <Show when={(props.count ?? 0) > 0}>
           <View class="absolute -top-xs -end-xs max-w-full pointer-events-none">
-            <Text class="max-w-full bg-surface inset-ring-hairline inset-ring-border inset-shadow-lit px-1.25 text-xs font-bold tabular-nums whitespace-nowrap leading-normal text-fg rounded-control overflow-hidden">
+            <Text class={`max-w-full ${packClass("HudSlot", "count")} px-1.25 whitespace-nowrap overflow-hidden`}>
               {t("hud.slot.count", { count: formatNumber(props.count ?? 0) })}
             </Text>
           </View>
@@ -150,7 +150,7 @@ export function HudSlot(props: HudSlotProps) {
       </View>
       <Show when={(props.key ?? "") !== ""}>
         <Text
-          class={`min-w-icon max-w-icon-display px-1 pointer-coarse:hidden text-xs leading-loose font-bold text-center rounded-control shadow-key text-shadow-none whitespace-nowrap text-ellipsis overflow-hidden ${ultimate() ? "text-gold-fg bg-linear-to-b from-gold-hi to-gold" : "text-key-fg bg-linear-to-b from-key-hi to-key-lo"}`}
+          class={`min-w-icon max-w-icon-display px-1 pointer-coarse:hidden ${packClass("HudSlot", "key")} text-center whitespace-nowrap text-ellipsis overflow-hidden ${ultimate() ? packClass("HudSlot", "key", "ultimate") : packClass("HudSlot", "key", "plain")}`}
         >
           {props.key}
         </Text>

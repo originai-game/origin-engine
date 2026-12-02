@@ -35,7 +35,7 @@ export function PuzzleLevelPath(props: PuzzleLevelPathProps) {
     <View class={`@container/level-path-body @Layout.fill w-full max-w-full gap-2 ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={t("puzzle.path.name")}>
       <Show when={(props.levels ?? []).length && (props.chapters ?? []).length} fallback={
           <View class={`@Layout.fill justify-center items-center p-6 gap-2`} role="status">
-            <Text class={`text-base leading-4.5 text-fg text-center bg-tile py-2 px-3`}>
+            <Text class={`text-center py-2 px-3 ${packClass("PuzzleLevelPath", "empty")}`}>
               {t("puzzle.path.empty")}
             </Text>
           </View>
@@ -46,18 +46,18 @@ export function PuzzleLevelPath(props: PuzzleLevelPathProps) {
             <View class="mb-4 gap-0" label={c().label}>
               <View class={`sticky top-0 z-1 w-full gap-1 ${packClass("Plate", "frame")}`}>
                 <View class="flex-row items-center w-full gap-1">
-                  <Text class={`@Layout.fill font-display text-3xl font-bold leading-tight text-start whitespace-nowrap overflow-hidden @max-reflow/level-path-body:text-xl`}>
+                  <Text class={`@Layout.fill text-start whitespace-nowrap overflow-hidden ${packClass("PuzzleLevelPath", "chapter")}`}>
                     {c().label}
                   </Text>
-                  <View class={`flex-row items-center text-caption bg-tile inset-shadow-lit text-fg transition duration-control py-0.5 px-2 gap-0.5 rounded-capsule`} label={t("puzzle.path.chapterStarsName", { earned: c().earned, total: c().total })}>
-                    <Icon class={`text-gold size-icon-xs`} name="star" />
-                    <Text class="text-base font-bold tabular-nums whitespace-nowrap ">
+                  <View class={`flex-row items-center py-0.5 px-2 gap-0.5 ${packClass("PuzzleLevelPath", "chapter-stars")}`} label={t("puzzle.path.chapterStarsName", { earned: c().earned, total: c().total })}>
+                    <Icon class={`size-icon-xs ${packClass("PuzzleLevelPath", "chapter-star")}`} name="star" />
+                    <Text class={`whitespace-nowrap ${packClass("PuzzleLevelPath", "chapter-count")}`}>
                       {t("puzzle.path.chapterStars", { earned: c().earned, total: c().total })}
                     </Text>
                   </View>
                 </View>
-                <View class={`w-full h-meter-thin bg-track gap-2`}>
-                  <View class="absolute top-0 left-0 h-full bg-linear-to-r from-gold to-gold-hi shadow-glow shadow-gold" style={{ width: `${(100 * (c().total > 0 ? (c().earned >= c().total ? 1 : c().earned / c().total) : 0))}%` }} />
+                <View class={`w-full h-meter-thin gap-2 ${packClass("PuzzleLevelPath", "chapter-track")}`}>
+                  <View class={`absolute top-0 left-0 h-full ${packClass("PuzzleLevelPath", "chapter-fill")}`} style={{ width: `${(100 * (c().total > 0 ? (c().earned >= c().total ? 1 : c().earned / c().total) : 0))}%` }} />
                 </View>
               </View>
               <View class="gap-0" role="listbox" label={c().label}>
@@ -70,28 +70,28 @@ export function PuzzleLevelPath(props: PuzzleLevelPathProps) {
                         <Show when={i() > 0 && (props.levels ?? [])[i() - 1]['chapter'] === l().chapter}>
                           <View class="absolute inset-y-0" style={{ left: `${100 * Math.min((props.levels ?? [])[i() - 1]['x'], l().x)}%`, width: `${100 * Math.abs((props.levels ?? [])[i() - 1]['x'] - l().x)}%` }}>
                             {/* The road along the lane's top edge, with a round joint at each end where it meets the vertical roads. */}
-                            <View class={`absolute inset-x-0 top-0 -translate-y-1/2 h-meter-lg bg-fg shadow-plate ring-thick ring-shade-deep rounded-capsule data-lit:bg-linear-to-r data-lit:from-gold-hi data-lit:to-gold data-lit:bg-transparent`} data-lit={l().state === 'done' || l().state === 'current'} />
-                            <View class={`absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 size-meter-lg bg-fg shadow-plate ring-thick ring-shade-deep rounded-capsule data-lit:bg-linear-to-r data-lit:from-gold-hi data-lit:to-gold data-lit:bg-transparent`} data-lit={l().state === 'done' || l().state === 'current'} />
-                            <View class={`absolute right-0 top-0 translate-x-1/2 -translate-y-1/2 size-meter-lg bg-fg shadow-plate ring-thick ring-shade-deep rounded-capsule data-lit:bg-linear-to-r data-lit:from-gold-hi data-lit:to-gold data-lit:bg-transparent`} data-lit={l().state === 'done' || l().state === 'current'} />
+                            <View class={`absolute inset-x-0 top-0 -translate-y-1/2 h-meter-lg ${packClass("PuzzleLevelPath", "road")}`} data-lit={l().state === 'done' || l().state === 'current'} />
+                            <View class={`absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 size-meter-lg ${packClass("PuzzleLevelPath", "road")}`} data-lit={l().state === 'done' || l().state === 'current'} />
+                            <View class={`absolute right-0 top-0 translate-x-1/2 -translate-y-1/2 size-meter-lg ${packClass("PuzzleLevelPath", "road")}`} data-lit={l().state === 'done' || l().state === 'current'} />
                           </View>
                         </Show>
                         <View class="@Layout.fill" style={{ flexGrow: String(String(l().x)) }} />
                         <View class="relative @Layout.content w-0 h-xxl @max-reflow/level-path-body:h-xl">
                           <Show when={i() > 0 && (props.levels ?? [])[i() - 1]['chapter'] === l().chapter}>
-                            <View class={`absolute left-0 -translate-x-1/2 -top-xs bottom-1/2 w-meter-lg bg-fg shadow-plate ring-thick ring-shade-deep rounded-capsule data-lit:bg-linear-to-r data-lit:from-gold-hi data-lit:to-gold data-lit:bg-transparent`} data-lit={l().state === 'done' || l().state === 'current'} />
+                            <View class={`absolute left-0 -translate-x-1/2 -top-xs bottom-1/2 w-meter-lg ${packClass("PuzzleLevelPath", "road")}`} data-lit={l().state === 'done' || l().state === 'current'} />
                           </Show>
                           <Show when={i() + 1 < (props.levels ?? []).length && (props.levels ?? [])[i() + 1]['chapter'] === l().chapter}>
-                            <View class={`absolute left-0 -translate-x-1/2 top-1/2 -bottom-xxl group-data-worded/lane:-bottom-3xl w-meter-lg bg-fg shadow-plate ring-thick ring-shade-deep rounded-capsule data-lit:bg-linear-to-r data-lit:from-gold-hi data-lit:to-gold data-lit:bg-transparent`} data-lit={(props.levels ?? [])[i() + 1]['state'] === 'done' || (props.levels ?? [])[i() + 1]['state'] === 'current'} />
+                            <View class={`absolute left-0 -translate-x-1/2 top-1/2 -bottom-xxl group-data-worded/lane:-bottom-3xl w-meter-lg ${packClass("PuzzleLevelPath", "road")}`} data-lit={(props.levels ?? [])[i() + 1]['state'] === 'done' || (props.levels ?? [])[i() + 1]['state'] === 'current'} />
                           </Show>
                           <View class="absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2">
-                            <View class={`flex-row items-center justify-center gap-1 group/node min-h-control min-w-control text-fg bg-linear-to-b from-plate-hi to-plate-lo shadow-float inset-ring-regular inset-ring-border-strong transition duration-control p-0 size-xl rounded-capsule @max-reflow/level-path-body:size-lg data-state-current:text-hud-accent-fg data-state-current:from-hud-accent-hi data-state-current:to-hud-accent data-state-current:shadow-glow-lg data-state-current:ring-beacon data-state-current:ring-entry-grain data-state-current:inset-ring-thick data-state-current:inset-ring-knob data-state-current:size-xxl data-state-locked:text-fg-muted data-state-locked:from-layer-2 data-state-locked:to-layer-1 data-state-locked:shadow-plate data-state-locked:inset-ring-regular data-state-locked:inset-ring-border data-state-open:shadow-float data-state-open:inset-ring-thick data-state-open:inset-ring-hud-accent hover:shadow-float hover:inset-ring-regular hover:inset-ring-border-strong data-selected:inset-shadow-lit data-selected:ring-marker data-selected:ring-knob data-selected:inset-ring-regular data-selected:inset-ring-border-strong focus-visible:ring-marker focus-visible:ring-rim-strong focus-visible:inset-ring-regular focus-visible:inset-ring-border-strong @max-reflow/level-path-body:data-state-current:size-xl`} role="option" selected={l().id === props.selected} disabled={l().state === 'locked'} label={l().state === 'locked' ? t("puzzle.path.levelLocked", { number: l().number }) : l().state === 'done' ? t("puzzle.path.levelDone", { number: l().number, stars: l().stars, max: l().maxStars }) : l().state === 'current' ? t("puzzle.path.levelCurrent", { number: l().number }) : t("puzzle.path.levelOpen", { number: l().number })} onPress={(e) => props.onChoose?.(e, l().id)} onAction={{ details: (e) => props.onDetails?.(e, l().id) }} data-state-current={(l().state) === 'current'} data-state-locked={(l().state) === 'locked'} data-state-open={(l().state) === 'open'} data-selected={l().id === props.selected}
+                            <View class={`flex-row items-center justify-center gap-1 group/node min-h-control min-w-control p-0 size-xl @max-reflow/level-path-body:size-lg data-state-current:size-xxl @max-reflow/level-path-body:data-state-current:size-xl ${packClass("PuzzleLevelPath", "node")}`} role="option" selected={l().id === props.selected} disabled={l().state === 'locked'} label={l().state === 'locked' ? t("puzzle.path.levelLocked", { number: l().number }) : l().state === 'done' ? t("puzzle.path.levelDone", { number: l().number, stars: l().stars, max: l().maxStars }) : l().state === 'current' ? t("puzzle.path.levelCurrent", { number: l().number }) : t("puzzle.path.levelOpen", { number: l().number })} onPress={(e) => props.onChoose?.(e, l().id)} onAction={{ details: (e) => props.onDetails?.(e, l().id) }} data-state-current={(l().state) === 'current'} data-state-locked={(l().state) === 'locked'} data-state-open={(l().state) === 'open'} data-selected={l().id === props.selected}
                               current={l().state === "current"}
                               agentActions={props.onDetails && l().state !== "locked" ? "details" : undefined}
                               onAgent={(e) => { if (e.key === "details") props.onDetails?.(e, l().id); }}
                             >
                               <View class="items-center justify-center mx-auto gap-2 size-full">
                                 <Show when={l().state === 'locked'} fallback={
-                                    <Text class={`text-4xl leading-flat font-bold tabular-nums whitespace-nowrap text-shadow-lift text-shadow-bg group-data-state-current/node:text-display-lg group-data-state-current/node:text-shadow-none`}>
+                                    <Text class={`whitespace-nowrap ${packClass("PuzzleLevelPath", "number")}`}>
                                       {formatNumber(l().number)}
                                     </Text>
                                 }>
@@ -100,30 +100,30 @@ export function PuzzleLevelPath(props: PuzzleLevelPathProps) {
                               </View>
                             </View>
                             <Show when={l().state === 'done'}>
-                              <View class={`flex-row items-end absolute top-full -mt-3 left-1/2 -translate-x-1/2 bg-linear-to-b from-plate-hi to-plate-lo shadow-plate py-0.5 px-1 gap-0 rounded-capsule`}>
-                                <Icon class="text-fg-muted size-icon-xs @max-reflow/level-path-body:size-icon-xxs data-lit:text-gold " name="star" data-lit={l().stars >= 1} />
+                              <View class={`flex-row items-end absolute top-full -mt-3 left-1/2 -translate-x-1/2 py-0.5 px-1 gap-0 ${packClass("PuzzleLevelPath", "stars")}`}>
+                                <Icon class={`size-icon-xs @max-reflow/level-path-body:size-icon-xxs ${packClass("PuzzleLevelPath", "star")}`} name="star" data-lit={l().stars >= 1} />
                                 <Show when={l().maxStars >= 2}>
-                                  <Icon class="text-fg-muted size-icon @max-reflow/level-path-body:size-icon-sm data-lit:text-gold " name="star" data-lit={l().stars >= 2} />
+                                  <Icon class={`size-icon @max-reflow/level-path-body:size-icon-sm ${packClass("PuzzleLevelPath", "star")}`} name="star" data-lit={l().stars >= 2} />
                                 </Show>
                                 <Show when={l().maxStars >= 3}>
-                                  <Icon class="text-fg-muted size-icon-xs @max-reflow/level-path-body:size-icon-xxs data-lit:text-gold " name="star" data-lit={l().stars >= 3} />
+                                  <Icon class={`size-icon-xs @max-reflow/level-path-body:size-icon-xxs ${packClass("PuzzleLevelPath", "star")}`} name="star" data-lit={l().stars >= 3} />
                                 </Show>
                               </View>
                             </Show>
                             <Show when={l().state === 'current'} fallback={
                                 <Show when={l().id === props.selected} fallback={
                                     <Show when={l().state === 'open'}>
-                                      <Text class={`font-bold text-xs leading-loose text-fg absolute top-full mt-1 left-1/2 -translate-x-1/2 whitespace-nowrap tracking-label uppercase bg-tile py-0 px-1 group-data-starred/lane:mt-3`}>
+                                      <Text class={`absolute top-full mt-1 left-1/2 -translate-x-1/2 whitespace-nowrap py-0 px-1 group-data-starred/lane:mt-3 ${packClass("PuzzleLevelPath", "tag")}`}>
                                         {t("puzzle.path.open")}
                                       </Text>
                                     </Show>
                                 }>
-                                  <Text class={`font-bold text-xs leading-loose text-fg absolute top-full mt-1 left-1/2 -translate-x-1/2 whitespace-nowrap tracking-label uppercase bg-tile py-0 px-1 group-data-starred/lane:mt-3`}>
+                                  <Text class={`absolute top-full mt-1 left-1/2 -translate-x-1/2 whitespace-nowrap py-0 px-1 group-data-starred/lane:mt-3 ${packClass("PuzzleLevelPath", "tag")}`}>
                                     {t("puzzle.path.selected")}
                                   </Text>
                                 </Show>
                             }>
-                              <Text class={`absolute top-full mt-1 left-1/2 -translate-x-1/2 whitespace-nowrap font-bold tracking-label uppercase text-caption text-hud-accent-fg bg-hud-accent-hi rounded-control py-0.75 px-3`}>
+                              <Text class={`absolute top-full mt-1 left-1/2 -translate-x-1/2 whitespace-nowrap py-0.75 px-3 ${packClass("PuzzleLevelPath", "play")}`}>
                                 {t("puzzle.path.play")}
                               </Text>
                             </Show>

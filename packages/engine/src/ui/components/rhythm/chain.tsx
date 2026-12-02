@@ -1,4 +1,4 @@
-import { For, Show, View, t } from "@origingame/engine/ui";
+import { For, Show, View, t, packClass } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudCounter, HudLabel, HudPlate } from "../hud/hud-plate";
@@ -26,9 +26,9 @@ export function RhythmChain(props: RhythmChainProps) {
       <Show when={props.multiplier !== ""}>
         <Show when={`${props.multiplier}·${props.hit}`} keyed>
           {() => (
-          <HudPlate variant="ribbon" accent="start" compact class="items-baseline gap-x-1.5 animate-pop">
+          <HudPlate variant="ribbon" accent="start" compact class={`items-baseline gap-x-1.5 ${packClass("RhythmChain", "plate")}`}>
             <HudLabel>{t("rhythm.chain.label")}</HudLabel>
-            <HudCounter class="pe-0.5 text-display-sm italic text-hud-accent-ink @max-reflow/chain-body:text-xl">
+            <HudCounter class={`pe-0.5 ${packClass("RhythmChain", "count")}`}>
               {props.multiplier}
             </HudCounter>
           </HudPlate>
@@ -36,7 +36,7 @@ export function RhythmChain(props: RhythmChainProps) {
         </Show>
         <Show when={(props.steps ?? 8) > 0}>
           <View
-            class={`relative  h-meter-thin -skew-x-22`}
+            class={`relative h-meter-thin ${packClass("RhythmChain", "meter")}`}
             style={{ width: `${(props.steps ?? 8) * 15 - 3}px` }}
             role="meter"
             label={t("rhythm.chain.steps")}
@@ -46,7 +46,7 @@ export function RhythmChain(props: RhythmChainProps) {
           >
             <View class={`absolute inset-0 flex-row gap-0.75`}>
               <For each={Array.from({ length: props.steps ?? 8 }, (_, i) => i)}>
-                {() => <View class={`@Layout.fill bg-track`} />}
+                {() => <View class={`@Layout.fill ${packClass("RhythmChain", "track")}`} />}
               </For>
             </View>
             <View
@@ -55,7 +55,7 @@ export function RhythmChain(props: RhythmChainProps) {
             >
               <View class={`h-full flex-row gap-0.75`} style={{ width: `${(props.steps ?? 8) * 15 - 3}px` }}>
                 <For each={Array.from({ length: props.steps ?? 8 }, (_, i) => i)}>
-                  {() => <View class={`@Layout.fill bg-hud-accent shadow-glow-sm`} />}
+                  {() => <View class={`@Layout.fill ${packClass("RhythmChain", "fill")}`} />}
                 </For>
               </View>
             </View>

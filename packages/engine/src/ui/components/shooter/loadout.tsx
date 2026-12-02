@@ -59,22 +59,22 @@ export function Loadout(props: LoadoutProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("shooter.loadout.title");
   const selected = () => (props.slots ?? []).find((s) => s.id == props.selected);
   const categoryLabel = (c: LoadoutCategory) => (c.label ?? "") != "" ? c.label : t(`shooter.loadout.category.${c.id}`);
-  const KEY = "@Layout.content pointer-coarse:hidden text-xl leading-none";
+  const KEY = `@Layout.content pointer-coarse:hidden ${packClass("Loadout", "key")}`;
   return (
     <View class={`@Layout.pane @container/loadout-body flex-col w-full h-full max-w-full gap-y-4 ${packClass("Panel", "frame")} ${props.class ?? ""}`} role="group" label={heading()}>
-      <Text class="max-w-full text-display-xl leading-none font-bold uppercase tracking-sm @max-reflow/loadout-body:text-display-sm">{heading()}</Text>
+      <Text class={`max-w-full ${packClass("Loadout", "heading")}`}>{heading()}</Text>
       <View class="@Layout.fill flex-col gap-y-4">
-        <Scroll class="@Layout.viewport w-full mask-scroll-y" contentClass="@Layout.content w-full pe-4">
+        <Scroll class={`@Layout.viewport w-full ${packClass("Loadout", "list")}`} contentClass="@Layout.content w-full pe-4">
           <View class="flex-row flex-wrap gap-x-4 gap-y-4 content-start">
           <For each={props.categories ?? []} key={(c) => c.id}>
             {(c) => (
               <View class="group/cat w-6xl @Layout.viewport flex-col" label={categoryLabel(c())}>
-                <Text class="w-full pb-1 border-b border-border text-xs leading-snug font-semibold tracking-label uppercase">{categoryLabel(c())}</Text>
+                <Text class={`w-full pb-1 ${packClass("Loadout", "category")}`}>{categoryLabel(c())}</Text>
                 <View class={`flex-col gap-y-1.5 pt-2 ${packClass("List", "cascade")}`}>
                   <For each={(props.slots ?? []).filter((s) => s.category == c().id)} key={(s) => s.id}>
                     {(s) => (
                       <Button
-                        class={`group/item flex-row items-center gap-x-3 w-full min-h-control py-2 px-3 hover:bg-surface-hover ${s().id == props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")} data-selected:inset-ring-regular data-selected:inset-ring-hud-accent disabled:opacity-100 disabled:text-fg-muted transition duration-control`}
+                        class={`group/item flex-row items-center gap-x-3 w-full min-h-control py-2 px-3 ${packClass("Loadout", "item")} ${s().id == props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")} ${packClass("Loadout", "item-state")}`}
                         variant="ghost"
                         label={s().name}
                         pressed={s().id == props.selected}
@@ -83,13 +83,13 @@ export function Loadout(props: LoadoutProps) {
                         data-selected={s().id == props.selected}
                         data-locked={s().locked === true}
                       >
-                        <Icon class="@Layout.content size-icon-lg text-fg group-data-locked/item:text-fg-muted" name={s().locked ? "lock" : s().icon ?? ""} />
+                        <Icon class={`@Layout.content size-icon-lg ${packClass("Loadout", "icon")}`} name={s().locked ? "lock" : s().icon ?? ""} />
                         <View class="@Layout.fill flex-col items-start gap-y-0.25">
-                          <Text class="w-full text-start text-reading leading-tight font-bold text-fg">{s().name}</Text>
+                          <Text class={`w-full text-start ${packClass("Loadout", "name")}`}>{s().name}</Text>
                           <Show when={(s().detail ?? "") != "" || s().equipped}>
                             <View class="flex-row flex-wrap items-center gap-x-1.5 gap-y-0.25">
                               <Show when={(s().detail ?? "") != ""}>
-                                <Text class="text-start text-caption font-semibold whitespace-nowrap text-fg-muted">{s().detail}</Text>
+                                <Text class={`text-start ${packClass("Loadout", "detail")} whitespace-nowrap`}>{s().detail}</Text>
                               </Show>
                               <Show when={s().equipped}>
                                 <Badge tone="success" variant="solid">
@@ -101,8 +101,8 @@ export function Loadout(props: LoadoutProps) {
                         </View>
                         <Show when={(s().cost ?? "") != ""}>
                           <View class="@Layout.content flex-row items-center gap-x-1">
-                            <Icon class="@Layout.content size-icon-sm text-gold group-data-locked/item:text-fg-muted" name="coin" />
-                            <Text class="text-base font-bold tabular-nums whitespace-nowrap text-accent-ink group-data-locked/item:text-fg-muted">{s().cost}</Text>
+                            <Icon class={`@Layout.content size-icon-sm ${packClass("Loadout", "cost-icon")}`} name="coin" />
+                            <Text class={`${packClass("Loadout", "cost")} whitespace-nowrap`}>{s().cost}</Text>
                           </View>
                         </Show>
                       </Button>

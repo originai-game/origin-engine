@@ -44,11 +44,11 @@ export interface ArenaRoundHudProps {
  * decides the outcome; read only. The team inks are the default blue and
  * red (the game's seed-team colours have no class surface).
  */
-const NAME = "@Layout.text max-w-full text-2xs leading-tight font-bold uppercase tracking-label text-fg-muted whitespace-nowrap truncate text-shadow-tag";
-const SCORE = "@Layout.content min-w-icon-lg text-center font-display text-display-md leading-none font-bold italic tabular-nums whitespace-nowrap text-shadow-tag @max-reflow/round-hud-body:text-2xl group-data-compact/round-hud:text-2xl";
-const YOU = `@Layout.content py-0 px-1 text-2xs leading-normal font-bold tracking-label uppercase text-hud-accent-fg rounded-control bg-hud-accent whitespace-nowrap`;
+const NAME = `@Layout.text max-w-full ${packClass("ArenaRoundHud", "name")} whitespace-nowrap truncate`;
+const SCORE = `@Layout.content min-w-icon-lg text-center ${packClass("ArenaRoundHud", "score")} whitespace-nowrap`;
+const YOU = `@Layout.content py-0 px-1 ${packClass("ArenaRoundHud", "you")} whitespace-nowrap`;
 const TEAM = "@Layout.text flex-col gap-y-0.5 max-w-pane-xs";
-const BAR = "self-stretch h-indicator rounded-capsule shadow-glow-sm";
+const BAR = `self-stretch h-indicator ${packClass("ArenaRoundHud", "bar")}`;
 
 /**
  * The round's HUD for two teams: each team's name and score (the local
@@ -61,7 +61,7 @@ export function ArenaRoundHud(props: ArenaRoundHudProps) {
   const nameB = () => (props.nameB ?? "") != "" ? props.nameB : t("arena.team.b");
   const ended = () => props.outcome == "won" || props.outcome == "lost" || props.outcome == "draw";
   return (
-    <View class={`@container/round-hud-body group/round-hud @Layout.content w-full flex-col items-center gap-y-xl max-w-full pointer-events-none text-fg data-compact:gap-y-2 ${props.class ?? ""}`} role="group" label={t("arena.round.name")} data-compact={slot?.().compact}>
+    <View class={`@container/round-hud-body group/round-hud @Layout.content w-full flex-col items-center gap-y-xl max-w-full pointer-events-none ${packClass("ArenaRoundHud", "root")} data-compact:gap-y-2 ${props.class ?? ""}`} role="group" label={t("arena.round.name")} data-compact={slot?.().compact}>
       <HudPlate variant="ribbon" accent="top" class="gap-x-4 items-stretch @max-reflow/round-hud-body:gap-x-2 group-data-compact/round-hud:gap-x-2">
         <View class={`${TEAM} items-end`} role="group" label={nameA()} data-local={props.localTeam == "a"}>
           <View class="flex-row items-center justify-end gap-x-1 max-w-full @Layout.text">
@@ -70,10 +70,10 @@ export function ArenaRoundHud(props: ArenaRoundHudProps) {
             </Show>
             <Text class={`${NAME} text-end`}>{nameA()}</Text>
           </View>
-          <Text class={`${SCORE} text-team1`} description={t("arena.score.teamScore")}>
+          <Text class={`${SCORE} ${packClass("ArenaRoundHud", "score-a")}`} description={t("arena.score.teamScore")}>
             {formatNumber(props.scoreA ?? 0)}
           </Text>
-          <View class={`${BAR} bg-team1 shadow-team1`} />
+          <View class={`${BAR} ${packClass("ArenaRoundHud", "bar-a")}`} />
         </View>
         <HudDivider />
         <View class="@Layout.content flex-col items-center justify-center gap-y-0.5">
@@ -92,24 +92,24 @@ export function ArenaRoundHud(props: ArenaRoundHudProps) {
               <Text class={YOU}>{t("arena.you")}</Text>
             </Show>
           </View>
-          <Text class={`${SCORE} text-team2`} description={t("arena.score.teamScore")}>
+          <Text class={`${SCORE} ${packClass("ArenaRoundHud", "score-b")}`} description={t("arena.score.teamScore")}>
             {formatNumber(props.scoreB ?? 0)}
           </Text>
-          <View class={`${BAR} bg-team2 shadow-team2`} />
+          <View class={`${BAR} ${packClass("ArenaRoundHud", "bar-b")}`} />
         </View>
       </HudPlate>
       <View class="w-full flex-row justify-center" role="status" live="assertive">
         <Show when={ended() ? `${props.outcome}:${props.at ?? 0}` : false} keyed>
-          <HudPlate variant="minimal" class="items-center max-w-full px-12 animate-stamp">
+          <HudPlate variant="minimal" class={`items-center max-w-full px-12 ${packClass("ArenaRoundHud", "outcome-plate")}`}>
             <Text
-              class={`max-w-full pe-2 text-center font-display text-8xl @max-reflow/round-hud-body:text-5xl leading-none font-bold italic uppercase tracking-xs text-gold bg-linear-to-b from-gold-hi to-gold bg-clip-text text-shadow-tag data-lost:text-danger data-lost:from-danger-hi data-lost:to-danger data-draw:text-fg data-draw:from-fg data-draw:to-fg-muted`}
+              class={`max-w-full pe-2 text-center ${packClass("ArenaRoundHud", "outcome")}`}
               data-lost={props.outcome == "lost"}
               data-draw={props.outcome == "draw"}
             >
               {props.outcome == "won" ? t("arena.round.won") : props.outcome == "lost" ? t("arena.round.lost") : t("arena.round.draw")}
             </Text>
             <Show when={(props.detail ?? "") != ""}>
-              <Text class={`max-w-full text-center text-sm font-bold tracking-kicker uppercase ${packClass("Hud", "text")}`}>{props.detail}</Text>
+              <Text class={`max-w-full text-center ${packClass("ArenaRoundHud", "detail")} ${packClass("Hud", "text")}`}>{props.detail}</Text>
             </Show>
           </HudPlate>
         </Show>

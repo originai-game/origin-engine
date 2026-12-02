@@ -27,13 +27,13 @@ export interface RpgMenuBarProps {
  */
 export function RpgMenuBar(props: RpgMenuBarProps) {
   return (
-    <View class={`@container/menu-bar-body @Layout.content flex-row items-center w-full text-fg gap-x-2 ${props.class ?? ""}`} role="navigation" label={t("rpg.menu.name")}
+    <View class={`@container/menu-bar-body @Layout.content flex-row items-center w-full ${packClass("RpgMenuBar", "frame")} gap-x-2 ${props.class ?? ""}`} role="navigation" label={t("rpg.menu.name")}
       onAction={{ tabPrev: (e) => props.onTabPrev?.(e), tabNext: (e) => props.onTabNext?.(e), back: (e) => props.onClose?.(e) }}>
       <HudPlate variant="tactical" accent="top" class="@Layout.fill">
         <Tabs class="flex-row flex-wrap w-full" label={t("rpg.menu.name")} value={props.tab} onValueChange={(value, details) => { if (details.event) props.onChoose?.(details.event, value); }}>
           <For each={props.tabs ?? []} key={(c) => c.id}>
             {(c) => (
-            <Tab class={`group/tab @Layout.fill @max-reflow/menu-bar-body:@Layout.content flex-row items-center justify-center min-h-control whitespace-nowrap text-base @max-reflow/menu-bar-body:text-caption font-bold tracking-wide @max-reflow/menu-bar-body:tracking-sm uppercase focus-visible:inset-ring-regular focus-visible:inset-ring-knob ${packClass("Tab", "item")}`} value={c().id} label={c().label} data-selected={c().id === props.tab}>
+            <Tab class={`group/tab @Layout.fill @max-reflow/menu-bar-body:@Layout.content flex-row items-center justify-center min-h-control whitespace-nowrap ${packClass("RpgMenuBar", "tab")} ${packClass("Tab", "item")}`} value={c().id} label={c().label} data-selected={c().id === props.tab}>
               <Text class="whitespace-nowrap overflow-hidden">
                 {c().label}
               </Text>

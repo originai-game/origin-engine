@@ -21,7 +21,7 @@ export function HudHint(props: HudHintProps) {
       <Show when={props.key}>
         <InputGlyph class="max-w-4xl" keyLabel={props.key} size="sm" />
       </Show>
-      <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")} text-fg-muted`}>{props.label}</Text>
+      <Text class={`@Layout.text ${packClass("HudHint", "label")} whitespace-nowrap truncate ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")} ${packClass("HudHint", "label-ink")}`}>{props.label}</Text>
     </View>
   );
 }

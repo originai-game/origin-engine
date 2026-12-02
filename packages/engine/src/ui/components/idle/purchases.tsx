@@ -32,22 +32,22 @@ export interface IdlePurchasesProps {
  */
 export function IdlePurchases(props: IdlePurchasesProps) {
   return (
-    <View class={`@container/purchases-body @Layout.fill w-full max-w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("idle.purchases.name")}>
-      <View class="absolute left-lg right-3/10 top-0 h-line bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
-      <View class={`flex-row flex-wrap items-end min-h-header border-b border-border-muted w-full py-1 px-4 gap-3`}>
-        <Text class={`@Layout.fill font-display text-base font-bold leading-tight text-fg whitespace-nowrap text-ellipsis overflow-hidden`}>
+    <View class={`@container/purchases-body @Layout.fill w-full max-w-full gap-3 ${packClass("IdlePurchases", "frame")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("idle.purchases.name")}>
+      <View class={`absolute left-lg right-3/10 top-0 h-line ${packClass("IdlePurchases", "sheen")} pointer-events-none`} />
+      <View class={`flex-row flex-wrap items-end min-h-header ${packClass("IdlePurchases", "header")} w-full py-1 px-4 gap-3`}>
+        <Text class={`@Layout.fill ${packClass("IdlePurchases", "title")} whitespace-nowrap text-ellipsis overflow-hidden`}>
           {props.title !== '' ? props.title : t("idle.purchases.name")}
         </Text>
         <Show when={(props.amounts ?? []).length}>
-          <SegmentedControlPrimitive.Root value={props.amount} onValueChange={(id, details) => { if (details.event) props.onChooseamount?.(details.event, id); }} class="flex-row flex-wrap items-center bg-tile inset-ring-hairline inset-ring-border p-0.5 gap-0.5 rounded-control @max-reflow/purchases-body:@Layout.content @max-reflow/purchases-body:@Layout.break" label={t("idle.purchases.amount")}>
+          <SegmentedControlPrimitive.Root value={props.amount} onValueChange={(id, details) => { if (details.event) props.onChooseamount?.(details.event, id); }} class={`flex-row flex-wrap items-center ${packClass("IdlePurchases", "amounts")} p-0.5 gap-0.5 @max-reflow/purchases-body:@Layout.content @max-reflow/purchases-body:@Layout.break`} label={t("idle.purchases.amount")}>
             <For each={props.amounts}>
               {(a) => (
-              <SegmentedControlPrimitive.Item value={a().id} class={`flex-row items-center justify-center gap-1 min-h-control min-w-control text-fg-muted py-0 px-2 rounded-control @max-reflow/purchases-body:@Layout.fill data-checked:bg-surface-hover data-checked:text-fg data-checked:inset-shadow-lit`} data-checked={a().id === props.amount}
+              <SegmentedControlPrimitive.Item value={a().id} class={`flex-row items-center justify-center gap-1 min-h-control min-w-control ${packClass("IdlePurchases", "amount")} py-0 px-2 @max-reflow/purchases-body:@Layout.fill`} data-checked={a().id === props.amount}
                 // The game changes buy amount on activation, including a repeated activation of the current amount.
                 onFocus={() => false}
                 onPress={(e: UiEvent) => { props.onChooseamount?.(e, a().id); return false; }}
               >
-                <Show when={a().id === props.amount}><View class={`absolute inset-x-sm bottom-0 h-indicator rounded-capsule bg-accent pointer-events-none ${packClass("Tab", "indicator")}`} /></Show>
+                <Show when={a().id === props.amount}><View class={`absolute inset-x-sm bottom-0 h-indicator ${packClass("IdlePurchases", "amount-indicator")} pointer-events-none ${packClass("Tab", "indicator")}`} /></Show>
                 <Text>{a().label ? a().label : a().id === 'max' ? t("idle.purchases.max") : t("idle.purchases.times", { count: a().id })}</Text>
               </SegmentedControlPrimitive.Item>
               )}
@@ -61,25 +61,25 @@ export function IdlePurchases(props: IdlePurchasesProps) {
         <Scroll class="@Layout.fill mask-scroll-y" contentClass={`w-full pt-0 pb-2 px-0 gap-1.5 ${packClass("List", "cascade")}`} label={props.title !== '' ? props.title : t("idle.purchases.name")}>
           <For each={props.upgrades}>
             {(u) => (
-            <View class={`group/row relative flex-row items-center text-fg transition duration-control py-1.5 px-2.5 gap-3 @max-reflow/purchases-body:flex-wrap ${packClass("Row", "frame")} ${packClass("List", "item")}`} label={u().name} data-locked={u().locked}>
+            <View class={`group/row relative flex-row items-center ${packClass("IdlePurchases", "row")} py-1.5 px-2.5 gap-3 @max-reflow/purchases-body:flex-wrap ${packClass("Row", "frame")} ${packClass("List", "item")}`} label={u().name} data-locked={u().locked}>
               <Show when={u().affordable && !u().maxed && !u().locked}>
-                <View class="absolute start-0 inset-y-xs w-indicator bg-accent" />
+                <View class={`absolute start-0 inset-y-xs w-indicator ${packClass("IdlePurchases", "affordable")}`} />
               </Show>
-              <View class={`justify-center items-center size-lg group-data-locked/row:opacity-dim @max-reflow/purchases-body:size-md ${packClass("Tile", "frame")}`}>
-                <Icon class="size-16/25 text-fg" name={u().locked ? 'lock' : u().icon} />
+              <View class={`justify-center items-center size-lg ${packClass("IdlePurchases", "tile")} @max-reflow/purchases-body:size-md ${packClass("Tile", "frame")}`}>
+                <Icon class={`size-16/25 ${packClass("IdlePurchases", "icon")}`} name={u().locked ? 'lock' : u().icon} />
               </View>
               <View class="@Layout.fill gap-0.5 @max-reflow/purchases-body:@Layout.fill">
                 <View class="flex-row items-center w-full gap-2">
-                  <Text class={`text-fg text-start whitespace-nowrap text-ellipsis text-base font-semibold overflow-hidden group-data-locked/row:text-fg-subtle`}>
+                  <Text class={`${packClass("IdlePurchases", "name")} text-start whitespace-nowrap text-ellipsis overflow-hidden`}>
                     {u().name}
                   </Text>
                   <Show when={u().level > 0}>
-                    <Badge tone="neutral" variant="soft" class="tabular-nums">
+                    <Badge tone="neutral" variant="soft" class={`${packClass("IdlePurchases", "level")}`}>
                       {t("idle.purchases.level", { level: formatNumber(u().level) })}
                     </Badge>
                   </Show>
                 </View>
-                <Text class={`text-caption text-fg-muted text-start group-data-locked/row:text-fg-subtle`}>
+                <Text class={`${packClass("IdlePurchases", "effect")} text-start`}>
                   {u().effect}
                 </Text>
               </View>
@@ -103,16 +103,16 @@ export function IdlePurchases(props: IdlePurchasesProps) {
                   <Button variant="primary" size="sm" class="min-w-action max-w-full py-1 px-2.5" disabled={!u().affordable || u().maxed || u().locked} label={u().cost ? t("idle.purchases.buyFor", { name: u().name, cost: u().cost }) : t("idle.purchases.buyNamed", { name: u().name })} onPress={(e) => props.onBuy?.(e, u().id)}>
                     <View class="items-center max-w-full gap-0">
                       <Show when={u().count}>
-                        <Text class="tabular-nums text-current whitespace-nowrap text-xs font-bold">
+                        <Text class={`${packClass("IdlePurchases", "count")} whitespace-nowrap`}>
                           {u().count}
                         </Text>
                       </Show>
                       <Show when={u().cost} fallback={
                           <Text>{t("idle.purchases.buy")}</Text>
                       }>
-                        <View class="flex-row items-center text-current max-w-full font-bold gap-0.5">
+                        <View class={`flex-row items-center ${packClass("IdlePurchases", "cost")} max-w-full gap-0.5`}>
                           <Icon class="size-icon-sm" name={u().costIcon} />
-                          <Text class="whitespace-nowrap text-ellipsis tabular-nums overflow-hidden">
+                          <Text class={`whitespace-nowrap text-ellipsis ${packClass("IdlePurchases", "cost-value")} overflow-hidden`}>
                             {u().cost}
                           </Text>
                         </View>

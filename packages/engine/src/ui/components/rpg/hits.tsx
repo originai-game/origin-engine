@@ -21,7 +21,7 @@ export function RpgHits(props: RpgHitsProps) {
       <View class={`group/dock-rpg-hits @container/rpg-hits @Layout.content flex-col items-start max-w-full pointer-events-none ${packClass("Hud", "text")} p-2 ${props.class ?? ""}`} role="log" label={t("rpg.hits.name")} data-compact={dock?.().compact}>
         <For each={props.hits ?? []} key={(h) => h.id}>
           {(h, i) => (
-          <View class={`group/hits flex-col items-start max-w-full @Layout.text animate-pop transition duration-fast exit:opacity-0 data-later:mt-8 data-later:opacity-soft data-third:ms-55 data-third:mt-0 data-third:opacity-quiet data-lead:ms-37.5 @max-reflow/rpg-hits:data-lead:ms-0 group-data-compact/dock-rpg-hits:data-lead:ms-0 @max-reflow/rpg-hits:data-later:hidden group-data-compact/dock-rpg-hits:data-later:hidden`}
+          <View class={`group/hits flex-col items-start max-w-full @Layout.text ${packClass("RpgHits", "hit")} data-later:mt-8 data-third:ms-55 data-third:mt-0 data-lead:ms-37.5 @max-reflow/rpg-hits:data-lead:ms-0 group-data-compact/dock-rpg-hits:data-lead:ms-0 @max-reflow/rpg-hits:data-later:hidden group-data-compact/dock-rpg-hits:data-later:hidden`}
             data-lead={i() === 0 && (props.hits ?? []).length > 1}
             data-later={i() >= 1}
             data-third={i() >= 2}
@@ -31,18 +31,18 @@ export function RpgHits(props: RpgHitsProps) {
             data-heal={h().kind === "heal"}
             data-miss={h().kind === "miss"}>
             <Show when={h().call}>
-              <Text class={`max-w-full @Layout.text text-sm font-semibold tracking-label uppercase text-gold whitespace-normal @max-reflow/rpg-hits:text-xs group-data-compact/dock-rpg-hits:text-xs @max-reflow/rpg-hits:tracking-normal group-data-compact/dock-rpg-hits:tracking-normal`}>
+              <Text class={`max-w-full @Layout.text ${packClass("RpgHits", "call")} whitespace-normal`}>
                 {h().call}
               </Text>
             </Show>
             <View class="flex-row items-baseline @Layout.text max-w-full gap-1">
               <Show when={h().kind !== "miss"}>
-                <Text data-critical={h().kind === "critical"} class={`font-display text-display-md leading-none font-bold tabular-nums whitespace-nowrap group-data-critical/hits:text-display-xl group-data-critical/hits:italic group-data-critical/hits:text-gold group-data-burn/hits:text-legendary group-data-heal/hits:text-success @max-reflow/rpg-hits:text-title group-data-compact/dock-rpg-hits:text-title @max-reflow/rpg-hits:data-critical:text-4xl group-data-compact/dock-rpg-hits:data-critical:text-4xl`}>
+                <Text data-critical={h().kind === "critical"} class={`${packClass("RpgHits", "amount")} whitespace-nowrap`}>
                   {h().kind === "heal" ? t("rpg.hits.heal", { amount: formatNumber(h().amount) }) : formatNumber(h().amount)}
                 </Text>
               </Show>
               <Show when={h().word}>
-                <Text class={`@Layout.text text-sm font-bold whitespace-nowrap overflow-hidden group-data-burn/hits:text-legendary group-data-miss/hits:text-title group-data-miss/hits:opacity-quiet`}>
+                <Text class={`@Layout.text ${packClass("RpgHits", "word")} whitespace-nowrap overflow-hidden`}>
                   {h().word}
                 </Text>
               </Show>

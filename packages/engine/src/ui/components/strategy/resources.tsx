@@ -1,7 +1,7 @@
 import { Badge } from "../../controls/badge";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Image, Show, t, Text, View } from "@origingame/engine/ui";
+import { For, Icon, Image, Show, t, Text, View, packClass } from "@origingame/engine/ui";
 import { HudCounter, HudDivider, HudLabel, HudPlate } from "../hud/hud-plate";
 import "./strategy.en.strings.ts";
 
@@ -33,29 +33,29 @@ export function StrategyResources(props: StrategyResourcesProps) {
         </Show>
         <View class={`group/res flex-row items-center gap-x-sm @Layout.text`} role="group" label={t("strategy.resources.value", { name: r().name, amount: r().amount })} data-warn={r().warn}>
           <Show when={r().icon} fallback={
-              <Icon class={` size-icon-lg text-fg group-data-warn/res:text-gold @max-reflow/strategy-resources:size-icon-sm group-data-compact/dock-strategy-resources:size-icon-sm`} name={r().glyph} />
+              <Icon class={`size-icon-lg ${packClass("StrategyResources", "icon")} @max-reflow/strategy-resources:size-icon-sm group-data-compact/dock-strategy-resources:size-icon-sm`} name={r().glyph} />
           }>
-            <Image class={` size-icon rounded-control @max-reflow/strategy-resources:size-icon-xs group-data-compact/dock-strategy-resources:size-icon-xs`} src={r().icon} />
+            <Image class={`size-icon ${packClass("StrategyResources", "image")} @max-reflow/strategy-resources:size-icon-xs group-data-compact/dock-strategy-resources:size-icon-xs`} src={r().icon} />
           </Show>
           <View class="flex-col @Layout.text">
             <View class="flex-row items-baseline gap-x-0.75 @Layout.text">
-              <HudCounter class="@Layout.text text-xl truncate group-data-warn/res:text-gold @max-reflow/strategy-resources:text-reading group-data-compact/dock-strategy-resources:text-reading">
+              <HudCounter class={`@Layout.text ${packClass("StrategyResources", "amount")} truncate`}>
                 {r().amount}
               </HudCounter>
               <Show when={r().cap}>
-                <Text class={` text-caption leading-tight font-bold tabular-nums whitespace-nowrap text-fg-muted @max-reflow/strategy-resources:text-xs group-data-compact/dock-strategy-resources:text-xs`}>
+                <Text class={`${packClass("StrategyResources", "cap")} whitespace-nowrap`}>
                   {t("strategy.resources.cap", { cap: r().cap })}
                 </Text>
               </Show>
             </View>
             <Show when={r().note} fallback={
                 <Show when={r().rate}>
-                  <Text class={`leading-tight text-xs font-semibold tabular-nums whitespace-nowrap text-fg-muted data-gain:text-success data-loss:text-danger data-note:text-gold @max-reflow/strategy-resources:text-xs group-data-compact/dock-strategy-resources:text-xs`} data-gain={r().trend === "gain"} data-loss={r().trend === "loss"} data-note={r().trend === "note"}>
+                  <Text class={`${packClass("StrategyResources", "rate")} whitespace-nowrap`} data-gain={r().trend === "gain"} data-loss={r().trend === "loss"} data-note={r().trend === "note"}>
                     {r().rate}
                   </Text>
                 </Show>
             }>
-              <Text class={`leading-tight text-xs font-semibold tabular-nums whitespace-nowrap text-gold @max-reflow/strategy-resources:text-xs group-data-compact/dock-strategy-resources:text-xs`}>
+              <Text class={`${packClass("StrategyResources", "note")} whitespace-nowrap`}>
                 {r().note}
               </Text>
             </Show>

@@ -55,23 +55,23 @@ export interface ShopConfirmProps {
 export function ShopConfirm(props: ShopConfirmProps) {
   const tier = () => rarityOf(props.rarity);
   return (
-    <View class={`@container/shop-confirm-body group/confirm @Layout.pane w-full max-w-pane-sm max-h-full gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.confirm.name")} busy={props.busy} onAction={{ back: (e) => props.onCancel?.(e) }}>
-      <View class="absolute start-lg end-3/10 top-0 h-line bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
-      <View class={`min-h-control border-b border-border-muted w-full items-start text-start py-1 px-4 gap-0.5`}>
-        <Text class={`font-display text-xs font-semibold leading-tight tracking-kicker uppercase text-fg-subtle`}>
+    <View class={`@container/shop-confirm-body group/confirm @Layout.pane w-full max-w-pane-sm max-h-full gap-2 ${packClass("ShopConfirm", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.confirm.name")} busy={props.busy} onAction={{ back: (e) => props.onCancel?.(e) }}>
+      <View class={`absolute start-lg end-3/10 top-0 h-line ${packClass("ShopConfirm", "sheen")} pointer-events-none`} />
+      <View class={`min-h-control ${packClass("ShopConfirm", "header")} w-full items-start text-start py-1 px-4 gap-0.5`}>
+        <Text class={`${packClass("ShopConfirm", "title")}`}>
           {props.title !== '' ? props.title : t("general.confirm.name")}
         </Text>
-        <Text class={`text-fg text-xl font-bold line-clamp-3 overflow-hidden`}>
+        <Text class={`${packClass("ShopConfirm", "name")} line-clamp-3 overflow-hidden`}>
           {props.name}
         </Text>
       </View>
       <Scroll class="w-full mask-scroll-y" contentClass="gap-3">
         <View class="flex-row items-center w-full gap-3">
           <View class={`relative justify-center items-center gap-2 size-art @max-reflow/shop-confirm-body:size-xl overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
-            <Icon class="relative size-37/50 text-fg" name={props.icon} />
+            <Icon class={`relative size-37/50 ${packClass("ShopConfirm", "icon")}`} name={props.icon} />
           </View>
           <Show when={props.detail}>
-            <Text class={`@Layout.fill text-fg-muted`}>
+            <Text class={`@Layout.fill ${packClass("ShopConfirm", "detail")}`}>
               {props.detail}
             </Text>
           </Show>
@@ -79,19 +79,19 @@ export function ShopConfirm(props: ShopConfirmProps) {
         <View class={`w-full py-1 px-2.5 ${packClass("Well", "frame")}`} label={t("general.confirm.cost")}>
           <For each={props.prices}>
             {(p, i) => (
-            <View class="group/entry w-full py-1 gap-1 data-later:border-t data-later:border-material-control-hover" data-later={i() >= 1} data-short={p().short}>
+            <View class={`group/entry w-full py-1 gap-1 ${packClass("ShopConfirm", "price-row")}`} data-later={i() >= 1} data-short={p().short}>
               <View class="flex-row items-center gap-y-0.5 gap-x-3 w-full flex-wrap">
-                <Text class={`@Layout.fill font-semibold text-xs leading-4.5 text-fg-subtle tracking-kicker uppercase`}>
+                <Text class={`@Layout.fill ${packClass("ShopConfirm", "price-label")}`}>
                   {t("general.shop.price")}
                 </Text>
-                <View class={`flex-row items-center max-w-full ms-auto text-2xl text-fg gap-0.5 group-data-short/entry:text-danger`}>
+                <View class={`flex-row items-center max-w-full ms-auto ${packClass("ShopConfirm", "price")} gap-0.5`}>
                   <Icon class="size-icon" name={p().icon} />
                   <Show when={p().was}>
-                    <Text class={`line-through text-fg-muted me-1 whitespace-nowrap text-reading font-semibold `}>
+                    <Text class={`${packClass("ShopConfirm", "was")} me-1 whitespace-nowrap`}>
                       {p().was}
                     </Text>
                   </Show>
-                  <Text class={`tabular-nums text-fg font-bold whitespace-nowrap `} label={p().was ? t("general.shop.amountWas", { amount: p().amount, currency: p().label, was: p().was }) : t("general.shop.amount", { amount: p().amount, currency: p().label })}>
+                  <Text class={`${packClass("ShopConfirm", "amount")} whitespace-nowrap`} label={p().was ? t("general.shop.amountWas", { amount: p().amount, currency: p().label, was: p().was }) : t("general.shop.amount", { amount: p().amount, currency: p().label })}>
                     {p().amount}
                   </Text>
                 </View>
@@ -99,19 +99,19 @@ export function ShopConfirm(props: ShopConfirmProps) {
               <Show when={p().short} fallback={
                   <Show when={p().after}>
                     <View class={`flex-row items-center gap-y-0.5 gap-x-3 w-full flex-wrap`} label={t("general.confirm.afterSaid", { currency: p().label, after: p().after })}>
-                      <Text class={`@Layout.fill font-semibold text-xs leading-4.5 text-fg-subtle tracking-kicker uppercase`}>
+                      <Text class={`@Layout.fill ${packClass("ShopConfirm", "balance-label")}`}>
                         {t("general.confirm.balance")}
                       </Text>
-                      <Text class="font-bold tabular-nums max-w-full ms-auto text-end">{p().after}</Text>
+                      <Text class={`${packClass("ShopConfirm", "balance")} max-w-full ms-auto text-end`}>{p().after}</Text>
                     </View>
                   </Show>
               }>
                 <View class={`flex-row items-center gap-y-0.5 gap-x-3 w-full flex-wrap`} label={p().missing ? t("general.confirm.missingSaid", { amount: p().missing, currency: p().label }) : t("general.confirm.shortOf", { currency: p().label })}>
-                  <Text class="@Layout.fill text-xs font-semibold tracking-kicker uppercase text-danger">
+                  <Text class={`@Layout.fill ${packClass("ShopConfirm", "short-label")}`}>
                     {t("general.confirm.shortOf", { currency: p().label })}
                   </Text>
                   <Show when={p().missing}>
-                    <Text class="font-bold tabular-nums max-w-full ms-auto text-end text-danger">
+                    <Text class={`${packClass("ShopConfirm", "missing")} max-w-full ms-auto text-end`}>
                       {t("general.confirm.missing", { amount: p().missing })}
                     </Text>
                   </Show>
@@ -123,13 +123,13 @@ export function ShopConfirm(props: ShopConfirmProps) {
         </View>
       </Scroll>
       <Show when={props.error}>
-        <Text class={`w-full rounded-control bg-danger text-danger-fg inset-shadow-bar inset-shadow-danger py-1 px-2`} role="alert" sound="error">
+        <Text class={`w-full ${packClass("ShopConfirm", "error")} py-1 px-2`} role="alert" sound="error">
           {props.error}
         </Text>
       </Show>
       <View class={`w-full gap-1`}>
         <Show when={!props.canBuy && !props.busy && props.reason}>
-          <Text class={`text-danger`} role="status">{props.reason}</Text>
+          <Text class={`${packClass("ShopConfirm", "reason")}`} role="status">{props.reason}</Text>
         </Show>
         <View class="flex-row items-center w-full gap-1">
           <Button size="lg" class="@Layout.action gap-1" label={t("general.confirm.cancel")} onPress={(e) => props.onCancel?.(e)}>

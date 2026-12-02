@@ -31,7 +31,7 @@ export function Spinner(props: SpinnerProps) {
       busy={true}
       label={props.name || t("component.spinner.name")}
     >
-      <View class={`size-full rounded-capsule border-regular border-border border-t-accent animate-spin ${packClass("Spinner", "ring", size())}`} />
+      <View class={`size-full ${packClass("Spinner", "arc")} ${packClass("Spinner", "ring", size())}`} />
     </View>
   );
 }

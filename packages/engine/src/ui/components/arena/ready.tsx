@@ -45,7 +45,7 @@ export interface ArenaReadyProps {
  * list's foot is dropped.
  */
 const CARD = `w-full max-h-full ${packClass("Panel", "frame")}`;
-const BUTTON = "@Layout.action max-w-full flex-row flex-wrap items-center justify-center gap-x-1 text-caption font-bold tracking-label uppercase disabled:opacity-dim";
+const BUTTON = `@Layout.action max-w-full flex-row flex-wrap items-center justify-center gap-x-1 ${packClass("ArenaReady", "button")}`;
 
 /**
  * A ready check: the players asked and their answers, the time left as the
@@ -56,17 +56,17 @@ export function ArenaReady(props: ArenaReadyProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("ready.title");
   const canAct = () => (props.canRespond ?? true) && !props.closed && !props.loading && (props.players ?? []).length > 0;
   return (
-    <View class={`@container/ready-body @Layout.pane max-w-full flex-col gap-y-2 text-fg ${CARD} ${props.class ?? ""}`} label={heading()} busy={props.loading}>
-      <Text class="text-title @max-reflow/ready-body:text-base leading-tight font-bold uppercase tracking-sm text-fg text-center">{heading()}</Text>
+    <View class={`@container/ready-body @Layout.pane max-w-full flex-col gap-y-2 ${packClass("ArenaReady", "root")} ${CARD} ${props.class ?? ""}`} label={heading()} busy={props.loading}>
+      <Text class={`${packClass("ArenaReady", "heading")} text-center`}>{heading()}</Text>
       <Show when={(props.detail ?? "") != ""}>
-        <Text class="text-caption font-semibold text-fg-muted text-center">{props.detail}</Text>
+        <Text class={`${packClass("ArenaReady", "detail")} text-center`}>{props.detail}</Text>
       </Show>
       <Show when={props.closed} fallback={
         <Show when={(props.timeText ?? "") != ""}>
-          <Text class="text-7xl @max-reflow/ready-body:text-4xl leading-none font-bold tabular-nums text-gold text-center">{props.timeText}</Text>
+          <Text class={`${packClass("ArenaReady", "time")} text-center`}>{props.timeText}</Text>
         </Show>
       }>
-        <Text class="text-caption font-bold tracking-label uppercase text-fg-muted text-center" role="status">{t("ready.closed")}</Text>
+        <Text class={`${packClass("ArenaReady", "closed")} text-center`} role="status">{t("ready.closed")}</Text>
       </Show>
       <Show when={props.loading} fallback={
         <Show when={(props.players ?? []).length}>
@@ -75,14 +75,14 @@ export function ArenaReady(props: ArenaReadyProps) {
               <For each={props.players ?? []} key={(p) => p.id}>
                 {(p) => (
                   <View
-                    class={`group/readyrow flex-row flex-wrap items-center justify-between gap-x-2 min-h-control-sm py-1 px-3 ${packClass("Row", "frame")} data-ready:border-l-thick data-ready:border-success data-declined:border-l-thick data-declined:border-danger`}
+                    class={`group/readyrow flex-row flex-wrap items-center justify-between gap-x-2 min-h-control-sm py-1 px-3 ${packClass("Row", "frame")} ${packClass("ArenaReady", "row")}`}
                     role="listitem"
                     data-ready={p().state == "ready"}
                     data-declined={p().state == "declined"}
                   >
-                    <Text class={`@Layout.viewport w-xl text-reading font-semibold text-fg data-offline:text-fg-muted`} data-offline={p().state == "offline"}>{p().name}</Text>
+                    <Text class={`@Layout.viewport w-xl ${packClass("ArenaReady", "name")}`} data-offline={p().state == "offline"}>{p().name}</Text>
                     <Text
-                      class={`ml-auto text-caption leading-snug font-bold tracking-label uppercase text-fg-muted text-center data-ready:text-success data-declined:text-danger`}
+                      class={`ml-auto ${packClass("ArenaReady", "state")} text-center`}
                       data-ready={p().state == "ready"}
                       data-declined={p().state == "declined"}
                     >
@@ -95,10 +95,10 @@ export function ArenaReady(props: ArenaReadyProps) {
           </Scroll>
         </Show>
       }>
-        <Text class="text-caption font-semibold text-fg-muted text-center" role="status">{t("ready.loading")}</Text>
+        <Text class={`${packClass("ArenaReady", "note")} text-center`} role="status">{t("ready.loading")}</Text>
       </Show>
       <Show when={!props.loading && (props.players ?? []).length == 0}>
-        <Text class="text-caption font-semibold text-fg-muted text-center" role="status">{t("ready.empty")}</Text>
+        <Text class={`${packClass("ArenaReady", "note")} text-center`} role="status">{t("ready.empty")}</Text>
       </Show>
       <Toolbar class="@Layout.content flex-row flex-wrap gap-x-1 gap-y-1" label={heading()}>
         <Button variant="primary"

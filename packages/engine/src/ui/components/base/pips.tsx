@@ -46,7 +46,7 @@ export function Pips(props: PipsProps) {
   const showLabel = () => props.label !== undefined || (props.items !== undefined || props.max === undefined);
   return (
     <View
-      class={`@Layout.content group/pips flex-row flex-wrap items-center text-fg max-w-full p-0 gap-2 disabled:text-fg-subtle ${props.class ?? ""}`}
+      class={`@Layout.content group/pips flex-row flex-wrap items-center ${packClass("Pips", "root")} max-w-full p-0 gap-2 ${props.class ?? ""}`}
       role="group"
       label={props.label || t("base.pips.resource")}
       busy={props.loading ?? false}
@@ -65,7 +65,7 @@ export function Pips(props: PipsProps) {
             <Show
               when={units().length > 0}
               fallback={
-                <View class="text-caption text-fg-muted">
+                <View class={packClass("Pips", "empty")}>
                   <Text>{t("base.pips.empty")}</Text>
                 </View>
               }
@@ -87,7 +87,7 @@ export function Pips(props: PipsProps) {
                         class={`absolute inset-y-0 start-0 overflow-hidden ${FILL[props.tone ?? ""] ?? packClass("Pips", "fill")}`}
                         style={{ width: `${Math.min(Math.max(item().value, 0), 1) * 100}%` }}
                       >
-                        <Icon class="aspect-square h-full group-data-off/pips:text-fg-muted" name={props.icon ?? "heart"} />
+                        <Icon class={`aspect-square h-full ${packClass("Pips", "icon")}`} name={props.icon ?? "heart"} />
                       </View>
                     </View>
                   )}
@@ -95,8 +95,8 @@ export function Pips(props: PipsProps) {
               </View>
             </Show>
             <Show when={props.disabled ?? false}>
-              <View class="text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control py-0 px-2 rounded-capsule">
-                <Text class="tabular-nums">{t("base.pips.disabled")}</Text>
+              <View class={`${packClass("Pips", "disabled")} py-0 px-2`}>
+                <Text class={packClass("Pips", "disabled-text")}>{t("base.pips.disabled")}</Text>
               </View>
             </Show>
           </>
@@ -104,7 +104,7 @@ export function Pips(props: PipsProps) {
       >
         <View class="flex-row items-center gap-1">
           <Spinner size="sm" name={t("base.pips.loading")} />
-          <View class="text-caption text-fg-muted" role="status">
+          <View class={packClass("Pips", "loading")} role="status">
             <Text>{t("base.pips.loading")}</Text>
           </View>
         </View>

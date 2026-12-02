@@ -33,40 +33,40 @@ export interface CurrencyProps {
  */
 export function Currency(props: CurrencyProps) {
   return (
-    <View class={`@Layout.content flex-row items-center w-fit max-w-full gap-2 disabled:text-fg-subtle ${packClass("Plate", "frame", "tight")} ${props.class ?? ""}`} label={props.name || t("currency.name")} busy={props.loading} disabled={props.unavailable} data-full={props.full} data-unavailable={props.unavailable}>
+    <View class={`@Layout.content flex-row items-center w-fit max-w-full gap-2 ${packClass("Currency", "root")} ${packClass("Plate", "frame", "tight")} ${props.class ?? ""}`} label={props.name || t("currency.name")} busy={props.loading} disabled={props.unavailable} data-full={props.full} data-unavailable={props.unavailable}>
       <Show when={props.icon}>
-        <View class={`bg-tile shadow-sunk justify-center items-center gap-2 size-md rounded-control`}>
+        <View class={`${packClass("Currency", "icon-well")} justify-center items-center gap-2 size-md`}>
           <Icon class={`size-icon-lg`} name={props.icon} />
         </View>
       </Show>
       <View class="min-w-0 @Layout.viewport gap-0">
-        <View class={`text-caption text-fg-muted`}>
+        <View class={`${packClass("Currency", "name")}`}>
           <Text>{props.name || t("currency.name")}</Text>
         </View>
         <Show when={props.loading} fallback={
             <Show when={props.unavailable} fallback={
                 <View class="flex-row flex-wrap items-baseline gap-1">
-                  <View class={`text-lg font-bold text-fg `}>
-                    <Text class={`tabular-nums ${packClass("Count", "roll")}`}>{props.valueText || formatCompact(props.amount)}</Text>
+                  <View class={`${packClass("Currency", "amount")}`}>
+                    <Text class={`${packClass("Currency", "amount-value")} ${packClass("Count", "roll")}`}>{props.valueText || formatCompact(props.amount)}</Text>
                   </View>
                   <Show when={props.limit}>
-                    <View class={`text-caption text-fg-muted `}>
+                    <View class={`${packClass("Currency", "capacity")}`}>
                       <Text>{t("currency.capacity", { limit: props.limit })}</Text>
                     </View>
                   </Show>
                   <Show when={props.full}>
-                    <View class={`bg-warn text-warn-fg font-bold text-caption py-0.5 px-2 rounded-capsule animate-pop `}>
+                    <View class={`${packClass("Currency", "full")} py-0.5 px-2`}>
                       <Text>{t("currency.full")}</Text>
                     </View>
                   </Show>
                   <Show when={props.rate}>
-                    <View class={`text-caption bg-raised-lo inset-ring-hairline inset-ring-border text-fg transition duration-control py-0 px-2 rounded-control `}>
-                      <Text class="tabular-nums">{props.rate}</Text>
+                    <View class={`${packClass("Currency", "rate")} py-0 px-2`}>
+                      <Text class={packClass("Currency", "rate-value")}>{props.rate}</Text>
                     </View>
                   </Show>
                 </View>
             }>
-              <View class={`font-semibold text-lg text-fg-muted`} role="status">
+              <View class={`${packClass("Currency", "status")}`} role="status">
                 <Text>{t("currency.unavailable")}</Text>
               </View>
             </Show>
@@ -75,7 +75,7 @@ export function Currency(props: CurrencyProps) {
             <View class={``}>
               <Spinner size="sm" name={t("currency.loading")} />
             </View>
-            <View class={`font-semibold text-lg text-fg-muted `} role="status">
+            <View class={`${packClass("Currency", "status")}`} role="status">
               <Text>{t("currency.loading")}</Text>
             </View>
           </View>

@@ -46,7 +46,7 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
       busy={props.status === "loading"}
     >
       <View class={`flex-row @Layout.pane w-full`}>
-        <Text class={`text-display-lg @max-reflow/song-select-body:text-title leading-tight font-bold tracking-label uppercase @Layout.text whitespace-nowrap text-ellipsis overflow-hidden text-fg`}>
+        <Text class={`${packClass("RhythmSongSelect", "title")} @Layout.text whitespace-nowrap text-ellipsis overflow-hidden`}>
           {props.title !== "" ? props.title : t("rhythm.songs.title")}
         </Text>
       </View>
@@ -71,23 +71,23 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                         onPress={(e) => props.onChoose?.(e, s().id)}
                         onAction={{ details: (e) => props.onPreview?.(e, s().id) }}
                         data-selected={s().id === props.selected}
-                        class={`group/song transition duration-control self-stretch @Layout.text min-h-control py-1.5 ps-1.5 pe-3 hover:bg-surface-hover data-selected:ms-4 @max-reflow/song-select-body:data-selected:ms-0 data-selected:py-2 ${s().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
+                        class={`group/song ${packClass("RhythmSongSelect", "item")} self-stretch @Layout.text min-h-control py-1.5 ps-1.5 pe-3 data-selected:ms-4 @max-reflow/song-select-body:data-selected:ms-0 data-selected:py-2 ${s().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
                       >
                         <View class={`flex-row items-center gap-4 w-full @Layout.text`}>
-                          <View class={`@Layout.content size-lg group-data-selected/song:size-xl overflow-hidden ${packClass("Tile", "frame")} ${s().locked ? "opacity-dim" : ""}`}>
+                          <View class={`@Layout.content size-lg group-data-selected/song:size-xl overflow-hidden ${packClass("Tile", "frame")} ${s().locked ? packClass("RhythmSongSelect", "cover-locked") : ""}`}>
                             <Show when={s().jacket} fallback={
                               <View class={`size-full flex-row items-center justify-center`}>
-                                <Icon class={`size-11/25 text-hud-accent-ink`} name="music" />
+                                <Icon class={`size-11/25 ${packClass("RhythmSongSelect", "icon")}`} name="music" />
                               </View>
                             }>
                               <Image class={`size-full object-cover`} src={s().jacket} />
                             </Show>
                           </View>
                           <View class={`flex-col items-start gap-0.5 @Layout.viewport`}>
-                            <Text class={`max-w-full text-start text-xl @max-reflow/song-select-body:text-base leading-tight font-semibold whitespace-nowrap text-ellipsis overflow-hidden ${s().locked ? "text-fg-muted" : "text-fg"} group-data-selected/song:text-3xl @max-reflow/song-select-body:group-data-selected/song:text-base group-data-selected/song:font-bold`}>
+                            <Text class={`max-w-full text-start whitespace-nowrap text-ellipsis overflow-hidden ${packClass("RhythmSongSelect", "name", s().locked ? "locked" : "open")}`}>
                               {s().title}
                             </Text>
-                            <Text class={`max-w-full text-start text-caption whitespace-nowrap text-ellipsis overflow-hidden text-fg-muted`}>
+                            <Text class={`max-w-full text-start ${packClass("RhythmSongSelect", "artist")} whitespace-nowrap text-ellipsis overflow-hidden`}>
                               {s().artist}
                             </Text>
                             <Show when={s().id === props.selected || s().id === props.previewing || s().fresh || s().cleared || s().locked}>
@@ -98,9 +98,9 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                                 <Show when={s().id === props.previewing}>
                                   <Badge tone="accent" variant="soft" class="gap-1">
                                     <View class={`flex-row items-end gap-0.5 h-icon-xxs`}>
-                                      <View class={`w-indicator h-3/5 bg-current animate-pulse`} />
-                                      <View class={`w-indicator h-full bg-current animate-pulse`} />
-                                      <View class={`w-indicator h-2/5 bg-current animate-pulse`} />
+                                      <View class={`w-indicator h-3/5 ${packClass("RhythmSongSelect", "playing-bar")}`} />
+                                      <View class={`w-indicator h-full ${packClass("RhythmSongSelect", "playing-bar")}`} />
+                                      <View class={`w-indicator h-2/5 ${packClass("RhythmSongSelect", "playing-bar")}`} />
                                     </View>
                                     <Text class="whitespace-nowrap">{t("rhythm.songs.previewing")}</Text>
                                   </Badge>
@@ -120,7 +120,7 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                               </View>
                             </Show>
                           </View>
-                          <Text class={`text-title @max-reflow/song-select-body:text-base leading-none font-bold tabular-nums whitespace-nowrap ${s().locked ? "text-fg-muted" : "text-fg"}`}>
+                          <Text class={`whitespace-nowrap ${packClass("RhythmSongSelect", "level", s().locked ? "locked" : "open")}`}>
                             {t("rhythm.songs.bpm", { bpm: s().bpm })}
                           </Text>
                         </View>
@@ -143,16 +143,16 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                       class={`group/detail @Layout.pane @max-reflow/song-select-body:@Layout.content @max-reflow/song-select-body:w-full ${packClass("Panel", "frame", "flush")}`}
                     >
                       <View class={`flex-row items-start gap-4 w-full @Layout.text @max-reflow/song-select-body:items-center`}>
-                        <View class={`@Layout.content w-21/50 max-w-sm @max-reflow/song-select-body:w-xxl @max-reflow/song-select-body:max-w-none aspect-square rounded-sheet bg-linear-to-b from-sheen to-hud-accent shadow-glow p-0.75 group-data-locked/detail:from-rim-strong group-data-locked/detail:via-rim group-data-locked/detail:to-rim-soft group-data-locked/detail:shadow-none`}>
-                          <View class={`relative size-full rounded-panel bg-glass`}>
+                        <View class={`@Layout.content w-21/50 max-w-sm @max-reflow/song-select-body:w-xxl @max-reflow/song-select-body:max-w-none aspect-square ${packClass("RhythmSongSelect", "jacket-frame")} p-0.75`}>
+                          <View class={`relative size-full ${packClass("RhythmSongSelect", "jacket")}`}>
                             <Show when={s().jacket} fallback={
                               <View class={`absolute inset-0 flex-row items-center justify-center`}>
-                                <Icon class={`size-11/25 text-hud-accent-ink`} name="music" />
+                                <Icon class={`size-11/25 ${packClass("RhythmSongSelect", "icon")}`} name="music" />
                               </View>
                             }>
-                              <Image class={`size-full rounded-panel object-cover`} src={s().jacket} />
+                              <Image class={`size-full ${packClass("RhythmSongSelect", "jacket-art")} object-cover`} src={s().jacket} />
                             </Show>
-                            <View class={`absolute inset-0 rounded-panel bg-shade-deep opacity-0 group-data-locked/detail:opacity-100`} />
+                            <View class={`absolute inset-0 ${packClass("RhythmSongSelect", "jacket-shade")}`} />
                           </View>
                         </View>
                         <View class={`flex-col items-start gap-1 @Layout.viewport`}>
@@ -169,20 +169,20 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                               </Show>
                             </View>
                           </Show>
-                          <Text class={`w-full text-start text-display-xl @max-reflow/song-select-body:text-title leading-tight font-bold line-clamp-2 text-fg`}>
+                          <Text class={`w-full text-start ${packClass("RhythmSongSelect", "detail-title")} line-clamp-2`}>
                             {s().title}
                           </Text>
-                          <Text class={`w-full text-start text-base @max-reflow/song-select-body:text-caption whitespace-nowrap text-ellipsis overflow-hidden text-fg-muted`}>
+                          <Text class={`w-full text-start ${packClass("RhythmSongSelect", "detail-artist")} whitespace-nowrap text-ellipsis overflow-hidden`}>
                             {s().artist}
                           </Text>
                           <View class={`flex flex-row flex-wrap gap-2 py-1 items-stretch max-w-full @max-reflow/song-select-body:flex-nowrap @max-reflow/song-select-body:items-center @max-reflow/song-select-body:py-0`}>
                             <View class={`flex-col items-start gap-0 @Layout.text @max-reflow/song-select-body:@Layout.pane @max-reflow/song-select-body:flex-row @max-reflow/song-select-body:items-baseline @max-reflow/song-select-body:gap-1 ${packClass("Plate", "frame", "tight")}`}>
-                              <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted @max-reflow/song-select-body:hidden`}>{t("rhythm.songs.bpmLabel")}</Text>
-                              <Text class={`text-display-md @max-reflow/song-select-body:text-base leading-flat font-bold tabular-nums whitespace-nowrap`}>{s().bpm}</Text>
+                              <Text class={`${packClass("RhythmSongSelect", "fact-label")} whitespace-nowrap @max-reflow/song-select-body:hidden`}>{t("rhythm.songs.bpmLabel")}</Text>
+                              <Text class={`${packClass("RhythmSongSelect", "fact")} whitespace-nowrap`}>{s().bpm}</Text>
                             </View>
                             <View class={`flex-col items-start gap-0 @Layout.text @max-reflow/song-select-body:@Layout.pane @max-reflow/song-select-body:flex-row @max-reflow/song-select-body:items-baseline @max-reflow/song-select-body:gap-1 ${packClass("Plate", "frame", "tight")}`}>
-                              <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted @max-reflow/song-select-body:hidden`}>{t("rhythm.songs.lengthLabel")}</Text>
-                              <Text class={`text-display-md @max-reflow/song-select-body:text-base leading-flat font-bold tabular-nums whitespace-nowrap`}>{s().length}</Text>
+                              <Text class={`${packClass("RhythmSongSelect", "fact-label")} whitespace-nowrap @max-reflow/song-select-body:hidden`}>{t("rhythm.songs.lengthLabel")}</Text>
+                              <Text class={`${packClass("RhythmSongSelect", "fact")} whitespace-nowrap`}>{s().length}</Text>
                             </View>
                             <Button variant={s().id === props.previewing ? "primary" : "neutral"}
                               label={s().id === props.previewing ? t("rhythm.songs.previewing") : t("rhythm.songs.preview")}
@@ -190,17 +190,17 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
                               disabled={s().locked}
                               onPress={(e) => props.onPreview?.(e, s().id)}
                               onAction={{ details: (e) => props.onPreview?.(e, s().id) }}
-                              class="min-w-action max-w-full @max-reflow/song-select-body:@Layout.text flex-row flex-wrap items-center justify-center gap-1 disabled:opacity-dim"
+                              class={`min-w-action max-w-full @max-reflow/song-select-body:@Layout.text flex-row flex-wrap items-center justify-center gap-1 ${packClass("RhythmSongSelect", "preview")}`}
                             >
-                              <Text class={`@Layout.content pointer-coarse:hidden text-title leading-none`} glyph="details" />
+                              <Text class={`@Layout.content pointer-coarse:hidden ${packClass("RhythmSongSelect", "preview-glyph")}`} glyph="details" />
                               <Show when={s().id === props.previewing}>
                                 <View class={` flex-row items-end gap-0.5 h-icon-xxs @max-reflow/song-select-body:hidden`}>
-                                  <View class={`w-indicator h-3/5 bg-current animate-pulse`} />
-                                  <View class={`w-indicator h-full bg-current animate-pulse`} />
-                                  <View class={`w-indicator h-2/5 bg-current animate-pulse`} />
+                                  <View class={`w-indicator h-3/5 ${packClass("RhythmSongSelect", "playing-bar")}`} />
+                                  <View class={`w-indicator h-full ${packClass("RhythmSongSelect", "playing-bar")}`} />
+                                  <View class={`w-indicator h-2/5 ${packClass("RhythmSongSelect", "playing-bar")}`} />
                                 </View>
                               </Show>
-                              <Text class={`@Layout.content text-caption font-bold tracking-label uppercase whitespace-nowrap`}>
+                              <Text class={`@Layout.content ${packClass("RhythmSongSelect", "preview-label")} whitespace-nowrap`}>
                                 {s().id === props.previewing ? t("rhythm.songs.previewing") : t("rhythm.songs.preview")}
                               </Text>
                             </Button>
@@ -222,7 +222,7 @@ export function RhythmSongSelect(props: RhythmSongSelectProps) {
           <View role="status" class={`flex-col items-center justify-center @Layout.viewport`}>
             <View class={`flex-col items-center gap-1 ${packClass("Plate", "frame")}`}>
               <Spinner name={t("rhythm.songs.loading")} />
-              <Text class={`text-base text-center`}>{t("rhythm.songs.loading")}</Text>
+              <Text class={`${packClass("RhythmSongSelect", "loading")} text-center`}>{t("rhythm.songs.loading")}</Text>
             </View>
           </View>
         </Show>

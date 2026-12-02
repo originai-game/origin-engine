@@ -1,4 +1,4 @@
-import { For, Show, Text, View } from "@origingame/engine/ui";
+import { For, Show, Text, View, packClass } from "@origingame/engine/ui";
 
 export interface KeyValuesProps {
   class?: string | undefined;
@@ -12,19 +12,19 @@ export interface KeyValuesProps {
  */
 export function KeyValues(props: KeyValuesProps) {
   return (
-    <View class={`@container/key-values text-fg w-full disabled:text-fg-subtle ${props.class ?? ""}`}>
+    <View class={`@container/key-values ${packClass("KeyValues", "root")} w-full ${props.class ?? ""}`}>
       <For each={props.rows}>
         {(r) => (
-          <View class="flex-row flex-wrap text-fg transition duration-control items-center min-h-row border-b border-border py-xs px-0 gap-sm rounded-control hover:bg-surface-hover">
-            <Text class="tracking-xs text-fg-muted @Layout.fill @max-md/key-values:w-full @max-md/key-values:@Layout.pane whitespace-normal">
+          <View class={`flex-row flex-wrap ${packClass("KeyValues", "row")} items-center min-h-row py-xs px-0 gap-sm`}>
+            <Text class={`${packClass("KeyValues", "key")} @Layout.fill @max-md/key-values:w-full @max-md/key-values:@Layout.pane whitespace-normal`}>
               {r().key}
             </Text>
-            <Text class="tabular-nums text-fg font-semibold">
+            <Text class={packClass("KeyValues", "value")}>
               {r().value}
             </Text>
             <Show when={Boolean(r().delta)}>
               <Text
-                class="min-w-icon-xxl text-end tabular-nums text-fg-muted data-up:text-success data-down:text-danger"
+                class={`min-w-icon-xxl text-end ${packClass("KeyValues", "delta")}`}
                 data-up={r().delta[0] === "+"}
                 data-down={r().delta[0] === "-" || r().delta[0] === "−"}
               >

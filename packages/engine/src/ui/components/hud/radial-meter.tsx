@@ -46,7 +46,7 @@ export function RadialMeter(props: RadialMeterProps) {
   const wheels = () => Math.min(Math.max(props.wheels ?? 1, 1), 3);
   return (
     <View
-      class={`relative max-w-full pointer-events-none data-gone:opacity-0 ${packClass("Radial", "box")} ${props.class ?? ""}`}
+      class={`relative max-w-full pointer-events-none ${packClass("RadialMeter", "root")} ${packClass("Radial", "box")} ${props.class ?? ""}`}
       data-gone={props.hidden === true}
       data-exhausted={props.exhausted === true}
       role="meter"

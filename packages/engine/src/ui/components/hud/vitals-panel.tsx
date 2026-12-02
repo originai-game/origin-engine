@@ -44,33 +44,33 @@ export function VitalsPanel(props: VitalsPanelProps) {
   const barClass = () => `${packClass("Vitals", "bar")} ${packClass("Vitals", "bar", props.appearance)}`;
   return (
     <View
-      class={`@container/vitals group/vitals relative w-full @Layout.text text-fg data-down:opacity-dim ${packClass("Vitals", "frame")} ${packClass("Vitals", "frame", props.appearance)} ${props.class ?? ""}`}
+      class={`@container/vitals group/vitals relative w-full @Layout.text ${packClass("VitalsPanel", "root")} ${packClass("Vitals", "frame")} ${packClass("Vitals", "frame", props.appearance)} ${props.class ?? ""}`}
       role="group" label={props.label} data-compact={compact()} data-down={props.down} data-low={props.low}
     >
       <HudPlate variant="emblem" accent={props.low ? "glow" : "none"} tone="danger" compact={compact()} class="w-full gap-x-2.5 group-data-compact/vitals:gap-x-2">
         <View class={`relative @Layout.content size-portrait @max-sm/vitals:size-control-sm group-data-compact/vitals:size-control-sm ${packClass("Vitals", "portrait")} ${packClass("Vitals", "portrait", props.appearance)}`}>
-          <View class={`size-full overflow-hidden items-center justify-center bg-tile ${packClass("Vitals", "face")} ${packClass("Vitals", "face", props.appearance)}`}>
-            <Show when={(props.portrait ?? 0) !== 0} fallback={<Icon class="size-1/2 text-fg-muted" name="person" />}>
+          <View class={`size-full overflow-hidden items-center justify-center ${packClass("VitalsPanel", "portrait")} ${packClass("Vitals", "face")} ${packClass("Vitals", "face", props.appearance)}`}>
+            <Show when={(props.portrait ?? 0) !== 0} fallback={<Icon class={`size-1/2 ${packClass("VitalsPanel", "portrait-icon")}`} name="person" />}>
               <Image class="size-full object-cover object-top" src={props.portrait ?? 0} />
             </Show>
           </View>
           <Show when={props.appearance === "rpg" && props.levelText}>
-            <Text class={`absolute start-0 bottom-0 text-caption font-bold tabular-nums ${packClass("Chip", "frame")} rounded-capsule`}>{props.levelText}</Text>
+            <Text class={`absolute start-0 bottom-0 ${packClass("VitalsPanel", "level")} ${packClass("Chip", "frame")} ${packClass("VitalsPanel", "level-shape")}`}>{props.levelText}</Text>
           </Show>
         </View>
         <View class="@Layout.fill flex-col gap-1">
           <Show when={(props.name && (!compact() || props.appearance === "shooter")) || props.healthSummary || (props.appearance === "shooter" && props.levelText)}>
             <View class="flex-row flex-wrap items-baseline gap-x-2">
               <Show when={props.name && (!compact() || props.appearance === "shooter")}>
-                <Text class={`@Layout.text text-sm font-bold uppercase tracking-label truncate ${packClass("Vitals", "name")}`}>{props.name}</Text>
+                <Text class={`@Layout.text ${packClass("VitalsPanel", "name")} truncate ${packClass("Vitals", "name")}`}>{props.name}</Text>
               </Show>
               <Show when={props.appearance === "shooter" && props.levelText}>
                 <HudLabel class="@Layout.content">{props.levelText}</HudLabel>
               </Show>
               <Show when={props.healthSummary}>
                 <View class="ms-auto flex-row items-baseline gap-1 @Layout.content">
-                  <HudCounter class={`text-title group-data-low/vitals:text-danger ${packClass("Vitals", "figure")}`}>{props.healthSummary}</HudCounter>
-                  <Text class="text-caption tabular-nums text-fg-muted">{props.healthMaximumText}</Text>
+                  <HudCounter class={`${packClass("VitalsPanel", "health")} ${packClass("Vitals", "figure")}`}>{props.healthSummary}</HudCounter>
+                  <Text class={packClass("VitalsPanel", "health-max")}>{props.healthMaximumText}</Text>
                 </View>
               </Show>
             </View>
@@ -83,7 +83,7 @@ export function VitalsPanel(props: VitalsPanelProps) {
             <View class="flex-row items-center w-11/12 gap-x-1.5">
               <HudBar value={props.mana ?? 0} max={props.manaMax} kind="mana" name={props.manaLabel} valueText={props.manaText} class={`@Layout.fill ${barClass()}`} />
               <Show when={!compact() && props.manaText}>
-                <Text class="@Layout.content text-caption leading-none font-semibold tabular-nums whitespace-nowrap text-fg-muted">{props.manaText}</Text>
+                <Text class={`@Layout.content ${packClass("VitalsPanel", "mana")} whitespace-nowrap`}>{props.manaText}</Text>
               </Show>
             </View>
           </Show>

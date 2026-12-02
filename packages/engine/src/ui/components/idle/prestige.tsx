@@ -49,35 +49,35 @@ export interface IdlePrestigeProps {
  */
 export function IdlePrestige(props: IdlePrestigeProps) {
   return (
-    <View class={`@container/prestige-body @Layout.pane w-full h-auto max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("idle.prestige.name")}>
-      <View class="absolute left-lg right-3/10 top-0 h-line bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
-      <View class={`min-h-header border-b border-border-muted w-full items-start py-1 px-4 gap-0`}>
-        <Text class={`whitespace-nowrap text-ellipsis text-xs font-semibold tracking-kicker uppercase text-fg-muted overflow-hidden`}>
+    <View class={`@container/prestige-body @Layout.pane w-full h-auto max-h-full gap-3 ${packClass("IdlePrestige", "frame")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("idle.prestige.name")}>
+      <View class={`absolute left-lg right-3/10 top-0 h-line ${packClass("IdlePrestige", "sheen")} pointer-events-none`} />
+      <View class={`min-h-header ${packClass("IdlePrestige", "header")} w-full items-start py-1 px-4 gap-0`}>
+        <Text class={`whitespace-nowrap text-ellipsis ${packClass("IdlePrestige", "kicker")} overflow-hidden`}>
           {t("idle.prestige.kicker")}
         </Text>
-        <Text class={`font-display text-base font-bold leading-tight text-fg max-w-full`}>
+        <Text class={`${packClass("IdlePrestige", "title")} max-w-full`}>
           {props.title !== '' ? props.title : t("idle.prestige.name")}
         </Text>
       </View>
       <Scroll class="mask-scroll-y" contentClass="gap-0">
         <View class="w-full gap-3">
           <View class="flex-row items-center w-full gap-3">
-            <View class={`justify-center items-center size-xl rounded-full ${packClass("Tile", "frame")}`}>
-              <Icon class="size-7/10 text-fg" name={props.icon} />
+            <View class={`justify-center items-center size-xl ${packClass("IdlePrestige", "emblem")} ${packClass("Tile", "frame")}`}>
+              <Icon class={`size-7/10 ${packClass("IdlePrestige", "icon")}`} name={props.icon} />
             </View>
             <View class="@Layout.fill gap-0">
-              <Text class={`tracking-xs text-fg-muted max-w-full text-xs font-semibold`}>
+              <Text class={`${packClass("IdlePrestige", "caption")} max-w-full`}>
                 {t("idle.prestige.held", { currency: props.currency })}
               </Text>
-              <Text class={`tabular-nums text-fg max-w-full text-display-md font-bold`}>
+              <Text class={`${packClass("IdlePrestige", "held")} max-w-full`}>
                 {props.held}
               </Text>
             </View>
             <View class="items-end max-w-1/2 gap-0 ">
-              <Text class={`tracking-xs text-fg-muted max-w-full text-xs font-semibold`}>
+              <Text class={`${packClass("IdlePrestige", "caption")} max-w-full`}>
                 {t("idle.prestige.gain")}
               </Text>
-              <Text class="tabular-nums text-xp text-end max-w-full text-display-md font-bold">
+              <Text class={`${packClass("IdlePrestige", "gain")} text-end max-w-full`}>
                 {props.gain}
               </Text>
             </View>
@@ -86,17 +86,17 @@ export function IdlePrestige(props: IdlePrestigeProps) {
             <View class={`w-full p-0 gap-1 ${packClass("List", "cascade")}`} label={t("idle.prestige.bonus")}>
               <For each={props.rows}>
                 {(r) => (
-                <View class={`flex-row items-center text-fg transition duration-control w-full min-h-control-sm py-1 px-sm gap-1.5 @max-reflow/prestige-body:flex-wrap ${packClass("Row", "frame")} ${packClass("List", "item")}`} label={t("idle.prestige.rowName", { label: r().label, now: r().now, after: r().after })}>
+                <View class={`flex-row items-center ${packClass("IdlePrestige", "row")} w-full min-h-control-sm py-1 px-sm gap-1.5 @max-reflow/prestige-body:flex-wrap ${packClass("Row", "frame")} ${packClass("List", "item")}`} label={t("idle.prestige.rowName", { label: r().label, now: r().now, after: r().after })}>
                   <Icon class="size-icon-lg" name={r().icon} />
-                  <Text class={`@Layout.fill text-fg text-start font-semibold`}>
+                  <Text class={`@Layout.fill ${packClass("IdlePrestige", "row-label")} text-start`}>
                     {r().label}
                   </Text>
                   <View class="flex-row items-center justify-end gap-1 @max-reflow/prestige-body:@Layout.content @max-reflow/prestige-body:@Layout.break">
-                    <Text class={`whitespace-nowrap font-bold tabular-nums text-fg-muted`}>
+                    <Text class={`whitespace-nowrap ${packClass("IdlePrestige", "row-now")}`}>
                       {r().now}
                     </Text>
-                    <Icon class="text-fg-muted size-icon-sm rtl:-scale-x-100 rtl:scale-y-100" name="play" />
-                    <Text class="whitespace-nowrap font-bold tabular-nums text-xp text-lg">
+                    <Icon class={`${packClass("IdlePrestige", "row-arrow")} size-icon-sm rtl:-scale-x-100 rtl:scale-y-100`} name="play" />
+                    <Text class={`whitespace-nowrap ${packClass("IdlePrestige", "row-after")}`}>
                       {r().after}
                     </Text>
                   </View>
@@ -108,7 +108,7 @@ export function IdlePrestige(props: IdlePrestigeProps) {
           <Show when={props.requirement !== ''}>
             <View class={`p-2.5 gap-1.5 ${packClass("Well", "frame")}`}>
               <View class="flex-row items-center w-full gap-1.5">
-                <Text class="@Layout.fill text-start text-fg">{props.requirement}</Text>
+                <Text class={`@Layout.fill text-start ${packClass("IdlePrestige", "requirement")}`}>{props.requirement}</Text>
                 <Badge tone={props.met ? "success" : "neutral"} variant="soft" class="gap-0.5">
                   <Icon class="size-icon-xxs" name={props.met ? 'check' : 'lock'} />
                   <Text class="whitespace-nowrap">
@@ -124,7 +124,7 @@ export function IdlePrestige(props: IdlePrestigeProps) {
                     value={(props.progress ?? -1) > 1 ? 1 : (props.progress ?? -1)}
                     label={t("idle.prestige.progress")}
                   />
-                  <Text class="max-w-1/2 whitespace-nowrap text-ellipsis text-xs font-bold tabular-nums text-fg-muted overflow-hidden">
+                  <Text class={`max-w-1/2 whitespace-nowrap text-ellipsis ${packClass("IdlePrestige", "progress")} overflow-hidden`}>
                     {props.progressText !== '' ? props.progressText : `${formatNumber((props.progress ?? -1) * 100, { decimals: 0 })}%`}
                   </Text>
                 </View>
@@ -141,8 +141,8 @@ export function IdlePrestige(props: IdlePrestigeProps) {
             </Button>
           </View>
       }>
-        <View class={`shadow-glow-lg shadow-warn inset-ring-regular inset-ring-warn p-3 gap-3 ${packClass("Plate", "frame")}`} role="alertdialog" label={t("idle.prestige.ask", { gain: props.gain, currency: props.currency })} onAction={{ back: (e) => props.onCancel?.(e) }}>
-          <Text class="text-fg">{t("idle.prestige.ask", { gain: props.gain, currency: props.currency })}</Text>
+        <View class={`${packClass("IdlePrestige", "confirm")} p-3 gap-3 ${packClass("Plate", "frame")}`} role="alertdialog" label={t("idle.prestige.ask", { gain: props.gain, currency: props.currency })} onAction={{ back: (e) => props.onCancel?.(e) }}>
+          <Text class={`${packClass("IdlePrestige", "confirm-text")}`}>{t("idle.prestige.ask", { gain: props.gain, currency: props.currency })}</Text>
           <Toolbar class="@Layout.content flex-row flex-wrap items-center w-full justify-end gap-2" label={t("idle.prestige.name")}>
             <Button class={`min-w-action gap-1 @max-reflow/prestige-body:@Layout.action pointer-coarse:@Layout.action`} onPress={(e) => props.onCancel?.(e)}>
               <Text>{t("idle.prestige.cancel")}</Text>

@@ -50,11 +50,11 @@ export function OverlayBar(props: OverlayBarProps) {
               role="status"
               label={`${o().name}: ${o().low ?? ""} – ${o().high ?? ""}`}
             >
-              <Text class="text-sm font-semibold whitespace-nowrap text-fg text-shadow-lift">{o().name}</Text>
-              <View class="h-meter w-full rounded-control" style={{ backgroundImage: `linear-gradient(90deg, ${o().ramp ?? ""})` }} />
+              <Text class={`${packClass("OverlayBar", "name")} whitespace-nowrap`}>{o().name}</Text>
+              <View class={`h-meter w-full ${packClass("OverlayBar", "track")}`} style={{ backgroundImage: `linear-gradient(90deg, ${o().ramp ?? ""})` }} />
               <View class="flex-row w-full gap-x-3">
-                <Text class="@Layout.text text-xs font-semibold tracking-label uppercase text-fg-muted text-shadow-lift">{o().low ?? ""}</Text>
-                <Text class="@Layout.fill text-end text-xs font-semibold tracking-label uppercase text-fg-muted text-shadow-lift">{o().high ?? ""}</Text>
+                <Text class={`@Layout.text ${packClass("OverlayBar", "low")}`}>{o().low ?? ""}</Text>
+                <Text class={`@Layout.fill text-end ${packClass("OverlayBar", "high")}`}>{o().high ?? ""}</Text>
               </View>
             </View>
           </Show>
@@ -65,22 +65,22 @@ export function OverlayBar(props: OverlayBarProps) {
           <For each={props.overlays ?? []} key={(o) => o.id}>
             {(o) => (
               <Button
-                class={`@Layout.content flex-row items-center min-h-control-lg py-1 pe-3 ps-1 gap-x-2 bg-linear-to-b from-plate-hi to-plate-lo shadow-float ring ring-shade-deep rounded-button inset-ring-hairline inset-ring-border-strong transition duration-control hover:bg-none hover:bg-surface-hover active:bg-none active:bg-tile-pressed data-selected:inset-ring-regular data-selected:inset-ring-accent data-selected:bg-none data-selected:bg-surface-hover`}
+                class={`@Layout.content flex-row items-center min-h-control-lg py-1 pe-3 ps-1 gap-x-2 ${packClass("OverlayBar", "option")}`}
                 label={o().name}
                 pressed={o().id === (props.selected ?? "")}
                 data-selected={o().id === (props.selected ?? "")}
                 onPress={(e) => props.onChoose?.(e, o().id)}
               >
                 <Show when={o().image} fallback={
-                  <View class="size-icon-xxl flex-col items-center justify-center rounded-control bg-tile inset-ring-hairline inset-ring-border">
+                  <View class={`size-icon-xxl flex-col items-center justify-center ${packClass("OverlayBar", "option-icon-frame")}`}>
                     <Show when={o().icon}>
-                      <Icon class="size-icon-lg text-fg" name={o().icon} />
+                      <Icon class={`size-icon-lg ${packClass("OverlayBar", "option-icon")}`} name={o().icon} />
                     </Show>
                   </View>
                 }>
-                  <Image class="size-icon-xxl rounded-control" src={o().image} />
+                  <Image class={`size-icon-xxl ${packClass("OverlayBar", "option-image")}`} src={o().image} />
                 </Show>
-                <Text class="text-caption font-semibold whitespace-nowrap text-fg text-shadow-lift">{o().name}</Text>
+                <Text class={`${packClass("OverlayBar", "option-name")} whitespace-nowrap`}>{o().name}</Text>
               </Button>
             )}
           </For>

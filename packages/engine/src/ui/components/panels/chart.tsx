@@ -32,23 +32,23 @@ export function Chart(props: ChartProps) {
   return (
     <View class={`@container/chart-body @Layout.pane w-pane-md max-w-full gap-1 ${packClass("Panel", "frame")} ${props.class ?? ""}`} role="group" label={props.title || t("component.chart.name")}>
       <Show when={props.subtitle}>
-        <Text class="text-caption font-bold tracking-label uppercase text-accent-ink">{props.subtitle}</Text>
+        <Text class={packClass("Chart", "subtitle")}>{props.subtitle}</Text>
       </Show>
       <Show when={props.title}>
-        <Text class="font-display text-base font-bold text-fg">{props.title}</Text>
+        <Text class={packClass("Chart", "title")}>{props.title}</Text>
       </Show>
       <View class="flex-row h-4xl mt-2 gap-2">
         <View class="relative w-md @Layout.content">
           <For each={props.ticks ?? []} key={(k) => k.id}>
             {(k) => (
-              <Text class="absolute end-0 -mb-2 text-caption tabular-nums text-fg-muted" style={{ bottom: `${k().at * 100}%` }}>{k().label}</Text>
+              <Text class={`absolute end-0 -mb-2 ${packClass("Chart", "tick")}`} style={{ bottom: `${k().at * 100}%` }}>{k().label}</Text>
             )}
           </For>
         </View>
-        <View class="relative @Layout.viewport border-s border-border">
+        <View class={`relative @Layout.viewport ${packClass("Chart", "plot")}`}>
           <For each={props.ticks ?? []} key={(k) => k.id}>
             {(k) => (
-              <View class="absolute inset-x-0 h-line bg-border-muted" style={{ bottom: `${k().at * 100}%` }} />
+              <View class={`absolute inset-x-0 h-line ${packClass("Chart", "gridline")}`} style={{ bottom: `${k().at * 100}%` }} />
             )}
           </For>
           <View class="absolute inset-0 flex-row items-end">
@@ -56,7 +56,7 @@ export function Chart(props: ChartProps) {
               {(b) => (
                 <View class="@Layout.fill h-full justify-end px-1" label={`${b().label} ${formatNumber(b().value)}`}>
                   <View
-                    class="w-full -skew-x-6 bg-linear-to-b from-accent-hi to-accent-lo data-tone-danger:from-danger data-tone-danger:to-danger data-tone-success:from-success data-tone-success:to-success data-tone-warn:from-warn data-tone-warn:to-warn data-tone-info:from-info data-tone-info:to-info data-tone-gold:from-gold-hi data-tone-gold:to-gold"
+                    class={`w-full ${packClass("Chart", "bar")}`}
                     style={{ height: `${Math.min(Math.max(b().value / max(), 0), 1) * 100}%` }}
                     data-tone-danger={b().tone === "danger"}
                     data-tone-success={b().tone === "success"}
@@ -69,7 +69,7 @@ export function Chart(props: ChartProps) {
             </For>
           </View>
           <Show when={(props.line?.length ?? 0) > 1}>
-            <Line class="absolute inset-0 size-full stroke-3 stroke-gold" points={linePoints()} viewBox={[n(), max()]} />
+            <Line class={`absolute inset-0 size-full ${packClass("Chart", "line")}`} points={linePoints()} viewBox={[n(), max()]} />
           </Show>
           <Show when={!props.bars.length && !(props.line?.length)}>
             <View class="absolute inset-0 items-center justify-center">
@@ -81,7 +81,7 @@ export function Chart(props: ChartProps) {
       <View class="flex-row ps-10">
         <For each={props.bars} key={(b) => b.id}>
           {(b, i) => (
-            <Text class="@Layout.fill text-center whitespace-nowrap truncate overflow-hidden text-caption font-semibold text-fg-muted data-skip:opacity-0" data-skip={props.bars.length > 8 && i() % 2 === 1}>{b().label}</Text>
+            <Text class={`@Layout.fill text-center whitespace-nowrap truncate overflow-hidden ${packClass("Chart", "label")} data-skip:opacity-0`} data-skip={props.bars.length > 8 && i() % 2 === 1}>{b().label}</Text>
           )}
         </For>
       </View>

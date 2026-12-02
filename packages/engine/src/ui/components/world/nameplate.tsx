@@ -106,7 +106,7 @@ export function Nameplate(props: NameplateProps) {
       scaleAt={props.scaleAt}
       scaleMin={props.scaleMin}
       scaleMax={props.scaleMax}
-      class={`@container/nameplate group -translate-x-1/2 -translate-y-full pointer-events-none flex-col items-center gap-y-0.5 w-max max-w-full leading-tight ${packClass("Hud", "text")} ${props.class ?? ""}`}
+      class={`@container/nameplate group -translate-x-1/2 -translate-y-full pointer-events-none flex-col items-center gap-y-0.5 w-max max-w-full ${packClass("Nameplate", "root")} ${packClass("Hud", "text")} ${props.class ?? ""}`}
       label={props.name}
       data-boss={props.boss}
       data-compact={props.compact}
@@ -130,7 +130,7 @@ export function Nameplate(props: NameplateProps) {
             <Badge
               tone={elite() ? "gold" : "neutral"}
               variant={elite() ? "solid" : "soft"}
-              class="px-1 py-0 text-2xs tabular-nums group-data-dead:grayscale"
+              class={`px-1 py-0 ${packClass("Nameplate", "level")}`}
               label={t("world.nameplate.level", { level: level() })}
             >
               {level()}
@@ -139,13 +139,13 @@ export function Nameplate(props: NameplateProps) {
           <Show when={icon() !== ""}>
             <Icon class="@Layout.content size-icon-sm" name={icon()} />
           </Show>
-          <Text class="@Layout.text max-w-4xl text-reading font-bold whitespace-nowrap truncate text-gold group-data-reaction-hostile:text-danger group-data-reaction-friendly:text-success group-data-reaction-player:text-hud-accent-ink group-data-boss:max-w-5xl group-data-boss:text-base group-data-boss:font-bold group-data-boss:tracking-md group-data-boss:uppercase group-data-targeted:text-fg group-data-dead:text-fg-muted">{props.name}</Text>
+          <Text class={`@Layout.text max-w-4xl whitespace-nowrap truncate group-data-boss:max-w-5xl ${packClass("Nameplate", "name")}`}>{props.name}</Text>
         </View>
         <Show when={title() !== ""}>
-          <Text class="@Layout.text max-w-4xl text-2xs font-semibold tracking-wide uppercase whitespace-nowrap truncate text-fg-muted">{title()}</Text>
+          <Text class={`@Layout.text max-w-4xl whitespace-nowrap truncate ${packClass("Nameplate", "title")}`}>{title()}</Text>
         </Show>
         <Show when={props.dead && props.lootable}>
-          <Text role="status" class="text-2xs font-bold tracking-wide uppercase whitespace-nowrap text-gold">{t("world.nameplate.lootable")}</Text>
+          <Text role="status" class={`whitespace-nowrap ${packClass("Nameplate", "lootable")}`}>{t("world.nameplate.lootable")}</Text>
         </Show>
       </Show>
       <Show when={health() >= 0 && !props.dead}>
@@ -162,14 +162,14 @@ export function Nameplate(props: NameplateProps) {
               shieldMax={(props.shield ?? 0) > 0 ? 1 : 0}
               name={t("world.nameplate.health")}
               valueText={`${formatNumber(hp() * 100, { decimals: 0 })}%`}
-              class={`w-xxl h-meter group-data-boss:h-dot-lg group-data-boss:w-5xl group-data-compact:h-meter-thin group-data-compact:w-lg ${props.targeted ? (elite() ? "ring-regular ring-knob" : "shadow-glow shadow-sheen ring-regular ring-knob") : elite() ? "shadow-plate ring ring-gold" : ""}`}
+              class={`w-xxl h-meter group-data-boss:h-dot-lg group-data-boss:w-5xl group-data-compact:h-meter-thin group-data-compact:w-lg ${props.targeted ? (elite() ? packClass("Nameplate", "health", "targeted-elite") : packClass("Nameplate", "health", "targeted")) : elite() ? packClass("Nameplate", "health", "elite") : ""}`}
             />
             <Show when={low()}>
-              <View class="absolute inset-0 rounded-capsule shadow-glow shadow-foe ring ring-foe animate-pulse pointer-events-none" />
+              <View class={`absolute inset-0 ${packClass("Nameplate", "low")} pointer-events-none`} />
             </Show>
           </View>
           <Show when={(props.boss || low()) && !props.compact}>
-            <Text class="@Layout.content text-xs leading-none font-bold tabular-nums whitespace-nowrap group-data-low:text-danger">{`${formatNumber(hp() * 100, { decimals: 0 })}%`}</Text>
+            <Text class={`@Layout.content whitespace-nowrap ${packClass("Nameplate", "percent")}`}>{`${formatNumber(hp() * 100, { decimals: 0 })}%`}</Text>
           </Show>
         </View>
       </Show>
@@ -181,15 +181,15 @@ export function Nameplate(props: NameplateProps) {
           data-state-locked={castState() === "locked"}
           data-state-interrupted={castState() === "interrupted"}
         >
-          <View class="flex-row items-center gap-x-1.5 @Layout.text text-2xs leading-tight font-bold tracking-md uppercase whitespace-nowrap text-warn group-data-state-locked/cast:text-fg-muted group-data-state-interrupted/cast:text-fg">
+          <View class={`flex-row items-center gap-x-1.5 @Layout.text whitespace-nowrap ${packClass("Nameplate", "cast")}`}>
             <Icon class="@Layout.content -me-0.75 size-icon-xxs" name={castState() === "locked" ? "shield" : castState() === "interrupted" ? "close" : "bolt"} />
             <Text class="@Layout.viewport max-w-4xl truncate">{castState() === "interrupted" ? t("world.nameplate.interrupted") : castName()}</Text>
             <Show when={castTime() !== "" && castState() !== "interrupted"}>
-              <Text class="@Layout.content tracking-normal tabular-nums text-fg">{castTime()}</Text>
+              <Text class={`@Layout.content ${packClass("Nameplate", "cast-time")}`}>{castTime()}</Text>
             </Show>
           </View>
-          <View class="relative h-meter-thin rounded-capsule overflow-hidden bg-track ring ring-warn group-data-state-locked/cast:ring group-data-state-locked/cast:ring-entry-grain group-data-state-interrupted/cast:shadow-glow group-data-state-interrupted/cast:shadow-foe group-data-state-interrupted/cast:ring group-data-state-interrupted/cast:ring-foe">
-            <View class="absolute left-0 top-0 bottom-0 rounded-capsule bg-linear-to-r from-warn via-warn via-80% to-sheen shadow-glow-sm shadow-warn group-data-state-locked/cast:bg-linear-to-r group-data-state-locked/cast:from-fg-muted group-data-state-locked/cast:via-fg group-data-state-locked/cast:via-85% group-data-state-locked/cast:to-sheen group-data-state-locked/cast:shadow-none group-data-state-interrupted/cast:bg-danger group-data-state-interrupted/cast:shadow-none" style={{ width: `${castFill() * 100}%` }} />
+          <View class={`relative h-meter-thin overflow-hidden ${packClass("Nameplate", "cast-track")}`}>
+            <View class={`absolute left-0 top-0 bottom-0 ${packClass("Nameplate", "cast-fill")}`} style={{ width: `${castFill() * 100}%` }} />
           </View>
         </View>
       </Show>

@@ -50,22 +50,22 @@ export function ProgressBar(props: ProgressBarProps) {
       <Show when={(props.label ?? "") !== "" || props.showValue}>
         <View class="flex-row items-end">
           <Show when={(props.label ?? "") !== ""}>
-            <Text class="@Layout.fill text-caption whitespace-nowrap truncate text-fg">{props.label}</Text>
+            <Text class={`@Layout.fill ${packClass("ProgressBar", "label")} whitespace-nowrap truncate`}>{props.label}</Text>
           </Show>
           <Show when={props.showValue && !props.indeterminate}>
-            <Text class="@Layout.content text-reading font-bold tabular-nums whitespace-nowrap text-fg">{(props.valueText ?? "") !== "" ? props.valueText : percent()}</Text>
+            <Text class={`@Layout.content ${packClass("ProgressBar", "value")} whitespace-nowrap`}>{(props.valueText ?? "") !== "" ? props.valueText : percent()}</Text>
           </Show>
         </View>
       </Show>
-      <View class="relative w-full h-meter rounded-capsule overflow-hidden bg-track shadow-sunk inset-ring-hairline inset-ring-border">
+      <View class={`relative w-full h-meter ${packClass("ProgressBar", "track")} overflow-hidden`}>
         <Show when={!props.indeterminate}>
           <View
-            class={`absolute start-0 top-0 h-full rounded-capsule opacity-faint bg-accent group-data-tone-success/progress:bg-success group-data-tone-warn/progress:bg-warn group-data-tone-danger/progress:bg-danger group-data-tone-info/progress:bg-info`}
+            class={`absolute start-0 top-0 h-full ${packClass("ProgressBar", "ghost")}`}
             style={{ width: `${Math.min(Math.max(props.buffer ?? 0, 0), 1) * 100}%` }}
           />
         </Show>
         <View
-          class={`absolute start-0 top-0 h-full rounded-capsule bg-linear-to-b from-sheen to-transparent to-42% bg-accent ${packClass("Bar", "fill")} group-data-tone-success/progress:bg-none group-data-tone-success/progress:bg-success group-data-tone-warn/progress:bg-none group-data-tone-warn/progress:bg-warn group-data-tone-danger/progress:bg-none group-data-tone-danger/progress:bg-danger group-data-tone-info/progress:bg-none group-data-tone-info/progress:bg-info group-data-indeterminate/progress:animate-shimmer`}
+          class={`absolute start-0 top-0 h-full ${packClass("ProgressBar", "fill")} ${packClass("Bar", "fill")} ${packClass("ProgressBar", "fill-tone")}`}
           style={{ width: `${(props.indeterminate ? 0.36 : Math.min(Math.max(props.value, 0), 1)) * 100}%` }}
         />
       </View>

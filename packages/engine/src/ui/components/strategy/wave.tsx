@@ -48,7 +48,7 @@ export function StrategyWave(props: StrategyWaveProps) {
   const next = () => props.next ?? -1;
   return (
     <View
-      class={`group/dock-strategy-wave @container/strategy-wave group/wave flex-col gap-y-1.25 w-fit max-w-full @Layout.text text-fg data-compact:w-full ${props.class ?? ""}`}
+      class={`group/dock-strategy-wave @container/strategy-wave group/wave flex-col gap-y-1.25 w-fit max-w-full @Layout.text ${packClass("StrategyWave", "frame")} data-compact:w-full ${props.class ?? ""}`}
       label={t("strategy.wave.name")}
       data-final={props.finalWave}
       data-done={props.phase === "done"}
@@ -56,33 +56,33 @@ export function StrategyWave(props: StrategyWaveProps) {
     >
       <HudPlate variant="tactical" row accent={props.phase === "done" ? "none" : "start"} tone={props.phase === "active" || props.finalWave ? "danger" : "warn"} class={`items-center gap-x-2.5 ps-4 @max-reflow/strategy-wave:gap-x-2 group-data-compact/dock-strategy-wave:gap-x-2`}>
         <Show when={props.icon}>
-          <Image class={` size-icon rounded-control`} src={props.icon} />
+          <Image class={`size-icon ${packClass("StrategyWave", "icon")}`} src={props.icon} />
         </Show>
         <View class={`flex-col gap-y-0.25 @Layout.fill`}>
           <View class={`flex-row items-center gap-x-1.5 @Layout.text`}>
-            <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap text-danger group-data-done/wave:opacity-quiet @max-reflow/strategy-wave:text-xs group-data-compact/dock-strategy-wave:text-xs @max-reflow/strategy-wave:tracking-normal group-data-compact/dock-strategy-wave:tracking-normal`}>
+            <Text class={`@Layout.text ${packClass("StrategyWave", "title")} whitespace-nowrap`}>
               {props.waves > 0
                 ? (props.name !== "" ? t("strategy.wave.titleOfNamed", { wave: props.wave, waves: props.waves, name: props.name }) : t("strategy.wave.titleOf", { wave: props.wave, waves: props.waves }))
                 : (props.name !== "" ? t("strategy.wave.titleNamed", { wave: props.wave, name: props.name }) : t("strategy.wave.title", { wave: props.wave }))}
             </Text>
             <Show when={props.finalWave}>
-              <Text class={` leading-normal text-xs font-bold whitespace-nowrap text-gold ${packClass("Chip", "frame")}`}>
+              <Text class={`${packClass("StrategyWave", "final")} whitespace-nowrap ${packClass("Chip", "frame")}`}>
                 {t("strategy.wave.final")}
               </Text>
             </Show>
           </View>
           <Show when={props.phase === "countdown" && next() >= 0} fallback={
-              <Text class={`@Layout.text text-base leading-tight font-bold whitespace-nowrap overflow-hidden group-data-done/wave:text-success`} role="status">
+              <Text class={`@Layout.text ${packClass("StrategyWave", "phase")} whitespace-nowrap overflow-hidden`} role="status">
                 {props.phase === "done" ? t("strategy.wave.done") : props.phase === "active" ? t("strategy.wave.active") : t("strategy.wave.countdown")}
               </Text>
           }>
             <View class={`flex-row items-center gap-x-2 @Layout.text`} role="timer" label={t("strategy.wave.next")} valueText={formatDuration(next())}>
-              <HudCounter class={`text-2xl group-data-near/wave:text-danger @max-reflow/strategy-wave:text-reading group-data-compact/dock-strategy-wave:text-reading`}>
+              <HudCounter class={`${packClass("StrategyWave", "countdown")}`}>
                 {formatDuration(next())}
               </HudCounter>
               <Show when={props.nextTotal > 0}>
-                <View class={`relative @Layout.fill min-w-xl @max-reflow/strategy-wave:min-w-icon-xxl group-data-compact/dock-strategy-wave:min-w-icon-xxl h-meter overflow-hidden bg-track shadow-raise ring ring-rim`}>
-                  <View class={`absolute inset-y-0 start-0 bg-danger bg-linear-to-b from-sheen to-transparent to-42%`} style={{ width: `${(next() >= props.nextTotal ? 1 : next() / props.nextTotal) * 100}%` }} />
+                <View class={`relative @Layout.fill min-w-xl @max-reflow/strategy-wave:min-w-icon-xxl group-data-compact/dock-strategy-wave:min-w-icon-xxl h-meter overflow-hidden ${packClass("StrategyWave", "track")}`}>
+                  <View class={`absolute inset-y-0 start-0 ${packClass("StrategyWave", "fill")}`} style={{ width: `${(next() >= props.nextTotal ? 1 : next() / props.nextTotal) * 100}%` }} />
                 </View>
               </Show>
             </View>
@@ -94,18 +94,18 @@ export function StrategyWave(props: StrategyWaveProps) {
           <For each={props.enemies ?? []} key={(e) => e.id}>
             {(e) => (
             <View class={`group/enemy flex-row items-center gap-x-1.5 @Layout.text pt-0.5 pb-0.5 pe-2.5 ${e().scouted ? packClass("Row", "frame") : packClass("Row", "frame", "muted")}`} role="listitem" label={e().scouted ? t("strategy.wave.enemyName", { count: e().count, name: e().name }) : t("strategy.wave.unknown")} data-boss={e().boss} data-unscouted={!e().scouted}>
-              <View class={` self-stretch w-indicator me-1 bg-danger group-data-unscouted/enemy:bg-sheen`} />
-              <Icon class={` size-icon-sm text-fg`} name={e().icon} />
-              <Text class={`@Layout.fill text-sm font-semibold whitespace-nowrap overflow-hidden group-data-unscouted/enemy:text-fg-muted`}>
+              <View class={`self-stretch w-indicator me-1 ${packClass("StrategyWave", "enemy-mark")}`} />
+              <Icon class={`size-icon-sm ${packClass("StrategyWave", "enemy-icon")}`} name={e().icon} />
+              <Text class={`@Layout.fill ${packClass("StrategyWave", "enemy-name")} whitespace-nowrap overflow-hidden`}>
                 {e().scouted ? e().name : t("strategy.wave.unknown")}
               </Text>
               <Show when={e().boss}>
-                <Text class={` leading-normal text-xs font-bold whitespace-nowrap text-danger ${packClass("Chip", "frame")}`}>
+                <Text class={`${packClass("StrategyWave", "boss")} whitespace-nowrap ${packClass("Chip", "frame")}`}>
                   {t("strategy.wave.boss")}
                 </Text>
               </Show>
               <Show when={e().scouted}>
-                <Text class={` text-sm font-bold tabular-nums whitespace-nowrap`}>
+                <Text class={`${packClass("StrategyWave", "enemy-count")} whitespace-nowrap`}>
                   {t("strategy.wave.enemyCount", { count: e().count })}
                 </Text>
               </Show>
@@ -122,11 +122,11 @@ export function StrategyWave(props: StrategyWaveProps) {
           onPress={(e) => props.onCallEarly?.(e)}
         >
           <View class={`flex-row flex-wrap items-baseline justify-center gap-x-2 max-w-full @Layout.text`}>
-            <Text class={` text-xs font-bold tracking-label uppercase whitespace-nowrap`}>
+            <Text class={`${packClass("StrategyWave", "call-early")} whitespace-nowrap`}>
               {t("strategy.wave.callEarly")}
             </Text>
             <Show when={props.reward !== ""}>
-              <Text class={`@Layout.text max-w-full px-1.5 rounded-control bg-gold text-gold-fg text-caption font-bold whitespace-nowrap overflow-hidden`}>
+              <Text class={`@Layout.text max-w-full px-1.5 ${packClass("StrategyWave", "reward")} whitespace-nowrap overflow-hidden`}>
                 {props.reward}
               </Text>
             </Show>

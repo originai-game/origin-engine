@@ -1,4 +1,4 @@
-import { For, Icon, View } from "@origingame/engine/ui";
+import { For, Icon, View, packClass } from "@origingame/engine/ui";
 
 export interface StarRatingProps {
   /** A keyed collection of { id, index (0 first), lit }: one star each; a lit star is earned and drawn filled. */
@@ -23,11 +23,11 @@ export function StarRating(props: StarRatingProps) {
   const lg = () => props.size === "lg";
   const centre = (index: number) => lg() && props.stars.length === 3 && index === 1;
   return (
-    <View class={`@container/star-rating-body flex-row text-fg p-0 gap-1 disabled:text-fg-subtle data-size-lg:items-end data-size-lg:gap-2 ${props.class ?? ""}`} role="image" label={props.label} data-size-lg={lg()}>
+    <View class={`@container/star-rating-body flex-row ${packClass("StarRating", "root")} p-0 gap-1 data-size-lg:items-end data-size-lg:gap-2 ${props.class ?? ""}`} role="image" label={props.label} data-size-lg={lg()}>
       <For each={props.stars}>
         {(s) => (
-        <View class={`size-icon-xl data-size-lg:size-slot data-size-lg:@max-reflow/star-rating-body:size-icon-art data-centre:size-art data-centre:mb-md data-centre:@max-reflow/star-rating-body:size-slot data-centre:@max-reflow/star-rating-body:mb-sm ${s().lit ? "data-lit:animate-pop" : ""}`} data-lit={s().lit} data-size-lg={lg() && !centre(s().index)} data-centre={centre(s().index)} style={{ animationDelay: `${(120 * (s().index))}ms` }}>
-          <Icon class={`inset-0 size-full transition-transform duration-instant ${s().lit ? "text-gold scale-105" : "text-fg-subtle opacity-dim"}`} name="star" />
+        <View class={`size-icon-xl data-size-lg:size-slot data-size-lg:@max-reflow/star-rating-body:size-icon-art data-centre:size-art data-centre:mb-md data-centre:@max-reflow/star-rating-body:size-slot data-centre:@max-reflow/star-rating-body:mb-sm ${packClass("StarRating", "cell", s().lit ? "lit" : undefined)}`} data-lit={s().lit} data-size-lg={lg() && !centre(s().index)} data-centre={centre(s().index)} style={{ animationDelay: `${(120 * (s().index))}ms` }}>
+          <Icon class={`inset-0 size-full ${packClass("StarRating", "star", s().lit ? "lit" : "dim")}`} name="star" />
         </View>
         )}
       </For>

@@ -50,18 +50,18 @@ export function PickupFeed(props: PickupFeedProps) {
                     accent="start"
                     tone={(item().quantity ?? 0) < 0 ? "danger" : "gold"}
                     compact
-                    class="items-center max-w-full gap-x-2 ps-3 transition duration-base ease-out starting:opacity-0 starting:translate-x-lg"
+                    class={`items-center max-w-full gap-x-2 ps-3 ${packClass("PickupFeed", "item")}`}
                   >
                     <Show when={item().icon}>
-                      <Icon class="@Layout.content size-icon-sm text-fg" name={item().icon} />
+                      <Icon class={`@Layout.content size-icon-sm ${packClass("PickupFeed", "icon")}`} name={item().icon} />
                     </Show>
                     <View class="flex-col @Layout.text min-w-0">
-                      <Text class="text-caption font-semibold whitespace-nowrap truncate text-fg">{item().name}</Text>
+                      <Text class={`${packClass("PickupFeed", "name")} whitespace-nowrap truncate`}>{item().name}</Text>
                       <Show when={item().detail}>
-                        <Text class="text-xs text-fg-muted truncate">{item().detail}</Text>
+                        <Text class={`${packClass("PickupFeed", "detail")} truncate`}>{item().detail}</Text>
                       </Show>
                     </View>
-                    <Text class="@Layout.content text-caption font-bold tabular-nums whitespace-nowrap text-success data-down:text-danger" data-down={(item().quantity ?? 0) < 0}>
+                    <Text class={`@Layout.content ${packClass("PickupFeed", "quantity")} whitespace-nowrap`} data-down={(item().quantity ?? 0) < 0}>
                       {(item().quantity ?? 0) > 0 ? "+" : ""}{formatNumber(item().quantity ?? 0)}
                     </Text>
                   </HudPlate>
@@ -69,13 +69,13 @@ export function PickupFeed(props: PickupFeedProps) {
               </For>
             </View>
             <Show when={(props.items ?? []).length === 0}>
-              <Text class={`text-xs ${packClass("Hud", "text")} text-fg-muted`}>{t("hud.pickup-feed.empty")}</Text>
+              <Text class={`${packClass("PickupFeed", "note")} ${packClass("Hud", "text")} ${packClass("PickupFeed", "note-ink")}`}>{t("hud.pickup-feed.empty")}</Text>
             </Show>
           </>
         }>
           <View class="flex-row items-center gap-x-2">
             <Spinner name={t("hud.pickup-feed.loading")} />
-            <Text class={`text-xs ${packClass("Hud", "text")} text-fg-muted`} role="status">{t("hud.pickup-feed.loading")}</Text>
+            <Text class={`${packClass("PickupFeed", "note")} ${packClass("Hud", "text")} ${packClass("PickupFeed", "note-ink")}`} role="status">{t("hud.pickup-feed.loading")}</Text>
           </View>
         </Show>
       </View>

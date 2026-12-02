@@ -108,7 +108,7 @@ export function GameTile(props: GameTileProps): UiChild {
     return packClass("Tile", "rarity", key as GameTileRarity);
   };
   const frameClasses = () =>
-    `relative group/tile p-0 overflow-hidden transition duration-control hover:brightness-105 focus-visible:inset-ring-regular focus-visible:inset-ring-focus ${BOX_SIZE[size()]} ${packClass("Tile", "frame")} ${raritySlot()} data-selected:ring-regular data-selected:ring-accent data-active:ring-regular data-active:ring-accent data-empty:opacity-80 data-locked:opacity-75 disabled:opacity-60`;
+    `relative group/tile p-0 overflow-hidden ${packClass("GameTile", "tile")} ${BOX_SIZE[size()]} ${packClass("Tile", "frame")} ${raritySlot()} ${packClass("GameTile", "tile-state")}`;
 
   const innerContent = () => (
     <>
@@ -116,7 +116,7 @@ export function GameTile(props: GameTileProps): UiChild {
         <Show when={!loading()} fallback={<Spinner size="sm" name={props.label ?? props.name} />}>
           <Show
             when={!empty()}
-            fallback={<Icon name="plus" class="size-icon text-fg-subtle" />}
+            fallback={<Icon name="plus" class={`size-icon ${packClass("GameTile", "placeholder")}`} />}
           >
             <Show
               when={(props.image ?? 0) !== 0}
@@ -124,14 +124,14 @@ export function GameTile(props: GameTileProps): UiChild {
                 <Show when={props.icon || locked()}>
                   <Icon
                     name={locked() && !props.icon ? "lock" : (props.icon ?? "")}
-                    class={`${ICON_SIZE[size()]} ${cooling() || props.unaffordable ? "opacity-veil" : ""} ${disabled() ? "grayscale" : ""}`}
+                    class={`${ICON_SIZE[size()]} ${packClass("GameTile", "face-veil", cooling() || props.unaffordable ? "veiled" : undefined)} ${packClass("GameTile", "face-tint", disabled() ? "disabled" : undefined)}`}
                   />
                 </Show>
               }
             >
               <Image
                 src={props.image}
-                class={`size-full object-cover ${cooling() || props.unaffordable ? "opacity-veil" : ""} ${disabled() ? "grayscale" : ""}`}
+                class={`size-full object-cover ${packClass("GameTile", "face-veil", cooling() || props.unaffordable ? "veiled" : undefined)} ${packClass("GameTile", "face-tint", disabled() ? "disabled" : undefined)}`}
               />
             </Show>
           </Show>
@@ -144,7 +144,7 @@ export function GameTile(props: GameTileProps): UiChild {
             wipeCcw
           />
           <View class="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <Text class={`tabular-nums whitespace-nowrap ${packClass("Tile", "count")}`}>
+            <Text class={`${packClass("GameTile", "cooldown-text")} whitespace-nowrap ${packClass("Tile", "count")}`}>
               {(props.cooldown ?? 0) < 10
                 ? formatNumber(props.cooldown ?? 0, { decimals: 1 })
                 : formatDuration(props.cooldown ?? 0)}
@@ -153,8 +153,8 @@ export function GameTile(props: GameTileProps): UiChild {
         </Show>
 
         <Show when={locked() && props.icon && !loading()}>
-          <View class={`absolute inset-0 flex items-center justify-center pointer-events-none bg-scrim/50`}>
-            <Icon name="lock" class="size-icon text-fg" />
+          <View class={`absolute inset-0 flex items-center justify-center pointer-events-none ${packClass("GameTile", "lock-veil")}`}>
+            <Icon name="lock" class={`size-icon ${packClass("GameTile", "lock-icon")}`} />
           </View>
         </Show>
 
@@ -164,7 +164,7 @@ export function GameTile(props: GameTileProps): UiChild {
       <Show when={(props.hotkey || props.action) && !loading()}>
         <View class={`absolute top-xxs start-xxs pointer-events-none ${packClass("Tile", "badge")}`}>
           <Text
-            class="tabular-nums leading-none whitespace-nowrap"
+            class={`${packClass("GameTile", "hotkey")} whitespace-nowrap`}
             glyph={props.hotkey ? undefined : props.action}
           >
             {props.hotkey ?? ""}
@@ -174,25 +174,25 @@ export function GameTile(props: GameTileProps): UiChild {
 
       <Show when={(props.maxCharges ?? 0) > 1 && !empty() && !locked() && !loading()}>
         <View class={`absolute top-xxs end-xxs pointer-events-none ${packClass("Tile", "badge")}`}>
-          <Text class="tabular-nums leading-none whitespace-nowrap">{formatNumber(props.charges ?? 0)}</Text>
+          <Text class={`${packClass("GameTile", "charges")} whitespace-nowrap`}>{formatNumber(props.charges ?? 0)}</Text>
         </View>
       </Show>
 
       <Show when={props.equipped && (props.maxCharges ?? 0) <= 1 && !empty() && !loading()}>
-        <View class="absolute top-xxs end-xxs pointer-events-none flex items-center justify-center size-icon-sm rounded-capsule bg-accent text-accent-fg animate-pop">
+        <View class={`absolute top-xxs end-xxs pointer-events-none flex items-center justify-center size-icon-sm ${packClass("GameTile", "check")}`}>
           <Icon name="check" class="size-icon-xxs" />
         </View>
       </Show>
 
       <Show when={props.cost && !cooling() && !empty() && !locked() && !loading()}>
-        <View class={`absolute bottom-xxs start-xxs pointer-events-none ${packClass("Tile", "badge")} ${props.unaffordable ? "text-danger" : ""}`}>
-          <Text class="tabular-nums leading-none whitespace-nowrap">{props.cost}</Text>
+        <View class={`absolute bottom-xxs start-xxs pointer-events-none ${packClass("Tile", "badge")} ${packClass("GameTile", "cost-ink", props.unaffordable ? "unaffordable" : undefined)}`}>
+          <Text class={`${packClass("GameTile", "cost")} whitespace-nowrap`}>{props.cost}</Text>
         </View>
       </Show>
 
       <Show when={(props.count ?? 0) > 1 && !empty() && !loading()}>
         <View class={`absolute bottom-xxs end-xxs pointer-events-none ${packClass("Tile", "badge")}`}>
-          <Text class="tabular-nums leading-none whitespace-nowrap">{formatNumber(props.count ?? 0)}</Text>
+          <Text class={`${packClass("GameTile", "count")} whitespace-nowrap`}>{formatNumber(props.count ?? 0)}</Text>
         </View>
       </Show>
     </>
@@ -253,7 +253,7 @@ export function GameTile(props: GameTileProps): UiChild {
       </Show>
 
       <Show when={captionText()}>
-        <Text class="text-caption text-fg-muted text-center max-w-full truncate">
+        <Text class={`${packClass("GameTile", "caption")} text-center max-w-full truncate`}>
           {captionText()}
         </Text>
       </Show>

@@ -68,10 +68,10 @@ export function DataRows(props: DataRowsProps) {
       {(c, i) => (
         <View class="@Layout.text gap-xs data-numeric:items-end @max-md/data-rows:order-2 @max-md/data-rows:data-first:order-0 @max-md/data-rows:data-last:order-1 @max-md/data-rows:data-middle:col-span-full" data-numeric={c().numeric} data-first={i() === 0} data-last={i() === items.length - 1 && i() > 0} data-middle={i() > 0 && i() < items.length - 1} role={header ? "columnheader" : kind() === "grid" ? "gridcell" : kind() === "table" ? "cell" : undefined} label={header || kind() !== "list" ? c().text : undefined} onPress={!header && props.onCellChoose ? (e) => props.onCellChoose?.(e, c().id) : undefined}>
           <Show when={!header && kind() !== "list" && i() > 0}>
-            <Text class="hidden @max-md/data-rows:flex w-max text-xs text-fg-muted">{props.columns[i()]?.label}</Text>
+            <Text class={`hidden @max-md/data-rows:flex w-max ${packClass("DataRows", "cell-label")}`}>{props.columns[i()]?.label}</Text>
           </Show>
-          <Text class="whitespace-normal data-numeric:whitespace-nowrap data-numeric:tabular-nums data-numeric:font-bold" data-numeric={c().numeric}>{c().text}</Text>
-          <Show when={c().detail}><Text class="text-fg-muted whitespace-normal">{c().detail}</Text></Show>
+          <Text class={`whitespace-normal data-numeric:whitespace-nowrap ${packClass("DataRows", "cell-text")}`} data-numeric={c().numeric}>{c().text}</Text>
+          <Show when={c().detail}><Text class={`${packClass("DataRows", "cell-detail")} whitespace-normal`}>{c().detail}</Text></Show>
         </View>
       )}
     </For>
@@ -82,7 +82,7 @@ export function DataRows(props: DataRowsProps) {
   return (
     <View class={`@container/data-rows @Layout.pane w-full gap-0 ${packClass("Panel", "frame", "flush")} ${props.class ?? ""}`} role={kind()} label={props.label} busy={props.busy ?? props.loading}>
       <Show when={kind() !== "list"}>
-        <View class="@Layout.content border-b border-border-muted p-md text-xs font-semibold text-fg-muted @max-md/data-rows:hidden" role="row">
+        <View class={`@Layout.content ${packClass("DataRows", "head")} p-md @max-md/data-rows:hidden`} role="row">
           {row(props.columns.map((c) => ({ id: c.id, text: c.label, numeric: c.numeric })), true)}
         </View>
       </Show>
@@ -92,8 +92,8 @@ export function DataRows(props: DataRowsProps) {
                   <Scroll class="w-full mask-scroll-y" contentClass="gap-0 w-full" onScroll={virtual.onScroll}>
                     <ListWindow each={props.rows} virtual={virtual} key={(r) => r.id}>
                       {(r, _index, measure) => (
-                      <Row onLayout={measure} class={`group/row relative w-full @Layout.content text-start border-b border-border-muted ${packClass("DataRows", "item")} ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} role={kind() === "list" ? "listitem" : "row"} label={r().cells.map((c) => c.text).join(", ")} selected={r().id === props.selected} onPress={(e) => props.onChoose?.(e, r().id)} data-selected={r().id === props.selected}>
-                        <View class="absolute start-0 inset-y-0 w-indicator bg-accent hidden group-data-selected/row:block" />
+                      <Row onLayout={measure} class={`group/row relative w-full @Layout.content text-start ${packClass("DataRows", "rule")} ${packClass("DataRows", "item")} ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} role={kind() === "list" ? "listitem" : "row"} label={r().cells.map((c) => c.text).join(", ")} selected={r().id === props.selected} onPress={(e) => props.onChoose?.(e, r().id)} data-selected={r().id === props.selected}>
+                        <View class={`absolute start-0 inset-y-0 w-indicator ${packClass("DataRows", "indicator")} hidden group-data-selected/row:block`} />
                         {row(r().cells)}
                       </Row>
                       )}
@@ -115,11 +115,11 @@ export function DataRows(props: DataRowsProps) {
           </Show>
       }>
         <View class="p-0 gap-0" role="status" label={props.busyText || t("component.data-grid.loading")}>
-          <Text class="p-md text-fg-muted">{props.busyText || t("component.data-grid.loading")}</Text>
+          <Text class={`p-md ${packClass("DataRows", "busy")}`}>{props.busyText || t("component.data-grid.loading")}</Text>
           <For each={[0, 1, 2, 3]}>{() => (
-            <View class="w-full border-b border-border-muted py-sm px-md">
-              <View class="relative bg-bg-subtle w-full h-icon-xs rounded-capsule overflow-hidden">
-                <View class="absolute start-0 w-2/5 pointer-events-none bg-linear-to-r from-transparent via-border to-transparent inset-y-0 animate-shimmer" />
+            <View class={`w-full ${packClass("DataRows", "rule")} py-sm px-md`}>
+              <View class={`relative ${packClass("DataRows", "skeleton")} w-full h-icon-xs overflow-hidden`}>
+                <View class={`absolute start-0 w-2/5 pointer-events-none ${packClass("DataRows", "shimmer")} inset-y-0`} />
               </View>
             </View>
           )}</For>

@@ -47,21 +47,21 @@ export function RpgCompanions(props: RpgCompanionsProps) {
           data-fallen={m().fallen}
           data-low={isLow(props, m())}
         >
-          <View class={`@Layout.content self-center @max-reflow/companions:hidden group-data-compact/dock-rpg-companions:hidden group-data-fallen/member:grayscale`}>
+          <View class={`@Layout.content self-center @max-reflow/companions:hidden group-data-compact/dock-rpg-companions:hidden ${packClass("RpgCompanions", "fallen")}`}>
             <HudPortrait portrait={m().portrait} dimmed={m().fallen} />
           </View>
           <View class={`@Layout.fill flex-col gap-y-1`}>
             <View class={`flex-row items-baseline @Layout.text gap-1`}>
-              <Text class={` text-reading font-semibold whitespace-nowrap overflow-hidden text-ellipsis @max-reflow/companions:text-caption group-data-compact/dock-rpg-companions:text-caption`}>
+              <Text class={`${packClass("RpgCompanions", "name")} whitespace-nowrap overflow-hidden text-ellipsis`}>
                 {m().name}
               </Text>
               <Show when={m().fallen}>
-                <Text class={`@Layout.content text-xs font-semibold tracking-label uppercase text-danger whitespace-nowrap @max-reflow/companions:tracking-normal group-data-compact/dock-rpg-companions:tracking-normal`}>
+                <Text class={`@Layout.content ${packClass("RpgCompanions", "fallen-label")} whitespace-nowrap`}>
                   {t("rpg.companions.fallen")}
                 </Text>
               </Show>
             </View>
-            <View class={`group-data-fallen/member:grayscale`}>
+            <View class={`${packClass("RpgCompanions", "fallen")}`}>
               <HudBar value={m().health} max={m().healthMax} ghost={m().ghost} low={isLow(props, m())} />
             </View>
             <Show when={m().manaMax > 0 && !m().fallen}>
@@ -70,7 +70,7 @@ export function RpgCompanions(props: RpgCompanionsProps) {
           </View>
           <Show when={m().key}>
             <Text
-              class={`@Layout.content self-center min-w-icon max-w-icon-display text-xs text-center whitespace-nowrap overflow-hidden text-ellipsis pointer-coarse:hidden ${packClass("InputGlyph", "key")}`}
+              class={`@Layout.content self-center min-w-icon max-w-icon-display ${packClass("RpgCompanions", "key")} text-center whitespace-nowrap overflow-hidden text-ellipsis pointer-coarse:hidden ${packClass("InputGlyph", "key")}`}
             >
               {m().key}
             </Text>

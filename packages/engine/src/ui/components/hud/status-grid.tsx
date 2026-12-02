@@ -1,4 +1,4 @@
-import { For, Icon, Show, Text, View, formatDuration, formatNumber, t } from "@origingame/engine/ui";
+import { For, Icon, Show, Text, View, formatDuration, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./status-grid.en.strings.ts";
 import { HudPlate } from "./hud-plate";
 
@@ -41,11 +41,11 @@ export interface StatusGridProps {
  */
 // A debuff's edge by its type, as a theme role.
 const EDGES: Record<string, string> = {
-  magic: "inset-ring-info",
-  curse: "inset-ring-epic",
-  poison: "inset-ring-success",
-  disease: "inset-ring-warn",
-  bleed: "inset-ring-danger",
+  magic: packClass("StatusGrid", "edge", "magic"),
+  curse: packClass("StatusGrid", "edge", "curse"),
+  poison: packClass("StatusGrid", "edge", "poison"),
+  disease: packClass("StatusGrid", "edge", "disease"),
+  bleed: packClass("StatusGrid", "edge", "bleed"),
 };
 
 function effectTime(remaining: number): string {
@@ -56,7 +56,7 @@ function EffectTile(props: { effect: StatusGridEffect; debuff: boolean }) {
   const remaining = () => props.effect.remaining ?? 0;
   const duration = () => props.effect.duration ?? 0;
   const stacks = () => props.effect.stacks ?? 0;
-  const edge = () => (props.debuff ? EDGES[props.effect.type ?? ""] ?? "inset-ring-danger" : "inset-ring-border-strong");
+  const edge = () => (props.debuff ? EDGES[props.effect.type ?? ""] ?? packClass("StatusGrid", "edge", "debuff") : packClass("StatusGrid", "edge", "buff"));
   return (
     <View
       class="group/statusgrid flex-col items-center gap-y-0.5 min-w-md"
@@ -69,22 +69,22 @@ function EffectTile(props: { effect: StatusGridEffect; debuff: boolean }) {
       data-type-bleed={props.effect.type === "bleed"}
     >
       <View
-        class={`relative size-md overflow-hidden rounded-control bg-linear-to-b from-raised-lo to-surface ring ring-shade-deep flex-col items-center justify-center inset-ring-hairline ${edge()}`}
+        class={`relative size-md overflow-hidden ${packClass("StatusGrid", "tile")} flex-col items-center justify-center ${edge()}`}
       >
-        <Icon class="size-icon-lg text-fg text-shadow-tag group-data-expiring/statusgrid:animate-pulse" name={props.effect.icon} />
+        <Icon class={`size-icon-lg ${packClass("StatusGrid", "icon")}`} name={props.effect.icon} />
         <Show when={duration() > 0 && remaining() < duration()}>
-          <View class="absolute inset-0 nine-tile bg-shade-deep" wipe={Math.min(Math.max(1 - remaining() / duration(), 0), 1)} />
+          <View class={`absolute inset-0 ${packClass("StatusGrid", "sweep")}`} wipe={Math.min(Math.max(1 - remaining() / duration(), 0), 1)} />
         </Show>
       </View>
       <Show when={stacks() > 1 || remaining() > 0}>
         <View class="flex-row items-center gap-x-1">
           <Show when={stacks() > 1}>
-            <Text class="bg-raised-pressed inset-ring-hairline inset-ring-border rounded-control px-1 text-xs font-bold tabular-nums whitespace-nowrap text-fg text-shadow-lift">
+            <Text class={`${packClass("StatusGrid", "badge")} px-1 whitespace-nowrap`}>
               {t("component.status-grid.stacks", { count: stacks() })}
             </Text>
           </Show>
           <Show when={remaining() > 0}>
-            <Text class="bg-raised-pressed inset-ring-hairline inset-ring-border rounded-control px-1 text-xs font-bold tabular-nums whitespace-nowrap text-fg text-shadow-lift">
+            <Text class={`${packClass("StatusGrid", "badge")} px-1 whitespace-nowrap`}>
               {effectTime(remaining())}
             </Text>
           </Show>
@@ -111,8 +111,8 @@ export function StatusGrid(props: StatusGridProps) {
         </For>
         <Show when={(props.more ?? 0) > 0}>
           <View class="flex-col items-center gap-y-0.5 min-w-md">
-            <View class="relative size-md overflow-hidden rounded-control bg-linear-to-b from-raised-lo to-surface ring ring-shade-deep inset-ring-hairline inset-ring-border-strong flex-row items-center justify-center">
-              <Text class="text-reading font-bold tabular-nums whitespace-nowrap text-fg text-shadow-lift">{`+${formatNumber(props.more ?? 0)}`}</Text>
+            <View class={`relative size-md overflow-hidden ${packClass("StatusGrid", "more")} flex-row items-center justify-center`}>
+              <Text class={`${packClass("StatusGrid", "more-count")} whitespace-nowrap`}>{`+${formatNumber(props.more ?? 0)}`}</Text>
             </View>
           </View>
         </Show>

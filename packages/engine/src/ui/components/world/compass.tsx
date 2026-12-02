@@ -53,21 +53,7 @@ const POINTS: ReadonlyArray<{ at: number; cardinal: boolean; key: string }> = [
   { at: 2.625, cardinal: false, key: "component.compass.nw" },
 ];
 
-// Each kind's ink as a ground (the pip) and as text (its icon), as theme roles.
-const POI_INKS: Record<string, [string, string]> = {
-  objective: ["bg-gold", "text-gold"],
-  ping: ["bg-hud-accent", "text-hud-accent"],
-  enemy: ["bg-foe-ink", "text-foe-ink"],
-  ally: ["bg-ally-ink", "text-ally-ink"],
-  loot: ["bg-epic", "text-epic"],
-};
-
-function poiInk(kind?: string): [string, string] {
-  return POI_INKS[kind ?? ""] ?? ["bg-fg", "text-fg"];
-}
-
 function PoiCopy(props: { poi: CompassPoi; wrap: number; units: string }) {
-  const ink = () => poiInk(props.poi.kind);
   const bearing = () => ((((props.poi.bearing || 0) % TAU) + TAU) % TAU);
   return (
     <View
@@ -76,18 +62,18 @@ function PoiCopy(props: { poi: CompassPoi; wrap: number; units: string }) {
       style={{ left: `${((bearing() * K + props.wrap) / 9) * 100}%` }}
     >
       <Show when={props.poi.elevation === "above"}>
-        <View class="size-dot-xs rotate-45 border-l-regular border-t-regular border-fg" />
+        <View class={`size-dot-xs ${packClass("Compass", "above")}`} />
       </Show>
       <Show when={(props.poi.icon ?? "") !== ""} fallback={
-        <View class={`size-dot-lg m-0.25 rotate-45 ring-regular ring-entry-hi ${ink()[0]}`} />
+        <View class={`size-dot-lg m-0.25 ${packClass("Compass", "pip", props.poi.kind)}`} />
       }>
-        <Icon class={`size-icon-xxs ${ink()[1]}`} name={props.poi.icon} />
+        <Icon class={`size-icon-xxs ${packClass("Compass", "icon", props.poi.kind)}`} name={props.poi.icon} />
       </Show>
       <Show when={props.poi.elevation === "below"}>
-        <View class="size-dot-xs rotate-45 border-r-regular border-b-regular border-fg" />
+        <View class={`size-dot-xs ${packClass("Compass", "below")}`} />
       </Show>
       <Show when={(props.poi.distance ?? -1) >= 0}>
-        <Text class="bg-stage/85 px-1.5 py-0.5 rounded-capsule text-stage-fg text-2xs leading-tight font-bold tabular-nums whitespace-nowrap shadow-plate">{`${formatNumber(props.poi.distance ?? 0, { decimals: 0 })}${props.units}`}</Text>
+        <Text class={`px-1.5 py-0.5 whitespace-nowrap ${packClass("Compass", "distance")}`}>{`${formatNumber(props.poi.distance ?? 0, { decimals: 0 })}${props.units}`}</Text>
       </Show>
     </View>
   );
@@ -113,12 +99,12 @@ export function Compass(props: CompassProps) {
     <View class={`@container/compass @Layout.content flex-col items-center w-compass max-w-full ${props.class ?? ""}`} data-compact={slot().compact} role="status" label={t("component.compass.name")} valueText={degText()}>
       <HudPlate variant="minimal" class="w-full items-center">
       <View class="flex-col items-center relative z-1 -mb-1">
-        <Text class="py-0 px-1.25 text-xs leading-snug font-bold tabular-nums text-hud-accent-fg bg-hud-accent rounded-control text-shadow-none shadow-glow-sm shadow-hud-accent">
+        <Text class={`py-0 px-1.25 ${packClass("Compass", "heading")}`}>
           {degText()}
         </Text>
       </View>
       <View class={`relative w-full h-xxl overflow-hidden mask-[linear-gradient(to_right,transparent,black_12%,black_88%,transparent)] ${packClass("Hud", "text")}`}>
-        <View class="absolute inset-x-0 top-panel h-line bg-linear-to-r from-transparent via-rim to-transparent" />
+        <View class={`absolute inset-x-0 top-panel h-line ${packClass("Compass", "horizon")}`} />
         <View
           class="absolute top-0 bottom-0 left-1/2 w-9/1"
           style={{ transform: `translateX(${(-(heading() * K + 3) / 9) * 100}%)` }}
@@ -131,7 +117,7 @@ export function Compass(props: CompassProps) {
               };
               return (
                 <Text
-                  class={`absolute top-0 -translate-x-1/2 whitespace-nowrap ${p().cardinal ? "font-display text-xl leading-none font-bold text-fg" : "text-base leading-tight font-semibold text-fg-muted"}`}
+                  class={`absolute top-0 -translate-x-1/2 whitespace-nowrap ${p().cardinal ? packClass("Compass", "cardinal") : packClass("Compass", "intercardinal")}`}
                   style={{ left: `${(p().at / 9) * 100}%`, opacity: opacity() }}
                 >
                   {t(p().key)}
@@ -142,7 +128,7 @@ export function Compass(props: CompassProps) {
           <For each={Array.from({ length: 72 }, (_, k) => k)} key={(k) => k}>
             {(k) => (
               <View
-                class="absolute top-xl w-line-thick h-dot-xs bg-fg-subtle"
+                class={`absolute top-xl w-line-thick h-dot-xs ${packClass("Compass", "tick")}`}
                 style={{ left: `${((k() * 0.125) / 9) * 100}%` }}
               />
             )}
@@ -150,7 +136,7 @@ export function Compass(props: CompassProps) {
           <For each={Array.from({ length: 24 }, (_, k) => k)} key={(k) => k}>
             {(k) => (
               <View
-                class="absolute top-panel w-line-thick h-dot-lg bg-fg-muted"
+                class={`absolute top-panel w-line-thick h-dot-lg ${packClass("Compass", "tick-major")}`}
                 style={{ left: `${((k() * 0.375) / 9) * 100}%` }}
               />
             )}
@@ -165,8 +151,8 @@ export function Compass(props: CompassProps) {
             )}
           </For>
         </View>
-        <View class="absolute top-xl bottom-0 left-1/2 -translate-x-1/2 w-line-thick bg-linear-to-b from-hud-accent to-transparent" />
-        <View class="absolute top-xxl left-1/2 -translate-x-1/2 -translate-y-1/2 size-dot-lg rotate-45 bg-hud-accent shadow-glow-sm shadow-hud-accent" />
+        <View class={`absolute top-xl bottom-0 left-1/2 -translate-x-1/2 w-line-thick ${packClass("Compass", "needle")}`} />
+        <View class={`absolute top-xxl left-1/2 -translate-x-1/2 -translate-y-1/2 size-dot-lg ${packClass("Compass", "caret")}`} />
       </View>
       </HudPlate>
     </View>

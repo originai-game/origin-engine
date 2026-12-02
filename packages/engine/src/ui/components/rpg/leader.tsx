@@ -45,7 +45,7 @@ export function RpgLeader(props: RpgLeaderProps) {
   const dock = useDockedHudSlot();
   const low = () => props.healthMax > 0 && props.health <= props.healthMax * (props.low ?? 0.25);
   return (
-    <View class={`group/dock-rpg-leader @container/leader-body @Layout.content flex-row items-center gap-x-md w-pane-xs max-w-full text-fg ${packClass("Hud", "text")} ${props.class ?? ""}`} role="group" label={props.name !== "" ? props.name : t("rpg.party.health")} data-compact={dock?.().compact}>
+    <View class={`group/dock-rpg-leader @container/leader-body @Layout.content flex-row items-center gap-x-md w-pane-xs max-w-full ${packClass("RpgLeader", "frame")} ${packClass("Hud", "text")} ${props.class ?? ""}`} role="group" label={props.name !== "" ? props.name : t("rpg.party.health")} data-compact={dock?.().compact}>
       {/* Portrait: the HUD's portrait block. */}
       <View class="@Layout.content">
         <HudPortrait portrait={props.portrait} dimmed={false} />
@@ -56,22 +56,22 @@ export function RpgLeader(props: RpgLeaderProps) {
         <View class="flex-row flex-wrap items-baseline gap-x-1 @Layout.text">
           <View class="flex-row items-baseline gap-x-1 @Layout.text">
             <Show when={props.name !== ""}>
-              <Text class={`@Layout.text text-base font-semibold whitespace-nowrap overflow-hidden text-fg @max-reflow/leader-body:text-base group-data-compact/dock-rpg-leader:text-base`}>
+              <Text class={`@Layout.text ${packClass("RpgLeader", "name")} whitespace-nowrap overflow-hidden`}>
                 {props.name}
               </Text>
             </Show>
             <Show when={props.level > 0}>
-              <Text class={` text-xs font-semibold tracking-label uppercase whitespace-nowrap text-hud-accent-ink`}>
+              <Text class={`${packClass("RpgLeader", "level")} whitespace-nowrap`}>
                 {t("rpg.leader.level", { level: props.level })}
               </Text>
             </Show>
           </View>
           <Show when={props.healthMax > 0}>
             <View class="flex-row items-baseline gap-x-1 ms-auto ">
-              <Text class={` text-base leading-none font-bold tabular-nums whitespace-nowrap text-fg data-low:text-danger @max-reflow/leader-body:text-base group-data-compact/dock-rpg-leader:text-base`} data-low={low()}>
+              <Text class={`${packClass("RpgLeader", "health")} whitespace-nowrap`} data-low={low()}>
                 {formatNumber(props.health < 0 ? 0 : props.health)}
               </Text>
-              <Text class={` text-base font-bold tabular-nums whitespace-nowrap text-fg-muted @max-reflow/leader-body:text-caption group-data-compact/dock-rpg-leader:text-caption`}>
+              <Text class={`${packClass("RpgLeader", "health-max")} whitespace-nowrap`}>
                 {t("rpg.leader.max", { max: formatNumber(props.healthMax) })}
               </Text>
             </View>

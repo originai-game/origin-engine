@@ -28,22 +28,22 @@ export interface DailyRewardsProps {
 export function DailyRewards(props: DailyRewardsProps) {
   return (
     <View
-      class={`@container/daily-rewards-body group/dailyrewards @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`}
+      class={`@container/daily-rewards-body group/dailyrewards @Layout.fill gap-2 ${packClass("DailyRewards", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title !== "" ? props.title : t("general.rewards.name")}
       data-narrow={props.compact === true}
     >
-      <View class="flex-row flex-wrap items-center min-h-control border-b border-border-muted w-full py-1 px-4 gap-3">
-        <Text class="@Layout.viewport font-display text-base font-bold leading-tight text-fg">
+      <View class={`flex-row flex-wrap items-center min-h-control ${packClass("DailyRewards", "header")} w-full py-1 px-4 gap-3`}>
+        <Text class={`@Layout.viewport ${packClass("DailyRewards", "title")}`}>
           {props.title !== "" ? props.title : t("general.rewards.name")}
         </Text>
         <Show when={props.refresh}>
           <View
-            class={`flex-row items-center tracking-xs text-fg-muted max-w-full gap-1 ${packClass("Chip", "frame")}`}
+            class={`flex-row items-center ${packClass("DailyRewards", "refresh")} max-w-full gap-1 ${packClass("Chip", "frame")}`}
             role="timer"
             label={props.refresh}
           >
             <Icon class="size-icon-xs" name="clock" />
-            <Text class="text-end text-fg">{props.refresh}</Text>
+            <Text class={`text-end ${packClass("DailyRewards", "refresh-time")}`}>{props.refresh}</Text>
           </View>
         </Show>
       </View>
@@ -64,7 +64,7 @@ export function DailyRewards(props: DailyRewardsProps) {
                         : t("general.rewards.upcoming");
               const footContent = () => (
                 <View
-                  class="flex-row items-center justify-center w-full py-1 px-1.5 gap-1 tracking-label uppercase font-bold text-caption text-fg-subtle bg-well group-data-state-claimed/cell:bg-success group-data-state-claimed/cell:text-success-fg group-data-state-missed/cell:bg-danger group-data-state-missed/cell:text-danger-fg group-data-state-today/cell:bg-gold group-data-state-today/cell:text-gold-fg"
+                  class={`flex-row items-center justify-center w-full py-1 px-1.5 gap-1 ${packClass("DailyRewards", "status")}`}
                 >
                   <Show when={d().state !== "upcoming"}>
                     <Icon class="size-icon-xs" name={d().state === "claimed" ? "check" : d().state === "missed" ? "close" : "star"} />
@@ -76,7 +76,7 @@ export function DailyRewards(props: DailyRewardsProps) {
               );
               return (
                 <View
-                  class={`group/cell relative flex-col w-full min-h-xxl overflow-hidden p-0 transition duration-control ${packClass("Plate", "frame", "flush")} ${packClass("List", "item")} data-milestone:col-span-full data-milestone:inset-ring-regular data-milestone:inset-ring-epic data-state-today:inset-ring-regular data-state-today:inset-ring-gold data-claimable:hover:bg-surface-hover data-claimable:active:scale-press data-claimable:focus-visible:@Focus.ring`}
+                  class={`group/cell relative flex-col w-full min-h-xxl overflow-hidden p-0 ${packClass("DailyRewards", "cell")} ${packClass("Plate", "frame", "flush")} ${packClass("List", "item")} data-milestone:col-span-full ${packClass("DailyRewards", "cell-state")} data-claimable:focus-visible:@Focus.ring`}
                   role={claimable() ? "button" : "group"}
                   tabIndex={claimable() ? 0 : undefined}
                   current={d().state === "today"}
@@ -88,8 +88,8 @@ export function DailyRewards(props: DailyRewardsProps) {
                   data-state-today={d().state === "today"}
                   data-milestone={d().milestone}
                 >
-                  <View class="flex-row items-center justify-center gap-1.5 w-full py-1 px-2 bg-well group-data-milestone/cell:bg-epic group-data-milestone/cell:text-epic-fg group-data-state-today/cell:bg-gold group-data-state-today/cell:text-gold-fg">
-                    <Text class="tracking-label uppercase text-center font-bold text-caption truncate">
+                  <View class={`flex-row items-center justify-center gap-1.5 w-full py-1 px-2 ${packClass("DailyRewards", "day")}`}>
+                    <Text class={`${packClass("DailyRewards", "day-label")} text-center truncate`}>
                       {d().label}
                     </Text>
                     <Show when={d().milestone}>
@@ -99,16 +99,16 @@ export function DailyRewards(props: DailyRewardsProps) {
                     </Show>
                   </View>
                   <View class="relative @Layout.fill min-h-lg w-full items-center justify-center py-1.5">
-                    <View class="items-center justify-center group-data-state-claimed/cell:opacity-dim group-data-state-missed/cell:opacity-dim">
-                      <Icon class="text-fg size-icon-xxl @max-reflow/daily-rewards-body:size-icon-xl group-data-milestone/cell:text-epic-hi group-data-state-today/cell:text-gold" name={d().icon} />
+                    <View class={`items-center justify-center ${packClass("DailyRewards", "art")}`}>
+                      <Icon class={`${packClass("DailyRewards", "icon")} size-icon-xxl @max-reflow/daily-rewards-body:size-icon-xl`} name={d().icon} />
                     </View>
                     <Show when={d().state === "claimed"}>
-                      <View class="absolute m-auto justify-center items-center bg-success text-success-fg shadow-plate ring-thick ring-fill -rotate-8 inset-0 size-icon-xxl rounded-capsule @max-reflow/daily-rewards-body:size-control animate-stamp">
+                      <View class={`absolute m-auto justify-center items-center ${packClass("DailyRewards", "stamp")} inset-0 size-icon-xxl @max-reflow/daily-rewards-body:size-control`}>
                         <Icon class="size-icon-lg @max-reflow/daily-rewards-body:size-icon-sm" name="check" />
                       </View>
                     </Show>
                   </View>
-                  <Text class="text-lg font-bold tabular-nums text-fg pb-1.5 text-center px-1.5 truncate group-data-state-claimed/cell:text-fg-muted group-data-state-missed/cell:text-fg-muted">
+                  <Text class={`${packClass("DailyRewards", "amount")} pb-1.5 text-center px-1.5 truncate`}>
                     {d().amount}
                   </Text>
                   <Show when={claimable()} fallback={footContent()}>

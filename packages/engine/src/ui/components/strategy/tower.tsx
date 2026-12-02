@@ -49,14 +49,14 @@ export function StrategyTower(props: StrategyTowerProps) {
       footer={
         <Button
           variant="neutral"
-          class="flex-row justify-center items-center gap-x-1.5 min-h-control px-3 text-xs font-bold tracking-label uppercase @max-reflow/strategy-tower:w-full"
+          class={`flex-row justify-center items-center gap-x-1.5 min-h-control px-3 ${packClass("StrategyTower", "sell")} @max-reflow/strategy-tower:w-full`}
           label={t("strategy.tower.sell")}
           disabled={!(props.canSell ?? false)}
           onPress={(e) => props.onSell?.(e)}
         >
           <Text>{t("strategy.tower.sell")}</Text>
           <Show when={props.sellText !== ""}>
-            <Text class="@Layout.text whitespace-nowrap truncate tracking-normal normal-case">
+            <Text class={`@Layout.text whitespace-nowrap truncate ${packClass("StrategyTower", "sell-value")}`}>
               {props.sellText}
             </Text>
           </Show>
@@ -66,16 +66,16 @@ export function StrategyTower(props: StrategyTowerProps) {
       <View class="flex-row items-center gap-x-2.5" label={heading()}>
         <View class={`flex-row items-center justify-center p-0.5 size-icon-xxl overflow-hidden ${packClass("Tile", "frame")}`}>
           <Show when={props.portrait} fallback={
-            <Icon class="size-7/10 text-accent" name={props.icon} />
+            <Icon class={`size-7/10 ${packClass("StrategyTower", "icon")}`} name={props.icon} />
           }>
             <Image class="size-full object-cover" src={props.portrait} />
           </Show>
         </View>
-        <Text class="@Layout.fill text-xl leading-tight font-bold text-fg whitespace-nowrap truncate" role="heading" level={2}>
+        <Text class={`@Layout.fill ${packClass("StrategyTower", "name")} whitespace-nowrap truncate`} role="heading" level={2}>
           {heading()}
         </Text>
         <Show when={props.level > 0}>
-          <Badge tone="gold" variant="soft" class="tabular-nums">
+          <Badge tone="gold" variant="soft" class={`${packClass("StrategyTower", "level")}`}>
             {t("strategy.tower.level", { level: props.level })}
           </Badge>
         </Show>
@@ -85,14 +85,14 @@ export function StrategyTower(props: StrategyTowerProps) {
           <For each={props.stats ?? []} key={(s) => s.id}>
             {(s) => (
               <View class="flex-row items-baseline gap-x-2 w-full" role="listitem">
-                <Text class="@Layout.fill text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap truncate">
+                <Text class={`@Layout.fill ${packClass("StrategyTower", "stat-label")} whitespace-nowrap truncate`}>
                   {s().label}
                 </Text>
-                <Text class="text-base font-bold tabular-nums whitespace-nowrap text-fg">
+                <Text class={`${packClass("StrategyTower", "stat")} whitespace-nowrap`}>
                   {s().value}
                 </Text>
                 <Show when={s().next}>
-                  <Text class="text-base font-bold tabular-nums whitespace-nowrap text-success" label={t("strategy.tower.nextName", { next: s().next })}>
+                  <Text class={`${packClass("StrategyTower", "stat-next")} whitespace-nowrap`} label={t("strategy.tower.nextName", { next: s().next })}>
                     {t("strategy.tower.next", { next: s().next })}
                   </Text>
                 </Show>
@@ -117,12 +117,12 @@ export function StrategyTower(props: StrategyTowerProps) {
                 data-unaffordable={p().state === "unaffordable"}
               >
                 <Icon
-                  class="size-icon-xl text-fg group-data-affordable/path:text-accent group-data-unaffordable/path:text-danger group-data-locked/path:text-fg-subtle group-data-maxed/path:text-gold"
+                  class={`size-icon-xl ${packClass("StrategyTower", "path-icon")}`}
                   name={p().icon}
                 />
                 <View class="@Layout.fill overflow-hidden flex-col gap-y-1">
                   <View class="flex-row items-center gap-x-1.5">
-                    <Text class="@Layout.text text-reading font-bold whitespace-nowrap truncate">
+                    <Text class={`@Layout.text ${packClass("StrategyTower", "path-name")} whitespace-nowrap truncate`}>
                       {p().name}
                     </Text>
                     <Show when={p().state === "unaffordable"}>
@@ -130,12 +130,12 @@ export function StrategyTower(props: StrategyTowerProps) {
                     </Show>
                   </View>
                   <Show when={p().detail}>
-                    <Text class="text-caption leading-snug text-fg-muted whitespace-normal">
+                    <Text class={`${packClass("StrategyTower", "path-detail")} whitespace-normal`}>
                       {p().detail}
                     </Text>
                   </Show>
                   <View class="flex-row items-center gap-x-2 w-full">
-                    <Text class="text-xs font-bold tabular-nums whitespace-nowrap text-fg-muted">
+                    <Text class={`${packClass("StrategyTower", "path-tier")} whitespace-nowrap`}>
                       {t("strategy.tower.tier", { tier: p().tier, tiers: p().tiers })}
                     </Text>
                     <Progress
@@ -146,7 +146,7 @@ export function StrategyTower(props: StrategyTowerProps) {
                     />
                   </View>
                   <Show when={p().state === "locked" && p().reason}>
-                    <Text class="text-caption leading-snug font-semibold text-danger whitespace-normal">
+                    <Text class={`${packClass("StrategyTower", "path-reason")} whitespace-normal`}>
                       {p().reason}
                     </Text>
                   </Show>
@@ -172,7 +172,7 @@ export function StrategyTower(props: StrategyTowerProps) {
                     disabled={p().state !== "affordable"}
                     onPress={(e) => props.onUpgrade?.(e, p().id)}
                   >
-                    <Text class="max-w-full whitespace-nowrap truncate text-sm font-bold tabular-nums">
+                    <Text class={`max-w-full whitespace-nowrap truncate ${packClass("StrategyTower", "cost")}`}>
                       {p().cost}
                     </Text>
                   </Button>

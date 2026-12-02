@@ -1,5 +1,5 @@
 import type { Entity } from "@origingame/engine";
-import { useViewport, type UiEvent } from "@origingame/engine/ui";
+import { packClass, useViewport, type UiEvent } from "@origingame/engine/ui";
 import { PromptRenderer } from "./prompt-renderer";
 import "./world.en.strings.ts";
 
@@ -49,7 +49,7 @@ export function InteractionPrompt(props: InteractionPromptProps) {
       style: props.clamp === false ? undefined : { maxWidth: `${Math.max(0, viewport().width - margin() * 2)}px` },
       declutter: "stack", priority: 1, maxDistance: props.maxDistance, scaleAt: props.scaleAt,
       scaleMin: props.scaleMin, scaleMax: props.scaleMax, occlusion: props.occlusion, onPress: props.onPress }}
-    class={`-translate-x-1/2 -translate-y-full animate-pop ${props.class ?? ""}`} />;
+    class={`-translate-x-1/2 -translate-y-full ${packClass("InteractionPrompt", "root")} ${props.class ?? ""}`} />;
 }
 
 export const fixtures: Record<string, Partial<InteractionPromptProps>> = {

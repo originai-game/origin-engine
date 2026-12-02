@@ -4,7 +4,7 @@ import "./menu.en.strings.ts";
 
 /** One entry row: dim type on the pack's row, lit by the hover ground and its leading edge under the pointer, the keys or the focus; a disabled row faint and shadowless. */
 const row =
-  `group/row transition duration-control w-full h-auto min-h-control-sm p-0 pointer-coarse:min-h-control text-fg-muted hover:bg-surface-hover hover:text-fg hover:inset-shadow-bar hover:inset-shadow-accent focus-visible:bg-surface-hover focus-visible:text-fg focus-visible:inset-shadow-bar focus-visible:inset-shadow-accent active:bg-surface-hover active:text-fg active:inset-shadow-bar active:inset-shadow-accent disabled:bg-transparent disabled:shadow-none disabled:text-fg-subtle data-danger:text-danger data-danger:hover:text-danger data-danger:focus-visible:text-danger disabled:data-danger:text-fg-subtle ${packClass("Row", "frame")}`;
+  `group/row w-full h-auto min-h-control-sm p-0 pointer-coarse:min-h-control ${packClass("Menu", "row")} ${packClass("Row", "frame")}`;
 
 export interface MenuProps {
   /** Caller classes, applied last to the root. */
@@ -35,17 +35,17 @@ export interface MenuProps {
  */
 export function Menu(props: MenuProps) {
   return (
-    <View class={`@container/menu-body @Layout.pane w-pane-xs max-w-full shadow-overlay gap-0 ${packClass("Panel", "frame", "flush")} ${props.class ?? ""}`} role="menu" label={props.label || t("component.menu.name")}>
+    <View class={`@container/menu-body @Layout.pane w-pane-xs max-w-full ${packClass("Menu", "surface")} gap-0 ${packClass("Panel", "frame", "flush")} ${props.class ?? ""}`} role="menu" label={props.label || t("component.menu.name")}>
       <Show when={props.submenu !== ""}>
         <View class={row} role="menuitem" label={t("component.menu.back")} onPress={(e) => props.onBack?.(e)}>
           <View class="flex-row items-center w-full gap-2">
             <Icon class="size-icon-sm rtl:-scale-x-100 rtl:scale-y-100" name="chevronLeft" />
-            <Text class="@Layout.viewport text-start text-base leading-snug font-semibold">
+            <Text class={`@Layout.viewport text-start ${packClass("Menu", "back-label")}`}>
               {t("component.menu.back")}
             </Text>
           </View>
         </View>
-        <View class="w-auto self-stretch h-line bg-border-muted my-1 mx-4" role="separator" />
+        <View class={`w-auto self-stretch h-line ${packClass("Menu", "rule")} my-1 mx-4`} role="separator" />
       </Show>
       <For each={props.entries}>
         {(e) => (
@@ -67,17 +67,17 @@ export function Menu(props: MenuProps) {
                         <Icon class="size-full" name={e().icon} />
                       </Show>
                       <Show when={e().kind === "check" && e().checked}>
-                        <Icon name="check" class="text-accent-ink size-3/4" />
+                        <Icon name="check" class={`${packClass("Menu", "icon")} size-3/4`} />
                       </Show>
                       <Show when={e().kind === "radio" && e().checked}>
-                        <View class="bg-accent rotate-45 size-9/20" />
+                        <View class={`${packClass("Menu", "mark")} size-9/20`} />
                       </Show>
                     </View>
-                    <Text class="@Layout.viewport text-start text-base leading-snug font-semibold break-words">
+                    <Text class={`@Layout.viewport text-start ${packClass("Menu", "entry-label")} break-words`}>
                       {e().label}
                     </Text>
                     <Show when={e().shortcut}>
-                      <Badge tone="neutral" variant="soft" class="tabular-nums">
+                      <Badge tone="neutral" variant="soft" class={packClass("Menu", "key")}>
                         {e().shortcut}
                       </Badge>
                     </Show>
@@ -87,12 +87,12 @@ export function Menu(props: MenuProps) {
                   </View>
                 </View>
               }>
-                <Text class="tracking-label uppercase text-fg-subtle pt-2 pb-0.5 text-xs font-bold px-4">
+                <Text class={`${packClass("Menu", "heading")} pt-2 pb-0.5 px-4`}>
                   {e().label}
                 </Text>
               </Show>
             }>
-              <View class="w-auto self-stretch h-line bg-border-muted my-1 mx-4" role="separator" />
+              <View class={`w-auto self-stretch h-line ${packClass("Menu", "rule")} my-1 mx-4`} role="separator" />
             </Show>
           </Show>
         )}

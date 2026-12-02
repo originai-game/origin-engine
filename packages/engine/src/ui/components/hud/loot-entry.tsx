@@ -36,7 +36,7 @@ export function HudLootEntry(props: HudLootEntryProps) {
   const rarity = () => props.rarity ?? "common";
   return (
     <View
-      class={`group/loot flex-row w-fit @Layout.text max-w-full data-fading:opacity-dim ${props.class ?? ""}`}
+      class={`group/loot flex-row w-fit @Layout.text max-w-full ${packClass("HudLootEntry", "root")} ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="group"
       label={(props.quantity ?? 0) > 0 ? t("hud.loot-entry.row", { name: props.name, quantity: props.currency ? t("hud.loot-entry.gain", { quantity: formatNumber(props.quantity ?? 0) }) : t("hud.loot-entry.count", { quantity: formatNumber(props.quantity ?? 0) }) }) : props.name}
@@ -44,26 +44,26 @@ export function HudLootEntry(props: HudLootEntryProps) {
       data-fading={props.fading}
     >
       <HudPlate variant="ribbon" class="items-center gap-x-2 ps-0 overflow-hidden max-w-full">
-        <View class={`@Layout.content self-stretch w-indicator bg-sheen data-uncommon:bg-uncommon data-rare:bg-rare data-epic:bg-epic data-legendary:bg-legendary data-mythic:bg-mythic`} data-uncommon={rarity() === "uncommon"} data-rare={rarity() === "rare"} data-epic={rarity() === "epic"} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"} />
-        <View class="relative @Layout.content my-1 size-icon group-data-compact/loot:size-icon-sm rounded-control overflow-hidden bg-raised-lo">
+        <View class={`@Layout.content self-stretch w-indicator ${packClass("HudLootEntry", "rarity")}`} data-uncommon={rarity() === "uncommon"} data-rare={rarity() === "rare"} data-epic={rarity() === "epic"} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"} />
+        <View class={`relative @Layout.content my-1 size-icon group-data-compact/loot:size-icon-sm ${packClass("HudLootEntry", "icon-frame")} overflow-hidden`}>
           <Show when={props.icon} fallback={
             <Show when={props.glyph}>
-              <Icon class="absolute inset-0 size-full text-fg" name={props.glyph} />
+              <Icon class={`absolute inset-0 size-full ${packClass("HudLootEntry", "icon")}`} name={props.glyph} />
             </Show>
           }>
             <Image class="absolute inset-0 size-full" src={props.icon} />
           </Show>
         </View>
-        <Text class={`@Layout.text text-sm font-semibold whitespace-nowrap truncate text-fg text-shadow-tag data-epic:text-epic-hi data-legendary:text-legendary data-mythic:text-mythic`} data-epic={rarity() === "epic"} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"}>
+        <Text class={`@Layout.text ${packClass("HudLootEntry", "name")} whitespace-nowrap truncate`} data-epic={rarity() === "epic"} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"}>
           {props.name}
         </Text>
         <Show when={props.label}>
-          <Text class={`@Layout.text text-xs font-bold whitespace-nowrap truncate ${packClass("Chip", "frame")}`}>
+          <Text class={`@Layout.text ${packClass("HudLootEntry", "label")} whitespace-nowrap truncate ${packClass("Chip", "frame")}`}>
             {props.label}
           </Text>
         </Show>
         <Show when={(props.quantity ?? 0) > 0}>
-          <Text class={`@Layout.content text-sm font-bold tabular-nums whitespace-nowrap text-fg-muted text-shadow-tag data-legendary:text-legendary data-mythic:text-mythic`} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"}>
+          <Text class={`@Layout.content ${packClass("HudLootEntry", "quantity")} whitespace-nowrap`} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"}>
             {props.currency ? t("hud.loot-entry.gain", { quantity: formatNumber(props.quantity ?? 0) }) : t("hud.loot-entry.count", { quantity: formatNumber(props.quantity ?? 0) })}
           </Text>
         </Show>

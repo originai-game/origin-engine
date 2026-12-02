@@ -96,20 +96,20 @@ export function Tree(props: TreeProps): UiChild {
             value: r().node.value,
             label: r().node.label,
             selected: props.value === r().node.value,
-            class: "group/row relative flex-row items-center gap-xs py-xs ps-2 pe-md w-full text-fg-muted hover:bg-surface-hover focus:bg-surface-hover data-selected:text-fg data-selected:bg-surface-hover data-selected:inset-shadow-bar data-selected:inset-shadow-accent",
+            class: `group/row relative flex-row items-center gap-xs py-xs ps-2 pe-md w-full ${packClass("Tree", "row")}`,
             children: [
               <Show when={r().depth > 0}>
                 <View class="shrink-0" style={{ width: `${r().depth * 20}px` }} />
               </Show>,
               <Show when={r().depth > 0}>
-                <View class="absolute top-0 bottom-0 w-line bg-border" style={{ left: `${r().depth * 20}px` }} />
+                <View class={`absolute top-0 bottom-0 w-line ${packClass("Tree", "guide")}`} style={{ left: `${r().depth * 20}px` }} />
               </Show>,
               <View class="flex size-icon @Layout.content items-center justify-center">
                 <Show when={r().branch}>
-                  <Icon class={`size-icon-xs transition duration-control rtl:-scale-x-100 ${r().expanded ? "rotate-90" : ""}`} name="chevronRight" />
+                  <Icon class={`size-icon-xs ${packClass("Tree", "chevron")} rtl:-scale-x-100 ${r().expanded ? "rotate-90" : ""}`} name="chevronRight" />
                 </Show>
               </View>,
-              <Text class="@Layout.fill text-start py-1.5 group-data-selected/row:font-semibold">{r().node.label}</Text>,
+              <Text class={`@Layout.fill text-start py-1.5 ${packClass("Tree", "label")}`}>{r().node.label}</Text>,
             ],
           })
         }

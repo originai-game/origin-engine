@@ -48,16 +48,16 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
           <Show when={!props.broken}>
             <Show when={Math.max(props.hit, 1)} keyed>
               {() => (
-              <Text class={`pe-2 font-display text-8xl @max-reflow/judgement-body:text-7xl group-data-compact/judgement:text-7xl leading-flat font-bold tabular-nums italic whitespace-nowrap text-fg bg-linear-to-b from-fg via-fg to-fg-muted bg-clip-text ${packClass("Hud", "text")} animate-beat`}>
+              <Text class={`pe-2 ${packClass("RhythmJudgement", "combo")} whitespace-nowrap ${packClass("Hud", "text")}`}>
                 {formatNumber(props.combo)}
               </Text>
               )}
             </Show>
           </Show>
           <View class="flex-col items-center gap-1 @max-reflow/judgement-body:flex-row @max-reflow/judgement-body:flex-wrap @max-reflow/judgement-body:items-center @max-reflow/judgement-body:gap-2">
-            <View class="px-2.5 py-0.5 rounded-capsule bg-stage/85 shadow-plate">
+            <View class={`px-2.5 py-0.5 ${packClass("RhythmJudgement", "pill")}`}>
               <Text
-                class="text-sm font-bold uppercase whitespace-nowrap text-stage-fg tracking-kicker @max-reflow/judgement-body:tracking-label data-broken:text-stage-muted data-broken:tracking-label"
+                class={`${packClass("RhythmJudgement", "combo-label")} whitespace-nowrap`}
                 data-broken={props.broken}
               >
                 {props.broken ? t("rhythm.judge.broken") : t("rhythm.judge.combo")}
@@ -73,9 +73,9 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
       </Show>
       <Show when={judgement() !== "none" ? Math.max(props.hit, 1) : 0} keyed>
         {() => (
-        <View class="flex-col items-center max-w-full mt-4 @max-reflow/judgement-body:mt-2 gap-1 animate-stamp">
+        <View class={`flex-col items-center max-w-full mt-4 @max-reflow/judgement-body:mt-2 gap-1 ${packClass("RhythmJudgement", "stamp")}`}>
           <Text
-            class={`max-w-full @Layout.text pe-3 font-display text-8xl @max-reflow/judgement-body:text-5xl group-data-compact/judgement:text-5xl leading-flat font-bold italic tracking-wide uppercase text-center whitespace-nowrap text-ellipsis overflow-hidden text-gold bg-linear-to-b from-gold-hi via-gold to-warn bg-clip-text ${packClass("Hud", "text")} data-judgement-great:text-hud-accent-ink data-judgement-great:from-hud-accent-hi data-judgement-great:via-hud-accent-ink data-judgement-great:to-hud-accent data-judgement-good:text-boon-ink data-judgement-good:from-success-hi data-judgement-good:via-boon-ink data-judgement-good:to-boon data-judgement-bad:text-warn data-judgement-bad:from-warn-hi data-judgement-bad:via-warn data-judgement-bad:to-warn-lo data-judgement-miss:text-fg-muted data-judgement-miss:from-fg-muted data-judgement-miss:via-fg-muted data-judgement-miss:to-fg-subtle`}
+            class={`max-w-full @Layout.text pe-3 ${packClass("RhythmJudgement", "verdict")} text-center whitespace-nowrap text-ellipsis overflow-hidden ${packClass("Hud", "text")} ${packClass("RhythmJudgement", "verdict-grade")}`}
             data-judgement-great={judgement() === "great"}
             data-judgement-good={judgement() === "good"}
             data-judgement-bad={judgement() === "bad"}
@@ -84,10 +84,10 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
             {props.label !== "" ? props.label : (judgement() === "perfect" ? t("rhythm.judge.perfect") : (judgement() === "great" ? t("rhythm.judge.great") : (judgement() === "good" ? t("rhythm.judge.good") : (judgement() === "bad" ? t("rhythm.judge.bad") : t("rhythm.judge.miss")))))}
           </Text>
           <Show when={props.timing !== "" || props.offset !== ""}>
-            <View class="flex-row items-baseline justify-center gap-1.5 px-2.5 py-0.5 rounded-capsule bg-stage/85 shadow-plate">
+            <View class={`flex-row items-baseline justify-center gap-1.5 px-2.5 py-0.5 ${packClass("RhythmJudgement", "pill")}`}>
               <Show when={props.timing !== ""}>
                 <Text
-                  class="text-xs font-bold tracking-label uppercase whitespace-nowrap text-stage-fg data-timing-early:text-info data-timing-late:text-warn"
+                  class={`${packClass("RhythmJudgement", "timing")} whitespace-nowrap`}
                   data-timing-early={props.timing === "early"}
                   data-timing-late={props.timing === "late"}
                 >
@@ -96,7 +96,7 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
               </Show>
               <Show when={props.offset !== ""}>
                 <Text
-                  class="text-sm font-bold tabular-nums whitespace-nowrap text-stage-fg data-timing-early:text-info data-timing-late:text-warn"
+                  class={`${packClass("RhythmJudgement", "offset")} whitespace-nowrap`}
                   data-timing-early={props.timing === "early"}
                   data-timing-late={props.timing === "late"}
                 >

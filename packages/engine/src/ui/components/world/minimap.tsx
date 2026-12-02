@@ -1,4 +1,5 @@
 import type { Texture } from "@origingame/engine";
+import { packClass } from "@origingame/engine/ui";
 import { MapRenderer } from "./map-renderer";
 import "./world.en.strings.ts";
 
@@ -27,10 +28,6 @@ export interface MinimapProps {
   class?: string;
 }
 
-const TONES: Record<string, string> = {
-  info: "bg-info", success: "bg-success", warn: "bg-warn", danger: "bg-foe", accent: "bg-hud-accent",
-};
-
 /** A texture region (or grid) and region-relative markers, with an optional zone label. */
 export function Minimap(props: MinimapProps) {
   return <MapRenderer
@@ -38,7 +35,7 @@ export function Minimap(props: MinimapProps) {
     region={{ x: props.u0 ?? 0, y: props.v0 ?? 0,
       width: Math.max((props.u1 ?? 1) - (props.u0 ?? 0), 0.0001),
       height: Math.max((props.v1 ?? 1) - (props.v0 ?? 0), 0.0001) }}
-    markers={(props.markers ?? []).map((m) => ({ ...m, kind: m.player ? "player" : "dot", class: m.player ? "" : TONES[m.tone ?? ""] ?? "bg-fg" }))}
+    markers={(props.markers ?? []).map((m) => ({ ...m, kind: m.player ? "player" : "dot", class: m.player ? "" : packClass("Minimap", "dot", m.tone) }))}
     width={props.size} class={props.class} />;
 }
 

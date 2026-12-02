@@ -15,16 +15,16 @@ export interface CelebrationProps {
 
 /** Shells stay inside the safe middle of the surface; later shells overlap the first trails. */
 const SHELLS = [
-  { position: "left-1/4 top-1/3", ink: "text-gold", delay: 0.08 },
-  { position: "left-1/2 top-1/4", ink: "text-hud-accent-ink", delay: 0.24 },
-  { position: "left-3/4 top-1/3", ink: "text-danger", delay: 0.14 },
-  { position: "left-1/3 top-1/2", ink: "text-success", delay: 0.46 },
-  { position: "left-2/3 top-1/2", ink: "text-gold", delay: 0.6 },
-  { position: "left-1/4 top-1/2", ink: "text-info", delay: 0.86 },
-  { position: "left-3/4 top-1/2", ink: "text-hud-accent-ink", delay: 0.98 },
-  { position: "left-1/2 top-1/3", ink: "text-gold", delay: 1.16 },
-  { position: "left-1/3 top-1/4", ink: "text-danger", delay: 1.3 },
-  { position: "left-2/3 top-1/4", ink: "text-success", delay: 1.44 },
+  { position: "left-1/4 top-1/3", ink: packClass("Celebration", "ink", "gold"), delay: 0.08 },
+  { position: "left-1/2 top-1/4", ink: packClass("Celebration", "ink", "accent"), delay: 0.24 },
+  { position: "left-3/4 top-1/3", ink: packClass("Celebration", "ink", "danger"), delay: 0.14 },
+  { position: "left-1/3 top-1/2", ink: packClass("Celebration", "ink", "success"), delay: 0.46 },
+  { position: "left-2/3 top-1/2", ink: packClass("Celebration", "ink", "gold"), delay: 0.6 },
+  { position: "left-1/4 top-1/2", ink: packClass("Celebration", "ink", "info"), delay: 0.86 },
+  { position: "left-3/4 top-1/2", ink: packClass("Celebration", "ink", "accent"), delay: 0.98 },
+  { position: "left-1/2 top-1/3", ink: packClass("Celebration", "ink", "gold"), delay: 1.16 },
+  { position: "left-1/3 top-1/4", ink: packClass("Celebration", "ink", "danger"), delay: 1.3 },
+  { position: "left-2/3 top-1/4", ink: packClass("Celebration", "ink", "success"), delay: 1.44 },
 ];
 
 /**
@@ -38,16 +38,16 @@ const SHELLS = [
 export function Celebration(props: CelebrationProps) {
   const kind = () => props.kind ?? "";
   return (
-    <View class={`@container/celebration absolute inset-0 pointer-events-none text-fg text-shadow-tag ${props.class ?? ""}`}>
+    <View class={`@container/celebration absolute inset-0 pointer-events-none ${packClass("Hud", "text")} ${props.class ?? ""}`}>
       <For each={props.shots ?? []} key={(s) => s.id}>
         {() => (
           <View sound={kind() == "levelUp" ? "levelup" : "reward"} class="absolute inset-0 flex-col items-center justify-center">
             <Show when={kind() == "confetti"}>
               <View class="absolute top-0 inset-x-0 h-dot-xs">
-                <Particles class={`absolute inset-0 text-hud-accent-ink ${packClass("Celebrate", "confetti")}`} seed={1} />
-                <Particles class={`absolute inset-0 text-gold ${packClass("Celebrate", "confetti")}`} seed={2} />
-                <Particles class={`absolute inset-0 text-success ${packClass("Celebrate", "confetti")}`} seed={3} />
-                <Particles class={`absolute inset-0 text-info ${packClass("Celebrate", "confetti")}`} seed={4} />
+                <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "accent")} ${packClass("Celebrate", "confetti")}`} seed={1} />
+                <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "gold")} ${packClass("Celebrate", "confetti")}`} seed={2} />
+                <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "success")} ${packClass("Celebrate", "confetti")}`} seed={3} />
+                <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "info")} ${packClass("Celebrate", "confetti")}`} seed={4} />
               </View>
             </Show>
             <Show when={kind() == "levelUp"}>
@@ -61,13 +61,13 @@ export function Celebration(props: CelebrationProps) {
                     <View class="absolute size-dot-lg">
                       <Particles class={`absolute inset-0 ${packClass("Celebrate", "flash")}`} seed={2} delay={0.22} />
                       <Particles class={`absolute inset-0 ${packClass("Celebrate", "shockwave")}`} seed={3} delay={0.22} />
-                      <Particles class={`absolute inset-0 text-gold ${packClass("Celebrate", "sparks")}`} seed={17} delay={0.22} />
-                      <Particles class={`absolute inset-0 text-hud-accent-ink ${packClass("Celebrate", "embers")}`} seed={9} delay={0.36} />
+                      <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "gold")} ${packClass("Celebrate", "sparks")}`} seed={17} delay={0.22} />
+                      <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "accent")} ${packClass("Celebrate", "embers")}`} seed={9} delay={0.36} />
                     </View>
                     <View class={`relative size-full items-center justify-center ${packClass("Celebrate", "badge")}`}>
                       <View class={`absolute inset-0 ${packClass("Celebrate", "crest")}`} />
                       <Show when={props.value}>
-                        <Text class={`relative tabular-nums whitespace-nowrap ${packClass("Celebrate", "value")}`}>{props.value}</Text>
+                        <Text class={`relative ${packClass("Celebration", "value")} whitespace-nowrap ${packClass("Celebrate", "value")}`}>{props.value}</Text>
                       </Show>
                     </View>
                   </View>
@@ -82,9 +82,9 @@ export function Celebration(props: CelebrationProps) {
             <Show when={kind() == "burst"}>
               <View class={`absolute w-full max-w-xl aspect-square @max-sm/celebration:max-w-xs ${packClass("Celebrate", "impact")}`} />
               <View class="absolute size-dot-lg">
-                <Particles class={`absolute inset-0 text-hud-accent-ink ${packClass("Celebrate", "sparks")}`} seed={1} />
-                <Particles class={`absolute inset-0 text-gold ${packClass("Celebrate", "sparks")}`} seed={2} />
-                <Particles class={`absolute inset-0 text-fg ${packClass("Celebrate", "sparks")}`} seed={3} />
+                <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "accent")} ${packClass("Celebrate", "sparks")}`} seed={1} />
+                <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "gold")} ${packClass("Celebrate", "sparks")}`} seed={2} />
+                <Particles class={`absolute inset-0 ${packClass("Celebration", "ink", "fg")} ${packClass("Celebrate", "sparks")}`} seed={3} />
               </View>
             </Show>
             <Show when={kind() == "fireworks"}>

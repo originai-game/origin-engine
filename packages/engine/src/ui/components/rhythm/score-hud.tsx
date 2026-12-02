@@ -29,14 +29,14 @@ export function RhythmScoreHud(props: RhythmScoreHudProps) {
     <View class={`@container/score-hud-body group/score-hud @Layout.content flex-col items-end gap-0 w-full max-w-pane-xs ${props.class ?? ""}`} role="group" label={t("rhythm.hud.name")} data-compact={slot?.().compact}>
       <HudPlate variant="tactical" class="items-end max-w-full gap-y-0.5 pe-3">
         <HudLabel>{t("rhythm.hud.score")}</HudLabel>
-        <HudCounter class={`pe-1 text-8xl italic @max-reflow/score-hud-body:text-5xl group-data-compact/score-hud:text-5xl ${packClass("Count", "roll")}`}>
+        <HudCounter class={`pe-1 ${packClass("RhythmScoreHud", "score")} ${packClass("Count", "roll")}`}>
           {formatNumber(props.score)}
         </HudCounter>
         <Show when={props.accuracy !== "" || props.grade !== ""}>
           <View class="flex-row flex-wrap items-baseline justify-end gap-x-2 max-w-full">
             <Show when={props.accuracy !== ""}>
               <Text
-                class={`font-display text-title @max-reflow/score-hud-body:text-base font-bold tabular-nums whitespace-nowrap ${packClass("Hud", "text")}`}
+                class={`${packClass("RhythmScoreHud", "accuracy")} whitespace-nowrap ${packClass("Hud", "text")}`}
                 label={t("rhythm.hud.accuracyName", { accuracy: props.accuracy })}
               >
                 {props.accuracy}
@@ -44,7 +44,7 @@ export function RhythmScoreHud(props: RhythmScoreHudProps) {
             </Show>
             <Show when={props.grade !== ""}>
               <Text
-                class={`pe-1 font-display text-display-lg @max-reflow/score-hud-body:text-title leading-none font-bold italic whitespace-nowrap text-gold bg-linear-to-b from-gold-hi to-gold bg-clip-text text-shadow-tag`}
+                class={`pe-1 ${packClass("RhythmScoreHud", "rank")} whitespace-nowrap`}
                 label={t("rhythm.hud.gradeName", { grade: props.grade })}
               >
                 {props.grade}
@@ -55,11 +55,11 @@ export function RhythmScoreHud(props: RhythmScoreHudProps) {
         <Show when={(props.best ?? 0) > 0}>
           <View class="flex-row flex-wrap items-baseline justify-end gap-x-1.5 max-w-full">
             <HudLabel>{t("rhythm.hud.best")}</HudLabel>
-            <Text class={`text-sm font-bold tabular-nums whitespace-nowrap ${packClass("Hud", "text")} text-fg-muted`}>
+            <Text class={`whitespace-nowrap ${packClass("Hud", "text")} ${packClass("RhythmScoreHud", "best")}`}>
               {formatNumber(props.best ?? 0)}
             </Text>
             <Text
-              class={` text-xs font-bold tabular-nums whitespace-nowrap text-success data-trend-down:text-danger ${packClass("Chip", "frame")}`}
+              class={`${packClass("RhythmScoreHud", "delta")} whitespace-nowrap ${packClass("Chip", "frame")}`}
               data-trend-up={props.score >= (props.best ?? 0)}
               data-trend-down={props.score < (props.best ?? 0)}
             >

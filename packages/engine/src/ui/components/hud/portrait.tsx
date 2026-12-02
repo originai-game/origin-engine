@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { Icon, Image, Show, View } from "@origingame/engine/ui";
+import { Icon, Image, Show, View, packClass } from "@origingame/engine/ui";
 
 export interface HudPortraitProps {
   /** A head-and-shoulders texture (og.load.texture); 0 draws the person glyph. */
@@ -19,13 +19,13 @@ export interface HudPortraitProps {
  */
 export function HudPortrait(props: HudPortraitProps) {
   return (
-    <View class={`relative size-portrait max-w-full aspect-square rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft data-dimmed:opacity-dim ${props.class ?? ""}`} data-dimmed={props.dimmed}>
+    <View class={`relative size-portrait max-w-full aspect-square ${packClass("HudPortrait", "frame")} ${props.class ?? ""}`} data-dimmed={props.dimmed}>
       <Show when={props.portrait} fallback={
-        <View class="absolute inset-xs rounded-card bg-linear-to-b from-raised-lo to-surface flex-row items-center justify-center overflow-hidden">
-          <Icon class="size-1/2 text-fg-muted" name="person" />
+        <View class={`absolute inset-xs ${packClass("HudPortrait", "ground")} flex-row items-center justify-center overflow-hidden`}>
+          <Icon class={`size-1/2 ${packClass("HudPortrait", "icon")}`} name="person" />
         </View>
       }>
-        <Image class="absolute inset-xs rounded-card" src={props.portrait ?? 0} />
+        <Image class={`absolute inset-xs ${packClass("HudPortrait", "image")}`} src={props.portrait ?? 0} />
       </Show>
     </View>
   );

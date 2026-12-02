@@ -32,22 +32,22 @@ export function StrategyClock(props: StrategyClockProps) {
     >
       <HudPlate variant="ribbon" accent={props.paused ? "start" : "none"} tone="gold" class="gap-x-2.5 group-data-compact/dock-strategy-clock:w-full group-data-compact/dock-strategy-clock:gap-x-1.5">
       <Show when={props.label !== ""}>
-        <HudLabel class={`@Layout.text overflow-hidden @max-reflow/strategy-clock:tracking-normal group-data-compact/dock-strategy-clock:tracking-normal`}>
+        <HudLabel class={`@Layout.text overflow-hidden ${packClass("StrategyClock", "label")}`}>
           {props.label}
         </HudLabel>
         <HudDivider />
       </Show>
-      <HudCounter class={`text-2xl @max-reflow/strategy-clock:text-reading group-data-compact/dock-strategy-clock:text-reading`}>
+      <HudCounter class={`${packClass("StrategyClock", "time")}`}>
         {props.time}
       </HudCounter>
       <Show when={props.paused} fallback={
           <Show when={props.speed !== ""}>
-            <Text class={` min-w-icon leading-normal text-xs font-bold tabular-nums text-center whitespace-nowrap ${packClass("Chip", "frame")}`}>
+            <Text class={`min-w-icon ${packClass("StrategyClock", "speed")} text-center whitespace-nowrap ${packClass("Chip", "frame")}`}>
               {props.speed}
             </Text>
           </Show>
       }>
-        <Text class={` min-w-icon leading-normal text-xs font-bold tabular-nums text-center whitespace-nowrap text-gold ${packClass("Chip", "frame")}`} role="status">
+        <Text class={`min-w-icon ${packClass("StrategyClock", "paused")} text-center whitespace-nowrap ${packClass("Chip", "frame")}`} role="status">
           {t("strategy.clock.paused")}
         </Text>
       </Show>

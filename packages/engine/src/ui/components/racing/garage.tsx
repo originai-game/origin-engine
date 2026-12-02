@@ -35,10 +35,10 @@ export interface RacingGarageProps {
   onBuy?: (e: UiEvent, id: string) => void;
 }
 
-const buttonBase = "max-w-full flex-row flex-wrap items-center justify-center gap-1 text-caption font-bold tracking-label uppercase text-fg disabled:opacity-dim";
-const stepButton = "size-control items-center justify-center p-0 text-fg";
-const goButton = "max-w-full flex-row flex-wrap items-center justify-center gap-1 text-caption font-bold tracking-label uppercase disabled:opacity-dim @Layout.action min-w-action";
-const keyCap = `@Layout.content pointer-coarse:hidden text-lg leading-none`;
+const buttonBase = `max-w-full flex-row flex-wrap items-center justify-center gap-1 ${packClass("RacingGarage", "button")}`;
+const stepButton = `size-control items-center justify-center p-0 ${packClass("RacingGarage", "step")}`;
+const goButton = `max-w-full flex-row flex-wrap items-center justify-center gap-1 ${packClass("RacingGarage", "go")} @Layout.action min-w-action`;
+const keyCap = `@Layout.content pointer-coarse:hidden ${packClass("RacingGarage", "keycap")}`;
 
 /**
  * Choosing a car: the shown car large (its picture, name and class) with
@@ -55,13 +55,13 @@ export function RacingGarage(props: RacingGarageProps) {
   const stats = () => props.stats ?? [];
   const shownVehicle = () => vehicles().find((v) => v.id === props.shown);
   return (
-    <View class={`@container/garage-body @Layout.fill relative flex-col gap-6 w-full overflow-hidden bg-tile text-fg p-6 ${props.class ?? ""}`} role="group" label={heading()}>
+    <View class={`@container/garage-body @Layout.fill relative flex-col gap-6 w-full overflow-hidden ${packClass("RacingGarage", "root")} p-6 ${props.class ?? ""}`} role="group" label={heading()}>
       <Show when={shownVehicle()?.image} keyed>
         {(img) => <Image src={img()} class="absolute inset-0 size-full" />}
       </Show>
-      <View class="absolute inset-0 pointer-events-none bg-linear-to-b from-well via-transparent to-plate-lo @max-reflow/garage-body:bottom-auto @max-reflow/garage-body:h-19/50" />
+      <View class={`absolute inset-0 pointer-events-none ${packClass("RacingGarage", "shade")} @max-reflow/garage-body:bottom-auto @max-reflow/garage-body:h-19/50`} />
       <View class="relative flex-row w-full @Layout.content">
-        <Text class={`self-start text-xs leading-snug font-semibold tracking-label uppercase ${packClass("Plate", "frame", "tag")}`}>{heading()}</Text>
+        <Text class={`self-start ${packClass("RacingGarage", "heading")} ${packClass("Plate", "frame", "tag")}`}>{heading()}</Text>
       </View>
       <Show when={vehicles().length} fallback={
         <View class="relative flex-col items-center justify-center gap-4 w-full h-full" role="status">
@@ -72,7 +72,7 @@ export function RacingGarage(props: RacingGarageProps) {
           </Button>
         </View>
       }>
-        <Scroll class="relative w-full mask-scroll-y" contentClass="flex-row flex-wrap items-end justify-between gap-x-8 gap-y-4 @max-reflow/garage-body:flex-col @max-reflow/garage-body:flex-nowrap @max-reflow/garage-body:items-stretch @max-reflow/garage-body:justify-end">
+        <Scroll class={`relative w-full ${packClass("RacingGarage", "list")}`} contentClass="flex-row flex-wrap items-end justify-between gap-x-8 gap-y-4 @max-reflow/garage-body:flex-col @max-reflow/garage-body:flex-nowrap @max-reflow/garage-body:items-stretch @max-reflow/garage-body:justify-end">
           <View
             class="relative flex-col items-start @Layout.text max-w-full @max-reflow/garage-body:w-full @max-reflow/garage-body:@Layout.content"
             onAction={{ tabPrev: (e) => props.onTabPrev?.(e), tabNext: (e) => props.onTabNext?.(e) }}
@@ -82,24 +82,24 @@ export function RacingGarage(props: RacingGarageProps) {
                 <View class="flex-col gap-1.5 w-full" label={v().title}>
                   <Show when={!v().image}>
                     <View class={`relative w-full aspect-[3.2] overflow-hidden items-center justify-center ${packClass("Well", "frame")}`}>
-                      <View class="absolute inset-0 bg-radial from-accent/20 to-transparent to-75% pointer-events-none" />
-                      <Icon class="relative size-icon-display text-fg-subtle opacity-dim" name={v().locked ? "lock" : "flag"} />
+                      <View class={`absolute inset-0 ${packClass("RacingGarage", "spotlight")} pointer-events-none`} />
+                      <Icon class={`relative size-icon-display ${packClass("RacingGarage", "vehicle")}`} name={v().locked ? "lock" : "flag"} />
                     </View>
                   </Show>
                   <Badge tone="accent" variant="soft" class="self-start">{v().body}</Badge>
-                  <Text class={`w-full text-start font-display text-display-xl @max-reflow/garage-body:text-title leading-none font-bold italic uppercase text-fg text-shadow-lift line-clamp-3 overflow-hidden`}>{v().title}</Text>
+                  <Text class={`w-full text-start ${packClass("RacingGarage", "title")} line-clamp-3 overflow-hidden`}>{v().title}</Text>
                 </View>
               )}
             </Show>
             <Toolbar class="flex-row flex-wrap items-center gap-4" label={t("racing.garage.vehicles")}>
               <Button class={stepButton} label={t("racing.garage.prev")} onPress={(e) => props.onTabPrev?.(e)}>
-                <Icon name="back" class="size-icon-lg text-fg" />
+                <Icon name="back" class={`size-icon-lg ${packClass("RacingGarage", "step-icon")}`} />
               </Button>
-              <Text class={`min-w-xl text-center whitespace-nowrap text-lg font-bold tabular-nums text-fg text-shadow-lift`}>
+              <Text class={`min-w-xl text-center whitespace-nowrap ${packClass("RacingGarage", "count")}`}>
                 {t("racing.garage.count", { n: props.index + 1, total: vehicles().length })}
               </Text>
               <Button class={stepButton} label={t("racing.garage.next")} onPress={(e) => props.onTabNext?.(e)}>
-                <Icon name="back" class="size-icon-lg rotate-180 text-fg" />
+                <Icon name="back" class={`size-icon-lg rotate-180 ${packClass("RacingGarage", "step-icon")}`} />
               </Button>
             </Toolbar>
           </View>
@@ -154,17 +154,17 @@ export function RacingGarage(props: RacingGarageProps) {
             </Toolbar>
           </View>
         </Scroll>
-        <Scroll class="relative max-w-full mask-scroll-x" contentClass="@Layout.content min-w-full p-0.5">
+        <Scroll class={`relative max-w-full ${packClass("RacingGarage", "strip")}`} contentClass="@Layout.content min-w-full p-0.5">
           <Toolbar class="flex-row flex-nowrap items-stretch gap-2" label={t("racing.garage.vehicles")} onAction={{ tabPrev: (e) => props.onTabPrev?.(e), tabNext: (e) => props.onTabNext?.(e) }}>
             <For each={vehicles()} key={(v) => v.id}>
               {(v) => (
                 <Button variant="ghost" pressed={v().id === props.shown} selected={v().id === props.shown}
-                  class={`flex-row items-center justify-center gap-1 @Layout.content w-tile min-h-lg px-2.5 py-1.5 transition duration-control ${v().id === props.shown ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${v().locked ? "text-fg-muted" : "text-fg"}`}
+                  class={`flex-row items-center justify-center gap-1 @Layout.content w-tile min-h-lg px-2.5 py-1.5 ${packClass("RacingGarage", "tab")} ${v().id === props.shown ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${v().locked ? packClass("RacingGarage", "tab", "locked") : packClass("RacingGarage", "tab", "open")}`}
                   label={v().title}
                   onPress={(e) => props.onChoose?.(e, v().id)}
                 >
                   <View class="flex-col gap-1 w-full items-start">
-                    <Text class={`w-full text-start text-caption leading-tight font-bold ${v().locked ? "text-fg-muted" : "text-fg"}`}>{v().title}</Text>
+                    <Text class={`w-full text-start ${packClass("RacingGarage", "tab-title")} ${v().locked ? packClass("RacingGarage", "tab", "locked") : packClass("RacingGarage", "tab", "open")}`}>{v().title}</Text>
                     <Badge
                       tone={v().id === props.chosen ? "accent" : v().locked ? "neutral" : v().owned ? "success" : "gold"}
                       variant={v().id === props.chosen ? "solid" : "soft"}

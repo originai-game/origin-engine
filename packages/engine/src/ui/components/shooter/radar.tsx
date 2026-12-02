@@ -29,7 +29,7 @@ export interface ShooterRadarProps {
 
 /** A bearing tick each 15 degrees round the rim; the cardinal ones long and lit. */
 const TICKS = Array.from({ length: 24 }, (_, k) => k * 15);
-const CARDINAL = "absolute text-2xs leading-none font-bold whitespace-nowrap";
+const CARDINAL = `absolute ${packClass("ShooterRadar", "cardinal")} whitespace-nowrap`;
 
 /**
  * North-up radar: the map with its range rings, sweep and pinned
@@ -49,23 +49,23 @@ export function ShooterRadar(props: ShooterRadarProps) {
         playerHeading={props.heading ?? 0} north={t("shooter.radar.north")} class={props.class} />
       {/* The scope over the glass: crosshair grid, bearing ring and the scanning frame. North is the map's own chip. */}
       <View class="absolute inset-0 pointer-events-none">
-        <View class="absolute inset-0 rounded-full overflow-hidden">
-          <View class="absolute inset-y-0 left-1/2 w-line -translate-x-1/2 bg-linear-to-b from-transparent via-hud-accent/35 to-transparent" />
-          <View class="absolute inset-x-0 top-1/2 h-line -translate-y-1/2 bg-linear-to-r from-transparent via-hud-accent/35 to-transparent" />
-          <View class="absolute left-1/2 top-1/2 size-1/4 -translate-x-1/2 -translate-y-1/2 rounded-full inset-ring-hairline inset-ring-hud-accent/30" />
+        <View class={`absolute inset-0 ${packClass("ShooterRadar", "scope")} overflow-hidden`}>
+          <View class={`absolute inset-y-0 left-1/2 w-line -translate-x-1/2 ${packClass("ShooterRadar", "cross-v")}`} />
+          <View class={`absolute inset-x-0 top-1/2 h-line -translate-y-1/2 ${packClass("ShooterRadar", "cross-h")}`} />
+          <View class={`absolute left-1/2 top-1/2 size-1/4 -translate-x-1/2 -translate-y-1/2 ${packClass("ShooterRadar", "inner-ring")}`} />
         </View>
         <For each={TICKS} key={(d) => d}>
           {(d) => (
             <View class="absolute inset-0" style={{ transform: `rotate(${d()}deg)` }}>
               <View
-                class="absolute left-1/2 top-0 w-line h-dot -translate-x-1/2 bg-fg-muted data-cardinal:w-line-thick data-cardinal:h-dot-lg data-cardinal:bg-hud-accent data-cardinal:shadow-glow-sm data-cardinal:shadow-hud-accent"
+                class={`absolute left-1/2 top-0 w-line h-dot -translate-x-1/2 ${packClass("ShooterRadar", "tick")} data-cardinal:w-line-thick data-cardinal:h-dot-lg`}
                 data-cardinal={d() % 90 === 0}
               />
             </View>
           )}
         </For>
-        <View class={`absolute inset-0 rounded-full animate-[spin_6s] bg-conic from-hud-accent/60 via-transparent via-12% to-transparent mask-[radial-gradient(circle,transparent_66%,black_68%,black_71%,transparent_72%)]`} />
-        <View class="absolute inset-0 rounded-full inset-ring-hairline inset-ring-hud-accent/40" />
+        <View class={`absolute inset-0 ${packClass("ShooterRadar", "sweep")}`} />
+        <View class={`absolute inset-0 ${packClass("ShooterRadar", "rim")}`} />
         <Text class={`${CARDINAL} right-0 top-1/2 -translate-y-1/2 pe-0.5 ${packClass("Hud", "text")}`}>{t("component.compass.e")}</Text>
         <Text class={`${CARDINAL} bottom-0 left-1/2 -translate-x-1/2 pb-0.5 ${packClass("Hud", "text")}`}>{t("component.compass.s")}</Text>
         <Text class={`${CARDINAL} left-0 top-1/2 -translate-y-1/2 ps-0.5 ${packClass("Hud", "text")}`}>{t("component.compass.w")}</Text>

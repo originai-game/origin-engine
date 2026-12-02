@@ -57,7 +57,7 @@ export interface ArenaSpectatorProps {
  * is flat, the scroll fade at the list's foot is dropped, and the ghost
  * Leave wears the standard button look.
  */
-const BUTTON = "@Layout.text max-w-full flex-row items-center justify-center gap-x-1 text-caption font-bold tracking-label uppercase disabled:opacity-dim";
+const BUTTON = `@Layout.text max-w-full flex-row items-center justify-center gap-x-1 ${packClass("ArenaSpectator", "button")}`;
 
 /**
  * A spectator's controls: the subjects the game offers to follow, the one
@@ -75,11 +75,11 @@ export function ArenaSpectator(props: ArenaSpectatorProps) {
       busy={props.loading}
       data-compact={slot?.().compact}
     >
-      <Text class="text-xs leading-snug font-semibold tracking-label uppercase text-fg-muted">{heading()}</Text>
+      <Text class={packClass("ArenaSpectator", "heading")}>{heading()}</Text>
       <Show when={(props.detail ?? "") != ""}>
-        <Text class="text-caption font-semibold text-fg-muted">{props.detail}</Text>
+        <Text class={packClass("ArenaSpectator", "detail")}>{props.detail}</Text>
       </Show>
-      <Text class="text-title @max-reflow/spectator-body:text-base group-data-compact/spectator:text-base leading-tight font-bold uppercase tracking-sm text-fg" role="status">
+      <Text class={packClass("ArenaSpectator", "target")} role="status">
         {props.freeCamera ? t("spectator.free") : props.selected ? t("spectator.following") : t("spectator.choose")}
       </Text>
       <Show when={props.loading} fallback={
@@ -89,22 +89,22 @@ export function ArenaSpectator(props: ArenaSpectatorProps) {
               <For each={props.targets ?? []} key={(p) => p.id}>
                 {(p) => (
                   <Button variant="ghost"
-                    class={`flex-col gap-y-0.25 w-full min-h-control py-1 px-3 text-start hover:bg-surface-hover ${followed(p().id) ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} disabled:text-fg-muted transition duration-control`}
+                    class={`flex-col gap-y-0.25 w-full min-h-control py-1 px-3 text-start ${packClass("ArenaSpectator", "player")} ${followed(p().id) ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("ArenaSpectator", "player-state")}`}
                     label={p().name}
                     pressed={followed(p().id)}
                     disabled={p().disabled}
                     onPress={(e) => props.onFollow?.(e, p().id)}
                     data-selected={followed(p().id)}
                   >
-                    <Text class="text-reading leading-tight font-bold text-fg">{p().name}</Text>
+                    <Text class={packClass("ArenaSpectator", "name")}>{p().name}</Text>
                     <Show when={(p().team ?? "") != ""}>
-                      <Text class="text-xs leading-snug font-semibold tracking-label uppercase text-fg-muted">{p().team}</Text>
+                      <Text class={packClass("ArenaSpectator", "team")}>{p().team}</Text>
                     </Show>
                     <Show when={(p().detail ?? "") != ""}>
-                      <Text class="text-caption text-fg-muted">{p().detail}</Text>
+                      <Text class={packClass("ArenaSpectator", "player-detail")}>{p().detail}</Text>
                     </Show>
                     <Show when={followed(p().id)}>
-                      <Text class="text-caption text-fg-muted">{t("spectator.current")}</Text>
+                      <Text class={packClass("ArenaSpectator", "current")}>{t("spectator.current")}</Text>
                     </Show>
                   </Button>
                 )}
@@ -113,10 +113,10 @@ export function ArenaSpectator(props: ArenaSpectatorProps) {
           </Scroll>
         </Show>
       }>
-        <Text class="text-caption font-semibold text-fg-muted" role="status">{t("spectator.loading")}</Text>
+        <Text class={packClass("ArenaSpectator", "note")} role="status">{t("spectator.loading")}</Text>
       </Show>
       <Show when={!props.loading && (props.targets ?? []).length == 0}>
-        <Text class="text-caption font-semibold text-fg-muted" role="status">{t("spectator.empty")}</Text>
+        <Text class={packClass("ArenaSpectator", "note")} role="status">{t("spectator.empty")}</Text>
       </Show>
       <Toolbar class="flex-row flex-wrap gap-x-1 gap-y-1" label={heading()}>
         <Button class={BUTTON} label={t("spectator.previous")} disabled={props.loading || !(props.canCycle ?? true) || (props.targets ?? []).length == 0} onPress={(e) => props.onPrevious?.(e)}>

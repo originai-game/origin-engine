@@ -44,7 +44,7 @@ export function StatBar(props: StatBarProps) {
     <>
       <Show when={props.icon}><Icon class="size-icon-sm @Layout.content" name={props.icon} /></Show>
       <Show when={props.label}>
-        <Text class={`@Layout.text text-xs font-semibold uppercase text-fg-muted ${packClass("StatBar", "label")}`}>{props.label}</Text>
+        <Text class={`@Layout.text ${packClass("StatBar", "label-type")} ${packClass("StatBar", "label")}`}>{props.label}</Text>
       </Show>
       <HudBar
         class="@Layout.fill" value={props.value} max={max()} kind={props.kind}
@@ -54,12 +54,12 @@ export function StatBar(props: StatBarProps) {
         thick showValue={props.showValue && props.valueInside} valueAtEnd valueText={text()}
       />
       <Show when={props.showValue && !props.valueInside}>
-        <Text class={`@Layout.text text-reading font-bold tabular-nums ${packClass("StatBar", "value")}`}>{text()}</Text>
+        <Text class={`@Layout.text ${packClass("StatBar", "value-type")} ${packClass("StatBar", "value")}`}>{text()}</Text>
       </Show>
     </>
   );
   return (
-    <View class={`@container/stat-bar group/stat w-full @Layout.text text-fg ${packClass("StatBar", "frame")} ${props.class ?? ""}`} data-compact={slot?.().compact} data-low={low()} data-critical={critical()} data-bare={props.bare}>
+    <View class={`@container/stat-bar group/stat w-full @Layout.text ${packClass("StatBar", "root")} ${packClass("StatBar", "frame")} ${props.class ?? ""}`} data-compact={slot?.().compact} data-low={low()} data-critical={critical()} data-bare={props.bare}>
       <Show
         when={props.bare}
         fallback={

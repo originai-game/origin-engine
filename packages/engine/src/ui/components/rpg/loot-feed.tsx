@@ -1,6 +1,6 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
-import { For, View, t } from "@origingame/engine/ui";
+import { For, View, t, packClass } from "@origingame/engine/ui";
 import { HudLootEntry } from "../hud/loot-entry";
 import "./rpg.en.strings.ts";
 
@@ -19,10 +19,10 @@ export interface RpgLootFeedProps {
 export function RpgLootFeed(props: RpgLootFeedProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`group/dock-rpg-loot-feed @container/loot-feed @Layout.content flex-col items-start gap-y-1.25 max-w-full text-fg ${props.class ?? ""}`} role="log" label={t("rpg.lootfeed.name")} data-compact={dock?.().compact}>
+    <View class={`group/dock-rpg-loot-feed @container/loot-feed @Layout.content flex-col items-start gap-y-1.25 max-w-full ${packClass("RpgLootFeed", "frame")} ${props.class ?? ""}`} role="log" label={t("rpg.lootfeed.name")} data-compact={dock?.().compact}>
       <For each={props.items ?? []} key={(p) => p.id}>
         {(p, i) => (
-        <View class={`max-w-full @Layout.content @max-reflow/loot-feed:data-later:hidden group-data-compact/dock-rpg-loot-feed:data-later:hidden transition duration-base ease-out starting:opacity-0 starting:translate-y-sm exit:opacity-0`} data-later={i() >= 1}>
+        <View class={`max-w-full @Layout.content @max-reflow/loot-feed:data-later:hidden group-data-compact/dock-rpg-loot-feed:data-later:hidden ${packClass("RpgLootFeed", "item")}`} data-later={i() >= 1}>
           <HudLootEntry name={p().name} icon={p().icon} glyph={p().glyph} rarity={p().rarity} label={p().label} quantity={p().quantity} currency={p().currency} fading={p().fading} />
         </View>
         )}

@@ -34,9 +34,9 @@ export interface StrategyQueueProps {
 export function StrategyQueue(props: StrategyQueueProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`group/dock-strategy-queue @container/strategy-queue flex-col items-start max-w-full @Layout.text text-fg ${props.class ?? ""}`} label={props.title !== "" ? props.title : t("strategy.queue.title")} data-compact={dock?.().compact} data-full={props.full}>
+    <View class={`group/dock-strategy-queue @container/strategy-queue flex-col items-start max-w-full @Layout.text ${packClass("StrategyQueue", "frame")} ${props.class ?? ""}`} label={props.title !== "" ? props.title : t("strategy.queue.title")} data-compact={dock?.().compact} data-full={props.full}>
       <HudPlate variant="ribbon" accent={props.full ? "start" : "none"} tone="gold" class="flex-wrap gap-x-2.5 gap-y-1.5 group-data-compact/dock-strategy-queue:gap-x-1.5">
-      <HudLabel class={`@Layout.text overflow-hidden @max-reflow/strategy-queue:tracking-normal group-data-compact/dock-strategy-queue:tracking-normal`}>
+      <HudLabel class={`@Layout.text overflow-hidden ${packClass("StrategyQueue", "label")}`}>
         {props.title !== "" ? props.title : t("strategy.queue.title")}
       </HudLabel>
       <HudDivider class="@max-reflow/strategy-queue:hidden group-data-compact/dock-strategy-queue:hidden" />
@@ -44,7 +44,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
         <For each={props.items ?? []} key={(q) => q.id}>
           {(q, i) => (
           <Button
-            class={`flex-row items-center justify-center gap-1 size-md @max-reflow/strategy-queue:size-sm group-data-compact/dock-strategy-queue:size-sm p-0.5 data-state-blocked:bg-danger data-first:size-lg @max-reflow/strategy-queue:data-first:size-lg group-data-compact/dock-strategy-queue:data-first:size-lg text-fg`}
+            class={`flex-row items-center justify-center gap-1 size-md @max-reflow/strategy-queue:size-sm group-data-compact/dock-strategy-queue:size-sm p-0.5 ${packClass("StrategyQueue", "item")} data-first:size-lg @max-reflow/strategy-queue:data-first:size-lg group-data-compact/dock-strategy-queue:data-first:size-lg`}
             variant="neutral"
             label={t("strategy.queue.cancel", { name: q().name })}
             description={q().reason !== "" ? q().reason : q().timeText}
@@ -52,33 +52,33 @@ export function StrategyQueue(props: StrategyQueueProps) {
             data-state-blocked={q().state === "blocked"}
             onPress={(e) => props.onCancel?.(e, q().id)}
           >
-            <View class="relative size-full overflow-hidden rounded-control">
+            <View class={`relative size-full overflow-hidden ${packClass("StrategyQueue", "tile")}`}>
               <Show when={q().picture} fallback={
-                  <View class="absolute inset-0 flex-row items-center justify-center bg-linear-to-b from-plate-hi to-plate-lo">
+                  <View class={`absolute inset-0 flex-row items-center justify-center ${packClass("StrategyQueue", "ground")}`}>
                     <Icon class={`size-3/5`} name={q().icon} />
                   </View>
               }>
                 <Image class="absolute inset-0 size-full object-cover" src={q().picture} />
               </Show>
               <Show when={q().state === "blocked"}>
-                <View class="absolute inset-0 bg-shade-deep" />
+                <View class={`absolute inset-0 ${packClass("StrategyQueue", "shade")}`} />
               </Show>
               <Show when={q().state !== "waiting"}>
                 <View
-                  class="absolute inset-0 nine-tile bg-shade-deep"
+                  class={`absolute inset-0 ${packClass("StrategyQueue", "progress")}`}
                   wipe={1 - Math.min(1, Math.max(0, q().progress))}
                   wipeStart={Math.min(1, Math.max(0, q().progress)) * 2 * Math.PI}
                 />
               </Show>
               <Show when={q().state !== "waiting" && q().timeText !== ""}>
                 <View class="absolute inset-0 flex-row items-center justify-center px-0.5">
-                  <Text class="px-1 py-0.5 rounded-control bg-stage/85 text-stage-fg text-2xs leading-none font-bold tabular-nums whitespace-nowrap">
+                  <Text class={`px-1 py-0.5 ${packClass("StrategyQueue", "time")} whitespace-nowrap`}>
                     {q().timeText}
                   </Text>
                 </View>
               </Show>
               <Show when={q().count > 1}>
-                <Text class={`absolute end-0 top-0 leading-tight text-2xs font-bold whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>
+                <Text class={`absolute end-0 top-0 ${packClass("StrategyQueue", "count")} whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>
                   {t("strategy.queue.stack", { count: q().count })}
                 </Text>
               </Show>
@@ -101,7 +101,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
             </Badge>
           </Show>
       }>
-        <Badge tone={props.full ? "gold" : "neutral"} variant="soft" class="tabular-nums" label={t("strategy.queue.capacityName", { count: props.queued, limit: props.limit })}>
+        <Badge tone={props.full ? "gold" : "neutral"} variant="soft" class={`${packClass("StrategyQueue", "capacity")}`} label={t("strategy.queue.capacityName", { count: props.queued, limit: props.limit })}>
           {props.full ? t("strategy.queue.fullCount", { count: props.queued, limit: props.limit }) : t("strategy.queue.capacity", { count: props.queued, limit: props.limit })}
         </Badge>
       </Show>
@@ -112,7 +112,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
             {q().state === "paused" ? t("strategy.queue.paused") : t("strategy.queue.blocked")}
           </Badge>
           <Show when={q().reason !== ""}>
-            <Text class={`@Layout.text text-caption font-semibold text-danger whitespace-nowrap overflow-hidden`}>
+            <Text class={`@Layout.text ${packClass("StrategyQueue", "blocked")} whitespace-nowrap overflow-hidden`}>
               {q().reason}
             </Text>
           </Show>
@@ -120,7 +120,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
         )}
       </For>
       <Show when={!(props.items ?? []).length}>
-        <Text class={`@Layout.text text-caption text-fg-muted whitespace-nowrap overflow-hidden`} role="status">
+        <Text class={`@Layout.text ${packClass("StrategyQueue", "empty")} whitespace-nowrap overflow-hidden`} role="status">
           {t("strategy.queue.empty")}
         </Text>
       </Show>

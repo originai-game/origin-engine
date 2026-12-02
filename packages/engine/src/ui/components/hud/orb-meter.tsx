@@ -41,16 +41,16 @@ export function OrbMeter(props: OrbMeterProps) {
     >
       <View class={`relative ${packClass("Orb", "box")}`}>
         <View class={`absolute inset-0 ${packClass("Orb", "rim")}`}>
-          <View class="absolute inset-0 rounded-full bg-linear-to-b from-sheen to-transparent to-45%" />
-          <View class="absolute inset-0 rounded-full bg-linear-to-t from-shade-deep to-transparent to-45%" />
+          <View class={`absolute inset-0 ${packClass("OrbMeter", "sheen")}`} />
+          <View class={`absolute inset-0 ${packClass("OrbMeter", "shade")}`} />
         </View>
-        <View class="absolute inset-xs rounded-full bg-surface" />
+        <View class={`absolute inset-xs ${packClass("OrbMeter", "well")}`} />
         <View class={`absolute ${packClass("Orb", "well")} ${(props.kind ?? "") === "mana" ? packClass("Orb", "well", "mana") : ""}`}>
           <View class={`absolute inset-x-0 bottom-0 ${packClass("Orb", "fill")} ${(props.kind ?? "") === "mana" ? packClass("Orb", "fill", "mana") : ""}`} style={{ height: `${share() * 100}%` }} />
           <View class={`absolute left-13/100 size-73/100 ${packClass("Orb", "glass")}`} style={{ top: `${Math.max(0, Math.min(1, 1.049 - share())) * 100}%` }} />
-          <View class="absolute inset-0 bg-linear-to-b from-transparent from-35% to-shade-deep" />
+          <View class={`absolute inset-0 ${packClass("OrbMeter", "depth")}`} />
         </View>
-        <View class="absolute inset-sm rounded-full inset-ring-hairline inset-ring-border pointer-events-none"/>
+        <View class={`absolute inset-sm ${packClass("OrbMeter", "rim")} pointer-events-none`}/>
         <Show when={props.showValue}>
           <View class="absolute inset-0 flex-row items-center justify-center">
             <Text class={`whitespace-nowrap ${packClass("Orb", "value")}`}>{formatNumber(props.value)}</Text>

@@ -9,7 +9,7 @@ import { Flourish } from "../hud/flourish";
 import "./general.en.strings.ts";
 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
-const keyCap = `@Layout.content pointer-coarse:hidden size-glyph leading-none`;
+const keyCap = `@Layout.content pointer-coarse:hidden size-glyph ${packClass("Shop", "key-cap")}`;
 
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);
 
@@ -58,18 +58,18 @@ export interface ShopProps {
 export function Shop(props: ShopProps) {
   return (
     <View
-      class={`@container/shop-body @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`}
+      class={`@container/shop-body @Layout.fill gap-2 ${packClass("Shop", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title !== "" ? props.title : t("general.shop.name")}
       busy={props.loading}
     >
-      <View class="flex-row flex-wrap items-end min-h-control border-b border-border-muted w-full py-1 px-4 gap-3">
+      <View class={`flex-row flex-wrap items-end min-h-control ${packClass("Shop", "header")} w-full py-1 px-4 gap-3`}>
         <View class="@Layout.viewport w-action gap-0.5 @max-reflow/shop-body:@Layout.break">
           <Show when={props.kicker}>
-            <Text class="text-xs font-semibold tracking-kicker uppercase text-fg-muted whitespace-nowrap text-ellipsis overflow-hidden">
+            <Text class={`${packClass("Shop", "kicker")} whitespace-nowrap text-ellipsis overflow-hidden`}>
               {props.kicker}
             </Text>
           </Show>
-          <Text class="font-display text-base font-bold leading-tight text-fg line-clamp-2 overflow-hidden">
+          <Text class={`${packClass("Shop", "title")} line-clamp-2 overflow-hidden`}>
             {props.title !== "" ? props.title : t("general.shop.name")}
           </Text>
         </View>
@@ -81,8 +81,8 @@ export function Shop(props: ShopProps) {
                   class={`flex-row items-center max-w-full gap-1 ${packClass("Chip", "frame")}`}
                   label={t("general.shop.amount", { amount: w().amount, currency: w().label })}
                 >
-                  <Icon class="size-icon-sm text-gold" name={w().icon} />
-                  <Text class={`tabular-nums text-fg whitespace-nowrap font-bold text-ellipsis overflow-hidden ${packClass("Count", "roll")}`}>
+                  <Icon class={`size-icon-sm ${packClass("Shop", "wallet-icon")}`} name={w().icon} />
+                  <Text class={`${packClass("Shop", "wallet-amount")} whitespace-nowrap text-ellipsis overflow-hidden ${packClass("Count", "roll")}`}>
                     {w().amount}
                   </Text>
                 </View>
@@ -138,7 +138,7 @@ export function Shop(props: ShopProps) {
                         const offerPrices = () => props.prices.filter((p) => p.offer === o().id);
                         return (
                           <View
-                            class={`group/offer relative flex-col w-full h-full overflow-hidden data-featured:col-span-2 transition duration-control focus-visible:@Focus.ring ${buyable() ? "hover:bg-surface-hover" : ""} ${packClass("Plate", "frame", "tight")} ${packClass("List", "item")}`}
+                            class={`group/offer relative flex-col w-full h-full overflow-hidden data-featured:col-span-2 ${packClass("Shop", "offer")} focus-visible:@Focus.ring ${packClass("Shop", "offer-hover", buyable() ? "buyable" : undefined)} ${packClass("Plate", "frame", "tight")} ${packClass("List", "item")}`}
                             role="gridcell"
                             tabIndex={0}
                             selected={o().id === props.selected}
@@ -167,20 +167,20 @@ export function Shop(props: ShopProps) {
                             <View class="flex-col @Layout.fill w-full gap-1.5">
                               <Flourish kind="purchase" shots={(props.purchases ?? []).filter((b) => b.offer === o().id)} class="w-full">
                                 <View
-                                  class={`relative justify-center items-center w-full h-art text-fg-muted overflow-hidden rounded-card ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}
+                                  class={`relative justify-center items-center w-full h-art ${packClass("Shop", "offer-art")} overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}
                                 >
-                                  <View class="absolute opacity-faint inset-0 bg-linear-to-b from-common to-transparent group-data-tier-uncommon/offer:from-uncommon group-data-tier-rare/offer:from-rare group-data-tier-epic/offer:from-epic group-data-tier-legendary/offer:from-legendary group-data-tier-mythic/offer:from-mythic" />
+                                  <View class={`absolute ${packClass("Shop", "offer-glow")} inset-0`} />
                                   <Show
                                     when={o().image}
                                     fallback={
                                       <Icon
-                                        class={`size-icon-art @max-reflow/shop-body:size-icon-xl ${buyable() ? "" : "opacity-dim"}`}
+                                        class={`size-icon-art @max-reflow/shop-body:size-icon-xl ${packClass("Shop", "offer-picture", buyable() ? undefined : "refused")}`}
                                         name={o().icon}
                                       />
                                     }
                                   >
                                     <Image
-                                      class={`absolute inset-0 size-full object-cover ${buyable() ? "" : "opacity-dim"}`}
+                                      class={`absolute inset-0 size-full object-cover ${packClass("Shop", "offer-picture", buyable() ? undefined : "refused")}`}
                                       src={o().image}
                                     />
                                   </Show>
@@ -195,37 +195,37 @@ export function Shop(props: ShopProps) {
                                 <Badge
                                   tone={o().badgeTone === "success" ? "success" : "gold"}
                                   variant="solid"
-                                  class="absolute top-sm end-sm tabular-nums"
+                                  class={`absolute top-sm end-sm ${packClass("Shop", "offer-badge")}`}
                                 >
                                   <Text class="truncate">{o().badge}</Text>
                                 </Badge>
                               </Show>
                               <View class="w-full gap-0.5">
-                                <Text class="text-fg text-start text-base font-bold leading-tight line-clamp-2 group-data-refused/offer:text-fg-muted">
+                                <Text class={`${packClass("Shop", "offer-name")} text-start line-clamp-2`}>
                                   {o().name}
                                 </Text>
                                 <Show when={o().detail}>
-                                  <Text class="text-caption text-fg-muted text-start whitespace-nowrap text-ellipsis overflow-hidden">
+                                  <Text class={`${packClass("Shop", "offer-detail")} text-start whitespace-nowrap text-ellipsis overflow-hidden`}>
                                     {o().detail}
                                   </Text>
                                 </Show>
                               </View>
                               <View
-                                class="flex-row items-center justify-between w-full mt-auto pt-1.5 border-t border-border-muted gap-1"
+                                class={`flex-row items-center justify-between w-full mt-auto pt-1.5 ${packClass("Shop", "price-row")} gap-1`}
                                 label={t("general.shop.price")}
                               >
                                 <View class="flex-row items-center gap-1.5 @Layout.text overflow-hidden">
                                   <For each={offerPrices()}>
                                     {(p) => (
-                                      <View class="flex-row items-center text-base text-fg gap-0.5 data-short:text-danger" data-short={p().short}>
+                                      <View class={`flex-row items-center ${packClass("Shop", "price")} gap-0.5`} data-short={p().short}>
                                         <Icon class="size-icon-xs @Layout.content" name={p().icon} />
                                         <Show when={p().was}>
-                                          <Text class="line-through text-fg-muted whitespace-nowrap text-caption font-semibold">
+                                          <Text class={`${packClass("Shop", "was")} whitespace-nowrap`}>
                                             {p().was}
                                           </Text>
                                         </Show>
                                         <Text
-                                          class="tabular-nums whitespace-nowrap font-bold truncate"
+                                          class={`${packClass("Shop", "amount")} whitespace-nowrap truncate`}
                                           label={
                                             p().was
                                               ? t("general.shop.amountWas", { amount: p().amount, currency: p().label, was: p().was })
@@ -257,7 +257,7 @@ export function Shop(props: ShopProps) {
                               </View>
                             </View>
                             <Show when={o().id === props.selected}>
-                              <View class="absolute pointer-events-none inset-0 rounded-card inset-ring-regular inset-ring-accent" />
+                              <View class={`absolute pointer-events-none inset-0 ${packClass("Shop", "selected-ring")}`} />
                             </Show>
                           </View>
                         );
@@ -276,7 +276,7 @@ export function Shop(props: ShopProps) {
         }
       >
         <View class="@Layout.fill justify-center items-center w-full p-4 gap-2" role="alert">
-          <Icon class="size-icon-art text-danger" name="close" />
+          <Icon class={`size-icon-art ${packClass("Shop", "error-icon")}`} name="close" />
           <Text class="text-center">{props.error}</Text>
           <Button class="min-h-control" onPress={(e) => props.onRetry?.(e)}>
             <Text>{t("general.shop.retry")}</Text>

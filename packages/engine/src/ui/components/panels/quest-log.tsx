@@ -28,11 +28,11 @@ export interface RpgQuestLogProps {
 export function RpgQuestLog(props: RpgQuestLogProps) {
   return (
     <View
-      class={`@container/quest-log-body relative @Layout.pane w-full max-h-full gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`}
+      class={`@container/quest-log-body relative @Layout.pane w-full max-h-full gap-2 ${packClass("RpgQuestLog", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title}
     >
-      <View class="flex-row items-center min-h-control border-b border-border-muted w-full py-1 px-4 gap-2">
-        <Text class="@Layout.fill font-display text-base font-bold leading-tight text-fg">
+      <View class={`flex-row items-center min-h-control ${packClass("RpgQuestLog", "header")} w-full py-1 px-4 gap-2`}>
+        <Text class={`@Layout.fill ${packClass("RpgQuestLog", "title")}`}>
           {props.title}
         </Text>
       </View>
@@ -51,9 +51,9 @@ export function RpgQuestLog(props: RpgQuestLogProps) {
               return (
                 <Show when={groupQuests().length > 0}>
                   <View class="w-full gap-1" label={g().label} data-done={g().done}>
-                    <View class="group/heading flex-row items-center tracking-xs text-fg-muted pt-1 pb-0.5 px-2 gap-1.5" role="heading" data-done={g().done}>
-                      <View class="w-dot-lg h-indicator bg-gold data-done:bg-fg-subtle" data-done={g().done} />
-                      <Text class="font-semibold text-caption text-gold tracking-label uppercase whitespace-nowrap text-ellipsis overflow-hidden group-data-done/heading:text-fg-subtle">
+                    <View class={`group/heading flex-row items-center ${packClass("RpgQuestLog", "group")} pt-1 pb-0.5 px-2 gap-1.5`} role="heading" data-done={g().done}>
+                      <View class={`w-dot-lg h-indicator ${packClass("RpgQuestLog", "group-mark")}`} data-done={g().done} />
+                      <Text class={`${packClass("RpgQuestLog", "group-label")} whitespace-nowrap text-ellipsis overflow-hidden`}>
                         {g().label}
                       </Text>
                     </View>
@@ -61,7 +61,7 @@ export function RpgQuestLog(props: RpgQuestLogProps) {
                       <For each={groupQuests()} key={(q) => q.id}>
                         {(q) => (
                           <View
-                            class={`flex-row items-center justify-start gap-1 group/row text-fg transition duration-control w-full min-h-control pe-2 ps-3 py-1 rounded-control hover:bg-surface-hover active:bg-surface-hover focus-visible:@Focus.ring ${q().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} data-selected:text-fg data-selected:inset-shadow-bar data-selected:inset-shadow-hud-accent data-done:text-fg-subtle`}
+                            class={`flex-row items-center justify-start gap-1 group/row ${packClass("RpgQuestLog", "quest")} w-full min-h-control pe-2 ps-3 py-1 focus-visible:@Focus.ring ${q().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("RpgQuestLog", "quest-state")}`}
                             role="option"
                             tabIndex={0}
                             data-fresh={q().fresh}
@@ -78,20 +78,20 @@ export function RpgQuestLog(props: RpgQuestLogProps) {
                           >
                             <View class="flex-row items-center w-full gap-3">
                               <View
-                                class="text-fg rotate-45 inset-ring-regular inset-ring-fg-subtle mx-0.5 size-dot-lg data-tracked:bg-gold data-tracked:shadow-glow data-tracked:shadow-gold data-tracked:ring-thick data-tracked:ring-glow data-done:bg-success data-done:shadow-none"
+                                class={`${packClass("RpgQuestLog", "marker")} mx-0.5 size-dot-lg`}
                                 data-tracked={q().tracked}
                                 data-done={g().done}
                               />
-                              <Text class="@Layout.fill text-start font-semibold whitespace-nowrap text-ellipsis overflow-hidden group-data-done/row:text-fg-subtle group-data-done/row:line-through">
+                              <Text class={`@Layout.fill text-start ${packClass("RpgQuestLog", "name")} whitespace-nowrap text-ellipsis overflow-hidden`}>
                                 {q().name}
                               </Text>
                               <Show when={q().fresh && !g().done}>
-                                <Badge tone="gold" variant="solid" class="animate-pop">
+                                <Badge tone="gold" variant="solid" class={packClass("RpgQuestLog", "fresh")}>
                                   {t("rpg.quests.fresh")}
                                 </Badge>
                               </Show>
                               <Show when={q().id === props.selected}>
-                                <Icon class="text-gold size-icon-sm rtl:-scale-x-100 rtl:scale-y-100" name="chevronRight" />
+                                <Icon class={`${packClass("RpgQuestLog", "chevron")} size-icon-sm rtl:-scale-x-100 rtl:scale-y-100`} name="chevronRight" />
                               </Show>
                             </View>
                           </View>

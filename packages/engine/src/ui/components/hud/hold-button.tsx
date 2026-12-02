@@ -58,7 +58,7 @@ export function HoldButton(props: HoldButtonProps) {
       >
         <View class="flex-row items-center justify-center gap-2 max-w-full">
           <Show when={action() !== ""}>
-            <Text glyph={action()} class="@Layout.content pointer-coarse:hidden text-lg leading-none" />
+            <Text glyph={action()} class={`@Layout.content pointer-coarse:hidden ${packClass("HoldButton", "glyph")}`} />
           </Show>
           <Show when={props.icon}>
             <Icon class="size-icon-sm @Layout.content" name={props.icon} />

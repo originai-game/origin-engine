@@ -34,17 +34,17 @@ function tierTone(tier: string): BadgeTone {
 export function Achievements(props: AchievementsProps) {
   return (
     <View
-      class={`@container/achievements-body @Layout.pane w-full max-h-full gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`}
+      class={`@container/achievements-body @Layout.pane w-full max-h-full gap-2 ${packClass("Achievements", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title !== "" ? props.title : t("general.achievements.name")}
     >
-      <View class="flex-row flex-wrap items-center min-h-control border-b border-border-muted w-full py-1 px-4 gap-3">
-        <Text class="@Layout.fill font-display text-base font-bold leading-tight text-fg">
+      <View class={`flex-row flex-wrap items-center min-h-control ${packClass("Achievements", "header")} w-full py-1 px-4 gap-3`}>
+        <Text class={`@Layout.fill ${packClass("Achievements", "title")}`}>
           {props.title !== "" ? props.title : t("general.achievements.name")}
         </Text>
       </View>
       <Show when={props.summary}>
         <View class="flex-row items-center w-full pt-2 pb-1 px-4 gap-3 @max-reflow/achievements-body:py-1 @max-reflow/achievements-body:px-3">
-          <Text class="text-display-lg font-bold tabular-nums text-fg whitespace-nowrap leading-flat @max-reflow/achievements-body:text-display-sm">
+          <Text class={`${packClass("Achievements", "summary")} whitespace-nowrap`}>
             {props.summary}
           </Text>
           <ProgressBar value={props.done} valueText={props.summary} />
@@ -65,7 +65,7 @@ export function Achievements(props: AchievementsProps) {
                 const secret = () => a().hidden && a().state !== "unlocked";
                 return (
                   <View
-                    class={`group/row flex-row items-center text-fg transition duration-control w-full pe-3 ps-2 py-2 gap-3 @max-reflow/achievements-body:items-start @max-reflow/achievements-body:gap-y-1.5 @max-reflow/achievements-body:flex-wrap @max-reflow/achievements-body:p-2 hover:bg-surface-hover ${a().claimable && !a().claimed ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
+                    class={`group/row flex-row items-center ${packClass("Achievements", "row")} w-full pe-3 ps-2 py-2 gap-3 @max-reflow/achievements-body:items-start @max-reflow/achievements-body:gap-y-1.5 @max-reflow/achievements-body:flex-wrap @max-reflow/achievements-body:p-2 ${a().claimable && !a().claimed ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
                     label={secret() ? t("general.achievements.hidden") : a().name}
                     data-ready={a().claimable && !a().claimed}
                     data-hidden={secret()}
@@ -77,16 +77,16 @@ export function Achievements(props: AchievementsProps) {
                     data-state-unlocked={a().state === "unlocked"}
                   >
                     <View
-                      class={`relative items-center justify-center rounded-card size-xl @max-reflow/achievements-body:size-lg text-fg-muted group-data-claimed/row:opacity-muted ${packClass("Tile", "frame")} ${a().state === "locked" ? "opacity-dim" : packClass("Tile", "rarity", a().tier || "common")}`}
+                      class={`relative items-center justify-center ${packClass("Achievements", "icon-well")} size-xl @max-reflow/achievements-body:size-lg ${packClass("Tile", "frame")} ${a().state === "locked" ? packClass("Achievements", "locked") : packClass("Tile", "rarity", a().tier || "common")}`}
                     >
                       <Icon class="size-icon-lg" name={secret() ? "lock" : a().icon} />
                     </View>
                     <View class="@Layout.fill gap-0.5">
-                      <Text class="text-fg text-start font-bold text-base group-data-state-locked/row:text-fg-muted">
+                      <Text class={`${packClass("Achievements", "name")} text-start`}>
                         {secret() ? t("general.achievements.hidden") : a().name}
                       </Text>
                       <Show when={secret() || a().about}>
-                        <Text class="text-caption text-fg-muted text-start">
+                        <Text class={`${packClass("Achievements", "description")} text-start`}>
                           {secret() ? t("general.achievements.hiddenAbout") : a().about}
                         </Text>
                       </Show>
@@ -94,7 +94,7 @@ export function Achievements(props: AchievementsProps) {
                         <Show
                           when={a().state === "progress"}
                           fallback={
-                            <View class="flex-row items-center tracking-xs text-caption text-fg-muted gap-0.5 data-state-unlocked:text-success" data-state-unlocked={a().state === "unlocked"}>
+                            <View class={`flex-row items-center ${packClass("Achievements", "status")} gap-0.5`} data-state-unlocked={a().state === "unlocked"}>
                               <Icon class="size-icon-xs" name={a().state === "unlocked" ? "check" : "lock"} />
                               <Text>
                                 {a().state === "unlocked"
@@ -107,9 +107,9 @@ export function Achievements(props: AchievementsProps) {
                           }
                         >
                           <View class="w-6xl max-w-full">
-                            <ProgressBar class="bg-layer-3" value={a().progress} valueText={a().progressText} />
+                            <ProgressBar class={packClass("Achievements", "progress")} value={a().progress} valueText={a().progressText} />
                           </View>
-                          <Text class="whitespace-nowrap text-caption font-bold tabular-nums text-fg" label={t("general.achievements.progress")}>
+                          <Text class={`whitespace-nowrap ${packClass("Achievements", "progress-text")}`} label={t("general.achievements.progress")}>
                             {a().progressText}
                           </Text>
                         </Show>
@@ -133,10 +133,10 @@ export function Achievements(props: AchievementsProps) {
                         label={t("general.achievements.rarity", { percent: a().rarity })}
                         data-tier-legendary={a().tier === "legendary"}
                       >
-                        <Text class="whitespace-nowrap text-lg font-bold tabular-nums text-fg group-data-tier-legendary/rarity:text-gold">
+                        <Text class={`whitespace-nowrap ${packClass("Achievements", "rarity")}`}>
                           {a().rarity}
                         </Text>
-                        <Text class="whitespace-nowrap text-2xs tracking-label uppercase text-fg-subtle">
+                        <Text class={`whitespace-nowrap ${packClass("Achievements", "rarity-label")}`}>
                           {t("general.achievements.players")}
                         </Text>
                       </View>
@@ -145,13 +145,13 @@ export function Achievements(props: AchievementsProps) {
                       when={a().claimed}
                       fallback={
                         <Show when={a().claimable}>
-                          <Button variant="primary" size="sm" class="@max-reflow/achievements-body:w-full animate-pop" onPress={(e) => props.onClaim?.(e, a().id)}>
+                          <Button variant="primary" size="sm" class={`@max-reflow/achievements-body:w-full ${packClass("Achievements", "claim")}`} onPress={(e) => props.onClaim?.(e, a().id)}>
                             <Text>{t("general.achievements.claim")}</Text>
                           </Button>
                         </Show>
                       }
                     >
-                      <Badge tone="success" variant="soft" class="@max-reflow/achievements-body:w-full @max-reflow/achievements-body:justify-center animate-stamp">
+                      <Badge tone="success" variant="soft" class={`@max-reflow/achievements-body:w-full @max-reflow/achievements-body:justify-center ${packClass("Achievements", "claimed")}`}>
                         <Icon class="size-icon-xs" name="check" />
                         <Text class="whitespace-nowrap">{t("general.achievements.claimed")}</Text>
                       </Badge>

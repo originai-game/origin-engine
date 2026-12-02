@@ -94,18 +94,18 @@ export function RpgConversation(props: RpgConversationProps) {
     }
   });
   return (
-    <View class={`@container/conversation-body flex-row @Layout.fill flex-wrap overflow-y-auto gap-4 ${packClass("Plate", "frame")} disabled:text-fg-subtle ${props.class ?? ""}`} label={props.speaker ? props.speaker : t("rpg.talk.narration")}>
-      <View class="absolute start-lg end-3/10 top-0 h-line bg-linear-to-r from-gold to-transparent pointer-events-none" />
+    <View class={`@container/conversation-body flex-row @Layout.fill flex-wrap overflow-y-auto gap-4 ${packClass("Plate", "frame")} ${packClass("RpgConversation", "root")} ${props.class ?? ""}`} label={props.speaker ? props.speaker : t("rpg.talk.narration")}>
+      <View class={`absolute start-lg end-3/10 top-0 h-line ${packClass("RpgConversation", "sheen")} pointer-events-none`} />
       <Show when={props.portrait}>
         <Image class="w-3xl object-cover object-top @max-reflow/conversation-body:size-art @Layout.content" src={props.portrait} />
       </Show>
       <View class="w-21/50 py-3 px-0 gap-2 @max-reflow/conversation-body:w-full @max-reflow/conversation-body:@Layout.fill @max-reflow/conversation-body:p-0">
         <Show when={props.speaker}>
-          <Badge tone="gold" variant="solid" class="self-start text-sm px-3 py-0.5 max-w-full">
+          <Badge tone="gold" variant="solid" class={`self-start ${packClass("RpgConversation", "speaker")} px-3 py-0.5 max-w-full`}>
             {props.speaker}
           </Badge>
         </Show>
-        <Text class={`text-2xl font-bold @max-reflow/conversation-body:text-lg`} label={props.line}>
+        <Text class={`${packClass("RpgConversation", "line")}`} label={props.line}>
           {shown()}
         </Text>
         <Show when={(props.showControls ?? false)}>
@@ -117,7 +117,7 @@ export function RpgConversation(props: RpgConversationProps) {
               <Text>{t("rpg.talk.skip")}</Text>
             </Button>
             <Button class="gap-1 group/auto relative min-h-control px-4" pressed={(props.auto ?? false)} disabled={!(props.canAuto ?? true)} onPress={(e) => props.onToggleAuto?.(e)} data-selected={(props.auto ?? false)}>
-              <View class="absolute start-0 inset-y-0 w-indicator bg-gold hidden group-data-selected/auto:block" />
+              <View class={`absolute start-0 inset-y-0 w-indicator ${packClass("RpgConversation", "auto-mark")} hidden group-data-selected/auto:block`} />
               <Text>{t("rpg.talk.auto")}</Text>
             </Button>
           </Toolbar>
@@ -134,14 +134,14 @@ export function RpgConversation(props: RpgConversationProps) {
           <For each={props.replies} key={(r) => r.id}>
             {(r) => (
             <View class={`w-full ${packClass("List", "item")}`}>
-              <View class={`flex-row items-center justify-start gap-1 group/row relative text-fg transition duration-control w-full min-h-control-sm pointer-coarse:min-h-control py-1.5 px-3 ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} hover:bg-surface-hover disabled:text-fg-subtle data-used:text-fg-subtle`} role="option" selected={r().id === props.selected} onPress={(e) => props.onReply?.(e, r().id)} data-used={r().used} data-selected={r().id === props.selected}>
-                <View class="absolute start-0 inset-y-0 w-indicator bg-accent hidden group-data-selected/row:block" />
+              <View class={`flex-row items-center justify-start gap-1 group/row relative ${packClass("RpgConversation", "reply")} w-full min-h-control-sm pointer-coarse:min-h-control py-1.5 px-3 ${r().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("RpgConversation", "reply-state")}`} role="option" selected={r().id === props.selected} onPress={(e) => props.onReply?.(e, r().id)} data-used={r().used} data-selected={r().id === props.selected}>
+                <View class={`absolute start-0 inset-y-0 w-indicator ${packClass("RpgConversation", "indicator")} hidden group-data-selected/row:block`} />
                 <View class="flex-row items-center w-full gap-3">
-                  <Badge tone={r().id === props.selected ? "gold" : "neutral"} variant={r().id === props.selected ? "solid" : "soft"} class="min-w-icon-lg justify-center tabular-nums">
+                  <Badge tone={r().id === props.selected ? "gold" : "neutral"} variant={r().id === props.selected ? "solid" : "soft"} class={`min-w-icon-lg justify-center ${packClass("RpgConversation", "number")}`}>
                     {t("rpg.talk.number", { number: r().number })}
                   </Badge>
                   <Text class="@Layout.fill text-start">{r().text}</Text>
-                  <View class="rotate-45 bg-gold shadow-glow shadow-gold ring-thick ring-glow size-dot-lg @Layout.content invisible group-data-selected/row:visible" />
+                  <View class={`${packClass("RpgConversation", "marker")} size-dot-lg @Layout.content invisible group-data-selected/row:visible`} />
                 </View>
               </View>
             </View>

@@ -90,33 +90,33 @@ export function RpgCharacter(props: RpgCharacterProps) {
       <Show
         when={props.title !== ""}
         fallback={
-          <View class="flex-row items-center w-full gap-x-3 pb-2 border-b border-border-muted">
+          <View class={`flex-row items-center w-full gap-x-3 pb-2 ${packClass("RpgCharacter", "header")}`}>
             <Show when={props.portrait !== 0}>
               <Image
-                class="size-portrait @Layout.content rounded-card inset-ring-hairline inset-ring-border @max-reflow/character-body:size-icon-xxl"
+                class={`size-portrait @Layout.content ${packClass("RpgCharacter", "portrait")} @max-reflow/character-body:size-icon-xxl`}
                 src={props.portrait}
                 label=""
               />
             </Show>
             <View class="flex-col items-start @Layout.text gap-y-0.5">
-              <Text class="max-w-full font-display text-2xl leading-flat font-bold tracking-label uppercase text-fg @max-reflow/character-body:text-xl">
+              <Text class={`max-w-full ${packClass("RpgCharacter", "name")}`}>
                 {props.name}
               </Text>
-              <Text class="max-w-full text-xs leading-snug font-semibold tracking-label uppercase text-fg-muted">
+              <Text class={`max-w-full ${packClass("RpgCharacter", "line")}`}>
                 {props.line}
               </Text>
             </View>
           </View>
         }
       >
-        <View class="flex-row items-center justify-center w-full @Layout.content pb-1 border-b border-border-muted">
-          <Text class="@Layout.text font-display text-title leading-tight font-bold tracking-label uppercase text-fg text-center whitespace-normal">
+        <View class={`flex-row items-center justify-center w-full @Layout.content pb-1 ${packClass("RpgCharacter", "title-bar")}`}>
+          <Text class={`@Layout.text ${packClass("RpgCharacter", "title")} text-center whitespace-normal`}>
             {props.title}
           </Text>
         </View>
       </Show>
-      <View class={`relative flex-row items-stretch justify-between w-full gap-3 p-3 rounded-card overflow-hidden ${packClass("Well", "frame")}`}>
-        <View class="absolute inset-0 bg-radial from-hud-accent/12 via-transparent to-transparent pointer-events-none" />
+      <View class={`relative flex-row items-stretch justify-between w-full gap-3 p-3 ${packClass("RpgCharacter", "equipment")} overflow-hidden ${packClass("Well", "frame")}`}>
+        <View class={`absolute inset-0 ${packClass("RpgCharacter", "glow")} pointer-events-none`} />
         <EquipmentColumn
           side="start"
           slots={props.slots ?? []}
@@ -125,12 +125,12 @@ export function RpgCharacter(props: RpgCharacterProps) {
           onChoose={props.onChoose}
           onUnequip={props.onUnequip}
         />
-        <View class="relative @Layout.fill min-h-pane-xs items-center justify-center rounded-card overflow-hidden">
+        <View class={`relative @Layout.fill min-h-pane-xs items-center justify-center ${packClass("RpgCharacter", "stage")} overflow-hidden`}>
           <Show
             when={props.figure !== 0}
             fallback={
               <View class="size-full items-center justify-center gap-1">
-                <Icon class="size-art text-fg-subtle opacity-dim" name="person" />
+                <Icon class={`size-art ${packClass("RpgCharacter", "figure-icon")}`} name="person" />
               </View>
             }
           >
@@ -148,35 +148,35 @@ export function RpgCharacter(props: RpgCharacterProps) {
       </View>
       <Show when={(props.attributes ?? []).length}>
         <View
-          class="flex flex-wrap items-stretch w-full gap-x-4 gap-y-1 pt-2 border-t border-border-muted group-data-dense/sheet:gap-x-2"
+          class={`flex flex-wrap items-stretch w-full gap-x-4 gap-y-1 pt-2 ${packClass("RpgCharacter", "attributes")} group-data-dense/sheet:gap-x-2`}
           role="table"
           label={t("rpg.character.attributes")}
         >
           <View class="flex-col self-stretch @Layout.fill">
             <For each={(props.attributes ?? []).filter((a) => a.group === "a")} key={(a) => a.id}>
               {(a) => (
-                <View class="flex-row items-center gap-2 py-1 border-b border-border-muted" role="row">
-                  <Icon class="text-fg-muted size-icon-sm @Layout.content group-data-dense/sheet:hidden" name={a().icon} />
-                  <Text class="@Layout.viewport text-caption font-semibold text-fg-muted" role="rowheader">
+                <View class={`flex-row items-center gap-2 py-1 ${packClass("RpgCharacter", "attribute")}`} role="row">
+                  <Icon class={`${packClass("RpgCharacter", "attribute-icon")} size-icon-sm @Layout.content group-data-dense/sheet:hidden`} name={a().icon} />
+                  <Text class={`@Layout.viewport ${packClass("RpgCharacter", "attribute-label")}`} role="rowheader">
                     {a().label}
                   </Text>
-                  <Text class="@Layout.content whitespace-nowrap text-base font-bold tabular-nums text-fg" role="cell">
+                  <Text class={`@Layout.content whitespace-nowrap ${packClass("RpgCharacter", "attribute-value")}`} role="cell">
                     {a().value}
                   </Text>
                 </View>
               )}
             </For>
           </View>
-          <View class="w-line bg-border-muted self-stretch group-data-narrow/sheet:hidden" />
+          <View class={`w-line ${packClass("RpgCharacter", "divider")} self-stretch group-data-narrow/sheet:hidden`} />
           <View class="flex-col self-stretch @Layout.fill">
             <For each={(props.attributes ?? []).filter((a) => a.group === "b")} key={(a) => a.id}>
               {(a) => (
-                <View class="flex-row items-center gap-2 py-1 border-b border-border-muted" role="row">
-                  <Icon class="text-fg-muted size-icon-sm @Layout.content group-data-dense/sheet:hidden" name={a().icon} />
-                  <Text class="@Layout.viewport text-caption font-semibold text-fg-muted" role="rowheader">
+                <View class={`flex-row items-center gap-2 py-1 ${packClass("RpgCharacter", "attribute")}`} role="row">
+                  <Icon class={`${packClass("RpgCharacter", "attribute-icon")} size-icon-sm @Layout.content group-data-dense/sheet:hidden`} name={a().icon} />
+                  <Text class={`@Layout.viewport ${packClass("RpgCharacter", "attribute-label")}`} role="rowheader">
                     {a().label}
                   </Text>
-                  <Text class="@Layout.content whitespace-nowrap text-base font-bold tabular-nums text-fg" role="cell">
+                  <Text class={`@Layout.content whitespace-nowrap ${packClass("RpgCharacter", "attribute-value")}`} role="cell">
                     {a().value}
                   </Text>
                 </View>

@@ -19,17 +19,17 @@ export interface StrategyAlertsProps {
 export function StrategyAlerts(props: StrategyAlertsProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`group/dock-strategy-alerts @container/strategy-alerts group/alerts w-fit max-w-full @Layout.text flex-col items-start text-fg p-0 gap-y-1.25 data-compact:w-full data-compact:gap-y-0.75 ${props.class ?? ""}`} role="log" label={t("strategy.alerts.name")} data-compact={dock?.().compact}>
+    <View class={`group/dock-strategy-alerts @container/strategy-alerts group/alerts w-fit max-w-full @Layout.text flex-col items-start ${packClass("StrategyAlerts", "frame")} p-0 gap-y-1.25 data-compact:w-full data-compact:gap-y-0.75 ${props.class ?? ""}`} role="log" label={t("strategy.alerts.name")} data-compact={dock?.().compact}>
       <For each={props.alerts ?? []} key={(a) => a.id}>
         {(a) => (
-        <View class={`group/alert flex-row max-w-full @Layout.text transition duration-base data-faded:opacity-soft`} label={a().kind === "danger" ? t("strategy.alerts.danger", { text: a().text }) : a().kind === "done" ? t("strategy.alerts.done", { text: a().text }) : a().text} data-danger={a().kind === "danger"} data-done={a().kind === "done"} data-info={a().kind === "info"} data-faded={a().faded}>
+        <View class={`group/alert flex-row max-w-full @Layout.text ${packClass("StrategyAlerts", "item")}`} label={a().kind === "danger" ? t("strategy.alerts.danger", { text: a().text }) : a().kind === "done" ? t("strategy.alerts.done", { text: a().text }) : a().text} data-danger={a().kind === "danger"} data-done={a().kind === "done"} data-info={a().kind === "info"} data-faded={a().faded}>
           <HudPlate variant="tactical" compact row accent={a().faded ? "none" : "start"} tone={a().kind === "danger" ? "danger" : a().kind === "done" ? "ally" : "accent"} class={`items-center gap-x-2 ps-3 pe-md @max-reflow/strategy-alerts:gap-x-1.5 group-data-compact/dock-strategy-alerts:gap-x-1.5`}>
-          <View class={` rotate-45 size-dot-lg bg-sheen ring-regular ring-shade-deep group-data-danger/alert:bg-danger group-data-done/alert:bg-success group-data-info/alert:bg-hud-accent`} />
-          <Text class={`@Layout.text text-sm font-semibold whitespace-nowrap overflow-hidden group-data-faded/alert:text-fg-muted @max-reflow/strategy-alerts:text-caption group-data-compact/dock-strategy-alerts:text-caption`}>
+          <View class={`${packClass("StrategyAlerts", "mark")} size-dot-lg`} />
+          <Text class={`@Layout.text ${packClass("StrategyAlerts", "text")} whitespace-nowrap overflow-hidden`}>
             {a().text}
           </Text>
           <Show when={a().key}>
-            <Text class={`min-w-icon max-w-2/5 text-xs text-center whitespace-nowrap overflow-hidden pointer-coarse:hidden ${packClass("InputGlyph", "key")}`}>
+            <Text class={`min-w-icon max-w-2/5 ${packClass("StrategyAlerts", "key")} text-center whitespace-nowrap overflow-hidden pointer-coarse:hidden ${packClass("InputGlyph", "key")}`}>
               {a().key}
             </Text>
           </Show>

@@ -46,28 +46,28 @@ export interface CardCollectionProps {
  */
 export function CardCollection(props: CardCollectionProps) {
   return (
-    <View class={`@container/collection-body @Layout.fill w-full max-w-full gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("card.collection.cards")}>
+    <View class={`@container/collection-body @Layout.fill w-full max-w-full gap-2 ${packClass("CardCollection", "frame")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("card.collection.cards")}>
       <Show when={props.title}>
-        <View class={`@Layout.content flex-row items-center min-h-header border-b border-border-muted w-full py-1 px-4 gap-2 @max-reflow/collection-body:flex-wrap`}>
-          <Text class={`font-display text-base font-bold leading-tight text-fg`}>
+        <View class={`@Layout.content flex-row items-center min-h-header ${packClass("CardCollection", "header")} w-full py-1 px-4 gap-2 @max-reflow/collection-body:flex-wrap`}>
+          <Text class={`${packClass("CardCollection", "title")}`}>
             {props.title}
           </Text>
         </View>
       </Show>
       <Show when={props.filters.length}>
-        <View class="@Layout.content w-full border-b border-border-muted" onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
+        <View class={`@Layout.content w-full ${packClass("CardCollection", "filters")}`} onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
           <Scroll class="w-full">
             <Tabs value={props.filter} onValueChange={(id, details) => { if (details.event) props.onChoosefilter?.(details.event, id); }} label={t("card.collection.filters")} class="flex-row flex-wrap items-center gap-1 @max-reflow/collection-body:gap-0.5">
               <For each={props.filters}>
                 {(f) => (
-                <Tab value={f().id} class={`flex-row items-center justify-center group/filter min-h-control min-w-control text-fg-muted py-0 px-2 gap-1 data-selected:text-fg`} label={f().label} data-selected={f().id === props.filter}
+                <Tab value={f().id} class={`flex-row items-center justify-center group/filter min-h-control min-w-control ${packClass("CardCollection", "filter")} py-0 px-2 gap-1`} label={f().label} data-selected={f().id === props.filter}
                   // Keep manual activation: focusing a filter does not apply it, and pressing the current one still reports it.
                   onFocus={() => false}
                   onPress={(e) => { props.onChoosefilter?.(e, f().id); return false; }}
                 >
                   <Text class="whitespace-nowrap">{f().label}</Text>
                   <Show when={(f().count ?? 0) > 0}>
-                    <Badge tone={f().id === props.filter ? "accent" : "neutral"} variant={f().id === props.filter ? "solid" : "soft"} class="tabular-nums">
+                    <Badge tone={f().id === props.filter ? "accent" : "neutral"} variant={f().id === props.filter ? "solid" : "soft"} class={`${packClass("CardCollection", "filter-count")}`}>
                       {formatNumber(f().count ?? 0)}
                     </Badge>
                   </Show>
@@ -87,7 +87,7 @@ export function CardCollection(props: CardCollectionProps) {
               {(c) => (
               <View class="items-center gap-1">
                 <Show when={c().canAdd} fallback={
-                    <View class={`text-fg transition duration-control w-full aspect-7/10 justify-stretch p-0 data-selected:inset-ring-regular data-selected:inset-ring-accent active:inset-ring-regular active:inset-ring-accent disabled:text-fg-subtle data-locked:scale-100`} role="gridcell" data-locked={c().locked} selected={c().id === props.selected} label={c().name} description={c().reason || (c().locked ? t("card.collection.locked") : t("card.collection.refused"))} onPress={(e) => props.onInspect?.(e, c().id)} onAction={{ details: (e) => props.onInspect?.(e, c().id) }} data-selected={c().id === props.selected}>
+                    <View class={`${packClass("CardCollection", "card")} w-full aspect-7/10 justify-stretch p-0`} role="gridcell" data-locked={c().locked} selected={c().id === props.selected} label={c().name} description={c().reason || (c().locked ? t("card.collection.locked") : t("card.collection.refused"))} onPress={(e) => props.onInspect?.(e, c().id)} onAction={{ details: (e) => props.onInspect?.(e, c().id) }} data-selected={c().id === props.selected}>
                       <View class="size-full">
                         <View class="size-full">
                           <CardFace name={c().name} cost={c().cost} icon={c().icon} art={c().art} type={c().type} typeLabel={c().typeLabel} rarity={c().rarity} text={c().text} dim={c().locked} />
@@ -96,7 +96,7 @@ export function CardCollection(props: CardCollectionProps) {
                           <View class="absolute pointer-events-none inset-0" />
                         </Show>
                         <Show when={c().owned > 0}>
-                          <Badge tone="neutral" variant="solid" class="absolute end-xxs top-xxs tabular-nums">
+                          <Badge tone="neutral" variant="solid" class={`absolute end-xxs top-xxs ${packClass("CardCollection", "owned")}`}>
                             {t("card.collection.owned", { count: c().owned })}
                           </Badge>
                         </Show>
@@ -106,7 +106,7 @@ export function CardCollection(props: CardCollectionProps) {
                       </View>
                     </View>
                 }>
-                  <View class={`text-fg transition duration-control w-full aspect-7/10 justify-stretch p-0 data-selected:inset-ring-regular data-selected:inset-ring-accent active:inset-ring-regular active:inset-ring-accent disabled:text-fg-subtle data-locked:scale-100`} role="gridcell" data-locked={c().locked} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onAdd?.(e, c().id)} onAction={{ details: (e) => props.onInspect?.(e, c().id) }} data-selected={c().id === props.selected}
+                  <View class={`${packClass("CardCollection", "card")} w-full aspect-7/10 justify-stretch p-0`} role="gridcell" data-locked={c().locked} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onAdd?.(e, c().id)} onAction={{ details: (e) => props.onInspect?.(e, c().id) }} data-selected={c().id === props.selected}
                     agentActions={props.onInspect ? "inspect" : undefined}
                     onAgent={(e) => { if (e.key === "inspect") props.onInspect?.(e, c().id); }}
                   >
@@ -115,7 +115,7 @@ export function CardCollection(props: CardCollectionProps) {
                         <CardFace name={c().name} cost={c().cost} icon={c().icon} art={c().art} type={c().type} typeLabel={c().typeLabel} rarity={c().rarity} text={c().text} dim={false} />
                       </View>
                       <Show when={c().owned > 0}>
-                        <Badge tone="neutral" variant="solid" class="absolute end-xxs top-xxs tabular-nums">
+                        <Badge tone="neutral" variant="solid" class={`absolute end-xxs top-xxs ${packClass("CardCollection", "owned")}`}>
                           {t("card.collection.owned", { count: c().owned })}
                         </Badge>
                       </Show>
@@ -125,11 +125,11 @@ export function CardCollection(props: CardCollectionProps) {
                     </View>
                   </View>
                 </Show>
-                <Text class={`max-w-full text-center whitespace-nowrap text-ellipsis text-xs font-bold overflow-hidden ${c().inDeck > 0 ? `${packClass("Chip", "frame")} rounded-capsule text-info` : "text-fg-muted"}`}>
+                <Text class={`max-w-full text-center whitespace-nowrap text-ellipsis ${packClass("CardCollection", "deck-count")} overflow-hidden ${c().inDeck > 0 ? `${packClass("Chip", "frame")} ${packClass("CardCollection", "in-deck")}` : packClass("CardCollection", "not-in-deck")}`}>
                   {c().inDeck > 0 ? t("card.collection.inDeck", { count: c().inDeck }) : t("card.collection.notInDeck")}
                 </Text>
                 <Show when={!c().canAdd}>
-                  <Text class={`max-w-full text-center text-xs font-bold text-danger`}>
+                  <Text class={`max-w-full text-center ${packClass("CardCollection", "reason")}`}>
                     {c().reason || (c().locked ? t("card.collection.locked") : t("card.collection.refused"))}
                   </Text>
                 </Show>

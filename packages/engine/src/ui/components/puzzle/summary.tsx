@@ -45,13 +45,13 @@ export interface PuzzleSummaryProps {
  */
 export function PuzzleSummary(props: PuzzleSummaryProps) {
   return (
-    <View class={`@container/summary-body @Layout.pane transition duration-control w-full max-w-pane-sm gap-3 ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.result === 'win' ? t("puzzle.summary.win") : t("puzzle.summary.lose")} onAction={{ back: (e) => props.onMenu?.(e) }} data-result-lose={(props.result) === 'lose'}>
+    <View class={`@container/summary-body @Layout.pane ${packClass("PuzzleSummary", "root")} w-full max-w-pane-sm gap-3 ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.result === 'win' ? t("puzzle.summary.win") : t("puzzle.summary.lose")} onAction={{ back: (e) => props.onMenu?.(e) }} data-result-lose={(props.result) === 'lose'}>
       <View class={`group/band items-center p-0 gap-0.5`} data-result-lose={(props.result) === 'lose'}>
-        <Text class={`font-display text-display-sm font-bold leading-tight tracking-sm uppercase text-gold-hi text-center group-data-result-lose/band:text-danger`}>
+        <Text class={`text-center ${packClass("PuzzleSummary", "result")}`}>
           {props.result === 'win' ? t("puzzle.summary.win") : t("puzzle.summary.lose")}
         </Text>
         <Show when={props.level}>
-          <Text class={`font-semibold text-xs leading-4.5 text-fg-muted self-stretch text-center line-clamp-2 tracking-label uppercase`}>
+          <Text class={`self-stretch text-center line-clamp-2 ${packClass("PuzzleSummary", "level")}`}>
             {props.level}
           </Text>
         </Show>
@@ -61,42 +61,42 @@ export function PuzzleSummary(props: PuzzleSummaryProps) {
           <View class="flex-row items-end justify-center gap-2">
             <For each={props.thresholds}>
               {(th, i) => (
-              <Icon class="text-fg-subtle size-xl data-centre:mb-3 data-centre:size-xxl @max-reflow/summary-body:size-lg data-lit:text-gold @max-reflow/summary-body:data-centre:mb-2 @max-reflow/summary-body:data-centre:size-xl " name="star" data-lit={i() < props.stars} data-centre={i() === 1 && (props.thresholds ?? []).length === 3} />
+              <Icon class={`size-xl data-centre:mb-3 data-centre:size-xxl @max-reflow/summary-body:size-lg @max-reflow/summary-body:data-centre:mb-2 @max-reflow/summary-body:data-centre:size-xl ${packClass("PuzzleSummary", "star")}`} name="star" data-lit={i() < props.stars} data-centre={i() === 1 && (props.thresholds ?? []).length === 3} />
               )}
             </For>
           </View>
         </Show>
         <StarBar value={props.score} max={(props.scoreMax ?? 1)} stars={props.thresholds ?? []} label="" valueText="" />
-        <Text class={`font-semibold text-xs leading-4.5 text-fg-muted whitespace-nowrap tracking-label uppercase`}>
+        <Text class={`whitespace-nowrap ${packClass("PuzzleSummary", "stars")}`}>
           {t("puzzle.summary.stars", { stars: props.stars, max: (props.maxStars ?? 3) })}
         </Text>
         <Show when={props.record}>
-          <Text class={`font-bold text-xs leading-4.5 tabular-nums rounded-control bg-gold-hi text-gold-fg transition duration-control whitespace-nowrap tracking-label uppercase py-0 px-2`}>
+          <Text class={`whitespace-nowrap py-0 px-2 ${packClass("PuzzleSummary", "record")}`}>
             {t("puzzle.summary.record")}
           </Text>
         </Show>
       </View>
       <Show when={(props.rows ?? []).length}>
-        <View class="@Layout.viewport rounded-card bg-tile inset-shadow-lit inset-ring-hairline inset-ring-border gap-2">
+        <View class={`@Layout.viewport gap-2 ${packClass("PuzzleSummary", "breakdown")}`}>
           <Scroll contentClass="py-1 px-3 gap-2" role="table" label={t("puzzle.summary.breakdown")}>
             <For each={props.rows}>
               {(r) => (
-              <View class={`flex-row items-baseline text-fg transition duration-control py-1 px-0 gap-3 rounded-control @max-reflow/summary-body:gap-1`} role="row">
-                <Text class={`@Layout.fill text-start text-fg`} role="rowheader">
+              <View class={`flex-row items-baseline py-1 px-0 gap-3 @max-reflow/summary-body:gap-1 ${packClass("PuzzleSummary", "row")}`} role="row">
+                <Text class={`@Layout.fill text-start ${packClass("PuzzleSummary", "row-label")}`} role="rowheader">
                   {r().label}
                 </Text>
-                <Text class={`tabular-nums text-fg text-end whitespace-nowrap text-base font-bold`} role="cell">
+                <Text class={`text-end whitespace-nowrap ${packClass("PuzzleSummary", "row-value")}`} role="cell">
                   {r().value}
                 </Text>
               </View>
               )}
             </For>
             <Show when={props.total}>
-              <View class={`flex-row items-baseline text-fg transition duration-control mt-1 border-t border-border-muted py-1 px-0 gap-3 rounded-control @max-reflow/summary-body:gap-1`} role="row">
-                <Text class="@Layout.fill text-start text-fg font-bold" role="rowheader">
+              <View class={`flex-row items-baseline mt-1 py-1 px-0 gap-3 @max-reflow/summary-body:gap-1 ${packClass("PuzzleSummary", "total")}`} role="row">
+                <Text class={`@Layout.fill text-start ${packClass("PuzzleSummary", "total-label")}`} role="rowheader">
                   {t("puzzle.summary.total")}
                 </Text>
-                <Text class={`tabular-nums text-gold text-end whitespace-nowrap text-title font-bold`} role="cell">
+                <Text class={`text-end whitespace-nowrap ${packClass("PuzzleSummary", "total-value")}`} role="cell">
                   {props.total}
                 </Text>
               </View>

@@ -30,7 +30,7 @@ export interface PuzzleBoostersProps {
 export function PuzzleBoosters(props: PuzzleBoostersProps) {
   const slot = useDockedHudSlot();
   return (
-    <View class={`@container/boosters-body group/boosters @Layout.content w-full max-w-full items-center gap-2 disabled:text-fg-subtle ${props.class ?? ""}`} label={t("puzzle.boosters.name")} data-compact={slot?.().compact}>
+    <View class={`@container/boosters-body group/boosters @Layout.content w-full max-w-full items-center gap-2 ${packClass("PuzzleBoosters", "root")} ${props.class ?? ""}`} label={t("puzzle.boosters.name")} data-compact={slot?.().compact}>
       <Show when={(props.boosters ?? []).length} fallback={
           <HudPlate variant="tactical" class="w-full">
             <EmptyState icon="bolt" title={t("puzzle.boosters.empty")} />
@@ -53,14 +53,14 @@ export function PuzzleBoosters(props: PuzzleBoostersProps) {
                       </Badge>
                     </Show>
                     <View class="size-slot @max-reflow/boosters-body:size-lg group-data-compact/boosters:size-lg">
-                      <View class={`@Layout.fill justify-center items-center absolute bg-surface-raised surface-bevel shadow-plate inset-ring-regular inset-ring-border inset-0 gap-2 rounded-full transition duration-control group-hover/booster:scale-lift group-data-armed/booster:shadow-glow-lg group-data-armed/booster:inset-ring-thick group-data-armed/booster:inset-ring-hud-accent group-data-armed/booster:translate-x-0 group-data-armed/booster:-translate-y-xs`}>
-                        <Icon class="text-fg text-shadow-tag size-7/10" name={b().icon} />
+                      <View class={`@Layout.fill justify-center items-center absolute inset-0 gap-2 ${packClass("PuzzleBoosters", "socket")}`}>
+                        <Icon class={`size-7/10 ${packClass("PuzzleBoosters", "art")}`} name={b().icon} />
                       </View>
-                      <Badge tone={b().count === 0 ? "gold" : "neutral"} variant="solid" class="absolute -end-xs -bottom-xxs min-w-xs justify-center tabular-nums">
+                      <Badge tone={b().count === 0 ? "gold" : "neutral"} variant="solid" class={`absolute -end-xs -bottom-xxs min-w-xs justify-center ${packClass("PuzzleBoosters", "count")}`}>
                         {b().count === 0 ? "+" : t("puzzle.boosters.times", { count: formatNumber(b().count) })}
                       </Badge>
                     </View>
-                    <Text class={`text-fg max-w-4xl text-center line-clamp-2 text-xs font-semibold overflow-hidden group-data-armed/booster:text-hud-accent-ink group-data-not-available/booster:text-fg-muted`}>
+                    <Text class={`max-w-4xl text-center line-clamp-2 overflow-hidden ${packClass("PuzzleBoosters", "name")}`}>
                       {b().name}
                     </Text>
                   </View>

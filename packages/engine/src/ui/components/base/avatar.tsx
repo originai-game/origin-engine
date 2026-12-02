@@ -33,13 +33,6 @@ function statusTone(status: string | undefined): BadgeTone {
   return "neutral";
 }
 
-function statusInk(status: string | undefined): string {
-  if (status === "online") return "text-success";
-  if (status === "away") return "text-warn";
-  if (status === "busy") return "text-danger";
-  return "text-fg-muted";
-}
-
 /**
  * A portrait in a pack-framed well (`Avatar.frame`): presence is a semantic
  * `<Badge dot>` on its rim and words under the name, and level is a `<Badge>`
@@ -48,20 +41,20 @@ function statusInk(status: string | undefined): string {
 export function Avatar(props: AvatarProps) {
   return (
     <View
-      class={`@Layout.content text-fg items-center w-art p-0 gap-1 disabled:text-fg-subtle ${props.class ?? ""}`}
+      class={`@Layout.content ${packClass("Avatar", "root")} items-center w-art p-0 gap-1 ${props.class ?? ""}`}
       data-frame={props.frame || undefined}
       data-status={props.status || undefined}
       label={props.name || t("base.avatar.unnamed")}
       busy={props.loading ?? false}
     >
       <View class={`relative w-full aspect-square mb-1 gap-2 ${packClass("Avatar", "frame", "circle")}`}>
-        <View class="@Layout.fill justify-center items-center gap-0 size-full rounded-capsule overflow-hidden">
+        <View class={`@Layout.fill justify-center items-center gap-0 size-full ${packClass("Avatar", "portrait")} overflow-hidden`}>
           <Show
             when={props.loading ?? false}
             fallback={
               <Show
                 when={props.portrait ?? 0}
-                fallback={<Icon class="text-fg-muted size-14/25" name={props.icon ?? "person"} />}
+                fallback={<Icon class={`${packClass("Avatar", "placeholder")} size-14/25`} name={props.icon ?? "person"} />}
               >
                 <Image class="object-cover object-top size-full" src={props.portrait} />
               </Show>
@@ -73,13 +66,13 @@ export function Avatar(props: AvatarProps) {
           </Show>
         </View>
         <Show when={props.frame}>
-          <View class="absolute border-focus pointer-events-none inset-0 rounded-capsule border-thick" data-frame={props.frame} />
+          <View class={`absolute ${packClass("Avatar", "ring")} pointer-events-none inset-0`} data-frame={props.frame} />
         </Show>
         <Show when={props.status && !(props.loading ?? false)}>
           <Badge
             dot
             tone={statusTone(props.status)}
-            class="absolute top-1/50 end-1/50 size-icon-xs ring-regular ring-bg"
+            class={`absolute top-1/50 end-1/50 size-icon-xs ${packClass("Avatar", "status-badge")}`}
           />
         </Show>
         <Show when={(props.level ?? 0) > 0}>
@@ -88,13 +81,13 @@ export function Avatar(props: AvatarProps) {
             label={t("base.avatar.level", { level: props.level ?? 0 })}
             class="absolute bottom-0 start-1/2 -translate-x-1/2 rtl:translate-x-1/2"
           >
-            <Text class="tabular-nums">{formatNumber(props.level ?? 0)}</Text>
+            <Text class={packClass("Avatar", "level")}>{formatNumber(props.level ?? 0)}</Text>
           </Badge>
         </Show>
       </View>
       <View class="items-center w-full gap-0">
         <Show when={props.showName ?? true}>
-          <Text class="font-semibold text-caption text-fg text-center">
+          <Text class={`${packClass("Avatar", "name")} text-center`}>
             {props.name || t("base.avatar.unnamed")}
           </Text>
         </Show>
@@ -102,7 +95,7 @@ export function Avatar(props: AvatarProps) {
           when={props.loading ?? false}
           fallback={
             <Show when={props.status || props.statusText}>
-              <Text class={`text-caption text-center ${statusInk(props.status)}`}>
+              <Text class={`${packClass("Avatar", "status")} text-center ${packClass("Avatar", "status-ink", props.status)}`}>
                 {props.statusText ||
                   (props.status === "online"
                     ? t("base.avatar.online")
@@ -115,7 +108,7 @@ export function Avatar(props: AvatarProps) {
             </Show>
           }
         >
-          <Text class="text-caption text-fg-muted text-center" role="status">
+          <Text class={`${packClass("Avatar", "loading")} text-center`} role="status">
             {t("base.avatar.loading")}
           </Text>
         </Show>

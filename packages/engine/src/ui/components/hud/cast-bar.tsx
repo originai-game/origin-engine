@@ -57,21 +57,21 @@ export function CastBar(props: CastBarProps) {
         <View class="flex-row items-center gap-x-2 @Layout.text">
           <Show when={props.icon} fallback={
             <Show when={props.glyph}>
-              <Icon class="@Layout.content size-icon-sm text-fg" name={props.glyph} />
+              <Icon class={`@Layout.content size-icon-sm ${packClass("CastBar", "icon")}`} name={props.glyph} />
             </Show>
           }>
-            <Image class="@Layout.content size-icon-sm rounded-control" src={props.icon as Texture} />
+            <Image class={`@Layout.content size-icon-sm ${packClass("CastBar", "image")}`} src={props.icon as Texture} />
           </Show>
-          <Text class="@Layout.fill truncate text-sm font-semibold">{name()}</Text>
+          <Text class={`@Layout.fill truncate ${packClass("CastBar", "name")}`}>{name()}</Text>
           <Show when={props.locked}>
-            <Icon class="@Layout.content size-icon-xs text-fg-muted" name="shield" label={t("hud.cast-bar.locked")} />
+            <Icon class={`@Layout.content size-icon-xs ${packClass("CastBar", "clock")}`} name="shield" label={t("hud.cast-bar.locked")} />
           </Show>
           <Show when={props.interrupted} fallback={
             <Show when={!props.hideTime}>
-              <Text class="@Layout.content text-xs font-semibold tabular-nums text-fg">{t("hud.cast-bar.seconds", { time: time() })}</Text>
+              <Text class={`@Layout.content ${packClass("CastBar", "time")}`}>{t("hud.cast-bar.seconds", { time: time() })}</Text>
             </Show>
           }>
-            <Text class="@Layout.content text-xs font-semibold uppercase tracking-label text-danger" role="status">{t("hud.cast-bar.interrupted")}</Text>
+            <Text class={`@Layout.content ${packClass("CastBar", "interrupted")}`} role="status">{t("hud.cast-bar.interrupted")}</Text>
           </Show>
         </View>
         <View class={packClass("CastBar", "track")}>

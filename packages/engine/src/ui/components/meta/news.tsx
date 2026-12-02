@@ -35,9 +35,9 @@ export interface NewsProps {
  */
 export function News(props: NewsProps) {
   return (
-    <View class={`@container/news-body @Layout.pane w-full max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("meta.news.title")} busy={(props.loading ?? false)}>
-      <View class={`min-h-control border-b border-border-muted py-1 px-4`}>
-        <Text class={`font-display text-base font-bold leading-tight text-fg`}>
+    <View class={`@container/news-body @Layout.pane w-full max-h-full gap-3 ${packClass("News", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("meta.news.title")} busy={(props.loading ?? false)}>
+      <View class={`min-h-control ${packClass("News", "header")} py-1 px-4`}>
+        <Text class={`${packClass("News", "title")}`}>
           {props.title || t("meta.news.title")}
         </Text>
       </View>
@@ -49,12 +49,12 @@ export function News(props: NewsProps) {
                       <For each={(props.entries ?? [])}>
                         {(entry) => (
                         <View class={`${packClass("List", "item")}`}>
-                          <View class={`transition duration-control items-start py-3 px-4 gap-2 ${entry().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`}>
+                          <View class={`${packClass("News", "entry")} items-start py-3 px-4 gap-2 ${entry().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`}>
                             <View class="flex-row flex-wrap items-center w-full gap-2">
                               <Badge tone="info" variant="soft">
                                 {entry().kind}
                               </Badge>
-                              <Text class={`text-caption text-fg-subtle`}>
+                              <Text class={`${packClass("News", "date")}`}>
                                 {entry().date}
                               </Text>
                               <Show when={entry().pinned}>
@@ -68,24 +68,24 @@ export function News(props: NewsProps) {
                                 </Badge>
                               </Show>
                             </View>
-                            <View class={`tracking-xs text-fg-muted w-full`} role="heading" level={3}>
+                            <View class={`${packClass("News", "heading")} w-full`} role="heading" level={3}>
                               <Button variant="ghost" class="gap-1 w-full min-h-control text-start px-0" expanded={entry().id === props.selected} label={entry().title} disabled={(props.disabled ?? false)} onPress={(e) => props.onChoose?.(e, entry().id)}>
-                                <Text class={`font-bold text-xl leading-6.5 text-fg w-full whitespace-normal`}>
+                                <Text class={`${packClass("News", "entry-title")} w-full whitespace-normal`}>
                                   {entry().title}
                                 </Text>
                               </Button>
                             </View>
                             <Show when={entry().summary}>
-                              <Text class={`text-caption text-fg-muted`}>
+                              <Text class={`${packClass("News", "summary")}`}>
                                 {entry().summary}
                               </Text>
                             </Show>
                             <Show when={entry().id === props.selected}>
                               <Show when={entry().image}>
-                                <Image class={`w-full max-h-5xl aspect-2/1 object-cover rounded-card bg-layer-2`} src={entry().image} />
+                                <Image class={`w-full max-h-5xl aspect-2/1 object-cover ${packClass("News", "image")}`} src={entry().image} />
                               </Show>
                               <Show when={entry().body}>
-                                <Text class={`text-fg-muted`}>
+                                <Text class={`${packClass("News", "body")}`}>
                                   {entry().body}
                                 </Text>
                               </Show>

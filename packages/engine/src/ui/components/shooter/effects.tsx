@@ -35,7 +35,7 @@ export interface ShooterEffectsProps {
 export function ShooterEffects(props: ShooterEffectsProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`@Layout.content group/dock-shooter-effects @container/shooter-effects flex-row flex-wrap gap-1 max-w-full text-fg ${props.class ?? ""}`} label={t("shooter.effects.name")} data-compact={dock?.().compact}>
+    <View class={`@Layout.content group/dock-shooter-effects @container/shooter-effects flex-row flex-wrap gap-1 max-w-full ${packClass("ShooterEffects", "root")} ${props.class ?? ""}`} label={t("shooter.effects.name")} data-compact={dock?.().compact}>
       <For each={props.effects ?? []} key={(e) => e.id}>
         {(e) => (
           <View
@@ -43,22 +43,22 @@ export function ShooterEffects(props: ShooterEffectsProps) {
             label={e().label ? t("shooter.effects.effect", { name: e().name, label: e().label }) : e().name}
             data-harmful={e().harmful}
           >
-            <View class="relative size-icon-lg @max-reflow/shooter-effects:size-icon group-data-compact/dock-shooter-effects:size-icon rounded-control bg-linear-to-b from-success-hi to-success shadow-plate group-data-harmful/effects:from-danger-hi group-data-harmful/effects:to-danger group-data-harmful/effects:shadow-glow-sm group-data-harmful/effects:shadow-danger">
+            <View class={`relative size-icon-lg @max-reflow/shooter-effects:size-icon group-data-compact/dock-shooter-effects:size-icon ${packClass("ShooterEffects", "frame")}`}>
               <Show when={e().icon} fallback={
-                <View class="absolute inset-xxs rounded-control flex-row items-center justify-center bg-linear-to-b from-plate-hi to-plate-lo">
+                <View class={`absolute inset-xxs ${packClass("ShooterEffects", "ground")} flex-row items-center justify-center`}>
                   <Show when={e().glyph}>
-                    <Icon class="size-3/5 text-fg" name={e().glyph} />
+                    <Icon class={`size-3/5 ${packClass("ShooterEffects", "icon")}`} name={e().glyph} />
                   </Show>
                 </View>
               }>
-                <Image class="absolute inset-xxs rounded-control" src={e().icon ?? 0} />
+                <Image class={`absolute inset-xxs ${packClass("ShooterEffects", "image")}`} src={e().icon ?? 0} />
               </Show>
               <Show when={(e().remaining ?? -1) >= 0}>
-                <View class="absolute inset-0 nine-tile bg-scrim" wipe={1 - Math.min(Math.max(e().remaining ?? 0, 0), 1)} wipeCcw />
+                <View class={`absolute inset-0 ${packClass("ShooterEffects", "timer")}`} wipe={1 - Math.min(Math.max(e().remaining ?? 0, 0), 1)} wipeCcw />
               </Show>
             </View>
             <Show when={e().label}>
-              <Text class={`max-w-icon-art text-2xs leading-tight font-bold tabular-nums whitespace-nowrap truncate text-shadow-tag group-data-harmful/effects:text-danger ${packClass("Chip", "frame")}`}>
+              <Text class={`max-w-icon-art ${packClass("ShooterEffects", "label")} whitespace-nowrap truncate ${packClass("Chip", "frame")}`}>
                 {e().label}
               </Text>
             </Show>

@@ -64,26 +64,26 @@ const CARD = `w-full max-h-full ${packClass("Panel", "frame")}`;
 export function ArenaVote(props: ArenaVoteProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("vote.title");
   return (
-    <View class={`@container/vote-body @Layout.pane max-w-full flex-col gap-y-2 text-fg ${CARD} ${props.class ?? ""}`} label={heading()} busy={props.loading}>
-      <Text class="text-title leading-tight font-bold uppercase tracking-sm text-fg text-center">{heading()}</Text>
+    <View class={`@container/vote-body @Layout.pane max-w-full flex-col gap-y-2 ${packClass("ArenaVote", "root")} ${CARD} ${props.class ?? ""}`} label={heading()} busy={props.loading}>
+      <Text class={`${packClass("ArenaVote", "heading")} text-center`}>{heading()}</Text>
       <Show when={(props.detail ?? "") != ""}>
-        <Text class="text-caption font-semibold text-fg-muted">{props.detail}</Text>
+        <Text class={packClass("ArenaVote", "detail")}>{props.detail}</Text>
       </Show>
       <Show when={props.closed} fallback={
         <Show when={(props.timeText ?? "") != ""}>
-          <Text class="text-title leading-tight font-bold tabular-nums text-gold">{props.timeText}</Text>
+          <Text class={packClass("ArenaVote", "time")}>{props.timeText}</Text>
         </Show>
       }>
-        <Text class="text-xs leading-normal font-bold tracking-label uppercase text-fg-muted" role="status">{t("vote.closed")}</Text>
+        <Text class={packClass("ArenaVote", "closed")} role="status">{t("vote.closed")}</Text>
       </Show>
       <Show when={props.loading} fallback={
         <Show when={(props.options ?? []).length}>
-          <Scroll class="mask-scroll-y">
+          <Scroll class={packClass("ArenaVote", "list")}>
             <Toolbar class={`flex-col gap-y-1.5 pb-4 ${packClass("List", "cascade")}`} label={t("vote.options")}>
               <For each={props.options ?? []} key={(o) => o.id}>
                 {(o) => (
                   <Button variant="ghost"
-                    class={`group/vote flex-row flex-wrap items-center gap-x-2 gap-y-1 w-full min-h-control py-sm px-md text-start hover:bg-surface-hover data-selected:border-s-thick data-selected:border-accent disabled:text-fg-muted transition duration-control ${props.selected == o().id ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
+                    class={`group/vote flex-row flex-wrap items-center gap-x-2 gap-y-1 w-full min-h-control py-sm px-md text-start ${packClass("ArenaVote", "option")} ${props.selected == o().id ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
                     label={o().name}
                     pressed={props.selected == o().id}
                     disabled={!(props.canVote ?? true) || props.closed || o().disabled}
@@ -91,12 +91,12 @@ export function ArenaVote(props: ArenaVoteProps) {
                     data-selected={props.selected == o().id}
                   >
                     <Show when={(o().icon ?? "") != ""}>
-                      <Icon class="@Layout.content size-icon-lg text-fg" name={o().icon} />
+                      <Icon class={`@Layout.content size-icon-lg ${packClass("ArenaVote", "icon")}`} name={o().icon} />
                     </Show>
                     <View class="@Layout.fill flex-col items-start gap-y-0.5">
-                      <Text class="w-full text-lg leading-tight font-bold text-fg">{o().name}</Text>
+                      <Text class={`w-full ${packClass("ArenaVote", "name")}`}>{o().name}</Text>
                       <Show when={(o().detail ?? "") != ""}>
-                        <Text class="text-caption text-fg-muted">{o().detail}</Text>
+                        <Text class={packClass("ArenaVote", "option-detail")}>{o().detail}</Text>
                       </Show>
                       <Show when={props.selected == o().id || (props.closed && props.winner == o().id) || (o().disabled && (o().reason ?? "") != "")}>
                         <View class="flex-row flex-wrap items-center gap-1 pt-0.5">
@@ -112,7 +112,7 @@ export function ArenaVote(props: ArenaVoteProps) {
                         </View>
                       </Show>
                     </View>
-                    <Text class="@Layout.pane text-base font-bold tabular-nums text-fg @max-reflow/vote-body:@Layout.break @max-reflow/vote-body:text-end">{t("vote.tally", { count: formatNumber(o().votes ?? 0) })}</Text>
+                    <Text class={`@Layout.pane ${packClass("ArenaVote", "tally")} @max-reflow/vote-body:@Layout.break @max-reflow/vote-body:text-end`}>{t("vote.tally", { count: formatNumber(o().votes ?? 0) })}</Text>
                   </Button>
                 )}
               </For>
@@ -122,7 +122,7 @@ export function ArenaVote(props: ArenaVoteProps) {
       }>
         <View class="flex-row items-center justify-center p-4 gap-2" role="status">
           <Spinner name={t("vote.loading")} />
-          <Text class="text-caption font-semibold text-fg-muted">{t("vote.loading")}</Text>
+          <Text class={packClass("ArenaVote", "note")}>{t("vote.loading")}</Text>
         </View>
       </Show>
       <Show when={!props.loading && (props.options ?? []).length == 0}>

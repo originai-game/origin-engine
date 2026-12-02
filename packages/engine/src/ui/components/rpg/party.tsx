@@ -25,7 +25,7 @@ export interface RpgPartyProps {
 export function RpgParty(props: RpgPartyProps) {
   return (
     <View
-      class={`@container/party-body @Layout.content group/party flex-col w-full text-fg ${props.class ?? ""}`}
+      class={`@container/party-body @Layout.content group/party flex-col w-full ${packClass("RpgParty", "frame")} ${props.class ?? ""}`}
       role="group"
       label={t("rpg.party.name")}
       data-dense={props.dense}
@@ -33,7 +33,7 @@ export function RpgParty(props: RpgPartyProps) {
       <Show
         when={(props.members ?? []).length}
         fallback={
-          <View class={`text-fg-muted self-start ${packClass("Plate", "frame", "tight")}`} role="status">
+          <View class={`${packClass("RpgParty", "empty")} self-start ${packClass("Plate", "frame", "tight")}`} role="status">
             <Text>{t("rpg.party.empty")}</Text>
           </View>
         }
@@ -42,7 +42,7 @@ export function RpgParty(props: RpgPartyProps) {
           <For each={props.members ?? []} key={(m) => m.id}>
             {(m) => (
               <View
-                class={`group/member relative @Layout.fill max-w-pane-xs min-w-tile flex-col gap-y-1.5 transition duration-control focus-visible:@Focus.ring ${packClass("Plate", "frame", "tight")} data-selected:inset-ring-regular data-selected:inset-ring-hud-accent data-selected:shadow-glow-sm data-down:inset-ring-border-muted`}
+                class={`group/member relative @Layout.fill max-w-pane-xs min-w-tile flex-col gap-y-1.5 focus-visible:@Focus.ring ${packClass("Plate", "frame", "tight")} ${packClass("RpgParty", "member")}`}
                 role="option"
                 tabIndex={0}
                 label={m().name}
@@ -51,16 +51,16 @@ export function RpgParty(props: RpgPartyProps) {
                 data-down={m().down}
                 onPress={(e) => props.onChoose?.(e, m().id)}
               >
-                <View class="relative w-full h-art group-data-dense/party:h-xl @max-reflow/party-body:h-xl rounded-card overflow-hidden bg-linear-to-b from-well to-surface flex-row items-center justify-center inset-ring-hairline inset-ring-border">
+                <View class={`relative w-full h-art group-data-dense/party:h-xl @max-reflow/party-body:h-xl ${packClass("RpgParty", "portrait")} overflow-hidden flex-row items-center justify-center`}>
                   <Show
                     when={m().portrait !== 0}
                     fallback={
-                      <View class="size-full items-center justify-center bg-radial from-hud-accent/15 via-transparent to-transparent group-data-down/member:from-border-muted/15 group-data-down/member:opacity-dim group-data-down/member:grayscale">
-                        <Icon class="size-icon-art text-fg-muted group-data-down/member:text-danger" name={m().down ? "skull" : "person"} />
+                      <View class={`size-full items-center justify-center ${packClass("RpgParty", "portrait-glow")}`}>
+                        <Icon class={`size-icon-art ${packClass("RpgParty", "portrait-icon")}`} name={m().down ? "skull" : "person"} />
                       </View>
                     }
                   >
-                    <Image class="absolute inset-0 size-full object-cover group-data-down/member:opacity-dim group-data-down/member:grayscale" src={m().portrait} />
+                    <Image class={`absolute inset-0 size-full object-cover ${packClass("RpgParty", "portrait-art")}`} src={m().portrait} />
                   </Show>
                   <Badge
                     tone={m().down ? "danger" : "accent"}
@@ -72,12 +72,12 @@ export function RpgParty(props: RpgPartyProps) {
                       when={!m().down}
                       fallback={<Icon class="size-icon-xs" name="skull" />}
                     >
-                      <Text class="text-2xs font-bold">{t("rpg.party.lv")}</Text>
-                      <Text class="text-2xs font-bold tabular-nums">{formatNumber(m().level)}</Text>
+                      <Text class={`${packClass("RpgParty", "level-label")}`}>{t("rpg.party.lv")}</Text>
+                      <Text class={`${packClass("RpgParty", "level")}`}>{formatNumber(m().level)}</Text>
                     </Show>
                   </Badge>
                 </View>
-                <Text class="px-1 text-center text-base font-bold whitespace-nowrap truncate text-fg group-data-down/member:text-fg-muted">
+                <Text class={`px-1 text-center ${packClass("RpgParty", "name")} whitespace-nowrap truncate`}>
                   {m().name}
                 </Text>
                 <View class="flex-col gap-y-1">

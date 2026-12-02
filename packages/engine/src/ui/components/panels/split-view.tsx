@@ -95,7 +95,7 @@ export function SplitView(props: SplitViewProps) {
   let container: UiNode | undefined;
   return (
     <View class={`@container/split-view-body relative @Layout.fill w-full max-w-full max-h-full ${packClass("Panel", "frame")} ${packClass("Panel", "body")} ${props.class ?? ""}`}>
-      <View ref={(node) => { container = node; }} class="group/splitview @Layout.viewport flex-row gap-0 rounded-control overflow-hidden data-column:flex-col" data-column={props.column}>
+      <View ref={(node) => { container = node; }} class={`group/splitview @Layout.viewport flex-row gap-0 ${packClass("SplitView", "pane")} overflow-hidden data-column:flex-col`} data-column={props.column}>
         <View class="overflow-auto @container/split-view-start group-data-column/splitview:w-full @Layout.fill" style={{ "flex-grow": share(props.ratio) }}>
           {props.start?.()}
         </View>

@@ -4,11 +4,11 @@ import { Button } from "../../controls/button";
 import "./item-card.en.strings.ts";
 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
-const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg leading-none`;
+const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg ${packClass("RpgItemCard", "key-cap")}`;
 
 /** A change chip: the delta in the trend's colour with its triangle; plain (no trend) it is muted type with no ground. */
 const deltaChip =
-  "group/delta flex-row items-center text-sm font-bold text-fg-muted py-0.5 px-1.5 gap-0.5 rounded-control data-trend-up:text-success-fg data-trend-up:bg-success data-trend-down:text-danger-fg data-trend-down:bg-danger";
+  `group/delta flex-row items-center ${packClass("RpgItemCard", "delta")} py-0.5 px-1.5 gap-0.5`;
 
 export interface RpgItemCardProps {
   /** Caller classes, applied last to the root. */
@@ -69,7 +69,7 @@ export function RpgItemCard(props: RpgItemCardProps) {
   const tiered = () => tier() !== "common";
   return (
     <View
-      class={`@container/item-card-body group/card relative self-center @Layout.pane w-full max-w-pane-md transition duration-base ease-out starting:opacity-0 starting:translate-y-lg max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${packClass("Card", "rarity", tiered() ? tier() : undefined)} ${props.class ?? ""}`}
+      class={`@container/item-card-body group/card relative self-center @Layout.pane w-full max-w-pane-md ${packClass("RpgItemCard", "root")} max-h-full gap-3 ${packClass("Panel", "frame")} ${packClass("Card", "rarity", tiered() ? tier() : undefined)} ${props.class ?? ""}`}
       label={props.name}
       onAction={{ details: (e) => props.onEquip?.(e) }}
       data-tier-common={tier() === "common"}
@@ -79,29 +79,29 @@ export function RpgItemCard(props: RpgItemCardProps) {
       data-tier-legendary={tier() === "legendary"}
       data-tier-mythic={tier() === "mythic"}
     >
-      <View class="absolute inset-x-panel-tight top-sm h-dot rounded-capsule pointer-events-none bg-common group-data-tier-uncommon/card:bg-uncommon group-data-tier-rare/card:bg-rare group-data-tier-epic/card:bg-epic group-data-tier-legendary/card:bg-legendary group-data-tier-mythic/card:bg-mythic" />
+      <View class={`absolute inset-x-panel-tight top-sm h-dot ${packClass("RpgItemCard", "tier-rail")} pointer-events-none`} />
       <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="gap-2">
         <View class="w-full gap-0 @max-reflow/item-card-body:flex-row @max-reflow/item-card-body:items-center @max-reflow/item-card-body:gap-2">
-          <View class={`group/hero justify-center items-center w-full text-common group-data-tier-uncommon/card:text-uncommon group-data-tier-rare/card:text-rare group-data-tier-epic/card:text-epic group-data-tier-legendary/card:text-legendary group-data-tier-mythic/card:text-mythic border-b border-border-muted gap-2 @max-reflow/item-card-body:relative @max-reflow/item-card-body:@Layout.content @max-reflow/item-card-body:w-auto @max-reflow/item-card-body:border-0 @max-reflow/item-card-body:text-fg`}>
-            <View class="absolute inset-0 bg-linear-to-b from-current/45 to-transparent to-80% group-data-tier-common/card:from-current/25 @max-reflow/item-card-body:hidden" />
-            <View class="absolute inset-0 bg-radial from-current/55 to-transparent to-70% group-data-tier-common/card:from-transparent @max-reflow/item-card-body:hidden" />
+          <View class={`group/hero justify-center items-center w-full ${packClass("RpgItemCard", "hero")} gap-2 @max-reflow/item-card-body:relative @max-reflow/item-card-body:@Layout.content @max-reflow/item-card-body:w-auto`}>
+            <View class={`absolute inset-0 ${packClass("RpgItemCard", "hero-wash")} @max-reflow/item-card-body:hidden`} />
+            <View class={`absolute inset-0 ${packClass("RpgItemCard", "hero-glow")} @max-reflow/item-card-body:hidden`} />
             <Show when={props.art} fallback={
               <Icon class="relative size-art @max-reflow/item-card-body:size-icon-art" name={props.icon} />
             }>
               <Image class="relative object-contain size-art @max-reflow/item-card-body:size-icon-art" src={props.art} />
             </Show>
           </View>
-          <View class={`min-h-control pt-2 pb-1 border-b border-border-muted w-full px-4 gap-0.5 @max-reflow/item-card-body:@Layout.fill @max-reflow/item-card-body:p-0 @max-reflow/item-card-body:border-0`}>
+          <View class={`min-h-control pt-2 pb-1 ${packClass("RpgItemCard", "heading")} w-full px-4 gap-0.5 @max-reflow/item-card-body:@Layout.fill @max-reflow/item-card-body:p-0`}>
             <Show when={props.kind}>
-              <Text class="text-sm font-bold tracking-kicker uppercase text-common group-data-tier-uncommon/card:text-uncommon group-data-tier-rare/card:text-rare group-data-tier-epic/card:text-epic group-data-tier-legendary/card:text-legendary group-data-tier-mythic/card:text-mythic @max-reflow/item-card-body:whitespace-nowrap @max-reflow/item-card-body:text-ellipsis @max-reflow/item-card-body:overflow-hidden" label={props.kind}>
+              <Text class={`${packClass("RpgItemCard", "kind")} @max-reflow/item-card-body:whitespace-nowrap @max-reflow/item-card-body:text-ellipsis @max-reflow/item-card-body:overflow-hidden`} label={props.kind}>
                 {props.kind}
               </Text>
             </Show>
-            <Text class="text-fg text-shadow-lift text-shadow-border-strong group-data-tier-uncommon/card:text-uncommon group-data-tier-uncommon/card:text-shadow-uncommon group-data-tier-rare/card:text-rare group-data-tier-rare/card:text-shadow-rare group-data-tier-epic/card:text-epic group-data-tier-epic/card:text-shadow-epic group-data-tier-legendary/card:text-legendary group-data-tier-legendary/card:text-shadow-legendary group-data-tier-mythic/card:text-mythic group-data-tier-mythic/card:text-shadow-mythic font-display text-2xl @max-reflow/item-card-body:line-clamp-2 @max-reflow/item-card-body:overflow-hidden" label={props.name}>
+            <Text class={`${packClass("RpgItemCard", "name")} @max-reflow/item-card-body:line-clamp-2 @max-reflow/item-card-body:overflow-hidden`} label={props.name}>
               {props.name}
             </Text>
             <Show when={props.line}>
-              <Text class="text-base text-fg-muted @max-reflow/item-card-body:whitespace-nowrap @max-reflow/item-card-body:text-ellipsis @max-reflow/item-card-body:overflow-hidden" label={props.line}>
+              <Text class={`${packClass("RpgItemCard", "line")} @max-reflow/item-card-body:whitespace-nowrap @max-reflow/item-card-body:text-ellipsis @max-reflow/item-card-body:overflow-hidden`} label={props.line}>
                 {props.line}
               </Text>
             </Show>
@@ -111,9 +111,9 @@ export function RpgItemCard(props: RpgItemCardProps) {
           {(s) => (
             <View class={`flex-row flex-wrap items-end py-2 px-3 gap-x-3 gap-y-0.5 ${packClass("Well", "frame")}`} label={s().label}>
               <View class="@Layout.viewport gap-0.5">
-                <Text class="text-sm font-bold tracking-kicker uppercase text-fg-muted">{s().label}</Text>
+                <Text class={packClass("RpgItemCard", "kicker")}>{s().label}</Text>
                 <View class="flex-row items-center flex-wrap gap-1">
-                  <Text class="tabular-nums text-fg text-display-lg leading-flat font-bold whitespace-nowrap @max-reflow/item-card-body:text-xl ">
+                  <Text class={`${packClass("RpgItemCard", "value")} whitespace-nowrap`}>
                     {s().value}
                   </Text>
                   <Show when={s().delta}>
@@ -126,10 +126,10 @@ export function RpgItemCard(props: RpgItemCardProps) {
               </View>
               <Show when={s().current}>
                 <View class="ms-auto items-end text-end gap-0.5">
-                  <Text class="text-sm font-bold tracking-kicker uppercase text-fg-muted">
+                  <Text class={packClass("RpgItemCard", "kicker")}>
                     {t("rpg.card.current")}
                   </Text>
-                  <Text class="tabular-nums text-fg-muted text-lg font-bold whitespace-nowrap">
+                  <Text class={`${packClass("RpgItemCard", "current")} whitespace-nowrap`}>
                     {s().current}
                   </Text>
                 </View>
@@ -140,26 +140,26 @@ export function RpgItemCard(props: RpgItemCardProps) {
         <Show when={props.stats.length}>
           <View role="table" label={props.name}>
             <View class="flex-row items-center gap-y-0.5 gap-x-1 py-0.5 @max-reflow/item-card-body:hidden" role="row">
-              <Text class="text-sm font-bold tracking-kicker uppercase text-fg-muted @Layout.fill items-center ps-7" role="columnheader" label={t("rpg.card.stat")} />
+              <Text class={`${packClass("RpgItemCard", "kicker")} @Layout.fill items-center ps-7`} role="columnheader" label={t("rpg.card.stat")} />
               <View class="flex-row items-center ms-auto gap-1">
-                <Text class="text-sm font-bold tracking-kicker uppercase text-fg-muted text-end whitespace-nowrap w-lg" role="columnheader">
+                <Text class={`${packClass("RpgItemCard", "kicker")} text-end whitespace-nowrap w-lg`} role="columnheader">
                   {t("rpg.card.this")}
                 </Text>
                 <View class="w-xl" />
-                <Text class="text-sm font-bold tracking-kicker uppercase text-fg-muted text-end whitespace-nowrap w-xxl @max-reflow/item-card-body:hidden" role="columnheader">
+                <Text class={`${packClass("RpgItemCard", "kicker")} text-end whitespace-nowrap w-xxl @max-reflow/item-card-body:hidden`} role="columnheader">
                   {t("rpg.card.current")}
                 </Text>
               </View>
             </View>
             <For each={props.stats}>
               {(s) => (
-                <View class="flex-row items-center gap-y-0.5 gap-x-1 text-fg transition duration-control flex-wrap min-h-control text-lg border-t border-border-muted py-1 hover:bg-surface-hover" role="row">
-                  <View class="flex-row items-center @Layout.viewport w-xl text-fg-muted gap-1">
+                <View class={`flex-row items-center gap-y-0.5 gap-x-1 ${packClass("RpgItemCard", "stat-row")} flex-wrap min-h-control py-1`} role="row">
+                  <View class={`flex-row items-center @Layout.viewport w-xl ${packClass("RpgItemCard", "stat-label")} gap-1`}>
                     <Icon class="size-icon-lg" name={s().icon} />
-                    <Text class=" text-base whitespace-nowrap" role="rowheader">{s().label}</Text>
+                    <Text class={`${packClass("RpgItemCard", "stat-name")} whitespace-nowrap`} role="rowheader">{s().label}</Text>
                   </View>
                   <View class="flex-row items-center ms-auto gap-1">
-                    <Text class="tabular-nums text-fg text-lg w-lg font-bold text-end whitespace-nowrap " role="cell">
+                    <Text class={`${packClass("RpgItemCard", "stat-value")} w-lg text-end whitespace-nowrap`} role="cell">
                       {s().value}
                     </Text>
                     <View class="flex-row items-center justify-center w-xl " role="cell">
@@ -170,7 +170,7 @@ export function RpgItemCard(props: RpgItemCardProps) {
                         </View>
                       </Show>
                     </View>
-                    <Text class="tabular-nums text-fg-muted text-lg w-xxl text-end whitespace-nowrap @max-reflow/item-card-body:hidden " role="cell">
+                    <Text class={`${packClass("RpgItemCard", "stat-current")} w-xxl text-end whitespace-nowrap @max-reflow/item-card-body:hidden`} role="cell">
                       {s().current}
                     </Text>
                   </View>
@@ -180,17 +180,17 @@ export function RpgItemCard(props: RpgItemCardProps) {
           </View>
         </Show>
         <Show when={props.lore}>
-          <View class="ps-2 border-s-regular border-border-strong gap-2 @max-reflow/item-card-body:hidden group-data-tier-uncommon/card:border-uncommon group-data-tier-rare/card:border-rare group-data-tier-epic/card:border-epic group-data-tier-legendary/card:border-legendary group-data-tier-mythic/card:border-mythic">
-            <Text class="text-base text-fg-muted italic">
+          <View class={`ps-2 ${packClass("RpgItemCard", "lore-rule")} gap-2 @max-reflow/item-card-body:hidden`}>
+            <Text class={packClass("RpgItemCard", "lore")}>
               {props.lore}
             </Text>
           </View>
         </Show>
       </Scroll>
       <Show when={props.primary || props.secondary}>
-        <View class="w-full pt-2 border-t border-border-muted gap-1">
+        <View class={`w-full pt-2 ${packClass("RpgItemCard", "footer")} gap-1`}>
           <Show when={props.primary && !props.canPrimary && props.reason}>
-            <Text class="text-danger" role="status">{props.reason}</Text>
+            <Text class={packClass("RpgItemCard", "reason")} role="status">{props.reason}</Text>
           </Show>
           <View class="flex-row items-center w-full gap-1">
             <Show when={props.primary}>

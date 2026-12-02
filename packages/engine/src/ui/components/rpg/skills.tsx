@@ -26,7 +26,7 @@ export interface RpgSkillsProps {
 export function RpgSkills(props: RpgSkillsProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`group/dock-rpg-skills @container/skills-body @Layout.content flex-row flex-wrap items-end max-w-full gap-x-2.5 data-compact:gap-x-1.5 text-fg ${packClass("Hud", "tray")} ${props.class ?? ""}`} role="list" label={t("rpg.skills.name")} data-compact={dock?.().compact}>
+    <View class={`group/dock-rpg-skills @container/skills-body @Layout.content flex-row flex-wrap items-end max-w-full gap-x-2.5 data-compact:gap-x-1.5 ${packClass("RpgSkills", "frame")} ${packClass("Hud", "tray")} ${props.class ?? ""}`} role="list" label={t("rpg.skills.name")} data-compact={dock?.().compact}>
       <For each={props.slots ?? []} key={(s) => s.id}>
         {(s, i) => (
           <View

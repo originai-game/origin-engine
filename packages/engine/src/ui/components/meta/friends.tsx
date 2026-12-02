@@ -4,24 +4,6 @@ import { Badge } from "../../controls/badge";
 import { EmptyState } from "../base/empty-state";
 import "./general.en.strings.ts";
 
-function statusDotClass(status: string): string {
-  switch (status) {
-    case "online": return "bg-success";
-    case "ingame": return "bg-info";
-    case "away": return "bg-warn";
-    default: return "bg-fg-subtle opacity-dim";
-  }
-}
-
-function statusTextClass(status: string): string {
-  switch (status) {
-    case "online": return "text-success";
-    case "ingame": return "text-info";
-    case "away": return "text-warn";
-    default: return "text-fg-muted";
-  }
-}
-
 export interface FriendsProps {
   /** Caller classes, applied last to the root. */
   class?: string;
@@ -56,9 +38,9 @@ export interface FriendsProps {
  */
 export function Friends(props: FriendsProps) {
   return (
-    <View class={`@container/friends-body @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.friends.name")}>
-      <View class={`flex-row flex-wrap items-center min-h-control border-b border-border-muted w-full py-1 px-4 gap-3`}>
-        <Text class={`@Layout.viewport font-display text-base font-bold leading-tight text-fg`}>
+    <View class={`@container/friends-body @Layout.fill gap-2 ${packClass("Friends", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("general.friends.name")}>
+      <View class={`flex-row flex-wrap items-center min-h-control ${packClass("Friends", "header")} w-full py-1 px-4 gap-3`}>
+        <Text class={`@Layout.viewport ${packClass("Friends", "title")}`}>
           {props.title !== '' ? props.title : t("general.friends.name")}
         </Text>
         <Button class={`min-h-control`} onPress={(e) => props.onAdd?.(e)}>
@@ -69,22 +51,22 @@ export function Friends(props: FriendsProps) {
       <Scroll class="mask-scroll-y" contentClass="gap-3">
         <Show when={props.requests.length}>
           <View class="w-full gap-1" label={t("general.friends.requests")}>
-            <Text class={`tracking-label uppercase text-gold font-bold text-caption py-0.5 px-1`}>
+            <Text class={`${packClass("Friends", "section")} py-0.5 px-1`}>
               {t("general.friends.requests")}
             </Text>
             <View class={`w-full p-0 gap-1 ${packClass("List", "cascade")}`}>
               <For each={props.requests}>
                 {(r) => (
-                <View class={`flex-row flex-wrap items-center text-fg transition duration-control w-full py-1 px-2 gap-2 ${packClass("Row", "frame")} ${packClass("List", "item")}`} label={r().name}>
-                  <View class={`flex-row items-center justify-center text-gold gap-0 size-icon-xxl rounded-full ${packClass("Avatar", "frame")}`}>
+                <View class={`flex-row flex-wrap items-center ${packClass("Friends", "request")} w-full py-1 px-2 gap-2 ${packClass("Row", "frame")} ${packClass("List", "item")}`} label={r().name}>
+                  <View class={`flex-row items-center justify-center ${packClass("Friends", "request-avatar")} gap-0 size-icon-xxl ${packClass("Avatar", "frame")}`}>
                     <Icon class="size-icon-lg " name={r().avatar} />
                   </View>
                   <View class="@Layout.fill gap-0">
-                    <Text class={`font-semibold text-lg text-fg text-start whitespace-nowrap text-ellipsis overflow-hidden`}>
+                    <Text class={`${packClass("Friends", "name")} text-start whitespace-nowrap text-ellipsis overflow-hidden`}>
                       {r().name}
                     </Text>
                     <Show when={r().note}>
-                      <Text class={`text-caption text-fg-muted text-start whitespace-nowrap text-ellipsis overflow-hidden`}>
+                      <Text class={`${packClass("Friends", "note")} text-start whitespace-nowrap text-ellipsis overflow-hidden`}>
                         {r().note}
                       </Text>
                     </Show>
@@ -107,7 +89,7 @@ export function Friends(props: FriendsProps) {
         </Show>
         <View class="w-full gap-1" label={t("general.friends.list")}>
           <Show when={props.requests.length && props.friends.length}>
-            <Text class={`tracking-label uppercase text-gold font-bold text-caption py-0.5 px-1`}>
+            <Text class={`${packClass("Friends", "section")} py-0.5 px-1`}>
               {t("general.friends.list")}
             </Text>
           </Show>
@@ -118,24 +100,24 @@ export function Friends(props: FriendsProps) {
               <For each={props.friends}>
                 {(f) => (
                 <View class={`flex-row items-center w-full gap-2 ${packClass("List", "item")}`}>
-                  <Button variant="ghost" class={`justify-start gap-1 @Layout.action text-fg transition duration-control py-1 px-2 hover:bg-transparent ${f().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} current={f().id === props.selected} label={f().name} onPress={(e) => props.onChoose?.(e, f().id)}>
+                  <Button variant="ghost" class={`justify-start gap-1 @Layout.action ${packClass("Friends", "friend")} py-1 px-2 ${f().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} current={f().id === props.selected} label={f().name} onPress={(e) => props.onChoose?.(e, f().id)}>
                     <View class="flex-row items-center w-full gap-2">
                       <View class="relative">
-                        <View class={`flex-row items-center justify-center text-fg gap-0 size-icon-xxl rounded-full ${packClass("Avatar", "frame")} ${f().status === "away" || f().status === "offline" ? "opacity-dim" : ""}`}>
+                        <View class={`flex-row items-center justify-center ${packClass("Friends", "avatar")} gap-0 size-icon-xxl ${packClass("Avatar", "frame")} ${packClass("Friends", "presence", f().status === "away" || f().status === "offline" ? "away" : undefined)}`}>
                           <Icon class="size-icon-lg " name={f().avatar} />
                         </View>
-                        <View class={`absolute -end-xxs -bottom-xxs rotate-45 inset-ring-hairline inset-ring-surface size-dot-lg ${statusDotClass(f().status)}`} />
+                        <View class={`absolute -end-xxs -bottom-xxs ${packClass("Friends", "status-dot")} size-dot-lg ${packClass("Friends", "presence-dot", f().status === "online" || f().status === "ingame" || f().status === "away" ? f().status : "offline")}`} />
                       </View>
                       <View class="@Layout.fill gap-0">
-                        <Text class={`font-semibold text-lg text-fg text-start whitespace-nowrap text-ellipsis overflow-hidden`}>
+                        <Text class={`${packClass("Friends", "name")} text-start whitespace-nowrap text-ellipsis overflow-hidden`}>
                           {f().name}
                         </Text>
                         <View class="flex-row items-baseline w-full gap-2">
-                          <Text class={`tracking-xs whitespace-nowrap font-bold ${statusTextClass(f().status)}`}>
+                          <Text class={`${packClass("Friends", "status")} whitespace-nowrap ${packClass("Friends", "presence-ink", f().status)}`}>
                             {f().status === 'ingame' ? t("general.friends.ingame") : f().status === 'online' ? t("general.friends.online") : f().status === 'away' ? t("general.friends.away") : t("general.friends.offline")}
                           </Text>
                           <Show when={f().activity}>
-                            <Text class={`text-caption text-fg-muted text-start whitespace-nowrap text-ellipsis overflow-hidden `}>
+                            <Text class={`${packClass("Friends", "activity")} text-start whitespace-nowrap text-ellipsis overflow-hidden`}>
                               {f().activity}
                             </Text>
                           </Show>

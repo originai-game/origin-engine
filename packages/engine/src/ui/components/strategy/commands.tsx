@@ -44,7 +44,7 @@ function CommandDetails(props: { command: StrategyCommandItem }) {
   return (
     <View class="flex-col gap-y-1 max-w-pane-xs">
       <View class="flex-row items-center justify-between gap-x-2 @Layout.text">
-        <Text class="@Layout.text text-reading font-bold whitespace-nowrap truncate">
+        <Text class={`@Layout.text ${packClass("StrategyCommands", "name")} whitespace-nowrap truncate`}>
           {c().name}
         </Text>
         <Show when={c().key || c().action}>
@@ -57,7 +57,7 @@ function CommandDetails(props: { command: StrategyCommandItem }) {
         </Show>
       </View>
       <Show when={c().detail}>
-        <Text class="text-caption leading-snug text-fg-muted whitespace-normal">
+        <Text class={`${packClass("StrategyCommands", "detail")} whitespace-normal`}>
           {c().detail}
         </Text>
       </Show>
@@ -68,7 +68,7 @@ function CommandDetails(props: { command: StrategyCommandItem }) {
               <Show when={c().costIcon}>
                 <Image class="size-icon-xs" src={c().costIcon} />
               </Show>
-              <Text class={`text-base font-bold tabular-nums whitespace-nowrap ${c().affordable ? "text-fg" : "text-danger"}`}>
+              <Text class={`whitespace-nowrap ${packClass("StrategyCommands", "cost", c().affordable ? "affordable" : "unaffordable")}`}>
                 {c().cost}
               </Text>
             </View>
@@ -82,7 +82,7 @@ function CommandDetails(props: { command: StrategyCommandItem }) {
         </View>
       </Show>
       <Show when={c().reason}>
-        <Text class="text-caption leading-snug font-semibold text-danger whitespace-normal" role="status">
+        <Text class={`${packClass("StrategyCommands", "reason")} whitespace-normal`} role="status">
           {c().reason}
         </Text>
       </Show>
@@ -99,7 +99,7 @@ function CommandDetails(props: { command: StrategyCommandItem }) {
 export function StrategyCommands(props: StrategyCommandsProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`group/dock-strategy-commands @container/strategy-commands w-fit max-w-full @Layout.text flex-col items-stretch text-fg gap-y-2 ${props.class ?? ""}`} data-compact={dock?.().compact}>
+    <View class={`group/dock-strategy-commands @container/strategy-commands w-fit max-w-full @Layout.text flex-col items-stretch ${packClass("StrategyCommands", "frame")} gap-y-2 ${props.class ?? ""}`} data-compact={dock?.().compact}>
       <For each={props.commands ?? []} key={(c) => c.id}>
         {(c) => (
           <Show when={c().id === props.focused && c().name}>
@@ -146,7 +146,7 @@ export function StrategyCommands(props: StrategyCommandsProps) {
                   </Show>
                   <Show when={c().cooldown > 0 && c().time}>
                     <View class="absolute inset-0 flex items-center justify-center pointer-events-none">
-                      <Text class={`tabular-nums whitespace-nowrap ${packClass("Tile", "count")}`}>
+                      <Text class={`${packClass("StrategyCommands", "count")} whitespace-nowrap ${packClass("Tile", "count")}`}>
                         {c().time}
                       </Text>
                     </View>

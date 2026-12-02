@@ -26,15 +26,15 @@ export interface RacingCarProps {
 export function RacingCar(props: RacingCarProps) {
   const slot = useDockedHudSlot();
   return (
-    <View class={`@container/car-body @Layout.content group/car flex-col w-full max-w-pane-xs items-start text-fg ${props.class ?? ""}`} role="group" label={t("racing.car.name")} data-pit={props.pit} data-low={props.fuelLow} data-compact={slot?.().compact}>
+    <View class={`@container/car-body @Layout.content group/car flex-col w-full max-w-pane-xs items-start ${packClass("RacingCar", "root")} ${props.class ?? ""}`} role="group" label={t("racing.car.name")} data-pit={props.pit} data-low={props.fuelLow} data-compact={slot?.().compact}>
       <HudPlate variant="tactical" accent={props.fuelLow ? "start" : "none"} tone="danger" class="items-start gap-y-1.5 max-w-full group-data-compact/car:gap-y-0.75">
       <Show when={(props.tyres ?? []).length}>
-        <HudLabel class="max-w-full @max-reflow/car-body:tracking-normal">{t("racing.car.tyres")}</HudLabel>
+        <HudLabel class={`max-w-full ${packClass("RacingCar", "caption")}`}>{t("racing.car.tyres")}</HudLabel>
         <View class={`@Layout.grid grid-cols-2 gap-1.25 max-w-full @max-reflow/car-body:gap-0.75 group-data-compact/car:gap-0.75`} role="list" label={t("racing.car.tyres")}>
           <For each={props.tyres ?? []} key={(y) => y.id}>
             {(y) => (
               <Text
-                class={`@Layout.text text-xs leading-normal font-bold tabular-nums whitespace-nowrap overflow-hidden data-good:text-boon-ink data-worn:text-gold data-bad:text-danger ${packClass("Chip", "frame")}`}
+                class={`@Layout.text ${packClass("RacingCar", "tyre")} whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`}
                 role="listitem"
                 data-good={y().state === "good"}
                 data-worn={y().state === "worn"}
@@ -54,20 +54,20 @@ export function RacingCar(props: RacingCarProps) {
           valueNow={(props.fuel ?? 0) >= 1 ? 100 : (props.fuel ?? 0) * 100}
           valueText={props.fuelText}
         >
-          <Text class={`@Layout.content whitespace-nowrap ${packClass("Hud", "label")} @max-reflow/car-body:tracking-normal group-data-low/car:text-foe-ink`}>
+          <Text class={`@Layout.content whitespace-nowrap ${packClass("Hud", "label")} ${packClass("RacingCar", "fuel-caption")}`}>
             {props.fuelLow ? t("racing.car.fuelLow") : t("racing.car.fuel")}
           </Text>
-          <View class={`@Layout.text relative w-xxl h-meter max-w-full overflow-hidden -skew-x-22 bg-well ring ring-rim group-data-low/car:shadow-glow group-data-low/car:shadow-foe group-data-low/car:ring group-data-low/car:ring-foe`}>
-            <View class="absolute left-0 top-0 h-full bg-fg group-data-low/car:bg-foe group-data-low/car:shadow-glow group-data-low/car:shadow-foe" style={{ width: `${Math.min(props.fuel ?? 0, 1) * 100}%` }} />
+          <View class={`@Layout.text relative w-xxl h-meter max-w-full overflow-hidden ${packClass("RacingCar", "fuel-track")}`}>
+            <View class={`absolute left-0 top-0 h-full ${packClass("RacingCar", "fuel-fill")}`} style={{ width: `${Math.min(props.fuel ?? 0, 1) * 100}%` }} />
           </View>
           <Show when={props.fuelText !== ""}>
-            <Text class={`@Layout.text text-xs font-bold tabular-nums whitespace-nowrap overflow-hidden text-fg`}>{props.fuelText}</Text>
+            <Text class={`@Layout.text ${packClass("RacingCar", "fuel")} whitespace-nowrap overflow-hidden`}>{props.fuelText}</Text>
           </Show>
         </View>
       </Show>
       <Show when={props.pit}>
-        <View class={`max-w-full @Layout.text py-0 px-2 bg-gold rounded-control text-gold-fg`} role="status">
-          <Text class={`text-xs leading-loose font-bold tracking-label uppercase whitespace-nowrap overflow-hidden @max-reflow/car-body:tracking-normal`}>{t("racing.car.pit")}</Text>
+        <View class={`max-w-full @Layout.text py-0 px-2 ${packClass("RacingCar", "pit")}`} role="status">
+          <Text class={`${packClass("RacingCar", "pit-label")} whitespace-nowrap overflow-hidden`}>{t("racing.car.pit")}</Text>
         </View>
       </Show>
       </HudPlate>

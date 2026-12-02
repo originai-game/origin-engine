@@ -8,7 +8,7 @@ import { GameTile } from "../base/game-tile";
 import "./backpack.en.strings.ts";
 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
-const keyCap = `@Layout.content pointer-coarse:hidden size-glyph leading-none`;
+const keyCap = `@Layout.content pointer-coarse:hidden size-glyph ${packClass("RpgBackpack", "key-cap")}`;
 
 export interface RpgBackpackProps {
   /** Caller classes, applied last to the root. */
@@ -65,24 +65,24 @@ export function RpgBackpack(props: RpgBackpackProps) {
   };
   return (
     <View
-      class={`@container/backpack-body @Layout.fill gap-2 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`}
+      class={`@container/backpack-body @Layout.fill gap-2 ${packClass("RpgBackpack", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title}
     >
-      <View class="flex-row flex-wrap items-end min-h-control border-b border-border-muted w-full py-1 px-4 gap-3 @max-reflow/backpack-body:py-1">
+      <View class={`flex-row flex-wrap items-end min-h-control ${packClass("RpgBackpack", "header")} w-full py-1 px-4 gap-3 @max-reflow/backpack-body:py-1`}>
         <View class="@Layout.viewport w-action gap-0.5">
           <Show when={props.kicker}>
-            <Text class="text-xs font-semibold tracking-kicker uppercase text-fg-muted whitespace-nowrap text-ellipsis overflow-hidden">
+            <Text class={`${packClass("RpgBackpack", "kicker")} whitespace-nowrap text-ellipsis overflow-hidden`}>
               {props.kicker}
             </Text>
           </Show>
-          <Text class="font-display text-base font-bold leading-tight text-fg line-clamp-2 overflow-hidden" label={props.title}>
+          <Text class={`${packClass("RpgBackpack", "title")} line-clamp-2 overflow-hidden`} label={props.title}>
             {props.title}
           </Text>
         </View>
         <Show when={props.gold}>
           <View class={`flex-row items-center gap-1 ${packClass("Chip", "frame")}`} label={t("rpg.backpack.gold", { gold: props.gold })}>
-            <Icon class="size-icon-sm text-gold" name="coin" />
-            <Text class="tabular-nums whitespace-nowrap font-bold">{props.gold}</Text>
+            <Icon class={`size-icon-sm ${packClass("RpgBackpack", "gold-icon")}`} name="coin" />
+            <Text class={`${packClass("RpgBackpack", "gold")} whitespace-nowrap`}>{props.gold}</Text>
           </View>
         </Show>
       </View>
@@ -107,7 +107,7 @@ export function RpgBackpack(props: RpgBackpackProps) {
         </View>
       </Show>
       <Show when={props.capacity}>
-        <Text class="text-caption text-fg-muted px-1">{props.capacity}</Text>
+        <Text class={`${packClass("RpgBackpack", "capacity")} px-1`}>{props.capacity}</Text>
       </Show>
       <Show
         when={props.items.length}
@@ -154,7 +154,7 @@ export function RpgBackpack(props: RpgBackpackProps) {
                     </Show>
                     <Show when={i().fresh}>
                       <View
-                        class={`bg-hud-accent absolute end-xs top-xs shadow-glow-sm ring-regular ring-shade-deep size-dot-xs rounded-capsule pointer-events-none ${i().locked ? "end-lg" : ""}`}
+                        class={`${packClass("RpgBackpack", "new-dot")} absolute end-xs top-xs size-dot-xs pointer-events-none ${i().locked ? "end-lg" : ""}`}
                         label={t("rpg.backpack.new")}
                       />
                     </Show>
@@ -164,7 +164,7 @@ export function RpgBackpack(props: RpgBackpackProps) {
             </ListWindow>
             <For each={Array.from({ length: emptyPadCount() }, (_, idx) => idx)} key={(idx) => idx}>
               {() => (
-                <View class="relative w-full aspect-square min-w-control opacity-muted pointer-events-none">
+                <View class={`relative w-full aspect-square min-w-control ${packClass("RpgBackpack", "locked-slot")} pointer-events-none`}>
                   <GameTile size="fit" empty />
                 </View>
               )}
@@ -173,30 +173,30 @@ export function RpgBackpack(props: RpgBackpackProps) {
         </Scroll>
       </Show>
       <Show when={props.weight}>
-        <View class="w-full pt-sm pb-0 border-t border-border-muted px-1 gap-1">
+        <View class={`w-full pt-sm pb-0 ${packClass("RpgBackpack", "footer")} px-1 gap-1`}>
           <View class="flex-row items-baseline gap-2">
-            <Text class="@Layout.fill text-caption text-fg-muted tracking-kicker uppercase">
+            <Text class={`@Layout.fill ${packClass("RpgBackpack", "weight-label")}`}>
               {t("rpg.backpack.weight")}
             </Text>
-            <Text class="tabular-nums text-fg whitespace-nowrap font-bold data-over:text-warn" data-over={props.load > 1}>
+            <Text class={`${packClass("RpgBackpack", "weight")} whitespace-nowrap`} data-over={props.load > 1}>
               {props.weight}
             </Text>
           </View>
           <View
-            class="bg-track shadow-sunk h-meter mx-1 rounded-capsule overflow-hidden data-over:shadow-glow-lg data-over:shadow-warn data-over:ring data-over:ring-warn"
+            class={`${packClass("RpgBackpack", "meter")} h-meter mx-1 overflow-hidden`}
             role="meter"
             label={t("rpg.backpack.weight")}
             valueText={props.weight}
             data-over={props.load > 1}
           >
             <View
-              class="bg-hud-accent absolute start-0 inset-y-0 rounded-capsule data-over:bg-warn"
+              class={`${packClass("RpgBackpack", "meter-fill")} absolute start-0 inset-y-0`}
               data-over={props.load > 1}
               style={{ width: `${100 * (props.load > 1 ? 1 : Math.max(0, props.load))}%` }}
             />
           </View>
           <Show when={props.load > 1}>
-            <Text class="text-caption text-warn">{t("rpg.backpack.over")}</Text>
+            <Text class={packClass("RpgBackpack", "over")}>{t("rpg.backpack.over")}</Text>
           </Show>
         </View>
       </Show>

@@ -1,4 +1,4 @@
-import { Show, View, t } from "@origingame/engine/ui";
+import { Show, View, packClass, t } from "@origingame/engine/ui";
 import "./crosshair.en.strings.ts";
 
 export interface CrosshairProps {
@@ -29,8 +29,8 @@ export function Crosshair(props: CrosshairProps) {
   const tickOffset = () => gap() + 0.45;
   const hitKey = () => ((props.hit ?? "none") !== "none" ? `${props.hit}:${props.hitAt ?? 0}` : false);
   const reload = () => (typeof props.reload === "number" && props.reload > 0 && props.reload < 1 ? props.reload : 0);
-  const tickClass = `absolute w-icon-xxs h-indicator rounded-capsule bg-fg ring ring-shade-deep data-headshot:bg-foe data-headshot:shadow-glow-sm data-headshot:shadow-foe data-kill:h-dot-xs data-kill:bg-foe data-kill:shadow-glow-sm data-kill:shadow-foe data-shieldbreak:bg-ally data-shieldbreak:shadow-glow-sm data-shieldbreak:shadow-ally animate-pop`;
-  const armClass = `absolute bg-fg ring ring-shade-deep data-aimed:bg-foe data-dot:hidden data-circle:hidden`;
+  const tickClass = `absolute w-icon-xxs h-indicator ${packClass("Crosshair", "tick")} data-kill:h-dot-xs`;
+  const armClass = `absolute ${packClass("Crosshair", "arm")} data-dot:hidden data-circle:hidden`;
   return (
     <View class={`relative size-xxl pointer-events-none ${props.class ?? ""}`} role="image" label={t("shooter.crosshair.name")} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"}>
       <View class={`${armClass} left-1/2 -translate-x-1/2 w-line-thick h-dot-lg`} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"} style={{ bottom: `calc(50% + ${gap()}rem)` }} />
@@ -38,19 +38,19 @@ export function Crosshair(props: CrosshairProps) {
       <View class={`${armClass} top-1/2 -translate-y-1/2 w-dot-lg h-line-thick`} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"} style={{ right: `calc(50% + ${gap()}rem)` }} />
       <View class={`${armClass} top-1/2 -translate-y-1/2 w-dot-lg h-line-thick`} data-aimed={props.aimed} data-dot={(props.shape ?? "cross") == "dot"} data-circle={(props.shape ?? "cross") == "circle"} style={{ left: `calc(50% + ${gap()}rem)` }} />
       <View
-        class="absolute rounded-full border-regular border-fg ring ring-shade-deep hidden data-circle:block data-aimed:border-foe"
+        class={`absolute ${packClass("Crosshair", "circle")} hidden data-circle:block`}
         data-circle={(props.shape ?? "cross") == "circle"}
         data-aimed={props.aimed}
         style={{ left: `calc(50% - ${gap()}rem - 0.357rem)`, top: `calc(50% - ${gap()}rem - 0.357rem)`, width: `calc(${gap() * 2}rem + 0.714rem)`, height: `calc(${gap() * 2}rem + 0.714rem)` }}
       />
       <Show when={reload() > 0}>
         <View class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-control">
-          <View class="absolute inset-0 nine-ring bg-track opacity-muted" />
-          <View class="absolute inset-0 nine-ring bg-hud-accent" wipe={reload()} />
+          <View class={`absolute inset-0 ${packClass("Crosshair", "reload-track")}`} />
+          <View class={`absolute inset-0 ${packClass("Crosshair", "reload-fill")}`} wipe={reload()} />
         </View>
       </Show>
       <View
-        class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-dot-xs rounded-full bg-fg ring ring-shade-deep data-aimed:bg-foe"
+        class={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-dot-xs ${packClass("Crosshair", "dot")}`}
         data-aimed={props.aimed}
       />
       <Show when={hitKey()} keyed>

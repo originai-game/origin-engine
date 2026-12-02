@@ -56,15 +56,15 @@ export interface RevealProps {
  */
 export function Reveal(props: RevealProps) {
   return (
-    <View class={`@container/reveal-body @Layout.fill w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("meta.reveal.title")} busy={(props.state ?? "sealed") === 'loading'|| (props.state ?? "sealed") === 'revealing'}>
-      <View class="absolute start-lg end-3/10 top-0 h-line bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
-      <View class={`min-h-control border-b border-border-muted w-full items-center text-center py-1 px-4 gap-0.5`}>
+    <View class={`@container/reveal-body @Layout.fill w-full gap-3 ${packClass("Reveal", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("meta.reveal.title")} busy={(props.state ?? "sealed") === 'loading'|| (props.state ?? "sealed") === 'revealing'}>
+      <View class={`absolute start-lg end-3/10 top-0 h-line ${packClass("Reveal", "sheen")} pointer-events-none`} />
+      <View class={`min-h-control ${packClass("Reveal", "header")} w-full items-center text-center py-1 px-4 gap-0.5`}>
         <Show when={props.kicker}>
-          <Text class={`text-xs font-semibold tracking-kicker uppercase text-fg-subtle`}>
+          <Text class={`${packClass("Reveal", "kicker")}`}>
             {props.kicker}
           </Text>
         </Show>
-        <Text class={`font-display text-base font-bold leading-tight text-fg`}>
+        <Text class={`${packClass("Reveal", "title")}`}>
           {props.title || t("meta.reveal.title")}
         </Text>
       </View>
@@ -73,12 +73,12 @@ export function Reveal(props: RevealProps) {
               <Show when={(props.state ?? "sealed") === 'revealed'} fallback={
                 <>
                   <View class={`@Layout.fill justify-center items-center w-full py-6 gap-2`}>
-                    <View class="size-xxl rounded-capsule bg-well inset-ring-regular inset-ring-gold shadow-glow items-center justify-center">
-                      <Icon class="size-icon-display text-gold" name={props.icon || 'bag'} />
+                    <View class={`size-xxl ${packClass("Reveal", "emblem")} items-center justify-center`}>
+                      <Icon class={`size-icon-display ${packClass("Reveal", "emblem-icon")}`} name={props.icon || 'bag'} />
                     </View>
                   </View>
                   <Show when={props.body}>
-                    <Text class={`text-caption text-fg-muted self-center max-w-md text-center`}>
+                    <Text class={`${packClass("Reveal", "body")} self-center max-w-md text-center`}>
                       {props.body}
                     </Text>
                   </Show>
@@ -91,25 +91,25 @@ export function Reveal(props: RevealProps) {
                         const tier = () => rarityOf(reward().rarity);
                         return (
                         <View class={`w-action ${packClass("List", "item")}`}>
-                          <Button variant="ghost" class="gap-1 group/reward w-full p-0 transition duration-control hover:bg-transparent hover:shadow-none hover:-translate-y-xxs" disabled={(props.disabled ?? false)} label={t("meta.reveal.reward", { name: reward().name, rarity: tier() === 'mythic' ? t("meta.rarity.mythic") : tier() === 'legendary' ? t("meta.rarity.legendary") : tier() === 'epic' ? t("meta.rarity.epic") : tier() === 'rare' ? t("meta.rarity.rare") : tier() === 'uncommon' ? t("meta.rarity.uncommon") : t("meta.rarity.common") })} onPress={(e) => props.onInspect?.(e, reward().id)} data-tier-uncommon={tier() === "uncommon"} data-tier-rare={tier() === "rare"} data-tier-epic={tier() === "epic"} data-tier-legendary={tier() === "legendary"} data-tier-mythic={tier() === "mythic"}>
+                          <Button variant="ghost" class={`gap-1 group/reward w-full p-0 ${packClass("Reveal", "reward")} hover:-translate-y-xxs`} disabled={(props.disabled ?? false)} label={t("meta.reveal.reward", { name: reward().name, rarity: tier() === 'mythic' ? t("meta.rarity.mythic") : tier() === 'legendary' ? t("meta.rarity.legendary") : tier() === 'epic' ? t("meta.rarity.epic") : tier() === 'rare' ? t("meta.rarity.rare") : tier() === 'uncommon' ? t("meta.rarity.uncommon") : t("meta.rarity.common") })} onPress={(e) => props.onInspect?.(e, reward().id)} data-tier-uncommon={tier() === "uncommon"} data-tier-rare={tier() === "rare"} data-tier-epic={tier() === "epic"} data-tier-legendary={tier() === "legendary"} data-tier-mythic={tier() === "mythic"}>
                             <View class="w-full items-center text-center gap-1">
                               <Flourish kind="reveal" rarity={reward().rarity} shots={[{ id: reward().id }]} class="max-w-full">
                                 <View class={`relative @Layout.fill justify-center items-center w-art max-w-full aspect-square gap-2 overflow-hidden @max-reflow/reveal-body:w-xl ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
-                                  <Icon class="size-7/10 text-fg" name={reward().icon} />
+                                  <Icon class={`size-7/10 ${packClass("Reveal", "reward-icon")}`} name={reward().icon} />
                                   <Show when={reward().amount}>
-                                    <Badge tone="neutral" variant="solid" class="absolute end-xs bottom-xs tabular-nums">
+                                    <Badge tone="neutral" variant="solid" class={`absolute end-xs bottom-xs ${packClass("Reveal", "reward-amount")}`}>
                                       {reward().amount}
                                     </Badge>
                                   </Show>
                                   <Show when={reward().fresh}>
-                                    <View class={`bg-accent absolute end-sm top-sm shadow-glow-sm ring-regular ring-surface size-dot-xs rounded-capsule`} label={t("meta.new")} />
+                                    <View class={`${packClass("Reveal", "new-dot")} absolute end-sm top-sm size-dot-xs`} label={t("meta.new")} />
                                   </Show>
                                 </View>
                               </Flourish>
-                              <Text class={`text-xs font-bold tracking-kicker uppercase text-fg-muted group-data-tier-uncommon/reward:text-uncommon group-data-tier-rare/reward:text-rare group-data-tier-epic/reward:text-epic group-data-tier-legendary/reward:text-legendary group-data-tier-mythic/reward:text-mythic`}>
+                              <Text class={`${packClass("Reveal", "reward-tier")}`}>
                                 {tier() === 'mythic' ? t("meta.rarity.mythic") : tier() === 'legendary' ? t("meta.rarity.legendary") : tier() === 'epic' ? t("meta.rarity.epic") : tier() === 'rare' ? t("meta.rarity.rare") : tier() === 'uncommon' ? t("meta.rarity.uncommon") : t("meta.rarity.common")}
                               </Text>
-                              <Text class={`text-fg max-w-full font-semibold`}>
+                              <Text class={`${packClass("Reveal", "reward-name")} max-w-full`}>
                                 {reward().name}
                               </Text>
                             </View>

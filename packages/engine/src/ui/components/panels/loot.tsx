@@ -6,7 +6,7 @@ import { Spinner } from "../base/spinner";
 import "./economy.en.strings.ts";
 
 /** A binding's key cap: hidden on touch, where no key is pressed. */
-const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg leading-none`;
+const keyCap = `@Layout.content pointer-coarse:hidden size-glyph-lg ${packClass("RpgLoot", "key-cap")}`;
 
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const);
 const rarityOf = (r: string | undefined) => (r && RARITIES.has(r as never) ? r : "common");
@@ -55,22 +55,22 @@ export function RpgLoot(props: RpgLootProps) {
   const busy = () => props.busy ?? false;
   return (
     <View
-      class={`@container/loot-body relative @Layout.pane w-pane-md max-w-full max-h-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`}
+      class={`@container/loot-body relative @Layout.pane w-pane-md max-w-full max-h-full gap-3 ${packClass("RpgLoot", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title || t("rpg.loot.title")}
       busy={loading() || busy()}
       onAction={{ back: (e) => props.onClose?.(e) }}
     >
-      <View class="absolute start-lg end-3/10 top-0 h-line bg-linear-to-r from-sheen to-transparent to-70% pointer-events-none" />
-      <View class=" border-b border-border-muted w-full py-1 px-4 gap-0.5">
-        <Text class="text-xs font-semibold tracking-kicker uppercase text-fg-subtle whitespace-nowrap">
+      <View class={`absolute start-lg end-3/10 top-0 h-line ${packClass("RpgLoot", "sheen")} pointer-events-none`} />
+      <View class={`${packClass("RpgLoot", "header")} w-full py-1 px-4 gap-0.5`}>
+        <Text class={`${packClass("RpgLoot", "kicker")} whitespace-nowrap`}>
           {items().length ? t("rpg.loot.kicker", { count: formatNumber(items().length) }) : t("rpg.loot.title")}
         </Text>
-        <Text class="font-display text-base font-bold leading-tight text-fg">
+        <Text class={packClass("RpgLoot", "title")}>
           {props.title || t("rpg.loot.title")}
         </Text>
       </View>
       <Show when={props.error}>
-        <Text class="text-danger inset-shadow-bar inset-shadow-danger py-1 px-2" role="alert">
+        <Text class={`${packClass("RpgLoot", "error")} py-1 px-2`} role="alert">
           {props.error}
         </Text>
       </Show>
@@ -91,7 +91,7 @@ export function RpgLoot(props: RpgLootProps) {
               const tier = () => rarityOf(item().rarity);
               return (
               <View
-                class={`group/row relative @Layout.grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 pe-2 ps-3 py-1 hover:bg-surface-hover transition duration-control ${packClass("Row", "frame")} ${packClass("List", "item")}`}
+                class={`group/row relative @Layout.grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 pe-2 ps-3 py-1 ${packClass("RpgLoot", "row")} ${packClass("Row", "frame")} ${packClass("List", "item")}`}
                 data-not-available={!item().available}
                 data-tier-uncommon={tier() === "uncommon"}
                 data-tier-rare={tier() === "rare"}
@@ -100,22 +100,22 @@ export function RpgLoot(props: RpgLootProps) {
                 data-tier-mythic={tier() === "mythic"}
               >
                 {/* The rarity's leading edge, inside the frame, which is the row's edge. */}
-                <View class="absolute start-0 inset-y-xs w-indicator hidden group-focus-within/row:block group-focus-within/row:bg-hud-accent group-data-tier-uncommon/row:block group-data-tier-uncommon/row:bg-uncommon group-data-tier-rare/row:block group-data-tier-rare/row:bg-rare group-data-tier-epic/row:block group-data-tier-epic/row:bg-epic group-data-tier-legendary/row:block group-data-tier-legendary/row:bg-legendary group-data-tier-mythic/row:block group-data-tier-mythic/row:bg-mythic" />
-                <View class={`relative flex-row items-center justify-center self-start size-icon-xxl group-data-not-available/row:opacity-dim @max-xs/loot-body:row-span-2 ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
-                  <Icon class="relative size-icon-xl text-fg" name={item().icon} />
+                <View class={`absolute start-0 inset-y-xs w-indicator hidden group-focus-within/row:block ${packClass("RpgLoot", "tier-rail")} group-data-tier-uncommon/row:block group-data-tier-rare/row:block group-data-tier-epic/row:block group-data-tier-legendary/row:block group-data-tier-mythic/row:block`} />
+                <View class={`relative flex-row items-center justify-center self-start size-icon-xxl ${packClass("RpgLoot", "icon-well")} @max-xs/loot-body:row-span-2 ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
+                  <Icon class={`relative size-icon-xl ${packClass("RpgLoot", "icon")}`} name={item().icon} />
                 </View>
                 <View class="@Layout.fill gap-0.5">
                   <View class="flex-row items-baseline gap-2 @Layout.text">
-                    <Text class={`@Layout.fill text-fg group-data-tier-uncommon/row:text-uncommon group-data-tier-rare/row:text-rare group-data-tier-epic/row:text-epic group-data-tier-legendary/row:text-legendary group-data-tier-mythic/row:text-mythic line-clamp-2 overflow-hidden group-data-not-available/row:text-fg-subtle`} label={item().name}>
+                    <Text class={`@Layout.fill ${packClass("RpgLoot", "name")} line-clamp-2 overflow-hidden`} label={item().name}>
                       {item().name}
                     </Text>
-                    <Text class="tabular-nums text-fg whitespace-nowrap font-bold group-data-not-available/row:text-fg-subtle">
+                    <Text class={`${packClass("RpgLoot", "count")} whitespace-nowrap`}>
                       {t("rpg.loot.count", { count: formatNumber(item().count) })}
                     </Text>
                   </View>
                   <Show when={!item().available} fallback={
                     <Show when={item().description}>
-                      <Text class="text-caption text-fg-muted @max-xs/loot-body:line-clamp-2 @max-xs/loot-body:overflow-hidden">
+                      <Text class={`${packClass("RpgLoot", "description")} @max-xs/loot-body:line-clamp-2 @max-xs/loot-body:overflow-hidden`}>
                         {item().description}
                       </Text>
                     </Show>

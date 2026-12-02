@@ -41,9 +41,9 @@ export interface InboxProps {
  */
 export function Inbox(props: InboxProps) {
   return (
-    <View class={`@container/inbox-body @Layout.fill gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("meta.inbox.title")} busy={(props.loading ?? false) || (props.busy ?? false)}>
-      <View class={`flex-row flex-wrap items-center min-h-control border-b border-border-muted py-1 px-4 gap-2`}>
-        <Text class={`@Layout.fill font-display text-base font-bold leading-tight text-fg`}>
+    <View class={`@container/inbox-body @Layout.fill gap-3 ${packClass("Inbox", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("meta.inbox.title")} busy={(props.loading ?? false) || (props.busy ?? false)}>
+      <View class={`flex-row flex-wrap items-center min-h-control ${packClass("Inbox", "header")} py-1 px-4 gap-2`}>
+        <Text class={`@Layout.fill ${packClass("Inbox", "title")}`}>
           {props.title || t("meta.inbox.title")}
         </Text>
         <Show when={props.summary}>
@@ -60,26 +60,26 @@ export function Inbox(props: InboxProps) {
                       <For each={(props.messages ?? [])}>
                         {(message) => (
                         <View class={packClass("List", "item")}>
-                          <Button variant="ghost" class={`gap-1 text-fg transition duration-control w-full text-start py-2 px-3 hover:bg-surface-hover disabled:text-fg-subtle ${message().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} pressed={message().id === props.selected} disabled={(props.busy ?? false)} onPress={(e) => props.onChoose?.(e, message().id)}>
+                          <Button variant="ghost" class={`gap-1 ${packClass("Inbox", "message")} w-full text-start py-2 px-3 ${message().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} pressed={message().id === props.selected} disabled={(props.busy ?? false)} onPress={(e) => props.onChoose?.(e, message().id)}>
                             <View class="items-start w-full gap-1.5">
-                              <Text class={`text-caption text-fg-muted`}>
+                              <Text class={`${packClass("Inbox", "sender")}`}>
                                 {message().sender}
                               </Text>
-                              <Text class={`font-bold text-lg w-full line-clamp-1 text-ellipsis ${message().unread ? "text-fg" : "text-fg-muted"}`} label={message().subject}>
+                              <Text class={`${packClass("Inbox", "subject")} w-full line-clamp-1 text-ellipsis ${packClass("Inbox", "subject-ink", message().unread ? "unread" : undefined)}`} label={message().subject}>
                                 {message().subject}
                               </Text>
-                              <Text class={`text-caption text-fg-muted`}>
+                              <Text class={`${packClass("Inbox", "preview")}`}>
                                 {message().preview}
                               </Text>
                               <View class="flex-row flex-wrap items-center gap-2">
-                                <Text class={`text-caption text-fg-muted`}>
+                                <Text class={`${packClass("Inbox", "date")}`}>
                                   {message().date}
                                 </Text>
                                 <Badge tone={message().unread ? "gold" : "neutral"} variant="soft">
                                   {message().unread ? t("meta.inbox.unread") : t("meta.inbox.read")}
                                 </Badge>
                                 <Show when={message().hasAttachments}>
-                                  <Icon class={`text-gold size-icon-sm`} name="bag" />
+                                  <Icon class={`${packClass("Inbox", "attachment-mark")} size-icon-sm`} name="bag" />
                                 </Show>
                               </View>
                             </View>
@@ -96,23 +96,23 @@ export function Inbox(props: InboxProps) {
                         {(message) => (
                         <Show when={message().id === props.selected}>
                           <View class={`items-start gap-2`} label={message().subject}>
-                            <Text class={`font-bold text-lg text-fg w-full line-clamp-1 text-ellipsis`}>
+                            <Text class={`${packClass("Inbox", "detail-subject")} w-full line-clamp-1 text-ellipsis`}>
                               {message().subject}
                             </Text>
                             <View class="flex-row flex-wrap items-center gap-2">
-                              <Text class={`text-caption text-fg-muted `}>
+                              <Text class={`${packClass("Inbox", "sender")}`}>
                                 {message().sender}
                               </Text>
-                              <Text class={`text-caption text-fg-muted `}>
+                              <Text class={`${packClass("Inbox", "date")}`}>
                                 {message().date}
                               </Text>
                             </View>
-                            <Text class={`text-fg-muted`}>
+                            <Text class={`${packClass("Inbox", "body")}`}>
                               {message().body}
                             </Text>
                             <Show when={message().hasAttachments}>
                               <View class={`w-full gap-1.5`} label={t("meta.inbox.attachments")}>
-                                <Text class="font-bold text-caption tracking-label uppercase text-fg-muted">
+                                <Text class={packClass("Inbox", "attachments-label")}>
                                   {t("meta.inbox.attachments")}
                                 </Text>
                                 <View class="flex-row flex-wrap p-0 gap-1.5">
@@ -120,12 +120,12 @@ export function Inbox(props: InboxProps) {
                                     {(attachment) => (
                                     <Show when={attachment().message === message().id}>
                                       <View class={`flex-row items-center gap-2 ${packClass("Plate", "frame", "tag")}`}>
-                                        <Icon class={`text-gold size-icon-sm`} name={attachment().icon} />
+                                        <Icon class={`${packClass("Inbox", "attachment-icon")} size-icon-sm`} name={attachment().icon} />
                                         <View class={``}>
                                           <Text>{attachment().name}</Text>
                                         </View>
-                                        <View class={`text-gold font-bold `}>
-                                          <Text class="tabular-nums">{attachment().amount}</Text>
+                                        <View class={`${packClass("Inbox", "attachment")}`}>
+                                          <Text class={packClass("Inbox", "attachment-amount")}>{attachment().amount}</Text>
                                         </View>
                                       </View>
                                     </Show>

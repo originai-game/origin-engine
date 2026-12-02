@@ -38,7 +38,7 @@ export function ListItem(props: ListItemProps) {
   return (
     <View class={`@Layout.fill max-w-full h-auto gap-2 ${props.class ?? ""}`} busy={props.loading || undefined}>
       <Button
-        class={`group/listitem flex-row items-center justify-center gap-1 text-fg transition duration-control w-full min-h-control text-start py-2 px-3 rounded-control ${props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} disabled:text-fg-subtle`}
+        class={`group/listitem flex-row items-center justify-center gap-1 ${packClass("ListItem", "row")} w-full min-h-control text-start py-2 px-3 ${props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("ListItem", "row-state")}`}
         variant="ghost"
         label={props.title}
         description={props.subtitle}
@@ -48,7 +48,7 @@ export function ListItem(props: ListItemProps) {
       >
         <View class="flex-row flex-wrap items-center w-full gap-3">
           <Show when={(props.image ?? 0) || props.icon}>
-            <View class={`${packClass("Well", "frame")} p-0 justify-center items-center self-start gap-2 size-control rounded-control overflow-hidden`}>
+            <View class={`${packClass("Well", "frame")} p-0 justify-center items-center self-start gap-2 size-control ${packClass("ListItem", "image")} overflow-hidden`}>
               <Show
                 when={props.image ?? 0}
                 fallback={<Icon class="size-icon-lg" name={props.icon ?? ""} />}
@@ -58,11 +58,11 @@ export function ListItem(props: ListItemProps) {
             </View>
           </Show>
           <View class="@Layout.viewport w-3xl min-w-3xl max-w-full gap-0.5">
-            <Text class="font-semibold text-lg leading-snug text-fg group-disabled/listitem:text-fg-subtle">
+            <Text class={packClass("ListItem", "title")}>
               {props.title}
             </Text>
             <Show when={props.subtitle}>
-              <Text class={`text-caption leading-snug ${props.selected ? "" : "text-fg-muted"} group-disabled/listitem:text-fg-subtle`}>
+              <Text class={`${packClass("ListItem", "subtitle", props.selected ? undefined : "muted")}`}>
                 {props.subtitle}
               </Text>
             </Show>
@@ -72,7 +72,7 @@ export function ListItem(props: ListItemProps) {
               <Show when={props.value || props.badge}>
                 <View class="items-end text-end gap-0.5">
                   <Show when={props.value}>
-                    <Text class="font-semibold tabular-nums text-fg group-disabled/listitem:text-fg-subtle">
+                    <Text class={packClass("ListItem", "value")}>
                       {props.value}
                     </Text>
                   </Show>
@@ -85,7 +85,7 @@ export function ListItem(props: ListItemProps) {
                 when={props.loading ?? false}
                 fallback={
                   <Show when={props.selected ?? false}>
-                    <Icon class="text-accent-ink size-icon-sm animate-pop" name="check" />
+                    <Icon class={`${packClass("ListItem", "check")} size-icon-sm`} name="check" />
                   </Show>
                 }
               >

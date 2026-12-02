@@ -91,7 +91,7 @@ export function BossBar(props: BossBarProps) {
   };
   return (
     <View
-      class={`@container/boss group/boss flex-col items-center w-pane-lg min-w-0 max-w-full transition duration-base ease-out starting:opacity-0 starting:-translate-y-sm ${props.class ?? ""}`}
+      class={`@container/boss group/boss flex-col items-center w-pane-lg min-w-0 max-w-full ${packClass("BossBar", "root")} ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="region"
       label={(props.name ?? "") !== "" ? props.name : t("hud.boss-bar.name")}
@@ -101,10 +101,10 @@ export function BossBar(props: BossBarProps) {
         <View class="flex-col items-center w-full gap-y-0.5">
           <View class="flex-row items-center justify-center w-full @Layout.text gap-x-2.5">
             <View class="flex-row items-center @Layout.content gap-x-1">
-              <View class="@Layout.content size-dot rotate-45 bg-foe" />
+              <View class={`@Layout.content size-dot ${packClass("BossBar", "mark")}`} />
               <HudLabel>{t("hud.boss-bar.tag")}</HudLabel>
             </View>
-            <Text class={`@Layout.text font-display text-3xl leading-tight font-bold tracking-label uppercase whitespace-nowrap truncate ${packClass("Hud", "text")} @max-sm/boss:text-reading group-data-compact/boss:text-reading`}>
+            <Text class={`@Layout.text ${packClass("BossBar", "name")} whitespace-nowrap truncate ${packClass("Hud", "text")} ${packClass("BossBar", "name-small")}`}>
               {(props.name ?? "") !== "" ? props.name : t("hud.boss-bar.name")}
             </Text>
             <Show when={phaseLabel() !== ""}>
@@ -114,7 +114,7 @@ export function BossBar(props: BossBarProps) {
             </Show>
           </View>
           <Show when={(props.epithet ?? "") !== ""}>
-            <Text class={`max-w-full text-center text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate ${packClass("Hud", "text")} text-fg-muted @max-sm/boss:hidden group-data-compact/boss:hidden`}>
+            <Text class={`max-w-full text-center ${packClass("BossBar", "epithet")} whitespace-nowrap truncate ${packClass("Hud", "text")} ${packClass("BossBar", "epithet-ink")} @max-sm/boss:hidden group-data-compact/boss:hidden`}>
               {props.epithet}
             </Text>
           </Show>
@@ -142,7 +142,7 @@ export function BossBar(props: BossBarProps) {
                   const pos = () => phaseAt(p(), i(), (props.phases ?? []).length);
                   return (
                     <View
-                      class={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 size-dot-lg rotate-45 @max-sm/boss:size-dot group-data-compact/boss:size-dot data-passed:opacity-muted ${packClass("Boss", "phase")}`}
+                      class={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 size-dot-lg ${packClass("BossBar", "phase")} @max-sm/boss:size-dot group-data-compact/boss:size-dot ${packClass("Boss", "phase")}`}
                       data-passed={p().complete === true || (max() > 0 && (props.value ?? 0) / max() <= pos())}
                       style={{ left: `${pos() * 100}%` }}
                     />
@@ -178,7 +178,7 @@ export function BossBar(props: BossBarProps) {
                 <For each={props.weaknesses ?? []} key={(w) => w.id}>
                   {(w) => (
                     <View
-                      class={`relative @Layout.content size-icon p-0.5 flex-row items-center justify-center inset-ring-hairline inset-ring-danger-border @max-sm/boss:size-icon-xs group-data-compact/boss:size-icon-xs ${packClass("Tile", "frame")}`}
+                      class={`relative @Layout.content size-icon p-0.5 flex-row items-center justify-center ${packClass("BossBar", "icon-frame")} @max-sm/boss:size-icon-xs group-data-compact/boss:size-icon-xs ${packClass("Tile", "frame")}`}
                       role="image"
                       label={t("hud.boss-bar.weak", { name: w().name ?? "" })}
                     >
@@ -186,11 +186,11 @@ export function BossBar(props: BossBarProps) {
                         when={w().icon}
                         fallback={
                           <Show when={w().glyph}>
-                            <Icon class="size-16/25 text-fg" name={w().glyph} />
+                            <Icon class={`size-16/25 ${packClass("BossBar", "icon")}`} name={w().glyph} />
                           </Show>
                         }
                       >
-                        <Image class="size-full rounded-control object-cover" src={w().icon} />
+                        <Image class={`size-full ${packClass("BossBar", "image")} object-cover`} src={w().icon} />
                       </Show>
                     </View>
                   )}

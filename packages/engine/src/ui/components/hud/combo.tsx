@@ -40,15 +40,15 @@ export function Combo(props: ComboProps) {
         data-idle={state() === "idle"}
       >
         <HudPlate variant="minimal" accent={state() === "broken" ? "top" : "none"} tone="danger" class={`max-w-full ${packClass("Combo", "plate")}`}>
-          <HudLabel class="group-data-broken/combo:text-danger">{props.label || t("hud.combo.name")}</HudLabel>
+          <HudLabel class={packClass("Combo", "label")}>{props.label || t("hud.combo.name")}</HudLabel>
           <View class="flex-row flex-wrap items-baseline gap-x-2 max-w-full">
-            <Text class={`${packClass("Count", "roll")} ${packClass("Combo", "count")} pe-1 font-display text-display-xl leading-none italic whitespace-nowrap group-data-compact/hud-plate:text-display-sm group-data-active/combo:bg-linear-to-b group-data-active/combo:from-gold-hi group-data-active/combo:to-hud-accent group-data-active/combo:bg-clip-text group-data-broken/combo:text-danger`}>
+            <Text class={`${packClass("Count", "roll")} ${packClass("Combo", "count")} pe-1 ${packClass("Combo", "count-type")} whitespace-nowrap`}>
               {formatNumber(Math.max(props.count ?? 0, 0))}
             </Text>
-            <Text class={`${packClass("Combo", "multiplier")} italic whitespace-nowrap group-data-broken/combo:text-fg-muted`}>{t("hud.combo.multiplier", { value: props.multiplier ?? 1 })}</Text>
+            <Text class={`${packClass("Combo", "multiplier")} ${packClass("Combo", "multiplier-type")} whitespace-nowrap`}>{t("hud.combo.multiplier", { value: props.multiplier ?? 1 })}</Text>
           </View>
           <Show when={state() === "broken"}>
-            <HudLabel class="text-danger">{t("hud.combo.broken")}</HudLabel>
+            <HudLabel class={packClass("Combo", "broken")}>{t("hud.combo.broken")}</HudLabel>
           </Show>
           <Show when={(props.remaining ?? -1) >= 0}>
             <Progress size="sm" value={Math.min(Math.max(props.remaining ?? 0, 0), 1) * 100} label={t("hud.combo.window")} class="w-full" />

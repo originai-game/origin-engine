@@ -26,7 +26,7 @@ export function Cooldown(props: CooldownProps) {
   const cooling = () => props.remaining > 0;
   return (
     <Button
-      class={`relative min-h-0 p-0 ${packClass("Ability", "box")} ${packClass("Ability", "frame")} data-ready:animate-nudge ${props.class ?? ""}`}
+      class={`relative min-h-0 p-0 ${packClass("Ability", "box")} ${packClass("Ability", "frame")} ${packClass("Cooldown", "button")} ${props.class ?? ""}`}
       onPress={(e) => props.onUse?.(e)}
       label={props.label}
       valueText={cooling() ? formatNumber(props.remaining, { decimals: 1 }) : t("component.ability-slot.ready")}

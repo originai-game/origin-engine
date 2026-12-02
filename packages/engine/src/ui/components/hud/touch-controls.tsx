@@ -95,14 +95,14 @@ function Stick(props: { id?: string | undefined; action: string; deadZone: numbe
  * `data-dir-up|right|down|left`, two on a diagonal.
  */
 function Pad(props: { id?: string | undefined; action: string; disabled: boolean; label: string }) {
-  const arm = "absolute inset-0 nine-cross-arm bg-transparent";
+  const arm = `absolute inset-0 ${packClass("TouchControls", "pad-arm")}`;
   return (
-    <TouchPrimitive.Root id={props.id} kind="pad" action={props.action} class={`group/pad absolute nine-cross ${packClass("Touch", "rest")} ${packClass("Touch", "pad")}`} label={props.label} disabled={props.disabled}>
-      <View class={`${arm} group-data-dir-up/pad:bg-accent`} />
-      <View class={`${arm} rotate-90 group-data-dir-right/pad:bg-accent`} />
-      <View class={`${arm} rotate-180 group-data-dir-down/pad:bg-accent`} />
-      <View class={`${arm} -rotate-90 group-data-dir-left/pad:bg-accent`} />
-      <View class="absolute inset-0 nine-cross-rim bg-rim-soft" />
+    <TouchPrimitive.Root id={props.id} kind="pad" action={props.action} class={`group/pad absolute ${packClass("TouchControls", "pad")} ${packClass("Touch", "rest")} ${packClass("Touch", "pad")}`} label={props.label} disabled={props.disabled}>
+      <View class={`${arm} ${packClass("TouchControls", "pad-arm", "up")}`} />
+      <View class={`${arm} rotate-90 ${packClass("TouchControls", "pad-arm", "right")}`} />
+      <View class={`${arm} rotate-180 ${packClass("TouchControls", "pad-arm", "down")}`} />
+      <View class={`${arm} -rotate-90 ${packClass("TouchControls", "pad-arm", "left")}`} />
+      <View class={`absolute inset-0 ${packClass("TouchControls", "pad-rim")}`} />
     </TouchPrimitive.Root>
   );
 }

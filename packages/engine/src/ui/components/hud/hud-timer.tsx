@@ -34,7 +34,7 @@ export function HudTimer(props: HudTimerProps) {
       : formatDuration(props.seconds);
   return (
     <View
-      class={`flex-col items-center max-w-full data-paused:opacity-muted ${props.class ?? ""}`}
+      class={`flex-col items-center max-w-full ${packClass("HudTimer", "root")} ${props.class ?? ""}`}
       role="timer"
       label={props.label || t("component.hud-timer.name")}
       valueText={display()}
@@ -51,15 +51,15 @@ export function HudTimer(props: HudTimerProps) {
         </Show>
         <Show when={(props.countdown ?? false) && (props.total ?? 0) > 0}>
           <View class="group/hudtimer relative @Layout.content size-icon" data-warn={warn()} data-critical={critical()}>
-            <View class="absolute inset-0 nine-ring bg-track" />
+            <View class={`absolute inset-0 ${packClass("HudTimer", "ring-track")}`} />
             <View
-              class="absolute inset-0 nine-ring bg-gold group-data-warn/hudtimer:bg-warn group-data-critical/hudtimer:bg-danger transition-layout duration-fast ease-out"
+              class={`absolute inset-0 ${packClass("HudTimer", "ring-fill")}`}
               wipe={Math.min(Math.max(props.seconds / (props.total ?? 1), 0), 1)}
             />
           </View>
         </Show>
         <Text
-          class={`whitespace-nowrap ${packClass("Hud", "counter")} text-2xl data-warn:text-warn data-critical:text-danger data-paused:animate-pulse data-critical:animate-beat`}
+          class={`whitespace-nowrap ${packClass("Hud", "counter")} ${packClass("HudTimer", "time")}`}
           data-warn={warn()}
           data-critical={critical()}
           data-paused={props.paused}

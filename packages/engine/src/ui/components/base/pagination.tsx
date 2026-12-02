@@ -28,8 +28,8 @@ export interface PaginationProps {
  */
 export function Pagination(props: PaginationProps) {
   return (
-    <View class={`@container/pagination flex-row flex-wrap items-center text-fg max-w-full gap-xs disabled:text-fg-subtle ${props.class ?? ""}`} role="navigation" label={props.label}>
-      <Button class={`min-w-control min-h-control p-0 rounded-control`} disabled={props.atStart} onPress={(e) => props.onPrevious?.(e)} label={props.previousLabel ?? props.label}>
+    <View class={`@container/pagination flex-row flex-wrap items-center ${packClass("Pagination", "root")} max-w-full gap-xs ${props.class ?? ""}`} role="navigation" label={props.label}>
+      <Button class={`min-w-control min-h-control p-0 ${packClass("Pagination", "step")}`} disabled={props.atStart} onPress={(e) => props.onPrevious?.(e)} label={props.previousLabel ?? props.label}>
         <Icon class="size-icon-sm rtl:-scale-x-100" name="chevronLeft" />
       </Button>
       <View class="flex-row flex-wrap items-center justify-center p-0 gap-1">
@@ -37,20 +37,20 @@ export function Pagination(props: PaginationProps) {
           {(p) => (
           <View class="">
             <Show when={p().gap}>
-              <View class={`${packClass("Well", "frame")} p-0 min-w-control min-h-control items-center justify-center rounded-control`} hidden>
-                <Text class="font-bold text-fg">{p().label}</Text>
+              <View class={`${packClass("Well", "frame")} p-0 min-w-control min-h-control items-center justify-center ${packClass("Pagination", "gap")}`} hidden>
+                <Text class={packClass("Pagination", "gap-label")}>{p().label}</Text>
               </View>
             </Show>
             <Show when={!p().gap}>
-              <Button variant={p().current ? "primary" : "neutral"} class="min-w-control min-h-control font-bold" current={p().current === true} label={p().label} onPress={(e) => props.onPage?.(e, p().id)} data-current={p().current}>
-                <Text class="tabular-nums">{p().label}</Text>
+              <Button variant={p().current ? "primary" : "neutral"} class={`min-w-control min-h-control ${packClass("Pagination", "page")}`} current={p().current === true} label={p().label} onPress={(e) => props.onPage?.(e, p().id)} data-current={p().current}>
+                <Text class={packClass("Pagination", "page-number")}>{p().label}</Text>
               </Button>
             </Show>
           </View>
           )}
         </For>
       </View>
-      <Button class={`min-w-control min-h-control p-0 rounded-control`} disabled={props.atEnd} onPress={(e) => props.onNext?.(e)} label={props.nextLabel ?? props.label}>
+      <Button class={`min-w-control min-h-control p-0 ${packClass("Pagination", "step")}`} disabled={props.atEnd} onPress={(e) => props.onNext?.(e)} label={props.nextLabel ?? props.label}>
         <Icon class="size-icon-sm rtl:-scale-x-100" name="chevronRight" />
       </Button>
     </View>

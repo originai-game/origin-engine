@@ -31,17 +31,17 @@ export function RhythmSongProgress(props: RhythmSongProgressProps) {
       valueNow={full() * 100}
       valueText={props.elapsed !== "" ? t("rhythm.progress.time", { elapsed: props.elapsed, length: props.length }) : `${formatNumber(full() * 100, { decimals: 0 })}%`}
     >
-      <View class={`relative w-full h-meter-thin bg-track shadow-plate`}>
-        <View class={`absolute left-0 top-0 h-full bg-linear-to-r from-hud-accent/40 to-hud-accent shadow-glow shadow-hud-accent`} style={{ width: `${full() * 100}%` }} />
-        <View class={`absolute top-1/2 size-dot-lg -translate-x-1/2 -translate-y-1/2 rounded-full bg-fg shadow-glow-sm shadow-hud-accent`} style={{ left: `${full() * 100}%` }} />
+      <View class={`relative w-full h-meter-thin ${packClass("RhythmSongProgress", "track")}`}>
+        <View class={`absolute left-0 top-0 h-full ${packClass("RhythmSongProgress", "fill")}`} style={{ width: `${full() * 100}%` }} />
+        <View class={`absolute top-1/2 size-dot-lg -translate-x-1/2 -translate-y-1/2 ${packClass("RhythmSongProgress", "head")}`} style={{ left: `${full() * 100}%` }} />
       </View>
       <Show when={props.elapsed !== ""}>
         <Show when={full() < 0.9} fallback={
           <View class={`flex-row w-full px-3 mt-1 justify-end`}>
             <View class={`@Layout.text max-w-full flex-row items-baseline gap-0.5 @max-reflow/song-progress-body:flex-wrap @max-reflow/song-progress-body:justify-end`}>
-              <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")}`}>{props.elapsed}</Text>
+              <Text class={`${packClass("RhythmSongProgress", "elapsed")} whitespace-nowrap ${packClass("Hud", "text")}`}>{props.elapsed}</Text>
               <Show when={props.length !== ""}>
-                <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg-muted ${packClass("Hud", "text")}`}>
+                <Text class={`${packClass("RhythmSongProgress", "total")} whitespace-nowrap ${packClass("Hud", "text")}`}>
                   {t("rhythm.progress.length", { length: props.length })}
                 </Text>
               </Show>
@@ -50,9 +50,9 @@ export function RhythmSongProgress(props: RhythmSongProgressProps) {
         }>
           <View class={`flex-row w-full px-3 mt-1`}>
             <View class={`@Layout.text max-w-full flex-row items-baseline gap-0.5 @max-reflow/song-progress-body:flex-wrap`} style={{ marginLeft: `${full() * 100}%` }}>
-              <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")}`}>{props.elapsed}</Text>
+              <Text class={`${packClass("RhythmSongProgress", "elapsed")} whitespace-nowrap ${packClass("Hud", "text")}`}>{props.elapsed}</Text>
               <Show when={props.length !== ""}>
-                <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg-muted ${packClass("Hud", "text")}`}>
+                <Text class={`${packClass("RhythmSongProgress", "total")} whitespace-nowrap ${packClass("Hud", "text")}`}>
                   {t("rhythm.progress.length", { length: props.length })}
                 </Text>
               </Show>

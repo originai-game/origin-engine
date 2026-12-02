@@ -1,5 +1,5 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
+import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import { HudCounter, HudDivider, HudLabel, HudPlate } from "../hud/hud-plate";
 import "./shooter.en.strings.ts";
 
@@ -17,7 +17,7 @@ export interface ShooterRoundProps {
   urgent?: boolean;
 }
 
-const SCORE = "min-w-icon-lg text-center @max-reflow/shooter-round:text-2xl group-data-compact/dock-shooter-round:text-2xl";
+const SCORE = `min-w-icon-lg text-center ${packClass("ShooterRound", "score")}`;
 
 /**
  * The competitive score strip at the top centre: the player's side's score
@@ -31,7 +31,7 @@ export function ShooterRound(props: ShooterRoundProps) {
   const score = () => (props.theirs ?? -1) >= 0;
   return (
     <View
-      class={`@Layout.content group/dock-shooter-round @container/shooter-round group/round flex-row justify-center max-w-full text-fg ${props.class ?? ""}`}
+      class={`@Layout.content group/dock-shooter-round @container/shooter-round group/round flex-row justify-center max-w-full ${packClass("ShooterRound", "root")} ${props.class ?? ""}`}
       role="group"
       label={score() ? t("shooter.round.score", { ours: props.ours ?? 0, theirs: props.theirs ?? 0 }) : t("shooter.round.name")}
       data-urgent={props.urgent} data-compact={dock?.().compact}
@@ -39,8 +39,8 @@ export function ShooterRound(props: ShooterRoundProps) {
       <HudPlate variant="ribbon" accent="top" tone={props.urgent ? "danger" : "accent"} class="gap-x-4 group-data-compact/dock-shooter-round:gap-x-2">
         <Show when={score()}>
           <View class="@Layout.content flex-col items-center gap-y-0.5">
-            <HudCounter class={`${SCORE} text-ally-ink`}>{formatNumber(props.ours ?? 0)}</HudCounter>
-            <View class="w-full h-indicator rounded-capsule bg-ally shadow-glow-sm shadow-ally" />
+            <HudCounter class={`${SCORE} ${packClass("ShooterRound", "ours")}`}>{formatNumber(props.ours ?? 0)}</HudCounter>
+            <View class={`w-full h-indicator ${packClass("ShooterRound", "ours-bar")}`} />
           </View>
           <HudDivider />
         </Show>
@@ -51,7 +51,7 @@ export function ShooterRound(props: ShooterRoundProps) {
             </Show>
             <Show when={(props.clock ?? "") != ""}>
               <Text
-                class="@Layout.content font-display text-xl leading-none font-bold tabular-nums whitespace-nowrap text-fg text-shadow-tag data-urgent:text-danger data-urgent:animate-pulse @max-reflow/shooter-round:text-base group-data-compact/dock-shooter-round:text-base"
+                class={`@Layout.content ${packClass("ShooterRound", "clock")} whitespace-nowrap`}
                 role="timer"
                 data-urgent={props.urgent}
               >
@@ -63,8 +63,8 @@ export function ShooterRound(props: ShooterRoundProps) {
         <Show when={score()}>
           <HudDivider />
           <View class="@Layout.content flex-col items-center gap-y-0.5">
-            <HudCounter class={`${SCORE} text-foe-ink`}>{formatNumber(props.theirs ?? 0)}</HudCounter>
-            <View class="w-full h-indicator rounded-capsule bg-foe shadow-glow-sm shadow-foe" />
+            <HudCounter class={`${SCORE} ${packClass("ShooterRound", "theirs")}`}>{formatNumber(props.theirs ?? 0)}</HudCounter>
+            <View class={`w-full h-indicator ${packClass("ShooterRound", "theirs-bar")}`} />
           </View>
         </Show>
       </HudPlate>

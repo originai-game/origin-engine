@@ -37,9 +37,9 @@ export interface RpgConversationBacklogProps {
  */
 export function RpgConversationBacklog(props: RpgConversationBacklogProps) {
   return (
-    <View class={`@container/conversation-backlog-body @Layout.pane w-full gap-3 disabled:text-fg-subtle ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("rpg.talk.history")} busy={(props.loading ?? false)} onAction={{ back: (e) => props.onClose?.(e) }}>
-      <View class={`flex-row flex-wrap items-center gap-2 border-b border-border-muted pb-2`}>
-        <Text class={`@Layout.viewport font-display text-base font-bold leading-tight text-fg`}>
+    <View class={`@container/conversation-backlog-body @Layout.pane w-full gap-3 ${packClass("RpgConversationBacklog", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("rpg.talk.history")} busy={(props.loading ?? false)} onAction={{ back: (e) => props.onClose?.(e) }}>
+      <View class={`flex-row flex-wrap items-center gap-2 ${packClass("RpgConversationBacklog", "header")} pb-2`}>
+        <Text class={`@Layout.viewport ${packClass("RpgConversationBacklog", "title")}`}>
           {props.title || t("rpg.talk.history")}
         </Text>
         <Button size="sm" class="gap-1 px-4" onPress={(e) => props.onClose?.(e)}>
@@ -47,7 +47,7 @@ export function RpgConversationBacklog(props: RpgConversationBacklogProps) {
         </Button>
       </View>
       <Show when={(props.loading ?? false)}>
-        <View class={`flex-row items-center text-caption text-fg-muted gap-2 p-2 ${packClass("Well", "frame")}`} role="status">
+        <View class={`flex-row items-center ${packClass("RpgConversationBacklog", "status")} gap-2 p-2 ${packClass("Well", "frame")}`} role="status">
           <Spinner name={t("rpg.talk.historyLoading")} />
           <Text class="">{t("rpg.talk.historyLoading")}</Text>
         </View>
@@ -60,12 +60,12 @@ export function RpgConversationBacklog(props: RpgConversationBacklogProps) {
         </Show>
         <For each={(props.lines ?? [])} key={(entry) => entry.id}>
           {(entry) => (
-          <View class={`group/row relative text-fg transition duration-control py-2.5 px-3.5 gap-1.5 ${entry().id === props.playing ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")} hover:bg-surface-hover disabled:text-fg-subtle`} data-playing={entry().id === props.playing}>
-            <View class="absolute start-0 inset-y-0 w-indicator bg-gold hidden group-data-playing/row:block" />
-            <Text class={`font-bold text-caption text-gold tracking-label uppercase data-narration:text-fg-muted data-narration:normal-case`} data-narration={!entry().speaker}>
+          <View class={`group/row relative ${packClass("RpgConversationBacklog", "entry")} py-2.5 px-3.5 gap-1.5 ${entry().id === props.playing ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")} ${packClass("RpgConversationBacklog", "entry-state")}`} data-playing={entry().id === props.playing}>
+            <View class={`absolute start-0 inset-y-0 w-indicator ${packClass("RpgConversationBacklog", "rail")} hidden group-data-playing/row:block`} />
+            <Text class={`${packClass("RpgConversationBacklog", "speaker")}`} data-narration={!entry().speaker}>
               {entry().speaker || t("rpg.talk.narration")}
             </Text>
-            <Text class={`text-fg data-narration:text-fg-muted data-narration:italic`} data-narration={!entry().speaker}>
+            <Text class={`${packClass("RpgConversationBacklog", "text")}`} data-narration={!entry().speaker}>
               {entry().text}
             </Text>
             <Show when={entry().id === props.playing} fallback={

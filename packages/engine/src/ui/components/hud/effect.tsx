@@ -32,28 +32,28 @@ export function HudEffect(props: HudEffectProps) {
   const timed = () => (props.remaining ?? -1) >= 0;
   return (
     <View
-      class={`group/effect flex-col items-center gap-y-0.75 w-fit max-w-full text-fg ${props.class ?? ""}`}
+      class={`group/effect flex-col items-center gap-y-0.75 w-fit max-w-full ${packClass("HudEffect", "root")} ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="group"
       label={props.label ? t("hud.effect.label", { name: props.name, label: props.label }) : props.name}
       data-harmful={props.harmful}
     >
-      <View class="relative size-icon-xl group-data-compact/effect:size-icon-lg rounded-control bg-boon group-data-harmful/effect:bg-foe">
+      <View class={`relative size-icon-xl group-data-compact/effect:size-icon-lg ${packClass("HudEffect", "frame")}`}>
         <Show when={props.icon} fallback={
-          <View class="absolute inset-xxs rounded-control flex-row items-center justify-center bg-raised-lo">
+          <View class={`absolute inset-xxs ${packClass("HudEffect", "ground")} flex-row items-center justify-center`}>
             <Show when={props.glyph}>
-              <Icon class="size-3/5 text-fg" name={props.glyph} />
+              <Icon class={`size-3/5 ${packClass("HudEffect", "icon")}`} name={props.glyph} />
             </Show>
           </View>
         }>
-          <Image class="absolute inset-xxs rounded-control" src={props.icon} />
+          <Image class={`absolute inset-xxs ${packClass("HudEffect", "image")}`} src={props.icon} />
         </Show>
         <Show when={timed()}>
-          <View class="absolute inset-0 nine-tile bg-shade-deep" wipe={1 - Math.min(Math.max(props.remaining ?? 0, 0), 1)} wipeCcw />
+          <View class={`absolute inset-0 ${packClass("HudEffect", "timer")}`} wipe={1 - Math.min(Math.max(props.remaining ?? 0, 0), 1)} wipeCcw />
         </Show>
       </View>
       <Show when={props.label}>
-        <Text class={`max-w-icon-display text-xs font-bold tabular-nums whitespace-nowrap truncate text-shadow-tag group-data-harmful/effect:text-foe-ink ${packClass("Chip", "frame")}`}>
+        <Text class={`max-w-icon-display ${packClass("HudEffect", "label")} whitespace-nowrap truncate ${packClass("Chip", "frame")}`}>
           {props.label}
         </Text>
       </Show>
