@@ -55,7 +55,7 @@ export function Celebration(props: CelebrationProps) {
                 <View class={`absolute inset-0 ${packClass("Celebrate", "scrim")}`} />
                 <View class="relative w-full max-w-xl flex-col items-center justify-center">
                   <View class="relative w-1/2 aspect-square max-w-full items-center justify-center">
-                    <View class={`absolute size-5/2 @max-sm/celebration:size-2/1 ${packClass("Celebrate", "light")}`}>
+                    <View class={`absolute size-2/1 ${packClass("Celebrate", "light")}`}>
                       <View class={`absolute inset-0 ${packClass("Celebrate", "backlight")}`} />
                     </View>
                     <View class="absolute size-dot-lg">

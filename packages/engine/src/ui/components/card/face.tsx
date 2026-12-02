@@ -90,29 +90,29 @@ export function CardFace(props: CardFaceProps) {
           </Badge>
         </Show>
       </View>
-      <View class={`@Layout.content w-full px-1.5 py-0.5 ${packClass("Card", "header")}`}>
-        <Text class={`text-center line-clamp-2 ${packClass("CardFace", "name")} overflow-hidden group-data-medium/cardface:line-clamp-1`}>
+      <View class={`${packClass("Card", "header")} @Layout.content w-full @max-xs/card-face-body:px-1.5 @max-xs/card-face-body:py-0.5`}>
+        <Text class={`w-full text-center line-clamp-2 ${packClass("CardFace", "name")} overflow-hidden group-data-medium/cardface:line-clamp-1`}>
           {props.name}
         </Text>
       </View>
       <Show when={props.typeLabel && !isTiny()}>
-        <Text class={`text-center whitespace-nowrap text-ellipsis ${packClass("CardFace", "kind")} py-0.5 overflow-hidden`}>
+        <Text class={`@Layout.content w-full text-center whitespace-nowrap text-ellipsis ${packClass("CardFace", "kind")} py-0.5 @max-xs/card-face-body:py-0 overflow-hidden`}>
           {props.typeLabel}
         </Text>
       </Show>
       <Show when={rulesSpans().length > 0}>
-        <View class={`@Layout.content w-full overflow-hidden px-1.5 py-1 ${packClass("Card", "rules")}`}>
+        <View class={`${packClass("Card", "rules")} @Layout.pane w-full overflow-hidden @max-xs/card-face-body:px-1.5 @max-xs/card-face-body:py-0`}>
           <Show
-            when={props.spans || (!isSmall() && props.text.length <= 120)}
+            when={props.spans || (!isSmall() && props.text.length <= 48)}
             fallback={
-              <Text class={`text-center line-clamp-4 ${packClass("CardFace", "text")} overflow-hidden group-data-medium/cardface:line-clamp-3 group-data-small/cardface:line-clamp-2 group-data-tiny/cardface:line-clamp-1`}>
+              <Text class={`w-full text-center line-clamp-4 @max-xs/card-face-body:line-clamp-3 ${packClass("CardFace", "text")} @max-xs/card-face-body:leading-tight overflow-hidden group-data-medium/cardface:line-clamp-3 group-data-small/cardface:line-clamp-2 group-data-tiny/cardface:line-clamp-1`}>
                 {props.text}
               </Text>
             }
           >
             <RichText
               spans={rulesSpans()}
-              class={`justify-center text-center ${packClass("CardFace", "text")}`}
+              class={`justify-center text-center ${packClass("CardFace", "text")} @max-xs/card-face-body:leading-tight`}
             />
           </Show>
         </View>

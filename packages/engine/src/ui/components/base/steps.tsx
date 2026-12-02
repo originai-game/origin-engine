@@ -22,22 +22,22 @@ export interface StepsProps {
  */
 export function Steps(props: StepsProps) {
   return (
-    <View class={`@container/steps-body @Layout.fill h-auto gap-2 ${props.class ?? ""}`}>
-      <View class={`group/steps ${packClass("Steps", "root")} p-0 gap-3`} label={props.title || t("base.steps.title")} data-column={(props.column ?? false)}>
+    <View class={`@container/steps-body @Layout.content w-full max-w-full gap-2 ${props.class ?? ""}`}>
+      <View class={`group/steps ${packClass("Steps", "root")} w-full min-w-0 p-0 gap-3`} label={props.title || t("base.steps.title")} data-column={(props.column ?? false)}>
         <Show when={props.title}>
           <Text class={`${packClass("Steps", "title")}`}>
             {props.title}
           </Text>
         </Show>
-        <View class={`flex-row p-0 group-data-column/steps:flex-col @max-reflow/steps-body:flex-col`}>
+        <View class={`flex-row w-full min-w-0 p-0 group-data-column/steps:flex-col @max-reflow/steps-body:flex-col`}>
           <Show when={(props.steps ?? []).length} fallback={<View class={`${packClass("Steps", "empty")}`} role="status"><Text>{t("base.steps.empty")}</Text></View>}>
           <For each={(props.steps ?? [])}>
             {(step, i) => (
-            <View class={`group/step flex-row @Layout.fill group-data-column/steps:@Layout.content @max-reflow/steps-body:@Layout.content`} data-last={i() === (props.steps ?? []).length - 1} data-state-done={(step().state) === 'done'} data-state-upcoming={(step().state) === 'upcoming'}>
+            <View class={`group/step flex-row @Layout.fill group-data-column/steps:@Layout.content group-data-column/steps:w-full @max-reflow/steps-body:@Layout.content @max-reflow/steps-body:w-full`} data-last={i() === (props.steps ?? []).length - 1} data-state-done={(step().state) === 'done'} data-state-upcoming={(step().state) === 'upcoming'}>
               <Button class={`group/row ${packClass("Steps", "step")} items-start w-full min-h-control text-start p-2`} variant="ghost" disabled={step().disabled} current={(step().state === 'current' ? 'step' : null) != null} label={step().label} description={step().detail} onPress={(e) => props.onChoose?.(e, step().id)}>
                 <View class="@Layout.grid self-start grid-cols-1 gap-y-2 gap-x-3 w-full group-data-column/steps:@Layout.labelled @max-reflow/steps-body:@Layout.labelled">
                   <View class="flex-row items-center gap-1 group-data-column/steps:flex-col @max-reflow/steps-body:flex-col">
-                    <View class={`${packClass("Steps", "marker")} justify-center items-center gap-2 size-md`} data-play-pop={(step().state === 'current' ? 'pop' : null) === "pop"} data-tone-success={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "success"} data-tone-danger={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "danger"} data-tone-primary={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "primary"}>
+                    <View class={`${packClass("Steps", "marker")} @Layout.content justify-center items-center gap-2 size-md`} data-play-pop={(step().state === 'current' ? 'pop' : null) === "pop"} data-tone-success={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "success"} data-tone-danger={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "danger"} data-tone-primary={(step().state === 'done' ? 'success' : step().state === 'error' ? 'danger' : step().state === 'current' ? 'primary' : null) === "primary"}>
                       <Show when={step().state === 'done' || step().state === 'error'} fallback={
                           <Text>{step().number}</Text>
                       }>

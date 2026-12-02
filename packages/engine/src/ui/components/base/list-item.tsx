@@ -36,7 +36,7 @@ export interface ListItemProps {
  */
 export function ListItem(props: ListItemProps) {
   return (
-    <View class={`@Layout.fill max-w-full h-auto gap-2 ${props.class ?? ""}`} busy={props.loading || undefined}>
+    <View class={`@container/listitem @Layout.content w-full max-w-full gap-2 ${props.class ?? ""}`} busy={props.loading || undefined}>
       <Button
         class={`group/listitem flex-row items-center justify-center gap-1 ${packClass("ListItem", "row")} w-full min-h-control text-start py-2 px-3 ${props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("ListItem", "row-state")}`}
         variant="ghost"
@@ -46,29 +46,31 @@ export function ListItem(props: ListItemProps) {
         disabled={(props.disabled ?? false) || (props.loading ?? false)}
         onPress={(e) => props.onChoose?.(e)}
       >
-        <View class="flex-row flex-wrap items-center w-full gap-3">
-          <Show when={(props.image ?? 0) || props.icon}>
-            <View class={`${packClass("Well", "frame")} p-0 justify-center items-center self-start gap-2 size-control ${packClass("ListItem", "image")} overflow-hidden`}>
-              <Show
-                when={props.image ?? 0}
-                fallback={<Icon class="size-icon-lg" name={props.icon ?? ""} />}
-              >
-                <Image class="object-cover size-full" src={props.image} />
+        <View class="flex-row items-center w-full min-w-0 gap-x-3 gap-y-2 @max-sm/listitem:flex-col @max-sm/listitem:items-stretch">
+          <View class="flex-row items-center @Layout.viewport @max-sm/listitem:@Layout.content gap-3">
+            <Show when={(props.image ?? 0) || props.icon}>
+              <View class={`${packClass("Well", "frame")} @Layout.content p-0 justify-center items-center self-start gap-2 size-control ${packClass("ListItem", "image")} overflow-hidden`}>
+                <Show
+                  when={props.image ?? 0}
+                  fallback={<Icon class="size-icon-lg" name={props.icon ?? ""} />}
+                >
+                  <Image class="object-cover size-full" src={props.image} />
+                </Show>
+              </View>
+            </Show>
+            <View class="@Layout.viewport gap-0.5">
+              <Text class={packClass("ListItem", "title")}>
+                {props.title}
+              </Text>
+              <Show when={props.subtitle}>
+                <Text class={`${packClass("ListItem", "subtitle", props.selected ? undefined : "muted")}`}>
+                  {props.subtitle}
+                </Text>
               </Show>
             </View>
-          </Show>
-          <View class="@Layout.viewport w-3xl min-w-3xl max-w-full gap-0.5">
-            <Text class={packClass("ListItem", "title")}>
-              {props.title}
-            </Text>
-            <Show when={props.subtitle}>
-              <Text class={`${packClass("ListItem", "subtitle", props.selected ? undefined : "muted")}`}>
-                {props.subtitle}
-              </Text>
-            </Show>
           </View>
           <Show when={props.value || props.badge || (props.loading ?? false) || (props.selected ?? false)}>
-            <View class="flex-row items-center ms-auto max-w-full gap-3">
+            <View class="@Layout.content flex-row items-center ms-auto max-w-full gap-3">
               <Show when={props.value || props.badge}>
                 <View class="items-end text-end gap-0.5">
                   <Show when={props.value}>

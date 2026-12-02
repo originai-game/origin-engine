@@ -227,7 +227,7 @@ function page(world: World, n: number): void {
             {place === "panel" ? (
               <View class={\`max-w-lg \${packClass("Panel", "frame")}\`}>
                 {/* The sheet crops to what this body holds, on the panel's face: min-w-6xl only gives a control that fills its row (a bar, a divider) a row to fill. */}
-                <View class={\`min-w-6xl items-center \${packClass("Panel", "body")}\`}>{Component(withArt(world, { ...fixtures.default, ...fixtures[fixture] }, art))}</View>
+                <View class={\`w-full max-w-full min-w-6xl items-center \${packClass("Panel", "body")}\`}>{Component(withArt(world, { ...fixtures.default, ...fixtures[fixture] }, art))}</View>
               </View>
             ) : Component(withArt(world, { ...fixtures.default, ...fixtures[fixture] }, art))}
           </View>
