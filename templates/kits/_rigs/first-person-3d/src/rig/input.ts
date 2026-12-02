@@ -31,6 +31,9 @@ export function registerRigInput(world: World, extra: readonly RigActionSpec[] =
       { control: "pad.dpad" },
     ],
   }));
+  // Up-positive look vector across mouse.xy (-movementY), pad.rightXY, arrows,
+  // and touch lookPad: FirstPersonCamera adds look.y to pitch (forward.y = sin(pitch)),
+  // matching OrbitCamera's polar += look.y (camFwd.y = -cos(polar)).
   must(og.input.defineAction(world, {
     name: "kit.look",
     label: "Look",

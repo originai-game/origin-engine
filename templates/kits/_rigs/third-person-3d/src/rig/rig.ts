@@ -32,7 +32,7 @@ export const rigMeta: RigMeta = {
   view: "third-person-3d",
   is2d: false,
   isFirstPerson: false,
-  usesPointerLock: false,
+  usesPointerLock: true,
 };
 
 export const rigCameraSystems = [...og.systems.cameras, KitFraming];
@@ -134,15 +134,18 @@ export function rigAimDirection(
 
 export function rigSetAimLead(_world: World, _hero: Entity, _x: number, _y: number, _z: number) {}
 
-export function rigUpdatePointerLock(world: World) {
+export function rigSetCameraEnabled(world: World, hero: Entity, enabled: boolean) {
+  if (world.has(hero, og.OrbitCamera)) {
+    must(world.set(hero, og.OrbitCamera, { enabled }));
+  }
+}
+
+export function rigUpdatePointerLock(world: World, uiOpen = false) {
   const lock = world.resource(og.PointerLock);
   if (!lock.ok) return;
-  if (og.input.device(world) === "touch") {
-    if (lock.value.wanted) lock.value.wanted = false;
-    return;
-  }
-  const input = world.resource(og.Input);
-  if (input.ok && input.value.pointerInside && input.value.buttonJustPressed("right")) {
-    lock.value.wanted = true;
-  }
+  // Arm pointer lock while playing on desktop so the very first canvas click
+  // engages lock (PointerLockMachine requests on press only when already armed),
+  // and release cleanly whenever touch input is active or a modal UI panel opens.
+  const want = !uiOpen && og.input.device(world) !== "touch";
+  if (lock.value.wanted !== want) lock.value.wanted = want;
 }

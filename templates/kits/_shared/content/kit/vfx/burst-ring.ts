@@ -1,0 +1,81 @@
+import { file, ref } from "@origingame/engine/author";
+
+export default file.vfx({
+  duration: 0.48,
+  looping: false,
+  events: [{ name: "impact", time: 0 }],
+  params: [],
+  elements: [
+    {
+      at: 0,
+      life: 0.42,
+      offset: [0, 0, 0],
+      rotate: [0, 0, 0],
+      velocity: [0, 0, 0],
+      acceleration: [0, 0, 0],
+      node: {
+        kind: "mesh",
+        blend: "alpha",
+        color: [1, 1, 1, 0.9],
+        effect: ref("base/kit/vfx/flat"),
+        faceCamera: true,
+        scale: { kind: "curve", keys: [[0, 0.18], [0.4, 1.15], [1, 1.6]] },
+        shape: {
+          kind: "ring",
+          ring: {
+            band: 0.5,
+            colors: [[1, 1, 1, 1], [1, 1, 1, 0.8], [1, 1, 1, 0]],
+            height: [0, 0],
+            inner: 0.78,
+            length: 360,
+            segments: 16,
+            start: 0,
+          },
+        },
+        spin: [0, 0, 45],
+      },
+    },
+    {
+      at: 0.06,
+      life: 0.34,
+      offset: [0, 0, 0],
+      rotate: [0, 0, 0],
+      velocity: [0, 0, 0],
+      acceleration: [0, 0, 0],
+      node: {
+        kind: "mesh",
+        blend: "alpha",
+        color: [1, 1, 1, 0.6],
+        effect: ref("base/kit/vfx/flat"),
+        faceCamera: true,
+        scale: { kind: "curve", keys: [[0, 0.12], [0.5, 0.85], [1, 1.2]] },
+        shape: {
+          kind: "ring",
+          ring: {
+            band: 0.5,
+            colors: [[1, 1, 1, 1], [1, 1, 1, 0.6], [1, 1, 1, 0]],
+            height: [0, 0],
+            inner: 0.84,
+            length: 360,
+            segments: 12,
+            start: 0,
+          },
+        },
+        spin: [0, 0, -60],
+      },
+    },
+    {
+      at: 0,
+      life: 0,
+      offset: [0, 0, 0],
+      rotate: [0, 0, 0],
+      velocity: [0, 0, 0],
+      acceleration: [0, 0, 0],
+      node: {
+        kind: "emitter",
+        seed: 0,
+        asset: ref("base/kit/vfx/emitters/sparks"),
+      },
+    },
+  ],
+});

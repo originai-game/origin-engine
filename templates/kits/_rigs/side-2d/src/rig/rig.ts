@@ -82,4 +82,6 @@ export function rigSetAimLead(world: World, hero: Entity, x: number, y: number, 
   if (world.has(hero, og.Follow2D)) must(world.set(hero, og.Follow2D, { focusOffset: { x, y } }));
 }
 
-export function rigUpdatePointerLock(_world: World) {}
+export function rigSetCameraEnabled(_world: World, _hero: Entity, _enabled: boolean) {}
+
+export function rigUpdatePointerLock(_world: World, _uiOpen = false) {}

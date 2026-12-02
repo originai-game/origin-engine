@@ -1,5 +1,6 @@
 import { og, math, type Entity, type World } from "@origingame/engine";
 import { must } from "../kit-support.ts";
+import { KitFraming } from "../kit-framing.ts";
 import { readMove } from "./input.ts";
 
 export interface RigCameraOptions {
@@ -34,7 +35,7 @@ export const rigMeta: RigMeta = {
   usesPointerLock: true,
 };
 
-export const rigCameraSystems = og.systems.cameras;
+export const rigCameraSystems = [...og.systems.cameras, KitFraming];
 
 export function attachRigCamera(world: World, hero: Entity, opts: RigCameraOptions = {}) {
   const camera = must(world.resource(og.Camera));
@@ -97,15 +98,18 @@ export function rigAimDirection(
 
 export function rigSetAimLead(_world: World, _hero: Entity, _x: number, _y: number, _z: number) {}
 
-export function rigUpdatePointerLock(world: World) {
+export function rigSetCameraEnabled(world: World, hero: Entity, enabled: boolean) {
+  if (world.has(hero, og.FirstPersonCamera)) {
+    must(world.set(hero, og.FirstPersonCamera, { enabled }));
+  }
+}
+
+export function rigUpdatePointerLock(world: World, uiOpen = false) {
   const lock = world.resource(og.PointerLock);
   if (!lock.ok) return;
-  if (og.input.device(world) === "touch") {
-    if (lock.value.wanted) lock.value.wanted = false;
-    return;
-  }
-  const input = world.resource(og.Input);
-  if (input.ok && input.value.pointerInside && input.value.buttonJustPressed("left")) {
-    lock.value.wanted = true;
-  }
+  // Arm pointer lock while playing on desktop so the very first canvas click
+  // engages lock (PointerLockMachine requests on press only when already armed),
+  // and release cleanly whenever touch input is active or a modal UI panel opens.
+  const want = !uiOpen && og.input.device(world) !== "touch";
+  if (lock.value.wanted !== want) lock.value.wanted = want;
 }
