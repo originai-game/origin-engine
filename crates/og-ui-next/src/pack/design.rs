@@ -349,7 +349,7 @@ pub fn default_pack_json() -> String {
         "about": "The engine's default pack, generated from packages/design/tokens/*.css by crates/og-ui-next/scripts/gen-pack.sh; never edit it by hand. Theme names are the tokens' without their prefix: --color-fg-muted is the colour fg-muted, --radius-card the radius card, --font-scale-body-size the font size body.",
         "theme": theme(&table(&FILES), &names),
         "contrast": contrast(&names),
-        "variants": SLOTS.iter().map(|&(slot, _, dress)| {
+        "variants": SLOTS.iter().flat_map(|area| area.iter()).map(|&(slot, _, dress)| {
             let dress = match slot {
                 "Press.feedback" => Timing(&motion).press(),
                 "Screen.frame" => Timing(&motion).screen(),
