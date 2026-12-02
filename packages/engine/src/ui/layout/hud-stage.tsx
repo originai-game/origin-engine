@@ -260,13 +260,14 @@ export function HudStage(props: HudStageProps) {
       .sort((a, b) => a.resolved().order - b.resolved().order || a.id - b.id),
   );
 
-  // Stable 3-column grid `minmax(0,1fr) auto minmax(0,1fr)` across landscape/
-  // tablet/desktop: empty center collapses to 0px with zero reflow jump, and a
-  // mounted banner takes only its intrinsic width instead of crushing corners.
+  // Stable 3-column grid across landscape/tablet/desktop: the corners keep at
+  // least their content's width, an empty center collapses to 0px with zero
+  // reflow jump, and a wide center readout (a boss bar) takes only what the
+  // corners leave, shrinking to its max-w-full instead of running over them.
   const bandClass = (align: string, stackPortrait = true) =>
     viewport().breakpoint === "phonePortrait"
       ? `${stackPortrait ? "flex-col items-stretch" : "flex-row flex-wrap items-start justify-between"} w-full @Layout.text pointer-events-none`
-      : `@Layout.grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] ${align} w-full @Layout.text pointer-events-none`;
+      : `@Layout.grid grid-cols-[minmax(min-content,1fr)_minmax(0,auto)_minmax(min-content,1fr)] ${align} w-full @Layout.text pointer-events-none`;
 
   const onTouchBandLayout = (e: UiEvent) => {
     const h = e.bounds?.height ?? 0;

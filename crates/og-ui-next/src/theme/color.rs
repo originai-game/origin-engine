@@ -544,6 +544,10 @@ pub fn generate_palette(spec: &PaletteSpec, scheme: Scheme) -> Map<String, Value
         put("glass-lo", n_alpha(0.178, 1.0, 0.76));
         put("plate-hi", n_alpha(0.268, 1.0, 0.84));
         put("plate-lo", n_alpha(0.195, 1.0, 0.78));
+        // Where a HUD ground fades into the scene (`hud-fade`) and a strip's ends (`hud-edge`):
+        // over a dark page the ground may vanish, since its light ink reads on the scene's shade.
+        put("hud-fade", n_alpha(0.195, 1.0, 0.0));
+        put("hud-edge", n_alpha(0.195, 1.0, 0.5));
         put("material-thin", n_alpha(0.24, 0.9, 0.42));
         put("material-regular", n_alpha(0.19, 0.9, 0.70));
         put("material-thick", n_alpha(0.15, 0.9, 0.86));
@@ -587,6 +591,9 @@ pub fn generate_palette(spec: &PaletteSpec, scheme: Scheme) -> Map<String, Value
         put("glass-lo", n_alpha(0.958, 0.42, 0.82));
         put("plate-hi", n_alpha(0.994, 0.18, 0.90));
         put("plate-lo", n_alpha(0.962, 0.40, 0.84));
+        // Over a light page dark ink needs ground to its ends, so the fade keeps a light veil.
+        put("hud-fade", n_alpha(0.962, 0.40, 0.62));
+        put("hud-edge", n_alpha(0.975, 0.30, 0.86));
         put("material-thin", n_alpha(0.99, 0.15, 0.48));
         put("material-regular", n_alpha(0.98, 0.25, 0.72));
         put("material-thick", n_alpha(0.97, 0.30, 0.88));

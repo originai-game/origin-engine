@@ -5,11 +5,11 @@
    palette generator (og-ui-next) derives complete perceptual tonal ramps and
    contrast-verified ink pairs in both light and dark schemes. */
 :root {
-  --seed-primary: #2563eb;
-  --seed-accent: #2563eb;
-  --seed-hud: #0ea5e9;
-  --seed-neutral: #334155;
-  --seed-danger: #dc2626;
+  --seed-primary: #1b212d;
+  --seed-accent: #0b7a75;
+  --seed-hud: #3ce6d8;
+  --seed-neutral: #3a4250;
+  --seed-danger: #c8283e;
   --seed-warn: #d97706;
   --seed-success: #16a34a;
   --seed-info: #0284c7;
@@ -17,11 +17,11 @@
 }
 
 :root[data-scheme=dark] {
-  --seed-primary: #4f8cff;
-  --seed-accent: #4f8cff;
-  --seed-hud: #38e8ff;
-  --seed-neutral: #263148;
-  --seed-danger: #e11d48;
+  --seed-primary: #f4f6fa;
+  --seed-accent: #3ce6d8;
+  --seed-hud: #3ce6d8;
+  --seed-neutral: #1c212b;
+  --seed-danger: #e5485d;
   --seed-warn: #f59e0b;
   --seed-success: #22c55e;
   --seed-info: #38bdf8;

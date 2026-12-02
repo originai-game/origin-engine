@@ -19,12 +19,12 @@
   --space-plate-tag-y: 1px;
   --space-gutter: 24px;
   --space-section: 40px;
-  --radius-control: 4px;
+  --radius-control: 5px;
   --radius-field: 6px;
-  --radius-block: 8px;
-  --radius-card: 10px;
-  --radius-panel: 12px;
-  --radius-sheet: 16px;
+  --radius-block: 6px;
+  --radius-card: 8px;
+  --radius-panel: 10px;
+  --radius-sheet: 14px;
   --radius-button: 6px;
   --radius-capsule: 9999px;
   /* Icon, avatar and art sizes (`--size-*`); `touch` is the smallest target a

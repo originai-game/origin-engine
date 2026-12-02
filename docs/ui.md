@@ -140,7 +140,12 @@ Spatial topology is kept out of component TSX and skins:
   full-screen UI with header, aside and footer slots. `<HudStage>` and
   `<HudDock slot>` dock HUD widgets into nine zones plus `floating` and clear
   touch controls; `HudDock.onClose` reports dismissal and the game owns
-  visibility. World-anchored prompts clamp to the safe area and avoid
+  visibility. `<HudPlate>` is an in-play readout's ground, lighter than a
+  panel: `minimal` (a shade under the figures), `tactical` (a light plate),
+  `ribbon` (a strip as wide as its contents) or `emblem` (portrait-led), with
+  an optional lit `accent` edge in a `tone`; the pack dresses it through
+  `Hud.plate.*`, `Hud.accent.*`, `Hud.tone.*`, `Hud.tray`, `Hud.counter`,
+  `Hud.label` and `Hud.divider`. World-anchored prompts clamp to the safe area and avoid
   `data-anchor-obstacle` boxes. `<AdaptiveSplit>`, `<Stack>`, `<Inline>`,
   `<Grid>` and `<Overlay>` supply pack-owned `Layout.*` flow; `Scroll` sizes
   its viewport with `class` and arranges children with `contentClass`.
@@ -167,6 +172,13 @@ adds those of the project's packs and themes
 own dressing. A slot that paints a ground owns its paired ink; small
 text over the scene needs a plate; an art frame owns its edge and gets no
 second border.
+
+`surface-*` shades a box's fill on the GPU, following its corner shape:
+`rim`, `bevel`, `lip`, `grain`, `brushed`, `wood`, `scanlines` and `halftone`
+shade it; `brackets` (corner brackets), `filigree` (an inner hairline with
+diamond studs) and `ticks` (bottom-edge ticks) draw marks in an ink of the
+fill's opposite lightness. A theme's `ornament` picks `brackets` or the
+filigree family to put those marks on its panels, plates and slots.
 
 `orbit-[from,step]` seats an element's absolute children on a circle: child
 `i` at `from + i * step` degrees (0 right, 90 up), its radius a `gap-*` step.

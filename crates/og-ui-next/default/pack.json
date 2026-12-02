@@ -544,62 +544,65 @@
     },
     "colors": {
       "accent": {
-        "dark": "#6ea8ff",
-        "light": "#1d4ed8"
+        "dark": "#3ce6d8",
+        "light": "#0b736f"
       },
       "accent-active": {
-        "dark": "#5695f7",
-        "light": "#1e40af"
+        "dark": "#2cc9bc",
+        "light": "#085e5a"
       },
       "accent-border": {
-        "dark": "#6ea8ff6b",
-        "light": "#1d4ed857"
+        "dark": "#3ce6d86b",
+        "light": "#0b736f5c"
       },
       "accent-fg": {
-        "dark": "#071124",
+        "dark": "#03201d",
         "light": "#ffffff"
       },
-      "accent-fill-fg": "#ffffff",
+      "accent-fill-fg": {
+        "dark": "#0c1017",
+        "light": "#ffffff"
+      },
       "accent-hi": {
-        "dark": "#286be8",
-        "light": "#2563eb"
+        "dark": "#f4f6fa",
+        "light": "#1d2330"
       },
       "accent-hover": {
-        "dark": "#87b9ff",
-        "light": "#2563eb"
+        "dark": "#74efe5",
+        "light": "#0a7570"
       },
       "accent-ink": {
-        "dark": "#82b6ff",
-        "light": "#1d4ed8"
+        "dark": "#62ece1",
+        "light": "#085c58"
       },
       "accent-lo": {
-        "dark": "#1d52c4",
-        "light": "#1d4ed8"
+        "dark": "#d6dce7",
+        "light": "#0f131b"
       },
       "accent-soft": {
-        "dark": "#4f8cff24",
-        "light": "#1d4ed814"
+        "dark": "#3ce6d81f",
+        "light": "#0b736f14"
       },
       "accent-surface": {
-        "dark": "#4f8cff2e",
-        "light": "#2563eb1f"
+        "dark": "#3ce6d829",
+        "light": "#0b736f1f"
       },
       "accent-tone": {
-        "dark": "#4f8cff",
-        "light": "#2563eb"
+        "dark": "#3ce6d8",
+        "light": "#0b7a75"
       },
       "ally": "#4fd8ff",
       "ally-ink": {
         "dark": "#66dcff",
-        "light": "#0369a1"
+        "light": "#035c8e"
       },
       "bg": {
-        "dark": "#090d16",
-        "light": "#eaeff7"
+        "dark": "#0b0e13",
+        "light": "#eceff4"
       },
       "bg-subtle": {
-        "dark": "#0e1422",
-        "light": "#dfe6f2"
+        "dark": "#10131a",
+        "light": "#e1e5ec"
       },
       "boon": "#55e39a",
       "boon-fg": "#011e0f",
@@ -608,16 +611,16 @@
         "light": "#0b5a29"
       },
       "border": {
-        "dark": "#334361",
-        "light": "#cbd5e6"
+        "dark": "#313845",
+        "light": "#cfd4dd"
       },
       "border-muted": {
-        "dark": "#24314a",
-        "light": "#dbe3f0"
+        "dark": "#242a34",
+        "light": "#dde1e8"
       },
       "border-strong": {
-        "dark": "#4b6085",
-        "light": "#9fb0c9"
+        "dark": "#4a5363",
+        "light": "#a2abb9"
       },
       "bronze": {
         "dark": "#f0a36b",
@@ -640,8 +643,8 @@
         "light": "#b4602a24"
       },
       "card": {
-        "dark": "#2634507a",
-        "light": "#ffffffd1"
+        "dark": "#282e3a80",
+        "light": "#ffffffd6"
       },
       "chart-easy": "#15803d",
       "chart-easy-fg": "#ffffff",
@@ -654,8 +657,8 @@
       "chart-normal": "#0369a1",
       "chart-normal-fg": "#ffffff",
       "common": {
-        "dark": "#b8c4d9",
-        "light": "#334155"
+        "dark": "#bbc1cc",
+        "light": "#363d49"
       },
       "common-fg": {
         "dark": "#0b1120",
@@ -664,12 +667,12 @@
       "critical": "#dc2638",
       "critical-fg": "#ffffff",
       "danger": {
-        "dark": "#ff858d",
-        "light": "#b91c1c"
+        "dark": "#ff8591",
+        "light": "#b31b2c"
       },
       "danger-border": {
-        "dark": "#ff667070",
-        "light": "#b91c1c5c"
+        "dark": "#ff788670",
+        "light": "#b31b2c5c"
       },
       "danger-fg": {
         "dark": "#1c0306",
@@ -677,28 +680,28 @@
       },
       "danger-fill-fg": "#ffffff",
       "danger-hi": {
-        "dark": "#dc2638",
-        "light": "#dc2626"
+        "dark": "#d3344a",
+        "light": "#c8283e"
       },
       "danger-lo": {
-        "dark": "#ad1828",
-        "light": "#b91c1c"
+        "dark": "#b01f35",
+        "light": "#a01a2b"
       },
       "danger-surface": {
-        "dark": "#dc263833",
-        "light": "#dc26261f"
+        "dark": "#d3344a33",
+        "light": "#c8283e1f"
       },
       "entry-grain": {
-        "dark": "#2a39568c",
-        "light": "#d5dfee8c"
+        "dark": "#2c333f8c",
+        "light": "#d6dbe48c"
       },
       "entry-hi": {
-        "dark": "#202d46db",
+        "dark": "#222732db",
         "light": "#ffffffe0"
       },
       "entry-lo": {
-        "dark": "#161f32bd",
-        "light": "#f2f6fdb8"
+        "dark": "#171b23bd",
+        "light": "#f3f5f8b8"
       },
       "epic": {
         "dark": "#d896ff",
@@ -719,32 +722,32 @@
         "light": "#9d174d"
       },
       "fg": {
-        "dark": "#f1f5fb",
-        "light": "#111827"
+        "dark": "#f2f4f8",
+        "light": "#10141c"
       },
       "fg-inverse": {
-        "dark": "#0b1120",
-        "light": "#f8fafc"
+        "dark": "#0c1017",
+        "light": "#f7f8fa"
       },
       "fg-muted": {
-        "dark": "#b8c4d9",
-        "light": "#334155"
+        "dark": "#bbc1cc",
+        "light": "#363d49"
       },
       "fg-subtle": {
-        "dark": "#92a2bd",
-        "light": "#475569"
+        "dark": "#959dab",
+        "light": "#4b5362"
       },
       "fill": {
-        "dark": "#94a3b829",
-        "light": "#4755691f"
+        "dark": "#a0a8b626",
+        "light": "#48505e1f"
       },
       "fill-strong": {
-        "dark": "#94a3b847",
-        "light": "#47556933"
+        "dark": "#a0a8b645",
+        "light": "#48505e33"
       },
       "focus": {
-        "dark": "#7cb3ff",
-        "light": "#2563eb"
+        "dark": "#7ff2e8",
+        "light": "#0b7a75"
       },
       "foe": "#ff4d5e",
       "foe-fg": "#1c0306",
@@ -762,40 +765,40 @@
       "fx-spark": "#fff2c4",
       "fx-uncommon": "#55e39a",
       "glass": {
-        "dark": "#131b2c",
-        "light": "#f6f8fc"
+        "dark": "#161a22",
+        "light": "#f7f8fa"
       },
       "glass-hi": {
-        "dark": "#1a243ad1",
-        "light": "#ffffffe0"
+        "dark": "#1f242ecc",
+        "light": "#ffffffdb"
       },
       "glass-lo": {
-        "dark": "#0f1524c2",
-        "light": "#eef3fcd1"
+        "dark": "#11141bbd",
+        "light": "#f0f2f6cc"
       },
       "glow": {
-        "dark": "#6ea8ff42",
-        "light": "#2563eb4d"
+        "dark": "#3ce6d83d",
+        "light": "#0b7a7542"
       },
       "glow-soft": {
-        "dark": "#6ea8ff1f",
-        "light": "#2563eb24"
+        "dark": "#3ce6d81a",
+        "light": "#0b7a751f"
       },
       "gold": {
-        "dark": "#ffd15c",
-        "light": "#7c4d00"
+        "dark": "#f0c45e",
+        "light": "#6b4300"
       },
       "gold-border": {
         "dark": "#ffd15c6b",
         "light": "#7c4d0061"
       },
       "gold-fg": {
-        "dark": "#1f1300",
+        "dark": "#1d1302",
         "light": "#ffffff"
       },
       "gold-hi": {
-        "dark": "#fff0b8",
-        "light": "#a66800"
+        "dark": "#fbe3a6",
+        "light": "#a86c00"
       },
       "gold-surface": {
         "dark": "#ffd15c2e",
@@ -807,18 +810,26 @@
       },
       "hover": {
         "dark": "#ffffff12",
-        "light": "#1e293b12"
+        "light": "#10141c0f"
       },
       "hud": {
-        "dark": "#0f1626d1",
-        "light": "#f6f8fce0"
+        "dark": "#10131ad1",
+        "light": "#f7f8fae0"
       },
-      "hud-accent": "#38e8ff",
-      "hud-accent-fg": "#071420",
-      "hud-accent-hi": "#d6fdff",
+      "hud-accent": "#3ce6d8",
+      "hud-accent-fg": "#03201d",
+      "hud-accent-hi": "#d4fffa",
       "hud-accent-ink": {
-        "dark": "#5ce8ff",
-        "light": "#0369a1"
+        "dark": "#62ece1",
+        "light": "#085c58"
+      },
+      "hud-edge": {
+        "dark": "#11141b80",
+        "light": "#f4f6f9db"
+      },
+      "hud-fade": {
+        "dark": "#11141b00",
+        "light": "#eef1f59e"
       },
       "hue-blue": "#007aff",
       "hue-brown": "#a2845e",
@@ -863,16 +874,16 @@
         "light": "#0284c71f"
       },
       "key-fg": {
-        "dark": "#e2e8f0",
-        "light": "#1e293b"
+        "dark": "#e6e9ee",
+        "light": "#1b212d"
       },
       "key-hi": {
-        "dark": "#2b3854",
-        "light": "#f1f5fb"
+        "dark": "#2c323d",
+        "light": "#f6f7f9"
       },
       "key-lo": {
-        "dark": "#1d273d",
-        "light": "#dce4f2"
+        "dark": "#1e232c",
+        "light": "#e0e4eb"
       },
       "knob": "#ffffff",
       "knob-on": "#ffffff",
@@ -882,20 +893,20 @@
         "light": "#9a3412"
       },
       "layer-1": {
-        "dark": "#131b2c",
-        "light": "#f6f8fc"
+        "dark": "#161a22",
+        "light": "#f7f8fa"
       },
       "layer-2": {
-        "dark": "#192338",
-        "light": "#edf2f9"
+        "dark": "#1b2029",
+        "light": "#eff1f5"
       },
       "layer-3": {
-        "dark": "#202c45",
-        "light": "#e2e9f4"
+        "dark": "#222833",
+        "light": "#e4e8ee"
       },
       "layer-4": {
-        "dark": "#263450",
-        "light": "#d5dfee"
+        "dark": "#2a313d",
+        "light": "#d7dce5"
       },
       "legendary": {
         "dark": "#ffb340",
@@ -906,7 +917,7 @@
         "light": "#ffffff"
       },
       "lit": {
-        "dark": "#ffffff24",
+        "dark": "#ffffff26",
         "light": "#fffffff0"
       },
       "lit-soft": {
@@ -926,20 +937,20 @@
         "light": "#47556917"
       },
       "material-edge": {
-        "dark": "#ffffff1c",
-        "light": "#0f172a17"
+        "dark": "#ffffff1a",
+        "light": "#10141c17"
       },
       "material-regular": {
-        "dark": "#121928b3",
-        "light": "#f8faffb8"
+        "dark": "#14181fb3",
+        "light": "#f9fafcbd"
       },
       "material-thick": {
-        "dark": "#0e1422db",
-        "light": "#f4f7fce0"
+        "dark": "#0f1218db",
+        "light": "#f4f6f9e0"
       },
       "material-thin": {
-        "dark": "#1821346b",
-        "light": "#ffffff7a"
+        "dark": "#1a1f286b",
+        "light": "#ffffff80"
       },
       "metal-bronze-highlight": "#f3c6a0",
       "metal-bronze-mid": "#c9834d",
@@ -950,47 +961,47 @@
       "metal-silver-highlight": "#f4f6f8",
       "metal-silver-mid": "#b8c2d1",
       "metal-silver-shade": "#697485",
-      "minimap": "#0f172a9e",
+      "minimap": "#0c0f159e",
       "minimap-edge": "#ffffff1f",
       "mythic": {
-        "dark": "#ff858d",
-        "light": "#b91c1c"
+        "dark": "#ff8591",
+        "light": "#b31b2c"
       },
       "mythic-fg": {
         "dark": "#1c0306",
         "light": "#ffffff"
       },
       "plate-hi": {
-        "dark": "#1e2942d6",
+        "dark": "#232833d1",
         "light": "#ffffffe6"
       },
       "plate-lo": {
-        "dark": "#121a2cc7",
-        "light": "#ecf2fbd6"
+        "dark": "#13171ec2",
+        "light": "#eef1f5d6"
       },
       "pressed": {
-        "dark": "#0000003d",
-        "light": "#1e293b24"
+        "dark": "#00000042",
+        "light": "#10141c21"
       },
       "raised-hi": {
-        "dark": "#2a3956",
+        "dark": "#2b313c",
         "light": "#ffffff"
       },
       "raised-hover-hi": {
-        "dark": "#344668",
+        "dark": "#353c48",
         "light": "#ffffff"
       },
       "raised-hover-lo": {
-        "dark": "#273654",
-        "light": "#f4f7fc"
+        "dark": "#292f3a",
+        "light": "#f5f6f9"
       },
       "raised-lo": {
-        "dark": "#202c45",
-        "light": "#edf2f9"
+        "dark": "#1f242e",
+        "light": "#eff1f5"
       },
       "raised-pressed": {
-        "dark": "#192338",
-        "light": "#dde5f2"
+        "dark": "#181c24",
+        "light": "#dfe3ea"
       },
       "rare": {
         "dark": "#5cc8ff",
@@ -1001,42 +1012,42 @@
         "light": "#ffffff"
       },
       "rim": {
-        "dark": "#415375",
-        "light": "#b8c6db"
+        "dark": "#3b4351",
+        "light": "#c1c8d3"
       },
       "rim-soft": {
-        "dark": "#2e3d59",
-        "light": "#d5dfee"
+        "dark": "#2a303b",
+        "light": "#dce0e7"
       },
       "rim-strong": {
-        "dark": "#6c82ab",
-        "light": "#64748b"
+        "dark": "#6b7585",
+        "light": "#69727f"
       },
       "scrim": {
-        "dark": "#060a149e",
-        "light": "#0c12206b"
+        "dark": "#05070b9e",
+        "light": "#0a0d136b"
       },
       "scrim-heavy": {
-        "dark": "#060a14c2",
-        "light": "#0c12209e"
+        "dark": "#05070bc2",
+        "light": "#0a0d139e"
       },
       "select-hi": {
-        "dark": "#6ea8ff38",
-        "light": "#2563eb29"
+        "dark": "#3ce6d833",
+        "light": "#0b7a7524"
       },
       "select-lo": {
-        "dark": "#6ea8ff0a",
-        "light": "#2563eb0a"
+        "dark": "#3ce6d80a",
+        "light": "#0b7a7508"
       },
       "shade": {
         "dark": "#00000042",
-        "light": "#0f172a0f"
+        "light": "#10141c0f"
       },
       "shade-deep": {
         "dark": "#0000008a",
-        "light": "#0f172a29"
+        "light": "#10141c29"
       },
-      "shadow": "#0f172a",
+      "shadow": "#10141c",
       "sheen": {
         "dark": "#ffffff24",
         "light": "#ffffff8c"
@@ -1061,7 +1072,7 @@
         "dark": "#cbd5e129",
         "light": "#64748b24"
       },
-      "slot-selected-edge": "#2563ebcc",
+      "slot-selected-edge": "#0b7a75cc",
       "stage": "#090d16",
       "stage-border": "#2e3e5e",
       "stage-danger": "#ff858d",
@@ -1070,8 +1081,8 @@
       "stage-raised": "#1e2942",
       "stage-surface": "#141c2e",
       "stick": {
-        "dark": "#e2e8f0",
-        "light": "#334155"
+        "dark": "#e4e7ec",
+        "light": "#2b313c"
       },
       "success": {
         "dark": "#4ade80",
@@ -1098,15 +1109,15 @@
         "light": "#16a34a1f"
       },
       "surface": {
-        "dark": "#131b2c",
-        "light": "#f6f8fc"
+        "dark": "#161a22",
+        "light": "#f7f8fa"
       },
       "surface-hover": {
-        "dark": "#283654",
-        "light": "#e4ebf6"
+        "dark": "#2a303b",
+        "light": "#e7eaf0"
       },
       "surface-raised": {
-        "dark": "#1e2940",
+        "dark": "#1f242e",
         "light": "#ffffff"
       },
       "team1": {
@@ -1142,20 +1153,20 @@
         "light": "#285e43"
       },
       "thumb": {
-        "dark": "#475569",
+        "dark": "#4a5260",
         "light": "#ffffff"
       },
       "tile": {
-        "dark": "#141c2e",
-        "light": "#e6edf7"
+        "dark": "#161a22",
+        "light": "#e8ebf0"
       },
       "tile-pressed": {
-        "dark": "#0e1422",
-        "light": "#d7e1f0"
+        "dark": "#10131a",
+        "light": "#dadee6"
       },
       "track": {
-        "dark": "#273552",
-        "light": "#cbd5e6"
+        "dark": "#262c37",
+        "light": "#cdd3dc"
       },
       "uncommon": {
         "dark": "#4ade80",
@@ -1190,12 +1201,12 @@
         "light": "#d9770624"
       },
       "well": {
-        "dark": "#0a0f1ae6",
-        "light": "#e0e8f4f5"
+        "dark": "#090b0fe6",
+        "light": "#e2e6edf5"
       },
       "well-rim": {
-        "dark": "#647aa0",
-        "light": "#64748b"
+        "dark": "#707a8b",
+        "light": "#69727f"
       },
       "xp": {
         "dark": "#d896ff",
@@ -1410,25 +1421,25 @@
       "semibold": 600
     },
     "insetShadow": {
-      "bar": "inset 3px 0 0 0 #38e8ff",
-      "glow": "inset 0 0 12px 0 #38e8ff",
+      "bar": "inset 3px 0 0 0 #3ce6d8",
+      "glow": "inset 0 0 12px 0 #3ce6d8",
       "lip": {
         "dark": "inset 0 -2px 0 0 #0000008a",
-        "light": "inset 0 -2px 0 0 #0f172a29"
+        "light": "inset 0 -2px 0 0 #10141c29"
       },
       "lit": {
-        "dark": "inset 0 1px 0 0 #ffffff24",
+        "dark": "inset 0 1px 0 0 #ffffff26",
         "light": "inset 0 1px 0 0 #fffffff0"
       },
-      "overline": "inset 0 2px 0 0 #38e8ff",
+      "overline": "inset 0 2px 0 0 #3ce6d8",
       "sunk": {
         "dark": "inset 0 1px 3px 0 #0000008a",
-        "light": "inset 0 1px 3px 0 #0f172a29"
+        "light": "inset 0 1px 3px 0 #10141c29"
       },
-      "underline": "inset 0 -3px 0 0 #38e8ff",
+      "underline": "inset 0 -3px 0 0 #3ce6d8",
       "vignette": {
-        "dark": "inset 0 0 120px 24px #ff858d",
-        "light": "inset 0 0 120px 24px #b91c1c"
+        "dark": "inset 0 0 120px 24px #ff8591",
+        "light": "inset 0 0 120px 24px #b31b2c"
       }
     },
     "leading": {
@@ -1465,14 +1476,14 @@
       "wash": 0.25
     },
     "radius": {
-      "block": 8.0,
+      "block": 6.0,
       "button": 6.0,
       "capsule": 9999.0,
-      "card": 10.0,
-      "control": 4.0,
+      "card": 8.0,
+      "control": 5.0,
       "field": 6.0,
-      "panel": 12.0,
-      "sheet": 16.0
+      "panel": 10.0,
+      "sheet": 14.0
     },
     "rem": 14.0,
     "scale": {
@@ -1498,16 +1509,16 @@
         "light": "0 0 0 0.5px #0f172a0f, 0 8px 24px -6px #0f172a29, 0 2px 6px -2px #0f172a14"
       },
       "focus-tile": "0 12px 32px -10px #0f172a6b",
-      "glow": "0 0 14px 0 #38e8ff",
-      "glow-lg": "0 0 22px 0 #38e8ff",
-      "glow-sm": "0 0 8px 0 #38e8ff",
+      "glow": "0 0 14px 0 #3ce6d8",
+      "glow-lg": "0 0 22px 0 #3ce6d8",
+      "glow-sm": "0 0 8px 0 #3ce6d8",
       "held": {
         "dark": "inset 0 2px 6px 0 #0000009e",
         "light": "inset 0 2px 4px 0 #0f172a33"
       },
       "key": {
         "dark": "0 2px 0 0 #0000008a, inset 0 -1px 0 0 #00000042",
-        "light": "0 2px 0 0 #0f172a29, inset 0 -1px 0 0 #0f172a0f"
+        "light": "0 2px 0 0 #10141c29, inset 0 -1px 0 0 #10141c0f"
       },
       "lens": "0 0 0 #00000000",
       "lift": {
@@ -1993,7 +2004,7 @@
     "Badge.frame.success": "nine-none bg-success surface-rim text-success-fg inset-ring-0",
     "Badge.frame.warn": "nine-none bg-warn surface-rim text-warn-fg inset-ring-0",
     "Bar.fill": "transition-layout duration-240 ease-out",
-    "Bar.frame": "h-meter overflow-hidden rounded-capsule bg-track shadow-plate ring ring-border",
+    "Bar.frame": "h-meter overflow-hidden -skew-x-12 bg-linear-to-b from-shade-deep to-transparent to-60% bg-track shadow-plate ring ring-border/70",
     "Bar.frame.low": "shadow-glow shadow-critical ring-critical animate-pulse",
     "Bar.frame.thick": "h-meter-thick data-compact:h-meter",
     "Bar.ghost": "bg-gold",
@@ -2001,7 +2012,7 @@
     "Bar.recoverable": "bg-fg-muted opacity-muted",
     "Bar.shield": "h-17/50 bg-info",
     "Bar.tick": "w-0.75 bg-glass",
-    "Bar.tone": "bg-linear-to-b from-sheen to-transparent to-42% bg-health shadow-glow shadow-health",
+    "Bar.tone": "bg-linear-to-b from-sheen to-transparent to-45% bg-health shadow-glow-sm shadow-health",
     "Bar.tone.boss": "bg-linear-to-r from-legendary to-legendary shadow-late",
     "Bar.tone.invulnerable": "bg-none bg-fg-subtle shadow-none",
     "Bar.tone.low": "bg-critical shadow-critical",
@@ -2012,7 +2023,7 @@
     "Bar.tone.warn": "bg-warn shadow-warn",
     "Bar.tone.xp": "bg-linear-to-r from-xp to-xp shadow-xp",
     "Bar.trail": "transition-layout duration-trail delay-trail-hold ease-out",
-    "Bar.value": "text-caption font-bold leading-none tabular-nums text-fg bg-well px-1.5 py-0.5 rounded-capsule",
+    "Bar.value": "font-display text-caption font-black italic leading-none tabular-nums text-fg text-shadow-tag px-1.5",
     "Boss.figure": "text-base leading-none font-bold tabular-nums text-fg bg-raised-pressed px-1.5 py-0.5 rounded-capsule phone:text-caption",
     "Boss.phase": "bg-shade-deep ring-regular ring-fg",
     "Boss.status": "text-xs font-semibold tracking-label uppercase text-fg bg-raised-pressed px-1.5 rounded-capsule",
@@ -2101,7 +2112,7 @@
     "Dialog.actions": "flex-row flex-wrap justify-end gap-2 pt-2",
     "Dialog.body": "text-base leading-normal text-fg-muted",
     "Dialog.close": "size-control-sm shrink-0 rounded-control text-fg-muted hover:bg-hover hover:text-fg active:bg-pressed",
-    "Dialog.frame": "@Layout.pane flex-col gap-3 w-pane-sm max-w-full max-h-full overflow-hidden m-auto p-xl rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-overlay inset-ring-hairline inset-ring-border",
+    "Dialog.frame": "@Layout.pane flex-col gap-3 w-pane-sm max-w-full max-h-full overflow-hidden m-auto p-xl rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim surface-grain text-fg shadow-overlay inset-ring-hairline inset-ring-border",
     "Dialog.header": "flex-row items-start justify-between gap-3 shrink-0",
     "Dialog.scrim": "absolute inset-0 bg-scrim backdrop-blur-thin",
     "Dialog.title": "font-display text-title font-bold leading-tight text-fg",
@@ -2159,7 +2170,7 @@
     "Head.frame": "rounded-control bg-surface text-fg-muted",
     "Hero.charge": "absolute inset-x-2 bottom-1 h-1 rounded-capsule bg-scrim overflow-hidden",
     "Hero.charge.fill": "h-full rounded-capsule bg-fg-inverse",
-    "Hero.frame": "min-h-12 w-full max-w-50 py-3 px-4 gap-x-3 rounded-card bg-linear-to-b from-sheen to-transparent to-48% bg-accent text-accent-fg shadow-key inset-ring-hairline inset-ring-lit transition duration-fast hover:-translate-y-px active:translate-y-0.5 disabled:translate-y-0 disabled:opacity-dim",
+    "Hero.frame": "min-h-12 w-full max-w-50 py-3 px-4 gap-x-3 rounded-card bg-linear-to-b from-accent-hi to-accent-lo surface-rim text-accent-fill-fg shadow-key inset-ring-hairline inset-ring-lit transition duration-fast hover:-translate-y-px hover:shadow-glow-sm hover:shadow-accent/40 active:translate-y-0.5 disabled:translate-y-0 disabled:opacity-dim",
     "Hero.frame.danger": "bg-linear-to-b from-sheen to-transparent to-48% bg-danger text-danger-fg",
     "Hero.frame.premium": "bg-linear-to-b from-sheen to-transparent to-48% bg-gold text-gold-fg",
     "Hero.frame.ready": "shadow-glow animate-breathe",
@@ -2177,13 +2188,39 @@
     "Hold.button": "py-3 active:py-3",
     "Hold.fill": "h-full rounded-capsule bg-accent",
     "Hold.track": "w-full h-3 shrink-0 rounded-capsule bg-track ring-regular ring-accent-fg overflow-hidden pointer-events-none",
+    "Hud.accent": "bg-current shadow-glow-sm shadow-current",
+    "Hud.accent.end": "inset-y-1.5 end-0 w-1",
+    "Hud.accent.glow": "inset-0 -skew-x-12 bg-none bg-transparent inset-ring-hairline inset-ring-current shadow-glow shadow-current/45",
+    "Hud.accent.start": "inset-y-1.5 start-0 w-1",
+    "Hud.accent.top": "inset-x-6 top-0 h-0.5",
     "Hud.band": "",
     "Hud.body": "",
+    "Hud.counter": "font-display text-display-sm leading-none font-black tabular-nums tracking-tight text-fg text-shadow-tag",
+    "Hud.divider": "self-stretch w-px my-0.5 bg-linear-to-b from-transparent via-border-strong to-transparent",
     "Hud.dock": "",
     "Hud.frame": "",
+    "Hud.ground": "",
+    "Hud.ground.emblem": "-skew-x-12 bg-linear-to-r from-plate-hi via-plate-hi/80 to-hud-fade data-end:bg-linear-to-l border-b border-gradient-[linear-gradient(90deg,var(--color-hud-accent),transparent)] data-end:border-gradient-[linear-gradient(270deg,var(--color-hud-accent),transparent)]",
+    "Hud.ground.minimal": "bg-radial from-plate-hi via-plate-hi/70 to-hud-fade to-90%",
+    "Hud.ground.ribbon": "-skew-x-12 bg-linear-to-r from-hud-edge via-plate-hi to-hud-edge border-y border-gradient-[linear-gradient(90deg,transparent,var(--color-rim-strong),transparent)]",
+    "Hud.ground.tactical": "-skew-x-12 bg-linear-to-r from-plate-hi via-plate-lo/85 to-hud-fade data-end:bg-linear-to-l data-center:from-hud-edge data-center:via-plate-hi data-center:to-hud-edge border-t border-gradient-[linear-gradient(90deg,var(--color-rim-strong),transparent)] data-end:border-gradient-[linear-gradient(270deg,var(--color-rim-strong),transparent)] data-center:border-gradient-[linear-gradient(90deg,transparent,var(--color-rim-strong),transparent)]",
+    "Hud.label": "text-xs leading-tight font-bold uppercase tracking-label text-fg-muted text-shadow-tag",
+    "Hud.plate": "gap-1 px-4 py-2 text-fg",
+    "Hud.plate.compact": "gap-0.5 px-3 py-1",
+    "Hud.plate.emblem": "gap-x-3 ps-2 pe-6 py-2",
+    "Hud.plate.minimal": "px-6 py-2",
+    "Hud.plate.ribbon": "w-fit gap-x-3.5 gap-y-0.5 px-6 py-1.5",
+    "Hud.plate.tactical": "px-5 py-2.5",
     "Hud.stage": "",
     "Hud.text": "text-fg text-shadow-tag",
+    "Hud.tone.accent": "text-hud-accent",
+    "Hud.tone.ally": "text-ally",
+    "Hud.tone.danger": "text-foe",
+    "Hud.tone.foe": "text-foe",
+    "Hud.tone.gold": "text-gold",
+    "Hud.tone.warn": "text-late",
     "Hud.touch-band": "shrink-0 w-full pointer-coarse:h-touch-clearance",
+    "Hud.tray": "flex-row items-end gap-2 w-fit max-w-full px-5 pt-3 pb-2 bg-linear-to-t from-plate-lo via-plate-lo/45 to-transparent border-b border-gradient-[linear-gradient(90deg,transparent,var(--color-hud-accent),transparent)]",
     "Hud.zone": "",
     "HudLayout.region": "",
     "IconButton.frame": "rounded-button",
@@ -2308,7 +2345,7 @@
     "Orb.well.mana": "bg-raised-pressed",
     "Panel.body": "flex-col gap-4",
     "Panel.footer": "flex-row items-center justify-end gap-2 pt-3 border-t border-border-muted",
-    "Panel.frame": "p-panel rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-panel inset-ring-hairline inset-ring-border",
+    "Panel.frame": "p-panel rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim surface-grain text-fg shadow-panel inset-ring-hairline inset-ring-border",
     "Panel.frame.flush": "p-0",
     "Panel.frame.plate": "p-panel-tight rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg shadow-plate inset-ring-hairline inset-ring-border",
     "Panel.frame.preview": "@max-md:nine-none @max-md:border-0 @max-md:p-0 @max-md:bg-none @max-md:bg-transparent @max-md:shadow-none @max-md:inset-ring-0 data-blank:nine-none data-blank:border-0 data-blank:p-0 data-blank:bg-none data-blank:bg-transparent data-blank:shadow-none data-blank:inset-ring-0",
@@ -2439,7 +2476,7 @@
     "State.spent": "saturate-0 brightness-55",
     "StrategyMinimap.marker": "ring-hairline ring-fg-inverse outline-hairline outline-fg outline-offset-1",
     "StrategyMinimap.viewport": "rounded-control ring-regular ring-fg inset-ring-regular inset-ring-fg-inverse",
-    "Switch.range": "absolute inset-0.5 rounded-capsule bg-linear-to-r from-accent-lo to-accent-hi opacity-0 checked:opacity-100 transition-opacity duration-200",
+    "Switch.range": "absolute inset-0.5 rounded-capsule bg-accent opacity-0 checked:opacity-100 transition-opacity duration-200",
     "Switch.thumb": "absolute top-0.5 start-0.5 size-5 rounded-capsule bg-knob shadow-raise inset-ring-hairline inset-ring-lit transition-transform ease-spring-[520,32] group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5",
     "Switch.track": "relative h-6 w-11 shrink-0 rounded-capsule bg-fill-strong shadow-sunk inset-ring-hairline inset-ring-rim-strong transition duration-200 group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:inset-ring-accent checked:shadow-glow-sm checked:shadow-accent/35 disabled:opacity-50",
     "Tab.count": "min-w-5 px-1 rounded-capsule bg-layer-3 text-xs font-bold leading-snug tabular-nums text-center text-fg-muted group-selected/tab:bg-accent group-selected/tab:text-accent-fg",

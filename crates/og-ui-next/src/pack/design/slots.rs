@@ -235,7 +235,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Button.plate.primary",
-        "the main action: vibrant studio gradient with crisp paired ink, top specular rim, and subtle hover bloom",
+        "the main action: the primary fill (pearl over a dark page, obsidian over a light one, or the game's primary seed) with its paired ink, top specular rim and a hover bloom",
         "text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:-translate-y-px hover:shadow-glow-sm hover:shadow-accent/40 active:brightness-95 active:translate-y-0 active:shadow-held aria-pressed:brightness-95 selected:brightness-95",
     ),
     (
@@ -351,7 +351,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Switch.range",
         "the checked fill inside a switch's track, behind its thumb; checked: follows the switch",
-        "absolute inset-0.5 rounded-capsule bg-linear-to-r from-accent-lo to-accent-hi opacity-0 checked:opacity-100 transition-opacity duration-200",
+        "absolute inset-0.5 rounded-capsule bg-accent opacity-0 checked:opacity-100 transition-opacity duration-200",
     ),
     (
         "Switch.thumb",
@@ -471,7 +471,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Dialog.frame",
         "a dialog's frosted glass panel, over Modal.scrim (Modal.frame is how it pops in)",
-        "@Layout.pane flex-col gap-3 w-pane-sm max-w-full max-h-full overflow-hidden m-auto p-xl rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-overlay inset-ring-hairline inset-ring-border",
+        "@Layout.pane flex-col gap-3 w-pane-sm max-w-full max-h-full overflow-hidden m-auto p-xl rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim surface-grain text-fg shadow-overlay inset-ring-hairline inset-ring-border",
     ),
     (
         "Dialog.header",
@@ -683,7 +683,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Panel.frame",
         "a window or panel's frame (the first frosted glass layer) and the room inside it",
-        "p-panel rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim text-fg shadow-panel inset-ring-hairline inset-ring-border",
+        "p-panel rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim surface-grain text-fg shadow-panel inset-ring-hairline inset-ring-border",
     ),
     (
         "Panel.frame.tight",
@@ -889,6 +889,112 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Hud.text",
         "legible text directly over the live game scene with crisp drop halo",
         "text-fg text-shadow-tag",
+    ),
+    (
+        "Hud.plate",
+        "an in-play HUD readout's room and ink (HudPlate); its look is its ground (Hud.ground), so the room carries no fill, border or shadow of its own",
+        "gap-1 px-4 py-2 text-fg",
+    ),
+    (
+        "Hud.plate.minimal",
+        "a frameless readout's room (boss health, judgements, compass)",
+        "px-6 py-2",
+    ),
+    (
+        "Hud.plate.tactical",
+        "a readout plate's room (ammo, radar, status, scores)",
+        "px-5 py-2.5",
+    ),
+    (
+        "Hud.plate.ribbon",
+        "a strip's room, as wide as its contents (resources, queues, timers), never stretched across the screen",
+        "w-fit gap-x-3.5 gap-y-0.5 px-6 py-1.5",
+    ),
+    (
+        "Hud.plate.emblem",
+        "a portrait-led readout's room (vitals)",
+        "gap-x-3 ps-2 pe-6 py-2",
+    ),
+    (
+        "Hud.plate.compact",
+        "a readout's closer room on a compact dock or a phone",
+        "gap-0.5 px-3 py-1",
+    ),
+    (
+        "Hud.ground",
+        "a readout's ground layer, under its content and taking no input: what a pack skews, cuts, fades into the scene and trims with light while the figures stay upright; data-end is docked on the screen's end side, data-center in a centre column",
+        "",
+    ),
+    (
+        "Hud.ground.minimal",
+        "a frameless readout's ground: a soft pool of shade under the figures, gone at its edges",
+        "bg-radial from-plate-hi via-plate-hi/70 to-hud-fade to-90%",
+    ),
+    (
+        "Hud.ground.tactical",
+        "a readout plate's ground: a leaning slab of smoke, solid at the docked edge and fading into the scene, its top edge lit there",
+        "-skew-x-12 bg-linear-to-r from-plate-hi via-plate-lo/85 to-hud-fade data-end:bg-linear-to-l data-center:from-hud-edge data-center:via-plate-hi data-center:to-hud-edge border-t border-gradient-[linear-gradient(90deg,var(--color-rim-strong),transparent)] data-end:border-gradient-[linear-gradient(270deg,var(--color-rim-strong),transparent)] data-center:border-gradient-[linear-gradient(90deg,transparent,var(--color-rim-strong),transparent)]",
+    ),
+    (
+        "Hud.ground.ribbon",
+        "a strip's ground: a leaning band of smoke, lit lines along its top and bottom fading at both ends",
+        "-skew-x-12 bg-linear-to-r from-hud-edge via-plate-hi to-hud-edge border-y border-gradient-[linear-gradient(90deg,transparent,var(--color-rim-strong),transparent)]",
+    ),
+    (
+        "Hud.ground.emblem",
+        "a portrait-led readout's ground: a leaning slab, densest behind the portrait, fading away from it",
+        "-skew-x-12 bg-linear-to-r from-plate-hi via-plate-hi/80 to-hud-fade data-end:bg-linear-to-l border-b border-gradient-[linear-gradient(90deg,var(--color-hud-accent),transparent)] data-end:border-gradient-[linear-gradient(270deg,var(--color-hud-accent),transparent)]",
+    ),
+    (
+        "Hud.accent",
+        "a readout's lit edge (HudPlate accent): its colour is the tone's ink, so it reads as the HUD's light rather than a fill",
+        "bg-current shadow-glow-sm shadow-current",
+    ),
+    (
+        "Hud.accent.start",
+        "the lit edge down the readout's start side",
+        "inset-y-1.5 start-0 w-1",
+    ),
+    (
+        "Hud.accent.end",
+        "the lit edge down the readout's end side",
+        "inset-y-1.5 end-0 w-1",
+    ),
+    (
+        "Hud.accent.top",
+        "the lit edge along the readout's top",
+        "inset-x-6 top-0 h-0.5",
+    ),
+    (
+        "Hud.accent.glow",
+        "a lit rim round the whole readout (an alert, a ready ultimate)",
+        "inset-0 -skew-x-12 bg-none bg-transparent inset-ring-hairline inset-ring-current shadow-glow shadow-current/45",
+    ),
+    ("Hud.tone.accent", "the HUD's own accent light", "text-hud-accent"),
+    ("Hud.tone.danger", "a danger light (low health, hull breach)", "text-foe"),
+    ("Hud.tone.foe", "the enemy side's light", "text-foe"),
+    ("Hud.tone.ally", "the player's side's light", "text-ally"),
+    ("Hud.tone.warn", "a warning light", "text-late"),
+    ("Hud.tone.gold", "a reward or rank light", "text-gold"),
+    (
+        "Hud.tray",
+        "the floor a bottom action bar's slots stand on (abilities, commands, a hotbar): a pool of shade rising from a lit line, never a box",
+        "flex-row items-end gap-2 w-fit max-w-full px-5 pt-3 pb-2 bg-linear-to-t from-plate-lo via-plate-lo/45 to-transparent border-b border-gradient-[linear-gradient(90deg,transparent,var(--color-hud-accent),transparent)]",
+    ),
+    (
+        "Hud.counter",
+        "a readout's headline figure (ammo, speed, a score): tabular so it never jitters",
+        "font-display text-display-sm leading-none font-black tabular-nums tracking-tight text-fg text-shadow-tag",
+    ),
+    (
+        "Hud.label",
+        "a readout's small uppercase caption (AMMO, WAVE, LAP)",
+        "text-xs leading-tight font-bold uppercase tracking-label text-fg-muted text-shadow-tag",
+    ),
+    (
+        "Hud.divider",
+        "the hairline between a strip's groups",
+        "self-stretch w-px my-0.5 bg-linear-to-b from-transparent via-border-strong to-transparent",
     ),
     (
         "Hint.item",
@@ -1287,7 +1393,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Bar.frame",
         "a HUD bar's well: its height, track and rim (HudBar, a boss's health, StatBar)",
-        "h-meter overflow-hidden rounded-capsule bg-track shadow-plate ring ring-border",
+        "h-meter overflow-hidden -skew-x-12 bg-linear-to-b from-shade-deep to-transparent to-60% bg-track shadow-plate ring ring-border/70",
     ),
     (
         "Bar.frame.thick",
@@ -1302,7 +1408,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Bar.tone",
         "a bar's fill colour: health, unless a kind names another",
-        "bg-linear-to-b from-sheen to-transparent to-42% bg-health shadow-glow shadow-health",
+        "bg-linear-to-b from-sheen to-transparent to-45% bg-health shadow-glow-sm shadow-health",
     ),
     ("Bar.tone.mana", "a mana bar's fill", "bg-mana shadow-mana"),
     (
@@ -1347,8 +1453,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Bar.value",
-        "a bar's figure, on its own well pill so it reads cleanly over every fill and track in both schemes",
-        "text-caption font-bold leading-none tabular-nums text-fg bg-well px-1.5 py-0.5 rounded-capsule",
+        "a bar's figure, straight on the fill with a contrast halo so it reads over every fill and track in both schemes",
+        "font-display text-caption font-black italic leading-none tabular-nums text-fg text-shadow-tag px-1.5",
     ),
     ("Ring.box", "a progress ring's side", "size-14"),
     (
@@ -1814,7 +1920,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Hero.frame",
         "a hero action's large button (End turn, Ultimate): its face, edge and the lift it stands on",
-        "min-h-12 w-full max-w-50 py-3 px-4 gap-x-3 rounded-card bg-linear-to-b from-sheen to-transparent to-48% bg-accent text-accent-fg shadow-key inset-ring-hairline inset-ring-lit transition duration-fast hover:-translate-y-px active:translate-y-0.5 disabled:translate-y-0 disabled:opacity-dim",
+        "min-h-12 w-full max-w-50 py-3 px-4 gap-x-3 rounded-card bg-linear-to-b from-accent-hi to-accent-lo surface-rim text-accent-fill-fg shadow-key inset-ring-hairline inset-ring-lit transition duration-fast hover:-translate-y-px hover:shadow-glow-sm hover:shadow-accent/40 active:translate-y-0.5 disabled:translate-y-0 disabled:opacity-dim",
     ),
     (
         "Hero.frame.premium",
@@ -2717,7 +2823,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Prompt.body",
-        "Optional prompt body ink/type on default Plate.frame; do not supply a second padding.",
+        "Optional prompt body ink/type on its Hud.plate ribbon capsule; do not supply a second padding.",
         "",
     ),
     (

@@ -42,6 +42,7 @@ export { Combo } from "./hud/combo";
 export { Cooldown } from "./hud/cooldown";
 export { Crosshair } from "./hud/crosshair";
 export { HudLayout, HudPlace, deserializeHudLayout, serializeHudLayout, type HudLayoutProps, type HudPlaceProps } from "./hud/hud-layout";
+export { HudCounter, HudDivider, HudGround, HudLabel, HudPlate, type HudPlateAccent, type HudPlateProps, type HudPlateTone, type HudPlateVariant } from "./hud/hud-plate";
 export { DamageDirection } from "./hud/damage-direction";
 export { HitFeedback } from "./hud/hit-feedback";
 export { DamageNumbers } from "./hud/damage-numbers";
