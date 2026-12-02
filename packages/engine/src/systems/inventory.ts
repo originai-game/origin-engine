@@ -398,7 +398,7 @@ export const pickups = defineSystem(
 /** og.inventory: each pickup, in entity order, into the collectors inside its sensor, in entity order. */
 export const inventoryStep = defineSystem(
   "og.inventory",
-  { reads: [InventoryEntities, Collector, Contact, Pickup, Container], writes: [ItemStack, Parent, PickedUp], after: ["og.pickups"] },
+  { reads: [Collector, Contact, Pickup, Container], writes: [InventoryEntities, ItemStack, Parent, PickedUp], after: ["og.pickups"] },
   (_q: unknown, _t: unknown, world: World) => {
     const r = (world.resource as (t: Token) => Got<Lists>)(InventoryEntities);
     if (!r.ok) return;
@@ -407,6 +407,7 @@ export const inventoryStep = defineSystem(
       const box = get<ContainerValue>(world, e, Container);
       if (box) place(world, e, box);
     }
+    const gone = new Set<Entity>();
     for (const e of r.value.pickups) {
       const stack = get<StackValue>(world, e, ItemStack);
       const pick = get<{ partial: boolean }>(world, e, Pickup);
@@ -435,8 +436,12 @@ export const inventoryStep = defineSystem(
       if (left === 0) {
         const d = world.despawn(e);
         if (!d.ok) throw new Error(`og.inventory: ${d.reason}`);
+        gone.add(e);
       }
     }
+    if (gone.size === 0) return;
+    // The list names live entities only: drop pickups despawned when emptied.
+    (r.value as unknown as Record<string, Entity[]>).pickups = r.value.pickups.filter((e) => !gone.has(e));
   },
 );
 
