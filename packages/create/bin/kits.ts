@@ -18,6 +18,7 @@ export interface KitManifest {
   readonly name: string;
   readonly forms: readonly string[];
   readonly views?: readonly string[];
+  readonly mode?: "scene" | "flow";
   readonly summary: string;
   readonly controls: string;
   readonly schemas?: readonly string[];
@@ -52,7 +53,7 @@ export function kitManifest(name: string): KitManifest {
 /** Install white-box source into the connected shell, never evaluate project code here.
  * Authored files and the incremental cook's generated state are restored on failure. */
 export function installKit(options: InstallKitOptions): { ok: true; kind: "kit"; ids: string[]; files: string[]; wired: string[]; cooked: true; entry: string; guidance: string } {
-  const kit = kitManifest(options.name), root = resolve(options.project), source = join(kitsDir(), kit.name);
+  const kit = kitManifest(options.name), isFlow = kit.mode === "flow", root = resolve(options.project), source = join(kitsDir(), kit.name);
   const executable = options.og ?? process.env.OG_KIT_OG ?? process.env.OG_BIN ?? "og";
   const og = executable.includes("/") || executable.includes("\\") ? resolve(executable) : executable;
   function command<T extends object>(args: string[], input?: string) {
@@ -63,7 +64,7 @@ export function installKit(options: InstallKitOptions): { ok: true; kind: "kit";
   const form = (checked.input.create?.form ?? "3d") as Form;
   if (!kit.forms.includes(form)) throw new Error(`kit ${kit.name} supports ${kit.forms.join(", ")}, not ${form}; choose a compatible project form`);
   if (checked.input.entry !== "src/main.ts") throw new Error("kits connect to src/main.ts; this project uses a different entry");
-  if (kit.name !== "interactive-film" && checked.input.flow) throw new Error("clear project.ts's flow before installing a non-film kit");
+  if (!isFlow && checked.input.flow) throw new Error("clear project.ts's flow before installing a scene kit");
   for (const path of ["src/shell-state.ts", "src/shell.tsx"]) if (!existsSync(join(root, path))) throw new Error(`kit needs the connected shell (${path})`);
 
   const projectView = checked.input.create?.view as View | undefined;
@@ -89,7 +90,7 @@ export function installKit(options: InstallKitOptions): { ok: true; kind: "kit";
       else if (e.isFile()) files.set(path, readFileSync(join(dir, e.name)));
     }
   }
-  if (kit.name !== "interactive-film") collect(join(kitsDir(), "_shared"));
+  if (!isFlow) collect(join(kitsDir(), "_shared"));
   if (kit.rigs && view) {
     const rigDir = join(kitsDir(), "_rigs", view);
     if (existsSync(rigDir)) collect(rigDir);
@@ -167,7 +168,7 @@ export function installKit(options: InstallKitOptions): { ok: true; kind: "kit";
     edits.push({ id: "project", path: `/schemas/${schemas.length}`, value: file });
     schemas.push(file);
   }
-  if (kit.name === "interactive-film") {
+  if (isFlow) {
     if (!checked.input.flow) edits.push({ id: "project", path: "/flow", value: {} });
     wire("/flow/source", checked.input.flow?.source, { $ogRef: "base/story/film" });
   } else {
@@ -227,7 +228,7 @@ export function installKit(options: InstallKitOptions): { ok: true; kind: "kit";
     const ids = [...files.keys()].filter(file => file.startsWith("content/") && file.endsWith(".ts"))
       .map(file => `base/${file.slice("content/".length, -3)}`).sort();
     return { ok: true, kind: "kit", ids, files: [...original.keys()].sort(), wired: ["src/main.ts", ...edits.map(edit => `project.ts${edit.path}`)], cooked: true,
-      entry: "src/main.ts", guidance: `${kit.name === "interactive-film" ? "Edit content/story/film.ts and content/segments/; src/main.ts connects the shell." : "Edit src/kit.ts, src/kit-hud.tsx and content/kit/ to own the gameplay."} ${kit.controls}` };
+      entry: "src/main.ts", guidance: `${isFlow ? "Edit content/story/film.ts and content/segments/; src/main.ts connects the shell." : "Edit src/kit.ts, src/kit-hud.tsx and content/kit/ to own the gameplay."} ${kit.controls}` };
   } catch (error) {
     if (!writing) throw error;
     for (const [path, bytes] of original) {
