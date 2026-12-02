@@ -5,7 +5,6 @@ import {
   DamageNumbers,
   InteractionPrompt,
   OverheadBars,
-  Panel,
   RpgBackpack,
   RpgConversation,
   RpgQuestTracker,
@@ -67,9 +66,7 @@ export function renderKitHud(world: World) {
       <OverheadBars bars={state().overheadBars} height={1.65} />
       <DamageNumbers hits={state().hits} />
       <HudDock slot="vitals" class="max-w-pane-sm">
-        <Panel variant="tight" class="@container">
-          <RpgVitals {...state().vitals} name={t("kit.rpg.hero")} />
-        </Panel>
+        <RpgVitals {...state().vitals} name={t("kit.rpg.hero")} />
       </HudDock>
       <HudDock slot="abilities" class="max-w-pane-sm">
         <RpgSkills

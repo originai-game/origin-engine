@@ -1,7 +1,7 @@
 import { og, type World } from "@origingame/engine";
-import { Show, Text, View, packClass, t, useStore } from "@origingame/engine/ui";
+import { Show, Text, View, t, useStore } from "@origingame/engine/ui";
+import { HudDivider, HudLabel, HudPlate } from "@origingame/engine/ui/components";
 import { Button } from "@origingame/engine/ui/controls/button.tsx";
-import { Panel } from "@origingame/engine/ui/controls/panel.tsx";
 import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import { sendShell } from "./shell-state.ts";
 
@@ -44,6 +44,13 @@ function resolveKey(key: string): string {
   return label !== key ? label : key;
 }
 
+function qteToneClass(grade: string): string {
+  if (grade === "perfect") return "text-gold";
+  if (grade === "good") return "text-success";
+  if (grade === "miss") return "text-danger";
+  return "";
+}
+
 function toastToneClass(tone: FilmToastTone): string {
   if (tone === "clue") return "text-gold";
   if (tone === "good") return "text-success";
@@ -59,40 +66,43 @@ export function renderFilmHud(world: World) {
   return (
     <View class="absolute inset-0 pointer-events-none">
       <HudDock slot="film-status" fallbackZone="top-start" class="max-w-pane-sm">
-        <Panel variant="plate" class="scheme-dark" bodyClass="gap-1.5">
+        <HudPlate variant="tactical" accent="start" tone="gold" class="scheme-dark gap-y-1.5">
           <Show when={chapterText() !== ""}>
-            <Text class="text-sm font-semibold leading-snug text-fg">{chapterText()}</Text>
+            <Text class="text-base font-semibold leading-snug text-fg">{chapterText()}</Text>
           </Show>
-          <View class="flex-row flex-wrap items-center gap-2">
-            <Text class={`text-xs font-semibold ${packClass("Chip", "frame")}`}>
+          <View class="flex-row flex-wrap items-center gap-x-2.5 gap-y-1">
+            <HudLabel class="text-fg tabular-nums">
               {t("film.hud.trust", { value: hud().trust })}
-            </Text>
-            <Text class={`text-xs font-semibold ${packClass("Chip", "frame")}`}>
+            </HudLabel>
+            <HudDivider />
+            <HudLabel class={hud().clue ? "text-gold" : ""}>
               {hud().clue ? t("film.hud.clue.found") : t("film.hud.clue.missing")}
-            </Text>
+            </HudLabel>
             <Show when={hud().steady}>
-              <Text class={`text-xs font-semibold ${packClass("Chip", "frame")}`}>
+              <HudDivider />
+              <HudLabel class="text-success">
                 {t("film.hud.steady")}
-              </Text>
+              </HudLabel>
             </Show>
             <Show when={hud().qteGrade !== ""}>
-              <Text class={`text-xs font-bold uppercase tracking-wide ${packClass("Chip", "frame")}`}>
+              <HudDivider />
+              <HudLabel class={qteToneClass(hud().qteGrade)}>
                 {qteLabel(hud().qteGrade)}
-              </Text>
+              </HudLabel>
             </Show>
           </View>
-        </Panel>
+        </HudPlate>
       </HudDock>
       <Show when={toastTitle() !== ""}>
         <HudDock slot="film-feedback" fallbackZone="top-center" class="max-w-pane-xs">
-          <Panel variant="tight" class="scheme-dark" bodyClass="gap-0.5 items-center">
-            <Text class={`text-xs font-bold uppercase tracking-wide text-center ${toastToneClass(hud().toastTone)}`}>
+          <HudPlate variant="minimal" side="center" class="scheme-dark gap-y-0.5 items-center">
+            <Text class={`text-sm font-bold uppercase tracking-label text-center ${toastToneClass(hud().toastTone)}`}>
               {toastTitle()}
             </Text>
             <Show when={toastDetail() !== ""}>
               <Text class="text-xs text-fg-muted text-center">{toastDetail()}</Text>
             </Show>
-          </Panel>
+          </HudPlate>
         </HudDock>
       </Show>
       <HudDock slot="film-branches" fallbackZone="top-end" order={-5}>

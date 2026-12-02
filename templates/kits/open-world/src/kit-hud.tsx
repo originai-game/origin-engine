@@ -1,5 +1,5 @@
 import type { World } from "@origingame/engine";
-import { useStore, For, Show, Text, View, t } from "@origingame/engine/ui";
+import { useStore, For, Show, View, t } from "@origingame/engine/ui";
 import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import {
   Badge,
@@ -7,9 +7,10 @@ import {
   Compass,
   DamageNumbers,
   HitFeedback,
+  HudLabel,
+  HudPlate,
   InteractionPrompt,
   OverheadBars,
-  Panel,
   RpgLootFeed,
   RpgQuestTracker,
   ShooterAbilities,
@@ -104,11 +105,11 @@ export function renderKitHud(world: World) {
       </Show>
       <DamageNumbers hits={state().hits} />
       <HudDock slot="vitals" class="max-w-pane-sm">
-        <Panel variant="tight" class="w-full" bodyClass="gap-1.5">
+        <HudPlate variant="tactical" accent="start" class="w-full gap-y-1.5">
           <View class="flex-row items-center justify-between gap-2">
-            <Text class="text-xs font-bold uppercase tracking-wide text-fg">
+            <HudLabel class="text-fg">
               {t("kit.openworld.hero")}
-            </Text>
+            </HudLabel>
             <Show when={state().vitals.buffs.length > 0}>
               <View class="flex-row flex-wrap items-center justify-end gap-1">
                 <For each={state().vitals.buffs} key={(b) => b.id}>
@@ -141,7 +142,7 @@ export function renderKitHud(world: World) {
             showValue
             valueInside
           />
-        </Panel>
+        </HudPlate>
       </HudDock>
       <HudDock slot="abilities" class="max-w-pane-sm">
         <ShooterAbilities

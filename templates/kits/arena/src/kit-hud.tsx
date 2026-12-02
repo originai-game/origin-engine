@@ -1,13 +1,14 @@
 import type { World } from "@origingame/engine";
-import { useStore, Show, View, Text, t } from "@origingame/engine/ui";
+import { useStore, Show, View, t } from "@origingame/engine/ui";
 import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import {
   AbilityBar,
   BannerQueue,
   Combo,
   DamageNumbers,
+  HudCounter,
+  HudPlate,
   OverheadBars,
-  Panel,
   StatBar,
   StatusGrid,
 } from "@origingame/engine/ui/components";
@@ -22,8 +23,8 @@ export function renderKitHud(world: World) {
       <OverheadBars bars={state().enemyBars} height={0} />
       <DamageNumbers hits={state().hits} />
       <HudDock slot="status" fallbackZone="top-start" class="max-w-pane-md gap-2">
-        <Panel variant="tight" bodyClass="flex-row items-center gap-2">
-          <Text class="text-sm font-semibold text-fg whitespace-nowrap tabular-nums">
+        <HudPlate variant="ribbon" accent="start">
+          <HudCounter class="text-lg">
             {t("kit.arena.banner", {
               wave: state().wave,
               waves: state().waves,
@@ -31,8 +32,8 @@ export function renderKitHud(world: World) {
               left: state().left,
               score: state().score,
             })}
-          </Text>
-        </Panel>
+          </HudCounter>
+        </HudPlate>
         <Show when={state().buffs.length > 0}>
           <StatusGrid
             buffs={state().buffs.map((b) => ({
@@ -69,16 +70,14 @@ export function renderKitHud(world: World) {
         />
       </HudDock>
       <HudDock slot="vitals" fallbackZone="bottom-start" class="w-full max-w-pane-xs">
-        <Panel variant="tight" class="w-full">
-          <StatBar
-            value={state().health}
-            max={state().healthMax}
-            kind="health"
-            icon="heart"
-            showValue={true}
-            bare={true}
-          />
-        </Panel>
+        <StatBar
+          class="w-full"
+          value={state().health}
+          max={state().healthMax}
+          kind="health"
+          icon="heart"
+          showValue={true}
+        />
       </HudDock>
       <HudDock slot="abilities" fallbackZone="bottom-center" class="max-w-pane-sm pointer-events-auto">
         <AbilityBar

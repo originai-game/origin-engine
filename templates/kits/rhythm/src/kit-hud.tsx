@@ -1,9 +1,8 @@
 import type { World } from "@origingame/engine";
-import { For, Show, Text, View, t, useStore, useViewport } from "@origingame/engine/ui";
+import { For, Show, Text, View, packClass, t, useStore, useViewport } from "@origingame/engine/ui";
 import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import {
   Button,
-  Panel,
   RhythmChain,
   RhythmGauge,
   RhythmJudgement,
@@ -150,11 +149,7 @@ export function RhythmHud(props: { world: World; state: () => RhythmPresentation
       </HudDock>
 
       <HudDock slot="lanes" fallbackZone="bottom-center" class="w-full max-w-pane-sm pointer-events-auto">
-        <Panel
-          variant="tight"
-          class="w-full"
-          bodyClass="flex-row items-center justify-center gap-2"
-        >
+        <View class={`${packClass("Hud", "tray")} w-full items-center justify-center`}>
           <For each={s().lanes} key={(lane) => lane.id}>
             {(lane) => (
               <View
@@ -177,7 +172,7 @@ export function RhythmHud(props: { world: World; state: () => RhythmPresentation
               </View>
             )}
           </For>
-        </Panel>
+        </View>
       </HudDock>
 
       <HudDock slot="chain" fallbackZone="bottom-end" class="max-w-pane-xs">

@@ -1,15 +1,17 @@
 import type { World } from "@origingame/engine";
-import { Show, Text, View, formatCompact, t, useStore, useViewport } from "@origingame/engine/ui";
+import { Show, Text, View, formatCompact, packClass, t, useStore, useViewport } from "@origingame/engine/ui";
 import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import {
   Button,
   DamageNumbers,
+  HudPlate,
   IdleGenerators,
   IdleOffline,
   IdlePrestige,
   IdlePurchases,
   IdleResources,
-  Panel,
+  Tab,
+  Tabs,
 } from "@origingame/engine/ui/components";
 import { HudMeter } from "./kit-hud-layout.tsx";
 import { idleHud, sendIdleUi, type IdlePresentation } from "./hud-state.ts";
@@ -151,41 +153,29 @@ export function IdleHud(props: { world: World; state: () => IdlePresentation; cl
     const active = () => (!includeLiveTab && s().activeTab === "live" ? "generators" : s().activeTab);
     return (
       <View class="flex-col w-full h-full min-h-0 gap-1.5">
-        <View class="flex-row items-center w-full gap-1 p-1 bg-tile rounded-panel inset-ring-hairline inset-ring-border">
-          <Show when={includeLiveTab}>
-            <Button
-              size="sm"
-              variant={active() === "live" ? "primary" : "neutral"}
-              class="flex-1 min-w-0"
-              onPress={() => sendIdleUi(props.world, "tab", "live")}
-            >
-              <Text class="text-xs font-semibold truncate">{t("kit.idle.tab.live")}</Text>
-            </Button>
-          </Show>
-          <Button
-            size="sm"
-            variant={active() === "generators" ? "primary" : "neutral"}
+        <View class="flex-row items-center w-full gap-1">
+          <Tabs
+            variant="enclosed"
             class="flex-1 min-w-0"
-            onPress={() => sendIdleUi(props.world, "tab", "generators")}
+            label={t("kit.idle.workshop")}
+            value={active()}
+            onValueChange={(tab) => sendIdleUi(props.world, "tab", tab)}
           >
-            <Text class="text-xs font-semibold truncate">{t("kit.idle.tab.generators")}</Text>
-          </Button>
-          <Button
-            size="sm"
-            variant={active() === "upgrades" ? "primary" : "neutral"}
-            class="flex-1 min-w-0"
-            onPress={() => sendIdleUi(props.world, "tab", "upgrades")}
-          >
-            <Text class="text-xs font-semibold truncate">{t("kit.idle.tab.upgrades")}</Text>
-          </Button>
-          <Button
-            size="sm"
-            variant={active() === "prestige" ? "primary" : s().prestigeReady ? "warning" : "neutral"}
-            class="flex-1 min-w-0"
-            onPress={() => sendIdleUi(props.world, "tab", "prestige")}
-          >
-            <Text class="text-xs font-semibold truncate">{t("kit.idle.tab.prestige")}</Text>
-          </Button>
+            <Show when={includeLiveTab}>
+              <Tab value="live">
+                <Text>{t("kit.idle.tab.live")}</Text>
+              </Tab>
+            </Show>
+            <Tab value="generators">
+              <Text>{t("kit.idle.tab.generators")}</Text>
+            </Tab>
+            <Tab value="upgrades">
+              <Text>{t("kit.idle.tab.upgrades")}</Text>
+            </Tab>
+            <Tab value="prestige">
+              <Text class={s().prestigeReady && active() !== "prestige" ? "text-warn" : ""}>{t("kit.idle.tab.prestige")}</Text>
+            </Tab>
+          </Tabs>
           <Show when={includeLiveTab}>
             <Button
               size="sm"
@@ -265,10 +255,12 @@ export function IdleHud(props: { world: World; state: () => IdlePresentation; cl
       <DamageNumbers hits={s().hits} />
 
       <HudDock slot="resources" fallbackZone="top-start" class="w-full max-w-pane-xs pointer-events-auto">
-        <Panel variant="tight" class="w-full" bodyClass="gap-1.5">
+        <View class="w-full flex-col gap-y-1.5">
           <IdleResources currencies={currencies()} />
-          <HudMeter label={meterLabel()} value={meterValue()} max={meterMax()} />
-        </Panel>
+          <HudPlate variant="tactical" compact accent={s().prestigeReady ? "start" : "none"} tone="gold" class="w-full">
+            <HudMeter label={meterLabel()} value={meterValue()} max={meterMax()} />
+          </HudPlate>
+        </View>
       </HudDock>
 
       <Show when={!isPhone()}>
@@ -331,7 +323,7 @@ export function IdleHud(props: { world: World; state: () => IdlePresentation; cl
       </Show>
 
       <HudDock slot="actions" fallbackZone="bottom-center" class="pointer-events-auto">
-        <Panel variant="tight" bodyClass="flex-row items-center gap-2">
+        <View class={`${packClass("Hud", "tray")} items-center`}>
           <Button
             size="md"
             variant="primary"
@@ -362,7 +354,7 @@ export function IdleHud(props: { world: World; state: () => IdlePresentation; cl
               <Text class="text-sm font-bold">{t("kit.idle.workshop")}</Text>
             </Button>
           </Show>
-        </Panel>
+        </View>
       </HudDock>
     </View>
   );

@@ -1,13 +1,15 @@
 import type { World } from "@origingame/engine";
-import { Show, Text, View, t, useStore } from "@origingame/engine/ui";
+import { Show, View, t, useStore } from "@origingame/engine/ui";
 import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import {
   AbilityBar,
   Combo,
   DamageNumbers,
   HitFeedback,
+  HudCounter,
   HudEffect,
-  Panel,
+  HudLabel,
+  HudPlate,
   ProgressBar,
   StatBar,
 } from "@origingame/engine/ui/components";
@@ -23,7 +25,7 @@ export function renderKitHud(world: World) {
       <DamageNumbers hits={state().hits} />
 
       <HudDock slot="vitals" fallbackZone="top-start" class="w-full max-w-pane-xs">
-        <Panel variant="tight" class="w-full" bodyClass="gap-1.5">
+        <HudPlate variant="tactical" accent="start" class="w-full gap-y-1.5">
           <StatBar
             value={state().health}
             max={state().healthMax}
@@ -48,7 +50,7 @@ export function renderKitHud(world: World) {
               label={state().magnetLabel}
             />
           </Show>
-        </Panel>
+        </HudPlate>
       </HudDock>
 
       <HudDock slot="banner" fallbackZone="top-center" class="w-full max-w-pane-sm">
@@ -65,19 +67,19 @@ export function renderKitHud(world: World) {
       </HudDock>
 
       <HudDock slot="combo" fallbackZone="top-end" class="max-w-pane-xs gap-1.5 items-end">
-        <Panel variant="tight" class="items-end" bodyClass="gap-0.5 items-end">
-          <Text class="text-sm font-semibold tabular-nums text-fg">
+        <HudPlate variant="tactical" accent="end" class="items-end gap-y-0.5">
+          <HudCounter class="text-2xl">
             {t("kit.runner.score", { score: state().score })}
-          </Text>
-          <Text class="text-xs tabular-nums text-fg-muted">
+          </HudCounter>
+          <HudLabel class="text-gold">
             {t("kit.runner.coins", { coins: state().coins })}
-          </Text>
+          </HudLabel>
           <Show when={state().bestScore > 0}>
-            <Text class="text-xs tabular-nums text-fg-muted">
+            <HudLabel>
               {t("kit.runner.best", { score: state().bestScore })}
-            </Text>
+            </HudLabel>
           </Show>
-        </Panel>
+        </HudPlate>
         <Combo
           count={state().comboCount}
           multiplier={state().comboCount >= 3 ? 2 : 1}

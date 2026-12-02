@@ -4,7 +4,8 @@ import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import {
   Combo,
   DamageNumbers,
-  Panel,
+  HudLabel,
+  HudPlate,
   PuzzleBoosters,
   PuzzleGoals,
 } from "@origingame/engine/ui/components";
@@ -66,11 +67,11 @@ export function PuzzleHud(props: {
 
       <Show when={s().bestScore > 0}>
         <HudDock slot="best" fallbackZone="bottom-start" class="max-w-pane-xs">
-          <Panel variant="tight" class="w-auto">
-            <Text class="text-xs font-semibold tabular-nums text-fg-muted whitespace-nowrap">
+          <HudPlate variant="ribbon" compact>
+            <HudLabel class="tabular-nums">
               {t("kit.puzzle.best", { best: formatNumber(s().bestScore) })}
-            </Text>
-          </Panel>
+            </HudLabel>
+          </HudPlate>
         </HudDock>
       </Show>
 
@@ -114,11 +115,11 @@ export function PuzzleHud(props: {
 
       <Show when={s().shuffled || s().armedBooster === "hammer"}>
         <HudDock slot="banner" fallbackZone="floating" class="items-center justify-center">
-          <Panel variant="tight" class="w-auto items-center">
-            <Text class="text-sm font-bold text-fg whitespace-nowrap" role="status">
+          <HudPlate variant="minimal" side="center" class="items-center">
+            <Text class="text-lg font-bold text-fg whitespace-nowrap" role="status">
               {s().shuffled ? t("kit.puzzle.shuffled") : t("kit.puzzle.armedHammer")}
             </Text>
-          </Panel>
+          </HudPlate>
         </HudDock>
       </Show>
 

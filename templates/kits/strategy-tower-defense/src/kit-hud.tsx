@@ -4,8 +4,9 @@ import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import {
   Button,
   DamageNumbers,
+  HudLabel,
+  HudPlate,
   OverheadBars,
-  Panel,
   StrategyClock,
   StrategyCommands,
   StrategyResources,
@@ -145,10 +146,10 @@ export function StrategyTdHud(props: { world: World; state: () => TdPresentation
           class="w-pane-xs max-w-full"
         >
           <View class="w-full flex-col gap-y-1.5">
-            <View class="w-full flex-row items-center justify-between gap-x-1.5 px-2.5 py-1.5 bg-surface rounded-control ring ring-rim">
-              <Text class="text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap">
+            <HudPlate variant="tactical" compact row class="w-full justify-between gap-x-1.5">
+              <HudLabel>
                 {t("kit.td.target.label")}
-              </Text>
+              </HudLabel>
               <View class="flex-row items-center gap-x-1">
                 {TARGET_OPTIONS.map((opt) => (
                   <Button
@@ -162,7 +163,7 @@ export function StrategyTdHud(props: { world: World; state: () => TdPresentation
                   </Button>
                 ))}
               </View>
-            </View>
+            </HudPlate>
             <StrategyTower
               name={s().selectedTower ? t(s().selectedTower!.nameKey) : ""}
               icon={s().selectedTower?.glyph ?? "sword"}
@@ -209,9 +210,9 @@ export function StrategyTdHud(props: { world: World; state: () => TdPresentation
 
       <HudDock slot="commands" fallbackZone="bottom-end" class="w-pane-xs max-w-full">
         <View class="w-full flex-col items-end gap-y-1">
-          <Panel variant="tight" class="w-fit">
-            <Text class="text-caption font-semibold text-fg whitespace-nowrap">{padLabel()}</Text>
-          </Panel>
+          <HudPlate variant="ribbon" compact>
+            <HudLabel class="text-fg">{padLabel()}</HudLabel>
+          </HudPlate>
           <StrategyCommands
             class="w-full"
             focused={s().focusedCommand}

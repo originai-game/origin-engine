@@ -5,8 +5,10 @@ import {
   Combo,
   DamageNumbers,
   HitFeedback,
+  HudCounter,
+  HudLabel,
+  HudPlate,
   OverheadBars,
-  Panel,
   ShooterAbilities,
   StatBar,
 } from "@origingame/engine/ui/components";
@@ -22,7 +24,7 @@ export function renderKitHud(world: World) {
       <DamageNumbers hits={state().hits} />
 
       <HudDock slot="vitals" class="w-full max-w-pane-xs">
-        <Panel variant="tight" class="w-full" bodyClass="gap-1.5">
+        <HudPlate variant="tactical" accent="start" class="w-full gap-y-1.5">
           <StatBar
             value={state().health}
             max={state().healthMax}
@@ -31,34 +33,34 @@ export function renderKitHud(world: World) {
             showValue={true}
             bare={true}
           />
-          <View class="flex-row flex-wrap items-center justify-between gap-2">
-            <Text class="text-sm font-semibold tabular-nums text-fg">
+          <View class="flex-row flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+            <HudCounter class="text-xl">
               {t("kit.platformer.gems", {
                 gems: state().gems,
                 goal: state().gemGoal,
               })}
-            </Text>
-            <Text class="text-xs text-fg-muted">
+            </HudCounter>
+            <HudLabel class={state().gateOpen ? "text-success" : ""}>
               {state().gateOpen
                 ? t("kit.platformer.gate.open")
                 : t("kit.platformer.gate.locked")}
-            </Text>
+            </HudLabel>
           </View>
           <Show when={state().checkpointLit || state().bestScore > 0}>
-            <View class="flex-row flex-wrap items-center justify-between gap-2">
+            <View class="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
               <Show when={state().checkpointLit}>
-                <Text class="text-xs font-semibold text-success">
+                <HudLabel class="text-success">
                   {t("kit.platformer.checkpoint.active")}
-                </Text>
+                </HudLabel>
               </Show>
               <Show when={state().bestScore > 0}>
-                <Text class="text-xs tabular-nums text-fg-muted">
+                <HudLabel>
                   {t("kit.platformer.best", { score: state().bestScore })}
-                </Text>
+                </HudLabel>
               </Show>
             </View>
           </Show>
-        </Panel>
+        </HudPlate>
       </HudDock>
 
       <HudDock slot="abilities" class="max-w-pane-xs">
@@ -92,14 +94,14 @@ export function renderKitHud(world: World) {
 
       <Show when={state().noticeKey !== ""}>
         <HudDock slot="banner" class="max-w-pane-sm pointer-events-none">
-          <Panel variant="plate" class="items-center">
-            <Text class="text-sm font-semibold text-fg">
+          <HudPlate variant="minimal" side="center" class="items-center">
+            <Text class="text-base font-semibold text-fg text-center">
               {t(state().noticeKey, {
                 gems: state().gems,
                 goal: state().gemGoal,
               })}
             </Text>
-          </Panel>
+          </HudPlate>
         </HudDock>
       </Show>
     </View>

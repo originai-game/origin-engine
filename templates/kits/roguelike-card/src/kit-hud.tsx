@@ -10,6 +10,10 @@ import {
   CardPiles,
   CardReward,
   DamageNumbers,
+  HudCounter,
+  HudDivider,
+  HudLabel,
+  HudPlate,
   Panel,
 } from "@origingame/engine/ui/components";
 import { StatBar } from "@origingame/engine/ui/components/hud/stat-bar.tsx";
@@ -93,13 +97,13 @@ export function renderKitHud(world: World) {
 
       {/* Top-Start: Hero Vitals, Block, Relic & Statuses */}
       <HudDock slot="objectives" class="max-w-5xl">
-        <Panel variant="tight" class="w-full" bodyClass="gap-1">
+        <HudPlate variant="tactical" accent="start" tone="ally" class="w-full gap-y-1">
           <View class="flex-row items-center justify-between gap-2">
             <View class="flex-row items-center gap-1 min-w-0">
               <Icon class="size-icon-sm text-accent shrink-0" name="person" />
-              <Text class="text-caption font-bold whitespace-nowrap truncate">
+              <HudLabel class="text-fg truncate">
                 {t("kit.card.hero.name")}
-              </Text>
+              </HudLabel>
             </View>
             <View class="flex-row items-center gap-1.5 shrink-0">
               <Show when={state().heroBlock > 0}>
@@ -110,9 +114,9 @@ export function renderKitHud(world: World) {
                   </Text>
                 </Badge>
               </Show>
-              <Text class="text-caption font-bold whitespace-nowrap tabular-nums">
+              <HudCounter class="text-xl">
                 {`${state().heroHp}/${state().heroMaxHp}`}
-              </Text>
+              </HudCounter>
             </View>
           </View>
           <StatBar
@@ -135,31 +139,27 @@ export function renderKitHud(world: World) {
               <StatusPills items={state().heroStatuses} />
             </View>
           </Show>
-        </Panel>
+        </HudPlate>
       </HudDock>
 
       {/* Top-Center: Encounter, Turn & Enemy-Turn Beat Banner */}
       <HudDock slot="banner" class="max-w-pane-xs">
-        <Panel variant="plate" class="px-3 py-1" bodyClass="flex-row items-center gap-2">
-          <Text class="text-caption font-bold whitespace-nowrap">
-            {`${t("kit.card.encounter.title")} ${state().encounter}/${state().encounterCount}`}
-          </Text>
-          <Text class="text-caption text-fg-muted whitespace-nowrap">
-            {`${t("kit.card.turn.label")} ${state().turn}`}
-          </Text>
+        <HudPlate variant="ribbon" accent={state().enemyTurn ? "top" : "none"} tone="foe" class="items-baseline gap-x-2">
+          <HudLabel>{t("kit.card.encounter.title")}</HudLabel>
+          <HudCounter class="text-xl">{`${state().encounter}/${state().encounterCount}`}</HudCounter>
+          <HudDivider />
+          <HudLabel>{t("kit.card.turn.label")}</HudLabel>
+          <HudCounter class="text-xl">{`${state().turn}`}</HudCounter>
           <Show when={state().enemyTurn}>
-            <Badge tone="danger" variant="solid" class="px-1.5 py-0.5">
-              <Text class="text-2xs font-bold whitespace-nowrap">
-                {t("kit.card.turn.enemy")}
-              </Text>
-            </Badge>
+            <HudDivider />
+            <HudLabel class="text-danger">{t("kit.card.turn.enemy")}</HudLabel>
           </Show>
-        </Panel>
+        </HudPlate>
       </HudDock>
 
       {/* Top-End: Enemy Vitals, Multi-Enemy Target Picker & Telegraphed Intents */}
       <HudDock slot="minimap" class="max-w-5xl pointer-events-auto">
-        <Panel variant="tight" class="w-full" bodyClass="gap-1.5">
+        <HudPlate variant="tactical" accent="end" tone="foe" class="w-full gap-y-1.5">
           <For each={state().enemies}>
             {(enemy) => (
               <View
@@ -179,9 +179,9 @@ export function renderKitHud(world: World) {
                 <View class="flex-row items-center justify-between gap-2">
                   <View class="flex-row items-center gap-1 min-w-0">
                     <Icon class="size-icon-sm text-danger shrink-0" name="skull" />
-                    <Text class="text-caption font-bold whitespace-nowrap truncate">
+                    <HudLabel class="text-fg truncate">
                       {t(enemy().nameKey)}
-                    </Text>
+                    </HudLabel>
                     <Show when={state().enemies.length > 1 && enemy().targeted}>
                       <Badge tone="accent" variant="solid" class="px-1 py-0">
                         <Text class="text-2xs font-bold whitespace-nowrap">
@@ -199,9 +199,9 @@ export function renderKitHud(world: World) {
                         </Text>
                       </Badge>
                     </Show>
-                    <Text class="text-caption font-bold whitespace-nowrap tabular-nums">
+                    <HudCounter class="text-xl">
                       {enemy().alive ? `${enemy().hp}/${enemy().maxHp}` : t("kit.card.enemy.defeated")}
-                    </Text>
+                    </HudCounter>
                   </View>
                 </View>
                 <Show when={enemy().alive}>
@@ -229,7 +229,7 @@ export function renderKitHud(world: World) {
               </View>
             )}
           </For>
-        </Panel>
+        </HudPlate>
       </HudDock>
 
       {/* Bottom-Start (Desktop / Wide: full CardPiles; PhoneLandscape: compact pile chips balancing the 3-col grid) */}
@@ -240,7 +240,7 @@ export function renderKitHud(world: World) {
           fallbackZone="bottom-start"
           class="pointer-events-auto"
         >
-          <Panel variant="tight" bodyClass="gap-0">
+          <HudPlate variant="tactical" compact>
             <Show
               when={!isPhoneLandscape()}
               fallback={
@@ -289,7 +289,7 @@ export function renderKitHud(world: World) {
                 onOpen={(_, key) => openPileByKey(key)}
               />
             </Show>
-          </Panel>
+          </HudPlate>
         </HudDock>
       </Show>
 
@@ -390,10 +390,10 @@ export function renderKitHud(world: World) {
           fallbackZone="bottom-end"
           class={`pointer-events-auto ${isPhonePortrait() ? "w-full" : ""}`}
         >
-          <Panel
-            variant="tight"
-            class={isPhonePortrait() ? "w-full" : ""}
-            bodyClass={`flex-row items-center gap-2 ${isPhonePortrait() ? "justify-between" : ""}`}
+          <HudPlate
+            variant="tactical"
+            row
+            class={`gap-x-2 ${isPhonePortrait() ? "w-full justify-between" : ""}`}
           >
             <Show when={isPhonePortrait()}>
               <View class="flex-row items-center gap-1">
@@ -434,12 +434,12 @@ export function renderKitHud(world: World) {
               </View>
             </Show>
             <View class="flex-row items-center gap-2">
-              <Badge tone="accent" variant="solid" class="gap-1 px-2 py-1">
-                <Icon class="size-icon-xs" name="bolt" />
-                <Text class="text-caption font-bold whitespace-nowrap tabular-nums">
+              <View class="flex-row items-center gap-x-1">
+                <Icon class="size-icon-sm text-hud-accent-ink" name="bolt" />
+                <HudCounter class="text-2xl text-hud-accent-ink">
                   {`${state().energy}/${state().maxEnergy}`}
-                </Text>
-              </Badge>
+                </HudCounter>
+              </View>
               <Button
                 variant="primary"
                 disabled={state().enemyTurn}
@@ -451,7 +451,7 @@ export function renderKitHud(world: World) {
                 </Text>
               </Button>
             </View>
-          </Panel>
+          </HudPlate>
         </HudDock>
       </Show>
 

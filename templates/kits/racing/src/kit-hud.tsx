@@ -2,7 +2,6 @@ import type { World } from "@origingame/engine";
 import { Show, View, t, useStore } from "@origingame/engine/ui";
 import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import {
-  Panel,
   RacingBanner,
   RacingBonus,
   RacingBoost,
@@ -103,17 +102,16 @@ export function RacingHud(props: { state: () => RacingPresentation; class?: stri
         />
       </HudDock>
       <HudDock slot="boost" fallbackZone="bottom-start" class="w-waypoint max-w-full">
-        <Panel variant="tight" class="w-full">
-          <RacingBoost
-            label={t("kit.racing.boost")}
-            icon={0}
-            key={s().boostKey}
-            value={s().boostValue}
-            max={s().boostMax}
-            cells={s().boostMaxCharges}
-            firing={s().boosting}
-          />
-        </Panel>
+        <RacingBoost
+          class="w-full"
+          label={t("kit.racing.boost")}
+          icon={0}
+          key={s().boostKey}
+          value={s().boostValue}
+          max={s().boostMax}
+          cells={s().boostMaxCharges}
+          firing={s().boosting}
+        />
       </HudDock>
       <HudDock slot="telemetry" fallbackZone="bottom-end" class="w-tile data-compact:w-card">
         <RacingTelemetry
