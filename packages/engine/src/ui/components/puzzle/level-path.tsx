@@ -32,7 +32,7 @@ export interface PuzzleLevelPathProps {
  */
 export function PuzzleLevelPath(props: PuzzleLevelPathProps) {
   return (
-    <View class={`@container/level-path-body @Layout.fill w-full max-w-full gap-2 ${packClass("Plate", "frame")} ${props.class ?? ""}`} label={t("puzzle.path.name")}>
+    <View class={`@container/level-path-body @Layout.fill w-full max-w-full gap-2 ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={t("puzzle.path.name")}>
       <Show when={(props.levels ?? []).length && (props.chapters ?? []).length} fallback={
           <View class={`@Layout.fill justify-center items-center p-6 gap-2`} role="status">
             <Text class={`text-base leading-4.5 text-fg text-center bg-tile py-2 px-3`}>

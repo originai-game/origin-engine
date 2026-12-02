@@ -1,6 +1,7 @@
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import { HudTimer } from "../hud/hud-timer";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudCounter, HudDivider, HudLabel, HudPlate } from "../hud/hud-plate";
 import "./racing.en.strings.ts";
 
 export interface RacingLapHudProps {
@@ -39,101 +40,106 @@ export interface RacingLapHudProps {
   warnAt?: number;
 }
 
+const CAPTION = `@Layout.text text-2xs leading-tight font-bold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/lap-hud-body:tracking-normal`;
+
 /**
- * The race's place and clock at the top left: the place large and slanted
- * over the field's size, the lap on a lit plate and the places gained
- * beside it; under them the lap time running, the last and best laps and
- * the split delta on a green or red tag. Every figure and time comes from
- * the game, formatted; read only.
+ * The race's place and clock at the top left: the place huge and slanted
+ * over a small field size on a glass plate lit down its start (HudPlate
+ * tactical), the lap and the lap time running beside it and the places
+ * gained under them; below, a compact plate with the last and best laps
+ * and the split delta on a green or red tag. Every figure and time comes
+ * from the game, formatted; read only.
  */
 export function RacingLapHud(props: RacingLapHudProps) {
   const slot = useDockedHudSlot();
   return (
-    <View class={`@container/lap-hud-body group/lap-hud @Layout.content flex-col gap-y-4.5 w-full max-w-pane-xs text-fg data-compact:gap-y-2 ${props.class ?? ""}`} label={t("racing.lap.name")} data-compact={slot?.().compact}>
-      {/* Head */}
-      <View class="flex-row items-center gap-x-md @Layout.text">
+    <View class={`@container/lap-hud-body group/lap-hud @Layout.content flex-col items-start gap-y-1.5 w-full max-w-pane-xs text-fg data-compact:gap-y-1 ${props.class ?? ""}`} label={t("racing.lap.name")} data-compact={slot?.().compact}>
+      {/* Head: the place, then the lap and the lap time. */}
+      <HudPlate variant="tactical" accent="start" row class="items-center gap-x-3 max-w-full">
         <Show when={props.racers > 0}>
           <View
-            class={`@Layout.content flex-row items-baseline px-3 py-1 ${packClass("Plate", "frame", "tight")}`}
+            class="@Layout.content flex-row items-baseline gap-x-0.5"
             role="group"
             label={props.position > 0 ? t("racing.lap.positionValue", { position: props.position, racers: props.racers }) : t("racing.lap.position")}
           >
-            <Text class="text-5xl leading-flat italic font-bold tabular-nums whitespace-nowrap text-fg @max-reflow/lap-hud-body:text-4xl group-data-compact/lap-hud:text-4xl">
+            <HudCounter class="pe-1 text-8xl italic @max-reflow/lap-hud-body:text-5xl group-data-compact/lap-hud:text-5xl">
               {props.position > 0 ? formatNumber(props.position) : t("racing.lap.pending")}
-            </Text>
-            <Text class="text-2xl leading-flat italic font-bold whitespace-nowrap text-fg-muted @max-reflow/lap-hud-body:text-lg">{t("racing.lap.of", { total: props.racers })}</Text>
+            </HudCounter>
+            <Text class="font-display text-xl leading-none italic font-bold tabular-nums whitespace-nowrap text-fg-muted text-shadow-tag @max-reflow/lap-hud-body:text-base">{t("racing.lap.of", { total: props.racers })}</Text>
           </View>
+          <HudDivider />
         </Show>
-        <View class="flex @Layout.text flex-col items-start gap-y-sm pb-1">
+        <View class="@Layout.text flex-col items-start gap-y-1">
           <Show when={props.laps > 0 || props.lap > 0}>
             <View
-              class={`group/lap @Layout.content flex-row items-baseline gap-x-2 ${packClass("Plate", "frame", "tight")}`}
+              class="group/lap @Layout.content flex-row items-baseline gap-x-1.5"
               role="group"
               label={props.laps > 0 && props.lap > 0 ? t("racing.lap.lapValue", { lap: props.lap, laps: props.laps }) : t("racing.lap.lap")}
               data-final={props.finalLap}
             >
-              <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted group-data-final/lap:text-hud-accent-ink`}>
+              <HudLabel class="group-data-final/lap:text-hud-accent-ink">
                 {props.finalLap ? t("racing.lap.finalLap") : t("racing.lap.lap")}
-              </Text>
-              <Text class={`text-reading font-bold tabular-nums whitespace-nowrap`}>{props.lap > 0 ? formatNumber(props.lap) : t("racing.lap.pending")}</Text>
+              </HudLabel>
+              <Text class="font-display text-xl leading-none font-bold italic tabular-nums whitespace-nowrap text-fg group-data-final/lap:text-hud-accent-ink">{props.lap > 0 ? formatNumber(props.lap) : t("racing.lap.pending")}</Text>
               <Show when={props.laps > 0}>
-                <Text class={`text-caption font-bold tabular-nums whitespace-nowrap text-fg-muted`}>{t("racing.lap.ofSpaced", { total: props.laps })}</Text>
+                <Text class="text-caption font-bold tabular-nums whitespace-nowrap text-fg-muted">{t("racing.lap.ofSpaced", { total: props.laps })}</Text>
               </Show>
             </View>
           </Show>
+          <View class="flex-row items-baseline gap-x-1.5 @Layout.text" role="group" label={t("racing.lap.current")}>
+            <Text class="font-display text-title leading-none font-bold tabular-nums whitespace-nowrap text-fg">{props.current !== "" ? props.current : t("racing.lap.none")}</Text>
+          </View>
           <Show when={props.gained !== 0}>
-            <View class={`group/gained flex-row items-center gap-x-1.25 max-w-full @Layout.text ${packClass("Plate", "frame", "tag")}`} data-trend-down={props.gained < 0}>
+            <View class="group/gained flex-row items-center gap-x-1.25 max-w-full @Layout.text" data-trend-down={props.gained < 0}>
               <View
                 class={`@Layout.content size-dot-lg -rotate-45 border-l-regular border-b-regular border-hud-accent group-data-trend-down/gained:rotate-45 group-data-trend-down/gained:border-t-regular group-data-trend-down/gained:border-r-regular group-data-trend-down/gained:border-l-0 group-data-trend-down/gained:border-b-0 group-data-trend-down/gained:border-foe`}
               />
-              <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-hud-accent-ink group-data-trend-down/gained:text-foe-ink @max-reflow/lap-hud-body:tracking-normal`}>
+              <Text class={`@Layout.text text-2xs font-bold tracking-label uppercase whitespace-nowrap overflow-hidden text-hud-accent-ink group-data-trend-down/gained:text-foe-ink @max-reflow/lap-hud-body:tracking-normal`}>
                 {props.gained > 0 ? t("racing.lap.up", { n: props.gained }) : t("racing.lap.down", { n: -props.gained })}
               </Text>
             </View>
           </Show>
         </View>
-      </View>
-      {/* Times: on a plate, so the rows and times read over a bright scene in every pack. */}
-      <View class={`flex-col gap-y-1 @max-reflow/lap-hud-body:gap-y-0.5 ${packClass("Plate", "frame")}`} role="list" label={t("racing.lap.times")}>
-        <View class="flex-row items-baseline justify-between gap-x-2 @Layout.text" role="listitem">
-          <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/lap-hud-body:tracking-normal`}>{t("racing.lap.current")}</Text>
-          <Text class={`text-title leading-flat font-bold tabular-nums whitespace-nowrap text-fg`}>{props.current !== "" ? props.current : t("racing.lap.none")}</Text>
-        </View>
-        <View class="group/lastrow flex-row items-baseline justify-between gap-x-2 @Layout.text" role="listitem">
-          <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/lap-hud-body:tracking-normal`}>{t("racing.lap.last")}</Text>
-          <View class="flex-row items-baseline gap-x-1.5">
-            <Show when={props.freshBest}>
-              {/* A tag in the best lap's own colour (the fixed dark well and the violet ink): the pack's neutral chip does not dress it. */}
-              <Text class={`@Layout.content py-0 px-1.25 text-xs font-semibold tracking-label uppercase whitespace-nowrap text-epic bg-well rounded-control`}>{t("racing.lap.newBest")}</Text>
-            </Show>
-            <Text class={`text-base font-bold tabular-nums whitespace-nowrap text-fg-muted`}>{props.last !== "" ? props.last : t("racing.lap.none")}</Text>
+      </HudPlate>
+      {/* Times: a compact plate, so the rows read over a bright scene in every pack. */}
+      <HudPlate variant="tactical" compact class="gap-y-0.5 w-6xl max-w-full">
+        <View class="flex-col gap-y-0.5 w-full" role="list" label={t("racing.lap.times")}>
+          <View class="group/lastrow flex-row items-baseline justify-between gap-x-2 @Layout.text" role="listitem">
+            <Text class={CAPTION}>{t("racing.lap.last")}</Text>
+            <View class="flex-row items-baseline gap-x-1.5">
+              <Show when={props.freshBest}>
+                {/* A tag in the best lap's own colour (the fixed dark well and the violet ink): the pack's neutral chip does not dress it. */}
+                <Text class={`@Layout.content py-0 px-1.25 text-2xs font-bold tracking-label uppercase whitespace-nowrap text-epic bg-well rounded-control`}>{t("racing.lap.newBest")}</Text>
+              </Show>
+              <Text class={`text-sm font-bold tabular-nums whitespace-nowrap text-fg`}>{props.last !== "" ? props.last : t("racing.lap.none")}</Text>
+            </View>
           </View>
-        </View>
-        <View class="flex-row items-baseline justify-between gap-x-2 @Layout.text" role="listitem">
-          <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/lap-hud-body:tracking-normal`}>{t("racing.lap.best")}</Text>
-          <Text class={`@Layout.content py-0 px-1.5 text-base font-bold tabular-nums whitespace-nowrap text-epic bg-well rounded-control`}>{props.best !== "" ? props.best : t("racing.lap.none")}</Text>
-        </View>
-        <Show when={props.split !== ""}>
-          <View
-            class="flex-row items-baseline justify-between gap-x-2 @Layout.text"
-            role="listitem"
-            label={
-              (props.splitState ?? "even") === "ahead"
-                ? t("racing.lap.splitAhead", { sector: props.sector, delta: props.split })
-                : (props.splitState ?? "even") === "behind"
-                  ? t("racing.lap.splitBehind", { sector: props.sector, delta: props.split })
-                  : t("racing.lap.splitEven", { sector: props.sector, delta: props.split })
-            }
-          >
-            <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/lap-hud-body:tracking-normal`}>{props.sector !== "" ? props.sector : t("racing.lap.split")}</Text>
-            <Text
-              class={`@Layout.content text-reading font-bold tabular-nums whitespace-nowrap ${(props.splitState ?? "even") === "ahead" ? packClass("Chip", "frame", "success") : (props.splitState ?? "even") === "behind" ? packClass("Chip", "frame", "danger") : packClass("Chip", "frame")}`}
+          <View class="flex-row items-baseline justify-between gap-x-2 @Layout.text" role="listitem">
+            <Text class={CAPTION}>{t("racing.lap.best")}</Text>
+            <Text class={`@Layout.content py-0 px-1.5 text-sm font-bold tabular-nums whitespace-nowrap text-epic bg-well rounded-control`}>{props.best !== "" ? props.best : t("racing.lap.none")}</Text>
+          </View>
+          <Show when={props.split !== ""}>
+            <View
+              class="flex-row items-baseline justify-between gap-x-2 @Layout.text"
+              role="listitem"
+              label={
+                (props.splitState ?? "even") === "ahead"
+                  ? t("racing.lap.splitAhead", { sector: props.sector, delta: props.split })
+                  : (props.splitState ?? "even") === "behind"
+                    ? t("racing.lap.splitBehind", { sector: props.sector, delta: props.split })
+                    : t("racing.lap.splitEven", { sector: props.sector, delta: props.split })
+              }
             >
-              {props.split}
-            </Text>
-          </View>
-        </Show>
-      </View>
+              <Text class={CAPTION}>{props.sector !== "" ? props.sector : t("racing.lap.split")}</Text>
+              <Text
+                class={`@Layout.content text-sm font-bold tabular-nums whitespace-nowrap ${(props.splitState ?? "even") === "ahead" ? packClass("Chip", "frame", "success") : (props.splitState ?? "even") === "behind" ? packClass("Chip", "frame", "danger") : packClass("Chip", "frame")}`}
+              >
+                {props.split}
+              </Text>
+            </View>
+          </Show>
+        </View>
+      </HudPlate>
       <Show when={(props.timeLeft ?? -1) >= 0}>
         <View class="self-start">
           <HudTimer seconds={props.timeLeft ?? 0} total={props.timeTotal} countdown warnAt={props.warnAt ?? 10} paused={false} label={t("racing.lap.timeLeft")} />

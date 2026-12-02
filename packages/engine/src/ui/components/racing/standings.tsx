@@ -2,6 +2,7 @@ import { For, Scroll, Show, Text, View, formatNumber, packClass, t } from "@orig
 import { Badge } from "../../controls/badge";
 import "./racing.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudLabel, HudPlate } from "../hud/hud-plate";
 
 export interface RacingStandingsProps {
   class?: string;
@@ -38,19 +39,19 @@ export function RacingStandings(props: RacingStandingsProps) {
   };
   return (
     <View
-      class={`@container/standings-body @Layout.pane group/standings flex-col w-full max-w-pane-xs max-h-full text-fg ${props.class ?? ""}`}
+      class={`@container/standings-body @Layout.pane group/standings flex-col w-6xl max-w-full max-h-full text-fg ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       label={name()}
     >
       <Show when={rows().length} fallback={
-        <Text class={`py-1 px-2 text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted ${packClass("Plate", "frame", "tight")}`} role="status">{t("racing.standings.empty")}</Text>
+        <HudPlate variant="ribbon" compact role="status"><HudLabel>{t("racing.standings.empty")}</HudLabel></HudPlate>
       }>
         <Scroll class="w-full mask-scroll-y">
-          <View class="flex-col w-full gap-y-1 @max-reflow/standings-body:gap-y-0.5 group-data-compact/standings:gap-y-0.5" role="list" label={name()}>
+          <View class="flex-col w-full gap-y-0.5" role="list" label={name()}>
             <For each={rows()} key={(r) => r.id}>
               {(r, i) => (
                 <View
-                  class={`group/srow flex-row flex-wrap items-center gap-x-2 w-full @Layout.text pe-md rounded-card overflow-hidden data-off:hidden @max-reflow/standings-body:gap-x-1.5 ${r().player ? "bg-accent text-accent-fg" : packClass("Row", "frame")}`}
+                  class={`group/srow flex-row flex-wrap items-center gap-x-2 w-full @Layout.text pe-2.5 rounded-control overflow-hidden data-off:hidden data-retired:opacity-muted @max-reflow/standings-body:gap-x-1.5 ${r().player ? "bg-linear-to-r from-hud-accent to-hud-accent/70 text-hud-accent-fg shadow-glow-sm shadow-hud-accent" : packClass("Row", "frame")}`}
                   role="listitem"
                   label={r().name}
                   current={r().player}
@@ -58,14 +59,14 @@ export function RacingStandings(props: RacingStandingsProps) {
                   data-player={r().player}
                   data-retired={r().state === "retired"}
                 >
-                  <Text class={`@Layout.content min-w-icon-lg py-0.5 leading-tight text-center text-reading font-bold tabular-nums whitespace-nowrap text-fg bg-surface group-data-player/srow:bg-surface-raised @max-reflow/standings-body:text-caption`}>
+                  <Text class={`@Layout.content min-w-icon-lg py-0.5 leading-tight text-center font-display text-reading font-bold italic tabular-nums whitespace-nowrap text-fg bg-plate-hi group-data-player/srow:bg-well group-data-player/srow:text-fg @max-reflow/standings-body:text-caption`}>
                     {formatNumber(r().position)}
                   </Text>
                   <View
                     class={`@Layout.content w-indicator h-icon bg-sheen @max-reflow/standings-body:h-icon-xs group-data-retired/srow:grayscale`}
                     style={{ backgroundColor: r().color || undefined }}
                   />
-                  <Text class={`@Layout.fill text-reading font-semibold whitespace-nowrap overflow-hidden text-fg group-data-retired/srow:text-fg-muted group-data-player/srow:text-accent-fg @max-reflow/standings-body:text-caption`}>{r().name}</Text>
+                  <Text class={`@Layout.fill text-sm font-semibold uppercase tracking-sm whitespace-nowrap overflow-hidden text-fg group-data-retired/srow:text-fg-muted group-data-player/srow:text-hud-accent-fg @max-reflow/standings-body:text-caption`}>{r().name}</Text>
                   <Show when={r().state !== "racing"}>
                     <Badge
                       tone={r().state === "pitting" ? "gold" : r().state === "retired" ? "danger" : "success"}
@@ -76,7 +77,7 @@ export function RacingStandings(props: RacingStandingsProps) {
                     </Badge>
                   </Show>
                   <Show when={r().gap !== "" || (r().position === 1 && r().state !== "retired")}>
-                    <Text class={`@Layout.content text-reading font-bold tabular-nums whitespace-nowrap text-fg data-leader:text-fg-muted group-data-player/srow:text-accent-fg group-data-player/srow:data-leader:text-accent-fg @max-reflow/standings-body:text-caption`} data-leader={r().gap === ""}>
+                    <Text class={`@Layout.content text-sm font-bold tabular-nums whitespace-nowrap text-fg data-leader:text-fg-muted group-data-player/srow:text-hud-accent-fg group-data-player/srow:data-leader:text-hud-accent-fg @max-reflow/standings-body:text-caption`} data-leader={r().gap === ""}>
                       {r().gap !== "" ? r().gap : t("racing.standings.leader")}
                     </Text>
                   </Show>

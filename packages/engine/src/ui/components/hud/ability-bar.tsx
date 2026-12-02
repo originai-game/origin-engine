@@ -1,4 +1,4 @@
-import { For, View, t, type UiEvent } from "@origingame/engine/ui";
+import { For, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { AbilitySlot } from "./ability-slot";
 import { Inline } from "../../layout/flow";
 import "./ability-bar.en.strings.ts";
@@ -14,8 +14,8 @@ export interface AbilityBarProps {
 }
 
 /**
- * A strip of AbilitySlot blocks, and nothing else: the slot draws
- * itself, the strip places them. Each place uses the theme's ability size
+ * A strip of AbilitySlot blocks standing on the HUD's low tray (Hud.tray):
+ * the slot draws itself, the strip places them. Each place uses the theme's ability size
  * and, where the strip is given less, shrinks alike down to the touch
  * minimum; under that the strip breaks into lines, so it
  * never overflows. A game that wants another arrangement (two rows,
@@ -24,7 +24,7 @@ export interface AbilityBarProps {
  */
 export function AbilityBar(props: AbilityBarProps) {
   return (
-    <Inline class={`items-start justify-center p-0 gap-xs data-column:flex-col data-column:flex-nowrap ${props.class ?? ""}`} role="toolbar" label={t("component.ability-bar.name")} data-column={props.column}>
+    <Inline class={`${packClass("Hud", "tray")} items-end justify-center data-column:flex-col data-column:flex-nowrap data-column:items-center ${props.class ?? ""}`} role="toolbar" label={t("component.ability-bar.name")} data-column={props.column}>
       <For each={props.slots}>
         {(s) => (
         <View class="w-ability min-w-touch items-center gap-sm">

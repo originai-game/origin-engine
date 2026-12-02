@@ -3,6 +3,7 @@ import type { Texture } from "@origingame/engine";
 import { For, packClass, Show, Text, View, t } from "@origingame/engine/ui";
 import { HudBar } from "../hud/bar";
 import { HudPortrait } from "../hud/portrait";
+import { HudPlate } from "../hud/hud-plate";
 import "./rpg.en.strings.ts";
 
 export interface RpgCompanionsProps {
@@ -32,10 +33,10 @@ function isLow(props: RpgCompanionsProps, m: { fallen: boolean; health: number; 
 export function RpgCompanions(props: RpgCompanionsProps) {
   const dock = useDockedHudSlot();
   return (
+    <HudPlate variant="tactical" class={`max-w-full ${props.class ?? ""}`} role="group" label={t("rpg.party.name")}>
     <View
-      class={`group/dock-rpg-companions @container/companions @Layout.content flex-col w-pane-xs max-w-full gap-y-2.25 data-compact:flex-row data-compact:flex-wrap data-compact:w-full data-compact:gap-x-3 data-compact:gap-y-2 ${packClass("Plate", "frame")} ${props.class ?? ""}`}
-      role="group"
-      label={t("rpg.party.name")} data-compact={dock?.().compact}
+      class={`group/dock-rpg-companions @container/companions @Layout.content flex-col w-pane-xs max-w-full gap-y-2.25 data-compact:flex-row data-compact:flex-wrap data-compact:w-full data-compact:gap-x-3 data-compact:gap-y-2`}
+      data-compact={dock?.().compact}
     >
       <For each={props.members ?? []} key={(m) => m.id}>
         {(m) => (
@@ -69,7 +70,7 @@ export function RpgCompanions(props: RpgCompanionsProps) {
           </View>
           <Show when={m().key}>
             <Text
-              class={`@Layout.content self-center min-w-icon max-w-icon-display px-1 text-xs leading-normal font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key whitespace-nowrap overflow-hidden text-ellipsis pointer-coarse:hidden`}
+              class={`@Layout.content self-center min-w-icon max-w-icon-display text-xs text-center whitespace-nowrap overflow-hidden text-ellipsis pointer-coarse:hidden ${packClass("InputGlyph", "key")}`}
             >
               {m().key}
             </Text>
@@ -78,6 +79,7 @@ export function RpgCompanions(props: RpgCompanionsProps) {
         )}
       </For>
     </View>
+    </HudPlate>
   );
 }
 

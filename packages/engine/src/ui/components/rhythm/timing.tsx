@@ -1,6 +1,7 @@
-import { For, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
+import { For, Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudLabel, HudPlate } from "../hud/hud-plate";
 
 export interface RhythmTimingProps {
   class?: string;
@@ -20,11 +21,12 @@ export function RhythmTiming(props: RhythmTimingProps) {
   const slot = useDockedHudSlot();
   return (
     <View
-      class={`@container/timing-body group/timing @Layout.content flex-col gap-1 w-full max-w-pane-xs ${packClass("Plate", "frame")} ${props.class ?? ""}`}
+      class={`@container/timing-body group/timing @Layout.content flex-col w-full max-w-pane-xs ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="group"
       label={t("rhythm.timing.name")}
     >
+      <HudPlate variant="tactical" class="w-full gap-y-1.5">
       <Show when={(props.counts ?? []).length}>
         <View role="list" label={t("rhythm.results.counts")} class={`flex-col gap-0 @max-reflow/timing-body:flex-row @max-reflow/timing-body:flex-wrap @max-reflow/timing-body:gap-x-3`}>
           <For each={props.counts ?? []} key={(c) => c.id}>
@@ -32,7 +34,7 @@ export function RhythmTiming(props: RhythmTimingProps) {
               <View
                 role="listitem"
                 label={c().label}
-                class={`flex-row items-baseline gap-4 @max-reflow/timing-body:gap-1 text-fg data-judgement-perfect:text-gold data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted`}
+                class={`flex-row items-baseline gap-4 @max-reflow/timing-body:gap-1 text-fg text-shadow-tag data-judgement-perfect:text-gold data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted`}
                 data-judgement-perfect={c().judgement === "perfect"}
                 data-judgement-great={c().judgement === "great"}
                 data-judgement-good={c().judgement === "good"}
@@ -47,11 +49,9 @@ export function RhythmTiming(props: RhythmTimingProps) {
         </View>
       </Show>
       <View class={`flex-col gap-0.5`}>
-        <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted`}>
-          {t("rhythm.timing.label")}
-        </Text>
+        <HudLabel>{t("rhythm.timing.label")}</HudLabel>
         <View class={`flex flex-row flex-wrap justify-between items-center gap-y-0.5 gap-x-1`}>
-          <View class={`relative h-meter @Layout.fill @Layout.break bg-well ring ring-rim`}>
+          <View class={`relative h-meter @Layout.fill @Layout.break bg-linear-to-r from-info/25 via-track to-warn/25 ring ring-rim`}>
             <View class={`absolute left-1/2 -translate-x-1/2 top-0 -mt-1 w-line-thick h-meter-lg bg-sheen`} />
             <For each={props.hits ?? []} key={(h) => h.id}>
               {(h) => (
@@ -70,14 +70,11 @@ export function RhythmTiming(props: RhythmTimingProps) {
               )}
             </For>
           </View>
-          <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted`}>
-            {t("rhythm.judge.early")}
-          </Text>
-          <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap text-fg-muted`}>
-            {t("rhythm.judge.late")}
-          </Text>
+          <HudLabel>{t("rhythm.judge.early")}</HudLabel>
+          <HudLabel>{t("rhythm.judge.late")}</HudLabel>
         </View>
       </View>
+      </HudPlate>
     </View>
   );
 }

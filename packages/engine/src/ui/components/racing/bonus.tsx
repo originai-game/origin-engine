@@ -1,6 +1,7 @@
 import { Show, Text, View, t, packClass } from "@origingame/engine/ui";
 import "./racing.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudLabel, HudPlate } from "../hud/hud-plate";
 
 export interface RacingBonusProps {
   class?: string;
@@ -26,22 +27,24 @@ export function RacingBonus(props: RacingBonusProps) {
   const slot = useDockedHudSlot();
   const share = () => Math.min(Math.max(props.value, 0), 1);
   return (
-    <View class={`@container/bonus-body @Layout.content group/bonus flex-col items-center gap-y-5.5 w-full max-w-pane-xs text-fg data-compact:flex-row data-compact:flex-wrap data-compact:justify-center data-compact:gap-3 ${props.class ?? ""}`} role="group" label={t("racing.bonus.name")} data-compact={slot?.().compact}>
+    <View class={`@container/bonus-body @Layout.content group/bonus flex-col items-center gap-y-3 w-full max-w-pane-xs text-fg data-compact:flex-row data-compact:flex-wrap data-compact:justify-center data-compact:gap-3 ${props.class ?? ""}`} role="group" label={t("racing.bonus.name")} data-compact={slot?.().compact}>
       <Show when={props.meter !== ""}>
-        <View class={`flex-col items-center gap-y-1.5 max-w-full @Layout.text`} role="meter" label={props.meter} valueMin={0} valueMax={100} valueNow={share() * 100}>
-          <Text class={`max-w-full @Layout.text text-xs font-semibold tracking-kicker uppercase whitespace-nowrap overflow-hidden @max-reflow/bonus-body:tracking-normal ${packClass("Plate", "frame", "tag")} text-hud-accent-ink`}>{props.meter}</Text>
-          <View class={`relative w-xxl max-w-full h-meter overflow-hidden bg-well shadow-plate ring ring-rim @max-reflow/bonus-body:h-meter-thin group-data-compact/bonus:h-meter-thin`}>
-            <View class="absolute left-0 top-0 h-full bg-hud-accent shadow-glow" style={{ width: `${share() * 100}%` }} />
-          </View>
+        <View class={`flex-row justify-center max-w-full @Layout.text`} role="meter" label={props.meter} valueMin={0} valueMax={100} valueNow={share() * 100}>
+          <HudPlate variant="ribbon" compact row={false} class="items-center gap-y-1 max-w-full">
+            <HudLabel class="max-w-full @Layout.text overflow-hidden tracking-kicker text-hud-accent-ink @max-reflow/bonus-body:tracking-normal">{props.meter}</HudLabel>
+            <View class={`relative w-4xl max-w-full h-meter overflow-hidden -skew-x-22 bg-well ring ring-rim @max-reflow/bonus-body:h-meter-thin group-data-compact/bonus:h-meter-thin`}>
+              <View class="absolute left-0 top-0 h-full bg-linear-to-r from-hud-accent to-hud-accent-hi shadow-glow shadow-hud-accent" style={{ width: `${share() * 100}%` }} />
+            </View>
+          </HudPlate>
         </View>
       </Show>
       <Show when={props.points !== ""}>
         <Show when={props.at + 1} keyed>
           {() => (
             <View class={`flex-col items-center gap-y-0.5 max-w-full @Layout.text @max-reflow/bonus-body:items-start animate-stamp`} role="status">
-              <Text class={`ps-1 pe-2 text-display-md leading-none italic font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")} @max-reflow/bonus-body:ps-0 @max-reflow/bonus-body:pe-1.5 @max-reflow/bonus-body:text-base group-data-compact/bonus:text-base`}>{props.points}</Text>
+              <Text class={`ps-1 pe-2 font-display text-display-xl leading-none italic font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")} bg-linear-to-b from-fg to-hud-accent-ink bg-clip-text @max-reflow/bonus-body:ps-0 @max-reflow/bonus-body:pe-1.5 @max-reflow/bonus-body:text-xl group-data-compact/bonus:text-xl`}>{props.points}</Text>
               <Show when={props.detail !== ""}>
-                <Text class={`max-w-full @Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden @max-reflow/bonus-body:tracking-normal ${packClass("Plate", "frame", "tag")} text-gold`}>{props.detail}</Text>
+                <HudLabel class="max-w-full @Layout.text overflow-hidden text-gold @max-reflow/bonus-body:tracking-normal">{props.detail}</HudLabel>
               </Show>
             </View>
           )}

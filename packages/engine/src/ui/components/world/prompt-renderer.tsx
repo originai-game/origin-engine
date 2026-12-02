@@ -2,6 +2,7 @@ import { Icon, Show, Text, View, packClass, t, useHudSlot, type HostProps } from
 import { Button } from "../../controls/button";
 import { InputGlyph } from "../../controls/input-glyph";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudGround } from "../hud/hud-plate";
 import "./world.en.strings.ts";
 
 export interface PromptRendererProps {
@@ -37,7 +38,7 @@ export function PromptRenderer(props: PromptRendererProps) {
       data-world={props.world} data-pad={props.pad} data-pressed={lit()} data-disabled={props.disabled} data-compact={slot().compact}>
       <Show when={props.text !== ""}>
         <Show when={props.keyLabel || props.action || (props.progress ?? -1) >= 0}>
-          <View class={`relative z-1 @Layout.content items-center justify-center size-prompt-key ${props.glyphClass ?? ""}`}>
+          <View class={`relative z-1 @Layout.content items-center justify-center size-prompt-key -me-2.5 ${props.glyphClass ?? ""}`}>
             <Show when={(props.progress ?? -1) >= 0}>
               <View class="absolute inset-0 rounded-full bg-scrim" />
               <View class="absolute inset-0 nine-ring bg-hud-accent transition-layout duration-fast ease-out"
@@ -47,9 +48,10 @@ export function PromptRenderer(props: PromptRendererProps) {
               keyLabel={props.keyLabel} pad={props.pad} pressed={lit()} disabled={props.disabled} />
           </View>
         </Show>
-        <View class={`@Layout.text flex-col max-w-prompt ${packClass("Plate", "frame")} ${packClass("Prompt", "body")}`}>
-          <Text class="@Layout.text text-reading font-semibold whitespace-nowrap truncate @sm/prompt:text-base group-data-world/prompt:uppercase group-data-world/prompt:font-bold">{props.text}</Text>
-          <Show when={props.name}><Text class="@Layout.text text-2xs font-semibold uppercase tracking-wide whitespace-nowrap truncate text-fg-muted">{props.name}</Text></Show>
+        <View class={`relative @Layout.text flex-col items-start gap-0 max-w-prompt ps-5 pe-4 ${packClass("Hud", "plate")} ${packClass("Hud", "plate", "ribbon")} ${packClass("Prompt", "body")}`}>
+          <HudGround variant="ribbon" side="center" />
+          <Text class="@Layout.text text-reading font-bold tracking-wide whitespace-nowrap truncate @sm/prompt:text-base group-data-world/prompt:uppercase group-data-pressed/prompt:text-hud-accent-ink">{props.text}</Text>
+          <Show when={props.name}><Text class={`@Layout.text whitespace-nowrap truncate ${packClass("Hud", "label")}`}>{props.name}</Text></Show>
           <Show when={props.disabled && props.reason}>
             <View class="@Layout.text flex-row items-center gap-1 text-xs font-semibold text-danger">
               <Show when={props.world}><Icon class="@Layout.content size-icon-sm" name="lock" /></Show>

@@ -1,5 +1,6 @@
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import { Progress } from "../../controls/progress";
+import { HudLabel, HudPlate } from "./hud-plate";
 import "./combo.en.strings.ts";
 
 export interface ComboProps {
@@ -19,10 +20,12 @@ export interface ComboProps {
 }
 
 /**
- * The combo readout on its HUD plate: the heading, the count and its
- * multiplier as figures, a broken-chain cue when broken, and the window's
- * progress while it runs. A status: its changes announce. Read only; the
- * game owns the count and the window.
+ * The combo readout, frameless over a soft shade (HudPlate minimal): the
+ * heading as a caption, the count as a huge slanted figure lit with a
+ * gradient while the chain runs, its multiplier beside it, a broken-chain
+ * cue in danger when broken, and the window's progress while it runs. A
+ * status: its changes announce. Read only; the game owns the count and the
+ * window.
  */
 export function Combo(props: ComboProps) {
   const state = () => props.state ?? "idle";
@@ -30,25 +33,27 @@ export function Combo(props: ComboProps) {
   return (
     <Show when={!hidden()}>
       <View
-        class={`group/combo flex-col max-w-full ${packClass("Plate", "frame")} ${packClass("Combo", "plate")} ${props.class ?? ""}`}
+        class={`group/combo flex-col max-w-full ${props.class ?? ""}`}
         role="status"
         data-active={state() === "active"}
         data-broken={state() === "broken"}
         data-idle={state() === "idle"}
       >
-        <Text class="text-xs font-semibold tracking-label uppercase text-fg-muted text-shadow-tag">{props.label || t("hud.combo.name")}</Text>
-        <View class="flex-row flex-wrap items-baseline gap-x-2">
-          <Text class={`${packClass("Count", "roll")} ${packClass("Combo", "count")}`}>{formatNumber(Math.max(props.count ?? 0, 0))}</Text>
-          <Text class={packClass("Combo", "multiplier")}>{t("hud.combo.multiplier", { value: props.multiplier ?? 1 })}</Text>
-        </View>
-        <Show when={state() === "broken"}>
-          <Text class="text-caption font-semibold uppercase tracking-label text-danger text-shadow-tag">
-            {t("hud.combo.broken")}
-          </Text>
-        </Show>
-        <Show when={(props.remaining ?? -1) >= 0}>
-          <Progress value={Math.min(Math.max(props.remaining ?? 0, 0), 1) * 100} label={t("hud.combo.window")} class="w-full" />
-        </Show>
+        <HudPlate variant="minimal" accent={state() === "broken" ? "top" : "none"} tone="danger" class={`max-w-full ${packClass("Combo", "plate")}`}>
+          <HudLabel class="group-data-broken/combo:text-danger">{props.label || t("hud.combo.name")}</HudLabel>
+          <View class="flex-row flex-wrap items-baseline gap-x-2 max-w-full">
+            <Text class={`${packClass("Count", "roll")} ${packClass("Combo", "count")} pe-1 font-display text-display-xl leading-none italic whitespace-nowrap group-data-compact/hud-plate:text-display-sm group-data-active/combo:bg-linear-to-b group-data-active/combo:from-gold-hi group-data-active/combo:to-hud-accent group-data-active/combo:bg-clip-text group-data-broken/combo:text-danger`}>
+              {formatNumber(Math.max(props.count ?? 0, 0))}
+            </Text>
+            <Text class={`${packClass("Combo", "multiplier")} italic whitespace-nowrap group-data-broken/combo:text-fg-muted`}>{t("hud.combo.multiplier", { value: props.multiplier ?? 1 })}</Text>
+          </View>
+          <Show when={state() === "broken"}>
+            <HudLabel class="text-danger">{t("hud.combo.broken")}</HudLabel>
+          </Show>
+          <Show when={(props.remaining ?? -1) >= 0}>
+            <Progress size="sm" value={Math.min(Math.max(props.remaining ?? 0, 0), 1) * 100} label={t("hud.combo.window")} class="w-full" />
+          </Show>
+        </HudPlate>
       </View>
     </Show>
   );

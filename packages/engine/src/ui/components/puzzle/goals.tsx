@@ -1,5 +1,6 @@
 import {For, Icon, Show, Text, View, formatDuration, formatNumber, t, packClass} from "@origingame/engine/ui";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudCounter, HudLabel, HudPlate } from "../hud/hud-plate";
 import "./puzzle.en.strings.ts";
 
 export interface PuzzleGoalsProps {
@@ -34,15 +35,16 @@ export interface PuzzleGoalsProps {
 export function PuzzleGoals(props: PuzzleGoalsProps) {
   const slot = useDockedHudSlot();
   return (
-    <View class={`@container/goals-body group/goals @Layout.content w-full max-w-full h-auto gap-2 disabled:text-fg-subtle ${packClass("Plate", "frame")} ${props.class ?? ""}`} label={t("puzzle.goals.name")} data-low={props.low === true} data-compact={slot?.().compact}>
+    <HudPlate variant="tactical" accent={props.low ? "start" : "none"} tone="warn" class={`w-full ${props.class ?? ""}`} label={t("puzzle.goals.name")}>
+    <View class={`@container/goals-body group/goals @Layout.content w-full max-w-full h-auto gap-2 disabled:text-fg-subtle`} data-low={props.low === true} data-compact={slot?.().compact}>
       <View class="flex-row flex-wrap p-1 gap-3 @max-reflow/goals-body:gap-1">
         <View class={`@Layout.text max-w-full items-center justify-center gap-0 data-low:inset-ring-regular data-low:inset-ring-warn ${packClass("Plate", "frame", "tight")}`} role={props.counter === 'time' ? 'timer' : 'status'} label={props.counter === 'time' ? t("puzzle.goals.timeLeft", { time: formatDuration(props.seconds) }) : t("puzzle.goals.movesLeft", { moves: props.moves })} data-low={props.low === true}>
-          <Text class={`tabular-nums whitespace-nowrap text-display-lg font-bold data-low:text-warn @max-reflow/goals-body:text-4xl group-data-compact/goals:text-4xl`} data-low={props.low === true}>
+          <HudCounter class={`text-display-lg group-data-low/goals:text-warn @max-reflow/goals-body:text-4xl group-data-compact/goals:text-4xl`}>
             {props.counter === 'time' ? formatDuration(props.seconds) : formatNumber(props.moves)}
-          </Text>
-          <Text class={`tracking-label uppercase opacity-quiet whitespace-nowrap text-xs font-semibold text-shadow-tag`}>
+          </HudCounter>
+          <HudLabel>
             {props.counter === 'time' ? t("puzzle.goals.time") : t("puzzle.goals.moves")}
-          </Text>
+          </HudLabel>
           <Show when={props.low}>
             <Text class={`mt-0.5 whitespace-nowrap text-xs font-semibold tracking-label uppercase text-warn-fg bg-warn rounded-control text-shadow-tag py-0 px-1`}>
               {t("puzzle.goals.low")}
@@ -70,13 +72,13 @@ export function PuzzleGoals(props: PuzzleGoalsProps) {
           </For></Show>
         </View>
         <View class={`@Layout.text max-w-full justify-center py-1 px-2 gap-0.5 @max-reflow/goals-body:@Layout.fill`} role="status" label={t("puzzle.goals.scoreName", { score: formatNumber(props.score) })}>
-          <View class="flex-row items-baseline gap-1">
-            <Text class={`@Layout.fill tracking-label uppercase text-fg-muted whitespace-nowrap text-xs font-semibold text-shadow-tag`}>
+          <View class="flex-row items-baseline gap-2">
+            <HudLabel class="@Layout.fill">
               {t("puzzle.goals.score")}
-            </Text>
-            <Text class={`tabular-nums text-fg whitespace-nowrap text-title font-bold `}>
+            </HudLabel>
+            <HudCounter class="text-title">
               {formatNumber(props.score)}
-            </Text>
+            </HudCounter>
           </View>
           <Show when={(props.progress ?? -1) >= 0}>
             <View class="relative w-full h-xs">
@@ -95,6 +97,7 @@ export function PuzzleGoals(props: PuzzleGoalsProps) {
         </View>
       </View>
     </View>
+    </HudPlate>
   );
 }
 

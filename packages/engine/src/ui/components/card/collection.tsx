@@ -125,7 +125,7 @@ export function CardCollection(props: CardCollectionProps) {
                     </View>
                   </View>
                 </Show>
-                <Text class={`max-w-full text-center whitespace-nowrap text-ellipsis text-xs font-bold overflow-hidden ${c().inDeck > 0 ? "px-2 py-0.5 rounded-capsule bg-surface-raised border border-info/40 text-info" : "text-fg-muted"}`}>
+                <Text class={`max-w-full text-center whitespace-nowrap text-ellipsis text-xs font-bold overflow-hidden ${c().inDeck > 0 ? `${packClass("Chip", "frame")} rounded-capsule text-info` : "text-fg-muted"}`}>
                   {c().inDeck > 0 ? t("card.collection.inDeck", { count: c().inDeck }) : t("card.collection.notInDeck")}
                 </Text>
                 <Show when={!c().canAdd}>

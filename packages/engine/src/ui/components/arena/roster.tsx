@@ -75,7 +75,7 @@ export function ArenaRoster(props: ArenaRosterProps) {
   const players = () => props.players ?? [];
   const chosen = () => characters().find((c) => c.id == props.selected);
   return (
-    <View class={`@container/roster-body @Layout.pane max-w-full group/roster ${CARD} ${props.class ?? ""}`} label={heading()} data-compact={props.compact === true}>
+    <View class={`@container/roster-body @Layout.pane max-w-pane-xl group/roster ${CARD} ${props.class ?? ""}`} label={heading()} data-compact={props.compact === true}>
       <Text class="text-title @max-reflow/roster-body:text-base leading-tight font-bold uppercase tracking-sm text-fg">{heading()}</Text>
       <Show when={characters().length} fallback={
         <EmptyState icon="person" title={t("arena.roster.empty")} />

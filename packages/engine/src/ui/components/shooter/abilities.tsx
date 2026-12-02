@@ -36,7 +36,8 @@ export interface ShooterAbilitiesProps {
 }
 
 /**
- * The ability bar at the foot of the screen: each ability in an octagon
+ * The ability bar at the foot of the screen, standing on the pack's low
+ * tray (Hud.tray): each ability in an octagon
  * with a lit edge, its cooldown a dark sweep over the art with the seconds
  * left, its charges on a tag and its key cap under it; the ultimate in a
  * larger hexagon inside a ring that fills with its charge. The game owns
@@ -46,7 +47,9 @@ export interface ShooterAbilitiesProps {
 export function ShooterAbilities(props: ShooterAbilitiesProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`@Layout.content group/dock-shooter-abilities @container/shooter-abilities flex-row flex-wrap items-end gap-x-3.5 max-w-full data-compact:gap-x-2 text-fg ${props.class ?? ""}`} label={t("shooter.abilities.name")} data-compact={dock?.().compact}>
+    <View class={`@Layout.content group/dock-shooter-abilities @container/shooter-abilities flex-row justify-center max-w-full text-fg ${props.class ?? ""}`} label={t("shooter.abilities.name")} data-compact={dock?.().compact}>
+      <Show when={(props.slots ?? []).length > 0}>
+      <View class={`flex-wrap gap-x-3.5 group-data-compact/dock-shooter-abilities:gap-x-2 ${packClass("Hud", "tray")}`}>
       <For each={props.slots ?? []} key={(s) => s.id}>
         {(s) => {
           const ult = () => s().ultimate === true;
@@ -119,6 +122,8 @@ export function ShooterAbilities(props: ShooterAbilitiesProps) {
           );
         }}
       </For>
+      </View>
+      </Show>
     </View>
   );
 }

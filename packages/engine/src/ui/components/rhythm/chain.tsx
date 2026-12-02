@@ -1,6 +1,7 @@
-import { For, Show, Text, View, packClass, t } from "@origingame/engine/ui";
+import { For, Show, View, t } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudCounter, HudLabel, HudPlate } from "../hud/hud-plate";
 
 export interface RhythmChainProps {
   class?: string;
@@ -25,14 +26,12 @@ export function RhythmChain(props: RhythmChainProps) {
       <Show when={props.multiplier !== ""}>
         <Show when={`${props.multiplier}·${props.hit}`} keyed>
           {() => (
-          <View class={`flex-row items-baseline gap-1 animate-pop ${packClass("Plate", "frame", "tight")}`}>
-            <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap opacity-quiet`}>
-              {t("rhythm.chain.label")}
-            </Text>
-            <Text class={`text-title @max-reflow/chain-body:text-base leading-tight font-bold tabular-nums whitespace-nowrap text-hud-accent-ink`}>
+          <HudPlate variant="ribbon" accent="start" compact class="items-baseline gap-x-1.5 animate-pop">
+            <HudLabel>{t("rhythm.chain.label")}</HudLabel>
+            <HudCounter class="pe-0.5 text-display-sm italic text-hud-accent-ink @max-reflow/chain-body:text-xl">
               {props.multiplier}
-            </Text>
-          </View>
+            </HudCounter>
+          </HudPlate>
           )}
         </Show>
         <Show when={(props.steps ?? 8) > 0}>
@@ -47,7 +46,7 @@ export function RhythmChain(props: RhythmChainProps) {
           >
             <View class={`absolute inset-0 flex-row gap-0.75`}>
               <For each={Array.from({ length: props.steps ?? 8 }, (_, i) => i)}>
-                {() => <View class={`@Layout.fill bg-sheen`} />}
+                {() => <View class={`@Layout.fill bg-track`} />}
               </For>
             </View>
             <View

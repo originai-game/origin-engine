@@ -2,6 +2,7 @@ import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, packClass, Show, Text, View, t } from "@origingame/engine/ui";
 import { HudBar } from "../hud/bar";
+import { HudPlate } from "../hud/hud-plate";
 import "./rpg.en.strings.ts";
 
 export interface RpgEnemyInfoProps {
@@ -28,26 +29,23 @@ export interface RpgEnemyInfoProps {
 export function RpgEnemyInfo(props: RpgEnemyInfoProps) {
   const dock = useDockedHudSlot();
   return (
+    <HudPlate variant="tactical" accent="top" tone="foe" class={`w-full ${props.class ?? ""}`} label={props.name}>
     <View
-      class={`group/dock-rpg-enemy-info @container/enemy-info-body @Layout.content flex-col items-center w-full gap-y-2 ${packClass("Plate", "frame")} ${props.class ?? ""}`}
-      label={props.name} data-compact={dock?.().compact}
+      class={`group/dock-rpg-enemy-info @container/enemy-info-body @Layout.content flex-col items-center w-full gap-y-1.5`}
+      data-compact={dock?.().compact}
     >
-      <View class={`flex-row items-center justify-center w-full @Layout.content min-h-control-sm py-0.5 px-3 inset-shadow-underline inset-shadow-rim-soft`}>
-        <Text
-          role="heading"
-          level={3}
-          class={`text-sm font-bold whitespace-nowrap`}
-        >
-          {t("rpg.enemy.name")}
-        </Text>
-      </View>
-      <Text class={`text-sm font-semibold text-center`}>{props.name}</Text>
+      <Text role="heading" level={3} class={`whitespace-nowrap ${packClass("Hud", "label")} text-foe-ink`}>
+        {t("rpg.enemy.name")}
+      </Text>
       <Show when={props.portrait !== 0}>
-        <View class={`w-23/50 max-w-art aspect-square overflow-hidden @max-reflow/enemy-info-body:hidden group-data-compact/dock-rpg-enemy-info:hidden`}>
+        <View class={`w-23/50 max-w-art aspect-square overflow-hidden rounded-card ring ring-foe @max-reflow/enemy-info-body:hidden group-data-compact/dock-rpg-enemy-info:hidden`}>
           <Image class={`size-full`} src={props.portrait} label="" />
         </View>
       </Show>
-      <Text class={`text-caption opacity-quiet text-center`}>{t("rpg.party.level", { level: props.level })}</Text>
+      <View class="flex-row items-baseline justify-center gap-x-2 max-w-full @Layout.text">
+        <Text class={`@Layout.text text-title font-display font-bold text-fg whitespace-nowrap truncate ${packClass("Hud", "text")}`}>{props.name}</Text>
+        <Text class={`@Layout.content text-caption font-bold tabular-nums whitespace-nowrap ${packClass("Chip", "frame", "tight")}`}>{t("rpg.party.level", { level: props.level })}</Text>
+      </View>
       <View class="relative self-stretch mx-1">
         <HudBar value={props.health} max={props.healthMax} showValue />
       </View>
@@ -78,6 +76,7 @@ export function RpgEnemyInfo(props: RpgEnemyInfoProps) {
         </View>
       </Show>
     </View>
+    </HudPlate>
   );
 }
 

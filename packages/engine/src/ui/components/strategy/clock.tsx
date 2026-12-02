@@ -1,5 +1,6 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import { packClass, Show, t, Text, View } from "@origingame/engine/ui";
+import { HudCounter, HudDivider, HudLabel, HudPlate } from "../hud/hud-plate";
 import "./strategy.en.strings.ts";
 
 export interface StrategyClockProps {
@@ -23,20 +24,22 @@ export function StrategyClock(props: StrategyClockProps) {
   const dock = useDockedHudSlot();
   return (
     <View
-      class={`group/dock-strategy-clock @container/strategy-clock group/clock flex-row items-center gap-x-2.5 w-fit max-w-full @Layout.text data-compact:w-full data-compact:gap-x-1.5 ${packClass("Plate", "frame", "tight")} ${props.class ?? ""}`}
+      class={`group/dock-strategy-clock @container/strategy-clock group/clock flex-col items-start w-fit max-w-full @Layout.text data-compact:w-full ${props.class ?? ""}`}
       role="timer"
       label={props.label !== "" ? props.label : t("strategy.clock.name")}
       valueText={props.time}
       data-paused={props.paused} data-compact={dock?.().compact}
     >
+      <HudPlate variant="ribbon" accent={props.paused ? "start" : "none"} tone="gold" class="gap-x-2.5 group-data-compact/dock-strategy-clock:w-full group-data-compact/dock-strategy-clock:gap-x-1.5">
       <Show when={props.label !== ""}>
-        <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden opacity-quiet @max-reflow/strategy-clock:text-xs group-data-compact/dock-strategy-clock:text-xs @max-reflow/strategy-clock:tracking-normal group-data-compact/dock-strategy-clock:tracking-normal`}>
+        <HudLabel class={`@Layout.text overflow-hidden @max-reflow/strategy-clock:tracking-normal group-data-compact/dock-strategy-clock:tracking-normal`}>
           {props.label}
-        </Text>
+        </HudLabel>
+        <HudDivider />
       </Show>
-      <Text class={` text-lg leading-tight font-bold tabular-nums whitespace-nowrap @max-reflow/strategy-clock:text-reading group-data-compact/dock-strategy-clock:text-reading`}>
+      <HudCounter class={`text-2xl @max-reflow/strategy-clock:text-reading group-data-compact/dock-strategy-clock:text-reading`}>
         {props.time}
-      </Text>
+      </HudCounter>
       <Show when={props.paused} fallback={
           <Show when={props.speed !== ""}>
             <Text class={` min-w-icon leading-normal text-xs font-bold tabular-nums text-center whitespace-nowrap ${packClass("Chip", "frame")}`}>
@@ -48,6 +51,7 @@ export function StrategyClock(props: StrategyClockProps) {
           {t("strategy.clock.paused")}
         </Text>
       </Show>
+      </HudPlate>
     </View>
   );
 }

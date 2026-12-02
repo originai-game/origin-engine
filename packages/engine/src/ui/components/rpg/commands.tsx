@@ -22,18 +22,17 @@ export function RpgCommands(props: RpgCommandsProps) {
   const dock = useDockedHudSlot();
   return (
     <View
-      class={`group/dock-rpg-commands @container/commands-body @Layout.content flex-col w-full gap-y-2 ${packClass("Panel", "frame", "tight")} ${props.class ?? ""}`}
+      class={`group/dock-rpg-commands @container/commands-body @Layout.content flex-col items-center w-full gap-y-1 ${props.class ?? ""}`}
       label={t("rpg.commands.name")} data-compact={dock?.().compact}
     >
-      <View class={`flex-row items-center justify-center w-full @Layout.content min-h-control-sm py-0.5 px-3 inset-shadow-underline inset-shadow-rim-soft`}>
-        <Text
-          role="heading"
-          level={3}
-          class={`text-sm font-bold text-fg whitespace-nowrap`}
-        >
-          {t("rpg.commands.name")}
-        </Text>
-      </View>
+      <Text
+        role="heading"
+        level={3}
+        class={`whitespace-nowrap ${packClass("Hud", "label")}`}
+      >
+        {t("rpg.commands.name")}
+      </Text>
+      <View class={`max-w-full ${packClass("Hud", "tray")}`}>
       <Toolbar class={`@Layout.grid grid-flow-col auto-cols-fr gap-1 @max-reflow/commands-body:grid-flow-row group-data-compact/dock-rpg-commands:grid-flow-row @max-reflow/commands-body:grid-cols-3 group-data-compact/dock-rpg-commands:grid-cols-3`}  label={t("rpg.commands.name")}>
         <For each={props.commands ?? []} key={(c) => c.id}>
           {(c) => (
@@ -58,6 +57,7 @@ export function RpgCommands(props: RpgCommandsProps) {
           )}
         </For>
       </Toolbar>
+      </View>
     </View>
   );
 }

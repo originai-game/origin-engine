@@ -23,10 +23,10 @@ export function RhythmLaneKeys(props: RhythmLaneKeysProps) {
             <View
               role="text"
               label={l().held ? t("rhythm.lanes.held", { key: l().key }) : l().key}
-              class={`@Layout.text max-w-full min-h-control-sm px-1 flex-row items-center justify-center bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key data-held:bg-linear-to-b data-held:from-hud-accent-hi data-held:to-hud-accent data-held:shadow-glow-lg data-held:inset-shadow-lip`}
+              class={`@Layout.text max-w-full min-w-control-sm min-h-control-sm px-1.5 flex-row items-center justify-center bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key data-held:bg-linear-to-b data-held:from-hud-accent-hi data-held:to-hud-accent data-held:shadow-glow-lg data-held:inset-shadow-lip`}
               data-held={l().held}
             >
-              <Text class={`text-base @max-reflow/lane-keys-body:text-caption group-data-compact/lane-keys:text-caption font-bold text-hud-accent-fg text-center`}>{l().key}</Text>
+              <Text class={`text-base @max-reflow/lane-keys-body:text-caption group-data-compact/lane-keys:text-caption font-bold text-key-fg text-center data-held:text-hud-accent-fg`} data-held={l().held}>{l().key}</Text>
             </View>
           </View>
         )}

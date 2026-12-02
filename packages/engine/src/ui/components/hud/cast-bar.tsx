@@ -1,6 +1,7 @@
 import { Icon, Image, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import "./cast-bar.en.strings.ts";
+import { HudPlate } from "./hud-plate";
 
 export interface CastBarProps {
   /** What is being cast (Fireball, Reviving); empty uses Casting. */
@@ -30,8 +31,8 @@ export interface CastBarProps {
  * fill follows `elapsed / duration` (drains for a channel). The game owns
  * the timing and the states; the bar shows `locked` and `interrupted`
  * through `data-locked` and `data-interrupted`. The remaining time reads
- * tenths under ten seconds. Dressed by `CastBar.frame`, `CastBar.track` and
- * `CastBar.fill`.
+ * tenths under ten seconds. On a tactical HUD plate (HudPlate), dressed by
+ * `CastBar.frame`, `CastBar.track` and `CastBar.fill`.
  */
 export function CastBar(props: CastBarProps) {
   const duration = () => Math.max(props.duration ?? 0, 0);
@@ -42,7 +43,7 @@ export function CastBar(props: CastBarProps) {
   const name = () => props.name || t("hud.cast-bar.casting");
   return (
     <View
-      class={`w-full min-w-0 max-w-md ${packClass("Plate", "frame")} ${packClass("CastBar", "frame")} ${props.class ?? ""}`}
+      class={`w-full min-w-0 max-w-md ${props.class ?? ""}`}
       role="progressbar"
       label={name()}
       valueMin={0}
@@ -52,34 +53,36 @@ export function CastBar(props: CastBarProps) {
       data-locked={props.locked === true}
       data-interrupted={props.interrupted === true}
     >
-      <View class="flex-row items-center gap-x-2 @Layout.text">
-        <Show when={props.icon} fallback={
-          <Show when={props.glyph}>
-            <Icon class="@Layout.content size-icon-sm text-fg" name={props.glyph} />
+      <HudPlate variant="tactical" accent={props.interrupted ? "start" : "none"} tone="danger" class={`w-full ${packClass("CastBar", "frame")}`}>
+        <View class="flex-row items-center gap-x-2 @Layout.text">
+          <Show when={props.icon} fallback={
+            <Show when={props.glyph}>
+              <Icon class="@Layout.content size-icon-sm text-fg" name={props.glyph} />
+            </Show>
+          }>
+            <Image class="@Layout.content size-icon-sm rounded-control" src={props.icon as Texture} />
           </Show>
-        }>
-          <Image class="@Layout.content size-icon-sm rounded-control" src={props.icon as Texture} />
-        </Show>
-        <Text class="@Layout.fill truncate text-sm font-semibold">{name()}</Text>
-        <Show when={props.locked}>
-          <Icon class="@Layout.content size-icon-xs text-fg-muted" name="shield" label={t("hud.cast-bar.locked")} />
-        </Show>
-        <Show when={props.interrupted} fallback={
-          <Show when={!props.hideTime}>
-            <Text class="@Layout.content text-xs font-semibold tabular-nums text-fg-muted">{t("hud.cast-bar.seconds", { time: time() })}</Text>
+          <Text class="@Layout.fill truncate text-sm font-semibold">{name()}</Text>
+          <Show when={props.locked}>
+            <Icon class="@Layout.content size-icon-xs text-fg-muted" name="shield" label={t("hud.cast-bar.locked")} />
           </Show>
-        }>
-          <Text class="@Layout.content text-xs font-semibold uppercase tracking-label text-danger" role="status">{t("hud.cast-bar.interrupted")}</Text>
-        </Show>
-      </View>
-      <View class={packClass("CastBar", "track")}>
-        <View
-          class={packClass("CastBar", "fill")}
-          data-locked={props.locked === true}
-          data-interrupted={props.interrupted === true}
-          style={{ width: `${share() * 100}%` }}
-        />
-      </View>
+          <Show when={props.interrupted} fallback={
+            <Show when={!props.hideTime}>
+              <Text class="@Layout.content text-xs font-semibold tabular-nums text-fg-muted">{t("hud.cast-bar.seconds", { time: time() })}</Text>
+            </Show>
+          }>
+            <Text class="@Layout.content text-xs font-semibold uppercase tracking-label text-danger" role="status">{t("hud.cast-bar.interrupted")}</Text>
+          </Show>
+        </View>
+        <View class={packClass("CastBar", "track")}>
+          <View
+            class={packClass("CastBar", "fill")}
+            data-locked={props.locked === true}
+            data-interrupted={props.interrupted === true}
+            style={{ width: `${share() * 100}%` }}
+          />
+        </View>
+      </HudPlate>
     </View>
   );
 }

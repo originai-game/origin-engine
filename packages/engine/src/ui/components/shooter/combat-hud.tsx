@@ -1,10 +1,11 @@
-import { View, packClass, t } from "@origingame/engine/ui";
+import { View, t } from "@origingame/engine/ui";
 import { Crosshair } from "../hud/crosshair";
 import { DamageDirection, type DamageDirectionHit } from "../hud/damage-direction";
 import { Killfeed, type KillfeedRow } from "../hud/killfeed";
 import { StatBar } from "../hud/stat-bar";
 import { AmmoCounter } from "../hud/ammo-counter";
 import { HudDock, HudStage } from "../../layout/hud-stage";
+import { HudPlate } from "../hud/hud-plate";
 import "./shooter.en.strings.ts";
 
 export interface CombatHudProps {
@@ -72,9 +73,7 @@ export function CombatHud(props: CombatHudProps) {
       </HudDock>
       <HudDock slot="vitals">
         {(slot) => (
-          <View
-            class={`max-w-full ${slot().compact ? "w-pane-xs" : "w-pane-sm"} ${packClass("Plate", "frame")}`}
-          >
+          <HudPlate variant="tactical" accent="start" tone="ally" class={slot().compact ? "w-pane-xs" : "w-pane-sm"}>
             <StatBar
               value={props.health ?? 0}
               max={props.healthMax ?? 1}
@@ -94,7 +93,7 @@ export function CombatHud(props: CombatHudProps) {
               bare={true}
               name={t("shooter.hud.health")}
             />
-          </View>
+          </HudPlate>
         )}
       </HudDock>
       <HudDock slot="ammo">

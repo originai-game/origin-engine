@@ -40,7 +40,7 @@ export function RhythmGauge(props: RhythmGaugeProps) {
       data-ready={props.ready}
     >
       <View
-        class={`relative @Layout.fill w-sm @max-reflow/gauge-body:w-xs group-data-compact/gauge:w-xs overflow-hidden -skew-y-12 group-data-side-end/gauge:skew-y-12 bg-well shadow-plate ring ring-rim data-danger:shadow-glow data-danger:shadow-foe data-danger:ring data-danger:ring-foe data-danger:animate-pulse data-ready:shadow-glow-lg data-ready:inset-ring-hairline data-ready:inset-ring-border`}
+        class={`relative @Layout.fill w-sm @max-reflow/gauge-body:w-xs group-data-compact/gauge:w-xs overflow-hidden -skew-y-12 group-data-side-end/gauge:skew-y-12 bg-linear-to-b from-well to-shade-deep shadow-plate ring ring-rim data-danger:shadow-glow data-danger:shadow-foe data-danger:ring data-danger:ring-foe data-danger:animate-pulse data-ready:shadow-glow-lg data-ready:inset-ring-hairline data-ready:inset-ring-border`}
         role="meter"
         label={(props.kind ?? "life") === "fever" ? t("rhythm.gauge.fever") : t("rhythm.gauge.life")}
         valueMin={0}
@@ -50,14 +50,14 @@ export function RhythmGauge(props: RhythmGaugeProps) {
         data-ready={props.ready}
       >
         <View
-          class={`absolute bottom-0 left-0 w-full bg-boon shadow-glow-sm shadow-fill-strong group-data-kind-fever/gauge:bg-fever group-data-kind-fever/gauge:shadow-glow-sm group-data-kind-fever/gauge:shadow-fill-strong group-data-danger/gauge:bg-critical`}
+          class={`absolute bottom-0 left-0 w-full bg-linear-to-t from-boon to-boon-ink shadow-glow-sm shadow-boon group-data-kind-fever/gauge:from-fever group-data-kind-fever/gauge:to-fever-ink group-data-kind-fever/gauge:shadow-fever group-data-danger/gauge:from-critical group-data-danger/gauge:to-danger-hi group-data-danger/gauge:shadow-critical`}
           style={{ height: `${full() * 100}%` }}
         />
         <For each={Array.from({ length: 9 }, (_, i) => i)}>
           {(i) => <View class={`absolute left-0 right-0 h-indicator -translate-y-1/2 bg-shade-deep`} style={{ top: `${(i() + 1) * 10}%` }} />}
         </For>
       </View>
-      <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap ${packClass("Plate", "frame", "tag")} text-fg-muted group-data-kind-fever/gauge:text-fever-ink`}>
+      <Text class={`whitespace-nowrap ${packClass("Hud", "label")} group-data-kind-fever/gauge:text-fever-ink`}>
         {(props.kind ?? "life") === "fever" ? t("rhythm.gauge.fever") : t("rhythm.gauge.life")}
       </Text>
       <Show when={props.failed} fallback={

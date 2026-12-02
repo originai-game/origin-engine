@@ -1,5 +1,6 @@
 import { Show, Text, View, formatDuration, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./hud-timer.en.strings.ts";
+import { HudDivider, HudLabel, HudPlate } from "./hud-plate";
 
 export interface HudTimerProps {
   class?: string;
@@ -18,10 +19,11 @@ export interface HudTimerProps {
 }
 
 /**
- * A HUD clock on its plate: a caption, the seconds in the HUD's large
- * figure, and for a countdown with a total a ring of what is left, which
- * warns and then turns red near zero; paused, the time dims and breathes.
- * Read only.
+ * A HUD clock on a ribbon as wide as its contents (HudPlate ribbon): a
+ * caption, the seconds in the HUD's headline figure, and for a countdown
+ * with a total a ring of what is left, which warns and then turns red near
+ * zero (the ribbon's start lights in the same tone); paused, the time dims
+ * and breathes. Read only.
  */
 export function HudTimer(props: HudTimerProps) {
   const warn = () => (props.countdown ?? false) && props.seconds <= (props.warnAt ?? 0) && props.seconds > (props.warnAt ?? 0) / 3;
@@ -32,7 +34,7 @@ export function HudTimer(props: HudTimerProps) {
       : formatDuration(props.seconds);
   return (
     <View
-      class={`flex-col items-center max-w-full gap-y-0.5 data-paused:opacity-muted ${packClass("Plate", "frame")} ${props.class ?? ""}`}
+      class={`flex-col items-center max-w-full data-paused:opacity-muted ${props.class ?? ""}`}
       role="timer"
       label={props.label || t("component.hud-timer.name")}
       valueText={display()}
@@ -40,12 +42,15 @@ export function HudTimer(props: HudTimerProps) {
       data-critical={critical()}
       data-paused={props.paused}
     >
-      <Show when={props.label}>
-        <Text class="text-xs font-semibold tracking-label uppercase whitespace-nowrap opacity-quiet text-shadow-tag">{props.label}</Text>
-      </Show>
-      <View class="flex-row items-center gap-1.5">
+      <HudPlate variant="ribbon" accent={warn() || critical() ? "start" : "none"} tone={critical() ? "danger" : "warn"} class="items-center gap-x-2">
+        <Show when={props.label}>
+          <>
+            <HudLabel>{props.label}</HudLabel>
+            <HudDivider />
+          </>
+        </Show>
         <Show when={(props.countdown ?? false) && (props.total ?? 0) > 0}>
-          <View class="group/hudtimer relative size-icon" data-warn={warn()} data-critical={critical()}>
+          <View class="group/hudtimer relative @Layout.content size-icon" data-warn={warn()} data-critical={critical()}>
             <View class="absolute inset-0 nine-ring bg-track" />
             <View
               class="absolute inset-0 nine-ring bg-gold group-data-warn/hudtimer:bg-warn group-data-critical/hudtimer:bg-danger transition-layout duration-fast ease-out"
@@ -54,14 +59,14 @@ export function HudTimer(props: HudTimerProps) {
           </View>
         </Show>
         <Text
-          class={`text-2xl font-bold tabular-nums whitespace-nowrap text-shadow-tag data-warn:text-warn data-critical:text-danger data-paused:animate-pulse data-critical:animate-beat`}
+          class={`whitespace-nowrap ${packClass("Hud", "counter")} text-2xl data-warn:text-warn data-critical:text-danger data-paused:animate-pulse data-critical:animate-beat`}
           data-warn={warn()}
           data-critical={critical()}
           data-paused={props.paused}
         >
           {display()}
         </Text>
-      </View>
+      </HudPlate>
     </View>
   );
 }

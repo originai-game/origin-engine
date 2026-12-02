@@ -1,6 +1,7 @@
 import {For, Icon, Show, Text, View, formatCompact, t, packClass} from "@origingame/engine/ui";
 import { Counter } from "../../controls/counter";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudLabel, HudPlate } from "../hud/hud-plate";
 import "./idle.en.strings.ts";
 
 export interface IdleResourcesProps {
@@ -33,22 +34,23 @@ export function IdleResources(props: IdleResourcesProps) {
         <View class="flex-row flex-wrap items-center w-full p-0 gap-1">
           <For each={props.currencies}>
             {(c) => (
-            <View class={`flex-row items-center rounded-card bg-plate-hi text-fg transition duration-control pr-sm pl-0.5 min-h-control max-w-full py-0.5 gap-1 data-full:inset-ring-regular data-full:inset-ring-gold @max-reflow/resources-body:@Layout.fill`} data-loading={props.loading === true} label={props.loading ? t("idle.resources.loading", { name: c().name }) : t("idle.resources.row", { name: c().name, amount: c().value ? c().value : formatCompact(c().amount) })} data-full={c().full} data-trend-down={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'down') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "down")} data-trend-up={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'up') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "up")} data-trend-flat={(c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "flat"}>
+            <View class={`flex-row items-center text-fg transition duration-control max-w-full @max-reflow/resources-body:@Layout.fill`} data-loading={props.loading === true} label={props.loading ? t("idle.resources.loading", { name: c().name }) : t("idle.resources.row", { name: c().name, amount: c().value ? c().value : formatCompact(c().amount) })} data-full={c().full} data-trend-down={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'down') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "down")} data-trend-up={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'up') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "up")} data-trend-flat={(c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "flat"}>
+              <HudPlate variant="ribbon" compact accent={c().full ? "start" : "none"} tone="gold" class="gap-x-2 ps-1 min-h-control @max-reflow/resources-body:w-full">
               <View class={`@Layout.content justify-center items-center gap-2 size-icon-art @max-reflow/resources-body:size-icon-xl group-data-compact/resources:size-icon-xl ${packClass("Slot", "frame")}`}>
                 <Icon class="text-shadow-tag size-18/25" name={c().icon} />
               </View>
               <View class="@Layout.text gap-0">
-                <Text class={`text-fg-muted whitespace-nowrap text-ellipsis text-start text-xs font-semibold overflow-hidden`}>
+                <HudLabel class="text-ellipsis text-start overflow-hidden">
                   {c().name}
-                </Text>
+                </HudLabel>
                 <Show when={!props.loading} fallback={
                     <View class={`w-lg h-meter bg-tile my-0.5`} />
                 }>
                   <View class="flex-row items-center gap-1">
                     <Show when={c().value} fallback={
-                        <Counter class={`text-fg text-lg font-bold `} value={c().amount} format="compact" duration="300" />
+                        <Counter class={`text-fg text-xl font-display font-bold tabular-nums text-shadow-tag`} value={c().amount} format="compact" duration="300" />
                     }>
-                      <Text class={`tabular-nums text-fg whitespace-nowrap text-lg font-bold  ${packClass("Count", "roll")}`}>
+                      <Text class={`whitespace-nowrap ${packClass("Hud", "counter")} text-xl ${packClass("Count", "roll")}`}>
                         {c().value}
                       </Text>
                     </Show>
@@ -65,6 +67,7 @@ export function IdleResources(props: IdleResourcesProps) {
                   </Show>
                 </Show>
               </View>
+              </HudPlate>
             </View>
             )}
           </For>

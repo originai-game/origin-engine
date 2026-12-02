@@ -2,6 +2,7 @@ import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine
 import { Badge } from "../../controls/badge";
 import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudPlate } from "../hud/hud-plate";
 
 export interface RhythmJudgementProps {
   class?: string;
@@ -24,11 +25,12 @@ export interface RhythmJudgementProps {
 }
 
 /**
- * The play field's centre: the running combo as the hero figure with its
+ * The play field's centre, on a frameless soft shade (HudPlate minimal,
+ * always in the dark scheme): the running combo as the hero figure with its
  * word (Combo broken when it breaks, Full combo or All perfect while the
- * run holds one), and under it the last hit's judgement, each in its own
- * lit colour, with Early or Late and the offset. A new hit id pops the word
- * and the count again. The game owns timing windows, judging and counting;
+ * run holds one), and under it the last hit's judgement as a huge slanted
+ * word in its own lit gradient, with Early or Late and the offset. A new
+ * hit id pops the word and the count again. The game owns timing windows, judging and counting;
  * this only shows what it was told. Read only; not a live region.
  */
 export function RhythmJudgement(props: RhythmJudgementProps) {
@@ -41,12 +43,13 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
       role="group"
       label={t("rhythm.judge.name")}
     >
+      <HudPlate variant="minimal" class="items-center max-w-full px-10">
       <Show when={props.combo > 0 || props.broken}>
         <View class="flex-col items-center max-w-full gap-1">
           <Show when={!props.broken}>
             <Show when={Math.max(props.hit, 1)} keyed>
               {() => (
-              <Text class={`text-8xl @max-reflow/judgement-body:text-7xl group-data-compact/judgement:text-7xl leading-flat font-bold tabular-nums italic whitespace-nowrap text-fg ${packClass("Hud", "text")} animate-beat`}>
+              <Text class={`pe-2 font-display text-8xl @max-reflow/judgement-body:text-7xl group-data-compact/judgement:text-7xl leading-flat font-bold tabular-nums italic whitespace-nowrap text-fg bg-linear-to-b from-fg via-fg to-fg-muted bg-clip-text ${packClass("Hud", "text")} animate-beat`}>
                 {formatNumber(props.combo)}
               </Text>
               )}
@@ -71,9 +74,9 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
       </Show>
       <Show when={judgement() !== "none" ? Math.max(props.hit, 1) : 0} keyed>
         {() => (
-        <View class="flex-col items-center max-w-full mt-6 @max-reflow/judgement-body:mt-3 gap-1 animate-stamp">
+        <View class="flex-col items-center max-w-full mt-4 @max-reflow/judgement-body:mt-2 gap-1 animate-stamp">
           <Text
-            class={`max-w-full @Layout.text text-8xl @max-reflow/judgement-body:text-title group-data-compact/judgement:text-title leading-flat font-bold italic tracking-wide uppercase text-center whitespace-nowrap text-ellipsis overflow-hidden text-gold ${packClass("Hud", "text")} data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted`}
+            class={`max-w-full @Layout.text pe-3 font-display text-8xl @max-reflow/judgement-body:text-5xl group-data-compact/judgement:text-5xl leading-flat font-bold italic tracking-wide uppercase text-center whitespace-nowrap text-ellipsis overflow-hidden text-gold bg-linear-to-b from-gold-hi via-gold to-warn bg-clip-text ${packClass("Hud", "text")} data-judgement-great:text-hud-accent-ink data-judgement-great:from-hud-accent-hi data-judgement-great:via-hud-accent-ink data-judgement-great:to-hud-accent data-judgement-good:text-boon-ink data-judgement-good:from-success-hi data-judgement-good:via-boon-ink data-judgement-good:to-boon data-judgement-bad:text-warn data-judgement-bad:from-warn-hi data-judgement-bad:via-warn data-judgement-bad:to-warn-lo data-judgement-miss:text-fg-muted data-judgement-miss:from-fg-muted data-judgement-miss:via-fg-muted data-judgement-miss:to-fg-subtle`}
             data-judgement-great={judgement() === "great"}
             data-judgement-good={judgement() === "good"}
             data-judgement-bad={judgement() === "bad"}
@@ -106,6 +109,7 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
         </View>
         )}
       </Show>
+      </HudPlate>
     </View>
   );
 }

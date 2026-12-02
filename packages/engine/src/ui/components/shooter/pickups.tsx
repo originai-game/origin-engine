@@ -1,6 +1,7 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { For, Icon, Image, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
+import { For, Icon, Image, Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
+import { HudPlate } from "../hud/hud-plate";
 import "./shooter.en.strings.ts";
 
 export interface PickupItem {
@@ -42,13 +43,14 @@ export function ShooterPickups(props: ShooterPickupsProps) {
       <For each={props.items ?? []} key={(p) => p.id}>
         {(p, i) => (
           <View
-            class={`group/pickup relative flex-row items-center @Layout.text max-w-full @max-reflow/shooter-pickups:data-later:hidden group-data-compact/dock-shooter-pickups:data-later:hidden transition duration-base ease-out starting:opacity-0 starting:translate-x-lg exit:opacity-0 ${packClass("Plate", "frame", "tight")}`}
+            class={`group/pickup relative flex-row items-center @Layout.text max-w-full @max-reflow/shooter-pickups:data-later:hidden group-data-compact/dock-shooter-pickups:data-later:hidden transition duration-base ease-out starting:opacity-0 starting:translate-x-lg exit:opacity-0`}
             label={t("shooter.pickups.row", { name: p().name, quantity: p().quantity ?? 0 })}
             data-rarity-rare={p().rarity === "rare"}
             data-rarity-epic={p().rarity === "epic"}
             data-rarity-legendary={p().rarity === "legendary"}
             data-later={i() >= 1}
           >
+            <HudPlate variant="ribbon" compact class="gap-x-2 pe-0 overflow-hidden">
             <View class="@Layout.content my-0.5 size-icon @max-reflow/shooter-pickups:size-icon-sm group-data-compact/dock-shooter-pickups:size-icon-sm rounded-control overflow-hidden bg-plate-hi">
               <Show when={p().icon} fallback={
                 <Show when={p().glyph}>
@@ -65,8 +67,9 @@ export function ShooterPickups(props: ShooterPickupsProps) {
               {t("shooter.pickups.count", { quantity: formatNumber(p().quantity ?? 0) })}
             </Text>
             <View
-              class={`@Layout.content self-stretch w-indicator ms-1 bg-fg group-data-rarity-rare/pickup:bg-rare group-data-rarity-epic/pickup:bg-epic group-data-rarity-legendary/pickup:bg-gold`}
+              class={`@Layout.content self-stretch w-indicator -my-1 bg-fg-muted group-data-rarity-rare/pickup:bg-rare group-data-rarity-rare/pickup:shadow-glow-sm group-data-rarity-rare/pickup:shadow-rare group-data-rarity-epic/pickup:bg-epic group-data-rarity-epic/pickup:shadow-glow-sm group-data-rarity-epic/pickup:shadow-epic group-data-rarity-legendary/pickup:bg-gold group-data-rarity-legendary/pickup:shadow-glow-sm group-data-rarity-legendary/pickup:shadow-gold`}
             />
+            </HudPlate>
           </View>
         )}
       </For>

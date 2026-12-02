@@ -60,7 +60,7 @@ export interface ArenaScoreboardProps {
  * at the list's foot is dropped, and a long word wraps without breaking.
  */
 const CAPTION = "text-end whitespace-nowrap text-xs font-semibold tracking-label uppercase text-fg-muted";
-const STAT = "text-end whitespace-nowrap text-base font-bold tabular-nums @max-reflow/scoreboard-body:@Layout.fill";
+const STAT = "text-end whitespace-nowrap text-sm font-bold tabular-nums @max-reflow/scoreboard-body:@Layout.fill";
 
 function TeamTable(props: { team: "a" | "b"; name: string; score: string; columns: string; rows: ReadonlyArray<ScoreboardRow> }) {
   const blue = props.team == "a";
@@ -72,9 +72,9 @@ function TeamTable(props: { team: "a" | "b"; name: string; score: string; column
     <View class="@container/scoreboard-body @Layout.text flex-col" role="table" label={props.name}>
       <View class={`flex-row items-end w-full ${rule}`} role="row">
         <View class="@Layout.fill flex-row items-baseline gap-x-3 py-1 px-2" role="columnheader">
-          <Text class="@Layout.text text-title font-bold tracking-sm uppercase text-fg text-start">{props.name}</Text>
+          <Text class="@Layout.text text-base leading-tight font-bold tracking-sm uppercase text-fg text-start">{props.name}</Text>
           <Show when={props.score != ""}>
-            <Text class={`@Layout.content min-w-md text-center whitespace-nowrap text-display-md font-bold tabular-nums ${ink}`} description={t("arena.score.teamScore")}>{props.score}</Text>
+            <Text class={`@Layout.content min-w-md text-center whitespace-nowrap font-display text-display-sm leading-none font-bold italic tabular-nums ${ink}`} description={t("arena.score.teamScore")}>{props.score}</Text>
           </Show>
         </View>
         <Show when={kda()}>
@@ -93,7 +93,7 @@ function TeamTable(props: { team: "a" | "b"; name: string; score: string; column
               current={r().local === true}
             >
               <View class="@Layout.fill flex-row flex-wrap items-center gap-x-1.5 gap-y-0.5 py-1 px-2 @max-reflow/scoreboard-body:@Layout.break @max-reflow/scoreboard-body:@Layout.viewport" role="rowheader">
-                <Text class="@Layout.text text-start text-reading font-semibold text-inherit">{r().name}</Text>
+                <Text class="@Layout.text text-start text-sm font-semibold text-inherit truncate">{r().name}</Text>
                 <Show when={r().local === true}>
                   <Badge tone="accent" variant="soft">{t("arena.you")}</Badge>
                 </Show>
@@ -106,7 +106,7 @@ function TeamTable(props: { team: "a" | "b"; name: string; score: string; column
                 <Text class={`py-1 px-2 min-w-md ${STAT}`} role="cell">{formatNumber(r().deaths ?? 0)}</Text>
                 <Text class={`py-1 px-2 min-w-md ${STAT}`} role="cell">{formatNumber(r().assists ?? 0)}</Text>
               </Show>
-              <Text class="py-1 px-2 text-end whitespace-nowrap text-title font-bold tabular-nums @max-reflow/scoreboard-body:@Layout.fill.double @max-reflow/scoreboard-body:@Layout.text" role="cell">{formatNumber(r().score ?? 0)}</Text>
+              <Text class="py-1 px-2 min-w-xl text-end whitespace-nowrap text-base font-bold tabular-nums @max-reflow/scoreboard-body:@Layout.fill.double @max-reflow/scoreboard-body:@Layout.text" role="cell">{formatNumber(r().score ?? 0)}</Text>
             </View>
           )}
         </For>
@@ -128,9 +128,9 @@ export function ArenaScoreboard(props: ArenaScoreboardProps) {
   const nameA = () => props.nameA || t("arena.team.a");
   const nameB = () => props.nameB || t("arena.team.b");
   return (
-    <View class={`@container/scoreboard-panel @Layout.pane w-full max-w-full max-h-full flex-col gap-y-3 ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={heading()}>
+    <View class={`@container/scoreboard-panel @Layout.pane w-full max-w-pane-md data-split:max-w-pane-xl max-h-full flex-col gap-y-3 ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={heading()} data-split={props.split === true}>
       <View class="@Layout.content flex-row w-full">
-        <Text class="@Layout.fill text-center text-base font-semibold tracking-label uppercase text-fg-muted">{heading()}</Text>
+        <Text class={`@Layout.fill text-center ${packClass("Hud", "label")}`}>{heading()}</Text>
       </View>
       <Show when={rows().length} fallback={
         <EmptyState icon="trophy" title={t("arena.score.empty")} />

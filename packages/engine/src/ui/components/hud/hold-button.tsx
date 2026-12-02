@@ -70,7 +70,7 @@ export function HoldButton(props: HoldButtonProps) {
         </View>
       </Button>
       <Show when={props.hint}>
-        <Text class={`text-center text-caption mt-1 ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")} text-fg-muted`}>{props.hint}</Text>
+        <Text class={`max-w-full text-center mt-1.5 ${packClass("Hud", "label")} whitespace-normal`}>{props.hint}</Text>
       </Show>
     </View>
   );

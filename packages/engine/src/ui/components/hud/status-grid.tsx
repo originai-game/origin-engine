@@ -1,5 +1,6 @@
 import { For, Icon, Show, Text, View, formatDuration, formatNumber, t } from "@origingame/engine/ui";
 import "./status-grid.en.strings.ts";
+import { HudPlate } from "./hud-plate";
 
 export interface StatusGridEffect {
   id: string;
@@ -94,7 +95,8 @@ function EffectTile(props: { effect: StatusGridEffect; debuff: boolean }) {
 }
 
 /**
- * Buffs and debuffs as a grid of tiles, the debuffs in their own row
+ * Buffs and debuffs as a grid of tiles on a light tactical HUD plate
+ * (HudPlate), the debuffs in their own row
  * bordered by type, and the effects past the shown ones folded into a +n
  * tile. Read only.
  */
@@ -102,7 +104,7 @@ export function StatusGrid(props: StatusGridProps) {
   const buffs = () => props.buffs ?? [];
   const debuffs = () => props.debuffs ?? [];
   return (
-    <View class={`flex-col min-w-0 max-w-sm gap-y-1 ${props.class ?? ""}`}>
+    <HudPlate variant="tactical" compact class={`min-w-0 max-w-sm gap-y-2 ${props.class ?? ""}`}>
       <View class="flex-row flex-wrap items-start max-w-full gap-x-3 gap-y-3" role="list" label={t("component.status-grid.buffs")}>
         <For each={buffs()} key={(e) => e.id}>
           {(e) => <EffectTile effect={e()} debuff={false} />}
@@ -122,7 +124,7 @@ export function StatusGrid(props: StatusGridProps) {
           </For>
         </View>
       </Show>
-    </View>
+    </HudPlate>
   );
 }
 

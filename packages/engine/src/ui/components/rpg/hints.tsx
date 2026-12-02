@@ -18,16 +18,16 @@ export function RpgHints(props: RpgHintsProps) {
   const dock = useDockedHudSlot();
   return (
     <View
-      class={`group/dock-rpg-hints @Layout.content flex-row flex-wrap justify-end max-w-full gap-x-4 gap-y-1 pointer-coarse:hidden ${packClass("Plate", "frame")} ${props.class ?? ""}`}
+      class={`group/dock-rpg-hints @Layout.content flex-row flex-wrap justify-end max-w-full gap-x-4 gap-y-1 pointer-coarse:hidden ${packClass("Hint", "bar")} ${props.class ?? ""}`}
       role="list"
       label={t("rpg.hints.name")} data-compact={dock?.().compact}
     >
       <For each={props.hints ?? []} key={(h) => h.id}>
         {(h) => (
-        <View class={`flex-row items-center @Layout.text max-w-full gap-1`} role="listitem">
+        <View class={`@Layout.text max-w-full ${packClass("Hint", "item")}`} role="listitem">
           <Show when={h().key}>
             <Text
-              class={` min-w-icon max-w-xxl px-1 text-xs leading-loose font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key whitespace-nowrap overflow-hidden text-ellipsis`}
+              class={`min-w-icon max-w-xxl text-xs text-center whitespace-nowrap overflow-hidden text-ellipsis ${packClass("InputGlyph", "key")}`}
             >
               {h().key}
             </Text>

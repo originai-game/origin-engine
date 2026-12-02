@@ -1,6 +1,6 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
-import { For, packClass, View, t } from "@origingame/engine/ui";
+import { For, View, t } from "@origingame/engine/ui";
 import { HudEffect } from "../hud/effect";
 import "./rpg.en.strings.ts";
 
@@ -21,7 +21,7 @@ export function RpgEffects(props: RpgEffectsProps) {
   const dock = useDockedHudSlot();
   return (
     <View
-      class={`group/dock-rpg-effects @container/rpg-effects @Layout.content flex-row flex-wrap max-w-full gap-x-2 gap-y-1 data-compact:gap-x-1.5 ${packClass("Plate", "frame")} ${props.class ?? ""}`}
+      class={`group/dock-rpg-effects @container/rpg-effects @Layout.content flex-row flex-wrap max-w-full gap-x-2 gap-y-1 data-compact:gap-x-1.5 ${props.class ?? ""}`}
       role="list"
       label={t("rpg.effects.name")} data-compact={dock?.().compact}
     >

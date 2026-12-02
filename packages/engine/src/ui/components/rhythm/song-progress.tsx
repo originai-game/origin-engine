@@ -31,8 +31,9 @@ export function RhythmSongProgress(props: RhythmSongProgressProps) {
       valueNow={full() * 100}
       valueText={props.elapsed !== "" ? t("rhythm.progress.time", { elapsed: props.elapsed, length: props.length }) : `${formatNumber(full() * 100, { decimals: 0 })}%`}
     >
-      <View class={`relative w-full h-meter-thin bg-well`}>
-        <View class={`absolute left-0 top-0 h-full bg-linear-to-r from-hud-accent to-sheen shadow-glow`} style={{ width: `${full() * 100}%` }} />
+      <View class={`relative w-full h-meter-thin bg-track shadow-plate`}>
+        <View class={`absolute left-0 top-0 h-full bg-linear-to-r from-hud-accent/40 to-hud-accent shadow-glow shadow-hud-accent`} style={{ width: `${full() * 100}%` }} />
+        <View class={`absolute top-1/2 size-dot-lg -translate-x-1/2 -translate-y-1/2 rounded-full bg-fg shadow-glow-sm shadow-hud-accent`} style={{ left: `${full() * 100}%` }} />
       </View>
       <Show when={props.elapsed !== ""}>
         <Show when={full() < 0.9} fallback={

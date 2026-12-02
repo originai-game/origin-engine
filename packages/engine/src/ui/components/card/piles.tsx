@@ -2,6 +2,7 @@ import {For, Icon, Show, Text, type UiEvent, View, formatNumber, t} from "@origi
 import { Button } from "../../controls/button";
 import { Toolbar } from "../../controls/toolbar";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudLabel } from "../hud/hud-plate";
 import "./card.en.strings.ts";
 
 export interface CardPilesProps {
@@ -40,13 +41,13 @@ export function CardPiles(props: CardPilesProps) {
               <View class="flex-row items-center absolute rounded-control bg-layer-2 inset-ring-regular inset-ring-border justify-center inset-0 gap-0 group-data-empty/stack:bg-none group-data-empty/stack:bg-transparent group-data-empty/stack:inset-ring-regular group-data-empty/stack:inset-ring-border">
                 <Icon class="text-fg-muted size-14/25 " name={p().icon} />
               </View>
-              <Text class={`absolute -end-xs -bottom-xxs min-w-xs text-center whitespace-nowrap rounded-control bg-fg text-fg-inverse text-base font-bold py-0 px-0.5 group-data-kind-discard/pile:bg-none group-data-kind-discard/pile:bg-danger group-data-empty/stack:bg-none group-data-empty/stack:text-fg-muted`}>
+              <Text class={`absolute -end-xs -bottom-xxs min-w-xs text-center whitespace-nowrap rounded-control bg-fg text-fg-inverse font-display text-base font-bold tabular-nums shadow-plate py-0 px-0.5 group-data-kind-discard/pile:bg-none group-data-kind-discard/pile:bg-danger group-data-empty/stack:bg-none group-data-empty/stack:text-fg-muted`}>
                 {formatNumber(p().count)}
               </Text>
             </View>
-            <Text class={`tracking-kicker uppercase text-fg-muted max-w-4xl whitespace-nowrap text-ellipsis text-center text-xs font-semibold overflow-hidden`}>
+            <HudLabel class="max-w-4xl text-ellipsis text-center overflow-hidden">
               {p().label}
-            </Text>
+            </HudLabel>
           </View>
         </Button>
         )}

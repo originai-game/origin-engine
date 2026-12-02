@@ -1,6 +1,7 @@
 import { For, Show, Text, View, packClass, t } from "@origingame/engine/ui";
 import "./racing.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudLabel, HudPlate } from "../hud/hud-plate";
 
 export interface RacingCarProps {
   class?: string;
@@ -25,9 +26,10 @@ export interface RacingCarProps {
 export function RacingCar(props: RacingCarProps) {
   const slot = useDockedHudSlot();
   return (
-    <View class={`@container/car-body @Layout.content group/car flex-col gap-y-1.5 w-full max-w-pane-xs items-start text-fg data-compact:gap-y-0.75 ${props.class ?? ""}`} role="group" label={t("racing.car.name")} data-pit={props.pit} data-low={props.fuelLow} data-compact={slot?.().compact}>
+    <View class={`@container/car-body @Layout.content group/car flex-col w-full max-w-pane-xs items-start text-fg ${props.class ?? ""}`} role="group" label={t("racing.car.name")} data-pit={props.pit} data-low={props.fuelLow} data-compact={slot?.().compact}>
+      <HudPlate variant="tactical" accent={props.fuelLow ? "start" : "none"} tone="danger" class="items-start gap-y-1.5 max-w-full group-data-compact/car:gap-y-0.75">
       <Show when={(props.tyres ?? []).length}>
-        <Text class={`max-w-full text-xs font-semibold tracking-label uppercase whitespace-nowrap @max-reflow/car-body:tracking-normal ${packClass("Plate", "frame", "tag")} text-fg-muted`}>{t("racing.car.tyres")}</Text>
+        <HudLabel class="max-w-full @max-reflow/car-body:tracking-normal">{t("racing.car.tyres")}</HudLabel>
         <View class={`@Layout.grid grid-cols-2 gap-1.25 max-w-full @max-reflow/car-body:gap-0.75 group-data-compact/car:gap-0.75`} role="list" label={t("racing.car.tyres")}>
           <For each={props.tyres ?? []} key={(y) => y.id}>
             {(y) => (
@@ -52,14 +54,14 @@ export function RacingCar(props: RacingCarProps) {
           valueNow={(props.fuel ?? 0) >= 1 ? 100 : (props.fuel ?? 0) * 100}
           valueText={props.fuelText}
         >
-          <Text class={`@Layout.content text-xs font-semibold tracking-label uppercase whitespace-nowrap @max-reflow/car-body:tracking-normal ${packClass("Plate", "frame", "tag")} text-fg-muted group-data-low/car:text-foe-ink`}>
+          <Text class={`@Layout.content whitespace-nowrap ${packClass("Hud", "label")} @max-reflow/car-body:tracking-normal group-data-low/car:text-foe-ink`}>
             {props.fuelLow ? t("racing.car.fuelLow") : t("racing.car.fuel")}
           </Text>
-          <View class={`@Layout.text relative w-xxl h-meter max-w-full overflow-hidden bg-well shadow-plate ring ring-rim group-data-low/car:shadow-glow group-data-low/car:shadow-foe group-data-low/car:ring group-data-low/car:ring-foe`}>
+          <View class={`@Layout.text relative w-xxl h-meter max-w-full overflow-hidden -skew-x-22 bg-well ring ring-rim group-data-low/car:shadow-glow group-data-low/car:shadow-foe group-data-low/car:ring group-data-low/car:ring-foe`}>
             <View class="absolute left-0 top-0 h-full bg-fg group-data-low/car:bg-foe group-data-low/car:shadow-glow group-data-low/car:shadow-foe" style={{ width: `${Math.min(props.fuel ?? 0, 1) * 100}%` }} />
           </View>
           <Show when={props.fuelText !== ""}>
-            <Text class={`@Layout.text text-xs font-bold tabular-nums whitespace-nowrap overflow-hidden ${packClass("Plate", "frame", "tag")}`}>{props.fuelText}</Text>
+            <Text class={`@Layout.text text-xs font-bold tabular-nums whitespace-nowrap overflow-hidden text-fg`}>{props.fuelText}</Text>
           </Show>
         </View>
       </Show>
@@ -68,6 +70,7 @@ export function RacingCar(props: RacingCarProps) {
           <Text class={`text-xs leading-loose font-bold tracking-label uppercase whitespace-nowrap overflow-hidden @max-reflow/car-body:tracking-normal`}>{t("racing.car.pit")}</Text>
         </View>
       </Show>
+      </HudPlate>
     </View>
   );
 }

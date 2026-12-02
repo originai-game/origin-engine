@@ -1,6 +1,7 @@
-import { Text, View, t, packClass } from "@origingame/engine/ui";
+import { View, t } from "@origingame/engine/ui";
 import "./racing.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudLabel, HudPlate } from "../hud/hud-plate";
 
 export interface RacingPedalsProps {
   class?: string;
@@ -18,33 +19,35 @@ export interface RacingPedalsProps {
 export function RacingPedals(props: RacingPedalsProps) {
   const slot = useDockedHudSlot();
   return (
-    <View class={`@container/pedals-body @Layout.content group/pedals w-full max-w-pane-xs flex-row flex-wrap items-end gap-x-md text-fg ${props.class ?? ""}`} role="group" label={t("racing.pedals.name")} data-compact={slot?.().compact}>
+    <View class={`@container/pedals-body @Layout.content group/pedals w-full max-w-pane-xs flex-row text-fg ${props.class ?? ""}`} role="group" label={t("racing.pedals.name")} data-compact={slot?.().compact}>
+      <HudPlate variant="tactical" compact row class="flex-wrap items-end gap-x-3">
       <View class="flex-col items-center gap-y-1.25">
         <View
-          class={`relative w-meter-lg h-xxl overflow-hidden bg-well ring ring-rim @max-reflow/pedals-body:w-meter group-data-compact/pedals:w-meter`}
+          class={`relative w-meter-lg h-xxl overflow-hidden -skew-x-6 bg-well ring ring-rim @max-reflow/pedals-body:w-meter group-data-compact/pedals:w-meter`}
           role="meter"
           label={t("racing.pedals.throttleName")}
           valueMin={0}
           valueMax={100}
           valueNow={props.throttle <= 0 ? 0 : props.throttle >= 1 ? 100 : props.throttle * 100}
         >
-          <View class="absolute bottom-0 left-0 w-full bg-boon" style={{ height: `${(props.throttle <= 0 ? 0 : props.throttle >= 1 ? 1 : props.throttle) * 100}%` }} />
+          <View class="absolute bottom-0 left-0 w-full bg-linear-to-t from-boon to-boon-ink shadow-glow-sm shadow-boon" style={{ height: `${(props.throttle <= 0 ? 0 : props.throttle >= 1 ? 1 : props.throttle) * 100}%` }} />
         </View>
-        <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap @max-reflow/pedals-body:tracking-normal ${packClass("Plate", "frame", "tag")} text-fg-muted`}>{t("racing.pedals.throttle")}</Text>
+        <HudLabel class="@max-reflow/pedals-body:tracking-normal">{t("racing.pedals.throttle")}</HudLabel>
       </View>
       <View class="flex-col items-center gap-y-1.25">
         <View
-          class={`relative w-meter-lg h-xxl overflow-hidden bg-well ring ring-rim @max-reflow/pedals-body:w-meter group-data-compact/pedals:w-meter`}
+          class={`relative w-meter-lg h-xxl overflow-hidden -skew-x-6 bg-well ring ring-rim @max-reflow/pedals-body:w-meter group-data-compact/pedals:w-meter`}
           role="meter"
           label={t("racing.pedals.brakeName")}
           valueMin={0}
           valueMax={100}
           valueNow={props.brake <= 0 ? 0 : props.brake >= 1 ? 100 : props.brake * 100}
         >
-          <View class="absolute bottom-0 left-0 w-full bg-foe" style={{ height: `${(props.brake <= 0 ? 0 : props.brake >= 1 ? 1 : props.brake) * 100}%` }} />
+          <View class="absolute bottom-0 left-0 w-full bg-linear-to-t from-foe to-foe-ink shadow-glow-sm shadow-foe" style={{ height: `${(props.brake <= 0 ? 0 : props.brake >= 1 ? 1 : props.brake) * 100}%` }} />
         </View>
-        <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap @max-reflow/pedals-body:tracking-normal ${packClass("Plate", "frame", "tag")} text-fg-muted`}>{t("racing.pedals.brake")}</Text>
+        <HudLabel class="@max-reflow/pedals-body:tracking-normal">{t("racing.pedals.brake")}</HudLabel>
       </View>
+      </HudPlate>
     </View>
   );
 }

@@ -92,8 +92,9 @@ function CommandDetails(props: { command: StrategyCommandItem }) {
 
 /**
  * The command card at the bottom right: abilities, orders and buildings
- * as unified GameTile cells four to a row, with Tooltip inspection and an
- * optional pinned focused info card.
+ * as unified GameTile cells four to a row on the pack's low HUD tray
+ * (`Hud.tray`), with Tooltip inspection and an optional pinned focused
+ * info card.
  */
 export function StrategyCommands(props: StrategyCommandsProps) {
   const dock = useDockedHudSlot();
@@ -112,7 +113,7 @@ export function StrategyCommands(props: StrategyCommandsProps) {
         )}
       </For>
       <Toolbar
-        class={`group/grid @Layout.grid grid-cols-4 gap-1.5 justify-start self-end @reflow/strategy-commands:grid-cols-8 group-data-compact/dock-strategy-commands:grid-cols-4 @max-reflow/strategy-commands:self-stretch group-data-compact/dock-strategy-commands:self-stretch ${packClass("Panel", "frame", "tight")}`}
+        class={`group/grid @Layout.grid grid-cols-4 gap-1.5 justify-start self-end @reflow/strategy-commands:grid-cols-8 group-data-compact/dock-strategy-commands:grid-cols-4 @max-reflow/strategy-commands:self-stretch group-data-compact/dock-strategy-commands:self-stretch ${packClass("Hud", "tray")}`}
         label={t("strategy.commands.name")}
       >
         <For each={props.commands ?? []} key={(c) => c.id}>

@@ -1,5 +1,6 @@
 import { Show, Text, View, packClass, t } from "@origingame/engine/ui";
 import type { Entity } from "@origingame/engine";
+import { HudPlate } from "../hud/hud-plate";
 import "./world.en.strings.ts";
 
 export interface SpeechBubbleProps {
@@ -68,9 +69,9 @@ export function SpeechBubble(props: SpeechBubbleProps) {
       data-reaction-neutral={reaction() === "neutral"}
       data-reaction-player={reaction() === "player"}
     >
-      <View class={`relative overflow-hidden flex-col gap-y-0.5 @Layout.text max-w-speech text-reading leading-snug group-data-shout:inset-ring-regular group-data-shout:inset-ring-warn ${packClass("Plate", "frame")}`}>
+      <HudPlate variant="tactical" class="overflow-hidden gap-y-0.5 @Layout.text max-w-speech text-reading leading-snug group-data-shout:inset-ring-regular group-data-shout:inset-ring-warn">
         <Show when={speaker() !== ""}>
-          <Text class="@Layout.text max-w-full text-2xs font-bold tracking-wide uppercase whitespace-nowrap truncate text-success text-shadow-tag group-data-reaction-hostile:text-danger group-data-reaction-neutral:text-gold group-data-reaction-player:text-hud-accent-ink">{speaker()}</Text>
+          <Text class={`@Layout.text max-w-full whitespace-nowrap truncate ${packClass("Hud", "label")} text-success group-data-reaction-hostile:text-danger group-data-reaction-neutral:text-gold group-data-reaction-player:text-hud-accent-ink`}>{speaker()}</Text>
         </Show>
         <Text class="@Layout.text group-data-shout:font-bold">{props.text}</Text>
         <Show when={left() >= 0}>
@@ -78,7 +79,7 @@ export function SpeechBubble(props: SpeechBubbleProps) {
             <View class="h-full rounded-capsule bg-sheen" style={{ width: `${Math.min(Math.max(left(), 0), 1) * 100}%` }} />
           </View>
         </Show>
-      </View>
+      </HudPlate>
       <View class="size-icon-xxs rotate-45 -mt-1.5 bg-plate-lo border-r-regular border-b-regular border-border-strong shadow-plate" />
     </View>
   );

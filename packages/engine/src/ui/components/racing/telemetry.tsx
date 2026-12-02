@@ -1,9 +1,10 @@
-import { For, Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
+import { For, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./racing.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudCounter, HudLabel, HudPlate } from "../hud/hud-plate";
 
-/** The rev arc's start: the lower left, −135° from up, sweeping clockwise over the top. */
-const REV_START = -(3 * Math.PI) / 4;
+/** The rev strip's light segments, left to right. */
+const SEGMENTS = Array.from({ length: 24 }, (_, i) => i);
 
 export interface RacingTelemetryProps {
   class?: string;
@@ -30,100 +31,101 @@ export interface RacingTelemetryProps {
 }
 
 /**
- * The tachometer at the bottom right: the revs as a white arc round a dark
- * glass face with the red zone at its end, the dial's figures inside the
- * arc, and on the face the shift lights, the speed in the game's units and
- * the gear on a lit tag with the gearbox's mode. The game decides every
- * figure, the lights and the shift cue; read only.
+ * The speed and revs at the bottom right on a glass plate lit down its end
+ * (HudPlate tactical): the revs as a leaning strip of light segments, white
+ * up to the engine speed and red past the redline, the dial's figures
+ * under it at their engine speeds, the shift lights over it (seven cells,
+ * green to amber to red), then the speed huge and slanted in the game's
+ * units beside the gear on a lit badge with the gearbox's mode (or Shift).
+ * The game decides every figure, the lights and the shift cue; read only.
  */
 export function RacingTelemetry(props: RacingTelemetryProps) {
   const slot = useDockedHudSlot();
   const max = () => props.rpmMax ?? 1;
   const at = (v: number) => (max() > 0 ? (v <= 0 ? 0 : v >= max() ? 1 : v / max()) : 0);
-  const revFrac = () => (max() > 0 ? (props.rpm >= max() ? 0.75 : props.rpm <= 0 ? 0 : (0.75 * props.rpm) / max()) : 0);
-  const angle = (v: number) => (at(v) * 270 - 135) * (Math.PI / 180);
+  const redFrom = () => (props.redline > 0 && max() > 0 && props.redline < max() ? at(props.redline) : 2);
   return (
     <View
-      class={`@container/telemetry-body @Layout.content group/tel w-full max-w-xs text-fg ${props.class ?? ""}`}
+      class={`@container/telemetry-body @Layout.content group/tel flex-row justify-end w-pane-xs max-w-full text-fg ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="group"
       label={t("racing.telemetry.name")}
       data-shift={props.shift}
       data-redline={props.redline > 0 && props.rpm >= props.redline}
     >
-      <View
-        class={`relative w-full aspect-square max-w-full`}
-        role="meter"
-        label={t("racing.telemetry.rpm")}
-        valueMin={0}
-        valueMax={max()}
-        valueNow={props.rpm}
-        valueText={t("racing.telemetry.rpmValue", { rpm: props.rpm })}
-      >
-        {/* The dial (svg arcs in the svelte): the well ring, then the revs as a nine-ring wipe from the lower left clockwise over the top (the arc spans 270°, so the wipe is the rev share of 0.75), then the red zone as a second nine-ring over its own span. */}
-        <View class="absolute inset-0 rounded-full bg-glass" />
-        <View class="absolute inset-0 rounded-full border-dial border-rim" />
-        <View class="absolute inset-0 nine-ring bg-fg" wipe={revFrac()} wipeStart={REV_START} />
-        <Show when={props.redline > 0 && max() > 0 && props.redline < max()}>
+      <HudPlate variant="tactical" accent="end" tone={props.shift ? "danger" : "accent"} class="w-full gap-y-1.5">
+        <Show when={(props.lights ?? -1) >= 0}>
           <View
-            class="absolute inset-0 nine-ring bg-critical opacity-dim group-data-redline/tel:opacity-100"
-            wipe={0.75 - 0.75 * at(props.redline)}
-            wipeStart={REV_START + 1.5 * Math.PI * at(props.redline)}
-          />
+            class="flex-row items-center justify-center gap-x-1 w-full"
+            role="meter"
+            label={t("racing.telemetry.lights")}
+            valueMin={0}
+            valueMax={100}
+            valueNow={(props.lights ?? 0) >= 1 ? 100 : (props.lights ?? 0) * 100}
+          >
+            <For each={[0, 1, 2, 3, 4, 5, 6]}>
+              {(i) => {
+                const lit = () => Math.min(Math.max(props.lights ?? 0, 0), 1) >= (i() + 1) / 7 - 0.04;
+                const tone = i() < 3 ? "data-lit:bg-boon data-lit:shadow-glow-sm data-lit:shadow-boon" : i() < 5 ? "data-lit:bg-gold data-lit:shadow-glow-sm data-lit:shadow-gold" : "data-lit:bg-foe data-lit:shadow-glow-sm data-lit:shadow-foe";
+                return <View class={`size-dot-lg rounded-full bg-track group-data-shift/tel:animate-pulse ${tone}`} data-lit={lit()} />;
+              }}
+            </For>
+          </View>
         </Show>
-        <For each={props.scale ?? []} key={(s) => s.id}>
-          {(s) => {
-            const a = () => angle(s().value);
-            const deg = () => at(s().value) * 270 - 135;
-            const red = () => props.redline > 0 && s().value >= props.redline;
-            return (
-              <>
-                <View
-                  class={`absolute w-line-thick h-meter bg-fg data-red:bg-foe @max-reflow/telemetry-body:h-meter-thin`}
-                  style={{ left: `${50 + Math.sin(a()) * 40.5}%`, top: `${50 - Math.cos(a()) * 40.5}%`, transform: `translate(-50%,-50%) rotate(${deg()}deg)` }}
-                  data-red={red()}
-                />
-                <Text
-                  class={`absolute text-xs leading-none font-bold tabular-nums whitespace-nowrap text-fg data-red:text-foe-ink`}
-                  style={{ left: `${50 + Math.sin(a()) * 35}%`, top: `${50 - Math.cos(a()) * 35}%`, transform: "translate(-50%,-50%)" }}
-                  data-red={red()}
-                >
-                  {s().label}
-                </Text>
-              </>
-            );
-          }}
-        </For>
         <View
-          class={`absolute inset-0 m-auto w-3/5 aspect-square flex-col items-center justify-center gap-y-0.75 p-1.5 rounded-full bg-glass shadow-overlay inset-shadow-lit @max-reflow/telemetry-body:gap-y-0.25 @max-reflow/telemetry-body:p-0.75`}
-          role="group"
-          label={t("racing.telemetry.speed", { speed: props.speed, units: props.units })}
+          class="flex-col gap-y-0.5 w-full"
+          role="meter"
+          label={t("racing.telemetry.rpm")}
+          valueMin={0}
+          valueMax={max()}
+          valueNow={props.rpm}
+          valueText={t("racing.telemetry.rpmValue", { rpm: props.rpm })}
         >
-          <Show when={(props.lights ?? -1) >= 0}>
-            <View
-              class={`flex-row items-center gap-x-0.75 w-1/2 h-meter mb-0.5 @max-reflow/telemetry-body:h-meter-thin`}
-              role="meter"
-              label={t("racing.telemetry.lights")}
-              valueMin={0}
-              valueMax={100}
-              valueNow={(props.lights ?? 0) >= 1 ? 100 : (props.lights ?? 0) * 100}
-            >
-              <For each={[0, 1, 2, 3, 4, 5, 6]}>
-                {(i) => {
-                  const lit = () => Math.min(Math.max(props.lights ?? 0, 0), 1) >= (i() + 1) / 7 - 0.04;
-                  const tone = i() < 3 ? "data-lit:bg-boon data-lit:shadow-glow-sm data-lit:shadow-boon" : i() < 5 ? "data-lit:bg-gold data-lit:shadow-glow-sm data-lit:shadow-gold" : "data-lit:bg-foe data-lit:shadow-glow-sm data-lit:shadow-foe";
-                  return <View class={`@Layout.fill h-full rounded-capsule bg-track ${tone}`} data-lit={lit()} />;
+          <View class="flex-row items-stretch gap-x-0.5 w-full h-meter-lg -skew-x-22 @max-reflow/telemetry-body:h-meter group-data-compact/tel:h-meter">
+            <For each={SEGMENTS}>
+              {(i) => {
+                const lit = () => (i() + 0.5) / SEGMENTS.length <= at(props.rpm);
+                const red = () => i() / SEGMENTS.length >= redFrom();
+                return (
+                  <View
+                    class={`@Layout.fill h-full ${lit() ? (red() ? "bg-foe shadow-glow-sm shadow-foe" : "bg-linear-to-b from-fg to-fg-muted") : red() ? "bg-foe/30" : "bg-track"}`}
+                  />
+                );
+              }}
+            </For>
+          </View>
+          <Show when={(props.scale ?? []).length}>
+            <View class="relative w-full h-icon-xs">
+              <For each={props.scale ?? []} key={(s) => s.id}>
+                {(s) => {
+                  const red = () => props.redline > 0 && s().value >= props.redline;
+                  return (
+                    <View class="absolute top-0 flex-col items-center -translate-x-1/2" style={{ left: `${at(s().value) * 100}%` }} data-red={red()}>
+                      <View class="w-line h-dot bg-fg-muted data-red:bg-foe" data-red={red()} />
+                      <Text class="text-2xs leading-none font-bold tabular-nums whitespace-nowrap text-fg-muted data-red:text-foe-ink @max-reflow/telemetry-body:hidden" data-red={red()}>
+                        {s().label}
+                      </Text>
+                    </View>
+                  );
                 }}
               </For>
             </View>
           </Show>
-          <Text class={`text-8xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg @max-reflow/telemetry-body:text-5xl @max-reflow/telemetry-body:leading-none group-data-compact/tel:text-5xl`}>{formatNumber(props.speed)}</Text>
-          <Text class={`max-w-full @Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/telemetry-body:tracking-normal @max-reflow/telemetry-body:leading-none`}>{props.units}</Text>
+        </View>
+        <View class="flex-row items-end justify-end gap-x-3 w-full @Layout.text">
+          <View
+            class="@Layout.text flex-col items-end"
+            role="group"
+            label={t("racing.telemetry.speed", { speed: props.speed, units: props.units })}
+          >
+            <HudCounter class="pe-2 text-8xl italic @max-reflow/telemetry-body:text-5xl group-data-compact/tel:text-5xl">{formatNumber(props.speed)}</HudCounter>
+            <HudLabel class="max-w-full overflow-hidden pe-2">{props.units}</HudLabel>
+          </View>
           <Show when={props.gear !== "" || props.mode !== "" || props.shift}>
-            <View class={`flex-row flex-wrap items-center justify-center gap-x-2 max-w-full @Layout.text mt-1 @max-reflow/telemetry-body:mt-0.5 @max-reflow/telemetry-body:gap-x-1.25`}>
+            <View class="@Layout.content flex-col items-center gap-y-1 pb-0.5">
               <Show when={props.gear !== ""}>
                 <Text
-                  class={`@Layout.content py-0 px-2 text-base leading-tight font-bold tabular-nums whitespace-nowrap text-hud-accent-fg bg-hud-accent rounded-control @max-reflow/telemetry-body:text-caption`}
+                  class="@Layout.content min-w-control-sm py-0.5 px-2 text-center font-display text-display-sm leading-none font-bold tabular-nums whitespace-nowrap text-hud-accent-fg bg-linear-to-b from-hud-accent-hi to-hud-accent rounded-control shadow-glow-sm shadow-hud-accent group-data-shift/tel:from-danger-hi group-data-shift/tel:to-danger group-data-shift/tel:shadow-danger @max-reflow/telemetry-body:text-title"
                   role="image"
                   label={t("racing.telemetry.gearValue", { gear: props.gear })}
                 >
@@ -132,15 +134,15 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
               </Show>
               <Show when={props.shift} fallback={
                 <Show when={props.mode !== ""}>
-                  <Text class={`max-w-full @Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/telemetry-body:tracking-normal @max-reflow/telemetry-body:leading-none`}>{props.mode}</Text>
+                  <HudLabel class="max-w-xxl overflow-hidden">{props.mode}</HudLabel>
                 </Show>
               }>
-                <Text class={`max-w-full @Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-foe-ink @max-reflow/telemetry-body:tracking-normal @max-reflow/telemetry-body:leading-none`} role="status">{t("racing.telemetry.shift")}</Text>
+                <Text role="status" class={`whitespace-nowrap ${packClass("Hud", "label")} text-foe-ink animate-pulse`}>{t("racing.telemetry.shift")}</Text>
               </Show>
             </View>
           </Show>
         </View>
-      </View>
+      </HudPlate>
     </View>
   );
 }

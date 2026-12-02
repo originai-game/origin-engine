@@ -1,6 +1,7 @@
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudCounter, HudLabel, HudPlate } from "../hud/hud-plate";
 
 export interface RhythmScoreHudProps {
   class?: string;
@@ -15,7 +16,8 @@ export interface RhythmScoreHudProps {
 }
 
 /**
- * The run's figures over the play field, set against the screen's end:
+ * The run's figures over the play field, set against the screen's end on a
+ * frameless soft shade (HudPlate minimal):
  * the score as the hero figure, the accuracy with the grade it is on course
  * for, and the player's best with the gap to it. The game owns every
  * figure; read only. Pair it with RhythmGauge for life and fever and
@@ -25,49 +27,47 @@ export function RhythmScoreHud(props: RhythmScoreHudProps) {
   const slot = useDockedHudSlot();
   return (
     <View class={`@container/score-hud-body group/score-hud @Layout.content flex-col items-end gap-0 w-full max-w-pane-xs ${props.class ?? ""}`} role="group" label={t("rhythm.hud.name")} data-compact={slot?.().compact}>
-      <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap ${packClass("Plate", "frame", "tag")} text-fg-muted`}>
-        {t("rhythm.hud.score")}
-      </Text>
-      <Text class={`text-8xl @max-reflow/score-hud-body:text-5xl group-data-compact/score-hud:text-5xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")} ${packClass("Count", "roll")}`}>
-        {formatNumber(props.score)}
-      </Text>
-      <Show when={props.accuracy !== "" || props.grade !== ""}>
-        <View class={`flex-row flex-wrap items-baseline justify-end gap-1 mt-1 @max-reflow/score-hud-body:mt-0.5 ${packClass("Plate", "frame", "tight")}`}>
-          <Show when={props.accuracy !== ""}>
-            <Text
-              class={`text-title @max-reflow/score-hud-body:text-base font-bold tabular-nums whitespace-nowrap text-fg`}
-              label={t("rhythm.hud.accuracyName", { accuracy: props.accuracy })}
-            >
-              {props.accuracy}
+      <HudPlate variant="tactical" class="items-end max-w-full gap-y-0.5 pe-3">
+        <HudLabel>{t("rhythm.hud.score")}</HudLabel>
+        <HudCounter class={`pe-1 text-8xl italic @max-reflow/score-hud-body:text-5xl group-data-compact/score-hud:text-5xl ${packClass("Count", "roll")}`}>
+          {formatNumber(props.score)}
+        </HudCounter>
+        <Show when={props.accuracy !== "" || props.grade !== ""}>
+          <View class="flex-row flex-wrap items-baseline justify-end gap-x-2 max-w-full">
+            <Show when={props.accuracy !== ""}>
+              <Text
+                class={`font-display text-title @max-reflow/score-hud-body:text-base font-bold tabular-nums whitespace-nowrap ${packClass("Hud", "text")}`}
+                label={t("rhythm.hud.accuracyName", { accuracy: props.accuracy })}
+              >
+                {props.accuracy}
+              </Text>
+            </Show>
+            <Show when={props.grade !== ""}>
+              <Text
+                class={`pe-1 font-display text-display-lg @max-reflow/score-hud-body:text-title leading-none font-bold italic whitespace-nowrap text-gold bg-linear-to-b from-gold-hi to-gold bg-clip-text text-shadow-tag`}
+                label={t("rhythm.hud.gradeName", { grade: props.grade })}
+              >
+                {props.grade}
+              </Text>
+            </Show>
+          </View>
+        </Show>
+        <Show when={(props.best ?? 0) > 0}>
+          <View class="flex-row flex-wrap items-baseline justify-end gap-x-1.5 max-w-full">
+            <HudLabel>{t("rhythm.hud.best")}</HudLabel>
+            <Text class={`text-sm font-bold tabular-nums whitespace-nowrap ${packClass("Hud", "text")} text-fg-muted`}>
+              {formatNumber(props.best ?? 0)}
             </Text>
-          </Show>
-          <Show when={props.grade !== ""}>
             <Text
-              class={`text-display-md @max-reflow/score-hud-body:text-title leading-none font-bold italic whitespace-nowrap text-gold`}
-              label={t("rhythm.hud.gradeName", { grade: props.grade })}
+              class={` text-xs font-bold tabular-nums whitespace-nowrap text-success data-trend-down:text-danger ${packClass("Chip", "frame")}`}
+              data-trend-up={props.score >= (props.best ?? 0)}
+              data-trend-down={props.score < (props.best ?? 0)}
             >
-              {props.grade}
+              {props.score >= (props.best ?? 0) ? t("rhythm.hud.ahead", { gap: props.score - (props.best ?? 0) }) : t("rhythm.hud.behind", { gap: (props.best ?? 0) - props.score })}
             </Text>
-          </Show>
-        </View>
-      </Show>
-      <Show when={(props.best ?? 0) > 0}>
-        <View class={`flex-row items-baseline justify-end gap-1 mt-0.5`}>
-          <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap ${packClass("Plate", "frame", "tag")} text-fg-muted`}>
-            {t("rhythm.hud.best")}
-          </Text>
-          <Text class={`text-base font-bold tabular-nums whitespace-nowrap ${packClass("Plate", "frame", "tag")} text-fg-muted`}>
-            {formatNumber(props.best ?? 0)}
-          </Text>
-          <Text
-            class={` text-xs font-bold tabular-nums whitespace-nowrap text-success data-trend-down:text-danger ${packClass("Chip", "frame")}`}
-            data-trend-up={props.score >= (props.best ?? 0)}
-            data-trend-down={props.score < (props.best ?? 0)}
-          >
-            {props.score >= (props.best ?? 0) ? t("rhythm.hud.ahead", { gap: props.score - (props.best ?? 0) }) : t("rhythm.hud.behind", { gap: (props.best ?? 0) - props.score })}
-          </Text>
-        </View>
-      </Show>
+          </View>
+        </Show>
+      </HudPlate>
     </View>
   );
 }

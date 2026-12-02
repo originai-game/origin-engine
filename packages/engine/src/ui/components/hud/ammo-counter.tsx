@@ -2,6 +2,7 @@ import { For, Show, Text, View, formatNumber, packClass, t } from "@origingame/e
 import "./ammo-counter.en.strings.ts";
 import { InputGlyph } from "../../controls/input-glyph";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudCounter, HudDivider, HudLabel, HudPlate } from "./hud-plate";
 
 export interface AmmoCounterProps {
   class?: string;
@@ -28,13 +29,14 @@ export interface AmmoCounterProps {
 }
 
 /**
- * Ammunition at the screen's bottom corner: the reserve weapon on a small
- * plate, the magazine as the HUD's largest figure with the reserve beside
- * it, a tick per round under the count (lit while loaded), and the fire
- * mode as pips beside the weapon's name; the labels sit on HUD plates. Low and empty change the count's
+ * Ammunition at the screen's bottom corner on a tactical HUD plate lit at
+ * its end: the reserve weapon on a small tag above, the weapon's name and
+ * fire-mode pips as a caption, the magazine as the HUD's largest figure
+ * with the reserve smaller beside it, and a tick per round under the count
+ * (lit while loaded). Low and empty change the count's
  * ink and say so; a reload shows its progress. The game owns every count;
- * read only. The ticks' mask and the lean (skewX) have no TSX surface:
- * the ticks are separate views, the lean is dropped.
+ * read only. The ticks' mask has no TSX surface: the ticks are separate
+ * views.
  */
 export function AmmoCounter(props: AmmoCounterProps) {
   const slot = useDockedHudSlot();
@@ -45,7 +47,7 @@ export function AmmoCounter(props: AmmoCounterProps) {
     (props.mode ?? "auto") == "auto" || ((props.mode ?? "auto") == "burst" && i < 2) || ((props.mode ?? "auto") == "single" && i < 1);
   return (
     <View
-      class={`@container/ammo group/ammo flex-col items-end gap-y-1.25 w-pane-xs min-w-0 max-w-full text-fg data-compact:gap-y-0.5 ${props.class ?? ""}`}
+      class={`@container/ammo group/ammo flex-col items-end gap-y-1 w-pane-xs min-w-0 max-w-full text-fg data-compact:gap-y-0.5 ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="group"
       label={t("shooter.ammo.name")}
@@ -64,56 +66,59 @@ export function AmmoCounter(props: AmmoCounterProps) {
           </Show>
         </View>
       </Show>
-      <View class="flex-row items-baseline gap-2 max-w-full">
-        <Text class={`@Layout.text text-8xl leading-flat font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")} data-low:text-warn data-empty:text-foe-ink @max-xs/ammo:text-5xl group-data-compact/ammo:text-5xl`} data-low={low()} data-empty={empty()}>
-          {formatNumber(props.magazine)}
-        </Text>
-        <Text class={`@Layout.content text-display-sm leading-none font-bold tabular-nums whitespace-nowrap text-fg-muted ${packClass("Hud", "text")} @max-xs/ammo:text-base group-data-compact/ammo:text-base`}>{formatNumber(props.reserve)}</Text>
-      </View>
-      <Show when={props.capacity > 0}>
-        <Show
-          when={props.capacity > 60}
-          fallback={
-            <View class="flex-row gap-x-0.5 w-full max-w-full h-meter-lg @max-xs/ammo:h-meter group-data-compact/ammo:h-meter">
-              <For each={Array.from({ length: Math.min(props.capacity, 60) }, (_, i) => i)}>
-                {(i) => <View class="@Layout.fill h-full rounded-control bg-track data-on:bg-fg" data-on={i() < props.magazine} />}
-              </For>
+      <HudPlate variant="tactical" accent="end" tone={low() || empty() ? "danger" : "accent"} class="items-end max-w-full pe-4 gap-y-1">
+        <View class="flex-row items-center justify-end gap-x-1.5 max-w-full @Layout.text">
+          <View class="flex-row @Layout.content gap-x-0.75 @max-xs/ammo:hidden group-data-compact/ammo:hidden" data-auto={(props.mode ?? "auto") == "auto"} data-burst={(props.mode ?? "auto") == "burst"} data-single={(props.mode ?? "auto") == "single"}>
+            <For each={[0, 1, 2]}>
+              {(i) => <View class="w-dot-lg h-meter-thin -skew-x-22 rounded-capsule bg-sheen data-lit:bg-hud-accent data-lit:shadow-glow-sm" data-lit={lit(i())} />}
+            </For>
+          </View>
+          <Text class="@Layout.text text-xs font-bold tracking-label uppercase text-fg whitespace-nowrap truncate">{props.weapon}</Text>
+          <Show when={(props.mode ?? "auto") == "auto"}>
+            <HudLabel class="@Layout.content">{t("shooter.ammo.auto")}</HudLabel>
+          </Show>
+          <Show when={(props.mode ?? "auto") == "burst"}>
+            <HudLabel class="@Layout.content">{t("shooter.ammo.burst")}</HudLabel>
+          </Show>
+          <Show when={(props.mode ?? "auto") == "single"}>
+            <HudLabel class="@Layout.content">{t("shooter.ammo.single")}</HudLabel>
+          </Show>
+        </View>
+        <View class="flex-row items-baseline justify-end gap-x-2 max-w-full">
+          <HudCounter class="@Layout.text text-8xl leading-flat group-data-low/ammo:text-warn group-data-empty/ammo:text-foe-ink @max-xs/ammo:text-5xl group-data-compact/ammo:text-5xl">
+            {formatNumber(props.magazine)}
+          </HudCounter>
+          <HudDivider class="mx-0.5 rotate-12" />
+          <HudCounter class="@Layout.content text-2xl text-fg-muted @max-xs/ammo:text-base group-data-compact/ammo:text-base">{formatNumber(props.reserve)}</HudCounter>
+        </View>
+        <Show when={props.capacity > 0}>
+          <Show
+            when={props.capacity > 60}
+            fallback={
+              <View class="flex-row gap-x-0.5 w-full max-w-full h-meter @max-xs/ammo:h-meter-thin group-data-compact/ammo:h-meter-thin">
+                <For each={Array.from({ length: Math.min(props.capacity, 60) }, (_, i) => i)}>
+                  {(i) => <View class="@Layout.fill h-full -skew-x-22 rounded-control bg-track data-on:bg-fg group-data-low/ammo:data-on:bg-warn" data-on={i() < props.magazine} />}
+                </For>
+              </View>
+            }
+          >
+            <View class="relative w-full max-w-full h-meter rounded-capsule overflow-hidden bg-track">
+              <View class="absolute start-0 top-0 h-full rounded-capsule bg-fg group-data-low/ammo:bg-warn transition-layout duration-fast ease-out" style={{ width: `${Math.min(Math.max(props.magazine / props.capacity, 0), 1) * 100}%` }} />
             </View>
-          }
-        >
-          <View class="relative w-full max-w-full h-meter rounded-capsule overflow-hidden bg-track">
-            <View class="absolute start-0 top-0 h-full rounded-capsule bg-fg transition-layout duration-fast ease-out" style={{ width: `${Math.min(Math.max(props.magazine / props.capacity, 0), 1) * 100}%` }} />
+          </Show>
+        </Show>
+        <Show when={(props.reloading ?? -1) >= 0}>
+          <View class="flex-row items-center gap-x-1.5 w-full">
+            <HudLabel class="@Layout.content text-fg">{t("shooter.ammo.reloading")}</HudLabel>
+            <View role="progressbar" label={t("shooter.ammo.reloading")} valueMin={0} valueMax={1} valueNow={reload()} class="@Layout.fill h-meter-thin rounded-capsule overflow-hidden bg-track">
+              <View class="h-full rounded-capsule bg-hud-accent shadow-glow-sm transition-layout duration-fast ease-out" style={{ width: `${reload() * 100}%` }} />
+            </View>
           </View>
         </Show>
-      </Show>
-      <View class={`flex-row items-center gap-1 max-w-full @Layout.text @max-xs/ammo:flex-wrap @max-xs/ammo:justify-end group-data-compact/ammo:flex-wrap group-data-compact/ammo:justify-end ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")}`}>
-        <View class="flex-row @Layout.content gap-x-0.75 @max-xs/ammo:hidden group-data-compact/ammo:hidden" data-auto={(props.mode ?? "auto") == "auto"} data-burst={(props.mode ?? "auto") == "burst"} data-single={(props.mode ?? "auto") == "single"}>
-          <For each={[0, 1, 2]}>
-            {(i) => <View class="w-dot-lg h-meter-thin rounded-capsule bg-sheen data-lit:bg-hud-accent data-lit:shadow-glow-sm" data-lit={lit(i())} />}
-          </For>
-        </View>
-        <Text class="@Layout.text text-xs font-semibold tracking-label uppercase text-fg whitespace-nowrap truncate">{props.weapon}</Text>
-        <Show when={(props.mode ?? "auto") == "auto"}>
-          <Text class="@Layout.content text-xs font-semibold tracking-label uppercase text-fg">{t("shooter.ammo.auto")}</Text>
+        <Show when={props.magazine <= 0 && (props.reloading ?? -1) < 0}>
+          <HudLabel class="text-foe-ink animate-pulse">{t("shooter.ammo.empty")}</HudLabel>
         </Show>
-        <Show when={(props.mode ?? "auto") == "burst"}>
-          <Text class="@Layout.content text-xs font-semibold tracking-label uppercase text-fg">{t("shooter.ammo.burst")}</Text>
-        </Show>
-        <Show when={(props.mode ?? "auto") == "single"}>
-          <Text class="@Layout.content text-xs font-semibold tracking-label uppercase text-fg">{t("shooter.ammo.single")}</Text>
-        </Show>
-      </View>
-      <Show when={(props.reloading ?? -1) >= 0}>
-        <View class={`flex-row items-center gap-1 w-full ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")}`}>
-          <Text class="text-xs font-semibold tracking-label uppercase text-fg whitespace-nowrap">{t("shooter.ammo.reloading")}</Text>
-          <View role="progressbar" label={t("shooter.ammo.reloading")} valueMin={0} valueMax={1} valueNow={reload()} class="@Layout.fill h-meter rounded-capsule overflow-hidden bg-track inset-shadow-lit inset-ring-hairline inset-ring-border">
-            <View class="h-full rounded-capsule bg-hud-accent transition-layout duration-fast ease-out" style={{ width: `${reload() * 100}%` }} />
-          </View>
-        </View>
-      </Show>
-      <Show when={props.magazine <= 0 && (props.reloading ?? -1) < 0}>
-        <Text class={`text-xs font-semibold tracking-label uppercase animate-pulse ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")} text-foe-ink`}>{t("shooter.ammo.empty")}</Text>
-      </Show>
+      </HudPlate>
     </View>
   );
 }

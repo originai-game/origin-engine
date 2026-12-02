@@ -3,6 +3,7 @@ import { For, Icon, Image, Show, Text, View, packClass, t } from "@origingame/en
 import { Badge, type BadgeTone } from "../../controls/badge";
 import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudPlate } from "../hud/hud-plate";
 
 function tierTone(tier: string): BadgeTone {
   switch (tier) {
@@ -44,11 +45,12 @@ export function RhythmSongPlate(props: RhythmSongPlateProps) {
   const slot = useDockedHudSlot();
   return (
     <View
-      class={`@container/song-plate-body group/song-plate @Layout.content w-full flex-row items-center gap-4 max-w-pane-sm text-fg data-compact:gap-2 ${props.class ?? ""}`}
+      class={`@container/song-plate-body group/song-plate @Layout.content w-full flex-row max-w-pane-sm text-fg ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="group"
       label={t("rhythm.plate.name", { title: props.title })}
     >
+      <HudPlate variant="emblem" accent="top" class="w-full gap-x-4 group-data-compact/song-plate:gap-x-2">
       <View class={`@Layout.content size-art max-w-full @max-reflow/song-plate-body:size-lg group-data-compact/song-plate:size-lg overflow-hidden ${packClass("Tile", "frame")}`}>
         <Show when={props.jacket} fallback={
           <View class="size-full flex-row items-center justify-center">
@@ -84,6 +86,7 @@ export function RhythmSongPlate(props: RhythmSongPlateProps) {
           </View>
         </Show>
       </View>
+      </HudPlate>
     </View>
   );
 }

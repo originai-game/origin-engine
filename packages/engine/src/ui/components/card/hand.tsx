@@ -1,5 +1,6 @@
 import type { Texture } from "@origingame/engine";
-import { For, Scroll, Show, Text, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
+import { For, Scroll, Show, Text, type UiEvent, View, t } from "@origingame/engine/ui";
+import { HudPlate } from "../hud/hud-plate";
 import { Button } from "../../controls/button";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import { CardFace } from "./face";
@@ -38,7 +39,9 @@ export function CardHand(props: CardHandProps) {
         when={props.cards.length}
         fallback={
           <View class="@Layout.fill justify-center items-center w-full gap-2" role="status">
-            <Text class={`${packClass("Plate", "frame")}`}>{t("card.hand.empty")}</Text>
+            <HudPlate variant="tactical">
+              <Text class="text-sm font-semibold text-fg-muted">{t("card.hand.empty")}</Text>
+            </HudPlate>
           </View>
         }
       >

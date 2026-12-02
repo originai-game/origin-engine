@@ -1,5 +1,6 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
+import { Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
+import { HudCounter, HudDivider, HudLabel, HudPlate } from "../hud/hud-plate";
 import "./shooter.en.strings.ts";
 
 export interface ShooterRoundProps {
@@ -16,54 +17,57 @@ export interface ShooterRoundProps {
   urgent?: boolean;
 }
 
+const SCORE = "min-w-icon-lg text-center @max-reflow/shooter-round:text-2xl group-data-compact/dock-shooter-round:text-2xl";
+
 /**
- * The round on a plate lit along its top, its time left beside it, and the
- * score with the player's side in its blue against the other's red. The
- * game owns the clock and the score; read only. The plate wears the
- * pack's cut and keeps no rim or urgent glow (a cut takes one fill).
+ * The competitive score strip at the top centre: the player's side's score
+ * in its blue, the round and its time left in the middle, the other side's
+ * score in its red, on one compact ribbon as wide as its figures and lit
+ * along its top (danger, with the clock, when the game says time is short).
+ * The game owns the clock and the score; read only.
  */
 export function ShooterRound(props: ShooterRoundProps) {
   const dock = useDockedHudSlot();
   const score = () => (props.theirs ?? -1) >= 0;
   return (
     <View
-      class={`@Layout.content group/dock-shooter-round @container/shooter-round group/round flex-row items-center gap-x-3 max-w-full text-fg data-compact:flex-wrap data-compact:justify-start data-compact:gap-y-0.5 ${props.class ?? ""}`}
+      class={`@Layout.content group/dock-shooter-round @container/shooter-round group/round flex-row justify-center max-w-full text-fg ${props.class ?? ""}`}
       role="group"
       label={score() ? t("shooter.round.score", { ours: props.ours ?? 0, theirs: props.theirs ?? 0 }) : t("shooter.round.name")}
       data-urgent={props.urgent} data-compact={dock?.().compact}
     >
-      <Show when={(props.round ?? 0) > 0 || (props.clock ?? "") != ""}>
-        <View
-          class={`@Layout.text flex-row items-baseline gap-1 @max-reflow/shooter-round:flex-wrap group-data-compact/dock-shooter-round:flex-wrap ${packClass("Plate", "frame", "tight")}`}
-        >
-          <Show when={(props.round ?? 0) > 0}>
-            <Text class="@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate opacity-quiet">
-              {t("shooter.round.label", { round: props.round ?? 0 })}
-            </Text>
-          </Show>
-          <Show when={(props.clock ?? "") != ""}>
-            <Text
-              class={`@Layout.content text-base leading-tight font-bold tabular-nums whitespace-nowrap data-urgent:text-danger @max-reflow/shooter-round:text-caption group-data-compact/dock-shooter-round:text-caption`}
-              role="timer"
-              data-urgent={props.urgent}
-            >
-              {props.clock}
-            </Text>
-          </Show>
-        </View>
-      </Show>
-      <View class="@Layout.fill @max-reflow/shooter-round:hidden group-data-compact/dock-shooter-round:hidden" />
-      <Show when={score()}>
-        <View class={`@Layout.content flex-row items-baseline gap-1 ${packClass("Plate", "frame", "tight")}`}>
-          <Text class="text-title leading-none font-bold tabular-nums whitespace-nowrap text-ally-ink @max-reflow/shooter-round:text-base group-data-compact/dock-shooter-round:text-base">
-            {formatNumber(props.ours ?? 0)}
-          </Text>
-          <View class="self-center w-dot-lg h-line-thick bg-fg" />
-          <Text class="text-title leading-none font-bold tabular-nums whitespace-nowrap text-foe-ink @max-reflow/shooter-round:text-base group-data-compact/dock-shooter-round:text-base">
-            {formatNumber(props.theirs ?? 0)}
-          </Text>
-        </View>
-      </Show>
+      <HudPlate variant="ribbon" accent="top" tone={props.urgent ? "danger" : "accent"} class="gap-x-4 group-data-compact/dock-shooter-round:gap-x-2">
+        <Show when={score()}>
+          <View class="@Layout.content flex-col items-center gap-y-0.5">
+            <HudCounter class={`${SCORE} text-ally-ink`}>{formatNumber(props.ours ?? 0)}</HudCounter>
+            <View class="w-full h-indicator rounded-capsule bg-ally shadow-glow-sm shadow-ally" />
+          </View>
+          <HudDivider />
+        </Show>
+        <Show when={(props.round ?? 0) > 0 || (props.clock ?? "") != ""}>
+          <View class="@Layout.text flex-col items-center gap-y-0.5">
+            <Show when={(props.round ?? 0) > 0}>
+              <HudLabel class="@Layout.text truncate">{t("shooter.round.label", { round: props.round ?? 0 })}</HudLabel>
+            </Show>
+            <Show when={(props.clock ?? "") != ""}>
+              <Text
+                class="@Layout.content font-display text-xl leading-none font-bold tabular-nums whitespace-nowrap text-fg text-shadow-tag data-urgent:text-danger data-urgent:animate-pulse @max-reflow/shooter-round:text-base group-data-compact/dock-shooter-round:text-base"
+                role="timer"
+                data-urgent={props.urgent}
+              >
+                {props.clock}
+              </Text>
+            </Show>
+          </View>
+        </Show>
+        <Show when={score()}>
+          <HudDivider />
+          <View class="@Layout.content flex-col items-center gap-y-0.5">
+            <HudCounter class={`${SCORE} text-foe-ink`}>{formatNumber(props.theirs ?? 0)}</HudCounter>
+            <View class="w-full h-indicator rounded-capsule bg-foe shadow-glow-sm shadow-foe" />
+          </View>
+        </Show>
+      </HudPlate>
     </View>
   );
 }

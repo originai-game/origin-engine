@@ -1,5 +1,6 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
+import { HudCounter, HudPlate } from "../hud/hud-plate";
 import "./rpg.en.strings.ts";
 
 export interface RpgComboProps {
@@ -28,10 +29,11 @@ export function RpgCombo(props: RpgComboProps) {
       label={t("rpg.combo.hits", { count: props.count })} data-compact={dock?.().compact}
     >
       <Show when={props.count > 0}>
+        <HudPlate variant="minimal" class="items-end max-w-full">
         <View class={`flex-row items-baseline justify-end max-w-full @Layout.text gap-1`}>
-          <Text class={`@Layout.content text-8xl leading-flat font-bold italic tabular-nums whitespace-nowrap @max-reflow/combo:text-4xl group-data-compact/dock-rpg-combo:text-4xl animate-pop`}>
+          <HudCounter class={`@Layout.content text-8xl leading-flat italic @max-reflow/combo:text-4xl group-data-compact/dock-rpg-combo:text-4xl animate-pop`}>
             {formatNumber(props.count)}
-          </Text>
+          </HudCounter>
           <Text
             class={`@Layout.text text-title font-bold italic tracking-label uppercase whitespace-nowrap overflow-hidden @max-reflow/combo:text-caption group-data-compact/dock-rpg-combo:text-caption`}
           >
@@ -55,6 +57,7 @@ export function RpgCombo(props: RpgComboProps) {
             {t("rpg.combo.bonus", { value: props.multiplier ?? 0 })}
           </Text>
         </Show>
+        </HudPlate>
       </Show>
     </View>
   );

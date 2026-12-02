@@ -22,20 +22,20 @@ export interface StrategyGroupsProps {
 export function StrategyGroups(props: StrategyGroupsProps) {
   const dock = useDockedHudSlot();
   return (
-    <Toolbar class={`group/dock-strategy-groups @container/strategy-groups flex-row flex-wrap items-center w-fit max-w-full @Layout.text gap-x-1.5 gap-y-1 text-fg data-compact:gap-x-1 ${props.class ?? ""}`}  label={t("strategy.groups.name")} data-compact={dock?.().compact}>
+    <Toolbar class={`group/dock-strategy-groups @container/strategy-groups flex-row flex-wrap items-center w-fit max-w-full @Layout.text gap-x-1.5 gap-y-1 text-fg data-compact:gap-x-1 ${packClass("Hud", "tray")} ${props.class ?? ""}`}  label={t("strategy.groups.name")} data-compact={dock?.().compact}>
       <For each={props.groups ?? []} key={(g) => g.id}>
         {(g) => (
         <Button class={`flex-row items-center justify-center gap-1 group/grp flex py-0.75 px-2 @max-reflow/strategy-groups:py-0.5 group-data-compact/dock-strategy-groups:py-0.5 @max-reflow/strategy-groups:px-0.5 group-data-compact/dock-strategy-groups:px-0.5 `} variant="neutral" label={t("strategy.groups.value", { label: g().label, count: g().count })} pressed={g().active} data-selected={g().active} data-alert={g().alert} onPress={(e) => props.onPick?.(e, g().id)}>
           <View class="flex-row items-center gap-x-1.5 @Layout.text">
             <Show when={g().key}>
-              <Text class={` min-w-icon-sm max-w-icon-display py-0 px-1 leading-normal text-xs font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key group-data-selected/grp:from-hud-accent-hi group-data-selected/grp:to-hud-accent group-data-selected/grp:text-hud-accent-fg whitespace-nowrap overflow-hidden`}>
+              <Text class={`min-w-icon-sm max-w-icon-display text-xs text-center ${packClass("InputGlyph", "key")} group-data-selected/grp:from-hud-accent-hi group-data-selected/grp:to-hud-accent group-data-selected/grp:text-hud-accent-fg whitespace-nowrap overflow-hidden`}>
                 {g().key}
               </Text>
             </Show>
             <Show when={g().icon}>
               <Image class={` size-icon rounded-control`} src={g().icon} />
             </Show>
-            <Text class={` text-base font-bold tabular-nums whitespace-nowrap rounded-control group-data-alert/grp:px-1.5 group-data-alert/grp:py-1 group-data-alert/grp:leading-none group-data-alert/grp:bg-gold group-data-alert/grp:text-gold-fg @max-reflow/strategy-groups:text-caption group-data-compact/dock-strategy-groups:text-caption`}>
+            <Text class={`font-display text-base font-bold tabular-nums whitespace-nowrap rounded-control group-data-alert/grp:px-1.5 group-data-alert/grp:py-1 group-data-alert/grp:leading-none group-data-alert/grp:bg-gold group-data-alert/grp:text-gold-fg @max-reflow/strategy-groups:text-caption group-data-compact/dock-strategy-groups:text-caption`}>
               {formatNumber(g().count)}
             </Text>
           </View>

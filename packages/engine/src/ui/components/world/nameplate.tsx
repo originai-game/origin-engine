@@ -71,8 +71,8 @@ function parsePoint(at?: string): [number, number, number] {
  * A unit's plate over its head: the level chip and the name in its
  * reaction's ink, its title in small capitals, its health as a bar cut in
  * quarters (a cream ghost of a hit, the shield after the fill) and the
- * cast row (the spell and its time over a thin bar), all on a HUD plate
- * (compact, the bar alone, has none).
+ * cast row (the spell and its time over a thin bar), frameless over the
+ * scene with the HUD's text halo (`Hud.text`).
  */
 export function Nameplate(props: NameplateProps) {
   const reaction = () => ((props.reaction ?? "") == "" ? "neutral" : (props.reaction ?? ""));
@@ -106,7 +106,7 @@ export function Nameplate(props: NameplateProps) {
       scaleAt={props.scaleAt}
       scaleMin={props.scaleMin}
       scaleMax={props.scaleMax}
-      class={`@container/nameplate group -translate-x-1/2 -translate-y-full pointer-events-none flex-col items-center gap-y-0.5 w-max max-w-full leading-tight ${props.compact ? "" : packClass("Plate", "frame", "tight")} ${props.class ?? ""}`}
+      class={`@container/nameplate group -translate-x-1/2 -translate-y-full pointer-events-none flex-col items-center gap-y-0.5 w-max max-w-full leading-tight ${packClass("Hud", "text")} ${props.class ?? ""}`}
       label={props.name}
       data-boss={props.boss}
       data-compact={props.compact}
@@ -139,7 +139,7 @@ export function Nameplate(props: NameplateProps) {
           <Show when={icon() !== ""}>
             <Icon class="@Layout.content size-icon-sm" name={icon()} />
           </Show>
-          <Text class="@Layout.text max-w-4xl text-reading font-semibold whitespace-nowrap truncate text-gold group-data-reaction-hostile:text-danger group-data-reaction-friendly:text-success group-data-reaction-player:text-hud-accent-ink group-data-boss:max-w-5xl group-data-boss:text-base group-data-boss:font-bold group-data-boss:tracking-md group-data-boss:uppercase group-data-targeted:text-fg group-data-dead:text-fg-muted">{props.name}</Text>
+          <Text class="@Layout.text max-w-4xl text-reading font-bold whitespace-nowrap truncate text-gold group-data-reaction-hostile:text-danger group-data-reaction-friendly:text-success group-data-reaction-player:text-hud-accent-ink group-data-boss:max-w-5xl group-data-boss:text-base group-data-boss:font-bold group-data-boss:tracking-md group-data-boss:uppercase group-data-targeted:text-fg group-data-dead:text-fg-muted">{props.name}</Text>
         </View>
         <Show when={title() !== ""}>
           <Text class="@Layout.text max-w-4xl text-2xs font-semibold tracking-wide uppercase whitespace-nowrap truncate text-fg-muted">{title()}</Text>

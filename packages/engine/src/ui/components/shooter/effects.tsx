@@ -43,9 +43,9 @@ export function ShooterEffects(props: ShooterEffectsProps) {
             label={e().label ? t("shooter.effects.effect", { name: e().name, label: e().label }) : e().name}
             data-harmful={e().harmful}
           >
-            <View class="relative size-icon-lg @max-reflow/shooter-effects:size-icon group-data-compact/dock-shooter-effects:size-icon rounded-control bg-success group-data-harmful/effects:bg-danger">
+            <View class="relative size-icon-lg @max-reflow/shooter-effects:size-icon group-data-compact/dock-shooter-effects:size-icon rounded-control bg-linear-to-b from-success-hi to-success shadow-plate group-data-harmful/effects:from-danger-hi group-data-harmful/effects:to-danger group-data-harmful/effects:shadow-glow-sm group-data-harmful/effects:shadow-danger">
               <Show when={e().icon} fallback={
-                <View class="absolute inset-xxs rounded-control flex-row items-center justify-center bg-plate-hi">
+                <View class="absolute inset-xxs rounded-control flex-row items-center justify-center bg-linear-to-b from-plate-hi to-plate-lo">
                   <Show when={e().glyph}>
                     <Icon class="size-3/5 text-fg" name={e().glyph} />
                   </Show>
@@ -58,7 +58,7 @@ export function ShooterEffects(props: ShooterEffectsProps) {
               </Show>
             </View>
             <Show when={e().label}>
-              <Text class={`max-w-icon-art text-xs font-bold tabular-nums whitespace-nowrap truncate text-shadow-tag group-data-harmful/effects:text-danger ${packClass("Chip", "frame")}`}>
+              <Text class={`max-w-icon-art text-2xs leading-tight font-bold tabular-nums whitespace-nowrap truncate text-shadow-tag group-data-harmful/effects:text-danger ${packClass("Chip", "frame")}`}>
                 {e().label}
               </Text>
             </Show>

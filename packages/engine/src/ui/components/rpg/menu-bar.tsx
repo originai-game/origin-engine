@@ -1,6 +1,7 @@
 import { For, packClass, t, Text, View, type UiEvent } from "@origingame/engine/ui";
 import { IconButton } from "../../controls/icon-button";
 import { Tab, Tabs } from "../../controls/tabs";
+import { HudPlate } from "../hud/hud-plate";
 import "./rpg.en.strings.ts";
 
 export interface RpgMenuBarProps {
@@ -28,7 +29,7 @@ export function RpgMenuBar(props: RpgMenuBarProps) {
   return (
     <View class={`@container/menu-bar-body @Layout.content flex-row items-center w-full text-fg gap-x-2 ${props.class ?? ""}`} role="navigation" label={t("rpg.menu.name")}
       onAction={{ tabPrev: (e) => props.onTabPrev?.(e), tabNext: (e) => props.onTabNext?.(e), back: (e) => props.onClose?.(e) }}>
-      <View class={`relative @Layout.fill ${packClass("Plate", "frame")}`}>
+      <HudPlate variant="tactical" accent="top" class="@Layout.fill">
         <Tabs class="flex-row flex-wrap w-full" label={t("rpg.menu.name")} value={props.tab} onValueChange={(value, details) => { if (details.event) props.onChoose?.(details.event, value); }}>
           <For each={props.tabs ?? []} key={(c) => c.id}>
             {(c) => (
@@ -40,7 +41,7 @@ export function RpgMenuBar(props: RpgMenuBarProps) {
             )}
           </For>
         </Tabs>
-      </View>
+      </HudPlate>
       <IconButton icon="close" variant="neutral" label={t("rpg.menu.close")} onPress={(e) => props.onClose?.(e)} />
     </View>
   );

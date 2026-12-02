@@ -4,6 +4,7 @@ import { Toolbar } from "../../controls/toolbar";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import { Badge } from "../../controls/badge";
 import { EmptyState } from "../base/empty-state";
+import { HudPlate } from "../hud/hud-plate";
 import "./puzzle.en.strings.ts";
 
 export interface PuzzleBoostersProps {
@@ -29,12 +30,15 @@ export interface PuzzleBoostersProps {
 export function PuzzleBoosters(props: PuzzleBoostersProps) {
   const slot = useDockedHudSlot();
   return (
-    <View class={`@container/boosters-body group/boosters @Layout.content w-full max-w-full gap-2 disabled:text-fg-subtle ${packClass("Plate", "frame", "tight")} ${props.class ?? ""}`} label={t("puzzle.boosters.name")} data-compact={slot?.().compact}>
+    <View class={`@container/boosters-body group/boosters @Layout.content w-full max-w-full items-center gap-2 disabled:text-fg-subtle ${props.class ?? ""}`} label={t("puzzle.boosters.name")} data-compact={slot?.().compact}>
       <Show when={(props.boosters ?? []).length} fallback={
-          <EmptyState icon="bolt" title={t("puzzle.boosters.empty")} />
+          <HudPlate variant="tactical" class="w-full">
+            <EmptyState icon="bolt" title={t("puzzle.boosters.empty")} />
+          </HudPlate>
       }>
-        <Scroll class="mask-scroll-x">
-          <Toolbar class={`flex-row flex-wrap items-center w-full justify-center pt-1 pb-0.5 px-0.5 gap-1 ${packClass("List", "cascade")}`} label={t("puzzle.boosters.name")}>
+        <View class={`max-w-full ${packClass("Hud", "tray")}`}>
+        <Scroll class="mask-scroll-x max-w-full">
+          <Toolbar class={`flex-row flex-wrap items-center justify-center pt-1 pb-0.5 px-0.5 gap-1 ${packClass("List", "cascade")}`} label={t("puzzle.boosters.name")}>
             <For each={props.boosters}>
               {(b) => {
                 const armed = () => b().available && b().id === props.armed;
@@ -66,6 +70,7 @@ export function PuzzleBoosters(props: PuzzleBoostersProps) {
             </For>
           </Toolbar>
         </Scroll>
+        </View>
       </Show>
     </View>
   );

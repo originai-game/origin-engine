@@ -1,6 +1,6 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
-import { For, View, t } from "@origingame/engine/ui";
+import { For, View, packClass, t } from "@origingame/engine/ui";
 import { HudSlot } from "../hud/slot";
 import "./rpg.en.strings.ts";
 
@@ -20,15 +20,17 @@ export interface RpgSkillsProps {
  *
  * The bar's per-kind sizes (a smaller item slot, a larger ultimate, the
  * compact shrink) are the block's own look now: HudSlot draws one size.
+ * The row stands on the pack's low HUD tray (`Hud.tray`); the ultimate
+ * stands proud of the tray's top edge, set apart from the skills.
  */
 export function RpgSkills(props: RpgSkillsProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`group/dock-rpg-skills @container/skills-body @Layout.content flex-row flex-wrap items-end max-w-full gap-x-2.5 data-compact:gap-x-1.5 text-fg ${props.class ?? ""}`} role="list" label={t("rpg.skills.name")} data-compact={dock?.().compact}>
+    <View class={`group/dock-rpg-skills @container/skills-body @Layout.content flex-row flex-wrap items-end max-w-full gap-x-2.5 data-compact:gap-x-1.5 text-fg ${packClass("Hud", "tray")} ${props.class ?? ""}`} role="list" label={t("rpg.skills.name")} data-compact={dock?.().compact}>
       <For each={props.slots ?? []} key={(s) => s.id}>
         {(s, i) => (
           <View
-            class={`flex-col items-center gap-y-1.25 @Layout.text data-after-items:ms-2.5 @max-reflow/skills-body:data-after-items:ms-0 group-data-compact/dock-rpg-skills:data-after-items:ms-0 data-kind-ultimate:ms-1.5 @max-reflow/skills-body:data-kind-ultimate:ms-0.5 group-data-compact/dock-rpg-skills:data-kind-ultimate:ms-0.5 @max-reflow/skills-body:data-kind-item:hidden group-data-compact/dock-rpg-skills:data-kind-item:hidden`}
+            class={`flex-col items-center gap-y-1.25 @Layout.text data-after-items:ms-3 @max-reflow/skills-body:data-after-items:ms-0 group-data-compact/dock-rpg-skills:data-after-items:ms-0 data-kind-ultimate:ms-4 data-kind-ultimate:-mt-5 @max-reflow/skills-body:data-kind-ultimate:ms-0.5 group-data-compact/dock-rpg-skills:data-kind-ultimate:ms-0.5 @max-reflow/skills-body:data-kind-ultimate:mt-0 group-data-compact/dock-rpg-skills:data-kind-ultimate:mt-0 @max-reflow/skills-body:data-kind-item:hidden group-data-compact/dock-rpg-skills:data-kind-item:hidden`}
             role="listitem"
             data-kind-item={s().kind === "item"}
             data-kind-ultimate={s().kind === "ultimate"}

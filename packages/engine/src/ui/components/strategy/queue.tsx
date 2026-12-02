@@ -3,6 +3,7 @@ import { Button } from "../../controls/button";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, packClass, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
+import { HudDivider, HudLabel, HudPlate } from "../hud/hud-plate";
 import "./strategy.en.strings.ts";
 
 export interface StrategyQueueProps {
@@ -33,10 +34,12 @@ export interface StrategyQueueProps {
 export function StrategyQueue(props: StrategyQueueProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`group/dock-strategy-queue @container/strategy-queue flex-row flex-wrap items-center gap-x-2.5 gap-y-1.5 w-full @Layout.text text-fg data-compact:gap-x-1.5 ${packClass("Panel", "frame", "tight")} ${props.class ?? ""}`} label={props.title !== "" ? props.title : t("strategy.queue.title")} data-compact={dock?.().compact}>
-      <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg @max-reflow/strategy-queue:text-xs group-data-compact/dock-strategy-queue:text-xs @max-reflow/strategy-queue:tracking-normal group-data-compact/dock-strategy-queue:tracking-normal`}>
+    <View class={`group/dock-strategy-queue @container/strategy-queue flex-col items-start max-w-full @Layout.text text-fg ${props.class ?? ""}`} label={props.title !== "" ? props.title : t("strategy.queue.title")} data-compact={dock?.().compact} data-full={props.full}>
+      <HudPlate variant="ribbon" accent={props.full ? "start" : "none"} tone="gold" class="flex-wrap gap-x-2.5 gap-y-1.5 group-data-compact/dock-strategy-queue:gap-x-1.5">
+      <HudLabel class={`@Layout.text overflow-hidden @max-reflow/strategy-queue:tracking-normal group-data-compact/dock-strategy-queue:tracking-normal`}>
         {props.title !== "" ? props.title : t("strategy.queue.title")}
-      </Text>
+      </HudLabel>
+      <HudDivider class="@max-reflow/strategy-queue:hidden group-data-compact/dock-strategy-queue:hidden" />
       <View class={`flex-row items-center gap-x-1.5 @Layout.text overflow-hidden @max-reflow/strategy-queue:gap-x-1 group-data-compact/dock-strategy-queue:gap-x-1`} role="group" label={t("strategy.queue.items")}>
         <For each={props.items ?? []} key={(q) => q.id}>
           {(q, i) => (
@@ -121,6 +124,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
           {t("strategy.queue.empty")}
         </Text>
       </Show>
+      </HudPlate>
     </View>
   );
 }

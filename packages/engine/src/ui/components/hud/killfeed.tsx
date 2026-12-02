@@ -1,5 +1,6 @@
 import { For, Icon, Show, Text, View, packClass, t } from "@origingame/engine/ui";
 import "./killfeed.en.strings.ts";
+import { HudPlate } from "./hud-plate";
 
 export interface KillfeedRow {
   id: string;
@@ -37,12 +38,13 @@ const KIND_ICON: Record<string, string> = {
 /**
  * Eliminations at the screen's top corner, newest first: each row the
  * killer, the weapon icon and name, and the victim, a headshot tag, names
- * in their side's colour on frosted glass, an edge at the screen's side
- * lit for the player's own rows. Read only.
+ * in their side's colour, each row its own compact translucent capsule
+ * (HudPlate ribbon) with a start mark in the killer's side's colour (the
+ * HUD's accent for the player's own rows). Read only.
  */
 export function Killfeed(props: KillfeedProps) {
   return (
-    <View class={`flex-col items-end max-w-full gap-y-1.25 text-fg ${props.class ?? ""}`} role="log" label={t("shooter.killfeed.name")}>
+    <View class={`flex-col items-end max-w-full gap-y-1 text-fg ${props.class ?? ""}`} role="log" label={t("shooter.killfeed.name")}>
       <For each={props.rows ?? []} key={(r) => r.id}>
         {(r) => {
           const team = () => r().team ?? "";
@@ -60,12 +62,15 @@ export function Killfeed(props: KillfeedProps) {
                 ? r().self ? "text-hud-accent-ink" : "text-ally-ink"
                 : "text-fg-muted";
           return (
-            <View
-              class={`group/row relative flex-row items-center @Layout.text max-w-full overflow-hidden ${packClass("Plate", "frame")} ${packClass("Feed", "row")} ${r().self ? packClass("Feed", "row", "self") : ""}`}
+            <HudPlate
+              variant="ribbon"
+              accent="start"
+              tone={r().self ? "accent" : team() === "ally" ? "ally" : team() === "enemy" ? "foe" : "accent"}
+              compact
+              class={`items-center @Layout.text max-w-full overflow-hidden ps-3 ${packClass("Feed", "row")} ${r().self ? packClass("Feed", "row", "self") : ""}`}
               label={t("shooter.killfeed.row", { killer: r().killer, victim: r().victim, weapon: r().weapon ?? "" })}
-              data-self={r().self}
             >
-              <Text class={`@Layout.text py-0.75 whitespace-nowrap truncate ${packClass("Feed", "name")} ${killerTone()}`}>
+              <Text class={`@Layout.text whitespace-nowrap truncate ${packClass("Feed", "name")} ${killerTone()}`}>
                 {r().killer}
               </Text>
               <Show when={kindIcon() !== ""}>
@@ -74,7 +79,7 @@ export function Killfeed(props: KillfeedProps) {
               <Show when={(r().weapon ?? "") !== ""}>
                 <Text class={`@Layout.text whitespace-nowrap truncate ${packClass("Feed", "weapon")}`}>{r().weapon ?? ""}</Text>
               </Show>
-              <Text class={`@Layout.text py-0.75 whitespace-nowrap truncate ${packClass("Feed", "name")} ${victimTone()}`}>
+              <Text class={`@Layout.text whitespace-nowrap truncate ${packClass("Feed", "name")} ${victimTone()}`}>
                 {r().victim}
               </Text>
               <Show when={r().headshot}>
@@ -82,8 +87,7 @@ export function Killfeed(props: KillfeedProps) {
                   {t("shooter.killfeed.hs")}
                 </Text>
               </Show>
-              <View class={`@Layout.content self-stretch w-indicator ms-1 bg-sheen group-data-self/row:bg-hud-accent`} />
-            </View>
+            </HudPlate>
           );
         }}
       </For>

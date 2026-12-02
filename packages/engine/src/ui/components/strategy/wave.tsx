@@ -2,6 +2,7 @@ import { Button } from "../../controls/button";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, formatDuration, Icon, Image, packClass, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
+import { HudCounter, HudPlate } from "../hud/hud-plate";
 import "./strategy.en.strings.ts";
 
 export interface StrategyWaveProps {
@@ -53,7 +54,7 @@ export function StrategyWave(props: StrategyWaveProps) {
       data-done={props.phase === "done"}
       data-near={props.phase === "countdown" && next() >= 0 && next() <= (props.warnAt ?? 5)} data-compact={dock?.().compact}
     >
-      <View class={`flex-row items-center gap-x-2.5 @Layout.text @max-reflow/strategy-wave:gap-x-2 group-data-compact/dock-strategy-wave:gap-x-2 ${packClass("Plate", "frame")}`}>
+      <HudPlate variant="tactical" row accent={props.phase === "done" ? "none" : "start"} tone={props.phase === "active" || props.finalWave ? "danger" : "warn"} class={`items-center gap-x-2.5 ps-4 @max-reflow/strategy-wave:gap-x-2 group-data-compact/dock-strategy-wave:gap-x-2`}>
         <Show when={props.icon}>
           <Image class={` size-icon rounded-control`} src={props.icon} />
         </Show>
@@ -76,9 +77,9 @@ export function StrategyWave(props: StrategyWaveProps) {
               </Text>
           }>
             <View class={`flex-row items-center gap-x-2 @Layout.text`} role="timer" label={t("strategy.wave.next")} valueText={formatDuration(next())}>
-              <Text class={` text-lg leading-tight font-bold tabular-nums whitespace-nowrap group-data-near/wave:text-danger @max-reflow/strategy-wave:text-reading group-data-compact/dock-strategy-wave:text-reading`}>
+              <HudCounter class={`text-2xl group-data-near/wave:text-danger @max-reflow/strategy-wave:text-reading group-data-compact/dock-strategy-wave:text-reading`}>
                 {formatDuration(next())}
-              </Text>
+              </HudCounter>
               <Show when={props.nextTotal > 0}>
                 <View class={`relative @Layout.fill min-w-xl @max-reflow/strategy-wave:min-w-icon-xxl group-data-compact/dock-strategy-wave:min-w-icon-xxl h-meter overflow-hidden bg-track shadow-raise ring ring-rim`}>
                   <View class={`absolute inset-y-0 start-0 bg-danger bg-linear-to-b from-sheen to-transparent to-42%`} style={{ width: `${(next() >= props.nextTotal ? 1 : next() / props.nextTotal) * 100}%` }} />
@@ -87,7 +88,7 @@ export function StrategyWave(props: StrategyWaveProps) {
             </View>
           </Show>
         </View>
-      </View>
+      </HudPlate>
       <Show when={(props.enemies ?? []).length && props.phase !== "done"}>
         <View class={`flex-col gap-y-0.75 @Layout.text`} role="list" label={t("strategy.wave.incoming")}>
           <For each={props.enemies ?? []} key={(e) => e.id}>

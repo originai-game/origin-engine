@@ -1,6 +1,7 @@
 import { For, Icon, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import { Spinner } from "../base/spinner";
 import "./pickup-feed.en.strings.ts";
+import { HudLabel, HudPlate } from "./hud-plate";
 
 export interface PickupFeedItem {
   id: string;
@@ -27,47 +28,54 @@ export interface PickupFeedProps {
 }
 
 /**
- * A HUD plate of what the player just picked up: its heading, then its
- * entries, each its icon, name and caption with the signed change in its
- * trend's colour; the game owns ordering, expiry and retention, and the
- * empty state says so. Read only.
+ * What the player just picked up, straight over the scene: its heading as
+ * a caption, then its entries, each a compact translucent capsule (HudPlate
+ * ribbon) with a start mark in its trend's colour: its icon, name and
+ * caption and the signed change. The game owns ordering, expiry and
+ * retention, and the empty state says so. Read only.
  */
 export function PickupFeed(props: PickupFeedProps) {
   const hidden = () => (props.hideWhenEmpty ?? false) && !(props.loading ?? false) && (props.items ?? []).length === 0;
   return (
     <Show when={!hidden()}>
-      <View class={`flex-col max-w-full ${packClass("Plate", "frame")} ${packClass("Feed", "plate")} ${props.class ?? ""}`} label={(props.label ?? "") !== "" ? props.label : t("hud.pickup-feed.name")} busy={props.loading}>
-        <Text class="text-xs font-semibold tracking-label uppercase text-fg-muted text-shadow-tag">{(props.label ?? "") !== "" ? props.label : t("hud.pickup-feed.name")}</Text>
+      <View class={`flex-col items-start max-w-full ${packClass("Feed", "plate")} ${props.class ?? ""}`} label={(props.label ?? "") !== "" ? props.label : t("hud.pickup-feed.name")} busy={props.loading}>
+        <HudLabel class="max-w-full truncate">{(props.label ?? "") !== "" ? props.label : t("hud.pickup-feed.name")}</HudLabel>
         <Show when={props.loading} fallback={
           <>
-            <View class="flex-col gap-y-1" role="log" live="polite">
+            <View class="flex-col items-start max-w-full gap-y-1" role="log" live="polite">
               <For each={props.items ?? []} key={(item) => item.id}>
                 {(item) => (
-                  <View class="flex-row items-start gap-x-2 transition duration-base ease-out starting:opacity-0 starting:translate-x-lg">
+                  <HudPlate
+                    variant="ribbon"
+                    accent="start"
+                    tone={(item().quantity ?? 0) < 0 ? "danger" : "gold"}
+                    compact
+                    class="items-center max-w-full gap-x-2 ps-3 transition duration-base ease-out starting:opacity-0 starting:translate-x-lg"
+                  >
                     <Show when={item().icon}>
                       <Icon class="@Layout.content size-icon-sm text-fg" name={item().icon} />
                     </Show>
-                    <View class="flex-col @Layout.fill gap-y-0.5">
-                      <Text class="text-caption whitespace-nowrap truncate text-fg text-shadow-tag">{item().name}</Text>
+                    <View class="flex-col @Layout.text min-w-0">
+                      <Text class="text-caption font-semibold whitespace-nowrap truncate text-fg">{item().name}</Text>
                       <Show when={item().detail}>
-                        <Text class="text-xs text-fg-muted text-shadow-tag truncate">{item().detail}</Text>
+                        <Text class="text-xs text-fg-muted truncate">{item().detail}</Text>
                       </Show>
                     </View>
-                    <Text class="@Layout.content text-caption font-bold tabular-nums whitespace-nowrap text-success text-shadow-tag data-down:text-danger" data-down={(item().quantity ?? 0) < 0}>
+                    <Text class="@Layout.content text-caption font-bold tabular-nums whitespace-nowrap text-success data-down:text-danger" data-down={(item().quantity ?? 0) < 0}>
                       {(item().quantity ?? 0) > 0 ? "+" : ""}{formatNumber(item().quantity ?? 0)}
                     </Text>
-                  </View>
+                  </HudPlate>
                 )}
               </For>
             </View>
             <Show when={(props.items ?? []).length === 0}>
-              <Text class="text-xs text-fg-muted text-shadow-tag">{t("hud.pickup-feed.empty")}</Text>
+              <Text class={`text-xs ${packClass("Hud", "text")} text-fg-muted`}>{t("hud.pickup-feed.empty")}</Text>
             </Show>
           </>
         }>
           <View class="flex-row items-center gap-x-2">
             <Spinner name={t("hud.pickup-feed.loading")} />
-            <Text class="text-xs text-fg-muted text-shadow-tag" role="status">{t("hud.pickup-feed.loading")}</Text>
+            <Text class={`text-xs ${packClass("Hud", "text")} text-fg-muted`} role="status">{t("hud.pickup-feed.loading")}</Text>
           </View>
         </Show>
       </View>

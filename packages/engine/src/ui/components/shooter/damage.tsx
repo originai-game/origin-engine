@@ -39,17 +39,17 @@ export function ShooterDamage(props: ShooterDamageProps) {
             data-third={i() >= 2}
           >
             <Show when={i() < 1 && h().kind == "headshot"}>
-              <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap @max-reflow/shooter-damage:tracking-normal group-data-compact/dock-shooter-damage:tracking-normal ${packClass("Plate", "frame", "tag")} text-gold`}>
+              <Text class={`ps-1 text-xs leading-none font-bold tracking-kicker uppercase italic whitespace-nowrap @max-reflow/shooter-damage:tracking-normal group-data-compact/dock-shooter-damage:tracking-normal ${packClass("Hud", "text")} text-gold`}>
                 {t("shooter.dealt.headshot")}
               </Text>
             </Show>
             <Show when={i() < 1 && h().kind == "kill"}>
-              <Text class={`text-xs font-semibold tracking-label uppercase whitespace-nowrap @max-reflow/shooter-damage:tracking-normal group-data-compact/dock-shooter-damage:tracking-normal ${packClass("Plate", "frame", "tag")} text-gold`}>
+              <Text class={`ps-1 text-xs leading-none font-bold tracking-kicker uppercase italic whitespace-nowrap @max-reflow/shooter-damage:tracking-normal group-data-compact/dock-shooter-damage:tracking-normal ${packClass("Hud", "text")} text-gold`}>
                 {t("shooter.dealt.kill")}
               </Text>
             </Show>
             <Text
-              class={`text-display-lg leading-none font-bold tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")} data-headshot:text-gold data-kill:text-gold data-shield:text-ally-ink @max-reflow/shooter-damage:text-2xl group-data-compact/dock-shooter-damage:text-2xl`}
+              class={`pe-1 font-display text-display-xl leading-none font-bold italic tabular-nums whitespace-nowrap text-fg ${packClass("Hud", "text")} data-headshot:bg-linear-to-b data-headshot:from-gold-hi data-headshot:to-gold data-headshot:bg-clip-text data-kill:bg-linear-to-b data-kill:from-gold-hi data-kill:to-gold data-kill:bg-clip-text data-headshot:text-gold data-kill:text-gold data-shield:text-ally-ink @max-reflow/shooter-damage:text-2xl group-data-compact/dock-shooter-damage:text-2xl`}
               data-headshot={h().kind == "headshot"}
               data-kill={h().kind == "kill"}
               data-shield={h().kind == "shield"}

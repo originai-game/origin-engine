@@ -1,6 +1,7 @@
 import { Button } from "../../controls/button";
 import type { Texture } from "@origingame/engine";
 import { Icon, Image, packClass, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
+import { HudPlate } from "../hud/hud-plate";
 import "./rpg.en.strings.ts";
 
 export interface RpgPlaceCardProps {
@@ -31,20 +32,21 @@ export interface RpgPlaceCardProps {
  */
 export function RpgPlaceCard(props: RpgPlaceCardProps) {
   return (
-    <View class={`@container/place-card-body flex-row items-stretch w-full @Layout.text bg-glass-lo ${packClass("Panel", "frame")} ${props.class ?? ""}`} role="region" label={props.name}>
+    <HudPlate variant="minimal" class={`w-full ${props.class ?? ""}`} role="region" label={props.name}>
+    <View class={`@container/place-card-body flex-row items-stretch w-full @Layout.text gap-x-4 @max-reflow/place-card-body:gap-x-3`}>
       <Show when={props.picture}>
-        <View class="relative @Layout.content w-17/50 @max-reflow/place-card-body:w-13/50 overflow-hidden">
+        <View class="relative @Layout.content w-17/50 @max-reflow/place-card-body:w-13/50 overflow-hidden rounded-card shadow-plate">
           <Image class="absolute inset-0 size-full" src={props.picture} />
-          <View class="absolute inset-x-0 bottom-0 h-1/2 bg-linear-to-t from-glass-lo to-transparent" />
+          <View class="absolute inset-x-0 bottom-0 h-1/2 bg-linear-to-t from-shade-deep to-transparent" />
         </View>
       </Show>
-      <View class="flex-col justify-center @Layout.viewport gap-y-1 py-md px-4 @max-reflow/place-card-body:px-3">
-        <Text role="heading" level={3} class={`max-w-full text-start text-display-lg leading-flat font-bold whitespace-nowrap overflow-hidden text-fg @max-reflow/place-card-body:text-3xl`}>
+      <View class={`flex-col justify-center @Layout.viewport gap-y-1.5 py-md`}>
+        <Text role="heading" level={3} class={`max-w-full text-start font-display text-display-lg leading-flat font-bold tracking-wide whitespace-nowrap overflow-hidden text-fg ${packClass("Hud", "text")} @max-reflow/place-card-body:text-3xl`}>
           {props.name}
         </Text>
-        <View class="w-full h-line-thick @Layout.content bg-linear-to-r from-gold to-transparent" />
+        <View class="w-full h-line @Layout.content bg-linear-to-r from-gold via-gold/60 to-transparent" />
         <Show when={props.about}>
-          <Text class={`line-clamp-2 text-start text-base leading-normal text-fg-muted overflow-hidden @max-reflow/place-card-body:hidden`}>
+          <Text class={`line-clamp-2 text-start text-base leading-normal text-fg-muted text-shadow-tag overflow-hidden @max-reflow/place-card-body:hidden`}>
             {props.about}
           </Text>
         </Show>
@@ -60,6 +62,7 @@ export function RpgPlaceCard(props: RpgPlaceCardProps) {
         </View>
       </View>
     </View>
+    </HudPlate>
   );
 }
 

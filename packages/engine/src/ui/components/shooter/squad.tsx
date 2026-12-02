@@ -1,6 +1,7 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import { For, Icon, Image, Show, Text, View, t, packClass } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
+import { HudPlate } from "../hud/hud-plate";
 import "./shooter.en.strings.ts";
 
 export interface SquadMember {
@@ -34,8 +35,9 @@ export interface ShooterSquadProps {
 }
 
 /**
- * The squad at the screen's top corner: each squadmate's portrait in an
- * octagon, the name and a state in words, a thin shield bar cut into cells
+ * The squad at the screen's top corner: each squadmate on a compact
+ * portrait-led plate (HudPlate emblem, its start edge lit while reviving or
+ * down): the portrait, the name and a state in words, a thin shield bar cut into cells
  * over a thin health bar with its ghost. The game owns every value and
  * state; read only. Approximations: the portrait's octagon cut is rounded,
  * the out state's grey-out is opacity, the cells' mask is hairline
@@ -44,7 +46,7 @@ export interface ShooterSquadProps {
 export function ShooterSquad(props: ShooterSquadProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`@Layout.content group/dock-shooter-squad @container/shooter-squad flex-col gap-y-2.5 w-5xl max-w-full data-compact:flex-row data-compact:w-full data-compact:gap-x-3 text-fg ${props.class ?? ""}`} role="group" label={t("shooter.squad.name")} data-compact={dock?.().compact}>
+    <View class={`@Layout.content group/dock-shooter-squad @container/shooter-squad flex-col gap-y-1.5 w-6xl max-w-full data-compact:flex-row data-compact:w-full data-compact:gap-x-2 text-fg ${props.class ?? ""}`} role="group" label={t("shooter.squad.name")} data-compact={dock?.().compact}>
       <For each={props.members ?? []} key={(m) => m.id}>
         {(m) => {
           const down = () => m().state == "down" || m().state == "out";
@@ -54,13 +56,13 @@ export function ShooterSquad(props: ShooterSquadProps) {
           const cells = () => ((props.segment ?? 25) > 0 ? Math.floor((m().shieldMax ?? 0) / (props.segment ?? 25)) : 1);
           return (
             <View
-              class={`group/mate @Layout.fill flex-col gap-y-1`}
+              class={`group/mate @Layout.fill flex-col`}
               role="group"
               label={m().status ? t("shooter.squad.mate", { name: m().name, status: m().status }) : m().name}
               data-down={down()}
             >
-              <View class="flex-row items-baseline gap-x-2.5 @Layout.text">
-                <View class="@Layout.content self-center size-control @max-reflow/shooter-squad:size-sm group-data-compact/dock-shooter-squad:size-sm group-data-down/mate:grayscale rounded-card bg-linear-to-b from-rim-strong via-rim to-rim-soft">
+              <HudPlate variant="emblem" compact accent={m().state == "reviving" || down() ? "start" : "none"} tone={down() ? "danger" : "ally"} class="w-full items-center">
+                <View class="@Layout.content relative size-control @max-reflow/shooter-squad:size-sm group-data-compact/dock-shooter-squad:size-sm group-data-down/mate:grayscale rounded-card bg-linear-to-b from-rim-strong via-rim to-rim-soft">
                   <View class="absolute inset-xxs rounded-block overflow-hidden bg-plate-hi">
                     <Show when={(m().portrait ?? 0) > 0} fallback={
                       <View class="size-full flex-row items-center justify-center">
@@ -71,43 +73,45 @@ export function ShooterSquad(props: ShooterSquadProps) {
                     </Show>
                   </View>
                 </View>
-                <View class="@Layout.fill flex-row items-baseline gap-x-2">
-                  <Text class={`@Layout.text text-reading font-semibold whitespace-nowrap truncate @max-reflow/shooter-squad:text-caption group-data-compact/dock-shooter-squad:text-caption ${packClass("Plate", "frame", "tag")}`}>{m().name}</Text>
-                  <Show when={(m().status ?? "") != ""}>
-                    <Text class={`@Layout.content max-w-full text-xs font-semibold tracking-label uppercase whitespace-nowrap truncate ${packClass("Plate", "frame", "tag")} text-fg-muted data-reviving:text-ally-ink data-down:text-danger`}
-                      data-reviving={m().state == "reviving"}
-                      data-down={down()}
-                    >
-                      {m().status}
-                    </Text>
+                <View class="@Layout.fill flex-col gap-y-1 min-w-0">
+                  <View class="flex-row items-baseline gap-x-2 @Layout.text">
+                    <Text class="@Layout.text text-sm leading-tight font-bold whitespace-nowrap truncate text-fg group-data-down/mate:text-fg-muted @max-reflow/shooter-squad:text-caption group-data-compact/dock-shooter-squad:text-caption">{m().name}</Text>
+                    <Show when={(m().status ?? "") != ""}>
+                      <Text class={`@Layout.content max-w-full text-2xs font-bold tracking-label uppercase whitespace-nowrap truncate text-fg-muted data-reviving:text-ally-ink data-down:text-danger`}
+                        data-reviving={m().state == "reviving"}
+                        data-down={down()}
+                      >
+                        {m().status}
+                      </Text>
+                    </Show>
+                  </View>
+                  <Show when={(m().shieldMax ?? 0) > 0}>
+                    <View class="relative w-full h-meter-thin overflow-hidden -skew-x-22 bg-track ring ring-rim group-data-down/mate:grayscale">
+                      <View class={`absolute start-0 top-0 h-full bg-ally shadow-glow shadow-ally ${packClass("Bar", "fill")}`} style={{ width: `${shieldShare() * 100}%` }}>
+                        <View class="absolute start-0 end-0 top-0 h-21/50 bg-linear-to-b from-sheen to-transparent to-42%" />
+                      </View>
+                      <View class="absolute inset-0 pointer-events-none">
+                        <For each={Array.from({ length: Math.max(cells() - 1, 0) }, (_, k) => k)} key={(k) => `c${k}`}>
+                          {(k) => <View class="absolute top-0 bottom-0 w-line-thick bg-tile" style={{ left: `${((k() + 1) / cells()) * 100}%` }} />}
+                        </For>
+                      </View>
+                    </View>
                   </Show>
-                </View>
-              </View>
-              <Show when={(m().shieldMax ?? 0) > 0}>
-                <View class="relative self-center w-full h-meter @max-reflow/shooter-squad:h-meter-thin group-data-compact/dock-shooter-squad:h-meter-thin overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim group-data-down/mate:grayscale">
-                  <View class={`absolute start-0 top-0 h-full bg-ally shadow-glow shadow-ally ${packClass("Bar", "fill")}`} style={{ width: `${shieldShare() * 100}%` }}>
-                    <View class="absolute start-0 end-0 top-0 h-21/50 bg-linear-to-b from-sheen to-transparent to-42%" />
+                  <View
+                    class="relative w-full h-meter @max-reflow/shooter-squad:h-meter-thin group-data-compact/dock-shooter-squad:h-meter-thin overflow-hidden -skew-x-22 bg-track ring ring-rim group-data-down/mate:grayscale"
+                    role="meter"
+                    label={t("shooter.vitals.health")}
+                    valueMin={0}
+                    valueMax={m().healthMax ?? 0}
+                    valueNow={m().health ?? 0}
+                  >
+                    <View class={`absolute start-0 top-0 h-full bg-gold ${packClass("Bar", "trail")}`} style={{ width: `${ghostShare() * 100}%` }} />
+                    <View class={`absolute start-0 top-0 h-full bg-health ${packClass("Bar", "fill")}`} style={{ width: `${healthShare() * 100}%` }}>
+                      <View class="absolute start-0 end-0 top-0 h-21/50 bg-linear-to-b from-sheen to-transparent to-42%" />
+                    </View>
                   </View>
-                  <View class="absolute inset-0 pointer-events-none">
-                    <For each={Array.from({ length: Math.max(cells() - 1, 0) }, (_, k) => k)} key={(k) => `c${k}`}>
-                      {(k) => <View class="absolute top-0 bottom-0 w-line-thick bg-tile" style={{ left: `${((k() + 1) / cells()) * 100}%` }} />}
-                    </For>
-                  </View>
                 </View>
-              </Show>
-              <View
-                class="relative self-center w-full h-meter @max-reflow/shooter-squad:h-meter-thin group-data-compact/dock-shooter-squad:h-meter-thin overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim group-data-down/mate:grayscale"
-                role="meter"
-                label={t("shooter.vitals.health")}
-                valueMin={0}
-                valueMax={m().healthMax ?? 0}
-                valueNow={m().health ?? 0}
-              >
-                <View class={`absolute start-0 top-0 h-full bg-gold ${packClass("Bar", "trail")}`} style={{ width: `${ghostShare() * 100}%` }} />
-                <View class={`absolute start-0 top-0 h-full bg-health ${packClass("Bar", "fill")}`} style={{ width: `${healthShare() * 100}%` }}>
-                  <View class="absolute start-0 end-0 top-0 h-21/50 bg-linear-to-b from-sheen to-transparent to-42%" />
-                </View>
-              </View>
+              </HudPlate>
             </View>
           );
         }}

@@ -2,6 +2,7 @@ import { For, Show, Text, View, packClass } from "@origingame/engine/ui";
 import { Badge } from "../../controls/badge";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import { HudBar } from "./bar";
+import { HudLabel, HudPlate } from "./hud-plate";
 
 export interface TrackedObjective {
   id: string;
@@ -27,47 +28,52 @@ export interface ObjectiveListProps {
   class?: string | undefined;
 }
 
-/** One objective/quest renderer, including compact filtering and optional segmented progress. */
+/**
+ * One objective/quest renderer on a tactical HUD plate lit down its start
+ * edge (gold for a quest), including compact filtering and optional
+ * segmented progress.
+ */
 export function ObjectiveList(props: ObjectiveListProps) {
   const slot = useDockedHudSlot();
-  const caption = () => props.appearance === "shooter" ? `${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tag")}` : "";
   return (
     <View
-      class={`@container/objectives group/objectives w-full @Layout.text gap-1.5 text-fg data-empty:hidden ${props.appearance === "shooter" ? "" : packClass("Plate", "frame")} ${packClass("Objectives", "frame")} ${packClass("Objectives", "frame", props.appearance)} ${props.class ?? ""}`}
+      class={`@container/objectives group/objectives w-full @Layout.text text-fg data-empty:hidden ${packClass("Objectives", "frame")} ${packClass("Objectives", "frame", props.appearance)} ${props.class ?? ""}`}
       role={props.appearance === "shooter" ? "group" : "status"} label={props.heading}
       data-empty={props.hidden} data-compact={slot?.().compact}
     >
       <Show when={!props.hidden && (props.items.length > 0 || props.appearance !== "shooter")}>
-        <View class={`gap-0.5 ${props.keepHeading ? "" : "@max-sm/objectives:hidden group-data-compact/objectives:hidden"}`}>
-          <Text class={`@Layout.text text-xs font-semibold tracking-label uppercase text-gold ${caption()}`}>{props.heading}</Text>
-          <Show when={props.title}>
-            <View class="flex-row items-baseline gap-1.5">
-              <Text class="@Layout.text text-base font-semibold">{props.title}</Text>
-              <Show when={props.distance}>
-                <Badge tone="neutral" variant="soft" class="@Layout.content tabular-nums">{props.distance}</Badge>
-              </Show>
-            </View>
-          </Show>
-        </View>
-        <For each={props.items} key={(item) => item.id}>
-          {(item) => (
-            <View
-              class={`group/objective @Layout.content gap-1 text-fg-muted data-current:text-fg @max-sm/objectives:hidden @max-sm/objectives:data-current:flex @max-sm/objectives:data-closing:flex group-data-compact/objectives:hidden group-data-compact/objectives:data-current:flex group-data-compact/objectives:data-closing:flex ${packClass("Objectives", "row")}`}
-              data-current={item().current} data-done={item().done} data-closing={item().closing}
-            >
-              <View class="flex-row items-center gap-1.5">
-                <View class={`@Layout.content rotate-45 ${packClass("Objectives", "marker")}`} />
-                <Text class={`@Layout.text text-reading font-semibold group-data-done/objective:line-through ${caption()} ${packClass("Objectives", "text")}`}>{item().text}</Text>
-                <Show when={item().tag}>
-                  <Badge tone="neutral" variant="soft" class="@Layout.content tabular-nums">{item().tag}</Badge>
+        <HudPlate variant="tactical" accent="start" tone={props.appearance === "quest" ? "gold" : "accent"} class="w-full gap-1.5 ps-4">
+          <View class={`gap-0.5 ${props.keepHeading ? "" : "@max-sm/objectives:hidden group-data-compact/objectives:hidden"}`}>
+            <HudLabel class={`@Layout.text whitespace-normal ${props.appearance === "quest" ? "text-gold" : "text-hud-accent-ink"}`}>{props.heading}</HudLabel>
+            <Show when={props.title}>
+              <View class="flex-row items-baseline gap-1.5">
+                <Text class="@Layout.text text-base font-bold">{props.title}</Text>
+                <Show when={props.distance}>
+                  <Badge tone="neutral" variant="soft" class="@Layout.content tabular-nums">{props.distance}</Badge>
                 </Show>
               </View>
-              <Show when={item().progress !== undefined && !item().done}>
-                <HudBar value={item().progress ?? 0} max={1} segment={(item().steps ?? 0) > 1 ? 1 / (item().steps ?? 1) : 0} tone="objective" name={item().text} class={packClass("Objectives", "progress")} />
-              </Show>
-            </View>
-          )}
-        </For>
+            </Show>
+          </View>
+          <For each={props.items} key={(item) => item.id}>
+            {(item) => (
+              <View
+                class={`group/objective @Layout.content gap-1 text-fg-muted data-current:text-fg @max-sm/objectives:hidden @max-sm/objectives:data-current:flex @max-sm/objectives:data-closing:flex group-data-compact/objectives:hidden group-data-compact/objectives:data-current:flex group-data-compact/objectives:data-closing:flex ${packClass("Objectives", "row")}`}
+                data-current={item().current} data-done={item().done} data-closing={item().closing}
+              >
+                <View class="flex-row items-center gap-1.5">
+                  <View class={`@Layout.content rotate-45 ${packClass("Objectives", "marker")}`} />
+                  <Text class={`@Layout.text text-reading font-semibold group-data-done/objective:line-through ${packClass("Objectives", "text")}`}>{item().text}</Text>
+                  <Show when={item().tag}>
+                    <Badge tone="neutral" variant="soft" class="@Layout.content tabular-nums">{item().tag}</Badge>
+                  </Show>
+                </View>
+                <Show when={item().progress !== undefined && !item().done}>
+                  <HudBar value={item().progress ?? 0} max={1} segment={(item().steps ?? 0) > 1 ? 1 / (item().steps ?? 1) : 0} tone="objective" name={item().text} class={packClass("Objectives", "progress")} />
+                </Show>
+              </View>
+            )}
+          </For>
+        </HudPlate>
       </Show>
     </View>
   );

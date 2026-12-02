@@ -1,6 +1,7 @@
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import { HudTimer } from "../hud/hud-timer";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudDivider, HudLabel, HudPlate } from "../hud/hud-plate";
 import "./arena.en.strings.ts";
 
 export interface ArenaRoundHudProps {
@@ -32,37 +33,27 @@ export interface ArenaRoundHudProps {
 }
 
 /**
- * The round HUD along the top of a match: each team's name and score on
- * either side of the round and its timer (HudTimer, as the game counts
- * it), the local team's plate marked You. When the game ends a round it
- * sets outcome: a banner across the screen says Round won, Round lost or
- * Round drawn (a status announced at once), its entrance replayed for a
- * new id and skipped under reduced motion. The game counts the score and
- * the time and decides the outcome; read only. Approximations: team a's
- * plate wears the pack's cut and keeps no rim or team edge (a cut takes
- * one fill, and the pack has no mirrored cut, so team b keeps its
- * rounded corner, gradient and rim), the verdict's gradient text fill
- * and stamp entrance are a solid ink with a glow (the entrance replay
- * with the banner's id is dropped), the team inks are the default blue
- * and red (the game's seed-team colours have no class surface), the
- * banner's size clamp to the screen and the figure's condensed stretch
- * are dropped, and a phone keeps the row, the names above the scores
- * (team b's name keeps its place after the score: no order surface).
+ * The round HUD along the top of a match: one compact strip centred on
+ * the screen (HudPlate ribbon), each team's name small over its score set
+ * large in its team ink with a lit bar under it, the round and its timer
+ * (HudTimer, as the game counts it) between them, the local team marked
+ * You. When the game ends a round it sets outcome: a frameless callout
+ * (HudPlate minimal) says Round won, Round lost or Round drawn in a huge
+ * slanted gradient word (a status announced at once), its entrance
+ * replayed for a new id. The game counts the score and the time and
+ * decides the outcome; read only. The team inks are the default blue and
+ * red (the game's seed-team colours have no class surface).
  */
-const PLATE_RIM = "inset-shadow-lit inset-ring-hairline inset-ring-border";
-const TEAM_PLATE = `bg-glass ${PLATE_RIM}`;
-const TEAM_A_PLATE = "inset-shadow-underline inset-shadow-team1 inset-ring-hairline inset-ring-border";
-const TEAM_B_PLATE = "inset-shadow-underline inset-shadow-team2 inset-ring-hairline inset-ring-border";
-const NAME = "@Layout.text text-base leading-tight font-bold uppercase tracking-sm text-fg";
-const SCORE_A = "@Layout.content min-w-md text-center text-display-lg leading-none font-bold tabular-nums whitespace-nowrap text-team1 text-shadow-tag @max-reflow/round-hud-body:text-3xl group-data-compact/round-hud:text-3xl";
-const SCORE_B = "@Layout.content min-w-md text-center text-display-lg leading-none font-bold tabular-nums whitespace-nowrap text-team2 text-shadow-tag @max-reflow/round-hud-body:text-3xl group-data-compact/round-hud:text-3xl";
-const YOU = `@Layout.content py-0 px-1 text-xs leading-normal font-bold tracking-label uppercase text-hud-accent-fg rounded-control bg-hud-accent whitespace-nowrap`;
-const ROUND_PLATE = `flex-col items-center justify-center gap-y-0.5 ${packClass("Plate", "frame", "tight")}`;
+const NAME = "@Layout.text max-w-full text-2xs leading-tight font-bold uppercase tracking-label text-fg-muted whitespace-nowrap truncate text-shadow-tag";
+const SCORE = "@Layout.content min-w-icon-lg text-center font-display text-display-md leading-none font-bold italic tabular-nums whitespace-nowrap text-shadow-tag @max-reflow/round-hud-body:text-2xl group-data-compact/round-hud:text-2xl";
+const YOU = `@Layout.content py-0 px-1 text-2xs leading-normal font-bold tracking-label uppercase text-hud-accent-fg rounded-control bg-hud-accent whitespace-nowrap`;
+const TEAM = "@Layout.text flex-col gap-y-0.5 max-w-pane-xs";
+const BAR = "self-stretch h-indicator rounded-capsule shadow-glow-sm";
 
 /**
- * The round's HUD for two teams: each team's name and score on a plate (the
- * local team's marked You), the round and its total, the round's timer, and
- * a banner when the game decides the round's outcome. Read only.
+ * The round's HUD for two teams: each team's name and score (the local
+ * team's marked You), the round and its total, the round's timer, and a
+ * callout when the game decides the round's outcome. Read only.
  */
 export function ArenaRoundHud(props: ArenaRoundHudProps) {
   const slot = useDockedHudSlot();
@@ -71,57 +62,56 @@ export function ArenaRoundHud(props: ArenaRoundHudProps) {
   const ended = () => props.outcome == "won" || props.outcome == "lost" || props.outcome == "draw";
   return (
     <View class={`@container/round-hud-body group/round-hud @Layout.content w-full flex-col items-center gap-y-xl max-w-full pointer-events-none text-fg data-compact:gap-y-2 ${props.class ?? ""}`} role="group" label={t("arena.round.name")} data-compact={slot?.().compact}>
-      <View class="flex-row items-stretch justify-center gap-x-0.5 max-w-full @Layout.text @max-reflow/round-hud-body:w-full @max-reflow/round-hud-body:flex-wrap">
-        <View
-          class={`@Layout.text flex-row items-center justify-end gap-x-sm rounded-card py-1 px-lg ${TEAM_PLATE} ${TEAM_A_PLATE} @max-reflow/round-hud-body:@Layout.fill @max-reflow/round-hud-body:flex-wrap @max-reflow/round-hud-body:content-center @max-reflow/round-hud-body:py-0.5`}
-          role="group"
-          label={nameA()}
-          data-local={props.localTeam == "a"}
-        >
-          <Text class={`${NAME} @max-reflow/round-hud-body:@Layout.break @max-reflow/round-hud-body:text-caption @max-reflow/round-hud-body:text-end`}>{nameA()}</Text>
-          <Show when={props.localTeam == "a"}>
-            <Text class={YOU}>{t("arena.you")}</Text>
-          </Show>
-          <Text class={SCORE_A} description={t("arena.score.teamScore")}>
+      <HudPlate variant="ribbon" accent="top" class="gap-x-4 items-stretch @max-reflow/round-hud-body:gap-x-2 group-data-compact/round-hud:gap-x-2">
+        <View class={`${TEAM} items-end`} role="group" label={nameA()} data-local={props.localTeam == "a"}>
+          <View class="flex-row items-center justify-end gap-x-1 max-w-full @Layout.text">
+            <Show when={props.localTeam == "a"}>
+              <Text class={YOU}>{t("arena.you")}</Text>
+            </Show>
+            <Text class={`${NAME} text-end`}>{nameA()}</Text>
+          </View>
+          <Text class={`${SCORE} text-team1`} description={t("arena.score.teamScore")}>
             {formatNumber(props.scoreA ?? 0)}
           </Text>
+          <View class={`${BAR} bg-team1 shadow-team1`} />
         </View>
-        <View class={`@Layout.content ${ROUND_PLATE} @max-reflow/round-hud-body:@Layout.break @max-reflow/round-hud-body:flex-row @max-reflow/round-hud-body:flex-wrap @max-reflow/round-hud-body:@Layout.text @max-reflow/round-hud-body:gap-y-2`}>
-          <Text class="text-xs leading-snug font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap @max-reflow/round-hud-body:whitespace-normal @max-reflow/round-hud-body:text-center">
+        <HudDivider />
+        <View class="@Layout.content flex-col items-center justify-center gap-y-0.5">
+          <HudLabel class="text-center">
             {(props.rounds ?? 0) > 0 ? t("arena.round.roundOf", { round: props.round ?? 0, rounds: props.rounds ?? 0 }) : t("arena.round.round", { round: props.round ?? 0 })}
-          </Text>
+          </HudLabel>
           <Show when={(props.timeLeft ?? -1) >= 0}>
             <HudTimer seconds={Math.max(props.timeLeft ?? 0, 0)} total={props.timeTotal ?? 0} countdown={true} warnAt={10} paused={false} label="" />
           </Show>
         </View>
-        <View
-          class={`@Layout.text flex-row items-center justify-start gap-x-sm rounded-card py-1 px-lg ${TEAM_PLATE} ${TEAM_B_PLATE} @max-reflow/round-hud-body:@Layout.fill @max-reflow/round-hud-body:flex-wrap @max-reflow/round-hud-body:content-center @max-reflow/round-hud-body:py-0.5`}
-          role="group"
-          label={nameB()}
-          data-local={props.localTeam == "b"}
-        >
-          <Text class={SCORE_B} description={t("arena.score.teamScore")}>
+        <HudDivider />
+        <View class={`${TEAM} items-start`} role="group" label={nameB()} data-local={props.localTeam == "b"}>
+          <View class="flex-row items-center gap-x-1 max-w-full @Layout.text">
+            <Text class={`${NAME} text-start`}>{nameB()}</Text>
+            <Show when={props.localTeam == "b"}>
+              <Text class={YOU}>{t("arena.you")}</Text>
+            </Show>
+          </View>
+          <Text class={`${SCORE} text-team2`} description={t("arena.score.teamScore")}>
             {formatNumber(props.scoreB ?? 0)}
           </Text>
-          <Show when={props.localTeam == "b"}>
-            <Text class={YOU}>{t("arena.you")}</Text>
-          </Show>
-          <Text class={`${NAME} @max-reflow/round-hud-body:@Layout.break @max-reflow/round-hud-body:text-caption @max-reflow/round-hud-body:text-start`}>{nameB()}</Text>
+          <View class={`${BAR} bg-team2 shadow-team2`} />
         </View>
-      </View>
+      </HudPlate>
       <View class="w-full flex-row justify-center" role="status" live="assertive">
         <Show when={ended() ? `${props.outcome}:${props.at ?? 0}` : false} keyed>
-          <View class={`flex-col items-center gap-y-1 max-w-full animate-stamp ${packClass("Panel", "frame")}`}>
+          <HudPlate variant="minimal" class="items-center max-w-full px-12 animate-stamp">
             <Text
-              class={`max-w-full text-center text-8xl leading-none font-bold uppercase tracking-xs text-gold text-shadow-tag data-lost:text-danger`}
+              class={`max-w-full pe-2 text-center font-display text-8xl @max-reflow/round-hud-body:text-5xl leading-none font-bold italic uppercase tracking-xs text-gold bg-linear-to-b from-gold-hi to-gold bg-clip-text text-shadow-tag data-lost:text-danger data-lost:from-danger-hi data-lost:to-danger data-draw:text-fg data-draw:from-fg data-draw:to-fg-muted`}
               data-lost={props.outcome == "lost"}
+              data-draw={props.outcome == "draw"}
             >
               {props.outcome == "won" ? t("arena.round.won") : props.outcome == "lost" ? t("arena.round.lost") : t("arena.round.draw")}
             </Text>
             <Show when={(props.detail ?? "") != ""}>
-              <Text class="max-w-full text-center text-base font-semibold tracking-label uppercase text-fg text-shadow-tag">{props.detail}</Text>
+              <Text class={`max-w-full text-center text-sm font-bold tracking-kicker uppercase ${packClass("Hud", "text")}`}>{props.detail}</Text>
             </Show>
-          </View>
+          </HudPlate>
         </Show>
       </View>
     </View>

@@ -1,6 +1,7 @@
-import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
+import { Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
 import "./racing.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudLabel, HudPlate } from "../hud/hud-plate";
 
 export interface RacingBannerProps {
   class?: string;
@@ -26,8 +27,9 @@ function ordinal(n: number): string {
 }
 
 /**
- * The race's calls at the top centre: a plate of smoked glass with a lit
- * top edge in the HUD's accent, the call in widely set capitals (the
+ * The race's calls at the top centre: a glass plate with a lit top edge in
+ * the HUD's accent (HudPlate tactical; the countdown a frameless huge
+ * slanted figure, HudPlate minimal), the call in widely set capitals (the
  * count, GO, the final lap, the finish with the player's place, or the
  * game's own words) and a line under it. The game steps the call and its
  * id (at); a new id plays the entrance again. Announced as a status.
@@ -40,15 +42,15 @@ export function RacingBanner(props: RacingBannerProps) {
   const plateInner = () => (
     <>
       <View class="flex-row items-baseline justify-center gap-x-2 max-w-full @Layout.text">
-        <Text class={`@Layout.text text-title leading-tight font-bold tabular-nums tracking-kicker uppercase whitespace-nowrap overflow-hidden text-fg @max-reflow/banner-body:text-base group-data-compact/banner:text-base group-data-kind-countdown/plate:text-display-md group-data-kind-countdown/plate:tracking-normal`}>
+        <Text class={`@Layout.text pe-1 font-display text-display-sm leading-tight font-bold italic tabular-nums tracking-kicker uppercase whitespace-nowrap overflow-hidden text-fg text-shadow-tag @max-reflow/banner-body:text-xl group-data-compact/banner:text-xl group-data-kind-countdown/plate:text-8xl group-data-kind-countdown/plate:leading-none group-data-kind-countdown/plate:tracking-normal group-data-kind-countdown/plate:bg-linear-to-b group-data-kind-countdown/plate:from-fg group-data-kind-countdown/plate:to-hud-accent-ink group-data-kind-countdown/plate:bg-clip-text`}>
           {kind() === "countdown" ? formatNumber(props.figure) : kind() === "go" ? t("racing.banner.go") : kind() === "finalLap" ? t("racing.banner.finalLap") : kind() === "finish" ? t("racing.banner.finish") : props.text}
         </Text>
         <Show when={kind() === "finish" && props.place > 0}>
-          <Text class={`@Layout.content text-title font-bold tabular-nums whitespace-nowrap text-hud-accent-ink @max-reflow/banner-body:text-base`}>{ordinal(props.place)}</Text>
+          <Text class={`@Layout.content pe-1 font-display text-display-sm font-bold italic tabular-nums whitespace-nowrap text-gold text-shadow-tag @max-reflow/banner-body:text-xl`}>{ordinal(props.place)}</Text>
         </Show>
       </View>
       <Show when={props.detail !== ""}>
-        <Text class={`max-w-full @Layout.text text-xs font-semibold tracking-label uppercase whitespace-nowrap overflow-hidden text-fg-muted @max-reflow/banner-body:tracking-normal`}>{props.detail}</Text>
+        <HudLabel class="max-w-full @Layout.text overflow-hidden @max-reflow/banner-body:tracking-normal">{props.detail}</HudLabel>
       </Show>
     </>
   );
@@ -61,19 +63,19 @@ export function RacingBanner(props: RacingBannerProps) {
               when={kind() === "countdown"}
               fallback={
                 <View
-                  class={`group/plate flex-col items-center max-w-full @Layout.text gap-y-0.5 transition duration-base ease-out starting:opacity-0 starting:translate-y-sm ${packClass("Plate", "frame")}`}
+                  class={`group/plate flex-row justify-center max-w-full @Layout.text transition duration-base ease-out starting:opacity-0 starting:translate-y-sm`}
                   data-kind-countdown={false}
                 >
-                  {plateInner()}
+                  <HudPlate variant="tactical" accent="top" class="items-center max-w-full px-6 gap-y-0.5">{plateInner()}</HudPlate>
                 </View>
               }
             >
               <View
-                class={`group/plate flex-col items-center max-w-full @Layout.text gap-y-0.5 animate-stamp ${packClass("Plate", "frame")}`}
+                class={`group/plate flex-row justify-center max-w-full @Layout.text animate-stamp`}
                 data-kind-countdown={true}
                 sound="countdown"
               >
-                {plateInner()}
+                <HudPlate variant="minimal" class="items-center max-w-full px-12">{plateInner()}</HudPlate>
               </View>
             </Show>
           )}

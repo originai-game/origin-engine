@@ -2,6 +2,7 @@ import { Icon, Image, Show, Text, View, formatNumber, packClass, t } from "@orig
 import type { Texture } from "@origingame/engine";
 import "./loot-entry.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
+import { HudPlate } from "./hud-plate";
 
 export interface HudLootEntryProps {
   class?: string;
@@ -25,9 +26,9 @@ export interface HudLootEntryProps {
 
 /**
  * One row of a HUD's loot feed, a block a feed is built from: an icon,
- * the item's name, its rarity on a tag and the count gained, on a dark
- * glass that fades toward the middle with its edge at the screen's side
- * tinted by rarity; a fading row dims. Read only. The art's cut corner
+ * the item's name, its rarity on a tag and the count gained, on a compact
+ * translucent capsule (HudPlate ribbon) whose start mark is tinted by
+ * rarity; a fading row dims. Read only. The art's cut corner
  * (corner-shape) has no TSX surface: a rounded one stands in.
  */
 export function HudLootEntry(props: HudLootEntryProps) {
@@ -35,36 +36,38 @@ export function HudLootEntry(props: HudLootEntryProps) {
   const rarity = () => props.rarity ?? "common";
   return (
     <View
-      class={`group/loot flex-row items-center gap-2 overflow-hidden w-fit @Layout.text max-w-full data-fading:opacity-dim ${packClass("Plate", "frame")} ${props.class ?? ""}`}
+      class={`group/loot flex-row w-fit @Layout.text max-w-full data-fading:opacity-dim ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="group"
       label={(props.quantity ?? 0) > 0 ? t("hud.loot-entry.row", { name: props.name, quantity: props.currency ? t("hud.loot-entry.gain", { quantity: formatNumber(props.quantity ?? 0) }) : t("hud.loot-entry.count", { quantity: formatNumber(props.quantity ?? 0) }) }) : props.name}
       data-rarity={rarity()}
       data-fading={props.fading}
     >
-      <View class={`@Layout.content self-stretch w-indicator bg-sheen data-uncommon:bg-uncommon data-rare:bg-rare data-epic:bg-epic data-legendary:bg-legendary data-mythic:bg-mythic`} data-uncommon={rarity() === "uncommon"} data-rare={rarity() === "rare"} data-epic={rarity() === "epic"} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"} />
-      <View class="relative @Layout.content my-1 size-icon group-data-compact/loot:size-icon-sm rounded-control overflow-hidden bg-raised-lo">
-        <Show when={props.icon} fallback={
-          <Show when={props.glyph}>
-            <Icon class="absolute inset-0 size-full text-fg" name={props.glyph} />
+      <HudPlate variant="ribbon" class="items-center gap-x-2 ps-0 overflow-hidden max-w-full">
+        <View class={`@Layout.content self-stretch w-indicator bg-sheen data-uncommon:bg-uncommon data-rare:bg-rare data-epic:bg-epic data-legendary:bg-legendary data-mythic:bg-mythic`} data-uncommon={rarity() === "uncommon"} data-rare={rarity() === "rare"} data-epic={rarity() === "epic"} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"} />
+        <View class="relative @Layout.content my-1 size-icon group-data-compact/loot:size-icon-sm rounded-control overflow-hidden bg-raised-lo">
+          <Show when={props.icon} fallback={
+            <Show when={props.glyph}>
+              <Icon class="absolute inset-0 size-full text-fg" name={props.glyph} />
+            </Show>
+          }>
+            <Image class="absolute inset-0 size-full" src={props.icon} />
           </Show>
-        }>
-          <Image class="absolute inset-0 size-full" src={props.icon} />
+        </View>
+        <Text class={`@Layout.text text-sm font-semibold whitespace-nowrap truncate text-fg text-shadow-tag data-epic:text-epic-hi data-legendary:text-legendary data-mythic:text-mythic`} data-epic={rarity() === "epic"} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"}>
+          {props.name}
+        </Text>
+        <Show when={props.label}>
+          <Text class={`@Layout.text text-xs font-bold whitespace-nowrap truncate ${packClass("Chip", "frame")}`}>
+            {props.label}
+          </Text>
         </Show>
-      </View>
-      <Text class={`@Layout.text text-sm font-semibold whitespace-nowrap truncate text-fg text-shadow-tag data-epic:text-epic-hi data-legendary:text-legendary data-mythic:text-mythic`} data-epic={rarity() === "epic"} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"}>
-        {props.name}
-      </Text>
-      <Show when={props.label}>
-        <Text class={`@Layout.text text-xs font-bold whitespace-nowrap truncate ${packClass("Chip", "frame")}`}>
-          {props.label}
-        </Text>
-      </Show>
-      <Show when={(props.quantity ?? 0) > 0}>
-        <Text class={`@Layout.content text-sm font-bold tabular-nums whitespace-nowrap text-fg-muted text-shadow-tag data-legendary:text-legendary data-mythic:text-mythic`} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"}>
-          {props.currency ? t("hud.loot-entry.gain", { quantity: formatNumber(props.quantity ?? 0) }) : t("hud.loot-entry.count", { quantity: formatNumber(props.quantity ?? 0) })}
-        </Text>
-      </Show>
+        <Show when={(props.quantity ?? 0) > 0}>
+          <Text class={`@Layout.content text-sm font-bold tabular-nums whitespace-nowrap text-fg-muted text-shadow-tag data-legendary:text-legendary data-mythic:text-mythic`} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"}>
+            {props.currency ? t("hud.loot-entry.gain", { quantity: formatNumber(props.quantity ?? 0) }) : t("hud.loot-entry.count", { quantity: formatNumber(props.quantity ?? 0) })}
+          </Text>
+        </Show>
+      </HudPlate>
     </View>
   );
 }
