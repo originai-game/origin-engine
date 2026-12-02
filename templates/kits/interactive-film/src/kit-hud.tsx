@@ -1,14 +1,21 @@
 import { og, type World } from "@origingame/engine";
 import { Show, Text, View, packClass, t, useStore } from "@origingame/engine/ui";
 import { Button } from "@origingame/engine/ui/controls/button.tsx";
+import { Panel } from "@origingame/engine/ui/controls/panel.tsx";
 import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import { sendShell } from "./shell-state.ts";
+
+export type FilmToastTone = "" | "clue" | "good" | "miss";
 
 export interface FilmHudState {
   chapter: string;
   trust: number;
   clue: boolean;
+  steady: boolean;
   qteGrade: string;
+  toastTitle: string;
+  toastDetail: string;
+  toastTone: FilmToastTone;
 }
 
 export function filmHudStore(world: World) {
@@ -16,7 +23,11 @@ export function filmHudStore(world: World) {
     chapter: "",
     trust: 0,
     clue: false,
+    steady: false,
     qteGrade: "",
+    toastTitle: "",
+    toastDetail: "",
+    toastTone: "",
   });
 }
 
@@ -27,18 +38,28 @@ function qteLabel(grade: string): string {
   return "";
 }
 
+function resolveKey(key: string): string {
+  if (!key) return "";
+  const label = t(key);
+  return label !== key ? label : key;
+}
+
+function toastToneClass(tone: FilmToastTone): string {
+  if (tone === "clue") return "text-gold";
+  if (tone === "good") return "text-success";
+  if (tone === "miss") return "text-danger";
+  return "text-fg";
+}
+
 export function renderFilmHud(world: World) {
   const hud = useStore(filmHudStore(world));
-  const chapterText = () => {
-    const key = hud().chapter;
-    if (!key) return "";
-    const label = t(key);
-    return label !== key ? label : key;
-  };
+  const chapterText = () => resolveKey(hud().chapter);
+  const toastTitle = () => resolveKey(hud().toastTitle);
+  const toastDetail = () => resolveKey(hud().toastDetail);
   return (
-    <View class="absolute inset-0 pointer-events-none scheme-dark">
+    <View class="absolute inset-0 pointer-events-none">
       <HudDock slot="film-status" fallbackZone="top-start" class="max-w-pane-sm">
-        <View class={`flex-col gap-1 px-3 py-2 rounded-panel ${packClass("Plate", "frame")}`}>
+        <Panel variant="plate" class="scheme-dark" bodyClass="gap-1.5">
           <Show when={chapterText() !== ""}>
             <Text class="text-sm font-semibold leading-snug text-fg">{chapterText()}</Text>
           </Show>
@@ -49,18 +70,37 @@ export function renderFilmHud(world: World) {
             <Text class={`text-xs font-semibold ${packClass("Chip", "frame")}`}>
               {hud().clue ? t("film.hud.clue.found") : t("film.hud.clue.missing")}
             </Text>
+            <Show when={hud().steady}>
+              <Text class={`text-xs font-semibold ${packClass("Chip", "frame")}`}>
+                {t("film.hud.steady")}
+              </Text>
+            </Show>
             <Show when={hud().qteGrade !== ""}>
               <Text class={`text-xs font-bold uppercase tracking-wide ${packClass("Chip", "frame")}`}>
                 {qteLabel(hud().qteGrade)}
               </Text>
             </Show>
           </View>
-        </View>
+        </Panel>
       </HudDock>
+      <Show when={toastTitle() !== ""}>
+        <HudDock slot="film-feedback" fallbackZone="top-center" class="max-w-pane-xs">
+          <Panel variant="tight" class="scheme-dark" bodyClass="gap-0.5 items-center">
+            <Text class={`text-xs font-bold uppercase tracking-wide text-center ${toastToneClass(hud().toastTone)}`}>
+              {toastTitle()}
+            </Text>
+            <Show when={toastDetail() !== ""}>
+              <Text class="text-xs text-fg-muted text-center">{toastDetail()}</Text>
+            </Show>
+          </Panel>
+        </HudDock>
+      </Show>
       <HudDock slot="film-branches" fallbackZone="top-end" order={-5}>
-        <Button onPress={() => sendShell(world, "flowchart")} label={t("film.hud.chart")}>
-          <Text>{t("film.hud.chart")}</Text>
-        </Button>
+        <View class="scheme-dark">
+          <Button onPress={() => sendShell(world, "flowchart")} label={t("film.hud.chart")}>
+            <Text>{t("film.hud.chart")}</Text>
+          </Button>
+        </View>
       </HudDock>
     </View>
   );

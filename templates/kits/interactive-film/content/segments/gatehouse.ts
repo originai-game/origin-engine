@@ -1,28 +1,21 @@
 import { file, ref } from "@origingame/engine/author";
 
-// Live gatehouse beat with a timed QTE reflex prompt.
+// Live gatehouse beat with a timed QTE reflex prompt and trust-gated oath branch.
 export default file.timeline({
-  duration: 4,
+  duration: 9.0,
   tracks: [
     { kind: "scene", keys: [{ time: 0, value: { scene: ref("base/scenes/courtyard") } }] },
     {
-      kind: "camera",
-      keys: [
-        { time: 0, value: { position: [-1.8, 1.7, 6.8], target: [0.1, 1.0, 0], fov: 46 } },
-        { time: 3.4, ease: "power2.inOut", value: { position: [-0.45, 1.35, 4.5], target: [0.25, 1.0, 0], fov: 38 } },
-      ],
-    },
-    {
       kind: "caption",
       keys: [
-        { time: 0.1, value: { end: 1.6, speaker: "Watcher", text: "Footsteps ring beneath the arch. Answer the lantern now!" } },
-        { time: 1.7, value: { end: 3.1, speaker: "Watcher", text: "Hesitate and the watch closes until dawn." } },
+        { time: 0.3, value: { end: 3.3, speaker: "Watcher", text: "Footsteps ring beneath the arch. The keeper raises a blue flame." } },
+        { time: 3.5, value: { end: 7.3, speaker: "Watcher", text: "Answer the lantern in time, invoke the oath, or lower the watch." } },
       ],
       locales: {
         "zh-CN": {
           keys: [
-            { time: 0.1, value: { end: 1.6, speaker: "守夜人", text: "石拱下传来脚步声——立刻举灯回应！" } },
-            { time: 1.7, value: { end: 3.1, speaker: "守夜人", text: "一旦迟疑，守夜便会就此落幕。" } },
+            { time: 0.3, value: { end: 3.3, speaker: "守夜人", text: "石拱下传来脚步声。掌灯人举起一盏青灯。" } },
+            { time: 3.5, value: { end: 7.3, speaker: "守夜人", text: "及时举灯回应、凭信任宣誓，或放下提灯。" } },
           ],
         },
       },
@@ -30,9 +23,9 @@ export default file.timeline({
     {
       kind: "marker",
       keys: [
-        { time: 0.6, value: { name: "flow.open" } },
-        { time: 2.6, value: { name: "flow.lock" } },
-        { time: 3.2, value: { name: "flow.cut" } },
+        { time: 1.6, value: { name: "flow.open" } },
+        { time: 7.6, value: { name: "flow.lock" } },
+        { time: 8.4, value: { name: "flow.cut" } },
       ],
     },
   ],

@@ -1,18 +1,18 @@
 import { file, ref } from "@origingame/engine/author";
 
 export default file.timeline({
-  duration: 3,
+  duration: 5.5,
   tracks: [
-    { kind: "video", keys: [{ time: 0, value: { video: ref("base/clips/opening") } }] },
+    { kind: "scene", keys: [{ time: 0, value: { scene: ref("base/scenes/vigil") } }] },
     {
       kind: "caption",
       keys: [
-        { time: 0.1, value: { end: 2.7, speaker: "Watcher", text: "The archway falls silent. Until dawn, the lantern watch stays yours." } },
+        { time: 0.3, value: { end: 4.9, speaker: "Watcher", text: "The archway falls quiet under dusk twilight. Until first light, the lantern vigil stays yours." } },
       ],
       locales: {
         "zh-CN": {
           keys: [
-            { time: 0.1, value: { end: 2.7, speaker: "守夜人", text: "石拱归于寂静。天明之前，提灯守望由你承接。" } },
+            { time: 0.3, value: { end: 4.9, speaker: "守夜人", text: "暮色笼罩石拱。黎明之前，提灯守望由你承接。" } },
           ],
         },
       },

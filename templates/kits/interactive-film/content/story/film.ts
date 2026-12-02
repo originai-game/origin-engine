@@ -13,10 +13,12 @@ export default file.dialogue({
     "film.choice.opening.leave": "Step into the courtyard",
     "film.choice.gatehouse.hesitate": "Lower the lantern",
     "film.choice.gatehouse.signal": "Raise the signal",
+    "film.choice.gatehouse.parley": "Invoke the Keeper's oath",
+    "film.choice.parley.reason": "Requires Trust 2 (inspect the seal and hold the archway)",
     "film.choice.courtyard.retreat": "Slip into the fog",
     "film.choice.courtyard.intercept": "Seize the lantern",
     "film.choice.courtyard.confront": "Present the wax seal",
-    "film.choice.confront.reason": "Inspect the wax seal clue first",
+    "film.choice.confront.reason": "Inspect a clue first (Trust 1+)",
   },
   nodes: [
     {
@@ -86,13 +88,66 @@ export default file.dialogue({
           ],
           goto: "resolve_gate",
         },
+        {
+          id: "parley",
+          text: { key: "film.choice.gatehouse.parley" },
+          condition: {
+            kind: "binary",
+            op: "ge",
+            left: { kind: "variable", name: "trust" },
+            right: { kind: "literal", value: 2 },
+          },
+          reason: { key: "film.choice.parley.reason" },
+          steps: [
+            {
+              kind: "set",
+              name: "trust",
+              value: {
+                kind: "binary",
+                op: "add",
+                left: { kind: "variable", name: "trust" },
+                right: { kind: "literal", value: 1 },
+              },
+            },
+          ],
+          goto: "resolve_gate",
+        },
       ],
     },
     {
       id: "resolve_gate",
       steps: [
-        { kind: "if", condition: { kind: "variable", name: "clue" }, node: "ending_truth" },
-        { kind: "goto", node: "ending_escape" },
+        {
+          kind: "if",
+          condition: {
+            kind: "binary",
+            op: "and",
+            left: { kind: "variable", name: "clue" },
+            right: {
+              kind: "binary",
+              op: "ge",
+              left: { kind: "variable", name: "trust" },
+              right: { kind: "literal", value: 3 },
+            },
+          },
+          node: "ending_truth",
+        },
+        {
+          kind: "if",
+          condition: {
+            kind: "binary",
+            op: "and",
+            left: { kind: "variable", name: "steady" },
+            right: {
+              kind: "binary",
+              op: "ge",
+              left: { kind: "variable", name: "trust" },
+              right: { kind: "literal", value: 2 },
+            },
+          },
+          node: "ending_escape",
+        },
+        { kind: "goto", node: "ending_vigil" },
       ],
     },
     {
@@ -132,7 +187,17 @@ export default file.dialogue({
         {
           id: "confront",
           text: { key: "film.choice.courtyard.confront" },
-          condition: { kind: "variable", name: "clue" },
+          condition: {
+            kind: "binary",
+            op: "and",
+            left: { kind: "variable", name: "clue" },
+            right: {
+              kind: "binary",
+              op: "ge",
+              left: { kind: "variable", name: "trust" },
+              right: { kind: "literal", value: 1 },
+            },
+          },
           reason: { key: "film.choice.confront.reason" },
           steps: [
             {
@@ -153,8 +218,42 @@ export default file.dialogue({
     {
       id: "resolve_courtyard",
       steps: [
-        { kind: "if", condition: { kind: "variable", name: "clue" }, node: "ending_truth" },
-        { kind: "goto", node: "ending_vigil" },
+        {
+          kind: "if",
+          condition: {
+            kind: "binary",
+            op: "and",
+            left: {
+              kind: "binary",
+              op: "and",
+              left: { kind: "variable", name: "clue" },
+              right: { kind: "variable", name: "steady" },
+            },
+            right: {
+              kind: "binary",
+              op: "ge",
+              left: { kind: "variable", name: "trust" },
+              right: { kind: "literal", value: 2 },
+            },
+          },
+          node: "ending_truth",
+        },
+        {
+          kind: "if",
+          condition: {
+            kind: "binary",
+            op: "and",
+            left: { kind: "variable", name: "steady" },
+            right: {
+              kind: "binary",
+              op: "ge",
+              left: { kind: "variable", name: "trust" },
+              right: { kind: "literal", value: 1 },
+            },
+          },
+          node: "ending_vigil",
+        },
+        { kind: "goto", node: "ending_escape" },
       ],
     },
     {

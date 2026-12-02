@@ -1,27 +1,43 @@
 import type { World } from "@origingame/engine";
-import { Text, View, t, useStore } from "@origingame/engine/ui";
+import { Show, Text, View, t, useStore } from "@origingame/engine/ui";
 import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import {
+  Button,
   DamageNumbers,
+  OverheadBars,
+  Panel,
+  StrategyClock,
   StrategyCommands,
   StrategyResources,
+  StrategyTower,
   StrategyWave,
   TouchControls,
 } from "@origingame/engine/ui/components";
+import { kitForm } from "./kit-config.ts";
 import { shellConfig } from "./shell-config.ts";
 import { tdHud, type TdPresentation } from "./hud-state.ts";
 import { sendTdUi } from "./kit.ts";
 
+const IS_2D = kitForm === "2d";
+
+const TARGET_OPTIONS = [
+  { id: 0, key: "kit.td.target.first" },
+  { id: 1, key: "kit.td.target.strongest" },
+  { id: 2, key: "kit.td.target.closest" },
+] as const;
+
 export function StrategyTdHud(props: { world: World; state: () => TdPresentation; class?: string }) {
   const s = props.state;
-  const padLabel = () =>
-    s().selectedTowerNameKey
+  const padLabel = () => {
+    const tower = s().selectedTower;
+    return tower
       ? t("kit.td.pad.occupied", {
           n: s().selectedPad + 1,
-          name: t(s().selectedTowerNameKey),
-          tier: s().selectedTowerTier,
+          name: t(tower.nameKey),
+          tier: tower.tier,
         })
       : t("kit.td.pad.empty", { n: s().selectedPad + 1 });
+  };
 
   return (
     <View class={`absolute inset-0 pointer-events-none @container text-fg ${props.class ?? ""}`}>
@@ -69,6 +85,28 @@ export function StrategyTdHud(props: { world: World; state: () => TdPresentation
         />
       </HudDock>
 
+      <HudDock slot="clock" fallbackZone="top-center" class="max-w-pane-xs">
+        <View class="flex-row items-center gap-x-1.5">
+          <StrategyClock
+            label={t("kit.td.clock.label", { wave: s().wave, waves: s().waves })}
+            time={s().matchTime}
+            speed={s().gameSpeed === 2 ? "×2" : "×1"}
+            paused={false}
+          />
+          <Button
+            size="sm"
+            variant={s().gameSpeed === 2 ? "primary" : "neutral"}
+            class="min-h-control px-2.5"
+            label={t("kit.td.speed.label")}
+            onPress={() => sendTdUi(props.world, "toggle-speed")}
+          >
+            <Text class="text-xs font-bold tabular-nums whitespace-nowrap">
+              {s().gameSpeed === 2 ? t("kit.td.speed.2x") : t("kit.td.speed.1x")}
+            </Text>
+          </Button>
+        </View>
+      </HudDock>
+
       <HudDock slot="waves" fallbackZone="top-end" class="max-w-pane-xs">
         <StrategyWave
           wave={s().wave}
@@ -80,32 +118,103 @@ export function StrategyTdHud(props: { world: World; state: () => TdPresentation
           nextTotal={s().countdownTotal}
           warnAt={3}
           finalWave={s().wave >= s().waves}
-          enemies={[
-            {
-              id: "main",
-              name: t(s().waveEnemyKey),
-              icon: s().waveBoss ? "crown" : "skull",
-              count: s().waveEnemyCount,
-              boss: s().waveBoss,
-              scouted: true,
-            },
-          ]}
+          enemies={s().waveEnemies.map((e) => ({
+            id: e.id,
+            name: t(e.nameKey),
+            icon: e.icon,
+            count: e.count,
+            boss: e.boss,
+            scouted: true,
+          }))}
           canCallEarly={s().canCallEarly}
           reward={t("kit.td.bonus", { gold: s().earlyBonus })}
           onCallEarly={() => sendTdUi(props.world, "send-wave")}
         />
       </HudDock>
 
+      <OverheadBars bars={s().creepBars} height={IS_2D ? 0.58 : 1.55} />
       <DamageNumbers hits={s().hits} />
+
+      <Show when={s().selectedTower !== null && s().inspectorOpen}>
+        <HudDock
+          slot="tower"
+          fallbackZone="bottom-start"
+          asSheet
+          label={t("kit.td.tower.inspect")}
+          onClose={() => sendTdUi(props.world, "close-inspector")}
+          class="w-pane-xs max-w-full"
+        >
+          <View class="w-full flex-col gap-y-1.5">
+            <View class="w-full flex-row items-center justify-between gap-x-1.5 px-2.5 py-1.5 bg-surface rounded-control ring ring-rim">
+              <Text class="text-xs font-semibold tracking-label uppercase text-fg-muted whitespace-nowrap">
+                {t("kit.td.target.label")}
+              </Text>
+              <View class="flex-row items-center gap-x-1">
+                {TARGET_OPTIONS.map((opt) => (
+                  <Button
+                    size="sm"
+                    variant={s().selectedTower?.targeting === opt.id ? "primary" : "neutral"}
+                    class="px-2 py-0.5"
+                    label={t(opt.key)}
+                    onPress={() => sendTdUi(props.world, "set-target", String(opt.id))}
+                  >
+                    <Text class="text-xs font-bold whitespace-nowrap">{t(opt.key)}</Text>
+                  </Button>
+                ))}
+              </View>
+            </View>
+            <StrategyTower
+              name={s().selectedTower ? t(s().selectedTower!.nameKey) : ""}
+              icon={s().selectedTower?.glyph ?? "sword"}
+              portrait={0}
+              level={s().selectedTower?.tier ?? 1}
+              stats={(s().selectedTower?.stats ?? []).map((st) => ({
+                id: st.id,
+                label: t(st.labelKey),
+                value: st.value,
+                next: st.next,
+              }))}
+              paths={
+                s().selectedTower
+                  ? [
+                      {
+                        id: "tier",
+                        name: t(s().selectedTower!.upgradeNameKey),
+                        icon: s().selectedTower!.glyph,
+                        detail: t(s().selectedTower!.upgradeDescKey),
+                        tier: s().selectedTower!.tier,
+                        tiers: 2,
+                        cost:
+                          s().selectedTower!.upgradeCost > 0
+                            ? t("kit.td.tower.cost", { cost: s().selectedTower!.upgradeCost })
+                            : "",
+                        state: s().selectedTower!.upgradeState,
+                        reason: "",
+                      },
+                    ]
+                  : []
+              }
+              sellText={
+                s().selectedTower
+                  ? t("kit.td.tower.refund", { gold: s().selectedTower!.sellRefund })
+                  : ""
+              }
+              canSell={s().selectedTower !== null}
+              onUpgrade={() => sendTdUi(props.world, "upgrade")}
+              onSell={() => sendTdUi(props.world, "sell")}
+            />
+          </View>
+        </HudDock>
+      </Show>
 
       <HudDock slot="commands" fallbackZone="bottom-end" class="w-pane-xs max-w-full">
         <View class="w-full flex-col items-end gap-y-1">
-          <View class="px-2.5 py-1 bg-surface rounded-panel">
+          <Panel variant="tight" class="w-fit">
             <Text class="text-caption font-semibold text-fg whitespace-nowrap">{padLabel()}</Text>
-          </View>
+          </Panel>
           <StrategyCommands
             class="w-full"
-            focused=""
+            focused={s().focusedCommand}
             commands={s().commands.map((c) => ({
               id: c.id,
               name: t(c.nameKey),
@@ -162,6 +271,13 @@ export function renderKitTouch(world: World) {
           action: "kit.padNext",
           label: t("kit.td.touch.nextPad"),
           icon: "chevronRight",
+          role: "quick",
+        },
+        {
+          id: "speed",
+          action: "kit.toggleSpeed",
+          label: t("kit.td.touch.speed"),
+          icon: "bolt",
           role: "quick",
         },
       ]}

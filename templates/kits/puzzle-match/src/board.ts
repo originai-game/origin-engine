@@ -10,10 +10,16 @@ export const NONE = 99;
 export const SPECIAL_NONE = 0;
 export const SPECIAL_ROW = 1;
 export const SPECIAL_COL = 2;
-export const SPECIAL_CROSS = 3;
+export const SPECIAL_BOMB = 3;
+export const SPECIAL_COLOR = 4;
 
-export const INITIAL_MOVES = 7;
-export const TARGET_SCORE = 2300;
+export const INITIAL_MOVES = 10;
+export const TARGET_SCORE = 2000;
+export const STAR_MAX_SCORE = 3200;
+
+/** Central 2x2 frosted tiles that must be cracked alongside reaching TARGET_SCORE. */
+export const INITIAL_ICE_SLOTS = [14, 15, 20, 21] as const;
+export const ICE_CRACK_BONUS = 120;
 
 export interface RngLike {
   integer(low: number, high: number): number;
@@ -27,12 +33,16 @@ export interface GemSpec {
   readonly baseScore: number;
   readonly specialKind: number;
   readonly specialBonus: number;
+  readonly colorR: number;
+  readonly colorG: number;
+  readonly colorB: number;
 }
 
 export function specialKindFromName(name: string): number {
   if (name === "row") return SPECIAL_ROW;
   if (name === "col") return SPECIAL_COL;
-  if (name === "cross") return SPECIAL_CROSS;
+  if (name === "bomb") return SPECIAL_BOMB;
+  if (name === "color") return SPECIAL_COLOR;
   return SPECIAL_NONE;
 }
 
@@ -53,6 +63,22 @@ export function areAdjacent(a: number, b: number): boolean {
   const dr = Math.abs(cellRow(a) - cellRow(b));
   const dc = Math.abs(cellCol(a) - cellCol(b));
   return dr + dc === 1;
+}
+
+export function generateInitialIce(): number[] {
+  const ice = new Array<number>(BOARD_CELLS).fill(0);
+  for (const idx of INITIAL_ICE_SLOTS) {
+    if (idx >= 0 && idx < BOARD_CELLS) ice[idx] = 1;
+  }
+  return ice;
+}
+
+export function countIce(ice: readonly number[]): number {
+  let n = 0;
+  for (let i = 0; i < ice.length; i++) {
+    if ((ice[i] ?? 0) > 0) n++;
+  }
+  return n;
 }
 
 export function hasMatchAt(cells: readonly number[]): boolean {
@@ -83,7 +109,10 @@ export function wouldSwapMatch(
 ): boolean {
   if (!areAdjacent(a, b)) return false;
   if (cells[a] === EMPTY || cells[b] === EMPTY) return false;
-  if (specials[a]! > 0 && specials[b]! > 0) return true;
+  // Prismatic Color-Bomb can swap with ANY adjacent gem.
+  if (specials[a] === SPECIAL_COLOR || specials[b] === SPECIAL_COLOR) return true;
+  // Two specials swapped together always detonate as a combo.
+  if (specials[a]! > SPECIAL_NONE && specials[b]! > SPECIAL_NONE) return true;
   if (cells[a] === cells[b]) return false;
   const copy = [...cells];
   const tmp = copy[a]!;
@@ -181,13 +210,108 @@ export interface MatchResolution {
   readonly clearedCount: number;
   readonly spawnedSpecials: { idx: number; kind: number; special: number }[];
   readonly triggeredSpecials: number[];
+  readonly triggeredKinds: number[];
   readonly totalScore: number;
   readonly focusIdx: number;
 }
 
+function mostAbundantKind(cells: readonly number[]): number {
+  const counts = new Array<number>(GEM_COUNT).fill(0);
+  for (let i = 0; i < BOARD_CELLS; i++) {
+    const k = cells[i]!;
+    if (k >= 0 && k < GEM_COUNT) counts[k]!++;
+  }
+  let bestKind = 0;
+  let bestCount = -1;
+  for (let k = 0; k < GEM_COUNT; k++) {
+    if (counts[k]! > bestCount) {
+      bestCount = counts[k]!;
+      bestKind = k;
+    }
+  }
+  return bestKind;
+}
+
+function runSpecialDetonations(
+  cells: readonly number[],
+  specials: readonly number[],
+  cleared: boolean[],
+  detonated: boolean[],
+  triggeredSpecials: number[],
+  triggeredKinds: number[],
+): void {
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < BOARD_CELLS; i++) {
+      if (!cleared[i] || detonated[i] || specials[i] === SPECIAL_NONE) continue;
+      detonated[i] = true;
+      const sp = specials[i]!;
+      triggeredSpecials.push(i);
+      triggeredKinds.push(sp);
+      const r = cellRow(i);
+      const c = cellCol(i);
+      if (sp === SPECIAL_ROW) {
+        for (let col = 0; col < BOARD_SIZE; col++) {
+          const t = cellIndex(r, col);
+          if (!cleared[t] && cells[t] !== EMPTY) {
+            cleared[t] = true;
+            changed = true;
+          }
+        }
+      } else if (sp === SPECIAL_COL) {
+        for (let row = 0; row < BOARD_SIZE; row++) {
+          const t = cellIndex(row, c);
+          if (!cleared[t] && cells[t] !== EMPTY) {
+            cleared[t] = true;
+            changed = true;
+          }
+        }
+      } else if (sp === SPECIAL_BOMB) {
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr < 0 || nr >= BOARD_SIZE || nc < 0 || nc >= BOARD_SIZE) continue;
+            const t = cellIndex(nr, nc);
+            if (!cleared[t] && cells[t] !== EMPTY) {
+              cleared[t] = true;
+              changed = true;
+            }
+          }
+        }
+      } else if (sp === SPECIAL_COLOR) {
+        const targetKind = cells[i] !== EMPTY && cells[i]! < GEM_COUNT
+          ? cells[i]!
+          : mostAbundantKind(cells);
+        for (let t = 0; t < BOARD_CELLS; t++) {
+          if (!cleared[t] && cells[t] === targetKind) {
+            cleared[t] = true;
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+}
+
+function specialDetonateBonus(sp: number, kind: number, specs: readonly GemSpec[]): number {
+  if (sp === SPECIAL_COLOR) return 360;
+  if (sp === SPECIAL_BOMB) return 240;
+  if (kind >= 0 && kind < specs.length) return specs[kind]!.specialBonus;
+  return 160;
+}
+
+function specialForgeBonus(sp: number): number {
+  if (sp === SPECIAL_COLOR) return 200;
+  if (sp === SPECIAL_BOMB) return 140;
+  return 90;
+}
+
 /**
- * Resolve all horizontal/vertical 3+ matches, match-4+ special upgrades,
- * and chained line/cross special detonations.
+ * Resolve all horizontal/vertical 3+ matches, shape-based special upgrades
+ * (4-in-row -> Line-Clear, L/T -> 3x3 Bomb, 5-in-line -> Prismatic Color-Bomb),
+ * direct Color-Bomb / Special-Special swaps, and chained detonations.
  */
 export function resolveMatches(
   cells: readonly number[],
@@ -198,17 +322,53 @@ export function resolveMatches(
   swapB: number,
 ): MatchResolution {
   const matched = new Array<boolean>(BOARD_CELLS).fill(false);
+  const hRunLen = new Array<number>(BOARD_CELLS).fill(0);
+  const vRunLen = new Array<number>(BOARD_CELLS).fill(0);
+  const cleared = new Array<boolean>(BOARD_CELLS).fill(false);
+  const detonated = new Array<boolean>(BOARD_CELLS).fill(false);
+  const triggeredSpecials: number[] = [];
+  const triggeredKinds: number[] = [];
 
-  // Special + Special direct swap combo triggers both immediately.
+  // Direct Color-Bomb swap: clears every gem of the partner's color (or the whole board for double Color-Bomb).
   if (
     swapA !== NONE &&
     swapB !== NONE &&
     areAdjacent(swapA, swapB) &&
-    specials[swapA]! > 0 &&
-    specials[swapB]! > 0
+    (specials[swapA] === SPECIAL_COLOR || specials[swapB] === SPECIAL_COLOR)
   ) {
-    matched[swapA] = true;
-    matched[swapB] = true;
+    if (specials[swapA] === SPECIAL_COLOR && specials[swapB] === SPECIAL_COLOR) {
+      detonated[swapA] = true;
+      detonated[swapB] = true;
+      triggeredSpecials.push(swapA, swapB);
+      triggeredKinds.push(SPECIAL_COLOR, SPECIAL_COLOR);
+      for (let i = 0; i < BOARD_CELLS; i++) {
+        if (cells[i] !== EMPTY) cleared[i] = true;
+      }
+    } else {
+      const cbIdx = specials[swapA] === SPECIAL_COLOR ? swapA : swapB;
+      const otherIdx = cbIdx === swapA ? swapB : swapA;
+      const targetKind = cells[otherIdx]!;
+      detonated[cbIdx] = true;
+      triggeredSpecials.push(cbIdx);
+      triggeredKinds.push(SPECIAL_COLOR);
+      cleared[cbIdx] = true;
+      cleared[otherIdx] = true;
+      if (targetKind !== EMPTY) {
+        for (let i = 0; i < BOARD_CELLS; i++) {
+          if (cells[i] === targetKind) cleared[i] = true;
+        }
+      }
+    }
+  } else if (
+    swapA !== NONE &&
+    swapB !== NONE &&
+    areAdjacent(swapA, swapB) &&
+    specials[swapA]! > SPECIAL_NONE &&
+    specials[swapB]! > SPECIAL_NONE
+  ) {
+    // Special + Special direct swap combo triggers both immediately.
+    cleared[swapA] = true;
+    cleared[swapB] = true;
   }
 
   // Horizontal runs of 3+.
@@ -222,8 +382,14 @@ export function resolveMatches(
       }
       let end = c + 1;
       while (end < BOARD_SIZE && cells[cellIndex(r, end)] === k) end++;
-      if (end - c >= 3) {
-        for (let col = c; col < end; col++) matched[cellIndex(r, col)] = true;
+      const runLen = end - c;
+      if (runLen >= 3) {
+        for (let col = c; col < end; col++) {
+          const idx = cellIndex(r, col);
+          matched[idx] = true;
+          cleared[idx] = true;
+          if (runLen > hRunLen[idx]!) hRunLen[idx] = runLen;
+        }
       }
       c = end;
     }
@@ -240,14 +406,24 @@ export function resolveMatches(
       }
       let end = r + 1;
       while (end < BOARD_SIZE && cells[cellIndex(end, c)] === k) end++;
-      if (end - r >= 3) {
-        for (let row = r; row < end; row++) matched[cellIndex(row, c)] = true;
+      const runLen = end - r;
+      if (runLen >= 3) {
+        for (let row = r; row < end; row++) {
+          const idx = cellIndex(row, c);
+          matched[idx] = true;
+          cleared[idx] = true;
+          if (runLen > vRunLen[idx]!) vRunLen[idx] = runLen;
+        }
       }
       r = end;
     }
   }
 
-  // Find connected match groups of identical kind to detect match-4+ special upgrades.
+  // Find connected match groups of identical kind to forge shape-based special gems:
+  // - Match-5+ in a line -> Prismatic Color-Bomb
+  // - L or T intersection -> 3x3 Bomb Gem
+  // - Match-4 horizontal -> Row Line-Clear Gem
+  // - Match-4 vertical -> Column Line-Clear Gem
   const visited = new Array<boolean>(BOARD_CELLS).fill(false);
   const spawnedSpecials: { idx: number; kind: number; special: number }[] = [];
   for (let i = 0; i < BOARD_CELLS; i++) {
@@ -275,57 +451,41 @@ export function resolveMatches(
         }
       }
     }
-    if (group.length >= 4) {
-      // Prefer the swapped pivot cell if it belongs to this match group.
-      let pivot = group[Math.floor(group.length / 2)]!;
+
+    let maxH = 0;
+    let maxV = 0;
+    let intersectIdx = -1;
+    for (const idx of group) {
+      const hl = hRunLen[idx]!;
+      const vl = vRunLen[idx]!;
+      if (hl > maxH) maxH = hl;
+      if (vl > maxV) maxV = vl;
+      if (hl >= 3 && vl >= 3 && intersectIdx < 0) intersectIdx = idx;
+    }
+
+    let forged = SPECIAL_NONE;
+    if (maxH >= 5 || maxV >= 5) {
+      forged = SPECIAL_COLOR;
+    } else if (maxH >= 3 && maxV >= 3) {
+      forged = SPECIAL_BOMB;
+    } else if (maxH >= 4) {
+      forged = SPECIAL_ROW;
+    } else if (maxV >= 4) {
+      forged = SPECIAL_COL;
+    }
+
+    if (forged !== SPECIAL_NONE) {
+      let pivot = intersectIdx >= 0 ? intersectIdx : group[Math.floor(group.length / 2)]!;
       if (group.includes(swapB)) pivot = swapB;
       else if (group.includes(swapA)) pivot = swapA;
-      // Only upgrade if pivot wasn't already a special gem about to detonate.
       if (specials[pivot] === SPECIAL_NONE) {
-        const spec = specs[kind]!;
-        spawnedSpecials.push({
-          idx: pivot,
-          kind,
-          special: spec.specialKind || SPECIAL_ROW,
-        });
+        spawnedSpecials.push({ idx: pivot, kind, special: forged });
       }
     }
   }
 
-  // Detonate any special gems caught in the match (with chain reactions!).
-  const cleared = [...matched];
-  const detonated = new Array<boolean>(BOARD_CELLS).fill(false);
-  const triggeredSpecials: number[] = [];
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (let i = 0; i < BOARD_CELLS; i++) {
-      if (!cleared[i] || detonated[i] || specials[i] === SPECIAL_NONE) continue;
-      detonated[i] = true;
-      triggeredSpecials.push(i);
-      const r = cellRow(i);
-      const c = cellCol(i);
-      const sp = specials[i]!;
-      if (sp === SPECIAL_ROW || sp === SPECIAL_CROSS) {
-        for (let col = 0; col < BOARD_SIZE; col++) {
-          const t = cellIndex(r, col);
-          if (!cleared[t] && cells[t] !== EMPTY) {
-            cleared[t] = true;
-            changed = true;
-          }
-        }
-      }
-      if (sp === SPECIAL_COL || sp === SPECIAL_CROSS) {
-        for (let row = 0; row < BOARD_SIZE; row++) {
-          const t = cellIndex(row, c);
-          if (!cleared[t] && cells[t] !== EMPTY) {
-            cleared[t] = true;
-            changed = true;
-          }
-        }
-      }
-    }
-  }
+  // Detonate any special gems caught in the cleared cells (with chain reactions).
+  runSpecialDetonations(cells, specials, cleared, detonated, triggeredSpecials, triggeredKinds);
 
   let clearedCount = 0;
   let basePoints = 0;
@@ -344,14 +504,13 @@ export function resolveMatches(
 
   let bonusPoints = 0;
   for (const sp of spawnedSpecials) {
-    bonusPoints += 80;
+    bonusPoints += specialForgeBonus(sp.special);
     if (focusIdx < 0) focusIdx = sp.idx;
   }
-  for (const idx of triggeredSpecials) {
-    const k = cells[idx]!;
-    if (k >= 0 && k < specs.length) {
-      bonusPoints += specs[k]!.specialBonus;
-    }
+  for (let t = 0; t < triggeredSpecials.length; t++) {
+    const idx = triggeredSpecials[t]!;
+    const spKind = triggeredKinds[t]!;
+    bonusPoints += specialDetonateBonus(spKind, cells[idx]!, specs);
   }
 
   const totalScore = Math.round((basePoints + bonusPoints) * Math.max(1, comboMultiplier));
@@ -361,8 +520,50 @@ export function resolveMatches(
     clearedCount,
     spawnedSpecials,
     triggeredSpecials,
+    triggeredKinds,
     totalScore,
     focusIdx: focusIdx >= 0 ? focusIdx : 0,
+  };
+}
+
+/** Resolve a single-cell Hammer booster strike (including chained special detonation). */
+export function resolveHammerHit(
+  cells: readonly number[],
+  specials: readonly number[],
+  specs: readonly GemSpec[],
+  targetIdx: number,
+): MatchResolution {
+  const cleared = new Array<boolean>(BOARD_CELLS).fill(false);
+  const detonated = new Array<boolean>(BOARD_CELLS).fill(false);
+  const triggeredSpecials: number[] = [];
+  const triggeredKinds: number[] = [];
+
+  if (targetIdx >= 0 && targetIdx < BOARD_CELLS && cells[targetIdx] !== EMPTY) {
+    cleared[targetIdx] = true;
+    runSpecialDetonations(cells, specials, cleared, detonated, triggeredSpecials, triggeredKinds);
+  }
+
+  let clearedCount = 0;
+  let basePoints = 0;
+  for (let i = 0; i < BOARD_CELLS; i++) {
+    if (!cleared[i]) continue;
+    clearedCount++;
+    const k = cells[i]!;
+    if (k >= 0 && k < specs.length) basePoints += specs[k]!.baseScore;
+  }
+  let bonusPoints = 0;
+  for (let t = 0; t < triggeredSpecials.length; t++) {
+    bonusPoints += specialDetonateBonus(triggeredKinds[t]!, cells[triggeredSpecials[t]!]!, specs);
+  }
+
+  return {
+    cleared,
+    clearedCount,
+    spawnedSpecials: [],
+    triggeredSpecials,
+    triggeredKinds,
+    totalScore: basePoints + bonusPoints,
+    focusIdx: targetIdx >= 0 && targetIdx < BOARD_CELLS ? targetIdx : 0,
   };
 }
 

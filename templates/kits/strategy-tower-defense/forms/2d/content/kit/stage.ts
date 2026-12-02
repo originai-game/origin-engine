@@ -80,5 +80,12 @@ export default file.scene({
         "og.Transform": { position: [-6.8, 0.6, 0.05] },
       },
     },
+    {
+      name: "kit-range-ring",
+      prefab: ref("base/kit/range-ring"),
+      components: {
+        "og.Transform": { position: [-6.8, 0.6, 0.02], scale: [6.4, 6.4, 1] },
+      },
+    },
   ],
 });

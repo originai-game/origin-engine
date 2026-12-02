@@ -30,6 +30,14 @@ export default file.prefab({
           "og.Sprite": { width: 0.78, height: 0.18, color: [0.88, 0.92, 0.98], layer: 4 },
         },
       },
+      {
+        name: "stat-energy",
+        components: { "og.Stat": { base: 3 } },
+      },
+      {
+        name: "stat-strength",
+        components: { "og.Stat": { base: 0 } },
+      },
     ],
   },
 });

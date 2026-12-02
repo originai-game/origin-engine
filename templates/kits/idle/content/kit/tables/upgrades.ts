@@ -45,5 +45,19 @@ export default file.table({
         maxLevel: 2,
       },
     },
+    {
+      id: "wind-linkage",
+      values: {
+        nameKey: "kit.idle.upg.synergy",
+        descKey: "kit.idle.upg.synergyDesc",
+        icon: "bolt",
+        baseCost: 75,
+        costGrowth: 2.2,
+        targetStat: "synergy",
+        modOp: "percent",
+        modAmount: 0.15,
+        maxLevel: 3,
+      },
+    },
   ],
 });

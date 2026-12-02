@@ -25,21 +25,21 @@ export default file.scene({
     },
   },
   entities: [
-    { name: "set", model: ref("base/models/set") },
+    { name: "escape-set", model: ref("base/models/set") },
     {
-      name: "lantern-orb",
+      name: "escape-lantern-orb",
       model: ref("base/models/lantern"),
-      components: { "og.Transform": { position: [0.6, 1.28, 0.2], scale: [0.78, 0.78, 0.78] } },
+      components: { "og.Transform": { position: [0.6, 1.32, 0.2], scale: [0.76, 0.76, 0.76] } },
     },
     {
-      name: "moon",
+      name: "escape-moon",
       components: {
         "og.Transform": { position: [-2.5, 5.5, 4.5], quaternion: [-0.4, -0.2, 0, 0.89] },
         "og.DirectionalLight": { color: [0.62, 0.8, 1], intensity: 1.8, shadowSoftness: 0.04 },
       },
     },
     {
-      name: "lamp-light",
+      name: "escape-lamp-light",
       components: {
         "og.Transform": { position: [0.6, 1.32, 0.2] },
         "og.PointLight": { color: [0.95, 0.68, 0.38], intensity: 2.8, distance: 8, radius: 0.22 },

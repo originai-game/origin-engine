@@ -3,6 +3,6 @@
   "forms": ["2d", "2.5d", "3d"],
   "views": ["top-down-2d", "isometric-2.5d", "third-person-3d"],
   "schemas": ["src/schema/cards.ts"],
-  "summary": "Multi-form tabletop roguelike deckbuilder across 2D, isometric 2.5D and third-person 3D with a data-driven card table, deterministic seeded shuffle (og.Rng), energy-based turn combat (og.combat.damage/heal), Poison/Weak/Fury og.Status effects (og.StatusTicked), telegraphed enemy intents, 3-encounter gauntlet with post-battle 3-choice card reward drafts, lunge/hit-flash/camera-punch feedback and outcome screens.",
-  "controls": "Click a card or press 1-5 to play from hand; E/Space or End Turn button resolves the enemy intent; during reward draft click a card or press 1-3 to add it to your deck (E/Space skips). Defeat all three guardians to clear the spire."
+  "summary": "Multi-form tabletop roguelike deckbuilder across 2D, isometric 2.5D and third-person 3D with a data-driven card table, deterministic seeded shuffle (og.Rng), turn-based Poison/Weak/Fury og.Status effects, Power card exhaust, multi-enemy combat with targeting and AoE Cleave cards, Campfire Rest/Relic Forge (og.Stat/og.Modifier), deterministic enemy-turn and defeat animation beats, CardHand/CardFace/CardPiles/CardDeckList/CardReward UI, semantic SFX/VFX, and outcome screens.",
+  "controls": "Click a card, press 1-7, or use Arrow keys / D-pad / Bumpers + Enter / Pad A to play cards from hand; Tab / T / Pad X switches targets in multi-enemy fights; E / Space / Pad Y ends your turn (or skips reward/campfire); click Draw/Discard/Exhaust piles to inspect them. Clear all three spire encounters."
 }

@@ -3,6 +3,14 @@ import { file } from "@origingame/engine/author";
 // Layered 2D moonlit courtyard live stage (overrides 3D scene for --form 2d).
 export default file.scene({
   name: "Courtyard 2D",
+  resources: {
+    "og.Camera": {
+      orthographic: true,
+      height: 5.8,
+      position: [0, 1.35, 8],
+      quaternion: [0, 0, 0, 1],
+    },
+  },
   entities: [
     { name: "sky-night", components: { "og.Transform": { position: [0, 2.2, -3.5] }, "og.Sprite": { width: 28, height: 14, color: [0.03, 0.05, 0.11] } } },
     { name: "horizon-band", components: { "og.Transform": { position: [0, 0.9, -3.2] }, "og.Sprite": { width: 28, height: 3.2, color: [0.07, 0.1, 0.18] } } },

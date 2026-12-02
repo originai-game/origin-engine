@@ -14,6 +14,8 @@ export const CardRow = defineComponent("CardRow", {
   energyGain: u32(0),
   statusKind: str(16),
   statusStacks: u32(0),
+  aoe: u32(0),
+  exhaust: u32(0),
   starterCount: u32(0),
   rewardPool: u32(0),
 });

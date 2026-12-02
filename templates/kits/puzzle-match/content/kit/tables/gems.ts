@@ -66,7 +66,7 @@ export default file.table({
         prefab: "base/kit/gem-amethyst",
         shape: "cylinder",
         baseScore: 70,
-        specialKind: "cross",
+        specialKind: "bomb",
         specialBonus: 220,
         colorR: 0.70,
         colorG: 0.26,
