@@ -261,6 +261,17 @@ export default og.game({
     const camera = world.resource(og.Camera);
     if (!camera.ok) throw new Error(\`og.Camera: \${camera.reason}\`);
     camera.value.position = { x: 0, y: 1, z: 4 };
+    // The gameplay actions fixtures name (a prompt's interact, a settings row's
+    // binding), bound as a game would, so their glyphs draw.
+    for (const [name, controls] of [
+      ["interact", ["KeyE", "pad.x"]], ["jump", ["Space", "pad.a"]], ["attack", ["KeyJ", "pad.x"]],
+      ["fire", ["KeyF", "pad.rightBumper"]], ["dash", ["ShiftLeft", "pad.b"]], ["dodge", ["KeyV", "pad.b"]],
+      ["roll", ["KeyC", "pad.b"]], ["skill", ["KeyQ", "pad.leftBumper"]], ["ultimate", ["KeyZ", "pad.y"]],
+      ["heal", ["KeyH", "pad.y"]], ["pick", ["KeyG", "pad.x"]], ["cancel", ["Backspace", "pad.b"]],
+    ] as const) {
+      const r = og.input.defineAction(world, { name, label: name, bindings: controls.map((control) => ({ control })) });
+      if (!r.ok) throw new Error(\`og.input.defineAction \${name}: \${r.reason}\`);
+    }
   },
   // Pages mount by command only, so one that throws is a listed defect, not a failed start.
   ui: () => {},
