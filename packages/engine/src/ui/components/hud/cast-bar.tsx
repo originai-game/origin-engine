@@ -68,7 +68,7 @@ export function CastBar(props: CastBarProps) {
           </Show>
           <Show when={props.interrupted} fallback={
             <Show when={!props.hideTime}>
-              <Text class="@Layout.content text-xs font-semibold tabular-nums text-fg-muted">{t("hud.cast-bar.seconds", { time: time() })}</Text>
+              <Text class="@Layout.content text-xs font-semibold tabular-nums text-fg">{t("hud.cast-bar.seconds", { time: time() })}</Text>
             </Show>
           }>
             <Text class="@Layout.content text-xs font-semibold uppercase tracking-label text-danger" role="status">{t("hud.cast-bar.interrupted")}</Text>

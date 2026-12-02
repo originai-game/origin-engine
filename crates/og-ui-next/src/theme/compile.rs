@@ -768,9 +768,12 @@ impl SurfaceRecipe {
             ),
         };
         set("Button.plate", btn_base);
-        set("Button.plate.primary", btn_primary);
-        set("Button.plate.danger", btn_danger);
-        set("Button.plate.warning", btn_warning);
+        // A filled button stays filled when selected or pressed: the neutral
+        // base clears its gradient for those states, the fills bring it back.
+        let held = "selected:bg-linear-to-b aria-pressed:bg-linear-to-b";
+        set("Button.plate.primary", format!("{btn_primary} {held}"));
+        set("Button.plate.danger", format!("{btn_danger} {held}"));
+        set("Button.plate.warning", format!("{btn_warning} {held}"));
         set(
             "Button.plate.outline",
             format!(
@@ -1748,11 +1751,11 @@ impl SurfaceRecipe {
             ),
             (FrameKind::Line, _) => (
                 format!(
-                    "-skew-x-12 {fade} from-glass-hi via-glass-lo/80 to-hud-fade surface-scanlines border-t-2 border-gradient-[linear-gradient(90deg,var(--color-accent),var(--color-focus)/60,transparent)] data-end:border-gradient-[linear-gradient(270deg,var(--color-accent),var(--color-focus)/60,transparent)]"
+                    "-skew-x-12 {fade} from-glass-hi via-glass-lo/80 via-70% to-hud-fade surface-scanlines border-t-2 border-gradient-[linear-gradient(90deg,var(--color-accent),var(--color-focus)/60,transparent)] data-end:border-gradient-[linear-gradient(270deg,var(--color-accent),var(--color-focus)/60,transparent)]"
                 ),
                 "-skew-x-12 bg-linear-to-r from-hud-edge via-glass-hi to-hud-edge surface-scanlines border-y border-gradient-[linear-gradient(90deg,transparent,var(--color-accent),var(--color-focus),transparent)] shadow-glow-sm shadow-accent/30".into(),
                 format!(
-                    "-skew-x-12 {fade} from-glass-hi via-glass-hi/80 to-hud-fade surface-scanlines border-b-2 border-gradient-[linear-gradient(90deg,var(--color-accent),transparent)] data-end:border-gradient-[linear-gradient(270deg,var(--color-accent),transparent)]"
+                    "-skew-x-12 {fade} from-glass-hi via-glass-hi/80 via-70% to-hud-fade surface-scanlines border-b-2 border-gradient-[linear-gradient(90deg,var(--color-accent),transparent)] data-end:border-gradient-[linear-gradient(270deg,var(--color-accent),transparent)]"
                 ),
             ),
             (FrameKind::Lipped, MaterialKind::Plastic) => (
@@ -1776,7 +1779,7 @@ impl SurfaceRecipe {
                 ),
                 "-skew-x-12 bg-linear-to-r from-hud-edge via-plate-hi to-hud-edge border-y border-gradient-[linear-gradient(90deg,transparent,var(--color-gold),var(--color-gold-hi),var(--color-gold),transparent)]".into(),
                 format!(
-                    "{c} rounded-card {fade} from-plate-hi via-plate-hi/80 to-hud-fade surface-rim {lm} border-b border-gradient-[linear-gradient(90deg,var(--color-gold-hi),var(--color-gold)/40,transparent)] data-end:border-gradient-[linear-gradient(270deg,var(--color-gold-hi),var(--color-gold)/40,transparent)]"
+                    "{c} rounded-card {fade} from-plate-hi via-plate-hi/80 via-70% to-hud-fade surface-rim {lm} border-b border-gradient-[linear-gradient(90deg,var(--color-gold-hi),var(--color-gold)/40,transparent)] data-end:border-gradient-[linear-gradient(270deg,var(--color-gold-hi),var(--color-gold)/40,transparent)]"
                 ),
             ),
             // The default studio glass grounds stand (Hud.ground.* of the default pack).

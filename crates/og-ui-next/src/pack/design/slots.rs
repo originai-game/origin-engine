@@ -236,17 +236,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Button.plate.primary",
         "the main action: the primary fill (pearl over a dark page, obsidian over a light one, or the game's primary seed) with its paired ink, top specular rim and a hover bloom",
-        "text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:-translate-y-px hover:shadow-glow-sm hover:shadow-accent/40 active:brightness-95 active:translate-y-0 active:shadow-held aria-pressed:brightness-95 selected:brightness-95",
+        "text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:-translate-y-px hover:shadow-glow-sm hover:shadow-accent/40 active:brightness-95 active:translate-y-0 active:shadow-held aria-pressed:brightness-95 selected:brightness-95 selected:bg-linear-to-b aria-pressed:bg-linear-to-b",
     ),
     (
         "Button.plate.danger",
         "a destructive action: serious crimson gradient with crisp paired ink and hover bloom",
-        "text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:-translate-y-px hover:shadow-glow-sm hover:shadow-danger/40 active:brightness-95 active:translate-y-0 active:shadow-held aria-pressed:brightness-95 selected:brightness-95",
+        "text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:-translate-y-px hover:shadow-glow-sm hover:shadow-danger/40 active:brightness-95 active:translate-y-0 active:shadow-held aria-pressed:brightness-95 selected:brightness-95 selected:bg-linear-to-b aria-pressed:bg-linear-to-b",
     ),
     (
         "Button.plate.warning",
         "an action with a cost or a risk",
-        "text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:shadow-raise-hover active:brightness-95 active:shadow-held aria-pressed:brightness-95 selected:brightness-95",
+        "text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:shadow-raise-hover active:brightness-95 active:shadow-held aria-pressed:brightness-95 selected:brightness-95 selected:bg-linear-to-b aria-pressed:bg-linear-to-b",
     ),
     (
         "Button.plate.contrast",
@@ -892,8 +892,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Hud.plate",
-        "an in-play HUD readout's room and ink (HudPlate); its look is its ground (Hud.ground), so the room carries no fill, border or shadow of its own",
-        "gap-1 px-4 py-2 text-fg",
+        "an in-play HUD readout's room and ink (HudPlate); its look is its ground (Hud.ground), so the room carries no fill, border or shadow of its own. Every text in it wears the scene halo, an outline in its ink's contrast, so it reads wherever its ground fades into the scene",
+        "gap-1 px-4 py-2 text-fg text-shadow-tag",
     ),
     (
         "Hud.plate.minimal",
@@ -933,7 +933,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Hud.ground.tactical",
         "a readout plate's ground: a leaning slab of smoke, solid at the docked edge and fading into the scene, its top edge lit there",
-        "-skew-x-12 bg-linear-to-r from-plate-hi via-plate-lo/85 to-hud-fade data-end:bg-linear-to-l data-center:from-hud-edge data-center:via-plate-hi data-center:to-hud-edge border-t border-gradient-[linear-gradient(90deg,var(--color-rim-strong),transparent)] data-end:border-gradient-[linear-gradient(270deg,var(--color-rim-strong),transparent)] data-center:border-gradient-[linear-gradient(90deg,transparent,var(--color-rim-strong),transparent)]",
+        "-skew-x-12 bg-linear-to-r from-plate-hi via-plate-lo/85 via-70% to-hud-fade data-end:bg-linear-to-l data-center:from-hud-edge data-center:via-plate-hi data-center:to-hud-edge border-t border-gradient-[linear-gradient(90deg,var(--color-rim-strong),transparent)] data-end:border-gradient-[linear-gradient(270deg,var(--color-rim-strong),transparent)] data-center:border-gradient-[linear-gradient(90deg,transparent,var(--color-rim-strong),transparent)]",
     ),
     (
         "Hud.ground.ribbon",
@@ -943,7 +943,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Hud.ground.emblem",
         "a portrait-led readout's ground: a leaning slab, densest behind the portrait, fading away from it",
-        "-skew-x-12 bg-linear-to-r from-plate-hi via-plate-hi/80 to-hud-fade data-end:bg-linear-to-l border-b border-gradient-[linear-gradient(90deg,var(--color-hud-accent),transparent)] data-end:border-gradient-[linear-gradient(270deg,var(--color-hud-accent),transparent)]",
+        "-skew-x-12 bg-linear-to-r from-plate-hi via-plate-hi/80 via-70% to-hud-fade data-end:bg-linear-to-l border-b border-gradient-[linear-gradient(90deg,var(--color-hud-accent),transparent)] data-end:border-gradient-[linear-gradient(270deg,var(--color-hud-accent),transparent)]",
     ),
     (
         "Hud.accent",

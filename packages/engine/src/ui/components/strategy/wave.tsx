@@ -126,7 +126,7 @@ export function StrategyWave(props: StrategyWaveProps) {
               {t("strategy.wave.callEarly")}
             </Text>
             <Show when={props.reward !== ""}>
-              <Text class={`@Layout.text max-w-full text-caption font-bold text-gold whitespace-nowrap overflow-hidden`}>
+              <Text class={`@Layout.text max-w-full px-1.5 rounded-control bg-gold text-gold-fg text-caption font-bold whitespace-nowrap overflow-hidden`}>
                 {props.reward}
               </Text>
             </Show>
