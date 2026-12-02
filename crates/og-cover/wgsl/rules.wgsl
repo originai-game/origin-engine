@@ -30,18 +30,53 @@ fn cover_presence(layers: u32, x: i32, z: i32) -> u32 {
   return cover_smooth(t);
 }
 
-fn cover_box_local(b: CoverBox, x: i32, z: i32) -> vec2<i32> {
-  let dx = x - b.centre.x;
-  let dz = z - b.centre.z;
-  let c = b.turn.x;
-  let s = b.turn.y;
-  return vec2<i32>(cover_smul_shr(dx, c, 15u) + cover_smul_shr(dz, s, 15u),
-    cover_smul_shr(dz, c, 15u) - cover_smul_shr(dx, s, 15u));
+const COVER_DRY: i32 = -2147483647 - 1;
+
+// Whether carried clearing `b` (its first word) clears a root at (x, z)
+// on ground of height y (rules.rs Box::clears).
+fn cover_box_clears(b: u32, x: i32, y: i32, z: i32) -> bool {
+  let dx = x - i32(cover_job.data[b]);
+  let dz = z - i32(cover_job.data[b + 2u]);
+  let c = i32(cover_job.data[b + 3u]);
+  let s = i32(cover_job.data[b + 4u]);
+  let lx = cover_smul_shr(dx, c, 15u) + cover_smul_shr(dz, s, 15u);
+  let lz = cover_smul_shr(dz, c, 15u) - cover_smul_shr(dx, s, 15u);
+  return cover_uabs(lx) <= cover_job.data[b + 5u] && cover_uabs(lz) <= cover_job.data[b + 7u]
+    && cover_uabs(y - i32(cover_job.data[b + 1u])) <= cover_job.data[b + 6u];
 }
 
-fn cover_box_covers(b: CoverBox, x: i32, z: i32) -> bool {
-  let l = cover_box_local(b, x, z);
-  return cover_uabs(l.x) <= u32(b.half.x) && cover_uabs(l.y) <= u32(b.half.z);
+// Whether a clearing clears a root at (x, z) on ground of height y: the
+// boxes listed in the bin under it (gpu.rs carry_clearings).
+fn cover_cleared(x: i32, y: i32, z: i32) -> bool {
+  let at = cover_job.counts.z;
+  if (at == COVER_NONE) { return false; }
+  let lo = vec2<i32>(i32(cover_job.data[at]), i32(cover_job.data[at + 1u]));
+  if (x < lo.x || z < lo.y) { return false; }
+  let shift = cover_job.data[at + 2u];
+  let bx = (u32(x) - u32(lo.x)) >> shift;
+  let bz = (u32(z) - u32(lo.y)) >> shift;
+  let n = vec2<u32>(cover_job.data[at + 3u], cover_job.data[at + 4u]);
+  if (bx >= n.x || bz >= n.y) { return false; }
+  let boxes = cover_job.data[at + 5u];
+  let starts = at + 6u;
+  let list = starts + n.x * n.y + 1u;
+  let bin = bz * n.x + bx;
+  for (var i = cover_job.data[starts + bin]; i < cover_job.data[starts + bin + 1u]; i++) {
+    if (cover_box_clears(boxes + cover_job.data[list + i] * 8u, x, y, z)) { return true; }
+  }
+  return false;
+}
+
+// The highest water level over (x, z) (rules.rs Water::level).
+fn cover_water_level(x: i32, z: i32) -> i32 {
+  let sea = i32(cover_job.ground.z);
+  let at = cover_job.counts.w;
+  if (at == COVER_NONE) { return sea; }
+  let ra = cover_job.water;
+  let last = vec2<i32>(ra.size) - 1;
+  let c = clamp((cover_coordinate(ra, x, 0u) >> 8u) - ra.first.x, 0, last.x);
+  let r = clamp((cover_coordinate(ra, z, 1u) >> 8u) - ra.first.y, 0, last.y);
+  return max(sea, i32(cover_job.data[at + u32(r) * ra.size.x + u32(c)]));
 }
 
 // Rule `k`'s (its place in the job) chance and edge at (x, z), Q16 both;
@@ -54,16 +89,10 @@ fn cover_chance(k: u32, x: i32, z: i32, h: u32) -> vec2<u32> {
   if (rule.masks.z != COVER_NONE && cover_share(rule.masks.z, x, z, 0u) >= rule.masks.w) { return vec2<u32>(0u); }
   var y = 0;
   if (cover_job.ground.x != COVER_NONE) { y = cover_sample(cover_job.ground.x, x, z); }
-  for (var i = 0u; i < cover_job.counts.z; i++) {
-    let b = cover_job.clearings[i];
-    if (cover_box_covers(b, x, z) && cover_uabs(y - b.centre.y) <= u32(b.half.y)) { return vec2<u32>(0u); }
-  }
+  if (cover_cleared(x, y, z)) { return vec2<u32>(0u); }
   if ((rule.rules.w & 2u) != 0u) {
-    let avoid = i32(rule.place.y);
-    for (var i = 0u; i < cover_job.counts.w; i++) {
-      let b = cover_job.waters[i];
-      if (cover_box_covers(b, x, z) && y < b.centre.y + avoid) { return vec2<u32>(0u); }
-    }
+    let level = cover_water_level(x, z);
+    if (level != COVER_DRY && y < level + i32(rule.place.y)) { return vec2<u32>(0u); }
   }
   var edge = COVER_ONE;
   let layers = rule.rules.z;

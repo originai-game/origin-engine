@@ -260,7 +260,7 @@ fn model_and_materials_author_contracts() {
         "emissive":[1,2,3],"emissiveIntensity":2,"doubleSided":true,"alphaTest":0.4,
         "map":"stone.png","normalMap":"n.png","normalScale":-1,"metalnessMap":"mr.png","aoMap":"ao.png",
         "transmission":0.5,"ior":1.5,"thickness":0.2,"clearcoat":0.7,"clearcoatRoughness":0.2,
-        "translucency":0.4,"domeNormals":0.6,"season":1,"autumnColor":[0.3,0.1,0.01],
+        "translucency":0.4,"season":1,"autumnColor":[0.3,0.1,0.01],
         "autumnColor2":[0.4,0.2,0.01],"seasonShift":-10,"grime":0.1,"grimeColor":[0.1,0.02,0.03],
         "grimeHeight":0.4,"stains":0.2,"stochastic":0.7});
     let plant = json!({"kind":"oak","levels":3,"seed":7,"growth":"deciduous",

@@ -31,6 +31,30 @@ fn exposure() -> f32 {
   return exposure_from(post.exposure, luminance);
 }
 
+// The eye's night vision under auto exposure (Kirk and O'Brien,
+// "Perceptually Based Tone Mapping for Low-Light Conditions", 2011, in the
+// simple form games take it): as the light the eye adapts to falls from
+// photopic (3 cd/m²) through mesopic to scotopic (0.003 cd/m²), the rods
+// take over from the cones, so colour fades into a single bluish
+// luminance, their spectral response (peak at 507 nm: blue-green bright,
+// red dark). The adapting luminance is the one the adapted exposure was
+// metered for (fullscreen.wgsl `metered_key` over the exposure, in cd/m²
+// by CANDELAS_PER_UNIT); a pixel far brighter than it (a lamp, the moon) is seen by its cones. `c`
+// is `lit` exposed.
+fn night_vision(lit: vec3<f32>, c: vec3<f32>) -> vec3<f32> {
+  if (post.exposure.y < 0.5) { return c; }
+  // The key over the exposure, the key taken once more at that estimate
+  // (it changes slowly with the light).
+  let e = max(exposure(), 1e-12);
+  let adapting = metered_key(log2(0.15 / e)) / e;
+  let night = 1.0 - smoothstep(-2.5, 0.5, log2(max(adapting * CANDELAS_PER_UNIT, 1e-12)) * 0.30103);
+  if (night <= 0.0) { return c; }
+  let cones = clamp(1.0 - log2(max(dot(lit, LUMA), 1e-12) / adapting) * 0.25, 0.0, 1.0);
+  let rods = dot(c, vec3<f32>(0.02, 0.55, 0.43));
+  let tint = vec3<f32>(0.78, 0.9, 1.15) / dot(vec3<f32>(0.78, 0.9, 1.15), LUMA);
+  return mix(c, rods * tint, night * cones);
+}
+
 fn tonemapped(uv: vec2<f32>) -> vec3<f32> {
   let curved = curve(uv);
   if (post.mode.y < 0.5) { return curved; }
@@ -91,7 +115,7 @@ fn curve(uv: vec2<f32>) -> vec3<f32> {
   } else {
     lit = sample_exact(source, linear_sampler, uv).rgb;
   }
-  var c = lit * exposure();
+  var c = night_vision(lit, lit * exposure());
   if (post.bloom.z > 0.0) {
     c += textureSampleLevel(bloom_tex, linear_sampler, uv, 0.0).rgb * post.bloom.z;
   }

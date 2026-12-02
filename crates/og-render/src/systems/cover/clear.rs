@@ -1,0 +1,291 @@
+//! What clears a terrain of its cover, as the placement kernel (og-cover)
+//! reads it in the terrain's cover frame (`cover/ground.rs`): the scene's
+//! clearings (og.CoverClearing) as the kernel's boxes, every one, and its
+//! waters as one raster of their resting levels with an endless sea's
+//! level beside it. The copies' placement, the blades and the cover field
+//! read the same [`Clear`], so each keeps out of the same water and the
+//! same clearings.
+//!
+//! **The water raster.** Over the waters' bounds on the terrain, texels as
+//! wide as the terrain's cells (twice as wide while it would pass
+//! [`MAX_TEXELS`]), one texel of dry border round it. A texel holds the
+//! highest resting level of any surface over its square (sampled at its
+//! corners, the middles of its sides and its centre), then the highest of
+//! its eight neighbours': a surface reaches a texel past its own, and the
+//! ground's height, which the kernel compares the level with, draws the
+//! shore. A river is its course's level at each point (its slope
+//! followed), a lake its outline's, a pond or a bounded sea its plane; an
+//! og.WaterSurface's moving heights and a sea's waves are not read, so a
+//! cover is placed once.
+//!
+//! [`of`] builds a terrain's when its waters, clearings or place change and
+//! keeps the last few, so every reader in a frame shares one build.
+
+use glam::{Mat4, Vec2, Vec3};
+use og_cover::fixed::UNITS;
+use og_cover::raster::{FORMAT_HEIGHT, Raster, height_of};
+use og_cover::rules::{Box, DRY, Water};
+use std::sync::{Arc, Mutex};
+
+/// The most texels a terrain's water raster holds.
+pub(crate) const MAX_TEXELS: u64 = 512 * 512;
+
+/// What clears one terrain of its cover, in its cover frame.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Clear {
+    pub clearings: Vec<Box>,
+    pub water: Water,
+    /// A digest of both: a cover placed by them keys its chunks by it.
+    pub key: u64,
+}
+
+/// A box of the terrain's space (`to_box` maps it to the box's frame,
+/// centred at its origin, `half` its half extents there) as the kernel's.
+pub(crate) fn box_of(to_box: Mat4, half: Vec3, size: Vec2) -> Box {
+    let from = to_box.inverse();
+    let centre = from.transform_point3(Vec3::ZERO);
+    let axis = from.transform_vector3(Vec3::X);
+    let along = Vec2::new(axis.x, axis.z);
+    let turn = along.normalize_or(Vec2::X);
+    let scale = Vec3::new(
+        along.length(),
+        from.transform_vector3(Vec3::Y).length(),
+        from.transform_vector3(Vec3::Z).length(),
+    );
+    let [x, z] = super::ground::units(Vec2::new(centre.x, centre.z), size);
+    let units = |v: f32| (v * UNITS as f32).clamp(0.0, (1 << 30) as f32) as i32;
+    Box {
+        centre: [x, height_of(centre.y), z],
+        turn: [(turn.x * 32767.0) as i32, (turn.y * 32767.0) as i32],
+        half: [
+            units(half.x * scale.x),
+            height_of((half.y * scale.y).min(1e6)),
+            units(half.z * scale.z),
+        ],
+    }
+}
+
+/// What a terrain's [`Clear`] is built from: compared, not hashed, so a
+/// change anywhere builds it again.
+#[derive(Clone, Debug, PartialEq)]
+struct Inputs {
+    /// The terrain's space to the frame's, its extent and its cells.
+    model: Mat4,
+    size: Vec2,
+    cell: Vec2,
+    /// Each water's place and form (its moving parts left out).
+    waters: Vec<(Mat4, crate::WaterForm)>,
+    clearings: Vec<crate::ScatterClearing>,
+}
+
+/// The builds kept: a frame's readers of each drawn terrain share one.
+const KEPT: usize = 8;
+static BUILT: Mutex<Vec<(Inputs, Arc<Clear>)>> = Mutex::new(Vec::new());
+
+/// What clears the terrain at `model` (its space to the frame's) of
+/// `size` metres and `cell`-metre cells in `scene`.
+pub(crate) fn of(scene: &crate::RenderScene, model: Mat4, size: Vec2, cell: Vec2) -> Arc<Clear> {
+    let inputs = Inputs {
+        model,
+        size,
+        cell,
+        waters: scene
+            .world
+            .water
+            .iter()
+            .map(|w| (w.transform, w.form.clone()))
+            .collect(),
+        clearings: scene.world.scatter_clearings.clone(),
+    };
+    let mut built = BUILT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(i) = built.iter().position(|(k, _)| *k == inputs) {
+        let hit = built.remove(i);
+        let clear = hit.1.clone();
+        built.push(hit);
+        return clear;
+    }
+    let clear = Arc::new(build(&inputs));
+    if built.len() >= KEPT {
+        built.remove(0);
+    }
+    built.push((inputs, clear.clone()));
+    clear
+}
+
+fn build(i: &Inputs) -> Clear {
+    let clearings: Vec<Box> = i
+        .clearings
+        .iter()
+        .filter_map(|c| c.local())
+        .map(|(m, half)| box_of(m * i.model, half, i.size))
+        .collect();
+    let water = water(i);
+    let mut h = std::hash::DefaultHasher::new();
+    std::hash::Hash::hash(&format!("{clearings:?}"), &mut h);
+    std::hash::Hash::hash(&water.sea, &mut h);
+    std::hash::Hash::hash(&*water.levels, &mut h);
+    std::hash::Hash::hash(bytemuck::bytes_of(&water.raster), &mut h);
+    Clear {
+        clearings,
+        water,
+        key: std::hash::Hasher::finish(&h),
+    }
+}
+
+/// A water's resting level (the frame's y) over frame point `at`, where
+/// it covers it: a sea's and a rectangular lake's plane, a river's course,
+/// a lake outline's surface.
+fn level(transform: Mat4, form: &crate::WaterForm, at: Vec2) -> Option<f32> {
+    let plane = |size: Option<Vec2>| {
+        let up = transform.transform_vector3(Vec3::Y).normalize_or(Vec3::Y);
+        let p0 = transform.transform_point3(Vec3::ZERO);
+        let y = if up.y.abs() > 1e-4 {
+            p0.y - (up.x * (at.x - p0.x) + up.z * (at.y - p0.z)) / up.y
+        } else {
+            p0.y
+        };
+        let local = transform
+            .inverse()
+            .transform_point3(Vec3::new(at.x, y, at.y));
+        size.is_none_or(|s| local.x.abs() <= s.x * 0.5 && local.z.abs() <= s.y * 0.5)
+            .then_some(y)
+    };
+    match form {
+        crate::WaterForm::Sea(s) => plane((!s.endless).then_some(s.size)),
+        crate::WaterForm::Lake(l) => match &l.outline {
+            crate::LakeOutline::Rect(size) => plane(Some(*size)),
+            crate::LakeOutline::Mesh { field, .. } => field.level(at.x, at.y),
+        },
+        crate::WaterForm::River(r) => r.course.at(at).map(|p| p.level),
+    }
+}
+
+/// A water's bounds over the frame's xz (`None`: endless).
+fn bounds(transform: Mat4, form: &crate::WaterForm) -> Option<(Vec2, Vec2)> {
+    let rect = |s: Vec2| {
+        let corners = [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)]
+            .map(|(a, b)| transform.transform_point3(Vec3::new(a * s.x, 0.0, b * s.y)));
+        let lo = corners
+            .iter()
+            .fold(Vec2::MAX, |m, p| m.min(Vec2::new(p.x, p.z)));
+        let hi = corners
+            .iter()
+            .fold(Vec2::MIN, |m, p| m.max(Vec2::new(p.x, p.z)));
+        (lo, hi)
+    };
+    match form {
+        crate::WaterForm::Sea(s) => (!s.endless).then(|| rect(s.size)),
+        crate::WaterForm::Lake(l) => Some(match &l.outline {
+            crate::LakeOutline::Rect(size) => rect(*size),
+            crate::LakeOutline::Mesh { field, .. } => field.bounds_xz(),
+        }),
+        crate::WaterForm::River(r) => Some(r.course.bounds_xz()),
+    }
+}
+
+/// The terrain's water: its endless seas' level, and its other waters'
+/// rasterised over their bounds on it.
+fn water(i: &Inputs) -> Water {
+    let to_terrain = i.model.inverse();
+    // A frame height over terrain point (x, z) in the terrain's heights.
+    let rise = i.model.transform_vector3(Vec3::Y).y;
+    let height = |p: Vec3, y: f32| height_of((y - p.y) / rise.max(1e-6));
+    let mut out = Water::default();
+    for (m, form) in &i.waters {
+        if let crate::WaterForm::Sea(s) = form
+            && s.endless
+            && let Some(y) = level(*m, form, Vec2::ZERO)
+        {
+            let p = i.model.transform_point3(Vec3::ZERO);
+            out.sea = out.sea.max(height(p, y));
+        }
+    }
+    // The bounded waters' extent in the cover frame (metres from the
+    // terrain's -x, -z corner), held to the terrain's.
+    let (mut lo, mut hi) = (Vec2::MAX, Vec2::MIN);
+    for (m, form) in &i.waters {
+        let Some((a, b)) = bounds(*m, form) else {
+            continue;
+        };
+        for c in [a, Vec2::new(b.x, a.y), Vec2::new(a.x, b.y), b] {
+            let t = to_terrain.transform_point3(Vec3::new(c.x, 0.0, c.y));
+            let at = Vec2::new(t.x, t.z) + i.size * 0.5;
+            lo = lo.min(at);
+            hi = hi.max(at);
+        }
+    }
+    let lo = lo.max(Vec2::ZERO);
+    let hi = hi.min(i.size);
+    if !(lo.x < hi.x && lo.y < hi.y) {
+        return out;
+    }
+    let mut step = i.cell.max_element().max(0.25);
+    let texels = |step: f32| {
+        let n = ((hi - lo) / step).ceil() + 3.0;
+        (n.x as u64) * (n.y as u64)
+    };
+    while texels(step) > MAX_TEXELS {
+        step *= 2.0;
+    }
+    // One dry texel each side of the waters' bounds.
+    let first = [
+        (lo.x / step).floor() as i32 - 1,
+        (lo.y / step).floor() as i32 - 1,
+    ];
+    let last = [
+        (hi.x / step).floor() as i32 + 1,
+        (hi.y / step).floor() as i32 + 1,
+    ];
+    let size = [
+        (last[0] - first[0] + 1) as u32,
+        (last[1] - first[1] + 1) as u32,
+    ];
+    let (w, d) = (size[0] as usize, size[1] as usize);
+    let mut own = vec![DRY; w * d];
+    for r in 1..d - 1 {
+        for c in 1..w - 1 {
+            let corner = Vec2::new((first[0] + c as i32) as f32, (first[1] + r as i32) as f32);
+            let mut best = DRY;
+            for (a, b) in [(0.0, 0.0), (0.5, 0.0), (1.0, 0.0), (0.0, 0.5), (0.5, 0.5)]
+                .into_iter()
+                .chain([(1.0, 0.5), (0.0, 1.0), (0.5, 1.0), (1.0, 1.0)])
+            {
+                let local = (corner + Vec2::new(a, b)) * step - i.size * 0.5;
+                let p = i.model.transform_point3(Vec3::new(local.x, 0.0, local.y));
+                for (m, form) in &i.waters {
+                    if matches!(form, crate::WaterForm::Sea(s) if s.endless) {
+                        continue;
+                    }
+                    if let Some(y) = level(*m, form, Vec2::new(p.x, p.z)) {
+                        best = best.max(height(p, y));
+                    }
+                }
+            }
+            own[r * w + c] = best;
+        }
+    }
+    let mut levels = vec![DRY; w * d];
+    for r in 1..d - 1 {
+        for c in 1..w - 1 {
+            let mut best = DRY;
+            for rr in r - 1..=r + 1 {
+                for cc in c - 1..=c + 1 {
+                    best = best.max(own[rr * w + cc]);
+                }
+            }
+            levels[r * w + c] = best;
+        }
+    }
+    if levels.iter().all(|&l| l == DRY) {
+        return out;
+    }
+    out.raster = Raster::new(
+        first,
+        size,
+        [f64::from(step), f64::from(step)],
+        [0.0, 0.0],
+        FORMAT_HEIGHT,
+    );
+    out.levels = levels.into();
+    out
+}

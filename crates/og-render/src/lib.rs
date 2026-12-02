@@ -89,6 +89,7 @@ use shading::clusters;
 use shading::decal_atlas;
 use shading::decals;
 use systems::crowd;
+use systems::crowd::crowd_card;
 use systems::crowd::crowd_gpu;
 use systems::crowd::crowd_impostor;
 use systems::destruction::debris;
@@ -238,9 +239,9 @@ fn source_upload_bytes(source: &TextureSource) -> u64 {
     }
 }
 use mesh::points;
+use og_render_data::impostor;
 use shading::physical;
 use systems::cover::blades;
-use systems::cover::impostor;
 mod post;
 use particles::ribbons;
 use particles::ribbons_gpu;

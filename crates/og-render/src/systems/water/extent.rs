@@ -65,22 +65,6 @@ pub(crate) fn surface(body: &WaterBody) -> (Vec3, Vec3, Vec2, Vec2) {
     }
 }
 
-/// The half extent along its frame's x and z of a body whose surface is a
-/// level rectangle about its frame's origin (a sea, endless: 1e30 each; a
-/// rectangular lake), what the vegetation keeps clear of with a box test;
-/// `None` for a lake's outline and a river (their records' own shapes).
-pub(crate) fn rect_half(body: &WaterBody) -> Option<Vec2> {
-    match &body.form {
-        WaterForm::Sea(s) if s.endless => Some(Vec2::splat(1e30)),
-        WaterForm::Sea(s) => Some(s.size * 0.5),
-        WaterForm::Lake(l) => match l.outline {
-            LakeOutline::Rect(size) => Some(size * 0.5),
-            LakeOutline::Mesh { .. } => None,
-        },
-        WaterForm::River(_) => None,
-    }
-}
-
 /// The surface's height (world y) at frame xz `at` where the body covers
 /// it, as the tick floats bodies on it (`og_env::WaterShape`): a river's
 /// level, a lake outline's, a lake's plane with og.WaterSurface's heights

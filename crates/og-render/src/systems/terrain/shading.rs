@@ -132,6 +132,17 @@ fn terrain_vertex_wgsl(vertex_storage: bool) -> String {
     }
 }
 
+/// The far canopy's lift as the lit module's vertex stage reads it: the
+/// cover field's where the vertex stage reads storage (the effect group
+/// shows the field to it, [`super::fx::TerrainFx::new`]), none elsewhere.
+fn canopy_lift_wgsl(vertex_storage: bool) -> &'static str {
+    if vertex_storage {
+        "fn terrain_canopy_lift(p: vec3<f32>) -> f32 { return cover_canopy_lift(p); }\n"
+    } else {
+        "fn terrain_canopy_lift(p: vec3<f32>) -> f32 { return 0.0; }\n"
+    }
+}
+
 /// The terrain's lit module: the frame, the shared shading, then the
 /// ground.
 pub(crate) fn terrain_lit_source(vertex_storage: bool) -> String {
@@ -151,6 +162,7 @@ pub(crate) fn terrain_lit_source(vertex_storage: bool) -> String {
             wgsl!("terrain_far.wgsl"),
             &crate::systems::cover::field::reader_wgsl(3, crate::terrain::fx::COVER_BINDING),
             wgsl!("terrain_cover.wgsl"),
+            canopy_lift_wgsl(vertex_storage),
             wgsl!("terrain_debug.wgsl"),
             wgsl!("terrain_lit.wgsl"),
             wgsl!("terrain_stamp.wgsl"),

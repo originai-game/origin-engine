@@ -71,6 +71,15 @@ impl Raster {
     pub fn coordinate(&self, x: i32, axis: usize) -> i32 {
         smul_shr(x, self.inv[axis] as i32, self.shift) + self.bias[axis]
     }
+
+    /// The texel of its data under `(x, z)` (the nearest below), held to
+    /// its size.
+    pub fn under(&self, x: i32, z: i32) -> [u32; 2] {
+        [(x, 0), (z, 1)].map(|(p, axis)| {
+            let i = (self.coordinate(p, axis) >> 8) - self.first[axis];
+            i.clamp(0, self.size[axis] as i32 - 1) as u32
+        })
+    }
 }
 
 /// The host's texels: `raster`'s texel `(c, r)` of its data, both within

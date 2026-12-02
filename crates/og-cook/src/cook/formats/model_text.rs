@@ -17,12 +17,9 @@ const DIFFUSE_TRANSMISSION: &str = "KHR_materials_diffuse_transmission";
 const MSFT_LOD: &str = "MSFT_lod";
 
 /// Only nondefault foliage fields are written; the loader supplies the rest.
-fn foliage_extras(dome: f64, s: &og_render_data::foliage::LeafSeason) -> Option<serde_json::Value> {
+fn foliage_extras(s: &og_render_data::foliage::LeafSeason) -> Option<serde_json::Value> {
     let d = og_render_data::foliage::LeafSeason::EVERGREEN;
     let mut o = serde_json::Map::new();
-    if dome > 0.0 {
-        o.insert("domeNormals".into(), dome.into());
-    }
     if s.season > 0.0 {
         o.insert("season".into(), s.season.into());
     }

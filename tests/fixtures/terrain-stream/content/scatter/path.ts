@@ -5,9 +5,9 @@ import { file, ref } from "@origingame/engine/author";
 export default file.scatter({
   kinds: [
     { target: { kind: "model", asset: ref("base/models/pier") } },
-    { target: { kind: "model", asset: ref("base/models/scree-a") }, distance: 250 },
-    { target: { kind: "model", asset: ref("base/models/scree-b") }, distance: 250 },
-    { target: { kind: "model", asset: ref("base/models/scree-c") }, distance: 250 },
+    { target: { kind: "model", asset: ref("base/models/scree-a") } },
+    { target: { kind: "model", asset: ref("base/models/scree-b") } },
+    { target: { kind: "model", asset: ref("base/models/scree-c") } },
   ],
   project: ref("base/terrain/valley"),
   // Blocks fallen from the cliffs onto their talus aprons (the apron field

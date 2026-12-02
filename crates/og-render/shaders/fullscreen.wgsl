@@ -61,32 +61,26 @@ fn to_output(c: vec3<f32>, px: vec2<f32>, dither: bool) -> vec3<f32> {
   return c;
 }
 
-// What a scene's luminance of 1 (a white surface in full sun, at the
-// physical daylight's scale) is on the scale of metered_key's curve: a
-// calibration of the curve to the frames this engine draws and the AgX
-// curve it draws them with (middle grey at 0.124), not the scene's
-// luminance in cd/m². At 10 a clear noon (the colonnade under the physical
-// sky meters a log2 mean of -3.5) is exposed at +0.8 EV, as bright as its
-// fixed exposure drew it under ACES; a moonlit night or a dim interior two
-// stops darker keeps one of those stops in the frame, and a twilight five
-// stops darker opens up by three and a half: a dark view stays darker than
-// a lit one, as an eye that adapts only part of the way sees it.
-const KEY_SCALE: f32 = 10.0;
+// Candelas per square metre in a unit of the lit image's luminance: the
+// sun's illuminance (og_render::SUN_ILLUMINANCE, 3.5) is a clear noon's
+// 100 000 lux.
+const CANDELAS_PER_UNIT: f32 = 28571.0;
 
 // The key the meter gives a scene of mean log2 luminance `avg`: the display
-// luminance its mean is exposed to. Krawczyk, Myszkowski and Seidel,
-// "Perceptual Effects in Real-time Tone Mapping" (SCCG 2005), equation 11,
-// key = 1.03 - 2 / (2 + log10(Y + 1)), Y the adapting luminance: a bright
-// view keeps a high key and a dim one a low key, as an eye that adapts only
-// part of the way sees them: from 0.03 in the dark to 0.15 at a clear
-// noon's mean and 0.37 at a white in full sun.
-//
-// A fixed key of 0.18 brought every view's mean to middle grey: it could not
-// tell a white under less light from a grey under more, so a cloud deck from
-// above or a snowfield came out grey, as bright under a sun of 1 as of 20,
-// and a night as bright as a day.
+// luminance its mean is exposed to, by the light the eye adapts to (in
+// cd/m², CANDELAS_PER_UNIT). In daylight, photopic down to a dim room's
+// 30 cd/m², the eye adapts whole: one key, 0.15, which brings a clear
+// noon's colonnade (a mean of 2^-3.5) to +0.8 EV under the AgX curve
+// (middle grey at 0.124), so a noon, an overcast day and a lit interior
+// are exposed alike and what tells them apart is the light the meter
+// takes in (exposure.wgsl: mostly the light at the eye, so a white world
+// stays white). Below it, through the mesopic range to the scotopic
+// 0.003 cd/m², the eye stops adapting the whole way: the key falls log-
+// linearly to 0.045, so a moonlit or a starlit night is drawn darker than
+// a day (and in the rods' bluish grey, post.wgsl `night_vision`).
 fn metered_key(avg: f32) -> f32 {
-  return 1.03 - 2.0 / (2.0 + log(exp2(avg) * KEY_SCALE + 1.0) / log(10.0));
+  let y = log2(max(exp2(avg) * CANDELAS_PER_UNIT, 1e-12)) * 0.30103;
+  return 0.045 * pow(0.15 / 0.045, smoothstep(-2.52, 1.48, y));
 }
 
 // The exposure EV the meter asks for: the scene's mean log2 luminance `avg`

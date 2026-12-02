@@ -3524,7 +3524,6 @@ dependencies = [
  "og-text",
  "og-tilemap",
  "og-timeline",
- "og-tween",
  "og-ui-next",
  "og-video",
  "og-worldgen",

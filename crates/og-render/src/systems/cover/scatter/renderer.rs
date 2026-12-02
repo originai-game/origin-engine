@@ -160,6 +160,7 @@ impl ScatterRenderer {
             chunks: HashMap::new(),
             instance_buckets: HashMap::new(),
             shared: Vec::new(),
+            revisions: Vec::new(),
             stood: Vec::new(),
             frame: 0,
             built: 0,
@@ -187,24 +188,6 @@ impl ScatterRenderer {
             placed_chunks: Vec::new(),
         }
     }
-}
-
-/// The level-0 tiles under a rectangle of the terrain's space.
-pub(super) fn level0_under(layout: &TerrainLayout, a: Vec2, b: Vec2) -> Vec<u32> {
-    let half = layout.size * 0.5;
-    let size = layout.cell() * layout.tile as f32;
-    let (tx, tz) = layout.tiles(0);
-    // One sample around, for the normals at the rectangle's edge.
-    let pad = layout.cell();
-    let lo = ((a - pad + half) / size).floor().max(Vec2::ZERO);
-    let hi = ((b + pad + half) / size).floor();
-    let mut out = Vec::new();
-    for z in (lo.y as u32)..=((hi.y.max(0.0) as u32).min(tz - 1)) {
-        for x in (lo.x as u32)..=((hi.x.max(0.0) as u32).min(tx - 1)) {
-            out.push(layout.index(0, x, z));
-        }
-    }
-    out
 }
 
 /// The scatter group's entries (scatter_common.wgsl group 2).

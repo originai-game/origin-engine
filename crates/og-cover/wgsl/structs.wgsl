@@ -18,7 +18,7 @@ struct CoverRule {
   cluster: vec4<u32>,  // threshold, band, inv, shift
   masks: vec4<u32>,    // raster, threshold, raster, threshold
   grid: vec4<i32>,     // first cell x, z, cells along x, z
-  place: vec4<u32>,    // first cell in the cell buffer, above water (i32 bits)
+  place: vec4<u32>,    // first cell in the cell buffer, above water (i32 bits), edge scale (f32 bits)
   shape: vec4<f32>,    // scale range, align, tilt
   look: vec4<u32>,     // skew (i32 bits), grade raster, jitter, sink (f32 bits)
 };
@@ -29,20 +29,14 @@ struct CoverLayer {
   altitude: vec4<i32>,
 };
 
-struct CoverBox {
-  centre: vec4<i32>,
-  turn: vec4<i32>,
-  half: vec4<i32>,
-};
-
 struct CoverJob {
-  counts: vec4<u32>,   // rules, layers, clearings, waters
+  counts: vec4<u32>,   // rules, layers, the clearings' first carried word, the water levels' (NONE: none)
   area: vec4<i32>,     // the candidates' area, half-open (units)
   own: vec4<i32>,      // the owned area; its lo is cover_shape's origin
-  ground: vec4<u32>,   // height raster, hole raster
+  ground: vec4<u32>,   // height raster, hole raster, the sea's level (i32 bits, COVER_DRY: none)
+  water: CoverRaster,  // the water levels' raster
   rules: array<CoverRule, 8>,
   layers: array<CoverLayer, 16>,
   rasters: array<CoverRaster, 32>,
-  clearings: array<CoverBox, 16>,
-  waters: array<CoverBox, 16>,
+  data: array<u32>,    // the carried words (gpu.rs Job::data)
 };

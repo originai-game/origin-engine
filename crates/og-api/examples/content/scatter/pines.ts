@@ -12,11 +12,10 @@ export default file.scatter({
       target: { kind: "model", asset: ref("base/models/pine") },
       role: "collide",
       collider: { shape: "cylinder", radius: 0.4, height: 6, offset: [0, 3, 0] },
-      distance: 600,
       colorVariation: 0.2,
       hueVariation: 0.3,
     },
-    { target: { kind: "model", asset: ref("base/models/pine") }, distance: 150 },
+    { target: { kind: "model", asset: ref("base/models/pine") } },
   ],
   project: ref("base/terrain/island"),
   layers: [

@@ -219,10 +219,11 @@ pub struct StandardMaterial {
     /// 1 kept as drawn (a face, a hand, a sign's lettering).
     #[reflect(min = 0.0, max = 1.0, default = 0.0, tunable)]
     pub paintDetail: f32,
-    /// Leaf lighting: x translucency, y canopy dome-normal blend. Zero
-    /// preserves ordinary surface shading; neither needs another texture.
-    #[reflect(min = 0.0, max = 1.0, default = [0.0, 0.0], tunable)]
-    pub foliage: Vec2,
+    /// Leaf lighting: how much light passes through a thin leaf lit from
+    /// behind. Zero preserves ordinary surface shading; it needs no
+    /// texture.
+    #[reflect(min = 0.0, max = 1.0, default = 0.0, tunable)]
+    pub foliage: f32,
     /// A clear lacquer over the surface (three.js `MeshPhysicalMaterial`
     /// `clearcoat`): a second specular layer, 4 % reflective, on the
     /// surface's normal before the normal map. 0: none.
@@ -502,7 +503,7 @@ impl Default for StandardMaterial {
             outlineColor: Vec3::ZERO,
             outlineWidth: 0.0,
             paintDetail: 0.0,
-            foliage: Vec2::ZERO,
+            foliage: 0.0,
             clearcoat: 0.0,
             clearcoatRoughness: 0.0,
             clearcoatMap: 0,

@@ -67,6 +67,7 @@
 //! rule and gives it one record per part, culled as every skinned instance
 //! is. The two paths draw the same members at the same levels.
 
+pub(crate) mod crowd_card;
 pub(crate) mod crowd_gpu;
 pub(crate) mod crowd_impostor;
 

@@ -2,9 +2,8 @@
 //! what is scattered on it: `terrain-hidden`.
 
 use super::island::camera_at;
-use super::layers::flower_clump;
 use crate::registry::GfxScene;
-use crate::stage::island::grass_tuft;
+use crate::stage::island::{flower_clump, grass_tuft};
 use crate::stage::kit;
 use crate::stage::light::{afternoon, fair_sky};
 use crate::stage::textures::{hash2, noise2, smooth};

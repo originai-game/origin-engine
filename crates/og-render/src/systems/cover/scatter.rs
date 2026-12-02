@@ -1,48 +1,37 @@
-//! Scatter: detail meshes (grass, flowers, stones) over a terrain where one
-//! of its layers shows, near the camera (phase 2; drawn from cached chunks
-//! in phase 3).
+//! Scatter: the copies of a mesh or a model an og.GroundCover grows over a
+//! terrain ([`ScatterDraw`] in [`crate::RenderScene::scatters`]), and an
+//! instance set's copies.
 //!
-//! Copies sit on a jittered grid fixed to the terrain: one candidate per
-//! cell of `1 / sqrt(density)` metres, turned and sized by a hash of the
-//! cell and the seed, kept with the probability of its layer's weight
-//! there, so a copy keeps its place, size and turn as the camera moves.
-//! [`Terrain::scatter`] answers them for a camera on the CPU (tests, tools).
+//! **Placed in chunks.** The placement kernel (og-cover, `cover/place.rs`)
+//! places a chunk's copies on the GPU the first time it comes within reach
+//! ([`crate::VegetationBudget::reach`]), into a page of the cull's pool
+//! (`scatter_cull.rs`), and again only when what it read changed: its
+//! scatter's rules, its terrain's layers, turn, scale or height range, the
+//! level-0 tiles under it, or an edit of the terrain that reaches its
+//! ground (`edits.rs`). A streamed terrain's chunks are placed once the
+//! level-0 tiles under them have arrived. An instance set's copies are
+//! bucketed into chunks on the CPU (`instanced.rs`). Without compute
+//! nothing is placed.
 //!
-//! **Drawn from chunks.** A [`ScatterDraw`] in [`crate::RenderScene::scatters`]
-//! has the renderer place its copies itself, 32 × 32 cells at a time: a
-//! chunk's world transforms are built once (when it first comes within the
-//! distance, and again only when its terrain data changes), uploaded into
-//! an instance buffer of its own and kept while it is in use. Each frame
-//! costs a cull of the chunks against every pass's volume and one instanced
-//! draw per chunk; the vertex shader drops copies past the distance and
-//! shrinks and thins them out over the fade: each copy shrinks to nothing
-//! over its own part of the fade, chosen by a hash of its place, so the
-//! field thins as grass does (`shaders/scatter*.wgsl`). No pixel of the
-//! distance fade is dithered: a static dither left grain TAA cannot
-//! resolve. Only the crossfade from a copy's mesh to its impostor
-//! thresholds pixels, by the one dithered transition every tier fades by
-//! (common.wgsl `dither_cut`), the same in the lit, prepass and shadow
-//! passes. A streamed terrain's chunks are built
-//! once the level-0 tiles under them have arrived.
+//! **Drawn.** The GPU cull (`scatter_cull.rs`) lists each chunk's copies
+//! by what they draw: a level of the mesh, or a model's impostor card.
+//! The crossfade from a copy's mesh to its card thresholds pixels by the
+//! one dithered transition every tier fades by (common.wgsl
+//! `dither_cut`), the same in the lit, prepass and shadow passes.
 //!
-//! **Wind.** [`crate::RenderScene::wind`] sways the copies in the vertex
-//! stage of every pass (lit, prepass and shadow): each vertex above the
-//! copy's origin moves downwind by the copy's lean at the tick times its
-//! height times its height over the mesh's (so the root stays put and the
-//! tip moves furthest), lowered to keep its distance from the root. The
-//! lean is `strength × (1 + gust × w)`, `w` a wave of two octaves that
-//! travels downwind at `speed` over [`WIND_WAVELENGTH`] (a little offset
-//! per copy, from its position), so gusts sweep across the field. Its
-//! phases are reduced on the CPU in f64 from the tick, so a long session
-//! sways as smoothly as its first minute, and the previous frame's are
-//! kept for the motion vectors. A chunk's bounds grow by the furthest lean.
+//! **Wind.** og.Wind sways the copies in the vertex stage of every pass: a
+//! mesh with foliage as the meshlet path bends a model's tree
+//! (foliage_sway.wgsl), any other by the stem level of the one wind
+//! response (`sway_stem`). Its phases are reduced on the CPU in f64 from
+//! the tick, so a long session sways as smoothly as its first minute, and
+//! the previous frame's are kept for the motion vectors. A chunk's bounds
+//! grow by the furthest a copy moves.
 
 use crate::deferred::Deferred;
 use crate::ground::{GroundDraw, GroundGpu, TerrainSource, horizontal_scale};
 use crate::material::Side;
 use crate::pipeline_features::{Features, Variants};
 use crate::scene::{MaterialHandle, MeshHandle};
-use crate::terrain_tiles::TerrainLayout;
 use glam::{Mat4, Vec2, Vec3};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -53,12 +42,15 @@ mod pipelines;
 mod prepare;
 mod renderer;
 mod source;
+use crate::crowd_card::{CARD_LAYOUT, CardBatch, CardInput, CardSource};
 use pipelines::{CARD_BUFFERS, LitDesc};
-use renderer::*;
 pub(crate) use source::{scatter_lit_source, scatter_shadow_source};
 
 /// Frames a chunk out of use is kept.
 const KEEP_FRAMES: u64 = 240;
+/// The share of its scale a copy keeps at the very edge of its layers or
+/// its patches: a wood's margin of young trees.
+const EDGE_SCALE: f32 = 0.5;
 
 /// How copies are scattered (an og.GroundCover's rules): the zero value is
 /// not usable; use `default()`. The placement kernel (og-cover) places
@@ -128,22 +120,14 @@ const ROUNDS: u32 = 2;
 /// 1 m, the radius' scale for a density.
 const PACKING: f32 = 0.7;
 
-/// What places a scatter's copies besides its own rules: the covers
-/// placed before it, the water and the clearings.
+/// What places a scatter's copies besides its own rules and its terrain's
+/// water and clearings (`cover/clear.rs`): the covers placed before it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScatterContext {
     /// The scatters over the same terrain placed before it (a higher
     /// priority, or the same and earlier in the scene), first placed
     /// first: its copies keep clear of their footprints.
     pub before: Vec<TerrainScatter>,
-    /// The water surfaces `avoid_water` keeps clear of: each one's frame
-    /// from the world (its surface local y = 0) and its half extent along
-    /// local x and z (infinite for an endless sea).
-    pub water: Vec<(Mat4, Vec2)>,
-    /// The clearings no copy grows in ([`ScatterClearing`]): each one's
-    /// frame from the world (its centre at local 0) and its half extent
-    /// along its local axes ([`ScatterContext::with_clearings`]).
-    pub clearings: Vec<(Mat4, Vec3)>,
 }
 
 /// A box nothing is scattered or grown in (og.CoverClearing): a floor, a
@@ -174,14 +158,8 @@ impl ScatterClearing {
 impl ScatterContext {
     /// The context of scatter `index` of `all` (each with its terrain's
     /// data index): the usable scatters over the same data placed before
-    /// it, and `water` (level surfaces: each one's transform and half
-    /// extent, `water::rect_half`).
-    pub fn of(
-        all: &[(usize, TerrainScatter)],
-        index: usize,
-        layers: usize,
-        water: impl IntoIterator<Item = (Mat4, Vec2)>,
-    ) -> ScatterContext {
+    /// it.
+    pub fn of(all: &[(usize, TerrainScatter)], index: usize, layers: usize) -> ScatterContext {
         let (data, me) = all[index];
         let mut before: Vec<(u32, usize, TerrainScatter)> = all
             .iter()
@@ -197,27 +175,7 @@ impl ScatterContext {
         og_core::sort::sort_by(&mut before, |a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         ScatterContext {
             before: before.into_iter().map(|b| b.2).collect(),
-            water: water
-                .into_iter()
-                .map(|(m, half)| (m.inverse(), half))
-                .collect(),
-            clearings: Vec::new(),
         }
-    }
-
-    /// With the clearings no copy grows in (og.CoverClearing): the ones
-    /// that clear something.
-    pub fn with_clearings(
-        mut self,
-        clearings: impl IntoIterator<Item = ScatterClearing>,
-    ) -> ScatterContext {
-        self.clearings = clearings.into_iter().filter_map(|c| c.local()).collect();
-        self
-    }
-
-    /// Whether any rule of `s` or the scatters before it reads the water.
-    fn reads_water(&self, s: &TerrainScatter) -> bool {
-        s.avoid_water > 0.0 || self.before.iter().any(|b| b.avoid_water > 0.0)
     }
 }
 
@@ -326,6 +284,7 @@ impl TerrainScatter {
                 jitter: q16(self.jitter),
                 align: self.align.clamp(0.0, 1.0),
                 tilt: self.tilt.clamp(0.0, 1.6),
+                edge_scale: EDGE_SCALE,
                 sink: self.sink.clamp(0.0, 1.0),
             },
             ..Rule::default()
@@ -587,23 +546,17 @@ pub(crate) struct ScatterMesh<'a> {
     pub foliage: Option<wgpu::BufferSlice<'a>>,
 }
 
-/// A crowd card's record (crowd.rs `card_record`, `CardIn`): a skinned
-/// record's stride, its transform's columns, then (its place, flash, flash
-/// colour, tint).
-const CARD_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
-    array_stride: crate::skin::SKINNED_INSTANCE_STRIDE,
-    step_mode: wgpu::VertexStepMode::Instance,
-    attributes: &wgpu::vertex_attr_array![4 => Float32x3, 5 => Float32x3, 6 => Float32x3, 7 => Float32x3, 8 => Float32x4],
-};
-
 /// What a scatter's chunks were built from, the same for all of them: its
 /// terrain's data and placement, the placement's parameters, the layers
-/// and the mesh.
+/// and the mesh. An edit of the terrain in place keeps it: the chunks
+/// whose ground the edit changed go (`edits.rs`, [`ScatterRenderer::edited`]).
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct ScatterKey {
+    /// The terrain data (`usize::MAX`: an instance set's copies).
     data: usize,
-    /// The data's revision.
-    revision: u64,
+    /// The rest of its source: a terrain's height range (both bounds'
+    /// bits), which the chunks' bounds span; an instance set's pointer.
+    source: u64,
     /// The placement's parameters: the scatter's, the scatters' placed
     /// before it and, when a rule reads it, the water's (as bits).
     params: Vec<u32>,
@@ -658,8 +611,6 @@ impl std::hash::Hash for SharedKey {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct ChunkKey {
     scatter: SharedKey,
-    /// For a streamed terrain, the tiles under the chunk.
-    under: Vec<usize>,
     chunk: (u32, u32),
 }
 
@@ -677,6 +628,15 @@ struct Chunk {
     center: Vec3,
     radius: f32,
     used: u64,
+    /// The level-0 tiles of its terrain under the ground it read, as the GPU
+    /// held them when it was placed (none for an instance set's); `None`
+    /// once an edit of the terrain away from it kept it: then those the GPU
+    /// holds when it is next looked up.
+    under: Option<Vec<usize>>,
+    /// The rectangle of the terrain's space an edit of which places it
+    /// again: the ground it read, grown by how far a decision reads around
+    /// a point (`edits.rs`).
+    reads: (Vec2, Vec2),
 }
 
 /// A chunk placed on the GPU (`cover/place.rs`): the index count its draw
@@ -747,40 +707,6 @@ pub(crate) struct ImpostorBatch {
     count: u32,
     center: Vec3,
     radius: f32,
-}
-
-/// A crowd's impostor cards this frame (crowd.rs **Impostors**,
-/// `crowd_card.wgsl`): its sphere in the model's space, its atlas's views
-/// and frames and the elevation it was baked at (radians), its draw in the
-/// crowd cull's table (the GPU path), its records among the frame's CPU
-/// card records (the CPU path) and whether it casts shadows.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct CardInput {
-    pub center: Vec3,
-    pub radius: f32,
-    pub views: u32,
-    pub frames: u32,
-    pub elevation: f32,
-    pub draw: u32,
-    pub cpu: Option<(u32, u32)>,
-    pub cast_shadows: bool,
-}
-
-/// A crowd's cards as drawn: its uniform slot, and its material group (the
-/// atlas and its parts' colours, `crowd_impostor.rs`) once baked.
-pub(crate) struct CardBatch {
-    pub input: CardInput,
-    offset: u32,
-    pub group: Option<wgpu::BindGroup>,
-}
-
-/// Where a pass's crowd cards come from: the crowd cull's row (its records
-/// and draws), the CPU path's records, or none.
-#[derive(Clone, Copy)]
-pub(crate) enum CardSource<'a> {
-    None,
-    Gpu(&'a dyn crate::cull_gpu::CulledRows, u32),
-    Cpu,
 }
 
 /// What [`ScatterRenderer::prepare`] answers: the scatters' batches, the
@@ -882,6 +808,9 @@ pub(crate) struct ScatterRenderer {
     /// Per scatter (its index in the scene's), the [`SharedKey`] its
     /// chunks were last looked up by.
     shared: Vec<Option<SharedKey>>,
+    /// Per terrain data, the revision its chunks were last brought to
+    /// ([`ScatterRenderer::edited`]).
+    revisions: Vec<Option<u64>>,
     /// Per scatter, where its terrain stood in the world the last frame
     /// (its place plus the scene's origin): how far it moved since.
     stood: Vec<Option<Vec3>>,

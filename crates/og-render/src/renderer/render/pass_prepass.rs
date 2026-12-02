@@ -17,7 +17,7 @@ pub(super) struct PrepassPlan<'f> {
     pub(super) view_frustum: &'f Frustum,
     pub(super) scatter_batches: &'f scatter::ScatterBatches,
     /// Where the crowds' cards come from in this pass.
-    pub(super) cards: scatter::CardSource<'f>,
+    pub(super) cards: crowd_card::CardSource<'f>,
     pub(super) grass_frame: &'f blades::GrassFrame,
 }
 

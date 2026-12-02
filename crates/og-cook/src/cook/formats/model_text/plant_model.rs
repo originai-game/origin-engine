@@ -101,7 +101,7 @@ pub(super) fn cook(
                     own["extensions"] = serde_json::json!({ DIFFUSE_TRANSMISSION: {"diffuseTransmissionFactor":look.translucency} });
                 }
                 // Its normals are bent to the crown's dome as grown.
-                if let Some(extras) = foliage_extras(0.0, &look.season) {
+                if let Some(extras) = foliage_extras(&look.season) {
                     own["extras"] = extras;
                 }
                 out.materials.push(own);

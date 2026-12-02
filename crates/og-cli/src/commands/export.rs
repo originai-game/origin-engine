@@ -370,11 +370,8 @@ pub fn to_glb(
         if !ext.is_empty() {
             j["extensions"] = ext.into();
         }
-        // A leaf's canopy and season, as the cook reads them back.
+        // A leaf's season, as the cook reads it back.
         let mut leaf = serde_json::Map::new();
-        if m.dome_normals > 0.0 {
-            leaf.insert("domeNormals".into(), m.dome_normals.into());
-        }
         if m.season.season > 0.0 {
             leaf.insert("season".into(), m.season.season.into());
             leaf.insert("autumnColor".into(), json!(m.season.autumn_color));

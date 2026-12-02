@@ -253,6 +253,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                 terrain,
                 grass: og_render::Grass {
                     layers: v.layers,
+                    edge: v.edge,
                     density: b.density,
                     height: b.height,
                     height_variation: b.height_variation,

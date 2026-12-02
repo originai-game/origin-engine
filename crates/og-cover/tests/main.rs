@@ -1,5 +1,6 @@
 //! The kernel's contracts: an area decides its interior as any larger one
-//! does, and the GPU places what the CPU does, to the bit.
+//! does (its ground cropped to it), and the GPU places what the CPU does,
+//! to the bit.
 
 mod scene;
 
@@ -25,8 +26,10 @@ fn areas_whose_margin_covers_the_reach_place_what_one_area_does() {
                 lo: [whole.lo[0] + tx * step, whole.lo[1] + tz * step],
                 hi: [whole.lo[0] + (tx + 1) * step, whole.lo[1] + (tz + 1) * step],
             };
+            // Each tile's ground cropped to its area decides it alike.
+            let area = own.grown(reach);
             tiles.extend(
-                grid::place(&s.ground, &s.rules, &s.rasters(), own.grown(reach), own).unwrap(),
+                grid::place(&s.ground.crop(area), &s.rules, &s.rasters(), area, own).unwrap(),
             );
         }
     }

@@ -1,21 +1,28 @@
 //! Ground cover: what grows on a terrain by the placement kernel's rules
 //! (og-cover), and the cover field every reader of it shares.
 //!
-//! - [`blades`]: grass blades, and [`scatter`] with [`scatter_cull`] and
-//!   [`impostor`]: the copies of meshes and models and their cards.
+//! - [`blades`]: grass blades, and [`scatter`] with [`scatter_cull`]: the
+//!   copies of meshes and models and their cards (og-render-data's
+//!   `impostor`).
 //! - [`budget`]: what the cover may cost (`RenderQuality::vegetation`).
 //! - [`place`]: a cover's copies placed by the kernel, a chunk at a time.
+//! - [`clear`]: what clears a terrain of its cover: its clearings and its
+//!   waters' resting levels.
 //! - [`ground`]: a terrain as the kernel reads it (its ground, rasters and
 //!   the WGSL host of its texels).
-//! - [`field`]: the cover field around the camera (cover_field.wgsl), and
-//!   [`field_inputs`], the covers it weighs.
+//! - [`field`]: the cover field around the camera (cover_field.wgsl),
+//!   [`field_inputs`], the covers it weighs, and [`field_mesh`], a cover's
+//!   mesh as it sees it from afar.
+//! - [`edits`]: what a terrain's edits in place leave stale of its cover.
 
 pub(crate) mod blades;
 pub(crate) mod budget;
+pub(crate) mod clear;
+pub(crate) mod edits;
 pub(crate) mod field;
 pub(crate) mod field_inputs;
+pub(crate) mod field_mesh;
 pub(crate) mod ground;
-pub(crate) mod impostor;
 pub(crate) mod place;
 pub(crate) mod scatter;
 pub(crate) mod scatter_cull;

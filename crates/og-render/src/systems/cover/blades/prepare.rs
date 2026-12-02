@@ -4,91 +4,6 @@
 use super::cache::{Chunk, fill_key};
 use super::*;
 
-/// The level-0 tiles of `layout` under the terrain-space rectangle
-/// `a`..`b` (from its centre), and one sample around it.
-fn level0_under(
-    layout: &og_render_data::terrain_tiles::TerrainLayout,
-    a: Vec2,
-    b: Vec2,
-) -> Vec<u32> {
-    let half = layout.size * 0.5;
-    let size = layout.cell() * layout.tile as f32;
-    let (tx, tz) = layout.tiles(0);
-    let pad = layout.cell();
-    let lo = ((a - pad + half) / size).floor().max(Vec2::ZERO);
-    let hi = ((b + pad + half) / size).floor();
-    let mut out = Vec::new();
-    for z in (lo.y as u32)..=((hi.y.max(0.0) as u32).min(tz - 1)) {
-        for x in (lo.x as u32)..=((hi.x.max(0.0) as u32).min(tx - 1)) {
-            out.push(layout.index(0, x, z));
-        }
-    }
-    out
-}
-
-/// The scene's water surfaces as boxes the blades keep out of, in the
-/// frame's space (each to its box's, its surface at the box's y 0, and its
-/// half extents): planar waters, lakes by their outline's bounds, rivers by
-/// runs of their course, in the scene's order.
-fn water_boxes(scene: &crate::RenderScene) -> Vec<(Mat4, Vec3)> {
-    let mut out = Vec::new();
-    let turned =
-        |mid: Vec3, yaw: f32| (Mat4::from_translation(mid) * Mat4::from_rotation_y(-yaw)).inverse();
-    for w in &scene.world.water {
-        if let crate::WaterForm::River(r) = &w.form {
-            let pts = r.course.points();
-            let widths = r.course.widths();
-            let mut i = 0usize;
-            while i + 1 < pts.len() {
-                let a = pts[i];
-                let mut j = i + 1;
-                let mut max_w = widths[i].max(widths[j]);
-                let mut max_y = a.y.max(pts[j].y);
-                let dir0 = Vec2::new(pts[j].x - a.x, pts[j].z - a.z).normalize_or_zero();
-                while j + 1 < pts.len() {
-                    let next = pts[j + 1];
-                    if Vec2::new(next.x - a.x, next.z - a.z).length() > 14.0 {
-                        break;
-                    }
-                    let step = Vec2::new(next.x - pts[j].x, next.z - pts[j].z).normalize_or_zero();
-                    if dir0.dot(step) < 0.96 {
-                        break;
-                    }
-                    j += 1;
-                    max_w = max_w.max(widths[j]);
-                    max_y = max_y.max(next.y);
-                }
-                let b = pts[j];
-                let d = Vec2::new(b.x - a.x, b.z - a.z);
-                let mid = Vec3::new((a.x + b.x) * 0.5, max_y, (a.z + b.z) * 0.5);
-                let half = Vec3::new(d.length() * 0.5 + max_w * 0.25, 1e6, max_w * 0.5);
-                out.push((turned(mid, d.y.atan2(d.x)), half));
-                i = j;
-            }
-        } else if let crate::WaterForm::Lake(crate::LakeForm {
-            outline: crate::LakeOutline::Mesh { field: mf, .. },
-            ..
-        }) = &w.form
-        {
-            let (lo, hi) = mf.bounds_xz();
-            let mid = (lo + hi) * 0.5;
-            let half = (hi - lo) * 0.5;
-            out.push((
-                turned(Vec3::new(mid.x, mf.mean_y(), mid.y), 0.0),
-                Vec3::new(half.x, 1e6, half.y),
-            ));
-        } else if let Some(half) = crate::water::rect_half(w)
-            && w.transform.determinant().abs() > 1e-12
-        {
-            out.push((
-                w.transform.inverse(),
-                Vec3::new(half.x.min(1e6), 1e6, half.y.min(1e6)),
-            ));
-        }
-    }
-    out
-}
-
 impl GrassRenderer {
     /// Plans this frame's fields over the drawn terrains: fills the chunks
     /// the view needs and has not, lists the draws, and writes their
@@ -132,17 +47,6 @@ impl GrassRenderer {
             LOD_ROWS[1],
             LOD_ROWS[2],
         ];
-        // The clearings and waters the fill keeps blades out of, in the
-        // frame's space (each to its box's, and its half extents), in the
-        // scene's order: a chunk keeps what it was filled with.
-        let clearings: Vec<(Mat4, Vec3)> = scene
-            .world
-            .scatter_clearings
-            .iter()
-            .filter_map(|c| c.local())
-            .take(og_cover::rules::MAX_BOXES)
-            .collect();
-        let waters = water_boxes(scene);
         for d in &scene.world.grass {
             let g = d.grass;
             let Some(t) = scene.world.terrains.get(d.terrain) else {
@@ -264,43 +168,39 @@ impl GrassRenderer {
             // Where blades grow: the placement kernel's chance (og-cover),
             // the same rule the cover field weighs this field by.
             let cover = crate::systems::cover::ground::ground_of(&tiles, &t.layers);
-            let mut ground = cover.ground.clone();
-            let to_terrain = |m: &Mat4| *m * t.transform;
-            ground.clearings = clearings
-                .iter()
-                .map(|(m, half)| crate::cover_place::box_of(to_terrain(m), *half, size))
-                .collect();
-            ground.waters = waters
-                .iter()
-                .take(og_cover::rules::MAX_BOXES)
-                .map(|(m, half)| crate::cover_place::box_of(to_terrain(m), *half, size))
-                .collect();
-            let mut rule = crate::systems::cover::field_inputs::rule_of(
-                g.layers,
-                crate::systems::cover::field_inputs::BLADE_EDGE,
-                g.density.max(1e-3).sqrt().recip(),
-                (0.0, 0.0),
-                g.seed,
-            );
-            rule.avoid_water =
-                (g.avoid_water > 0.0).then(|| og_cover::raster::height_of(g.avoid_water));
+            // The clearings and the water the fill keeps blades out of
+            // (cover/clear.rs): a chunk keeps what it was filled with.
+            let clear = crate::systems::cover::clear::of(scene, t.transform, size, tiles.cell());
+            let ground = og_cover::rules::Ground {
+                clearings: clear.clearings.clone(),
+                water: clear.water.clone(),
+                ..cover.ground.clone()
+            };
+            let rule = g.rule();
             let no_area = og_cover::grid::Area {
                 lo: [0, 0],
                 hi: [1, 1],
             };
+            // How far from a blade the fill reads the ground: an edit of
+            // the terrain refills the chunks within it of the edit.
+            let margin = crate::systems::cover::edits::read_margin(
+                std::slice::from_ref(&rule),
+                &ground,
+                &cover.rasters,
+            );
             let Ok(job) = og_cover::gpu::job(&ground, &[rule], &cover.rasters, no_area, no_area)
             else {
                 continue;
             };
-            // Everything the fill reads but the terrain's tiles: a change
-            // refills every chunk.
+            let job_bytes = job.bytes();
+            // Everything the fill reads but the terrain's tiles and their
+            // edits: a change refills every chunk.
             let handle = |m: Option<crate::TextureHandle>| m.map_or(u64::MAX, |h| h.index() as u64);
             let key = fill_key(&[
                 bytemuck::bytes_of(&fill),
-                bytemuck::bytes_of(&job.gpu),
+                &job_bytes,
                 bytemuck::bytes_of(&t.transform.to_cols_array()),
                 &(di as u64).to_le_bytes(),
-                &revisions[di].to_le_bytes(),
                 &handle(g.type_map).to_le_bytes(),
                 &handle(g.density_map).to_le_bytes(),
                 &handle(g.height_map).to_le_bytes(),
@@ -343,10 +243,25 @@ impl GrassRenderer {
                 slot,
                 pages,
                 FILL_SLICES.min(pages * PAGE / SLICE + 64),
+                job_bytes.len() as u64,
             );
             if cache.key != key {
                 cache.flush();
                 cache.key = key;
+                cache.revision = revisions[di];
+            }
+            // An edit of the terrain in place refills only the chunks whose
+            // ground it changed.
+            if cache.revision != revisions[di] {
+                let chunk = layout.chunk;
+                match crate::systems::cover::edits::since(scene, di, cache.revision, margin) {
+                    Some(regions) => cache.edited(&regions, |at| {
+                        let a = Vec2::new(at[0] as f32, at[1] as f32) * chunk - size * 0.5;
+                        (a, a + chunk)
+                    }),
+                    None => cache.flush(),
+                }
+                cache.revision = revisions[di];
             }
             cache.density = density;
             cache.frame += 1;
@@ -375,7 +290,7 @@ impl GrassRenderer {
                 let level = level_of(share);
                 let a = Vec2::new(c.at[0] as f32, c.at[1] as f32) * layout.chunk - half;
                 let Some(under) =
-                    terrain.level0_slots(di, &level0_under(&tiles, a, a + layout.chunk))
+                    terrain.level0_slots(di, &tiles.level0_under(a, a + layout.chunk))
                 else {
                     continue;
                 };
@@ -384,7 +299,7 @@ impl GrassRenderer {
                 )]);
                 if let Some(held) = cache.chunks.get_mut(&c.at) {
                     held.seen = now;
-                    if held.level <= level && held.tiles == tiles_key {
+                    if held.level <= level && *held.tiles.get_or_insert(tiles_key) == tiles_key {
                         continue;
                     }
                 }
@@ -424,7 +339,7 @@ impl GrassRenderer {
                         first_page: first,
                         pages: wanted,
                         table,
-                        tiles: tiles_key,
+                        tiles: Some(tiles_key),
                         seen: now,
                     },
                 );
@@ -559,7 +474,7 @@ impl GrassRenderer {
                 }
             };
             w(&cache.fill_uniform, bytemuck::bytes_of(&fill));
-            w(&cache.job, bytemuck::bytes_of(&job.gpu));
+            w(&cache.job, &job_bytes);
             let work: Vec<[u32; 4]> = jobs
                 .iter()
                 .flatten()

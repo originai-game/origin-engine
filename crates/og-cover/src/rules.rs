@@ -5,8 +5,10 @@
 //! alike ask; `wgsl/rules.wgsl` `cover_chance` is the same to the bit.
 
 use crate::fixed::{NONE, ONE, band, draw16, hash, mix, mul_shr, qmul, ramp, smul_shr};
+use crate::grid::Area;
 use crate::noise::{self, Reciprocal};
 use crate::raster::{Raster, Rasters, steepness};
+use std::sync::Arc;
 
 /// One species: what it places and by which rules. Distances are in
 /// units ([`crate::fixed::UNITS`] per metre), heights in height units.
@@ -114,6 +116,10 @@ pub struct Shape {
     /// How deep it is set into the ground: a share of its height scale
     /// times one plus the ground's gradient.
     pub sink: f32,
+    /// The share of its scale a copy keeps at the very edge of its layers
+    /// or its clusters (its edge 0), growing to all of it where the edge
+    /// is whole: a wood's margin of young trees, a meadow's short fringe.
+    pub edge_scale: f32,
 }
 
 impl Default for Shape {
@@ -126,6 +132,7 @@ impl Default for Shape {
             align: 0.0,
             tilt: 0.0,
             sink: 0.0,
+            edge_scale: 1.0,
         }
     }
 }
@@ -162,8 +169,8 @@ pub struct Layer {
     pub altitude: [i32; 4],
 }
 
-/// A box turned about y (a clearing, a water surface): its centre (units
-/// and height units), its turn (cos, sin, Q15) and half extents.
+/// A box turned about y (a clearing): its centre (units and height
+/// units), its turn (cos, sin, Q15) and half extents.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Box {
     pub centre: [i32; 3],
@@ -190,23 +197,130 @@ impl Box {
         let [lx, lz] = self.local(x, z);
         lx.unsigned_abs() <= self.half[0] as u32 && lz.unsigned_abs() <= self.half[2] as u32
     }
+
+    /// Whether it clears a root at `(x, z)` on ground of height `y`.
+    pub fn clears(&self, x: i32, y: i32, z: i32) -> bool {
+        self.covers(x, z) && (y.wrapping_sub(self.centre[1])).unsigned_abs() <= self.half[1] as u32
+    }
+
+    /// A square about its centre that holds its footprint: its lo and hi
+    /// corners (units, inclusive).
+    pub fn bounds(&self) -> ([i64; 2], [i64; 2]) {
+        // A point it covers lies within the half extents' sum of its
+        // centre in its own frame, a turn's length (Q15) times as far in
+        // the world's, give the unit each local axis rounds down by.
+        let [c, s] = self.turn.map(f64::from);
+        let len = (c * c + s * s).sqrt() / 32768.0;
+        let sum = f64::from(self.half[0]).abs() + f64::from(self.half[2]).abs();
+        let r = if len > 0.25 {
+            (sum / len).ceil() as i64 + 4
+        } else {
+            i64::from(u32::MAX)
+        };
+        let (cx, cz) = (i64::from(self.centre[0]), i64::from(self.centre[2]));
+        ([cx - r, cz - r], [cx + r, cz + r])
+    }
+}
+
+/// A height of the water raster or the sea where there is no water.
+pub const DRY: i32 = i32::MIN;
+
+/// The water over a ground: an endless sea's level and every other
+/// surface's resting level on a raster (height units at each texel, read
+/// at the texel under a point; [`DRY`] where none lies), the higher at a
+/// point. A rasterising host widens each surface by a texel, so the
+/// ground's own height (which the rules compare it with) draws the shore.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Water {
+    pub sea: i32,
+    pub raster: Raster,
+    /// `raster.size[0] × raster.size[1]` levels, rows from -z (none: no
+    /// surface but the sea).
+    pub levels: Arc<[i32]>,
+}
+
+impl Default for Water {
+    fn default() -> Self {
+        Water {
+            sea: DRY,
+            raster: Raster::default(),
+            levels: Arc::from([]),
+        }
+    }
+}
+
+impl Water {
+    /// The highest water level over `(x, z)` ([`DRY`]: none).
+    pub fn level(&self, x: i32, z: i32) -> i32 {
+        if self.levels.is_empty() {
+            return self.sea;
+        }
+        let [c, r] = self.raster.under(x, z);
+        self.sea
+            .max(self.levels[(r * self.raster.size[0] + c) as usize])
+    }
+
+    /// It over `area` alone: the texels a point there reads, the same
+    /// levels at every such point.
+    pub fn crop(&self, area: Area) -> Water {
+        if self.levels.is_empty() {
+            return self.clone();
+        }
+        let ra = &self.raster;
+        let [c0, r0] = ra.under(area.lo[0], area.lo[1]);
+        let [c1, r1] = ra.under(area.hi[0], area.hi[1]);
+        let mut levels = Vec::with_capacity(((c1 - c0 + 1) * (r1 - r0 + 1)) as usize);
+        for r in r0..=r1 {
+            let row = (r * ra.size[0]) as usize;
+            levels.extend_from_slice(&self.levels[row + c0 as usize..=row + c1 as usize]);
+        }
+        Water {
+            sea: self.sea,
+            raster: Raster {
+                first: [ra.first[0] + c0 as i32, ra.first[1] + r0 as i32],
+                size: [c1 - c0 + 1, r1 - r0 + 1],
+                ..*ra
+            },
+            levels: Arc::from(levels),
+        }
+    }
 }
 
 /// What every rule stands on: the height field, holes, the terrain's
-/// layers, clearings and water surfaces (a water box's `centre[1]` is its
-/// level; `half[1]` unused).
+/// layers, clearings and the water.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ground {
     pub height: Option<u32>,
     pub hole: Option<u32>,
     pub layers: Vec<Layer>,
+    /// Boxes no root grows in, any number.
     pub clearings: Vec<Box>,
-    pub waters: Vec<Box>,
+    pub water: Water,
 }
 
-/// The most terrain layers, clearings and waters a ground holds.
+impl Ground {
+    /// It over `area` alone: the clearings that reach it and the water's
+    /// texels there, deciding every point of it as the whole does.
+    pub fn crop(&self, area: Area) -> Ground {
+        let (lo, hi) = (area.lo.map(i64::from), area.hi.map(i64::from));
+        Ground {
+            clearings: self
+                .clearings
+                .iter()
+                .filter(|b| {
+                    let (a, c) = b.bounds();
+                    a[0] < hi[0] && a[1] < hi[1] && c[0] >= lo[0] && c[1] >= lo[1]
+                })
+                .copied()
+                .collect(),
+            water: self.water.crop(area),
+            ..self.clone()
+        }
+    }
+}
+
+/// The most terrain layers a ground holds.
 pub const MAX_LAYERS: usize = 16;
-pub const MAX_BOXES: usize = 16;
 
 /// How much the layers of the mask `layers` hold the ground at `(x, z)`
 /// (Q16): each layer's control share times its slope and altitude bands,
@@ -312,20 +426,14 @@ pub fn chance(
         return [0, 0];
     }
     let y = ground.height.map_or(0, |id| r.sample(id, x, z));
-    if ground
-        .clearings
-        .iter()
-        .any(|b| b.covers(x, z) && (y - b.centre[1]).unsigned_abs() <= b.half[1] as u32)
-    {
+    if ground.clearings.iter().any(|b| b.clears(x, y, z)) {
         return [0, 0];
     }
-    if let Some(avoid) = rule.avoid_water
-        && ground
-            .waters
-            .iter()
-            .any(|b| b.covers(x, z) && y < b.centre[1] + avoid)
-    {
-        return [0, 0];
+    if let Some(avoid) = rule.avoid_water {
+        let level = ground.water.level(x, z);
+        if level != DRY && y < level.wrapping_add(avoid) {
+            return [0, 0];
+        }
     }
     let mut edge = match rule.presence {
         None => ONE,

@@ -93,7 +93,7 @@ pub(crate) fn material(
         autumn_color2: d.autumn_color2.unwrap_or(default.autumn_color2),
         shift: d.season_shift.unwrap_or(default.shift),
     };
-    if let Some(extras) = foliage_extras(d.dome_normals.unwrap_or(0.0), &season) {
+    if let Some(extras) = foliage_extras(&season) {
         m["extras"] = extras;
     }
     let grime = d.grime.unwrap_or(0.0);

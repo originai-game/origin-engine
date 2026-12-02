@@ -166,7 +166,7 @@ impl Renderer {
                     false,
                     false,
                     None,
-                    scatter::CardSource::Cpu,
+                    crowd_card::CardSource::Cpu,
                 )
             });
             if n > 0 {

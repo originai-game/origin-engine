@@ -64,10 +64,9 @@ pub(crate) fn levels(size: u32) -> u32 {
 }
 
 /// The perceptual roughness level `level` of `levels` holds: reflect.wgsl's
-/// `prefilter_lod` inverted (r (2 - r) of the last level).
+/// `prefilter_lod` inverted (evenly spaced, 0 to 1).
 pub(crate) fn level_roughness(level: u32, levels: u32) -> f32 {
-    let t = (level as f32 / (levels.max(2) - 1) as f32).min(1.0);
-    1.0 - (1.0 - t).sqrt()
+    (level as f32 / (levels.max(2) - 1) as f32).min(1.0)
 }
 
 /// The GGX samples a texel of level `level` of `levels` takes: one for

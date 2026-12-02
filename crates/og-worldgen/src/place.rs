@@ -266,6 +266,7 @@ fn rule(l: &Layer) -> cover::Rule {
             align: l.align,
             tilt: l.tilt,
             sink: l.sink,
+            edge_scale: 1.0,
         },
     }
 }

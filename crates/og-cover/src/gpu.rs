@@ -1,13 +1,16 @@
 //! The kernel on the GPU: the job a placement uploads (one storage
-//! buffer, [`JobGpu`]), the passes it runs ([`Step`]) and the WGSL
+//! buffer: its header, [`JobGpu`], then the words it carries,
+//! [`Job::bytes`]), the passes it runs ([`Step`]) and the WGSL
 //! (`wgsl/*.wgsl`) that runs them. The host supplies the texels: a
 //! function `cover_texel(raster: u32, c: u32, r: u32) -> u32` returning
-//! what [`crate::raster::Texels::texel`] does.
+//! what [`crate::raster::Texels::texel`] does. The job carries the rest:
+//! its clearings, binned on a grid so a point tests the few near it, and
+//! the water's levels.
 
 use crate::fixed::NONE;
 use crate::grid::{Area, Grid, order, rule_seed};
 use crate::raster::Raster;
-use crate::rules::{Box, Ground, MAX_BOXES, MAX_LAYERS, Rule, prepare};
+use crate::rules::{Box, Ground, MAX_LAYERS, Rule, prepare};
 use bytemuck::{Pod, Zeroable};
 
 /// The most rules and rasters one job holds.
@@ -36,7 +39,7 @@ pub struct RuleGpu {
     /// Its grid's first cell (x, z) and cells along x and z.
     pub grid: [i32; 4],
     /// Its first cell in the cell buffer, how far above water it stands
-    /// (height units, an i32's bits).
+    /// (height units, an i32's bits), its edge scale (f32 bits).
     pub place: [u32; 4],
     /// Scale range, align, tilt.
     pub shape: [f32; 4],
@@ -54,34 +57,33 @@ pub struct LayerGpu {
     pub altitude: [i32; 4],
 }
 
-/// A box turned about y (`CoverBox`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Pod, Zeroable)]
-pub struct BoxGpu {
-    pub centre: [i32; 4],
-    pub turn: [i32; 4],
-    pub half: [i32; 4],
-}
-
-/// A placement's job (`CoverJob`), read-only storage.
+/// A placement's job's header (`CoverJob`, read-only storage), the words
+/// it carries after it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct JobGpu {
-    /// Rules, terrain layers, clearings, waters.
+    /// Rules, terrain layers, the clearings' first carried word and the
+    /// water levels' (NONE: none).
     pub counts: [u32; 4],
     /// The candidates' area (lo x, lo z, hi x, hi z; half-open, units).
     pub area: [i32; 4],
     /// The owned area, likewise; its lo is the origin `cover_shape` gives
     /// positions from.
     pub own: [i32; 4],
-    /// Height raster, hole raster (NONE: none).
+    /// Height raster, hole raster (NONE: none), the sea's level (an i32's
+    /// bits, [`crate::rules::DRY`]: none).
     pub ground: [u32; 4],
+    /// The water levels' raster.
+    pub water: Raster,
     pub rules: [RuleGpu; MAX_RULES],
     pub layers: [LayerGpu; MAX_LAYERS],
     pub rasters: [Raster; MAX_RASTERS],
-    pub clearings: [BoxGpu; MAX_BOXES],
-    pub waters: [BoxGpu; MAX_BOXES],
 }
+
+/// The most cells along each side of the clearings' bins.
+const BINS: i64 = 64;
+/// Words a carried clearing takes: its centre, turn and half extents.
+const BOX_WORDS: usize = 8;
 
 /// One dispatch: a pass over one rule's cells (`cover_step`, a uniform).
 #[repr(C)]
@@ -99,18 +101,37 @@ pub const PASS_DARTS: u32 = 0;
 pub const PASS_RESOLVE: u32 = 1;
 pub const PASS_EMIT: u32 = 2;
 
-/// A job ready to upload: its buffer, its rules' grids (in placement
-/// order, with the index each had among the rules given) and the cell
-/// buffer's length in cells (four u32 each; the darts and copies buffers
-/// take as many).
+/// A job ready to upload: its header and the words it carries, its
+/// rules' grids (in placement order, with the index each had among the
+/// rules given) and the cell buffer's length in cells (four u32 each; the
+/// darts and copies buffers take as many).
 pub struct Job {
     pub gpu: JobGpu,
+    pub data: Vec<u32>,
     pub order: Vec<usize>,
     pub grids: Vec<Grid>,
     pub cells: usize,
 }
 
+/// The fewest bytes a job's binding holds: `CoverJob` with one carried
+/// word, rounded up to its alignment (a job that carries none still binds
+/// as many).
+pub const JOB_MIN_BYTES: u64 = std::mem::size_of::<JobGpu>() as u64 + 16;
+const _: () = assert!(std::mem::size_of::<JobGpu>() % 16 == 0);
+
 impl Job {
+    /// Its buffer: the header, then the carried words, to
+    /// [`JOB_MIN_BYTES`] at least.
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut out = bytemuck::bytes_of(&self.gpu).to_vec();
+        out.extend_from_slice(bytemuck::cast_slice(&self.data));
+        out.resize(
+            out.len().next_multiple_of(16).max(JOB_MIN_BYTES as usize),
+            0,
+        );
+        out
+    }
+
     /// Its dispatches in order: per rule, per round, the darts then the
     /// resolve pass; then the rule's emit pass. Each covers
     /// `ceil(cells / WORKGROUP)` workgroups; the cell buffer starts zeroed.
@@ -139,16 +160,78 @@ impl Job {
     }
 }
 
-fn boxes(src: &[Box]) -> [BoxGpu; MAX_BOXES] {
-    let mut out = [BoxGpu::default(); MAX_BOXES];
-    for (o, b) in out.iter_mut().zip(src) {
-        *o = BoxGpu {
-            centre: [b.centre[0], b.centre[1], b.centre[2], 0],
-            turn: [b.turn[0], b.turn[1], 0, 0],
-            half: [b.half[0], b.half[1], b.half[2], 0],
-        };
+/// `boxes` carried onto `data` (`wgsl/rules.wgsl` `cover_cleared`): a
+/// grid of bins over them, cells a power of two units wide, each listing
+/// the boxes whose footprint reaches it. Its first word in `data`.
+fn carry_clearings(boxes: &[Box], data: &mut Vec<u32>) -> u32 {
+    let at = data.len() as u32;
+    let (mut lo, mut hi) = ([i64::MAX; 2], [i64::MIN; 2]);
+    for b in boxes {
+        let (a, c) = b.bounds();
+        lo = [lo[0].min(a[0]), lo[1].min(a[1])];
+        hi = [hi[0].max(c[0]), hi[1].max(c[1])];
     }
-    out
+    let lo = lo.map(|v| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)));
+    let hi = hi.map(|v| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)));
+    let wide = (hi[0] - lo[0]).max(hi[1] - lo[1]);
+    let mut shift = 0u32;
+    while (wide >> shift) >= BINS {
+        shift += 1;
+    }
+    let n = [0, 1].map(|k| ((hi[k] - lo[k]) >> shift) as usize + 1);
+    let mut bins: Vec<Vec<u32>> = vec![Vec::new(); n[0] * n[1]];
+    for (i, b) in boxes.iter().enumerate() {
+        let (a, c) = b.bounds();
+        let span = |k: usize| {
+            let from = ((a[k].max(lo[k]) - lo[k]) >> shift) as usize;
+            let to = ((c[k].min(hi[k]) - lo[k]) >> shift) as usize;
+            from..=to
+        };
+        for r in span(1) {
+            for col in span(0) {
+                bins[r * n[0] + col].push(i as u32);
+            }
+        }
+    }
+    // [lo x, lo z, shift, bins along x, along z, the boxes' first word],
+    // each bin's first index (and the end), the indices, the boxes.
+    let head = 6 + n[0] * n[1] + 1;
+    let listed: usize = bins.iter().map(Vec::len).sum();
+    let first_box = at as usize + head + listed;
+    data.extend([
+        lo[0] as i32 as u32,
+        lo[1] as i32 as u32,
+        shift,
+        n[0] as u32,
+        n[1] as u32,
+        first_box as u32,
+    ]);
+    let mut start = 0u32;
+    for bin in &bins {
+        data.push(start);
+        start += bin.len() as u32;
+    }
+    data.push(start);
+    for bin in &bins {
+        data.extend_from_slice(bin);
+    }
+    for b in boxes {
+        data.extend(
+            [
+                b.centre[0],
+                b.centre[1],
+                b.centre[2],
+                b.turn[0],
+                b.turn[1],
+                b.half[0],
+                b.half[1],
+                b.half[2],
+            ]
+            .map(|v| v as u32),
+        );
+    }
+    debug_assert_eq!(data.len(), first_box + boxes.len() * BOX_WORDS);
+    at
 }
 
 /// The job that places `rules` on `ground` over `area`, owning `own`, its
@@ -160,37 +243,45 @@ pub fn job(
     area: Area,
     own: Area,
 ) -> Result<Job, String> {
-    if rules.len() > MAX_RULES
-        || table.len() > MAX_RASTERS
-        || ground.layers.len() > MAX_LAYERS
-        || ground.clearings.len() > MAX_BOXES
-        || ground.waters.len() > MAX_BOXES
-    {
+    if rules.len() > MAX_RULES || table.len() > MAX_RASTERS || ground.layers.len() > MAX_LAYERS {
         return Err(format!(
-            "a GPU placement takes up to {MAX_RULES} rules, {MAX_RASTERS} rasters, {MAX_LAYERS} layers and {MAX_BOXES} clearings and waters"
+            "a GPU placement takes up to {MAX_RULES} rules, {MAX_RASTERS} rasters and {MAX_LAYERS} layers"
         ));
     }
     let order = order(rules);
+    let mut data = Vec::new();
+    let clearings = if ground.clearings.is_empty() {
+        NONE
+    } else {
+        carry_clearings(&ground.clearings, &mut data)
+    };
+    let water = &ground.water;
+    let levels = if water.levels.is_empty() {
+        NONE
+    } else {
+        let at = data.len() as u32;
+        data.extend(water.levels.iter().map(|&l| l as u32));
+        at
+    };
     let mut gpu = JobGpu {
         counts: [
             rules.len() as u32,
             ground.layers.len() as u32,
-            ground.clearings.len() as u32,
-            ground.waters.len() as u32,
+            clearings,
+            levels,
         ],
         area: [area.lo[0], area.lo[1], area.hi[0], area.hi[1]],
         own: [own.lo[0], own.lo[1], own.hi[0], own.hi[1]],
         ground: [
             ground.height.unwrap_or(NONE),
             ground.hole.unwrap_or(NONE),
-            0,
+            water.sea as u32,
             0,
         ],
+        water: water.raster,
         rules: [RuleGpu::default(); MAX_RULES],
         layers: [LayerGpu::default(); MAX_LAYERS],
         rasters: [Raster::default(); MAX_RASTERS],
-        clearings: boxes(&ground.clearings),
-        waters: boxes(&ground.waters),
     };
     gpu.rasters[..table.len()].copy_from_slice(table);
     for (o, l) in gpu.layers.iter_mut().zip(&ground.layers) {
@@ -234,7 +325,12 @@ pub fn job(
             cluster: [cluster[0], cluster[1], p.cluster.inv, p.cluster.shift],
             masks: [m0, t0, m1, t1],
             grid: [g.first[0], g.first[1], g.size[0] as i32, g.size[1] as i32],
-            place: [cells as u32, r.avoid_water.unwrap_or(0) as u32, 0, 0],
+            place: [
+                cells as u32,
+                r.avoid_water.unwrap_or(0) as u32,
+                r.shape.edge_scale.clamp(0.0, 1.0).to_bits(),
+                0,
+            ],
             shape: [
                 r.shape.scale[0],
                 r.shape.scale[1],
@@ -253,6 +349,7 @@ pub fn job(
     }
     Ok(Job {
         gpu,
+        data,
         order,
         grids,
         cells,
@@ -276,7 +373,8 @@ pub mod wgsl {
     /// The placement's passes: `cover_darts`, `cover_resolve`, `cover_emit`.
     pub const GRID: &str = include_str!("../wgsl/grid.wgsl");
 
-    /// The job's binding in `group` at `binding`, as `cover_job`.
+    /// The job's binding in `group` at `binding`, as `cover_job` (its
+    /// header and its carried words, [`super::Job::bytes`]).
     pub fn job_binding(group: u32, binding: u32) -> String {
         format!("@group({group}) @binding({binding}) var<storage, read> cover_job: CoverJob;\n")
     }

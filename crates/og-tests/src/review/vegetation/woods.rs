@@ -7,8 +7,8 @@ use crate::registry::GfxScene;
 use crate::review::terrain::island::camera_at;
 use crate::review::terrain::meadow::{MEADOW_EYE, View, island_view};
 use crate::stage::island::{WOODLAND, island_height};
-use glam::{Vec2, Vec3};
-use og_render::{Grass, GrassDraw, RenderScene};
+use glam::{Mat4, Vec2, Vec3};
+use og_render::{Grass, GrassDraw, RenderScene, ScatterClearing};
 
 /// The woodland layer's weight on the island at world `p` (xz).
 fn woodland(scene: &RenderScene, p: Vec2) -> f32 {
@@ -82,10 +82,17 @@ pub fn woods(g: &mut GfxScene) -> Result<(), String> {
 
 /// `vegetation-woods@under`: under the stand's canopy at eye height, from
 /// its heart towards its edge: the trunks, the woods' floor in their
-/// shade, the meadow bright beyond.
+/// shade, the meadow bright beyond. The eye stands in a clearing 10 m
+/// across (og.CoverClearing), as a path through a wood keeps one, so no
+/// tree grows through it.
 pub fn under(g: &mut GfxScene) -> Result<(), String> {
     let (heart, edge) = stand(&g.scene)?;
-    g.scene.frame.camera = camera_at(over(heart, 1.7), over(edge, 2.5));
+    let eye = over(heart, 1.7);
+    g.scene.world.scatter_clearings.push(ScatterClearing {
+        transform: Mat4::from_translation(eye),
+        size: Vec3::new(10.0, 20.0, 10.0),
+    });
+    g.scene.frame.camera = camera_at(eye, over(edge, 2.5));
     Ok(())
 }
 

@@ -68,14 +68,14 @@ impl<'f> DrawCtx<'f> {
 
     /// Where a pass's crowd cards come from: GPU culling pass `g`'s row
     /// of the crowd cull, or the CPU path's records.
-    pub(super) fn card_source(&self, g: Option<u32>) -> scatter::CardSource<'f> {
+    pub(super) fn card_source(&self, g: Option<u32>) -> crowd_card::CardSource<'f> {
         match self.crowd_cull {
             Some(cc) => g
                 .and_then(|g| cc.rows_of.get(g as usize).copied().flatten())
-                .map_or(scatter::CardSource::None, |r| {
-                    scatter::CardSource::Gpu(cc, r)
+                .map_or(crowd_card::CardSource::None, |r| {
+                    crowd_card::CardSource::Gpu(cc, r)
                 }),
-            None => scatter::CardSource::Cpu,
+            None => crowd_card::CardSource::Cpu,
         }
     }
 

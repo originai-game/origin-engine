@@ -75,6 +75,10 @@ pub use plan::*;
 pub(crate) use renderer::*;
 use uniforms::*;
 
+/// The share of its height a blade keeps at the very edge of its field's
+/// layers: the fringe is short grass.
+const EDGE_SCALE: f32 = 0.55;
+
 /// A field of grass: the zero value is not usable; use `default()`, a
 /// meadow.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,6 +86,9 @@ pub struct Grass {
     /// The terrain layers whose weight places the blades, a bit each (0:
     /// every layer): where they lead the others.
     pub layers: u32,
+    /// How wide the layers' edge is, in the blades' spacing: the field
+    /// frays into tufts and its blades shorten across it.
+    pub edge: f32,
     /// Blades per square metre where the layers' weight is 1, near the
     /// camera, at full vegetation quality. How far they reach is the
     /// quality's ([`crate::VegetationBudget::blade_reach`]).
@@ -168,6 +175,7 @@ impl Default for Grass {
     fn default() -> Self {
         Grass {
             layers: 1,
+            edge: 3.0,
             density: 300.0,
             height: 0.45,
             height_variation: 0.4,
@@ -230,6 +238,22 @@ impl Grass {
 
     pub(crate) fn usable(&self) -> bool {
         self.density > 0.0 && self.height > 0.0 && self.width > 0.0 && self.density.is_finite()
+    }
+
+    /// Where its blades grow, as the placement kernel's rule (og-cover):
+    /// the one the fill keeps blades by and the cover field weighs.
+    pub(crate) fn rule(&self) -> og_cover::rules::Rule {
+        let mut rule = crate::systems::cover::field_inputs::rule_of(
+            self.layers,
+            self.edge,
+            self.density.max(1e-3).sqrt().recip(),
+            (0.0, 0.0),
+            self.seed,
+        );
+        rule.avoid_water =
+            (self.avoid_water > 0.0).then(|| og_cover::raster::height_of(self.avoid_water));
+        rule.shape.edge_scale = EDGE_SCALE;
+        rule
     }
 }
 

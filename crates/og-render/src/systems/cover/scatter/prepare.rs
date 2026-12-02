@@ -1,6 +1,34 @@
 use super::*;
 
 impl ScatterRenderer {
+    /// Brings terrain data `data`'s chunks to its `revision`: after edits in
+    /// place, those whose ground an edit changed go and the others keep
+    /// their copies (and take the tiles the GPU holds next); after it was
+    /// replaced whole, all go.
+    fn edited(&mut self, scene: &crate::RenderScene, data: usize, revision: u64) {
+        if self.revisions.len() <= data {
+            self.revisions.resize(data + 1, None);
+        }
+        let Some(last) = self.revisions[data].replace(revision) else {
+            return;
+        };
+        if last == revision {
+            return;
+        }
+        let regions = crate::systems::cover::edits::since(scene, data, last, 0.0);
+        self.retain_chunks(|k, c| {
+            k.scatter.key.data != data
+                || regions.as_ref().is_some_and(|r| {
+                    !crate::systems::cover::edits::touches(r, c.reads.0, c.reads.1)
+                })
+        });
+        for (k, c) in &mut self.chunks {
+            if k.scatter.key.data == data {
+                c.under = None;
+            }
+        }
+    }
+
     /// Keeps the chunks `keep` answers true for, the others' slots given
     /// back to the cull's pool.
     fn retain_chunks(&mut self, keep: impl Fn(&ChunkKey, &Chunk) -> bool) {
@@ -399,38 +427,17 @@ impl ScatterRenderer {
                     (hi.x.max(0.0) as u32).min(nx),
                     (hi.y.max(0.0) as u32).min(nz),
                 );
-                let ctx = ScatterContext::of(
-                    &placing,
-                    slots[si],
-                    t.layers.len(),
-                    scene.world.water.iter().filter_map(|w| {
-                        let half = crate::water::rect_half(w)?;
-                        Some((w.transform, half))
-                    }),
-                )
-                .with_clearings(scene.world.scatter_clearings.iter().copied());
-                // The terrain's space to a water's or clearing's frame.
-                let waters: Vec<(Mat4, Vec2)> = if ctx.reads_water(&s) {
-                    ctx.water.iter().map(|&(m, h)| (m * model, h)).collect()
-                } else {
-                    Vec::new()
-                };
-                let clearings: Vec<(Mat4, Vec3)> =
-                    ctx.clearings.iter().map(|&(m, h)| (m * model, h)).collect();
+                let ctx = ScatterContext::of(&placing, slots[si], t.layers.len());
+                // The terrain's water and clearings (cover/clear.rs).
+                let clear =
+                    crate::systems::cover::clear::of(scene, model, layout.size, layout.cell());
                 let mut params: Vec<u32> = std::iter::once(&s)
                     .chain(&ctx.before)
                     .flat_map(|o| o.placement_bits())
                     .collect();
-                // The water and the clearings move the copies: a moved one
+                // The water and the clearings move the copies: a changed one
                 // places the chunks again.
-                for (m, half) in &waters {
-                    params.extend(m.to_cols_array().map(f32::to_bits));
-                    params.extend(half.to_array().map(f32::to_bits));
-                }
-                for (m, half) in &clearings {
-                    params.extend(m.to_cols_array().map(f32::to_bits));
-                    params.extend(half.to_array().map(f32::to_bits));
-                }
+                params.extend([clear.key as u32, (clear.key >> 32) as u32]);
                 let transform = turned.to_cols_array().map(f32::to_bits);
                 let layers: Vec<u32> = t
                     .layers
@@ -447,10 +454,14 @@ impl ScatterRenderer {
                     })
                     .map(f32::to_bits)
                     .collect();
+                // An edit of its terrain in place places again only the
+                // chunks whose ground it changed.
+                self.edited(scene, di, revisions[di]);
                 // Its chunks' shared key: the last frame's while it is the same.
+                let (h0, h1) = source.range();
                 let scatter_key = ScatterKey {
                     data: di,
-                    revision: revisions[di],
+                    source: (u64::from(h0.to_bits()) << 32) | u64::from(h1.to_bits()),
                     params,
                     transform,
                     layers,
@@ -491,6 +502,12 @@ impl ScatterRenderer {
                 }
                 let ground = super::super::super::cover::ground::ground_of(&layout, &t.layers);
                 let chain: Vec<TerrainScatter> = ctx.before.iter().copied().chain([s]).collect();
+                // How far around a point its decisions read the ground.
+                let margin = crate::systems::cover::edits::read_margin(
+                    &chain.iter().map(|c| c.rule()).collect::<Vec<_>>(),
+                    &ground.ground,
+                    &ground.rasters,
+                );
                 let mut keys = Vec::new();
                 // Nearest chunks first, so a budgeted frame builds those.
                 let mut order: Vec<(u32, u32)> = (z0..z1)
@@ -521,23 +538,25 @@ impl ScatterRenderer {
                         chain: &chain,
                         lo: a,
                         hi: b,
-                        waters: &waters,
-                        clearings: &clearings,
+                        clear: &clear,
                         index_count,
                     }) else {
                         continue;
                     };
-                    let Some(under) = terrain
-                        .level0_slots(di, &level0_under(&layout, plan.reads.0, plan.reads.1))
+                    let Some(under) =
+                        terrain.level0_slots(di, &layout.level0_under(plan.reads.0, plan.reads.1))
                     else {
                         continue;
                     };
                     let key = ChunkKey {
                         scatter: shared.clone(),
-                        under,
                         chunk: (cx, cz),
                     };
-                    if let Some(c) = self.chunks.get_mut(&key) {
+                    // Held, over the tiles it was placed on (or, kept
+                    // through an edit away from it, over those held now).
+                    if let Some(c) = self.chunks.get_mut(&key)
+                        && *c.under.get_or_insert_with(|| under.clone()) == under
+                    {
                         c.used = self.frame;
                         // A placed chunk's draw takes the mesh's index count.
                         if let (Some(p), Some(b)) = (&mut c.placed, &c.buffer)
@@ -565,8 +584,15 @@ impl ScatterRenderer {
                     self.built += 1;
                     // Placement runs with compute, as the cull does.
                     let cull = self.cull.as_mut().expect("with the placement");
+                    // Placed over other tiles before: its copies go.
+                    if let Some(old) = self.chunks.remove(&key)
+                        && let Some(slot) = old.slot
+                    {
+                        cull.free(slot);
+                    }
                     let slot = cull.alloc(device);
                     let buffer = cull.chunks(slot).clone();
+                    let reads = (plan.reads.0 - margin, plan.reads.1 + margin);
                     place.push(device, queue, k, plan, &buffer, slot.offset());
                     // Its bounds: its rectangle over the data's height range.
                     let (h0, h1) = source.range();
@@ -588,6 +614,8 @@ impl ScatterRenderer {
                             center,
                             radius: radius + grow,
                             used: self.frame,
+                            under: Some(under),
+                            reads,
                         },
                     );
                     keys.push(key);

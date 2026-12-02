@@ -60,9 +60,11 @@ pub(crate) const SKY_VEC4S: usize = 5;
 /// bloom spreads into the glow round it); a wider disc shares that light
 /// over its area.
 const SUN_DISC: f32 = 360.0;
-/// The moon disc's radiance per unit of its light above the air at full
-/// moon: as bright against the night sky as the drawn moon reads.
-const MOON_DISC: f32 = 9.3;
+/// The moon disc's radiance per unit of its light above the air: the sun
+/// disc's ([`SUN_DISC`]) at the moon's size, so the moon stands over the
+/// moonlit land as the sun over the sunlit (a bright disc the bloom keeps to
+/// a glow, not the real disc's 54 000 a unit, which would flood the frame).
+const MOON_DISC: f32 = SUN_DISC * (SUN_SIZE / MOON_SIZE) * (SUN_SIZE / MOON_SIZE);
 
 /// The procedural sky a frame draws and is lit by: [`Sky`] under its sun
 /// towards `sun_direction` shining `sun_light` above the air (the key
@@ -115,7 +117,7 @@ impl ProceduralSky {
         let moon = self.sky.moon_size.clamp(0.0, 20.0);
         if moon > 0.0 {
             let full =
-                moon_color() * MOONLIGHT_SHARE * luminance(self.sun_light) / luminance(SUN_WHITE);
+                Vec3::ONE * MOONLIGHT_SHARE * luminance(self.sun_light) / luminance(SUN_WHITE);
             g[2][1] = moon_phase_light(self.sky.moon_phase) / MOON_DISC;
             g[3] = self
                 .sky
@@ -159,7 +161,7 @@ impl Sky {
     /// The moon's light above the air, per unit of the sun's (the light
     /// the air scatters of it): its colour times [`Sky::moon_share`].
     pub fn moon_above(&self) -> Vec3 {
-        moon_color() * self.moon_share()
+        Vec3::splat(self.moon_share())
     }
 
     /// The sun's light on the land towards unit `toward`, for a sun of
@@ -185,7 +187,7 @@ impl Sky {
     /// is, low and orange as it rises; `scale` as [`Sky::sunlight`]'s.
     pub fn moonlight(&self, sun: Vec3, scale: f32, altitude: f32) -> BodyLight {
         let toward = self.moon_toward(sun);
-        let mut light = self.sunlight(toward, moon_color(), scale, altitude);
+        let mut light = self.sunlight(toward, Vec3::ONE, scale, altitude);
         light.intensity *= self.moon_share();
         light
     }
@@ -240,18 +242,11 @@ fn luminance(c: Vec3) -> f32 {
     c.dot(Vec3::new(0.2126, 0.7152, 0.0722))
 }
 
-/// The moon's light at full moon over the sun's, as the sky draws the
-/// night: far above the real ratio (some 2.5 millionths), as the night's
-/// airglow is (`PhysicalAtmosphere::night`): the eye's adaptation to the
-/// dark, until the exposure meters the light that falls.
-const MOONLIGHT_SHARE: f32 = 0.15;
-
-/// The moonlight's linear colour above the air, the night's blue, at
-/// luminance 1: the land's light and the sky's scattering of it alike.
-fn moon_color() -> Vec3 {
-    let c = Vec3::new(0.55, 0.65, 1.0);
-    c / luminance(c)
-}
+/// The full moon's light over the sun's: some 0.27 lx against the sun's
+/// 100 000 lx (times [`crate::sky_physical::NIGHT_SCALE`]), the moon's geometric albedo (0.12) over the disc's solid
+/// angle (Jensen et al. 2001, §4). Its colour is the sunlight it reflects;
+/// a night looks blue through the eye's dark vision, not the moon's.
+const MOONLIGHT_SHARE: f32 = 2.7e-6 * crate::sky_physical::NIGHT_SCALE;
 
 /// The moon's light at `phase` (0 new, 0.25 the first quarter, 0.5 full,
 /// 0.75 the last quarter) over the full moon's: the light a sphere of

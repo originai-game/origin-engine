@@ -212,10 +212,8 @@ pub struct CookedMaterial {
     /// `KHR_materials_unlit`: drawn unlit (three.js MeshBasicMaterial).
     pub unlit: bool,
     /// How much light passes through to the far side (0..1): a leaf
-    /// ([`og_render_data::StandardMaterial::foliage`]'s x).
+    /// ([`og_render_data::StandardMaterial::foliage`]).
     pub translucency: f32,
-    /// How far its normals turn to the canopy's dome (0..1; the foliage's y).
-    pub dome_normals: f32,
     /// How its leaves follow the year (`og.ModelMaterial`).
     pub season: og_render_data::foliage::LeafSeason,
     /// Each texture slot's `KHR_texture_transform` (og-render's slot
@@ -230,9 +228,9 @@ pub struct CookedMaterial {
 }
 
 impl CookedMaterial {
-    /// Whether it is a leaf's: translucent or lit by its canopy's dome.
+    /// Whether it is a leaf's: translucent.
     pub fn leaf(&self) -> bool {
-        self.translucency > 0.0 || self.dome_normals > 0.0
+        self.translucency > 0.0
     }
 
     /// Whether it draws as a standard material rather than in its glTF
@@ -765,7 +763,6 @@ impl CookedModel {
                 },
                 unlit: m.unlit != 0,
                 translucency: m.translucency,
-                dome_normals: m.dome_normals,
                 grime: m.grime,
                 grime_color: [m.grime_r, m.grime_g, m.grime_b],
                 grime_height: m.grime_height,
@@ -1062,7 +1059,7 @@ impl CookedModel {
     }
 
     /// Material `index` with its physical extensions and a leaf's
-    /// translucency, dome normals and both faces (a double-sided
+    /// translucency and both faces (a double-sided
     /// material that is no leaf draws its front, as its glTF shape
     /// does), as a standard material: what
     /// [`CookedModel::add_to`] adds for a material that has any (and the
@@ -1075,7 +1072,7 @@ impl CookedModel {
         if c.double_sided && c.leaf() {
             m.side = og_render_data::Side::Double as u32;
         }
-        m.foliage = glam::Vec2::new(c.translucency, c.dome_normals);
+        m.foliage = c.translucency;
         m.grime = c.grime;
         m.grimeColor = glam::Vec3::from(c.grime_color);
         m.grimeHeight = c.grime_height;

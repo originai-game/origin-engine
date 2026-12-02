@@ -78,7 +78,7 @@ impl ScatterRenderer {
         s.density_map = None;
         let shared = SharedKey::new(ScatterKey {
             data: usize::MAX,
-            revision: ptr as u64,
+            source: ptr as u64,
             params: vec![u32::from(inst.kind)],
             transform: turned.to_cols_array().map(f32::to_bits),
             layers: Vec::new(),
@@ -94,7 +94,6 @@ impl ScatterRenderer {
             }
             let key = ChunkKey {
                 scatter: shared.clone(),
-                under: Vec::new(),
                 chunk: (cell.0 as u32, cell.1 as u32),
             };
             if let Some(c) = self.chunks.get_mut(&key) {
@@ -143,6 +142,8 @@ impl ScatterRenderer {
                     center: (lo + hi) * 0.5,
                     radius: (hi - lo).length() * 0.5 + grow,
                     used: self.frame,
+                    under: Some(Vec::new()),
+                    reads: (Vec2::ZERO, Vec2::ZERO),
                 },
             );
             keys.push(key);

@@ -749,6 +749,16 @@ impl TerrainLayout {
             (c(b.x, self.columns), c(b.y, self.rows)),
         )
     }
+
+    /// The level-0 tiles under the rectangle `a`..`b` (the terrain's
+    /// space) and one sample around it: those whose heights a read inside
+    /// it takes, its normals at the edge included.
+    pub fn level0_under(&self, a: Vec2, b: Vec2) -> Vec<u32> {
+        let pad = self.cell();
+        let mut out = Vec::new();
+        cover(self, 0, a - pad, b + pad, |t| out.push(t));
+        out
+    }
 }
 
 /// Calls `f` with every tile of `level` overlapping the rectangle `a`..`b`

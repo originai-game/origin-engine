@@ -9,8 +9,7 @@
 // mesh with foliage (its stream, `vs_foliage`) draws as the meshlet path
 // draws a model's tree (foliage_sway/season/canopy.wgsl): its leaves grown, turned and
 // dropped through the year, bent about their anchors, branches and trunk
-// by the wind, domed about its canopy (domeNormals) and shaded by its own
-// crown, the sun let through by their translucency. Normal
+// by the wind and shaded by its own crown, the sun let through by their translucency. Normal
 // maps and the material effects (toon, rim, dissolve) are not drawn on
 // scattered copies. A material shader's hooks run as on meshes: the copy's
 // vertex_offset in the vertex stage, surface_color (before the cut-off),
@@ -90,10 +89,7 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
     prev_sway = scatter_sway(rest, i.m3, scale, true);
   }
   var world = model * vec4<f32>(rest, 1.0) + vec4<f32>(sway, 0.0);
-  // A leaf's canopy dome (the material's domeNormals, coat.w) about its
-  // anchor, as a model's leaves take it (meshlet.wgsl vs_meshlet).
-  let dome = foliage_normal(v.normal, f.leaf.xyz, scatter.foliage[0].xyz, material.coat.w * f32(foliage));
-  o.normal = normalize((model * vec4<f32>(dome, 0.0)).xyz);
+  o.normal = normalize((model * vec4<f32>(v.normal, 0.0)).xyz);
   // Its autumn colour, which the fragment puts in place of its own, and
   // the light its crown hides (meshlet.wgsl vs_meshlet).
   if (foliage) {

@@ -18,7 +18,13 @@ fn cover_copy_share(k: u32, rec: vec4<u32>) -> u32 {
     let g = cover_share(rule.look.y, i32(rec.x), i32(rec.y), 0u);
     s = (3u * g + s) >> 2u;
   }
-  return cover_qmul(min(s, COVER_ONE), rec.z >> 15u);
+  return min(s, COVER_ONE);
+}
+
+// The share of its scale a copy of rule `k` keeps at edge `edge` (Q16).
+fn cover_edge_scale(k: u32, edge: u32) -> f32 {
+  let e = bitcast<f32>(cover_job.rules[k].place.z);
+  return e + (1.0 - e) * (f32(min(edge, COVER_ONE)) / 65536.0);
 }
 
 fn cover_shape(k: u32, rec: vec4<u32>) -> CoverShaped {
@@ -34,7 +40,7 @@ fn cover_shape(k: u32, rec: vec4<u32>) -> CoverShaped {
   let gx = f32(g.x) / 4096.0;
   let gz = f32(g.y) / 4096.0;
   let t = f32(cover_copy_share(k, rec)) / 65536.0;
-  let uniform = rule.shape.x + (rule.shape.y - rule.shape.x) * t;
+  let uniform = (rule.shape.x + (rule.shape.y - rule.shape.x) * t) * cover_edge_scale(k, rec.z >> 15u);
   let jitter = f32(rule.look.z) / 65536.0;
   let scale = uniform * (vec3<f32>(1.0) + jitter * (vec3<f32>(
     f32(cover_draw16(rec.w, 21u)), f32(cover_draw16(rec.w, 22u)), f32(cover_draw16(rec.w, 23u))) / 32767.5 - 1.0));

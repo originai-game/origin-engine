@@ -11,14 +11,14 @@ impl Renderer {
     pub(super) fn crowd_card_inputs(
         frame: &crate::crowd::CrowdFrame,
         cpu_runs: &[(u32, u32, u32)],
-    ) -> Vec<scatter::CardInput> {
+    ) -> Vec<crowd_card::CardInput> {
         frame
             .cards
             .iter()
             .enumerate()
             .map(|(k, c)| {
                 let (views, frames, _, elevation) = c.impostor.resolved();
-                scatter::CardInput {
+                crowd_card::CardInput {
                     center: c.center,
                     radius: c.radius,
                     views,
@@ -43,7 +43,7 @@ impl Renderer {
         &mut self,
         scene: &RenderScene,
         frame: &crate::crowd::CrowdFrame,
-        cards: &mut [scatter::CardBatch],
+        cards: &mut [crowd_card::CardBatch],
     ) {
         if cards.is_empty() {
             return;

@@ -52,8 +52,6 @@ pub struct Material {
     /// Diffuse transmission through thin leaves; enables both faces.
     #[schemars(range(min = 0, max = 1))]
     pub translucency: Option<f64>,
-    #[schemars(range(min = 0, max = 1))]
-    pub dome_normals: Option<f64>,
     /// Zero evergreen; one deciduous.
     #[schemars(range(min = 0, max = 1))]
     pub season: Option<f64>,

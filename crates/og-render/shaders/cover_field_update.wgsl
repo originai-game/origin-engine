@@ -6,10 +6,12 @@
 // and foliage_season.wgsl's year.
 //
 // Per texel: what grows there by the same rules as the copies and blades
-// (`cover_chance`), each cover's share (its chance times how much of the
-// ground or the sky its growth covers), and from them the mean colour of
-// the ground's cover, of the canopy over it, the canopy's height, and
-// how damp and how dry the ground is.
+// (`cover_chance`), thinned by each cover's density map, each cover's
+// share (its chance times how much of the ground or the sky its growth
+// hides), and from them the mean colour of the ground's cover, of the
+// canopy over it, the canopy's height and its crowns' shape, how damp
+// and how dry the ground is, and from how far each stands in for its
+// copies.
 
 struct CoverFieldUpdate {
   to_terrain: mat4x4<f32>,  // the frame to the terrain's space
@@ -21,11 +23,12 @@ struct CoverFieldUpdate {
   year: array<vec4<f32>, 2>,  // LeafYear (foliage_season.wgsl)
 };
 
-// One cover as the field weighs it (field.rs CoverGpu).
+// One cover as the field weighs it (field_inputs.rs CoverGpu).
 struct CoverFieldCover {
-  color: vec4<f32>,  // rgb: its mean albedo (linear), w: how much of the ground (or sky) its growth covers where it grows
+  color: vec4<f32>,  // rgb: its mean albedo (linear), w: how much of the ground (or sky) its growth hides where it grows
   dry: vec4<f32>,    // rgb: its cured colour, w: its dryness
-  shape: vec4<f32>,  // x: 0 ground cover, 1 canopy; y: how far it follows the year (0..1); z: its height (m); w: its rule's place in the job
+  shape: vec4<f32>,  // x: 0 blades, 1 canopy, 2 copies on the ground; y: how far it follows the year (0..1); z: its height (m); w: its rule's place in the job
+  far: vec4<f32>,    // x: its copies' reach (cover_field.wgsl cover_reach's code), y: a canopy's crowns' depth over radius, z: its density map's slot (-1: none)
 };
 
 struct CoverFieldCovers {
@@ -35,25 +38,52 @@ struct CoverFieldCovers {
 @group(0) @binding(0) var<uniform> update: CoverFieldUpdate;
 @group(0) @binding(1) var field_out: texture_storage_2d_array<rgba32uint, write>;
 @group(2) @binding(1) var<uniform> field_covers: CoverFieldCovers;
-@group(2) @binding(2) var field_density: texture_2d_array<f32>;
+// The covers' density maps (field_inputs.rs MAX_DENSITY_MAPS), read over
+// the terrain's extent as its control map.
+@group(2) @binding(2) var field_density0: texture_2d<f32>;
+@group(2) @binding(3) var field_density1: texture_2d<f32>;
+@group(2) @binding(4) var field_density2: texture_2d<f32>;
+@group(2) @binding(5) var field_density3: texture_2d<f32>;
+@group(2) @binding(6) var field_density_sampler: sampler;
 
-// A cover's density map (cover_ground.wgsl's extra rasters): layer
-// `raster` of the field's density array, its red channel as a byte.
+// The field reads no raster of its own (cover_ground.wgsl's extra
+// rasters): its density maps are filtered over each texel instead.
 fn cover_texel_extra(raster: u32, c: u32, r: u32) -> u32 {
-  let size = textureDimensions(field_density);
-  let v = textureLoad(field_density, vec2<i32>(min(vec2<u32>(c, r), size - 1u)), i32(raster), 0).r;
-  return u32(round(v * 255.0));
+  return 0u;
+}
+
+// Density map `slot`'s red at `uv`, filtered over `texel` metres of a
+// terrain `size` metres across.
+fn field_density(slot: i32, uv: vec2<f32>, texel: f32, size: vec2<f32>) -> f32 {
+  var dims = vec2<f32>(textureDimensions(field_density0));
+  switch slot {
+    case 1: { dims = vec2<f32>(textureDimensions(field_density1)); }
+    case 2: { dims = vec2<f32>(textureDimensions(field_density2)); }
+    case 3: { dims = vec2<f32>(textureDimensions(field_density3)); }
+    default: {}
+  }
+  let lod = max(log2(texel * max(dims.x / size.x, dims.y / size.y)), 0.0);
+  switch slot {
+    case 0: { return textureSampleLevel(field_density0, field_density_sampler, uv, lod).r; }
+    case 1: { return textureSampleLevel(field_density1, field_density_sampler, uv, lod).r; }
+    case 2: { return textureSampleLevel(field_density2, field_density_sampler, uv, lod).r; }
+    case 3: { return textureSampleLevel(field_density3, field_density_sampler, uv, lod).r; }
+    default: { return 1.0; }
+  }
 }
 
 // A level's texel (cover_field.wgsl `cover_texel_at`): the ground's and
 // the canopy's premultiplied colours (their square roots, for the dark
-// albedos' precision) and the aux channels (the canopy's height × its
-// cover over COVER_TALLEST), four bytes each.
-fn field_write(slot: vec2<u32>, level: i32, ground: vec4<f32>, canopy: vec4<f32>, aux: vec4<f32>) {
+// albedos' precision), the aux channels (the canopy's height × its cover
+// over COVER_TALLEST) and the far channels, each the mean of what it
+// tells (the reader weighs them by what they belong to): the canopy's
+// reach code and crowns' depth over radius / 8, the copies' share of the
+// ground's cover and their reach code. Four bytes each.
+fn field_write(slot: vec2<u32>, level: i32, ground: vec4<f32>, canopy: vec4<f32>, aux: vec4<f32>, far: vec4<f32>) {
   let g = vec4<f32>(sqrt(max(ground.rgb, vec3<f32>(0.0))), ground.a);
   let c = vec4<f32>(sqrt(max(canopy.rgb, vec3<f32>(0.0))), canopy.a);
   let x = vec4<f32>(aux.x / COVER_TALLEST, aux.yzw);
-  textureStore(field_out, slot, level, vec4<u32>(pack4x8unorm(g), pack4x8unorm(c), pack4x8unorm(x), 0u));
+  textureStore(field_out, slot, level, vec4<u32>(pack4x8unorm(g), pack4x8unorm(c), pack4x8unorm(x), pack4x8unorm(far)));
 }
 
 @compute @workgroup_size(8, 8)
@@ -74,7 +104,7 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
   let local = (update.to_terrain * vec4<f32>(p.x, 0.0, p.y, 1.0)).xz;
   let size = update.corner.zw;
   if (any(abs(local) > size * 0.5)) {
-    if (update.rows.z == 1u) { field_write(id.xy, level, vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0)); }
+    if (update.rows.z == 1u) { field_write(id.xy, level, vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0)); }
     return;
   }
   cover_lod = u32(update.ground.x);
@@ -91,20 +121,26 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
   let place = foliage_tree(vec3<f32>(world.x, 0.0, world.y));
   let steep = 1.0 - clamp(maps.normal.y, 0.0, 1.0);
   let patches = 0.5 + 0.35 * grad_noise2(world / 160.0, 0x1d2c3b4au) + 0.2 * grad_noise2(world / 37.0, 0x5e6f7081u);
+  let uv = (local + size * 0.5) / size;
   var ground = vec4<f32>(0.0);
   var cured = vec3<f32>(0.0);
   var canopy = vec4<f32>(0.0);
   var tall = 0.0;
+  var canopy_reach = 0.0;
+  var aspect = 0.0;
+  var copies = 0.0;
+  var copies_reach = 0.0;
   var dry_sum = 0.0;
   var dry_weight = 0.0;
   for (var i = 0u; i < update.rows.w; i++) {
     let c = field_covers.covers[i];
-    let chance = f32(cover_chance(u32(c.shape.w), units.x, units.y, own).x) / 65536.0;
+    var chance = f32(cover_chance(u32(c.shape.w), units.x, units.y, own).x) / 65536.0;
+    if (c.far.z >= 0.0) { chance *= field_density(i32(c.far.z), uv, texel, size); }
     let share = chance * c.color.w;
     if (share <= 0.0) { continue; }
     if (c.shape.x < 0.5) {
-      // Ground cover (the blades): cured by the year and, over a dry
-      // ground, by its own dryness.
+      // Blades: cured by the year and, over a dry ground, by their own
+      // dryness.
       let s = season_grass(0.5, place, c.shape.y, year);
       dry_sum += c.dry.w * share;
       dry_weight += share;
@@ -113,7 +149,7 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
       let open = share * (1.0 - ground.a);
       ground = vec4<f32>(ground.rgb + col * open, ground.a + open);
       cured += mix(c.dry.rgb, c.dry.rgb * vec3<f32>(0.72, 0.62, 0.52), s.brown) * open;
-    } else {
+    } else if (c.shape.x < 1.5) {
       // Canopy: its leaves turn and fall with the year; bare crowns
       // still hold a share of the sky in their branches.
       let s = season_leaf(0.5, place, c.shape.y, 0.0, year);
@@ -121,9 +157,20 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
       col = mix(col, vec3<f32>(0.11, 0.08, 0.06), s.brown);
       let bare = mix(0.25, 1.0, s.kept);
       col = mix(vec3<f32>(0.09, 0.075, 0.06), col, s.kept);
-      let a = share * bare;
-      canopy = vec4<f32>(canopy.rgb + col * a * (1.0 - canopy.a), canopy.a + a * (1.0 - canopy.a));
+      let a = share * bare * (1.0 - canopy.a);
+      canopy = vec4<f32>(canopy.rgb + col * a, canopy.a + a);
       tall += c.shape.z * a;
+      canopy_reach += c.far.x * a;
+      aspect += min(c.far.y / 8.0, 1.0) * a;
+    } else {
+      // Copies on the ground (tufts, flowers, shrubs, stones): their
+      // colour, kept apart as the copies' share for the readers to hand
+      // over past their reach.
+      let open = share * (1.0 - ground.a);
+      ground = vec4<f32>(ground.rgb + c.color.rgb * open, ground.a + open);
+      cured += c.color.rgb * open;
+      copies += open;
+      copies_reach += c.far.x * open;
     }
   }
   let moisture = clamp(0.62 - 0.55 * steep + 0.35 * canopy.a - 0.3 * (patches - 0.5), 0.0, 1.0);
@@ -134,6 +181,8 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
   // The ground's cover cures with it (premultiplied, as stored: the
   // colours filter across a cover's edge without a dark rim).
   ground = vec4<f32>(mix(ground.rgb, cured, dryness), ground.a);
-  let height = select(0.0, tall / max(canopy.a, 1e-4), canopy.a > 0.0);
-  field_write(id.xy, level, ground, canopy, vec4<f32>(height * canopy.a, moisture, dryness, canopy.a));
+  let per_canopy = 1.0 / max(canopy.a, 1e-6);
+  let far = vec4<f32>(canopy_reach * per_canopy, aspect * per_canopy,
+    copies / max(ground.a, 1e-6), copies_reach / max(copies, 1e-6));
+  field_write(id.xy, level, ground, canopy, vec4<f32>(tall, moisture, dryness, canopy.a), far);
 }

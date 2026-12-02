@@ -5,7 +5,7 @@ export default file.scatter({
     // Lit lamps: prefab entities, each with its light.
     { target: { kind: "prefab", asset: ref("base/prefabs/lamp") }, role: "entity" },
     // Unlit lamps opposite: the model drawn as copies.
-    { target: { kind: "model", asset: ref("base/models/lamp") }, distance: 300 },
+    { target: { kind: "model", asset: ref("base/models/lamp") } },
   ],
   project: ref("base/terrain/land"),
   layers: [],

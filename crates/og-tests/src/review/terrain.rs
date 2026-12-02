@@ -4,7 +4,7 @@
 //! scenes on the island's meadow (its woods the cook's trees) are native
 //! only.
 
-use crate::registry::{SceneDef, Tier, Variant};
+use crate::registry::{SceneDef, Variant};
 
 pub mod cliff;
 pub mod displaced;
@@ -35,7 +35,7 @@ pub const SCENES: &[SceneDef] = &[
 pub const NATIVE: &[SceneDef] = &[
     SceneDef::new("terrain-mid", meadow::mid).variants(&[Variant::look("tiling", meadow::tiling)]),
     SceneDef::new("terrain-far", meadow::far),
-    SceneDef::new("terrain-grass", meadow::grass).tiers(&[Tier::Compat]),
+    SceneDef::new("terrain-grass", meadow::grass).tiers(&[crate::registry::Tier::Compat]),
     SceneDef::new("terrain-layers", layers::layers),
     SceneDef::new("terrain-holes", holes::holes),
 ];

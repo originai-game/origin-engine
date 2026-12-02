@@ -122,16 +122,6 @@ pub fn diffuse_transmission(m: &gltf::Material) -> Option<f32> {
     Some((f.unwrap_or(0.0) as f32).clamp(0.0, 1.0))
 }
 
-/// How far a material's normals turn to its canopy's dome (0..1): its
-/// glTF `extras` `{ "ogFoliage": { "domeNormals": 0.7 } }`, else 0.
-pub fn dome_normals(m: &gltf::Material) -> f32 {
-    m.extras()
-        .as_ref()
-        .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
-        .and_then(|v| v["ogFoliage"]["domeNormals"].as_f64())
-        .map_or(0.0, |d| (d as f32).clamp(0.0, 1.0))
-}
-
 /// A baked impostor: the three atlases and the sphere they cover.
 pub struct Baked {
     pub albedo: Image,
@@ -255,40 +245,6 @@ fn linear_to_srgb(v: f32) -> f32 {
     }
 }
 
-/// The model's canopy centre in its own units, as the cooked model has it
-/// (og-bundle's `CookedModel::mesh_foliage`): the centre of the box of its
-/// leaf cards' anchors, of every anchor without leaf cards.
-fn canopy_center(src: &GltfSource) -> Vec3 {
-    let foliage: Vec<(bool, Vec<[f32; 8]>)> = src
-        .doc
-        .meshes()
-        .flat_map(|m| m.primitives())
-        .filter_map(|p| {
-            let count = p.get(&gltf::Semantic::Positions)?.count();
-            let f = super::primitive::read_foliage(src, &p, count).ok()??;
-            Some((super::primitive::leaf_cards(&p), f))
-        })
-        .collect();
-    og_render_data::meshlet::canopy_center(
-        foliage
-            .iter()
-            .flat_map(|f| f.1.iter().map(move |v| (f.0, Vec3::new(v[4], v[5], v[6])))),
-    )
-}
-
-/// og-render's `foliage_normal` (foliage_canopy.wgsl): a leaf's normal `n`
-/// turned by `strength` to its canopy's dome, out from `center` through
-/// its `anchor` and up.
-fn dome_normal(n: Vec3, anchor: Vec3, center: Vec3, strength: f32) -> Vec3 {
-    if strength <= 0.0 {
-        return n;
-    }
-    let dome = (anchor - center)
-        .try_normalize()
-        .map_or(Vec3::Y, |r| (r + Vec3::new(0.0, 0.45, 0.0)).normalize());
-    n.lerp(dome, strength.clamp(0.0, 1.0)).normalize_or(dome)
-}
-
 /// The default scene's triangles in the model's space, as the rest pose
 /// draws them (hidden nodes and their descendants left out, an instanced
 /// node at each of its instances).
@@ -300,7 +256,6 @@ fn triangles(
     let Some(scene) = src.doc.default_scene().or_else(|| src.doc.scenes().next()) else {
         return out;
     };
-    let canopy = canopy_center(src);
     // A skinned mesh is drawn at its bind pose (model.rs `skin_binds`).
     let binds = super::skin_binds(src);
     let mut stack: Vec<(gltf::Node, Mat4)> = scene.nodes().map(|n| (n, Mat4::IDENTITY)).collect();
@@ -361,12 +316,6 @@ fn triangles(
                     .map(|t| t.texture().source().index());
                 let (roughness, metallic) = (pbr.roughness_factor(), pbr.metallic_factor());
                 let translucent = translucency(&m);
-                // A leaf's normals turn to its canopy's dome before they
-                // are placed, as the mesh's are drawn.
-                let dome = dome_normals(&m);
-                let anchors = (dome > 0.0)
-                    .then(|| super::primitive::read_foliage(src, &prim, pos.len()).ok()?)
-                    .flatten();
                 for xf in &at {
                     let normal_m =
                         Mat4::from_mat3(glam::Mat3::from_mat4(*xf).inverse().transpose());
@@ -381,14 +330,7 @@ fn triangles(
                             normals
                                 .as_ref()
                                 .and_then(|n| n.get(v(j)))
-                                .map(|n| match &anchors {
-                                    Some(a) => {
-                                        let a = a[v(j)];
-                                        dome_normal(*n, Vec3::new(a[4], a[5], a[6]), canopy, dome)
-                                    }
-                                    None => *n,
-                                })
-                                .map(|n| normal_m.transform_vector3(n).normalize_or(flat))
+                                .map(|n| normal_m.transform_vector3(*n).normalize_or(flat))
                                 .unwrap_or(flat)
                         });
                         let uv = [0, 1, 2].map(|j| {

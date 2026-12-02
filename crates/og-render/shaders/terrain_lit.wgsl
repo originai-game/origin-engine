@@ -10,7 +10,11 @@
 //
 // Near the eye a fragment takes its layers (terrain_look); where a pixel
 // spans a texel of the field's tiles or more it reads their baked far
-// albedo once instead (terrain_far). Either is lit like a
+// albedo once instead (terrain_far). Past where the trees' copies end the
+// surface rises to the far canopy's crowns (`terrain_canopy_lift`, which
+// the module's variant defines: terrain_cover.wgsl `cover_canopy_lift`
+// where the vertex stage reads storage, none elsewhere), in the lit and
+// prepass passes alike; the shadow passes draw the ground itself. Either is lit like a
 // StandardMaterial (cascaded shadows, local lights, image-based light),
 // shaded past the cascades by the terrain's horizon map, then fogged.
 
@@ -24,12 +28,16 @@ struct TerrainOut {
   // The displaced surface's slope (terrain_relief: xy its `slope`, zw
   // its `bare` part), 0 where the ground is not displaced.
   @location(4) relief: vec4<f32>,
+  // How far the far canopy lifts the surface (m).
+  @location(5) canopy: f32,
 };
 
 @vertex
 fn vs(@builtin(vertex_index) vi: u32) -> TerrainOut {
   let v = terrain_vertex(vi, terrain.displace.x > 0.0);
-  let p = terrain_world(v.local);
+  var p = terrain_world(v.local);
+  let canopy = terrain_canopy_lift(p);
+  p.y += canopy;
   var o: TerrainOut;
   o.clip = frame.view_proj * vec4<f32>(p, 1.0);
   o.world = p;
@@ -37,6 +45,7 @@ fn vs(@builtin(vertex_index) vi: u32) -> TerrainOut {
   o.cur_clip = terrain.view_proj * vec4<f32>(p, 1.0);
   o.prev_clip = terrain.prev_view_proj * vec4<f32>(p, 1.0);
   o.relief = v.relief;
+  o.canopy = canopy;
   return o;
 }
 
@@ -73,6 +82,7 @@ fn fs(in: TerrainOut) -> @location(0) vec4<f32> {
   let p = in.world;
   let dpx = dpdxFine(p);
   let dpy = dpdyFine(p);
+  let dl = vec2<f32>(dpdxFine(in.canopy), dpdyFine(in.canopy));
   // The height (for a displaced ground's lift) in the maps' loop.
   let point = terrain_point_from(first, s, terrain.displace.x > 0.0);
   // Nested, so a pipeline without the views folds the branch away whole.
@@ -106,7 +116,7 @@ fn fs(in: TerrainOut) -> @location(0) vec4<f32> {
   // the plane and shadowed the joint at its foot in round black specks);
   // and an interpolated normal is neither (its faces turned to a low sun
   // shadowed themselves in squares of shadow texels).
-  let n_shade = terrain_tilt(point, look.normal, in.relief.zw);
+  let n_shade = cover_lifted_normal(terrain_tilt(point, look.normal, in.relief.zw), dl, dpx, dpy);
   return terrain_shade(in.clip.xy, p, first, 1.0, cover, n_shade, roughness, n_geo, n_face, look.height, 1.0);
 }
 
@@ -266,11 +276,13 @@ fn fs_prepass(in: TerrainOut) -> TerrainPrepass {
   let p = in.world;
   let dpx = dpdxFine(p);
   let dpy = dpdyFine(p);
+  let dl = vec2<f32>(dpdxFine(in.canopy), dpdyFine(in.canopy));
   let far = terrain_far_from(first, s, dpdxFine(s), dpdyFine(s), max(length(dpx), length(dpy)));
   var layers = vec2<f32>(far.roughness, 0.5);
   if (far.share < 1.0) {
     layers = mix(terrain_roughness(p, ground_rule(point.normal, point.control), ground_lay(point.normal), dpx, dpy), layers, far.share);
   }
   let roughness = toksvig_roughness(layers.x, point.variance);
-  return terrain_prepass_out(in.clip.xy, in.world, terrain_tilt(point, point.normal, in.relief.xy), point.normal, vec2<f32>(roughness, layers.y), in.cur_clip, in.prev_clip);
+  let n = cover_lifted_normal(terrain_tilt(point, point.normal, in.relief.xy), dl, dpx, dpy);
+  return terrain_prepass_out(in.clip.xy, in.world, n, point.normal, vec2<f32>(roughness, layers.y), in.cur_clip, in.prev_clip);
 }

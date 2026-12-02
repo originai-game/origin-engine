@@ -3,7 +3,8 @@
 //! clusters), then the trample map its lying snow and sand keep tracks by,
 //! read-only storage (the stage's sixteen texture slots are taken), and
 //! the map's grid; then the cover field (cover/field.rs, read-only
-//! storage likewise) at [`COVER_BINDING`].
+//! storage likewise) at [`COVER_BINDING`], shown to the vertex stage too
+//! where it reads storage (the far canopy's lift, terrain_cover.wgsl).
 use crate::frame::fx::FxUniform;
 
 /// The cover field's first binding in the group (its view, then its texels).
@@ -35,7 +36,9 @@ pub(crate) struct TerrainFxBinds<'a> {
 }
 
 impl TerrainFx {
-    pub fn new(device: &wgpu::Device) -> Self {
+    /// `vertex_storage`: the vertex stage reads storage
+    /// ([`crate::Caps::VERTEX_STORAGE`], the terrain's lit module's variant).
+    pub fn new(device: &wgpu::Device, vertex_storage: bool) -> Self {
         let mut entries = crate::fx_layout_entries(false);
         entries.push(wgpu::BindGroupLayoutEntry {
             binding: 7,
@@ -48,9 +51,14 @@ impl TerrainFx {
             count: None,
         });
         entries.push(crate::uniform_entry(8, wgpu::ShaderStages::FRAGMENT));
+        let cover_stages = if vertex_storage {
+            wgpu::ShaderStages::VERTEX_FRAGMENT
+        } else {
+            wgpu::ShaderStages::FRAGMENT
+        };
         entries.extend(crate::systems::cover::field::reader_layout_entries(
             COVER_BINDING,
-            wgpu::ShaderStages::FRAGMENT,
+            cover_stages,
         ));
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("terrain effects"),

@@ -600,7 +600,7 @@ row!(
     /// (og-render's `PhysicalExtensions`). Texture fields index the model's
     /// `textures` table ([`NONE`] when absent). The last material of every
     /// model is the default one primitives without a material use.
-    /// Includes translucency, dome normals and the leaf's season.
+    /// Includes translucency and the leaf's season.
     MaterialRow, "og.ModelMaterial" {
         base_r: f32, base_g: f32, base_b: f32, base_a: f32,
         emissive_r: f32, emissive_g: f32, emissive_b: f32,
@@ -667,10 +667,6 @@ row!(
         /// double-sided alpha-masked material (a leaf card), as the
         /// model's impostor is baked.
         translucency: f32,
-        /// How far a leaf's normals turn to its canopy's dome (0..1; the
-        /// glTF material's `extras.ogFoliage.domeNormals`): one soft
-        /// crown from many flat leaves. It needs the primitives' foliage.
-        dome_normals: f32,
         /// How a leaf follows the year (og-render-data's `LeafSeason`, the
         /// glTF material's `extras.ogFoliage`): `season` 0 evergreen to 1
         /// deciduous, the two linear colours it turns to in autumn, and

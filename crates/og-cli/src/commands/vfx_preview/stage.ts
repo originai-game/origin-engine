@@ -53,6 +53,9 @@ function stage(world: World, mode: string): void {
   // Shown, the sky is the far ground's tone: no bright band above the horizon.
   cam.background = day ? { r: 0.1, g: 0.115, b: 0.135 } : show ? { r: 0.014, g: 0.02, b: 0.038 } : { r: 0, g: 0, b: 0 };
   rs.bloom = show;
+  // The stage has no sky: its background is the camera's colour (black when
+  // measured), and its lights are plain lights, not og.Sky's sun.
+  rs.sky = false;
   if (DIM === "2d") {
     cam.orthographic = true;
     cam.height = 10;
@@ -76,13 +79,13 @@ function stage(world: World, mode: string): void {
   moon = null;
   if (day) {
     moon = must(world.spawn({ quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: -0.35, y: -0.8, z: -0.5 }) }));
-    must(world.insert(moon, og.DirectionalLight, { color: { r: 1, g: 0.95, b: 0.88 }, intensity: 1.5, castShadow: true }));
+    must(world.insert(moon, og.DirectionalLight, { color: { r: 1, g: 0.95, b: 0.88 }, intensity: 0.5, castShadow: true }));
   } else if (show) {
     moon = must(world.spawn({ quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: -0.3, y: -0.6, z: -0.6 }) }));
-    must(world.insert(moon, og.DirectionalLight, { color: { r: 0.55, g: 0.6, b: 0.9 }, intensity: 0.25, castShadow: true }));
+    must(world.insert(moon, og.DirectionalLight, { color: { r: 0.55, g: 0.6, b: 0.9 }, intensity: 0.083, castShadow: true }));
   } else if (marks) {
     moon = must(world.spawn({ quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: -0.001 }) }));
-    must(world.insert(moon, og.DirectionalLight, { color: { r: 1, g: 1, b: 1 }, intensity: 1, castShadow: false }));
+    must(world.insert(moon, og.DirectionalLight, { color: { r: 1, g: 1, b: 1 }, intensity: 0.33, castShadow: false }));
   }
   if (show && CONTEXT.enabled) {
     if (CONTEXT.look) must(og.render.applyLook(world, must(og.load.look(world, CONTEXT.look))));

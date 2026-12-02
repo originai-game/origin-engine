@@ -221,7 +221,7 @@ impl Renderer {
                         false,
                         false,
                         None,
-                        scatter::CardSource::Cpu,
+                        crowd_card::CardSource::Cpu,
                     )
                 });
                 if n > 0 {
@@ -404,11 +404,13 @@ pub(super) struct ProbesBindIn<'f> {
 }
 
 impl Pass for ProbesPass {
-    /// Each face's depth prepass: the three targets of the camera's.
+    /// Each face's depth prepass: the three targets of the camera's. Its
+    /// faces and filtering are render passes alone (a meshlet face draws
+    /// the culling's lists, made in the culling's compute pass).
     const DESC: PassDesc = PassDesc {
         pass: FramePass::Probes,
         name: "reflection-probes",
-        needs: Caps::MRT.union(Caps::COMPUTE),
+        needs: Caps::MRT,
     };
     type State = probes::Probes;
     type Frame = ProbesFrame;

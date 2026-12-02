@@ -180,11 +180,13 @@ impl Default for Projection {
 pub enum Exposure {
     /// A fixed exposure: the image is multiplied by `2^ev` (0 leaves it as lit).
     Manual { ev: f32 },
-    /// Metered from the frame being drawn: the log-average luminance
-    /// ([`PostEffects::exposure_meter`]) is brought to the key that suits
-    /// it (fullscreen.wgsl `metered_key`: about 0.15 for a clear noon's
-    /// view, higher for a brighter view and lower for a dimmer one, so a
-    /// night stays darker than a day), then `compensation` is added and the
+    /// Metered from the frame being drawn and the light at the eye: the
+    /// log-average luminance ([`PostEffects::exposure_meter`], mostly the
+    /// light at the eye on a world of middle grey) is brought to the key
+    /// that suits the light the eye adapts to (fullscreen.wgsl
+    /// `metered_key`: 0.15 in daylight, overcast and lit interiors alike,
+    /// falling through the mesopic dark to 0.045 by starlight, so a night
+    /// stays darker than a day), then `compensation` is added and the
     /// result is clamped to `min_ev..=max_ev`.
     ///
     /// With both speeds 0 that is the exposure: it reads only the current
@@ -242,14 +244,15 @@ pub(crate) const ADAPT_EASE_EV: f32 = 1.5;
 
 impl Default for Exposure {
     /// Auto exposure as a game gets it (the API's RenderSettings defaults):
-    /// no compensation, metered within -10..=10 EV, rising at 1 EV a second
+    /// no compensation, metered within -10..=20 EV (as far up as a moonless
+    /// night's light asks), rising at 1 EV a second
     /// when the view darkens and falling at 3 when it brightens (an eye
     /// adapts to the light faster than to the dark).
     fn default() -> Self {
         Exposure::Auto {
             compensation: 0.0,
             min_ev: -10.0,
-            max_ev: 10.0,
+            max_ev: 20.0,
             adapt_speed_up: 1.0,
             adapt_speed_down: 3.0,
         }

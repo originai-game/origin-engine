@@ -1,10 +1,10 @@
 //! A kept copy's shape: its height on the ground, its turn and lean and
-//! its scale. Its draws are integers from the copy's own hash (the same
+//! its scale (smaller towards its edge). Its draws are integers from the copy's own hash (the same
 //! bits everywhere); turning them into a rotation and scales is float
 //! arithmetic (`wgsl/copy.wgsl` `cover_shape` agrees to the last few
 //! bits, which never decide whether a copy grows).
 
-use crate::fixed::{HEIGHT_UNITS, ONE, disc, draw16, qmul, skewed};
+use crate::fixed::{HEIGHT_UNITS, ONE, disc, draw16, skewed};
 use crate::grid::Copy;
 use crate::raster::Rasters;
 use crate::rules::{Ground, Rule};
@@ -22,14 +22,21 @@ pub struct Shaped {
 }
 
 /// Where along its scale range a copy stands (Q16): its skewed draw (or a
-/// quarter of it and three quarters the grading raster), times its edge.
+/// quarter of it and three quarters the grading raster).
 pub fn share(rule: &Rule, r: &Rasters, c: &Copy) -> u32 {
     let mut s = skewed(draw16(c.draw, 20), rule.shape.skew);
     if rule.shape.grade != crate::fixed::NONE {
         let g = r.share(rule.shape.grade, c.x, c.z, 0);
         s = (3 * g + s) >> 2;
     }
-    qmul(s.min(ONE), c.edge)
+    s.min(ONE)
+}
+
+/// The share of its scale a copy keeps at edge `edge` (Q16): the rule's
+/// edge scale at 0, all of it at 1.
+pub fn edge_scale(rule: &Rule, edge: u32) -> f32 {
+    let e = rule.shape.edge_scale.clamp(0.0, 1.0);
+    e + (1.0 - e) * (edge.min(ONE) as f32 / ONE as f32)
 }
 
 /// `c` (a copy of `rule`) stood on `ground`.
@@ -41,7 +48,7 @@ pub fn shape(rule: &Rule, ground: &Ground, r: &Rasters, c: &Copy) -> Shaped {
     };
     let (gx, gz) = (g[0] as f32 / 4096.0, g[1] as f32 / 4096.0);
     let t = share(rule, r, c) as f32 / ONE as f32;
-    let uniform = s.scale[0] + (s.scale[1] - s.scale[0]) * t;
+    let uniform = (s.scale[0] + (s.scale[1] - s.scale[0]) * t) * edge_scale(rule, c.edge);
     let jitter = s.jitter as f32 / ONE as f32;
     let scale =
         [21, 22, 23].map(|k| uniform * (1.0 + jitter * (draw16(c.draw, k) as f32 / 32767.5 - 1.0)));

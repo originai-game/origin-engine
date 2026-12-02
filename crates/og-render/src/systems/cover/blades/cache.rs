@@ -16,8 +16,9 @@ pub(super) struct Chunk {
     /// Its rank table.
     pub(super) table: u32,
     /// The terrain's level-0 tiles under it as the GPU held them when it
-    /// was filled.
-    pub(super) tiles: u64,
+    /// was filled; `None` once an edit of its terrain away from it kept it:
+    /// it takes those the GPU holds when it is next drawn.
+    pub(super) tiles: Option<u64>,
     /// The last frame it was drawn.
     pub(super) seen: u64,
 }
@@ -40,8 +41,10 @@ impl Pool {
 
 /// A field's chunks and buffers.
 pub(super) struct FieldCache {
-    /// What its chunks were filled from ([`fill_key`]).
+    /// What its chunks were filled from ([`fill_key`]), and its terrain
+    /// data's revision then.
     pub(super) key: u64,
+    pub(super) revision: u64,
     pub(super) chunks: BTreeMap<[u32; 2], Chunk>,
     /// Which pages hold a chunk's blades.
     pub(super) used: Vec<bool>,
@@ -77,6 +80,31 @@ impl FieldCache {
         self.chunks.clear();
         self.used.fill(false);
         self.free_tables = (0..MAX_CHUNKS).rev().collect();
+    }
+
+    /// Frees the chunks whose rectangle (`rect`, the terrain's space) meets
+    /// one of `regions` an edit of the terrain changed
+    /// ([`crate::systems::cover::edits`]); the others keep their blades.
+    pub(super) fn edited(
+        &mut self,
+        regions: &[(Vec2, Vec2)],
+        rect: impl Fn([u32; 2]) -> (Vec2, Vec2),
+    ) {
+        let stale: Vec<[u32; 2]> = self
+            .chunks
+            .keys()
+            .filter(|at| {
+                let (lo, hi) = rect(**at);
+                crate::systems::cover::edits::touches(regions, lo, hi)
+            })
+            .copied()
+            .collect();
+        for at in stale {
+            self.evict(at);
+        }
+        for c in self.chunks.values_mut() {
+            c.tiles = None;
+        }
     }
 
     /// Frees chunk `at`'s pages and table.
@@ -118,20 +146,21 @@ pub(super) fn fill_key(parts: &[&[u8]]) -> u64 {
 }
 
 impl GrassRenderer {
-    /// Field `slot`'s cache, made (again, empty) when it lacks one or its
-    /// pool holds fewer than `pages` pages or its work fewer than `slices`
-    /// slices.
+    /// Field `slot`'s cache, made (again, empty) when it lacks one, its
+    /// pool holds fewer than `pages` pages, its work fewer than `slices`
+    /// slices or its job fewer than `job` bytes.
     pub(super) fn field_cache(
         &mut self,
         device: &wgpu::Device,
         slot: usize,
         pages: u32,
         slices: u32,
+        job: u64,
     ) -> &mut FieldCache {
         let fits = self
             .fields
             .get(slot)
-            .is_some_and(|f| f.pages() >= pages && f.slice_cap >= slices);
+            .is_some_and(|f| f.pages() >= pages && f.slice_cap >= slices && f.job.size() >= job);
         if !fits {
             let (old_pages, old_slices) = self
                 .fields
@@ -145,7 +174,7 @@ impl GrassRenderer {
                 .max(old_slices)
                 .next_power_of_two()
                 .clamp(64, FILL_SLICES);
-            let f = self.make_cache(device, pages, slices);
+            let f = self.make_cache(device, pages, slices, job.next_power_of_two());
             if slot < self.fields.len() {
                 self.fields[slot] = f;
             } else {
@@ -155,7 +184,13 @@ impl GrassRenderer {
         &mut self.fields[slot]
     }
 
-    fn make_cache(&self, device: &wgpu::Device, pages: u32, slice_cap: u32) -> FieldCache {
+    fn make_cache(
+        &self,
+        device: &wgpu::Device,
+        pages: u32,
+        slice_cap: u32,
+        job_bytes: u64,
+    ) -> FieldCache {
         let make = |label, size: u64, usage| {
             crate::traffic::create_buffer(
                 device,
@@ -171,11 +206,8 @@ impl GrassRenderer {
         let uniform = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
         let fill_uniform = make("grass fill", std::mem::size_of::<FillGpu>() as u64, uniform);
         let draw_uniform = make("grass", std::mem::size_of::<DrawGpu>() as u64, uniform);
-        let job = make(
-            "grass job",
-            std::mem::size_of::<og_cover::gpu::JobGpu>() as u64,
-            storage,
-        );
+        // The job's header and the words it carries (og-cover `Job::bytes`).
+        let job = make("grass job", job_bytes, storage);
         let args_uniform = make("grass args", 16, uniform);
         // Two words a job (a slice's at most) and one a slice.
         let work = make("grass work", u64::from(slice_cap) * 3 * 16, storage);
@@ -263,6 +295,7 @@ impl GrassRenderer {
         );
         FieldCache {
             key: 0,
+            revision: 0,
             chunks: BTreeMap::new(),
             used: vec![false; pages as usize],
             free_tables: (0..MAX_CHUNKS).rev().collect(),

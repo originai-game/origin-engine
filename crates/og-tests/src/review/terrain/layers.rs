@@ -5,13 +5,12 @@ use super::island::camera_at;
 use super::meadow::{MEADOW_AHEAD, MEADOW_EYE, View, island_view};
 use super::noise::fbm;
 use crate::registry::GfxScene;
-use crate::stage::island::{ISLAND_SIZE, island_height};
+use crate::stage::island::{ISLAND_SIZE, flower_clump, island_height};
 use crate::stage::textures::texture;
 use crate::stage::textures::{smooth, tiling_fbm};
 use glam::{Vec2, Vec3};
 use og_render::{
-    ColorSpace, Material, MeshData, RenderScene, ScatterDraw, TerrainControl, TerrainLayer,
-    TerrainScatter, Vertex,
+    ColorSpace, Material, RenderScene, ScatterDraw, TerrainControl, TerrainLayer, TerrainScatter,
 };
 use std::sync::Arc;
 
@@ -39,85 +38,6 @@ fn flowers(scene: &mut RenderScene, petal: [f32; 3], seed: u32) -> og_render::Te
             ]
         }
     }))
-}
-
-/// A clump of seven flowering stems up to 0.55 m, their roots over a
-/// disc 0.22 m in radius: each a thin green blade leaning outwards with a
-/// blossom of colour `petal` (linear) at its tip, drawn on both sides: a
-/// `spike` (heather: two crossed upright diamonds over the stem's upper
-/// half) or a flat head 0.14 m across facing up (a buttercup's).
-pub(super) fn flower_clump(petal: [f32; 3], spike: bool) -> MeshData {
-    const STEMS: u32 = 7;
-    let mut m = MeshData::default();
-    let leaf = [0.2, 0.36, 0.1];
-    // A fan of triangles about its first point, seen from both sides.
-    let mut fan = |points: &[(Vec3, [f32; 3], f32)], normal: Vec3| {
-        for face in [1.0f32, -1.0] {
-            let first = m.vertices.len() as u32;
-            for &(p, tone, shade) in points {
-                m.vertices.push(Vertex {
-                    position: p.into(),
-                    normal: (normal * face.max(0.6)).normalize().into(),
-                    uv: [0.5, 0.5],
-                    color: [shade * tone[0], shade * tone[1], shade * tone[2], 1.0],
-                    tangent: [0.0; 4],
-                });
-            }
-            for i in 1..points.len() as u32 - 1 {
-                if face > 0.0 {
-                    m.indices.extend([first, first + i, first + i + 1]);
-                } else {
-                    m.indices.extend([first, first + i + 1, first + i]);
-                }
-            }
-        }
-    };
-    for b in 0..STEMS {
-        let yaw = b as f32 * 2.4 + 0.7;
-        let (sn, cs) = yaw.sin_cos();
-        let out = Vec3::new(cs, 0.0, sn);
-        let side = Vec3::new(-sn, 0.0, cs);
-        let root = out * (0.22 * ((b as f32 + 0.5) / STEMS as f32).sqrt());
-        let tall = 0.36 + 0.06 * (b % 4) as f32;
-        let tip = root + out * 0.07 + Vec3::Y * tall;
-        let up = (Vec3::Y * 2.0 + out).normalize();
-        fan(
-            &[
-                (tip, leaf, 0.9),
-                (root - side * 0.012, leaf, 0.45),
-                (root + side * 0.012, leaf, 0.45),
-            ],
-            up,
-        );
-        let tone = 0.8 + 0.1 * (b % 3) as f32;
-        if spike {
-            let (low, high) = (root.lerp(tip, 0.45), tip + Vec3::Y * 0.06);
-            let waist = low.lerp(high, 0.4);
-            for across in [side, out] {
-                fan(
-                    &[
-                        (low, petal, 0.6 * tone),
-                        (waist + across * 0.05, petal, tone),
-                        (high, petal, 1.1 * tone),
-                        (waist - across * 0.05, petal, tone),
-                    ],
-                    up,
-                );
-            }
-        } else {
-            let mut head = vec![(tip, [1.0, 0.72, 0.1], 0.9)];
-            for k in 0..=6 {
-                let a = k as f32 * std::f32::consts::TAU / 6.0;
-                head.push((
-                    tip + (side * a.cos() + out * a.sin()) * 0.07 + Vec3::Y * 0.015,
-                    petal,
-                    tone,
-                ));
-            }
-            fan(&head, Vec3::Y);
-        }
-    }
-    m
 }
 
 /// The weights of `terrain-layers`' three extra layers at world `p` (xz),

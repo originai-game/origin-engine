@@ -6,7 +6,7 @@ use og_cover::raster::{
     FORMAT_BYTE, FORMAT_HEIGHT, FORMAT_SHARE, Raster, Rasters, Texels, height_of,
     steepness_of_degrees,
 };
-use og_cover::rules::{Box, Cluster, Ground, Layer, Mask, Presence, Rule, Shape};
+use og_cover::rules::{Box, Cluster, DRY, Ground, Layer, Mask, Presence, Rule, Shape, Water};
 
 pub struct Scene {
     pub table: Vec<Raster>,
@@ -107,7 +107,9 @@ impl Scene {
                     altitude: [i32::MIN, i32::MIN, i32::MAX, i32::MAX],
                 },
             ],
-            clearings: vec![
+            // Two long boxes, then rows of small turned ones: more than a
+            // bin holds, binned over a grid.
+            clearings: [
                 Box {
                     centre: [10 * M, 0, -10 * M],
                     turn: [32767, 0],
@@ -118,12 +120,30 @@ impl Scene {
                     turn: [28377, 16384],
                     half: [10 * M, 100 * 1024, 3 * M],
                 },
-            ],
-            waters: vec![Box {
-                centre: [25 * M, -3 * 1024, 25 * M],
-                turn: [32767, 0],
-                half: [20 * M, 0, 20 * M],
-            }],
+            ]
+            .into_iter()
+            .chain((0..40).map(|i| Box {
+                centre: [(-50 + 7 * (i % 8)) * M, 0, (-45 + 9 * (i / 8)) * M],
+                turn: [23170, 23170 - 600 * (i % 5)],
+                half: [M, 100 * 1024, M / 2],
+            }))
+            .collect(),
+            // A pond 3 m down over a 40 m square, on a 2 m raster.
+            water: {
+                let raster = Raster::new([-5, -5], [40, 40], [2.0, 2.0], [0.0, 0.0], FORMAT_HEIGHT);
+                let levels: Vec<i32> = (0..40 * 40)
+                    .map(|i| {
+                        let (c, r) = (i % 40 - 5, i / 40 - 5);
+                        let inside = (3..23).contains(&c) && (3..23).contains(&r);
+                        if inside { -3 * 1024 } else { DRY }
+                    })
+                    .collect();
+                Water {
+                    sea: -40 * 1024,
+                    raster,
+                    levels: levels.into(),
+                }
+            },
         };
         let rules = vec![
             Rule {
@@ -152,6 +172,7 @@ impl Scene {
                     align: 0.3,
                     tilt: 0.2,
                     sink: 0.1,
+                    edge_scale: 0.4,
                     ..Shape::default()
                 },
                 ..Rule::default()
@@ -263,7 +284,7 @@ pub fn run_gpu(s: &Scene, job: &Job) -> Run {
             upload(&device, &queue, data, wgpu::BufferUsages::STORAGE | usage)
         };
         let n = job.cells.max(1);
-        let job_buf = storage(bytemuck::bytes_of(&job.gpu), wgpu::BufferUsages::empty());
+        let job_buf = storage(&job.bytes(), wgpu::BufferUsages::empty());
         let zeros = vec![0u8; n * 16];
         let cells = storage(&zeros, wgpu::BufferUsages::COPY_SRC);
         let darts = storage(&zeros, wgpu::BufferUsages::empty());

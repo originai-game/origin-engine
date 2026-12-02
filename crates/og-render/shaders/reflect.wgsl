@@ -29,17 +29,19 @@ fn atlas_read(d: vec3<f32>, layer: u32, lod: f32) -> vec3<f32> {
   return textureSampleLevel(reflection_atlas, ibl_sampler, reflect_uv(d), layer, lod).rgb;
 }
 
-// The atlas level holding perceptual roughness `roughness`: r (2 - r) of
-// the last level, so the smooth half of the range, whose lobes change
-// fastest, takes most of the levels (Filament's).
+// The atlas level holding perceptual roughness `roughness`: r of the last
+// level, its levels evenly spaced in roughness. An atlas has few levels
+// (four at 128², down to 16²); Filament's r (2 - r), made for a cube of
+// eight, left them at 0, 0.18, 0.42 and 1, so a surface of 0.7 read most of
+// its light from the last, a whole hemisphere's mean, and a rough metal
+// lost the colour of the walls around it.
 fn prefilter_lod(roughness: f32) -> f32 {
-  let r = saturate(roughness);
-  return r * (2.0 - r) * frame.params.y;
+  return saturate(roughness) * frame.params.y;
 }
 
 // prefilter_lod's inverse.
 fn lod_roughness(lod: f32) -> f32 {
-  return 1.0 - sqrt(saturate(1.0 - lod / max(frame.params.y, 1.0)));
+  return saturate(lod / max(frame.params.y, 1.0));
 }
 
 // Where a probe's capture is read for the ray from `p` along `r` by a

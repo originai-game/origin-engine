@@ -46,13 +46,13 @@ export default file.terrain({
     // cliffs' faces.
     {
       albedo: ref("base/terrain/textures/rock_face_03_grey_1k"), normal: ref("base/terrain/textures/rock_face_03_nor_gl_1k"),
-      color: [0.82, 0.8, 0.77], roughness: 0.9, tile: 8, triplanar: true, antiTiling: 0.5, normalStrength: 1.4, macroVariation: 0.5, far: 4,
+      color: [0.82, 0.8, 0.77], roughness: 0.9, tile: 8, triplanar: true, antiTiling: 0.5, normalStrength: 1.4, macroTint: 0.5, macroRelief: 0.5,
     },
     // Limestone scree and gravel: the stream's banks and the cliffs' talus
     // aprons.
     {
       albedo: ref("base/terrain/textures/rocks_ground_06_diff_1k"), normal: ref("base/terrain/textures/rocks_ground_06_nor_gl_1k"),
-      roughness: 0.95, tile: 4, antiTiling: 0.6, normalStrength: 1.2, macroVariation: 0.3,
+      roughness: 0.95, tile: 4, antiTiling: 0.6, normalStrength: 1.2, macroTint: 0.3, macroRelief: 0.3,
     },
   ],
 });

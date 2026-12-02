@@ -43,7 +43,8 @@ impl Renderer {
     /// Encodes the compute nodes the graph begins with (pre_graph.rs), in
     /// its order, each where the device has its needs and checked against
     /// them as it encodes, and against the device alone again after it.
-    /// They list only the queries they name.
+    /// One that names none of the queries it wrote has them under its own
+    /// name, so its GPU time is not left out of the frame's.
     pub(super) fn execute_pre_graph(
         &mut self,
         encoder: &mut Encoder,
@@ -61,7 +62,12 @@ impl Renderer {
         for pass in pre {
             self.serial_cut(encoder);
             encoder.expect(caps, pass.needs());
-            pass_queries.extend(self.encode_pre_graph_pass(pass, encoder, inputs));
+            let q0 = encoder.used();
+            let named = self.encode_pre_graph_pass(pass, encoder, inputs);
+            if named.is_empty() && encoder.used() > q0 {
+                pass_queries.push((pass.name(), q0..encoder.used()));
+            }
+            pass_queries.extend(named);
             encoder.expect(caps, caps);
         }
     }

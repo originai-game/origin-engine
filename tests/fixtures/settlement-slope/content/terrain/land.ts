@@ -33,10 +33,10 @@ export default file.terrain({
   tile: 120,
   layers: [
     { albedo: ref("base/terrain/textures/aerial_grass_rock_diff_1k"), normal: ref("base/terrain/textures/aerial_grass_rock_nor_gl_1k"),
-      color: [0.62, 0.74, 0.5], roughness: 0.95, tile: 7, antiTiling: 0.7, macroVariation: 0.6, far: 4 },
+      color: [0.62, 0.74, 0.5], roughness: 0.95, tile: 7, antiTiling: 0.7, macroTint: 0.6, macroRelief: 0.6 },
     { albedo: ref("base/terrain/textures/rock_face_03_grey_1k"), normal: ref("base/terrain/textures/rock_face_03_nor_gl_1k"),
-      color: [0.78, 0.78, 0.8], roughness: 0.9, tile: 12, antiTiling: 0.5, normalStrength: 1.4, triplanar: true, macroVariation: 0.5, far: 4 },
+      color: [0.78, 0.78, 0.8], roughness: 0.9, tile: 12, antiTiling: 0.5, normalStrength: 1.4, triplanar: true, macroTint: 0.5, macroRelief: 0.5 },
     { albedo: ref("base/terrain/textures/forest_ground_04_diff_1k"), normal: ref("base/terrain/textures/forest_ground_04_nor_gl_1k"),
-      color: [0.9, 0.8, 0.66], roughness: 1, tile: 3, antiTiling: 0.6, macroVariation: 0.3, far: 4 },
+      color: [0.9, 0.8, 0.66], roughness: 1, tile: 3, antiTiling: 0.6, macroTint: 0.3, macroRelief: 0.3 },
   ],
 });

@@ -303,16 +303,18 @@ pub const CORE_POWER: f32 = 15.0;
 /// The halo's light against the core's.
 const HALO_SHARE: f32 = 0.5;
 
-/// The channel's light at its peak (the renderer's luminous intensity:
-/// the illuminance at 1 m): from 100 m up it, a fifth of a sun at 300 m,
-/// a fiftieth at a kilometre: a nearby strike lights the land as a dim
-/// day for a moment.
-const CHANNEL: f32 = 2.0e4;
+/// The channel's light at the flash's peak, as a frame holds it (the
+/// renderer's luminous intensity: the illuminance at 1 m): a return
+/// stroke's some 5·10¹¹ lm last tens of microseconds, so over the flash's
+/// first 50 ms pulse (`lightning_flash`) its mean is some 4·10⁷ cd: from
+/// 100 m up the channel, some 400 lx at 300 m, a lamp-lit street's light
+/// over the whole land for a moment, a hundred times the moonlit night.
+const CHANNEL: f32 = 1.25e3;
 
-/// The glowing underside of the deck at the flash's peak: a broad source
-/// over the strike, a tenth of a sun a kilometre off, a few thousandths
-/// at five.
-const GLOW: f32 = 1.0e5;
+/// The glowing underside of the deck at the flash's peak, as a frame holds
+/// it (the channel's light diffused through the cloud): a broad source over
+/// the strike.
+const GLOW: f32 = 6.0e3;
 /// How far it lights, and how wide a patch of cloud glows.
 const GLOW_RANGE: f32 = 8000.0;
 const GLOW_RADIUS: f32 = 200.0;

@@ -547,18 +547,8 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   // blended surface lies over the one they were traced for).
   let n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
   let at = ShadeAt(in.world_pos, n, geo_n, v, in.clip.xy, EFFECTS, !oit_pass && (mode & 4u) == 0u, false);
-  // A leaf takes the light around it along its canopy's normal (its
-  // material's foliage, coat.w), but its own face mirrors the sky: a
-  // crown of leaves, each at its own angle, has no grazing rim, and an
-  // inner leaf whose canopy normal lies across the view would otherwise
-  // take the rim's Fresnel sheen of the sky.
-  var facet = n;
-  if (material.coat.w > 0.0) {
-    let face = normalize(cross(dpx, dpy));
-    facet = normalize(mix(n, face * select(-1.0, 1.0, dot(face, v) >= 0.0), clamp(material.coat.w, 0.0, 1.0)));
-  }
-  var around = surface_ambient(s, at, facet);
-  let r_base = normalize(mix(reflect(-v, facet), facet, s.roughness * s.roughness));
+  var around = surface_ambient(s, at, n);
+  let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));
   around.specular *= specular_horizon_occlusion(r_base, geo_n);
   // A leaf lets the light around it through from behind, as it does the
   // sun's (foliage_bsdf.wgsl foliage_transmission): the light arriving on its back
@@ -570,7 +560,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     let behind = ambient_irradiance(ambient_light_from(back, around.gi), back);
     around.diffuse += behind * s.albedo * s.translucency;
   }
-  around = crown_ambient(around, s, clamp(dot(facet, v), 1e-4, 1.0), in.crown.x);
+  around = crown_ambient(around, s, n_dot_v, in.crown.x);
   if (EFFECTS && OG_TOON && material.toon.x > 0.5 && frame.toon.y < 1.0) {
     // Toon ambient (frame.toon.y 0): one flat colour, the light from above
     // and below averaged (MToon's equalised ambient), and the environment's

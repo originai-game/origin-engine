@@ -213,6 +213,9 @@ fn sky_land(d: vec3<f32>, t: f32) -> f32 {
 // so this helper takes no screen derivatives and may be skipped under opaque clouds.
 // Over the horizon the clouds' shafts through the air under them (aerial.wgsl
 // `air_shafts`) are added at `pixel`, the fragment's position.
+// The radiance of the brightest star's pixel: a first-magnitude star's 2·10⁻⁶ lx over a milliradian's pixel,
+// some 2 cd/m² (28 571 cd/m² a unit), times the night's scale (sky_physical.rs NIGHT_SCALE, 100).
+const STAR_RADIANCE: f32 = 7.0e-3;
 fn sky_physical_look(d: vec3<f32>, pixel: vec2<f32>, pixel_angle: f32) -> vec3<f32> {
   let sun = normalize(frame.sky_sun_dir.xyz);
   let h0 = sky_viewer_km();
@@ -285,12 +288,12 @@ fn sky_physical_look(d: vec3<f32>, pixel: vec2<f32>, pixel_angle: f32) -> vec3<f
     // fixed and the eye's threshold rises with the background (Blackwell
     // 1946, "Contrast thresholds of the human eye"). Under a moonless sky
     // all of them show, under a full moon's only the brighter, fewer still
-    // near the moon, none by day and none in the early twilight: the brightest
-    // come out some 250 times brighter than the sky round them (the sun 6° to
-    // 8° under the horizon), all of them at a thousand. `bright` is the star's
-    // magnitude.
-    let seen = smoothstep(250.0, 1000.0, 3.0 * bright / max(luma(sky), 1e-6));
-    color += vec3<f32>(star * frame.sky_bodies.w * seen * 3.0) * smoothstep(0.0, 0.15, up) * (1.0 - moon.a) * star_veil();
+    // near the moon, none by day and none in the early twilight: a star shows
+    // once its pixel is some 20 times the sky round it, all of it at 200 (the
+    // brightest in the nautical twilight, all of them on a moonless night).
+    // `bright` is the star's magnitude.
+    let seen = smoothstep(20.0, 200.0, STAR_RADIANCE * bright / max(luma(sky), 1e-12));
+    color += vec3<f32>(star * frame.sky_bodies.w * seen * STAR_RADIANCE) * smoothstep(0.0, 0.15, up) * (1.0 - moon.a) * star_veil();
   }
   return color + moon.rgb;
 }

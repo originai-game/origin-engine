@@ -47,11 +47,11 @@ impl Renderer {
             trample,
         }: WorldGroundInputs<'_>,
     ) -> WorldGroundOutputs {
-        let terrain_fx = terrain::fx::TerrainFx::new(device);
+        let terrain_vertex_storage = info.caps.contains(Caps::VERTEX_STORAGE);
+        let terrain_fx = terrain::fx::TerrainFx::new(device, terrain_vertex_storage);
         let cover_field = crate::systems::cover::field::CoverField::new(device, vegetation_compute);
         let (device, queue) = (device.clone(), queue.clone());
         let (frame_layout, shadow_layout) = (frame_layout.clone(), shadow_bind_layout.clone());
-        let terrain_vertex_storage = info.caps.contains(Caps::VERTEX_STORAGE);
         let terrain = {
             let (device, queue) = (device.clone(), queue.clone());
             let (frame_layout, shadow_layout) = (frame_layout.clone(), shadow_layout.clone());

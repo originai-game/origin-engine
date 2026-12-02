@@ -15,10 +15,12 @@
 //! **Texels** (cover_field_update.wgsl): each cover's chance there by the
 //! kernel's rules (the same `cover_chance` the copies and blades grow by,
 //! read from the terrain's tiles at the pyramid level matching the
-//! texel), times how much of the ground or the sky its growth covers; from
-//! those the premultiplied mean colours of the ground's cover and of the
-//! canopy (each through the year), the canopy's height, how damp the
-//! ground is and how dry its cover, and the ground's height.
+//! texel, its clearings and waters), thinned by its density map, times
+//! how much of the ground or the sky its growth hides
+//! ([`super::field_inputs`]); from those the premultiplied mean colours
+//! of the ground's cover and of the canopy (each through the year), the
+//! canopy's height and its crowns' shape, how damp the ground is and how
+//! dry its cover, and from how far each stands in for its copies.
 //!
 //! **Storage.** One `rgba32uint` texel a level, its values as bytes (the
 //! colours' square roots), read-only storage to the readers and filtered
@@ -30,12 +32,19 @@
 //! [`reader_layout_entries`], [`reader_wgsl`]); without compute, or with
 //! nothing growing, the field holds no level and `cover_at` answers 0.
 //!
-//! **The far canopy** (`cover_canopy_far`): past the distance the trees'
-//! copies hand over at ([`FieldCover::handoff`]), the ground's surface
-//! takes the canopy's colour and light, one continuous canopy to the
-//! horizon in place of the copies.
+//! **The far canopy** (`cover_canopy_far`): past the distance a tree
+//! cover's copies end ([`FieldCover::handoff`], the copies' own reach),
+//! the ground's surface takes the canopy's colour and light, and where
+//! the vertex stage reads storage, its height: one continuous canopy to
+//! the horizon in place of the copies, faded in over the band they fade
+//! out over.
+//!
+//! [`FieldCover::handoff`]: super::field_inputs::FieldCover::handoff
 
-use super::field_inputs::{CoverGpu, FieldCover, MAX_COVERS, NO_AREA, covers_of};
+use super::field_inputs::{
+    CoverGpu, FieldCover, MAX_COVERS, MAX_DENSITY_MAPS, NO_AREA, Reach, covers_of,
+};
+use super::field_mesh::MeshLooks;
 use super::ground::ground_of;
 use crate::ground::{GroundDraw, GroundGpu};
 use glam::{Mat4, Vec3};
@@ -65,8 +74,9 @@ pub(crate) struct FieldSize {
 
 impl FieldSize {
     /// The field `quality` draws ([`VegetationBudget`]'s levels and side),
-    /// from 1 m texels, each level 8 times coarser (at 256²: windows of
-    /// 256 m, 2 km and 16 km).
+    /// from 1 m texels, each level 4 times coarser (at 256²: windows of
+    /// 256 m, 1 km, 4 km and 16 km), so a wood's outline holds a few
+    /// texels a kilometre out.
     ///
     /// [`VegetationBudget`]: super::budget::VegetationBudget
     pub(crate) fn of(quality: &crate::RenderQuality) -> FieldSize {
@@ -75,7 +85,7 @@ impl FieldSize {
             levels: b.field_levels.min(MAX_LEVELS as u32),
             side: b.field_size.max(1),
             finest: 1.0,
-            ratio: 8.0,
+            ratio: 4.0,
         }
     }
 
@@ -88,7 +98,7 @@ impl FieldSize {
         levels: 0,
         side: 1,
         finest: 1.0,
-        ratio: 8.0,
+        ratio: 4.0,
     };
 }
 
@@ -122,7 +132,10 @@ struct Update {
     pipeline: Option<crate::deferred::Deferred<wgpu::ComputePipeline>>,
     uniforms: wgpu::Buffer,
     slots: u64,
-    density: wgpu::TextureView,
+    /// What a job binds in place of a density map it does not read, and
+    /// how the maps are read.
+    blank: wgpu::TextureView,
+    sampler: wgpu::Sampler,
     /// Per drawn terrain, its job, covers and their group.
     jobs: Vec<Job>,
 }
@@ -138,8 +151,12 @@ struct Planned {
 struct Job {
     job: wgpu::Buffer,
     covers: wgpu::Buffer,
-    group: wgpu::BindGroup,
+    /// Its group and the density maps it binds.
+    group: Option<(Maps, wgpu::BindGroup)>,
 }
+
+/// A job's density maps, a texture and its revision each.
+type Maps = [Option<(crate::TextureHandle, u64)>; MAX_DENSITY_MAPS];
 
 /// A frame's update: per dispatch, the terrain draw it reads, its job and
 /// its uniform's offset.
@@ -158,6 +175,7 @@ pub(crate) struct CoverField {
     band: u32,
     inputs: u64,
     update: Option<Update>,
+    looks: MeshLooks,
 }
 
 /// The field's texels: a layer a level.
@@ -221,8 +239,14 @@ pub(crate) fn reader_layout_entries(
 pub(crate) fn reader_wgsl(group: u32, first: u32) -> String {
     format!(
         "const COVER_TALLEST: f32 = {TALLEST:?};\n\
+         const COVER_REACH_NEAR: f32 = {:?};\n\
+         const COVER_REACH_OCTAVES: f32 = {:?};\n\
+         const COVER_FADE: f32 = {:?};\n\
          @group({group}) @binding({first}) var<uniform> cover_view: CoverFieldView;\n\
          @group({group}) @binding({}) var cover_field: texture_storage_2d_array<rgba32uint, read>;\n{}",
+        super::field_inputs::REACH_NEAR,
+        super::field_inputs::REACH_OCTAVES,
+        super::place::FADE,
         first + 1,
         wgsl!("cover_field.wgsl"),
     )
@@ -266,6 +290,7 @@ impl CoverField {
             band: 0,
             inputs: 0,
             update: None,
+            looks: MeshLooks::default(),
         };
         if compute {
             field.update = Some(Update::new(device, &field));
@@ -316,10 +341,10 @@ impl CoverField {
 
     /// Plans this frame's update over the drawn terrains `draws`, the
     /// camera at `eye` (the frame's coordinates) with `focal` pixels per
-    /// unit of tangent. `crown(mesh)`: a mesh's crown radius and top when
-    /// it is a tree's.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prepare(
+    /// unit of tangent. `textures(t)`: texture `t`'s view and revision
+    /// once uploaded (the covers' density maps).
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    pub(crate) fn prepare<'t>(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -328,7 +353,7 @@ impl CoverField {
         focal: f32,
         ground: &dyn GroundGpu,
         draws: &[impl GroundDraw],
-        crown: &dyn Fn(crate::MeshHandle) -> Option<(f32, f32)>,
+        textures: &dyn Fn(crate::TextureHandle) -> Option<(&'t wgpu::TextureView, u64)>,
     ) -> CoverFieldFrame {
         let want = self.size;
         let mut view = ViewGpu::default();
@@ -344,6 +369,7 @@ impl CoverField {
             crate::traffic::write_buffer(queue, &self.view, 0, bytemuck::bytes_of(&view));
             return frame;
         }
+        self.looks.keep(scene);
         // Each drawn terrain's covers as the kernel's job and the field's table.
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         let mut jobs: Vec<Option<Planned>> = Vec::new();
@@ -354,30 +380,66 @@ impl CoverField {
                 jobs.push(None);
                 continue;
             };
-            let covers: Vec<FieldCover> = covers_of(scene, d.terrain(), focal, crown);
-            for c in &covers {
-                view.info[3] = view.info[3].min(c.handoff);
+            let covers: Vec<FieldCover> = covers_of(scene, d.terrain(), focal, &mut self.looks);
+            for c in covers.iter().filter(|c| c.reach == Reach::Canopy) {
+                view.info[3] = view.info[3].min(c.handoff * (1.0 - super::place::FADE));
             }
-            let cg = ground_of(&layout, &t.layers);
+            let mut cg = ground_of(&layout, &t.layers);
+            // What keeps every cover out (cover/clear.rs): the terrain's
+            // clearings and water, as the copies and the blades read them.
+            let clear = super::clear::of(scene, t.transform, layout.size, layout.cell());
+            cg.ground.clearings = clear.clearings.clone();
+            cg.ground.water = clear.water.clone();
             let rules: Vec<_> = covers.iter().map(|c| c.rule.clone()).collect();
             let Ok(job) = og_cover::gpu::job(&cg.ground, &rules, &cg.rasters, NO_AREA, NO_AREA)
             else {
                 jobs.push(None);
                 continue;
             };
+            // The covers' density maps the job binds (the first ones
+            // uploaded), and each cover's own.
+            let mut maps: Maps = [None; MAX_DENSITY_MAPS];
+            let mut views: [Option<&wgpu::TextureView>; MAX_DENSITY_MAPS] =
+                [None; MAX_DENSITY_MAPS];
             let mut table = [CoverGpu::default(); MAX_COVERS];
             for (n, c) in covers.iter().enumerate() {
+                let map = c.density_map.and_then(|h| {
+                    let (view, revision) = textures(h)?;
+                    let at = maps
+                        .iter()
+                        .position(|m| m.is_some_and(|(o, _)| o == h))
+                        .or_else(|| maps.iter().position(Option::is_none))?;
+                    maps[at] = Some((h, revision));
+                    views[at] = Some(view);
+                    Some(at)
+                });
                 let k = job.order.iter().position(|o| *o == n).unwrap_or(n);
-                table[n] = c.gpu(k);
+                table[n] = c.gpu(k, map);
             }
-            format!("{covers:?}{:?}", t.transform).hash(&mut hasher);
+            format!("{covers:?}{:?}{maps:?}", t.transform).hash(&mut hasher);
+            let job_bytes = job.bytes();
+            job_bytes.hash(&mut hasher);
             if update.jobs.len() <= i {
-                update
-                    .jobs
-                    .push(Job::new(device, &update.job_layout, &update.density));
+                update.jobs.push(Job::new(device));
             }
-            let j = &update.jobs[i];
-            crate::traffic::write_buffer(queue, &j.job, 0, bytemuck::bytes_of(&job.gpu));
+            let j = &mut update.jobs[i];
+            // The job's header and the words it carries: a longer one
+            // takes a larger buffer, and a group over it.
+            if j.job.size() < job_bytes.len() as u64 {
+                j.job = Job::job_buffer(device, (job_bytes.len() as u64).next_power_of_two());
+                j.group = None;
+            }
+            if j.group.as_ref().is_none_or(|(m, _)| *m != maps) {
+                let group = j.group_with(
+                    device,
+                    &update.job_layout,
+                    &views,
+                    &update.blank,
+                    &update.sampler,
+                );
+                j.group = Some((maps, group));
+            }
+            crate::traffic::write_buffer(queue, &j.job, 0, &job_bytes);
             crate::traffic::write_buffer(queue, &j.covers, 0, bytemuck::cast_slice(&table));
             let quads = glam::Vec2::new((layout.columns - 1) as f32, (layout.rows - 1) as f32);
             jobs.push(Some(Planned {
@@ -485,9 +547,12 @@ impl CoverField {
         });
         pass.set_pipeline(pipeline);
         for &(draw, job, offset) in &frame.dispatches {
+            let Some((_, group)) = &u.jobs[job].group else {
+                continue;
+            };
             pass.set_bind_group(0, &u.out_group, &[offset]);
             pass.set_bind_group(1, draws[draw].group(), &[0]);
-            pass.set_bind_group(2, &u.jobs[job].group, &[]);
+            pass.set_bind_group(2, group, &[]);
             pass.dispatch_workgroups(frame.groups, frame.groups, 1);
         }
     }
@@ -543,19 +608,26 @@ impl Update {
                     },
                 ),
                 entry(
-                    2,
+                    2 + MAX_DENSITY_MAPS as u32,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
+            ]
+            .into_iter()
+            .chain((0..MAX_DENSITY_MAPS as u32).map(|m| {
+                entry(
+                    2 + m,
                     wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false,
                     },
-                ),
-            ],
+                )
+            }))
+            .collect::<Vec<_>>(),
         });
-        // No cover reads a density map in the field yet: one empty layer.
-        let density = device
+        let blank = device
             .create_texture(&wgpu::TextureDescriptor {
-                label: Some("cover field density"),
+                label: Some("cover field density (none)"),
                 size: wgpu::Extent3d {
                     width: 1,
                     height: 1,
@@ -567,12 +639,16 @@ impl Update {
                 format: wgpu::TextureFormat::R8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
-                texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
+                texture_binding_view_dimension: None,
             })
-            .create_view(&wgpu::TextureViewDescriptor {
-                dimension: Some(wgpu::TextureViewDimension::D2Array),
-                ..Default::default()
-            });
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("cover field density"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
         let uniforms = Self::uniforms(device, 16);
         let out_group = Self::out_group_with(device, &out_layout, &uniforms, &field.texels);
         Update {
@@ -582,7 +658,8 @@ impl Update {
             pipeline: None,
             uniforms,
             slots: 16,
-            density,
+            blank,
+            sampler,
             jobs: Vec::new(),
         }
     }
@@ -674,11 +751,7 @@ impl Update {
 }
 
 impl Job {
-    fn new(
-        device: &wgpu::Device,
-        layout: &wgpu::BindGroupLayout,
-        density: &wgpu::TextureView,
-    ) -> Job {
+    fn new(device: &wgpu::Device) -> Job {
         let make = |label, size: u64, usage| {
             crate::traffic::create_buffer(
                 device,
@@ -690,34 +763,63 @@ impl Job {
                 },
             )
         };
-        let job = make(
-            "cover field job",
-            std::mem::size_of::<og_cover::gpu::JobGpu>() as u64,
-            wgpu::BufferUsages::STORAGE,
-        );
-        let covers = make(
-            "cover field covers",
-            (MAX_COVERS * std::mem::size_of::<CoverGpu>()) as u64,
-            wgpu::BufferUsages::UNIFORM,
-        );
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        Job {
+            job: Job::job_buffer(device, og_cover::gpu::JOB_MIN_BYTES),
+            covers: make(
+                "cover field covers",
+                (MAX_COVERS * std::mem::size_of::<CoverGpu>()) as u64,
+                wgpu::BufferUsages::UNIFORM,
+            ),
+            group: None,
+        }
+    }
+
+    /// A buffer of `size` bytes for the kernel's job (og-cover `Job::bytes`).
+    fn job_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+        crate::traffic::create_buffer(
+            device,
+            &wgpu::BufferDescriptor {
+                label: Some("cover field job"),
+                size,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        )
+    }
+
+    /// Its group over `maps` (`blank` where a slot holds none).
+    fn group_with(
+        &self,
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        maps: &[Option<&wgpu::TextureView>; MAX_DENSITY_MAPS],
+        blank: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+    ) -> wgpu::BindGroup {
+        let mut entries = vec![
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: self.job.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: self.covers.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2 + MAX_DENSITY_MAPS as u32,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ];
+        for (m, view) in maps.iter().enumerate() {
+            entries.push(wgpu::BindGroupEntry {
+                binding: 2 + m as u32,
+                resource: wgpu::BindingResource::TextureView(view.unwrap_or(blank)),
+            });
+        }
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cover field job"),
             layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: job.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: covers.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(density),
-                },
-            ],
-        });
-        Job { job, covers, group }
+            entries: &entries,
+        })
     }
 }

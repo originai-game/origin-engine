@@ -12,12 +12,10 @@
 
 use crate::scatter::TerrainScatter;
 use crate::scatter_cull::{COPY_BYTES, MAX_CHUNK_COPIES};
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Mat4, Vec2};
 use og_cover::fixed::UNITS;
 use og_cover::gpu::{Job, MAX_RULES, PASS_DARTS, PASS_EMIT, PASS_RESOLVE, WORKGROUP};
 use og_cover::grid::Area;
-use og_cover::raster::height_of;
-use og_cover::rules::{Box, MAX_BOXES};
 
 /// Where a placed chunk's draws start in its buffer, past its copies
 /// (cover_place.wgsl `COVER_TAIL`): an indexed indirect draw, then a plain
@@ -28,13 +26,10 @@ pub(crate) const CHUNK_BYTES: u64 = TAIL + 48;
 /// Cells per chunk side, in its own rule's grid: one copy at most a cell,
 /// so a chunk holds at most [`MAX_CHUNK_COPIES`].
 pub(crate) const CHUNK_CELLS: u32 = 32;
-/// The most water surfaces and clearings a job reads (og-cover's boxes).
-pub(crate) const MAX_WATERS: usize = 8;
-pub(crate) const MAX_CLEARINGS: usize = MAX_BOXES;
 /// A step's slot in the step buffer (a dynamic offset's alignment).
 const STEP_SLOT: u64 = 256;
-/// A job's slot in the job buffer.
-const JOB_SLOT: u64 = (std::mem::size_of::<og_cover::gpu::JobGpu>() as u64).next_multiple_of(256);
+/// The fewest bytes a job's binding holds: its header and a carried word.
+const JOB_HEAD: u64 = og_cover::gpu::JOB_MIN_BYTES;
 
 /// `CoverChunk` in cover_place.wgsl.
 #[repr(C)]
@@ -57,72 +52,38 @@ pub(crate) struct PlaceInput<'a> {
     /// The chunk's rectangle in the terrain's space (metres).
     pub lo: Vec2,
     pub hi: Vec2,
-    /// The waters (the terrain's space to each surface's, its local y 0,
-    /// and their half extents) and the clearings (the terrain's space to
-    /// each box's, and their half extents).
-    pub waters: &'a [(Mat4, Vec2)],
-    pub clearings: &'a [(Mat4, Vec3)],
+    /// The terrain's water and clearings (`cover/clear.rs`).
+    pub clear: &'a super::clear::Clear,
     pub index_count: u32,
 }
 
 /// A chunk's job, ready to record.
 pub(crate) struct Plan {
-    job: Job,
+    pub(crate) job: Job,
     chunk: ChunkGpu,
     /// The rectangle of the terrain's space whose ground it reads.
     pub reads: (Vec2, Vec2),
 }
 
-/// A box of the terrain's space (`to_box` maps it to the box's frame,
-/// centred at its origin) as the kernel's.
-pub(crate) fn box_of(to_box: Mat4, half: Vec3, size: Vec2) -> Box {
-    let from = to_box.inverse();
-    let centre = from.transform_point3(Vec3::ZERO);
-    let axis = from.transform_vector3(Vec3::X);
-    let along = Vec2::new(axis.x, axis.z);
-    let turn = along.normalize_or(Vec2::X);
-    let scale = Vec3::new(
-        along.length(),
-        from.transform_vector3(Vec3::Y).length(),
-        from.transform_vector3(Vec3::Z).length(),
-    );
-    let [x, z] = super::ground::units(Vec2::new(centre.x, centre.z), size);
-    let units = |v: f32| (v * UNITS as f32).clamp(0.0, (1 << 30) as f32) as i32;
-    Box {
-        centre: [x, height_of(centre.y), z],
-        turn: [(turn.x * 32767.0) as i32, (turn.y * 32767.0) as i32],
-        half: [
-            units(half.x * scale.x),
-            height_of((half.y * scale.y).min(1e6)),
-            units(half.z * scale.z),
-        ],
-    }
-}
-
-/// Plans `input`'s job (`None`: its chain is longer than a job holds).
+/// Plans `input`'s job (`None`: its chain is longer than a job holds). Its
+/// ground holds only the clearings and the water's texels its area
+/// reaches, which decide it as the whole terrain's do.
 pub(crate) fn plan(input: &PlaceInput) -> Option<Plan> {
     if input.chain.is_empty() || input.chain.len() > MAX_RULES {
         return None;
     }
     let rules: Vec<og_cover::rules::Rule> = input.chain.iter().map(|s| s.rule()).collect();
-    let mut ground = input.ground.ground.clone();
-    ground.waters = input
-        .waters
-        .iter()
-        .take(MAX_WATERS)
-        .map(|&(m, half)| box_of(m, Vec3::new(half.x, 0.0, half.y), input.size))
-        .collect();
-    ground.clearings = input
-        .clearings
-        .iter()
-        .take(MAX_CLEARINGS)
-        .map(|&(m, half)| box_of(m, half, input.size))
-        .collect();
     let lo = super::ground::units(input.lo, input.size);
     let hi = super::ground::units(input.hi, input.size);
     let own = Area { lo, hi };
     let reach = og_cover::grid::reach(&rules) as i32 + 1;
     let area = own.grown(reach);
+    let ground = og_cover::rules::Ground {
+        clearings: input.clear.clearings.clone(),
+        water: input.clear.water.clone(),
+        ..input.ground.ground.clone()
+    }
+    .crop(area);
     let job = og_cover::gpu::job(&ground, &rules, &input.ground.rasters, area, own).ok()?;
     let k = job.order.iter().position(|&i| i == rules.len() - 1)?;
     let cells = job.grids[k].cells() as u32;
@@ -144,6 +105,7 @@ pub(crate) fn plan(input: &PlaceInput) -> Option<Plan> {
 /// A job recorded this frame.
 struct Pending {
     terrain_draw: usize,
+    /// Its job's offset in the job buffer.
     job: u32,
     first_step: u32,
     steps: Vec<og_cover::gpu::Step>,
@@ -160,6 +122,8 @@ pub(crate) struct CoverPlace {
     pipelines: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 4]>>,
     jobs: wgpu::Buffer,
     job_cap: u64,
+    /// The largest job this frame (its binding's size).
+    job_size: u64,
     steps: wgpu::Buffer,
     step_cap: u64,
     /// The cells, darts and copies of the largest job this frame.
@@ -209,9 +173,7 @@ impl CoverPlace {
                     wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Storage { read_only: true },
                         has_dynamic_offset: true,
-                        min_binding_size: wgpu::BufferSize::new(std::mem::size_of::<
-                            og_cover::gpu::JobGpu,
-                        >() as u64),
+                        min_binding_size: wgpu::BufferSize::new(JOB_HEAD),
                     },
                 ),
                 entry(1, storage(false, false)),
@@ -242,8 +204,9 @@ impl CoverPlace {
             ],
         });
         CoverPlace {
-            jobs: buffer(device, "cover place jobs", JOB_SLOT * 4, storage_usage()),
-            job_cap: 4,
+            jobs: buffer(device, "cover place jobs", JOB_HEAD * 4, storage_usage()),
+            job_cap: JOB_HEAD * 4,
+            job_size: JOB_HEAD,
             steps: buffer(device, "cover place steps", STEP_SLOT * 64, uniform_usage()),
             step_cap: 64,
             scratch: scratch(device, 1024),
@@ -260,6 +223,7 @@ impl CoverPlace {
     /// Starts a frame's jobs.
     pub(crate) fn begin(&mut self) {
         self.pending.clear();
+        self.job_size = JOB_HEAD;
         self.frame_jobs.clear();
         self.frame_steps.clear();
     }
@@ -291,11 +255,13 @@ impl CoverPlace {
         buffer: &wgpu::Buffer,
         offset: u64,
     ) {
-        let job = (self.frame_jobs.len() as u64 / JOB_SLOT) as u32;
-        let at = self.frame_jobs.len();
-        self.frame_jobs.resize(at + JOB_SLOT as usize, 0);
-        let bytes = bytemuck::bytes_of(&plan.job.gpu);
-        self.frame_jobs[at..at + bytes.len()].copy_from_slice(bytes);
+        let job = self.frame_jobs.len() as u32;
+        let bytes = plan.job.bytes();
+        self.job_size = self.job_size.max(bytes.len() as u64);
+        self.frame_jobs.extend_from_slice(&bytes);
+        // The next job's offset aligned for storage's dynamic offsets.
+        let next = self.frame_jobs.len().next_multiple_of(256);
+        self.frame_jobs.resize(next, 0);
         let steps = plan.job.steps();
         let first_step = (self.frame_steps.len() as u64 / STEP_SLOT) as u32;
         for s in &steps {
@@ -388,15 +354,19 @@ impl CoverPlace {
         if self.pending.is_empty() {
             return;
         }
-        let jobs = self.frame_jobs.len() as u64 / JOB_SLOT;
-        if self.job_cap < jobs {
-            self.job_cap = jobs.next_power_of_two();
-            self.jobs = buffer(
-                device,
-                "cover place jobs",
-                JOB_SLOT * self.job_cap,
-                storage_usage(),
-            );
+        // The last job's binding reads its largest size from its offset.
+        let bytes = (self.frame_jobs.len() as u64).max(
+            self.pending
+                .iter()
+                .map(|p| u64::from(p.job))
+                .max()
+                .unwrap_or(0)
+                + self.job_size,
+        );
+        self.frame_jobs.resize(bytes as usize, 0);
+        if self.job_cap < bytes {
+            self.job_cap = bytes.next_power_of_two();
+            self.jobs = buffer(device, "cover place jobs", self.job_cap, storage_usage());
         }
         let steps = self.frame_steps.len() as u64 / STEP_SLOT;
         if self.step_cap < steps {
@@ -444,9 +414,7 @@ impl CoverPlace {
                     resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                         buffer: &self.jobs,
                         offset: 0,
-                        size: wgpu::BufferSize::new(
-                            std::mem::size_of::<og_cover::gpu::JobGpu>() as u64
-                        ),
+                        size: wgpu::BufferSize::new(self.job_size),
                     }),
                 },
                 wgpu::BindGroupEntry {
@@ -480,7 +448,7 @@ impl CoverPlace {
                 label: Some("cover place"),
                 timestamp_writes: None,
             });
-            let job = (u64::from(p.job) * JOB_SLOT) as u32;
+            let job = p.job;
             pass.set_bind_group(1, td.group(), &[0]);
             pass.set_bind_group(2, &p.chunk, &[]);
             for (i, s) in p.steps.iter().enumerate() {

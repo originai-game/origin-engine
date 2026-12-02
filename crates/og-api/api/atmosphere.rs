@@ -313,7 +313,7 @@ pub struct Clouds {
     #[og::unit(ratio)]
     #[og::tunable]
     pub detail: f32,
-    /// How dark their shadows fall on the world, drifting with the clouds: 1 the shadows they cast, 0 none (the sun a little dimmer everywhere instead). They fall where the sun casts shadows, as dark as the cloud over them is thick, on a sun that dims as the cover closes into an overcast.
+    /// How dark their shadows fall on the world, drifting with the clouds: 1 the shadows they cast, 0 none (the sun a little dimmer everywhere instead). They fall where the sun casts shadows, as dark as the cloud over them is thick, on a sun that dims as the cover closes into an overcast. Under og.Sky they fall on the air too: the air in their shadows is dark and the air in their gaps lit, shafts fanning from the sun (RenderSettings.skyQuality).
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(1)]

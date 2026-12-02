@@ -91,7 +91,7 @@ pub(crate) fn ground_of(layout: &TerrainLayout, layers: &[TerrainLayer]) -> Cove
         hole: layout.holes.then_some(HOLE),
         layers: Vec::with_capacity(layers.len()),
         clearings: Vec::new(),
-        waters: Vec::new(),
+        water: og_cover::rules::Water::default(),
     };
     for (i, l) in layers.iter().enumerate() {
         let id = match map {

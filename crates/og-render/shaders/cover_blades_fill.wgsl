@@ -124,26 +124,36 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
   // Where the field grows: the placement kernel's chance at the point
   // (og-cover rules.wgsl `cover_chance`: holes, clearings, water, the
   // layers' lead with its edge), in the cover frame (cover/ground.rs: the
-  // terrain's space from its corner, in 1/256 m).
+  // terrain's space from its corner, in 1/256 m). A clump's blades read
+  // its edge alike (the spread drawn from the clump's own hash).
+  let clump_hash = pcg(bitcast<u32>(clump.x) ^ (bitcast<u32>(clump.y) * 0x9e3779b9u) ^ seed_bits);
   let at = vec2<i32>(floor(rel * 256.0));
-  let chance = cover_chance(0u, at.x, at.y, cell_hash ^ point);
+  let chance = cover_chance(0u, at.x, at.y, clump_hash);
   if (chance.x == 0u) { return none; }
+  // Across the edge the field thins by clumps, not blades: a clump grows
+  // where its own draw is under the edge there, with all its blades, so
+  // the meadow frays into tufts and bare ground instead of a lawn that
+  // stays opaque until it stops.
+  let edge = f32(chance.y) / 65536.0;
+  if (hash_to_unit(clump_hash) >= edge) { return none; }
   let samples = rel / terrain_cell();
   let height = terrain_height_zigzag(samples);
   let uv = rel / terrain.extent.xy;
   var painted = 1.0;
   if (fill.maps.y > 0.5) { painted = textureSampleLevel(grass_density_map, grass_map_sampler, uv, 0.0).r; }
-  // The share of the tile's points its spot keeps.
-  let keep = clamp(fill.field.y * f32(chance.x) / 65536.0 * painted / fill.field.x, 0.0, 1.0);
+  // The share of the tile's points its spot keeps: the rule's density
+  // past its edge (the chance over the edge) and the density map's.
+  let density = f32(chance.x) / f32(chance.y);
+  let keep = clamp(fill.field.y * density * painted / fill.field.x, 0.0, 1.0);
   if (rank >= keep) { return none; }
-  // Blades shorten towards the field's edge, so it fades into the ground.
-  let edge = f32(chance.y) / 65536.0;
 
   let seed = wind_hash2(cell_hash, point);
   // Each clump grows one kind of blade.
   let kind = grass_kind(fract(clump.x * 5.0 + clump.y * 11.0 + 0.37), uv);
   let k = fill.kinds[kind];
-  var scaled = k.x * mix(0.55, 1.0, edge);
+  // Blades shorten towards the edge to the rule's edge scale, so the
+  // fringe is short grass (og-cover copy.wgsl `cover_edge_scale`).
+  var scaled = k.x * cover_edge_scale(0u, chance.y);
   if (fill.maps.z > 0.5) { scaled *= textureSampleLevel(grass_height_map, grass_map_sampler, uv, 0.0).r; }
   // Blades of a clump share most of their height.
   let tall = scaled * (1.0 - fill.shape.y * mix(hash_to_unit(pcg(seed ^ 0x68u)), clump.y, 0.6));

@@ -25,7 +25,7 @@ fn agx_contrast(x: vec3<f32>) -> vec3<f32> {
 // them a film's contrast and colour while highlights still go to white
 // without the hue skews of ACES. Middle grey comes out at 0.124 (0.213 in
 // the base look; ACES's 0.267), which the meter's key is calibrated to
-// (fullscreen.wgsl KEY_SCALE).
+// (fullscreen.wgsl `metered_key`).
 fn agx_punchy(c: vec3<f32>) -> vec3<f32> {
   let p = pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.35));
   let l = dot(p, vec3<f32>(0.2126, 0.7152, 0.0722));

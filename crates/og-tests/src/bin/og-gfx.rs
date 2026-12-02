@@ -41,12 +41,20 @@
 //! `OG_GFX_PIPELINE_CACHE=DIR` keeps compiled pipelines in DIR across runs
 //! where the backend can (Vulkan; `RenderInfo::pipeline_cache`).
 //! `OG_GFX_PASSES=1` adds, with `--frames`, each render-graph pass's GPU
-//! milliseconds a frame, largest first.
+//! milliseconds a frame, largest first, over `--frames` more frames: its
+//! time alone on the GPU (`GpuPass::ms`), after the frame's `span=` (its
+//! first timestamp to its last), the part of it with two or more passes
+//! in flight (`overlapped=`, which no pass is charged) and with none
+//! (`idle=`). Where passes overlap (Apple GPUs start an encoder as soon
+//! as it is encoded), the passes alone sum to far less than the span.
 //! `OG_GFX_SERIAL=1` waits for the GPU after every timed frame and reports
 //! the mean wait as `gpu=`: the GPU's time per frame (its work starts at
 //! the frame's submit), which a frame time overlapped with the next
 //! frame's CPU work hides when the CPU is the slower side (the dev build).
-//! An upper bound: the GPU idles between frames and may clock down.
+//! An upper bound: the GPU idles between frames and may clock down. With
+//! `OG_GFX_PASSES`, the passes' frames also run each pass alone
+//! (`Renderer::set_gpu_serial`): each pass's time is then its cost in
+//! isolation, and they sum to about the frame's GPU time.
 //! `gpu_low=` is the lowest quarter's frame: what is left of the GPU's
 //! time with another process drawing on the same GPU.
 //! `OG_GFX_MOVE=turn|walk` moves the camera over the timed frames: `turn`
@@ -294,8 +302,9 @@ fn move_camera(
 }
 
 /// The GPU milliseconds a frame of each render-graph pass, largest first,
-/// over `frames` more frames (`OG_GFX_PASSES`); empty where the device has
-/// no timestamp queries.
+/// over `frames` more frames (`OG_GFX_PASSES`), after the frames' mean
+/// span, overlapped and idle time; each pass alone under `OG_GFX_SERIAL`.
+/// Empty where the device has no timestamp queries.
 fn gpu_passes(
     renderer: &mut Renderer,
     built: &mut GfxScene,
@@ -305,6 +314,10 @@ fn gpu_passes(
     renderer.set_clock(Some(|| {
         START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
     }));
+    let serial = std::env::var_os("OG_GFX_SERIAL").is_some();
+    if serial {
+        Renderer::set_gpu_serial(1);
+    }
     let first = built.frames.max(1) + frames;
     let still = built.scene.frame.camera;
     for f in 0..frames {
@@ -318,6 +331,9 @@ fn gpu_passes(
     }
     built.scene.frame.camera = still;
     let timed = renderer.gpu_timings(true);
+    if serial {
+        Renderer::set_gpu_serial(0);
+    }
     renderer.set_clock(None);
     let mut total = std::collections::BTreeMap::<String, f64>::new();
     for pass in timed.iter().flat_map(|f| &f.passes) {
@@ -327,14 +343,21 @@ fn gpu_passes(
     }
     let mut rows: Vec<_> = total.into_iter().collect();
     rows.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mean = |ms: f64| ms / timed.len().max(1) as f64;
     let mut line = String::new();
     for (name, ms) in rows {
-        let _ = write!(line, " {name}={:.3}", ms / timed.len().max(1) as f64);
+        let _ = write!(line, " {name}={:.3}", mean(ms));
     }
     Ok(if line.is_empty() {
         line
     } else {
-        format!(" passes:{line}")
+        format!(
+            " passes{}: span={:.3} overlapped={:.3} idle={:.3}{line}",
+            if serial { " (serial)" } else { "" },
+            mean(timed.iter().map(og_render::GpuFrame::ms).sum()),
+            mean(timed.iter().map(og_render::GpuFrame::overlapped_ms).sum()),
+            mean(timed.iter().map(|f| f.idle).sum()),
+        )
     })
 }
 

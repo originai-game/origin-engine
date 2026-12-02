@@ -120,12 +120,7 @@ fn vs_meshlet(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) 
     o.clip = vec4<f32>(0.0);
     return o;
   }
-  var v = p.v;
-  if (p.region != 0u) {
-    let f = meshlet_rows(p.region, p.index);
-    v.normal = foliage_normal(v.normal, f[2].xyz, f[0].xyz, material.coat.w);
-  }
-  var o = lit_vertex(p.model, v);
+  var o = lit_vertex(p.model, p.v);
   o.look = p.look;
   if (p.region != 0u) {
     o.season = meshlet_leaf_color(meshlet_foliage[p.region + 1u], meshlet_foliage[p.region + 2u], p.leaf);
@@ -311,9 +306,6 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
   var affine = vec2<f32>(0.0);
   var daff_x = vec2<f32>(0.0);
   var daff_y = vec2<f32>(0.0);
-  var dome = vec3<f32>(0.0);
-  var ddome_x = vec3<f32>(0.0);
-  var ddome_y = vec3<f32>(0.0);
   var season = vec4<f32>(0.0);
   var crown = vec2<f32>(0.0);
   let sun = meshlet_model_dir(model, frame.light_dir.xyz);
@@ -341,10 +333,6 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
     tangent += meshlet_foliage[vi * 4u + 3u] * b[j];
     if (c.w != 0u) {
       let fr = meshlet_rows(c.w, locals[j]);
-      let domed = foliage_normal(vn, fr[2].xyz, fr[0].xyz, 1.0);
-      dome += domed * b[j];
-      ddome_x += domed * dbx;
-      ddome_y += domed * dby;
       season += meshlet_leaf_color(meshlet_foliage[c.w + 1u], meshlet_foliage[c.w + 2u], vis_leaf(locals[j], c.w, model)) * b[j];
       let axis = meshlet_crown_axis(vn, fr[2], fr[0], meshlet_foliage[c.w]);
       crown += meshlet_crown(at[j], axis, sun, fr[0], meshlet_foliage[c.w + 3u]) * b[j];
@@ -353,17 +341,10 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
 
   let world = (model * vec4<f32>(position, 1.0)).xyz;
   // The fragment's normal and the same at the next pixel right and down
-  // (the analytic derivatives specular_aa takes), a leaf's turned towards
-  // its crown's dome at both.
-  var n = world_normal(model, normal);
-  var n_rx = world_normal(model, normal + dnorm_x);
-  var n_ry = world_normal(model, normal + dnorm_y);
-  if (c.w != 0u && material.coat.w > 0.0) {
-    let k = clamp(material.coat.w, 0.0, 1.0);
-    n = normalize(mix(n, world_normal(model, dome), k));
-    n_rx = normalize(mix(n_rx, world_normal(model, dome + ddome_x), k));
-    n_ry = normalize(mix(n_ry, world_normal(model, dome + ddome_y), k));
-  }
+  // (the analytic derivatives specular_aa takes).
+  let n = world_normal(model, normal);
+  let n_rx = world_normal(model, normal + dnorm_x);
+  let n_ry = world_normal(model, normal + dnorm_y);
   let m3 = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz);
   let hand = select(-1.0, 1.0, determinant(m3) >= 0.0);
   let tw = (model * vec4<f32>(tangent.xyz, 0.0)).xyz;

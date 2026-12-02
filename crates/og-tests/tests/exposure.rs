@@ -27,8 +27,8 @@ fn scene(brightness: f32) -> RenderScene {
 }
 
 /// The scene is 16x bright before tick 30, then dim: the view darkens by
-/// 4 EV, and the exposure it meters to rises by about 2 (the bright view's
-/// key is the higher: fullscreen.wgsl `metered_key`).
+/// 4 EV, and the exposure it meters to rises by about 3 (the key falls
+/// with the light in the dark: fullscreen.wgsl `metered_key`).
 fn brightness_at(tick: u64) -> f32 {
     if tick < 30 { 16.0 } else { 1.0 }
 }
@@ -114,7 +114,7 @@ fn adaptation_converges_identically_and_survives_a_restore() {
         "tick 120: {mid:.1}"
     );
 
-    // About 2 EV at 1 EV/s, the last 1.5 eased in (a time constant of
+    // About 3 EV at 1 EV/s, the last 1.5 eased in (a time constant of
     // 1.5 s): settled within ten seconds, on the metered exposure.
     let late_a = run(&mut a, &mut sa, 121, 630);
     let late_b = run(&mut b, &mut sb, 121, 630);

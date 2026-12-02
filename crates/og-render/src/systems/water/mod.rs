@@ -60,7 +60,7 @@ pub use two_d::Water2d;
 
 pub(crate) use caustics::{caustic_buffer, caustic_layout_entry, caustics};
 pub(crate) use draw::WaterDraw;
-pub(crate) use extent::{rect_half, seconds, surface};
+pub(crate) use extent::{seconds, surface};
 pub(crate) use prepare::{Face, WaterFrame, WaterRenderer};
 pub(crate) use quality::WaterQuality;
 pub(crate) use reflection::{asks_planar, mirrored_camera, oblique, planar_auto};

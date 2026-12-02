@@ -88,10 +88,7 @@ pub(crate) fn material(
             .is_some_and(|v| !matches!(v, wire::WireValue::Null))
     };
     if foliage("translucency") {
-        m.foliage.x = t.foliage.translucency;
-    }
-    if foliage("domeNormals") {
-        m.foliage.y = t.foliage.dome_normals;
+        m.foliage = t.foliage.translucency;
     }
     set!(envMapIntensity, num("envMapIntensity", t.env_map_intensity));
     set!(normalScale, vec2("normalScale", t.normal_scale));

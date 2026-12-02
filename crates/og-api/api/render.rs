@@ -296,10 +296,6 @@ pub struct FoliageDesc {
     #[og::min(0)]
     #[og::max(1)]
     pub translucency: f32,
-    /// Blend leaf normals towards the canopy dome, before normal mapping. Requires cooked foliage anchors.
-    #[og::min(0)]
-    #[og::max(1)]
-    pub domeNormals: f32,
 }
 
 /// A physically based metallic-roughness material with three.js MeshStandardMaterial parameter names.
@@ -634,7 +630,7 @@ pub struct StandardMaterialDesc {
     #[og::max(1)]
     pub stochastic: f32,
     #[og::group("Leaves, paint and weather")]
-    /// Leaf shading; omitted parameters keep their values on updateMaterial. The reflected foliage vector stores translucency in x and domeNormals in y.
+    /// Leaf shading; omitted parameters keep their values on updateMaterial. The reflected foliage scalar is the translucency.
     pub foliage: FoliageDesc,
     /// How much of its detail the painterly filter (Stylise.paintRadius) keeps on this material, times Stylise.paintDetail: 0 painted at the full radius, 1 kept as drawn (a face, a hand, a sign's lettering).
     #[og::min(0)]
@@ -918,7 +914,7 @@ pub struct RenderSettings {
     #[og::max(2)]
     pub bloomContrast: f32,
     #[og::group("Exposure and tone mapping")]
-    /// Meter every frame to a key that follows its brightness, as an eye that adapts part of the way: a clear noon at about the exposure its lights are made for, a dim interior or a moonlit night opened up by about half of how much darker it is (so it stays darker than a day), a brighter view closed down in part. Camera.exposure applies as compensation. With both adapt speeds 0 the exposure is the frame's own; otherwise it adapts from the exposure metered on the first frame after the first tick, so hosts draw alike.
+    /// Meter every frame, mostly by the light arriving at the camera (autoExposureIncident), to a key that follows that light as an eye does: daylight, an overcast sky and a lit interior alike at the exposure their light asks (a snowfield stays white, coal black), a moonlit or starlit night opened up only part of the way and drawn in the eye's bluish night vision (colours fade below about 3 cd/m²), so it stays darker than a day. Camera.exposure applies as compensation. With both adapt speeds 0 the exposure is the frame's own; otherwise it adapts from the exposure metered on the first frame after the first tick, so hosts draw alike.
     #[og::default(true)]
     pub autoExposure: bool,
     /// The least exposure auto exposure applies, in stops (EV: the image times 2^EV, Camera.exposure's compensation included): a very bright view is darkened no further.
@@ -927,10 +923,10 @@ pub struct RenderSettings {
     #[og::max(20)]
     #[og::tunable]
     pub autoExposureMin: f32,
-    /// The most exposure auto exposure applies, in stops (EV, compensation included): a dark view is brightened no further, so a night stays as dark as its light makes it. Below autoExposureMin it is taken as autoExposureMin.
-    #[og::default(10)]
-    #[og::min(-20)]
-    #[og::max(20)]
+    /// The most exposure auto exposure applies, in stops (EV, compensation included): a dark view is brightened no further. The default, 20, opens up as far as a moonless night's light asks (about 10⁻⁷ of a clear noon's), which the meter's key still keeps darker than a day and the eye's night vision draws in the rods' bluish grey (below about 3 cd/m² the colours fade). Below autoExposureMin it is taken as autoExposureMin.
+    #[og::default(20)]
+    #[og::min(-24)]
+    #[og::max(24)]
     #[og::tunable]
     pub autoExposureMax: f32,
     /// The darkest share of the frame auto exposure leaves out of its meter, 0 to 1: with autoExposureHigh a window over the pixels from darkest to brightest whose mean log luminance it meters. The defaults, 0.1 and 0.95, leave the darkest tenth and the brightest twentieth out, so a muzzle flash or the sun's disc does not darken the frame; 0 and 1 meter every pixel; a window holding nothing (autoExposureHigh not past it) meters them all.
@@ -1134,7 +1130,7 @@ pub struct RenderSettings {
     pub waterQuality: GraphicsQuality,
     /// What the ground cover spends (og.GroundCover): where blades are drawn one by one, where strips and then the ground's colour take over, how small on screen a copy shrinks before the ground's colour takes it, and which shadows it casts. Every row draws the same cover to the horizon, a lower one coarser and nearer. medium (the default and the medium preset): blades at full density to 90 m with seven segments, strips from 45 m, copies down to 3 px, blades and small copies in the first cascade, trees in all and their impostors with parallax. low (the low preset): blades at a quarter density to 40 m with three segments, strips from 20 m, copies down to 6 px, no blade or small-copy shadows, trees in two cascades, flat impostors. high (the high preset): blades to 160 m, strips from 80 m, copies down to 2 px, blades in two cascades and small copies in one, impostors marched from below, trees in planar reflections.
     pub vegetationQuality: GraphicsQuality,
-    /// What the sky spends (og.Sky and what is drawn in it). Every row draws the same sky, a lower one more coarsely. medium (the default and the medium preset): og.Aurora's curtains followed by 384 points each and their sheets read at 4 samples where a view ray crosses them. low (the low preset): 192 points, 2 samples, the curtains moved every other frame. high (the high preset): 768 points, 8 samples.
+    /// What the sky spends (og.Sky and what is drawn in it). Every row draws the same sky, a lower one more coarsely, but for the shafts the clouds cast through the air seen against the sky, which low leaves out (the air in front of the scene keeps them at every row). medium (the default and the medium preset): og.Aurora's curtains followed by 384 points each and their sheets read at 4 samples where a view ray crosses them; the shafts at 6 samples along a ray under the clouds. low (the low preset): 192 points, 2 samples, the curtains moved every other frame; no shafts against the sky. high (the high preset): 768 points, 8 samples; the shafts at 10.
     pub skyQuality: GraphicsQuality,
     /// What particles, trails and effect meshes spend, which is the pixels they cover. medium (the default and the medium preset): large glowing billboards at half resolution, a medium (smoke, dust) lit through two shadow lookups across each puff with the probe GI, distortion drawn. low (the low preset): every large billboard at half resolution (composited after the other blended surfaces), a medium lit through one shadow lookup and the sky's light without the GI, no distortion. high (the high preset): fewer billboards at half resolution (only those spanning a larger share of the view).
     pub effectsQuality: GraphicsQuality,

@@ -157,8 +157,10 @@ impl Aurora {
 }
 
 /// The overall scale from the table's units to the sky's radiance at
-/// intensity 1.
-const RADIANCE: f32 = 0.35;
+/// intensity 1: a bright display some 0.1–1 cd/m² at its brightest, a
+/// thousand times the moonless sky behind it (times
+/// [`crate::sky_physical::NIGHT_SCALE`], as the night's light).
+const RADIANCE: f32 = 8.0e-7 * crate::sky_physical::NIGHT_SCALE;
 /// The lines' column efficiencies, relative to the green line's, per unit
 /// of deposited energy (Rees & Luckey 1974's ratios for electron aurora).
 const EFFICIENCY_4278: f32 = 0.22;

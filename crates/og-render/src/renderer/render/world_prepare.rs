@@ -120,29 +120,21 @@ impl Renderer {
             }
             _ => scatter::ScatterBatches::default(),
         };
-        // The cover field over the drawn terrains (cover/field.rs): the trees'
-        // crowns from their meshes' bounds where the meshes have leaves.
-        let cover_frame = {
-            let meshes = &self.cache.meshes;
-            let crown = |m: crate::MeshHandle| {
-                let g = meshes.get(m.index())?;
-                let leaves = g.foliage.as_ref().is_some_and(|f| f.source.leaves);
-                let (c, e) = g.bounds?;
-                leaves.then(|| (e.x.max(e.z), c.y + e.y))
-            };
-            // Pixels per unit of tangent: how large a crown is on screen.
-            let focal = 0.5 * self.height as f32 * cam.proj.y_axis.y.abs();
-            self.world.cover_field.prepare(
-                &self.device,
-                &self.queue,
-                scene,
-                camera.position,
-                focal,
-                ground,
-                &terrain_draws,
-                &crown,
-            )
-        };
+        // The cover field over the drawn terrains (cover/field.rs), its
+        // covers' copies reaching as far as the scatter's (the same focal).
+        let cover_frame = self.world.cover_field.prepare(
+            &self.device,
+            &self.queue,
+            scene,
+            camera.position,
+            crate::scatter_cull::lod_distance(cam.view_proj, self.height),
+            ground,
+            &terrain_draws,
+            &|h| {
+                let gpu = textures.get(h.index())?;
+                Some((&gpu.view, *revisions.get(h.index())?))
+            },
+        );
         // Grass: this frame's fields planned over the drawn terrains (blades.rs).
         let grass_frame = match (self.world.grass.get_mut(), self.world.terrain.get()) {
             (Some(grass), Some(terrain)) => grass.prepare(
