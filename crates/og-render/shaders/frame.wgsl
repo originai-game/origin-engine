@@ -135,7 +135,32 @@ struct Frame {
   // The main camera's froxel light grid (froxel_light.rs, froxel_light.wgsl): x its reach in view depth (0: none this
   // frame), y unused, z 1/width, w 1/height.
   vol_light: vec4<f32>,
+  // The exposure the frame's HDR target is written in (post/pre_exposure.rs; `exposed` below): x what a radiance is
+  // multiplied by where it is written there, y its inverse, z the inverse of the frame before's, w unused. All 1 in
+  // the views that keep their radiance as it is (the probes' faces, the live sky's, the other cameras').
+  exposure: vec4<f32>,
 };
+
+// The most a half float holds: what a radiance is kept under where it is written.
+const HDR_MOST: f32 = 65504.0;
+
+// The radiance `c` as the frame's HDR target holds it: in the frame's exposure (frame.exposure, about the exposure
+// the frame before was shown with), so a night's light and a noon's are both stored near the middle of a half
+// float's range, with all of its precision. Every colour written into the HDR target is one of these; the post
+// chain shows it with what is left of its exposure (fullscreen.wgsl `exposure_from`).
+fn exposed(c: vec3<f32>) -> vec3<f32> {
+  return min(c * frame.exposure.x, vec3<f32>(HDR_MOST));
+}
+
+// The radiance a texel `c` of this frame's HDR target (or of a copy of it) holds.
+fn unexposed(c: vec3<f32>) -> vec3<f32> {
+  return c * frame.exposure.y;
+}
+
+// The radiance a texel `c` of the frame before's HDR target holds.
+fn unexposed_before(c: vec3<f32>) -> vec3<f32> {
+  return c * frame.exposure.z;
+}
 
 // What the material maps' sampling gradients are scaled by (material_stochastic.wgsl, the terrain's layers): under
 // a temporal upscale the scene is drawn smaller than the history it resolves into, and its maps are read at the
@@ -183,7 +208,7 @@ fn params_moved(stamp: u32) -> bool {
 // Binding 3 is the reflection atlas (reflect.wgsl).
 @group(0) @binding(6) var ibl_sampler: sampler;
 // Screen-space reflections (ssr.rs): rgb the reflected radiance over the
-// share of the lobe the screen resolved, a that share. A storage texture, so it takes none of the lit pipelines'
+// share of the lobe the screen resolved (in the frame's exposure), a that share. A storage texture, so it takes none of the lit pipelines'
 // sixteen texture slots.
 @group(0) @binding(11) var ssr_tex: texture_storage_2d<rgba16float, read>;
 // The clouds' shadow (clouds/shadow.rs, cloud_shadow_bake.wgsl): how much of the sun's beam each layer lets through
@@ -209,7 +234,7 @@ fn ssr_reflected(prefiltered: vec3<f32>, p: vec3<f32>, clip: vec2<f32>) -> vec3<
   if (c.w <= 0.0 || any(abs(px - clip) > vec2<f32>(1.5))) { return prefiltered; }
   let s = textureLoad(ssr_tex, clamp(vec2<i32>(clip), vec2<i32>(0), size - 1));
   let k = frame.ssr.y;
-  return prefiltered * (1.0 - s.a * k) + s.rgb * k;
+  return prefiltered * (1.0 - s.a * k) + unexposed(s.rgb) * k;
 }
 
 // How much of a region reaches a point `outside` metres past its surface

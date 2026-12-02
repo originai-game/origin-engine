@@ -56,9 +56,11 @@ struct Flare {
 @group(0) @binding(4) var flare_luminance: texture_2d<f32>;   // the metered or adapted exposure
 @group(0) @binding(5) var flare_visibility: texture_2d<f32>;  // flare.vis: each light's visible fraction
 
-// post.wgsl `exposure`, from this pass's copy of the Post rows.
+// The whole exposure the frame is shown with (fullscreen.wgsl
+// `shown_exposure`), from this pass's copy of the Post rows: what a
+// light's unexposed radiance is multiplied by.
 fn flare_exposure() -> f32 {
-  return exposure_from(flare.exposure, flare_luminance);
+  return shown_exposure(flare.exposure, flare_luminance);
 }
 
 fn flare_is_sky(d: f32) -> bool {
@@ -113,7 +115,8 @@ fn fs_flare_occlusion(in: VsOut) -> @location(0) vec4<f32> {
       if (light.z < 0.0 && flare.sun.x > 0.0 && seen > 0.0) {
         let q = center + o * min(r * 0.5, max(r - 1.0, 0.0));
         let sp = vec2<i32>(q * vec2<f32>(textureDimensions(flare_source)) / size);
-        let c = textureLoad(flare_source, sp, 0).rgb;
+        // (The frame holds it in its pre-exposure.)
+        let c = textureLoad(flare_source, sp, 0).rgb / stored_exposure(flare.exposure, flare_luminance);
         seen *= clamp(luma(c) / flare.sun.x, 0.0, 1.0);
       }
       visible += seen;

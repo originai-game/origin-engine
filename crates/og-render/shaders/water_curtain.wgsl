@@ -182,7 +182,7 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   let straight = max(under_here - here, 0.0) / max(dot(-v, frame.view_forward.xyz), 0.05);
   var ruv = clamp(screen_uv(refracted_point(p, v, n, ng, straight)), vec2<f32>(0.0), vec2<f32>(1.0));
   if (textureLoad(under_depth, under_texel(ruv), 0).r < here) { ruv = uv; }
-  let behind = textureSampleLevel(scene_color, water_clamp, ruv, 0.0).rgb;
+  let behind = unexposed(textureSampleLevel(scene_color, water_clamp, ruv, 0.0).rgb);
   let ext = water_extinction();
   let through = exp(-ext * path);
   let scattered = water.body.scattering.rgb * (1.0 - through) / ext * (sun_e * hg_water(dot(l, -v)) + around);

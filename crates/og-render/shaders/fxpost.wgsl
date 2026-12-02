@@ -544,7 +544,7 @@ fn fs_outline(in: VsOut) -> @location(0) vec4<f32> {
   // without this a ground's far edge kept a full line along the horizon
   // (stylise-outline-ground) where the width had fallen to a tenth.
   let k = cover * color.a * clamp(width, 0.0, 1.0);
-  return vec4<f32>(mix(c.rgb, color.rgb, k), c.a);
+  return vec4<f32>(mix(c.rgb, color.rgb * fxp.exposure.x, k), c.a);
 }
 
 // --- outlines outside the silhouette: a jump flood -----------------------
@@ -678,7 +678,7 @@ fn fs_outline_wide(in: VsOut) -> @location(0) vec4<f32> {
   let color = line_color(packed);
   let dist = length(vec2<f32>(o)) - 0.5;
   let k = clamp(width - dist + 0.5, 0.0, 1.0);
-  return vec4<f32>(mix(c.rgb, color, k), c.a);
+  return vec4<f32>(mix(c.rgb, color * fxp.exposure.x, k), c.a);
 }
 
 // Where the surface at a pixel of depth `d0` goes on one step ahead, from
@@ -783,7 +783,7 @@ fn fs_depth_bands(in: VsOut) -> @location(0) vec4<f32> {
   let band = min(floor(t * n), n - 1.0) / (n - 1.0);
   let color = band_color(fxp.bands_near.rgb, fxp.bands_far.rgb, band);
   let tinted = c.rgb * color / max(dot(color, LUMA), 1e-4);
-  return vec4<f32>(mix(tinted, color, fxp.bands.w), c.a);
+  return vec4<f32>(mix(tinted, color * fxp.exposure.x, fxp.bands.w), c.a);
 }
 
 // A view-space point in the frame's world space (`fxp.view` is rigid).
@@ -821,7 +821,7 @@ fn fs_sight(in: VsOut) -> @location(0) vec4<f32> {
   let level = textureSampleLevel(tex_b, fx_linear, uv, 0.0).r;
   let explored = fxp.sight[1].w;
   let shown = mix(explored * min(2.0 * level, 1.0), 1.0, max(2.0 * level - 1.0, 0.0));
-  return vec4<f32>(mix(fxp.sight[1].rgb, c.rgb, shown), c.a);
+  return vec4<f32>(mix(fxp.sight[1].rgb * fxp.exposure.x, c.rgb, shown), c.a);
 }
 
 // The colour `t` of the way from `a` to `b` (linear RGB) in OkLCh:

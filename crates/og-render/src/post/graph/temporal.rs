@@ -5,16 +5,14 @@
 use super::*;
 
 impl BindCx<'_> {
-    /// A temporal resolve's group in frame slot `slot`: this frame's image,
-    /// the one before, the mask its history is trusted less under, and the
-    /// exposure the frame before was shown at.
+    /// A temporal resolve's group: this frame's image, the one before and
+    /// the mask its history is trusted less under.
     pub fn temporal(
         &self,
         label: &str,
         current: &wgpu::TextureView,
         previous: &wgpu::TextureView,
         reactive: &wgpu::TextureView,
-        slot: usize,
     ) -> wgpu::BindGroup {
         self.group(
             label,
@@ -41,7 +39,7 @@ impl BindCx<'_> {
                     .graph
                     .try_view("motion-depth")
                     .unwrap_or(&self.passes.far_depth)),
-                tex(&self.passes.exposure.views[1 - slot]),
+                tex(&self.passes.exposure.pre.view),
                 // TAAU's moving tiles (black, none moving, without them).
                 tex(self
                     .graph
@@ -99,7 +97,6 @@ impl Temporal {
                     cx.view(cx.names.main),
                     &h[1 - slot],
                     reactive,
-                    slot,
                 )
             })
         });

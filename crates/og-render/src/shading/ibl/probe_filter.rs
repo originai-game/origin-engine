@@ -29,8 +29,10 @@ impl ProbeFilter {
 impl IblGenerator {
     /// The filtering of a capture of face size `size` whose six faces are
     /// drawn into `capture` (one level), into `radiance` (a full chain),
-    /// `sh` (the live sky's harmonics: sky_sh.rs) and an atlas layer of
-    /// side `atlas_size` and `atlas_levels` levels.
+    /// `sh` (the live sky's harmonics: sky_sh.rs; with them the capture's
+    /// alpha is the inverse square root of the scale its radiance is stored with,
+    /// which the filter keeps) and an atlas layer of side `atlas_size` and
+    /// `atlas_levels` levels.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn probe_filter(
         &self,
@@ -91,7 +93,12 @@ impl IblGenerator {
             slot += 1;
             g
         };
-        let base = Params::of(size);
+        // The capture with harmonics is the live sky's, drawn in the
+        // sky's stored scale with its inverse square root in the alpha.
+        let base = Params {
+            stored: [sh.is_some() as u32 as f32, 0.0, 0.0, 0.0],
+            ..Params::of(size)
+        };
         let mut chain = Vec::with_capacity(6 * mips as usize + 1);
         let captured = cube_view(capture, "probe capture");
         for face in 0..6 {

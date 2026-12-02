@@ -68,9 +68,9 @@ fn cs_histogram(
   if (c1 > 0u) { atomicAdd(&histogram[li + 128u], c1); }
 }
 
-// Single-workgroup reduction: the weighted mean log2 luminance over the
-// window's share of each bin (exposure_meter.wgsl), as the fragment
-// meter's, written as (mean, 1, 0, 1) for `metered_log` in fullscreen.wgsl;
+// Single-workgroup reduction: the log2 of the weighted mean luminance over
+// the window's share of each bin (exposure_meter.wgsl), as the fragment
+// meter's, written as (it, 1, 0, 1) for `metered_log` in fullscreen.wgsl;
 // zeros `histogram` in place for the next frame.
 @compute @workgroup_size(128, 1, 1)
 fn cs_average(@builtin(local_invocation_index) li: u32) {
@@ -97,10 +97,10 @@ fn cs_average(@builtin(local_invocation_index) li: u32) {
   for (var i = 0u; i < 256u; i++) {
     let w = f32(avg_bins[i]);
     let share = select(meter_window_share(below, w, f32(total), window), w, whole);
-    weighted += share * (MIN_LOG_LUM + (f32(i) / 255.0) * LOG_RANGE);
+    weighted += share * exp2(MIN_LOG_LUM + (f32(i) / 255.0) * LOG_RANGE);
     weight += share;
     below += w;
   }
-  let avg_log = select(MIN_LOG_LUM, weighted / max(weight, 1e-6), weight > 0.0);
+  let avg_log = select(MIN_LOG_LUM, log2(weighted / max(weight, 1e-6)), weight > 0.0);
   textureStore(metered_out, vec2<i32>(0, 0), vec4<f32>(avg_log, 1.0, 0.0, 1.0));
 }

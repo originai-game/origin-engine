@@ -1,12 +1,24 @@
 // What auto exposure meters, alike in its compute histogram
 // (exposure_hist.wgsl, exposure_hist_sg.wgsl) and its fragment fallback
-// (luminance.wgsl), so a scene exposes the same on every host: the mean
-// log2 luminance of the frame's pixels (from MIN_LOG_LUM, a luminance of
-// 1e-5, to MAX_LOG_LUM, past any lit scene's), each weighted by its place
-// (`meter_centre_weight`), over the part of their weight between the
-// window's `low` and `high` fractions, darkest first
-// (`meter_window_share`; PostEffects::exposure_meter). The whole window
-// and no centre weight take every pixel alike.
+// (luminance.wgsl), so a scene exposes the same on every host: the log2
+// of the mean luminance of the frame's pixels (sorted by their log2
+// luminance, from MIN_LOG_LUM, a luminance of 1e-5, to MAX_LOG_LUM, past
+// any lit scene's), each weighted by its place (`meter_centre_weight`),
+// over the part of their weight between the window's `low` and `high`
+// fractions, darkest first (`meter_window_share`;
+// PostEffects::exposure_meter). The whole window and no centre weight take
+// every pixel alike.
+//
+// The mean of the luminance, not of its logarithm: it is the light the
+// frame sends the eye, which is what the eye adapts to (Moon and Spencer,
+// "The Visual Effect of Non-Uniform Surrounds", 1945: the adapting
+// luminance is a weighted mean of the field's luminance; the pupil follows
+// the flux at the cornea, Watson and Yellott 2012), and the incident
+// meter's own quantity (an illuminance is a mean of luminance:
+// exposure.wgsl mixes the two). A mean of logarithms counts the pixels,
+// not their light: a dark hall with a few lamps and their glints on its
+// floor meters as a dark scene to open up, its floor shown grey and all
+// that is lit white.
 
 const MIN_LOG_LUM: f32 = -16.609640474;
 const MAX_LOG_LUM: f32 = 16.0;

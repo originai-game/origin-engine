@@ -51,9 +51,12 @@ fn cs_sky_lut(@builtin(global_invocation_id) id: vec3<u32>) {
   // The air alone, its ground left out: under the horizon the sky pass lights the ground per pixel
   // (sky.wgsl `sky_ground`), as the world's ground is lit under the clouds.
   let rad = physical_sky_lit(d, sun, lut.sun_light.rgb, moon, moon_light, vec4<f32>(0.0), h0, 32u);
+  // In the sky's stored scale (sky_clear.rs `stored_scale`), its inverse square root in the alpha: sky.wgsl
+  // `sky_view_lut_sample` multiplies by it twice.
+  let scale = lut.sun_light.w;
   textureStore(
     sky_lut_out,
     vec2<i32>(id.xy),
-    vec4<f32>(clamp(rad, vec3<f32>(0.0), vec3<f32>(65504.0)), 1.0),
+    vec4<f32>(clamp(rad * scale, vec3<f32>(0.0), vec3<f32>(65504.0)), inverseSqrt(scale)),
   );
 }

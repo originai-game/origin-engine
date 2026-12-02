@@ -64,6 +64,9 @@ struct Params {
     /// The moon the sky scatters: towards it, then its light above the air
     /// (`ProceduralSky::moon_light`; zero: none).
     moon: [[f32; 4]; 2],
+    /// x: 1 when the capture's alpha is the inverse of the scale it holds
+    /// its radiance in (the live sky's), which its filter keeps.
+    stored: [f32; 4],
 }
 
 const _: () = assert!(std::mem::size_of::<Params>() as u64 <= SLOT);
@@ -83,6 +86,7 @@ impl Params {
             env: [0.0; 4],
             scatter: [[0.0; 4]; crate::sky_physical::SCATTER_VEC4S],
             moon: [[0.0; 4]; 2],
+            stored: [0.0; 4],
         }
     }
 

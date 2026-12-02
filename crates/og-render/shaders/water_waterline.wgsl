@@ -67,5 +67,5 @@ fn fs_waterline(in: LineOut) -> @location(0) vec4<f32> {
   // The meniscus: a dark band along the line, the water's own colour seen edge on through the lens of it.
   let colour = b / c * underwater_daylight(0.0);
   let band = (1.0 - smoothstep(0.5 * MENISCUS, MENISCUS, abs(px))) * 0.85;
-  return vec4<f32>(mix(light * under, colour * 0.25, band), mix(fog, 1.0, band));
+  return vec4<f32>(exposed(mix(light * under, colour * 0.25, band)), mix(fog, 1.0, band));
 }

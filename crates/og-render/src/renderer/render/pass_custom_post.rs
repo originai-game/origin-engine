@@ -65,6 +65,7 @@ impl Pass for CustomPostPass {
                 r.graph.view("gbuffer"),
                 write,
             ],
+            &r.post.exposure.pre.view,
             r.history_size(),
             plan.inv_view_proj,
             plan.camera_pos,

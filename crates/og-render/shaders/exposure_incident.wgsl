@@ -9,7 +9,7 @@
 // (through the cascades and the clouds' shadow, as a lit surface takes it)
 // and the light around it (the irradiance field, past it the sky; the
 // probes' light holds the local lights' bounce and the sky occluded by
-// what stands around the eye). Written as the mean log2 luminance a world
+// what stands around the eye). Written as the log2 of the luminance a world
 // of middle grey (18 %) would show under it, the unit of the frame's meter,
 // so a white world under a grey sky stays white and a dark one dark.
 
@@ -35,6 +35,33 @@ fn incident_on(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, sun: vec3<f32>) -> vec3
   return sun * max(dot(n, l), 0.0) + around;
 }
 
+// How wide a lobe the sky in view is read in (a roughness: reflect.wgsl
+// `prefilter_lod`): about a sixth of a view's width.
+const VIEW_LOBE: f32 = 0.25;
+
+// The brightest the eye's place sees within the view, by the light that
+// reaches it: the sky along a 5x3 grid of the view's rays, as much of it
+// as the irradiance field leaves there (gi_probes.wgsl `gi_reflected_sky`:
+// the sky in the open, the dim underside under a roof), as luminance.
+fn sky_in_view(p: vec3<f32>) -> f32 {
+  var most = 0.0;
+  for (var j = -1; j <= 1; j++) {
+    for (var i = -2; i <= 2; i++) {
+      let d = pixel_ray(vec2<f32>(f32(i) * 0.4, f32(j) * 0.6));
+      let sky = atlas_read(d, 0u, prefilter_lod(VIEW_LOBE)) * frame.params.x;
+      most = max(most, dot(gi_reflected_sky(sky, 1.0, d, gi_gather(p, d, d, true, -1.0)), LUMA));
+    }
+  }
+  return most;
+}
+
+// r: the log2 luminance of a grey world under the light at the eye. g: the
+// log2 of the brightest luminance the sky shows within the view
+// (`sky_in_view`). A sky is brighter than the white ground under it
+// wherever its light comes from low or from little of it (a twilight's
+// glow over land it hardly lights, an aurora's curtains): a frame no
+// brighter than its sky holds no light the incident meter does not see
+// (exposure.wgsl `incident_share`).
 @fragment
 fn fs_incident(in: IncidentOut) -> @location(0) vec4<f32> {
   let p = frame.view_pos.xyz;
@@ -48,5 +75,5 @@ fn fs_incident(in: IncidentOut) -> @location(0) vec4<f32> {
   e += incident_on(p, vec3<f32>(0.0, 0.0, 1.0), l, sun);
   e += incident_on(p, vec3<f32>(0.0, 0.0, -1.0), l, sun);
   let y = dot(e / 6.0, LUMA) * INCIDENT_GREY / PI;
-  return vec4<f32>(log2(max(y, 1e-5)), 0.0, 0.0, 1.0);
+  return vec4<f32>(log2(max(y, 1e-12)), log2(max(sky_in_view(p), 1e-12)), 0.0, 1.0);
 }

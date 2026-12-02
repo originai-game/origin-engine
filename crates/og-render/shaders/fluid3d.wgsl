@@ -286,7 +286,7 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   }
   let behind = textureLoad(scene_depth, vec2<i32>(ruv * fluid.screen.xy), 0).r;
   if (behind < d) { ruv = uv; }
-  let background = textureSampleLevel(scene_color, fluid_sampler, ruv, 0.0).rgb;
+  let background = unexposed(textureSampleLevel(scene_color, fluid_sampler, ruv, 0.0).rgb);
   let through = background * transmit3;
 
   // Light scattered by the body: the sun, the image-based light, the local lights.

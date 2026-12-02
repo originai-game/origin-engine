@@ -10,5 +10,4 @@ struct Taa {
   upscale: vec4<f32>, // xy: the history's size (the output's under TAAU), z: 1 under TAAU, w: SMAA area layer (0 for 1x, 1/2 for T2x)
   previous_jitter: vec4<f32>, // xy: the previous scene depth's jitter (scene px)
   device_to_view: vec4<f32>,  // inv(proj) rows 2 and 3 for hardware -> positive view depth
-  exposure: vec4<f32>,  // post.wgsl Post.exposure: with the previous frame's adapted exposure, the pre-exposure (taa.wgsl)
 };

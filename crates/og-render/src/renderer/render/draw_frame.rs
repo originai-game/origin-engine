@@ -372,9 +372,8 @@ impl Renderer {
                     self.sky.ground.pipeline.start()
                 }
                 _ if CloudsPass::runs(scene) => self.sky.clouds_low.sky.start(),
-                Background::Sky => self.sky.sky_pipeline.start(),
+                Background::Sky | Background::Color(_) => self.sky.sky_pipeline.start(),
                 Background::Procedural => self.sky.sky_look_pipeline.start(),
-                Background::Color(_) => {}
             }
             if scene.frame.plate.is_some_and(|p| p.active()) {
                 self.sprite.sprite_cover_pipeline.start();

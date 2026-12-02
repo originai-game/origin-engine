@@ -224,6 +224,7 @@ fn ribbon_mark(in: RibbonOut, look: vec4<f32>) -> vec4<f32> {
   let c = ribbon_color(in);
   var o = fx_covering(c.rgb, c.a);
   if (kind == FX_EMISSIVE) { o = fx_emissive(c, look); }
+  o.emit = exposed(o.emit);
   return fx_reactive(o, kind);
 }
 

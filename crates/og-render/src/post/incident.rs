@@ -1,5 +1,5 @@
 //! The incident meter (exposure_incident.wgsl): the light arriving at the
-//! eye, metered each frame of auto exposure before the main pass, through
+//! eye, metered each frame of auto exposure before the frame's passes, through
 //! the frame group (the sun through its cascades and the clouds, the
 //! irradiance field, the sky), into a 1×1 texel that the adaptation
 //! (exposure.wgsl `fs_adapt`) mixes with the frame's own metered luminance
@@ -21,8 +21,7 @@ pub(crate) fn source() -> String {
 }
 
 /// The incident meter's share of what auto exposure meters this frame
-/// (`ExposureMeter::incident`; 0 without auto exposure, when it is not
-/// drawn).
+/// (`ExposureMeter::incident`; 0 without auto exposure).
 pub(crate) fn weight(scene: &crate::RenderScene) -> f32 {
     match scene.frame.camera.exposure {
         crate::Exposure::Auto { .. } => scene.look.post.exposure_meter.incident.clamp(0.0, 1.0),
@@ -49,7 +48,7 @@ impl IncidentMeter {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: super::EXPOSURE_FORMAT,
+            format: super::INCIDENT_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
             texture_binding_view_dimension: None,
@@ -100,7 +99,7 @@ impl IncidentMeter {
                         module: &module,
                         entry_point: Some("fs_incident"),
                         compilation_options: Default::default(),
-                        targets: &[Some(super::EXPOSURE_FORMAT.into())],
+                        targets: &[Some(super::INCIDENT_FORMAT.into())],
                     }),
                     multiview_mask: None,
                     cache: crate::pipeline_cache::of(device).as_ref(),

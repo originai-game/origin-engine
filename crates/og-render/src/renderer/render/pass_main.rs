@@ -101,37 +101,9 @@ impl Renderer {
         } = plan;
         let (ctx, encoder, stats, sky_group) =
             (cx.ctx, &mut *cx.encoder, &mut *cx.stats, cx.sky_group);
-        // The exposure effects of exposure weight below 1 are drawn against.
-        let manual_ev = match scene.frame.camera.exposure {
-            crate::Exposure::Manual { ev } => ev,
-            crate::Exposure::Auto { .. } => 0.0,
-        };
-        let adapted = matches!(scene.frame.camera.exposure, crate::Exposure::Auto { .. })
-            .then(|| self.post.exposure.previous())
-            .flatten();
-        self.particles
-            .gpu
-            .effects
-            .set_exposure(encoder, &self.queue, adapted, manual_ev);
-        // The light at the eye, for auto exposure to meter by
-        // (post/incident.rs), through the frame group the lit passes read.
-        if post::incident::weight(scene) > 0.0 {
-            self.post.exposure.incident.encode(
-                &self.device,
-                &self.frame_layout,
-                encoder,
-                frame_bind_group,
-            );
-        }
-        let clear = match scene.lighting.background() {
-            Background::Color(c) => wgpu::Color {
-                r: c.x as f64,
-                g: c.y as f64,
-                b: c.z as f64,
-                a: 1.0,
-            },
-            Background::Sky | Background::Procedural => wgpu::Color::BLACK,
-        };
+        // The background is drawn in the sky's place, a colour too: it is
+        // held in the frame's pre-exposure, which only the shaders know.
+        let clear = wgpu::Color::BLACK;
         let hdr = self.graph.view("hdr");
         let msaa = self.samples > 1;
         let shared_depth = post::shares_prepass_depth(
@@ -512,9 +484,8 @@ impl Renderer {
         let sky = match scene.lighting.background() {
             Background::Sky if use_ground => self.sky.ground.pipeline.get(),
             _ if clouds_low.is_some() => self.sky.clouds_low.sky.get(),
-            Background::Sky => self.sky.sky_pipeline.get(),
+            Background::Sky | Background::Color(_) => self.sky.sky_pipeline.get(),
             Background::Procedural => self.sky.sky_look_pipeline.get(),
-            Background::Color(_) => None,
         }
         .filter(|_| !scene.frame.plate.is_some_and(|p| p.active()));
         part!("main: sky");

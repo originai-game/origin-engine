@@ -121,15 +121,7 @@ impl Chain {
             }
         }
         let smaa_resolve = cx.persistent.smaa_history.as_ref().map(|h| {
-            cx.pair(|slot| {
-                cx.temporal(
-                    "temporal resolve",
-                    &h[slot],
-                    &h[1 - slot],
-                    &passes.black,
-                    slot,
-                )
-            })
+            cx.pair(|slot| cx.temporal("temporal resolve", &h[slot], &h[1 - slot], &passes.black))
         });
         Chain {
             groups,

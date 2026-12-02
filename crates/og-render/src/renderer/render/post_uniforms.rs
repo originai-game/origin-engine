@@ -265,6 +265,7 @@ impl Renderer {
             },
             contact,
             jitter: [0.0; 4],
+            exposure: crate::frame::UNEXPOSED,
             prev_from_view: {
                 let prev_vp = if scene.frame.camera_cut {
                     cam.view_proj
@@ -332,13 +333,7 @@ impl Renderer {
             self.prepare_ssr(s, cam, camera, gi_history);
         }
         let taa_blend = taa && self.history.taa_history.is_some();
-        self.write_frame_taa_uniform(
-            temporal,
-            prepass,
-            taa_depth_valid,
-            cam,
-            post::PostPasses::exposure_rows(camera.exposure),
-        );
+        self.write_frame_taa_uniform(temporal, prepass, taa_depth_valid, cam);
         FramePostHistory { gi_copy, taa_blend }
     }
 
@@ -355,15 +350,13 @@ impl Renderer {
 
     /// `velocity`: the prepass's velocity is bound (object and skinned
     /// motion). `depth_valid`: false for one frame when `taa_depth` was just
-    /// reallocated under dynamic-resolution TAAU. `exposure`: the post
-    /// uniform's exposure row (TAA's pre-exposure).
+    /// reallocated under dynamic-resolution TAAU.
     pub(super) fn write_frame_taa_uniform(
         &self,
         taa: bool,
         velocity: bool,
         depth_valid: bool,
         cam: &frame::CameraFrame,
-        exposure: [f32; 4],
     ) {
         if taa {
             let prev = self.history.taa_history.unwrap_or(cam.view_proj);
@@ -409,7 +402,6 @@ impl Renderer {
                     0.0,
                 ],
                 device_to_view: [ip.z_axis.z, ip.z_axis.w, ip.w_axis.z, ip.w_axis.w],
-                exposure,
             };
             crate::traffic::write_buffer(
                 &self.queue,

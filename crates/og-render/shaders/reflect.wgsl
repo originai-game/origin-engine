@@ -26,7 +26,9 @@ fn reflect_uv(d: vec3<f32>) -> vec2<f32> {
 
 // Layer `layer`'s light along unit `d` at level `lod` (prefilter_lod).
 fn atlas_read(d: vec3<f32>, layer: u32, lod: f32) -> vec3<f32> {
-  return textureSampleLevel(reflection_atlas, ibl_sampler, reflect_uv(d), layer, lod).rgb;
+  let t = textureSampleLevel(reflection_atlas, ibl_sampler, reflect_uv(d), layer, lod);
+  // The layer's stored scale goes with it: its inverse square root in the alpha (1 in all but a dark sky's).
+  return t.rgb * (t.a * t.a);
 }
 
 // The atlas level holding perceptual roughness `roughness`: r of the last

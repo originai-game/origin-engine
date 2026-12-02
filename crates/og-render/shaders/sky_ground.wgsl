@@ -78,5 +78,5 @@ fn fs_sky_ground(in: SkyOut) -> @location(0) vec4<f32> {
   if (clouds_on()) {
     return sky_clouds_stored(clouds_low_layer(dir, in.ndc), background, dir);
   }
-  return vec4<f32>(background, sky_tone_fraction());
+  return vec4<f32>(sky_held(background), sky_stored_alpha(sky_tone_fraction()));
 }

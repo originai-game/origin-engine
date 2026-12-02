@@ -484,7 +484,7 @@ fn fs_cover() -> @location(0) vec4<f32> {
 @fragment
 fn fs_glow(in: SpriteOut) -> @location(0) vec4<f32> {
   let c = sprite_color(in);
-  return vec4<f32>(c.rgb * c.a * in.fx.x, 0.0);
+  return vec4<f32>(exposed(c.rgb * c.a * in.fx.x), 0.0);
 }
 
 fn median(r: f32, g: f32, b: f32) -> f32 {

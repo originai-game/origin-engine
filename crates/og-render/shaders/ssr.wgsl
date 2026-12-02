@@ -40,7 +40,15 @@ struct Ssr {
   chain: vec4<f32>,            // the denoiser's grid (the rays'): w, h, 1/w, 1/h
   jitter: vec4<f32>,           // xy: current raster jitter (UV), zw: previous raster jitter
   lit_offset: vec4<f32>,       // xy: current raster UV -> previous lit UV, apart from velocity
+  exposure: vec4<f32>,         // the frame's exposure (frame.wgsl `exposed`): x its scale, z the inverse of the frame before's
 };
+
+// A texel of the frame before (the lit image, a history: rgb light held in
+// that frame's exposure) in this frame's exposure, which every target here
+// holds its light in (frame.wgsl `ssr_reflected` takes it out).
+fn ssr_exposed_now(t: vec4<f32>) -> vec4<f32> {
+  return vec4<f32>(t.rgb * (ssr.exposure.x * ssr.exposure.z), t.a);
+}
 
 @group(0) @binding(0) var<uniform> ssr: Ssr;
 @group(0) @binding(1) var ssr_depth: texture_2d<f32>;    // lindepth: r view depth, g reflectivity (pbr_prepass.wgsl)
@@ -539,7 +547,7 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
         confidence = 0.0;
       }
       if (confidence > 0.0) {
-        let light = max(textureSampleLevel(prev_lit, ssr_linear, prev, 0.0).rgb, vec3<f32>(0.0));
+        let light = max(ssr_exposed_now(textureSampleLevel(prev_lit, ssr_linear, prev, 0.0)).rgb, vec3<f32>(0.0));
         radiance = vec4<f32>(light, confidence);
       }
     }
@@ -818,18 +826,19 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // A still history accumulates up to 64 frames on rough surfaces.
         let most = max(8.0, mix(32.0, 64.0, still) * (1.0 - exp(-roughness * 100.0)));
         samples = min(most, m.x * kept + 1.0);
-        let old = textureSampleLevel(history, ssr_linear, history_uv, 0.0);
+        let old = ssr_exposed_now(textureSampleLevel(history, ssr_linear, history_uv, 0.0));
         let history_px = ssr_clamp_chain(vec2<i32>(history_uv * ssr.chain.xy));
         // The fast history: the neighbourhood's mean over the last four
         // frames (NRD's fast history, Zhdan 2021), far steadier than one
         // frame's mean, which on a rough lobe's heavy tail swings with
         // whether the window's rays met the bright thing it reflects.
-        fast = mix(textureLoad(history_fast, history_px, 0), m1, 0.25);
+        fast = mix(ssr_exposed_now(textureLoad(history_fast, history_px, 0)), m1, 0.25);
         // The box's spread: the neighbourhood's variance averaged over the
         // last four frames along the same reprojection (SVGF, Schied et
         // al. 2017), so a frame whose window met none of the lobe's bright
         // tail does not collapse it.
-        let old_spread = textureLoad(history_spread, history_px, 0);
+        // (A variance: by the square of what its light is scaled by.)
+        let old_spread = ssr_exposed_now(ssr_exposed_now(textureLoad(history_spread, history_px, 0)));
         spread = mix(old_spread, variance, 1.0 / min(samples, 4.0));
         let sigma = sqrt(spread);
         // Clip the history to the neighbourhood: FidelityFX's 1.4

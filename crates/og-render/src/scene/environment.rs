@@ -181,12 +181,13 @@ pub enum Exposure {
     /// A fixed exposure: the image is multiplied by `2^ev` (0 leaves it as lit).
     Manual { ev: f32 },
     /// Metered from the frame being drawn and the light at the eye: the
-    /// log-average luminance ([`PostEffects::exposure_meter`], mostly the
+    /// mean luminance ([`PostEffects::exposure_meter`], mostly the
     /// light at the eye on a world of middle grey) is brought to the key
     /// that suits the light the eye adapts to (fullscreen.wgsl
     /// `metered_key`: 0.15 in daylight, overcast and lit interiors alike,
-    /// falling through the mesopic dark to 0.045 by starlight, so a night
-    /// stays darker than a day), then `compensation` is added and the
+    /// falling under 30 cd/m² to 0.045 by a candle's light and darker, so
+    /// a dim room and a night stay darker than a day), then
+    /// `compensation` is added and the
     /// result is clamped to `min_ev..=max_ev`.
     ///
     /// With both speeds 0 that is the exposure: it reads only the current
@@ -244,15 +245,16 @@ pub(crate) const ADAPT_EASE_EV: f32 = 1.5;
 
 impl Default for Exposure {
     /// Auto exposure as a game gets it (the API's RenderSettings defaults):
-    /// no compensation, metered within -10..=20 EV (as far up as a moonless
-    /// night's light asks), rising at 1 EV a second
+    /// no compensation, metered within -10..=24 EV (a stop short of what
+    /// a clear moonless night's light asks: starlight stays darker than
+    /// moonlight), rising at 1 EV a second
     /// when the view darkens and falling at 3 when it brightens (an eye
     /// adapts to the light faster than to the dark).
     fn default() -> Self {
         Exposure::Auto {
             compensation: 0.0,
             min_ev: -10.0,
-            max_ev: 20.0,
+            max_ev: 24.0,
             adapt_speed_up: 1.0,
             adapt_speed_down: 3.0,
         }
@@ -730,7 +732,7 @@ impl Default for PostEffects {
 }
 
 /// What auto exposure meters ([`PostEffects::exposure_meter`]): the mean
-/// log2 luminance of the frame's pixels, each weighted by its place, over
+/// luminance of the frame's pixels, each weighted by its place, over
 /// the part of their weight between `low` and `high`, darkest first. A
 /// window of 0.1 to 0.95 leaves the darkest tenth and the brightest
 /// twentieth out, so a muzzle flash or the sun's disc does not darken the
@@ -749,13 +751,15 @@ pub struct ExposureMeter {
     /// edges' midpoints and the corners not at all), falling with the
     /// square of the distance from the middle.
     pub centre: f32,
-    /// How much of the metered log2 luminance is the light arriving at the
-    /// eye (post/incident.rs: the sun through its shadows, the irradiance
-    /// field and the sky, as a world of middle grey would show it) rather
-    /// than the frame's own, 0 to 1. The light alone keeps a white world
-    /// white and a dark one dark: a snowfield under an overcast sky is a
-    /// bright white, not a grey; the frame's own share follows what the
-    /// eye's light does not hold (a lamp-lit room at night). 0.7.
+    /// How much of the metered luminance (in log2) is the light arriving at
+    /// the eye (post/incident.rs: the sun through its shadows, the
+    /// irradiance field and the sky, as a world of middle grey would show
+    /// it) rather than the frame's own, 0 to 1. The light alone keeps a
+    /// white world white and a dark one dark: a snowfield under an
+    /// overcast sky is a bright white, not a grey; the frame's own share
+    /// follows what the eye's light does not hold (a lamp-lit room at
+    /// night), and takes over where the frame is far brighter than that
+    /// light could make it (exposure.wgsl `incident_share`). 0.7.
     pub incident: f32,
 }
 

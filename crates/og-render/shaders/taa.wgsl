@@ -42,17 +42,19 @@
 @group(0) @binding(9) var previous_depth: texture_2d<f32>;
 // The previous clip depth of the same surface as the prepass's XY motion.
 @group(0) @binding(10) var motion_depth: texture_2d<f32>;
-// The previous frame's adapted exposure (exposure.wgsl, its EV). With
-// `taa.exposure` it is the pre-exposure: the HDR compression of the
+// The frame's pre-exposure (pre_exposure.wgsl): x its scale, z the inverse
+// of the frame before's. The current image holds its light in the frame's
+// scale, about the exposure it is shown at, so the HDR compression of the
 // neighbourhood clip and the anti-flicker weights judge a colour at the
-// brightness it is shown at, as the tone curve will expose it, not as lit
-// (a night scene's highlights are compressed as a day's are).
-@group(0) @binding(11) var previous_exposure: texture_2d<f32>;
+// brightness the tone curve will show it at, not as lit (a night scene's
+// highlights are compressed as a day's are). The history holds the frame
+// before's scale.
+@group(0) @binding(11) var pre_exposure: texture_2d<f32>;
 
-// The exposure the frame is judged at: the manual one, or the previous
-// frame's adapted one (this frame's is metered after TAA).
-fn pre_exposure() -> f32 {
-  return exposure_from(taa.exposure, previous_exposure);
+// A history texel's light (its alpha is none) in this frame's scale.
+fn history_now(h: vec4<f32>) -> vec4<f32> {
+  let pre = textureLoad(pre_exposure, vec2<i32>(0), 0);
+  return vec4<f32>(h.rgb * (pre.x * pre.z), h.a);
 }
 
 fn to_ycocg(c: vec3<f32>) -> vec3<f32> {
@@ -229,7 +231,6 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   }
   let cur4 = textureLoad(current, at, 0);
   let cur = cur4.rgb;
-  let k = pre_exposure();
   let center_depth = textureSampleLevel(depth, depth_sampler, (vec2<f32>(at) + 0.5) * inv_size, 0.0).r;
 
   // Single 3x3 sweep computes:
@@ -254,7 +255,7 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
     for (var x = -1; x <= 1; x++) {
       let q = clamp(at + vec2<i32>(x, y), vec2<i32>(0), size - 1);
       let t = textureLoad(current, q, 0);
-      let c = tonemap_ycocg(t.rgb * k);
+      let c = tonemap_ycocg(t.rgb);
       lo = min(lo, c);
       hi = max(hi, c);
       m1 += c;
@@ -334,6 +335,8 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
       hist4 = history_catmull_rom(prev_uv);
     }
   }
+  // (SMAA's two frames are the display's, after the tone curve: no scale between them.)
+  if (!smaa) { hist4 = history_now(hist4); }
 
   // Under TAAU a sample counts as much as it is near this pixel's centre
   // (a Gaussian of about half an output pixel).
@@ -348,7 +351,7 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   let box_min = max(lo, mean - gamma * sigma);
   let box_max = min(hi, mean + gamma * sigma);
 
-  let hist_tm = tonemap_ycocg(hist4.rgb * k);
+  let hist_tm = tonemap_ycocg(hist4.rgb);
   let clipped_tm = clip_aabb(box_min, box_max, mean, hist_tm);
   // Under static TAAU, ease clipping far from this frame's jitter sample so
   // subpixel thin geometry survives between jitter hits; disable relaxation
@@ -360,13 +363,13 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   if (relax > 0.0 && taa.still.y > 0.5 && moving_near(at)) {
     relax = 0.0;
   }
-  let hist = untonemap_ycocg(mix(clipped_tm, hist_tm, relax)) / k;
+  let hist = untonemap_ycocg(mix(clipped_tm, hist_tm, relax));
   let hist_a = mix(clamp(hist4.a, a_lo, a_hi), hist4.a, relax);
 
   // Drop stale bright transients (vanished flash/lightning/light off) whose
   // history luminance exceeds 2x the brightest current neighbour.
   let top = untonemap_ycocg(hi).r * 0.25 + untonemap_ycocg(hi).g * 0.5 + untonemap_ycocg(hi).b * 0.25;
-  let gone = clamp((to_ycocg(hist4.rgb * k).x - top) / max(top, 1e-4) - 1.0, 0.0, 1.0);
+  let gone = clamp((to_ycocg(hist4.rgb).x - top) / max(top, 1e-4) - 1.0, 0.0, 1.0);
 
   if (smaa) { return mix(cur4, vec4<f32>(hist, hist_a), 0.5 * (1.0 - gone)); }
   let reactive_size = vec2<i32>(textureDimensions(reactive_tex));
@@ -376,8 +379,8 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   // Compressed-luma anti-flicker weights (Tardif): preserve HDR specular
   // energy while keeping bright subpixel flicker bounded to 2:1, on the
   // pre-exposed luma.
-  let lc = max(dot(cur, LUMA), 0.0) * k;
-  let lh = max(dot(hist, LUMA), 0.0) * k;
+  let lc = max(dot(cur, LUMA), 0.0);
+  let lh = max(dot(hist, LUMA), 0.0);
   let wc = a / (1.0 + lc / (1.0 + lc));
   let wh = (1.0 - a) / (1.0 + lh / (1.0 + lh));
   return vec4<f32>((cur * wc + hist * wh) / (wc + wh), (cur4.a * wc + hist_a * wh) / (wc + wh));

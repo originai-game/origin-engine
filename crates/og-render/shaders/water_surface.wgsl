@@ -350,7 +350,7 @@ fn refracted_color(ruv: vec2<f32>, path: f32, rough: f32, footprint: f32) -> vec
     let spread = 0.25 * rough * min(path, 30.0);
     lod = clamp(log2(max(spread / max(footprint, 1e-4), 1.0)), 0.0, water.body.look.w);
   }
-  return textureSampleLevel(scene_color, water_clamp, ruv, lod).rgb;
+  return unexposed(textureSampleLevel(scene_color, water_clamp, ruv, lod).rgb);
 }
 
 // The facets' roughness the slopes a pixel does not hold give (the reflections' lobe).
@@ -401,7 +401,7 @@ fn water_shade(in: WaterOut) -> WaterShade {
 
   // From under the surface: Snell's window over the water's own light.
   if (dot(up, v) < 0.0) {
-    let behind = textureSampleLevel(scene_color, water_clamp, uv, 0.0).rgb;
+    let behind = unexposed(textureSampleLevel(scene_color, water_clamp, uv, 0.0).rgb);
     let o = water_optics(-v, l, 1e4);
     let body = o.scatter * sun_e * hg_water(dot(l, v)) + o.scatter_sky * sky_e;
     let colour = water_window(p, n, v, behind, is_sky_depth(under_here), sun, unseen, body);
@@ -479,10 +479,9 @@ fn water_shade(in: WaterOut) -> WaterShade {
   let lit_spec = spec * (1.0 - a * (1.0 - 0.6 * f.wet));
   color = mix(color, foam_c, a) + lit_spec;
 
-  // 7. The air between the surface and the eye.
-  // Held within the half-float target's range: a glint brighter than it would be stored as infinity, which the bloom
-  // and the temporal resolve spread as NaN.
-  return WaterShade(min(apply_fog(color, p), vec3<f32>(65504.0)), vec2<f32>(a * FOAM_REACTIVE, min(luma(lit_spec), 65504.0)));
+  // 7. The air between the surface and the eye, into the frame's exposure (which holds a glint within the half-float
+  // target's range: stored as infinity, the bloom and the temporal resolve would spread it as NaN).
+  return WaterShade(apply_fog(color, p), vec2<f32>(a * FOAM_REACTIVE, luma(exposed(lit_spec))));
 }
 
 @fragment

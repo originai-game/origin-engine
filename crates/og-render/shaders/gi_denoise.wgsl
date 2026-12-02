@@ -164,8 +164,11 @@ fn cs_gi_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   var frames = 1.0;
   if (weight > 0.05) {
-    hist /= weight;
-    hmeta /= weight;
+    // The history's light is in the exposure of the frame before
+    // (ssgi.wgsl): into this frame's, its second moment by the square.
+    let k = fxp.exposure.x * fxp.exposure.z;
+    hist = vec4<f32>(hist.r, hist.gba * k) / weight;
+    hmeta = vec4<f32>(hmeta.x * k * k, hmeta.yzw) / weight;
     frames = min(hmeta.z + 1.0, GI_HISTORY);
   }
   let a = 1.0 / frames;

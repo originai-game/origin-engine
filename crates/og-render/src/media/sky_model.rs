@@ -243,10 +243,10 @@ fn luminance(c: Vec3) -> f32 {
 }
 
 /// The full moon's light over the sun's: some 0.27 lx against the sun's
-/// 100 000 lx (times [`crate::sky_physical::NIGHT_SCALE`]), the moon's geometric albedo (0.12) over the disc's solid
+/// 100 000 lx, the moon's geometric albedo (0.12) over the disc's solid
 /// angle (Jensen et al. 2001, §4). Its colour is the sunlight it reflects;
 /// a night looks blue through the eye's dark vision, not the moon's.
-const MOONLIGHT_SHARE: f32 = 2.7e-6 * crate::sky_physical::NIGHT_SCALE;
+const MOONLIGHT_SHARE: f32 = 2.7e-6;
 
 /// The moon's light at `phase` (0 new, 0.25 the first quarter, 0.5 full,
 /// 0.75 the last quarter) over the full moon's: the light a sphere of

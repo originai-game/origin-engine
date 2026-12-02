@@ -37,5 +37,5 @@ fn fs_raymarch(in: VolOut) -> @location(0) vec4<f32> {
   acc += transmittance * far.rgb;
   transmittance *= far.a;
   // The water's fog has dimmed the scene already.
-  return vec4<f32>(acc, select(transmittance, 1.0, VOL_WATER));
+  return vec4<f32>(exposed(acc), select(transmittance, 1.0, VOL_WATER));
 }

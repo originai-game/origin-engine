@@ -165,6 +165,7 @@ fn particle_mark(c: vec4<f32>) -> vec4<f32> {
   let kind = fx_kind(emitter.look);
   var o = fx_covering(c.rgb, c.a);
   if (kind == FX_EMISSIVE) { o = fx_emissive(c, emitter.look); }
+  o.emit = exposed(o.emit);
   return fx_reactive(o, kind);
 }
 

@@ -60,16 +60,18 @@ impl Pass for LiveSkyPass {
 }
 
 impl LiveSkyPass {
-    /// The due faces' uniforms: the frame's, seen from each face.
+    /// The due faces' uniforms: the frame's, seen from each face, drawn
+    /// in the scale `scale` (`sky_clear::stored_scale`; 1: as it is).
     pub(super) fn write(
         st: &<Self as Pass>::State,
         queue: &wgpu::Queue,
         uniform: &crate::frame::FrameUniform,
         camera: &Camera,
         sliced: bool,
+        scale: f32,
     ) {
         if let Some(c) = st {
-            c.write(queue, uniform, camera, sliced);
+            c.write(queue, uniform, camera, sliced, scale);
         }
     }
 }

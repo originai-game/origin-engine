@@ -166,8 +166,7 @@ impl PostPasses {
                 layout_entry(8, float_texture(false)),
                 layout_entry(9, float_texture(false)),
                 layout_entry(10, float_texture(false)),
-                // The previous frame's adapted exposure, TAA's
-                // pre-exposure under auto exposure (taa.wgsl).
+                // The frame's pre-exposure (taa.wgsl `history_now`).
                 layout_entry(11, float_texture(false)),
                 // TAAU's moving tiles (black without them).
                 layout_entry(12, float_texture(false)),
@@ -294,6 +293,7 @@ impl PostPasses {
                 layout_entry(1, float_texture(false)),
                 layout_entry(2, UNIFORM),
                 layout_entry(3, float_texture(false)),
+                layout_entry(4, float_texture(false)),
             ],
         });
         let adapt = deferred_fullscreen(
@@ -329,17 +329,21 @@ impl PostPasses {
             exposure_texture("adapted exposure", 1),
             exposure_texture("adapted exposure", 1),
         ];
+        let views = [
+            textures[0].create_view(&Default::default()),
+            textures[1].create_view(&Default::default()),
+        ];
+        let incident = super::incident::IncidentMeter::new(device);
         let exposure = ExposureState {
-            views: [
-                textures[0].create_view(&Default::default()),
-                textures[1].create_view(&Default::default()),
-            ],
+            pre: super::pre_exposure::PreExposure::new(device, &views, &incident.view),
+            views,
             textures,
             saves: exposure_texture("adapted exposure saves", EXPOSURE_SAVES),
             ring: vec![None; EXPOSURE_SAVES as usize],
             next_id: 1,
             last: None,
-            incident: super::incident::IncidentMeter::new(device),
+            drawn: None,
+            incident,
         };
         let prefilter = deferred_fullscreen(
             device,

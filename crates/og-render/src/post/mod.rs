@@ -20,6 +20,7 @@ pub(crate) mod incident;
 mod passes;
 mod plan;
 pub(crate) mod post_custom;
+pub(crate) mod pre_exposure;
 pub(crate) mod reactive;
 pub(crate) mod sight;
 mod smaa;
@@ -111,9 +112,14 @@ pub(crate) const FAR_DEPTH: f32 = 1.0e9;
 /// and the metered texel.
 const METER_TARGETS: [(u32, u32); 3] = [(64, 64), (64, 8), (1, 1)];
 const LUMINANCE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
-/// The adapted exposure (EV) of temporal adaptation: full precision, so a
-/// step of a fraction of a stop per tick is not lost to rounding.
-const EXPOSURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+/// The exposures (EV) temporal adaptation writes (exposure.wgsl: the
+/// adapted one, what the frame is shown with over its pre-exposure, and
+/// that whole): full precision, so a step of a fraction of a stop per tick
+/// is not lost to rounding.
+const EXPOSURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
+/// The incident meter's texel (two log2 luminances: a grey world's under
+/// the light at the eye, and the brightest of the sky in view).
+const INCIDENT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg32Float;
 /// Adapted exposures kept for [`PostPasses::save_exposure`] (a ring: the
 /// probe keeps 16 snapshots, a sweep one more).
 const EXPOSURE_SAVES: u32 = 64;
@@ -155,11 +161,13 @@ struct AdaptUniform {
     incident: [f32; 4],
 }
 
-/// What [`PostPasses::save_exposure`] kept: the adapted exposure's texel in
-/// the save ring and the tick it was adapted to.
+/// What [`PostPasses::save_exposure`] kept: whether the save ring holds
+/// the exposures' texel, and the tick it was adapted to (None: the next
+/// frame adapts afresh).
 #[derive(Clone, Copy, Debug)]
 struct ExposureSave {
     id: u64,
+    drawn: bool,
     last_tick: Option<u64>,
 }
 
@@ -176,17 +184,15 @@ pub(crate) struct ExposureState {
     /// The tick the latest adapted exposure belongs to, the texture it is
     /// in, and whether the other one holds it too (after a restore).
     last: Option<(u64, usize, bool)>,
-    /// The light at the eye, metered before the main pass.
+    /// The texture holding the exposures of the last frame drawn, when it
+    /// was drawn with auto exposure, and whether the other one holds them
+    /// too (after a restore): what the next frame is stored by (`pre`),
+    /// whether or not it adapts from it.
+    drawn: Option<(usize, bool)>,
+    /// The light at the eye, metered before the frame's passes.
     pub incident: incident::IncidentMeter,
-}
-
-impl ExposureState {
-    /// While a frame draws (after [`PostPasses::advance_exposure`]): the
-    /// texture holding the frame before's adapted exposure, which TAA
-    /// reads as its pre-exposure; None before any frame adapted.
-    pub(crate) fn previous(&self) -> Option<&wgpu::Texture> {
-        self.last.map(|(_, slot, _)| &self.textures[1 - slot])
-    }
+    /// The frame's pre-exposure.
+    pub pre: pre_exposure::PreExposure,
 }
 
 /// `struct FxPost` in fxpost.wgsl.
@@ -229,6 +235,10 @@ pub(crate) struct FxPostUniform {
     /// xy: the jitter the prepass was drawn at (scene pixels, y down) in
     /// the passes after TAA, which read the image it resolved; 0 before it.
     pub jitter: [f32; 4],
+    /// The exposure the lit image holds its radiance in
+    /// (`FrameUniform::exposure`), which the frame's pre-exposure pass
+    /// copies in.
+    pub exposure: [f32; 4],
 }
 
 /// `struct Stylise` in stylise.wgsl: the post-tonemap stylisation passes'
@@ -340,9 +350,6 @@ pub(crate) struct TaaUniform {
     pub previous_jitter: [f32; 4],
     /// Inverse projection rows 2 and 3 to convert hardware depth to positive view metres.
     pub device_to_view: [f32; 4],
-    /// The post uniform's exposure row ([`PostPasses::exposure_rows`]): with
-    /// the previous frame's adapted exposure, TAA's pre-exposure.
-    pub exposure: [f32; 4],
 }
 
 pub(crate) fn layout_entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {

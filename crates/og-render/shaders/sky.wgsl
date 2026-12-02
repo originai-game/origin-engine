@@ -40,12 +40,20 @@ fn vs_sky(@builtin(vertex_index) i: u32) -> SkyOut {
 }
 @fragment
 fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
+  // A colour background (Camera.background), as it is everywhere: no fog over it.
+  if (sky_params.look.x < 0.0) { return sky_stored(sky_params.turn.rgb); }
   if (frame.light_color.w > 0.5) { return debug_unsupported(in.pos.xy); }
   // The view ray through the pixel: from its near point (perspective and orthographic).
   let near = frame.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
   let eye = near.xyz / near.w;
   let dir = pixel_ray(in.ndc);
-  return vec4<f32>(sky_fog(sky_background(eye, dir) * (1.0 - frame.view_up.w), dir), sky_tone_fraction());
+  return vec4<f32>(sky_held(sky_fog(sky_background(eye, dir) * (1.0 - frame.view_up.w), dir)), sky_stored_alpha(sky_tone_fraction()));
+}
+// A background's colour as the HDR target holds it: its tone-mapped share
+// in the frame's exposure (frame.wgsl `exposed`), the rest (an authored LDR
+// sky's) as given.
+fn sky_held(color: vec3<f32>) -> vec3<f32> {
+  return mix(color, exposed(color), sky_tone_fraction());
 }
 // The HDR target's alpha already carries the tone-mapped share for camera
 // plates and untonemapped sprites. An authored LDR sky uses that same path.
@@ -127,7 +135,9 @@ fn sky_view_lut_sample(d: vec3<f32>, h0: f32) -> vec3<f32> {
   let adj = sign(beta - horizon) * sqrt(clamp((beta - horizon) / extent, 0.0, 1.0));
   let y = (adj * 0.5 + 0.5) * (dims.y - 1.0);
   let v = (y + 0.5) / dims.y;
-  return textureSampleLevel(sky_view_lut, ibl_sampler, vec2<f32>(u, v), 0.0).rgb;
+  // Its radiance in the sky's stored scale, the scale's inverse square root in the alpha (sky_lut.wgsl).
+  let t = textureSampleLevel(sky_view_lut, ibl_sampler, vec2<f32>(u, v), 0.0);
+  return t.rgb * (t.a * t.a);
 }
 // How much of the sky's light reaches the air under a cloud layer the viewer is under (cloud_under: the gaps, and
 // what a slab of the layer lets through), smoothly transitioning to 1 as the viewer rises above the cloud base.
@@ -214,8 +224,8 @@ fn sky_land(d: vec3<f32>, t: f32) -> f32 {
 // Over the horizon the clouds' shafts through the air under them (aerial.wgsl
 // `air_shafts`) are added at `pixel`, the fragment's position.
 // The radiance of the brightest star's pixel: a first-magnitude star's 2·10⁻⁶ lx over a milliradian's pixel,
-// some 2 cd/m² (28 571 cd/m² a unit), times the night's scale (sky_physical.rs NIGHT_SCALE, 100).
-const STAR_RADIANCE: f32 = 7.0e-3;
+// some 2 cd/m² (28 571 cd/m² a unit).
+const STAR_RADIANCE: f32 = 7.0e-5;
 fn sky_physical_look(d: vec3<f32>, pixel: vec2<f32>, pixel_angle: f32) -> vec3<f32> {
   let sun = normalize(frame.sky_sun_dir.xyz);
   let h0 = sky_viewer_km();
@@ -309,20 +319,29 @@ fn sky_procedural_behind(dir: vec3<f32>, pixel: vec2<f32>, pixel_angle: f32) -> 
 fn sky_background_behind(dir: vec3<f32>) -> vec3<f32> {
   return sky_fog(sky_background(frame.view_pos.xyz, dir) * (1.0 - frame.view_up.w), dir);
 }
-// Storage bound only, not a display rolloff: avoid half-float infinity
-// before bloom. The tone curves (SDR or HDR) own the display peak mapping.
+// The sky's radiance as the HDR target holds it (frame.wgsl `exposed`,
+// which bounds it too: no half-float infinity before bloom; the tone
+// curves own the display peak mapping).
 fn sky_stored(color: vec3<f32>) -> vec4<f32> {
-  return vec4<f32>(clamp(color, vec3<f32>(0.0), vec3<f32>(65504.0)), 1.0);
+  return vec4<f32>(exposed(max(color, vec3<f32>(0.0))), sky_stored_alpha(1.0));
+}
+// The alpha of a sky pixel whose tone-mapped share is `tone`: that share
+// in a camera's frame (post.wgsl `tonemapped`); in a cube face (the live
+// sky's capture, a probe) the inverse square root of the scale the face
+// holds its radiance in (frame.exposure.y the scale's inverse: the sky's
+// stored scale in the live sky's, sky_capture.rs; 1 in a probe's), which
+// the capture's filter keeps and its readers multiply by twice (ibl.wgsl,
+// reflect.wgsl `atlas_read`).
+fn sky_stored_alpha(tone: f32) -> f32 {
+  return select(tone, sqrt(frame.exposure.y), frame.drawn.z == 1u);
 }
 // The same cloud layer over a procedural, HDR, authored LDR or colour
 // background. Clear authored pixels retain their untonemapped share;
 // cloud scattering uses the HDR share, like the scene's other light.
 fn sky_clouds_stored(clouds: vec4<f32>, background: vec3<f32>, dir: vec3<f32>) -> vec4<f32> {
-  let color = cloud_layer_over(clouds, background);
-  if (frame.sky_sun_dir.w > 0.5) { return sky_stored(land_fog(color, dir)); }
-  var stored = sky_stored(color);
-  stored.a = mix(1.0, sky_tone_fraction(), clouds.a);
-  return stored;
+  if (frame.sky_sun_dir.w > 0.5) { return sky_stored(land_fog(cloud_layer_over(clouds, background), dir)); }
+  let stored = sky_stored(clouds.rgb);
+  return vec4<f32>(stored.rgb + clouds.a * sky_held(background), sky_stored_alpha(mix(1.0, sky_tone_fraction(), clouds.a)));
 }
 @fragment
 fn fs_sky_look(in: SkyOut) -> @location(0) vec4<f32> {

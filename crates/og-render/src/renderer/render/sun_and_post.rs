@@ -109,19 +109,15 @@ impl Renderer {
                 .as_ref()
                 .map_or([0.0; 4], |d| d.curve(scene.look.range_limit)),
         );
-        if matches!(camera.exposure, Exposure::Auto { .. }) {
-            self.post.advance_exposure(
-                &self.queue,
-                camera.exposure,
-                crate::post::incident::weight(scene),
-                scene.frame.tick,
-                scene.frame.tick_rate,
-                scene.frame.frame_dt_s,
-                (self.frame_index % 2) as usize,
-            );
-        } else {
-            self.post.forget_exposure();
-        }
+        self.post.advance_exposure(
+            &self.queue,
+            camera.exposure,
+            crate::post::incident::weight(scene),
+            scene.frame.tick,
+            scene.frame.tick_rate,
+            scene.frame.frame_dt_s,
+            (self.frame_index % 2) as usize,
+        );
     }
 }
 

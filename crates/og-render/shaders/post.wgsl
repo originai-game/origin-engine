@@ -1,14 +1,16 @@
 // Exposure, bloom and the tonemap. Prepended by fullscreen.wgsl.
 //
-// Exposure is either manual (2^ev) or auto: the 1x1 log2-luminance texel
-// brought to its key (fullscreen.wgsl metered_key), plus compensation,
-// clamped, and adapted to over time (exposure.wgsl, at once at speed 0).
+// The lit image holds the frame in its pre-exposure (frame.wgsl `exposed`):
+// a manual exposure whole, an auto one as the frame before left it, and
+// `exposure()` is what is left of this frame's (exposure.wgsl: the 1x1
+// log2-luminance texel brought to its key, fullscreen.wgsl metered_key,
+// plus compensation, clamped, and adapted to over time).
 // Bloom: a prefilter (exposure, soft threshold) into the first level of a half-resolution chain,
 // 13-tap downsamples, then tent upsamples added back level by level; the post
 // pass adds the top level. `fs` writes the output as fullscreen.wgsl
 // `to_output` encodes it.
 struct Post {
-  exposure: vec4<f32>,  // x: manual ev, y: manual (0) or auto (1: `luminance` holds the adapted EV), z: min ev, w: max ev
+  exposure: vec4<f32>,  // x: manual ev, y: manual (0) or auto (1: `luminance` holds the adapted exposure and what the frame is shown with), z: min ev, w: max ev
   bloom: vec4<f32>,     // x: threshold, y: knee, z: intensity (0: off)
   mode: vec4<f32>,      // x: tonemap (0 ACES, 1 none, 2 AgX, 3 Khronos PBR Neutral), y: 1 when the lit image's alpha is the tone-mapped fraction (untonemapped sprites), z: 1 when the lit image feeds bloom, w: 1 when the glow buffer does
   grade: vec4<f32>,     // x: LUT intensity (0 off), y: vignette intensity (0 off), z: vignette radius, w: vignette smoothness
@@ -38,21 +40,22 @@ fn exposure() -> f32 {
 // take over from the cones, so colour fades into a single bluish
 // luminance, their spectral response (peak at 507 nm: blue-green bright,
 // red dark). The adapting luminance is the one the adapted exposure was
-// metered for (fullscreen.wgsl `metered_key` over the exposure, in cd/m²
-// by CANDELAS_PER_UNIT); a pixel far brighter than it (a lamp, the moon) is seen by its cones. `c`
-// is `lit` exposed.
-fn night_vision(lit: vec3<f32>, c: vec3<f32>) -> vec3<f32> {
+// metered for (fullscreen.wgsl `adapting_log`, in cd/m² by
+// CANDELAS_PER_UNIT); a pixel far brighter than it (a lamp, the moon) is
+// seen by its cones. `c` is the pixel as the frame shows it.
+fn night_vision(c: vec3<f32>) -> vec3<f32> {
   if (post.exposure.y < 0.5) { return c; }
-  // The key over the exposure, the key taken once more at that estimate
-  // (it changes slowly with the light).
-  let e = max(exposure(), 1e-12);
-  let adapting = metered_key(log2(0.15 / e)) / e;
-  let night = 1.0 - smoothstep(-2.5, 0.5, log2(max(adapting * CANDELAS_PER_UNIT, 1e-12)) * 0.30103);
+  let ev = textureLoad(luminance, vec2<i32>(0), 0);
+  let adapting = adapting_log(exp2(ev.r));
+  let night = 1.0 - smoothstep(-2.5, 0.5, (adapting + log2(CANDELAS_PER_UNIT)) * 0.30103);
   if (night <= 0.0) { return c; }
-  let cones = clamp(1.0 - log2(max(dot(lit, LUMA), 1e-12) / adapting) * 0.25, 0.0, 1.0);
+  // The pixel's luminance over the adapting one: `c` is it exposed by
+  // the exposure the frame is shown with (ev.b).
+  let over = log2(max(dot(c, LUMA), 1e-30)) - ev.b - adapting;
+  let rods_share = clamp(1.0 - over * 0.25, 0.0, 1.0);
   let rods = dot(c, vec3<f32>(0.02, 0.55, 0.43));
   let tint = vec3<f32>(0.78, 0.9, 1.15) / dot(vec3<f32>(0.78, 0.9, 1.15), LUMA);
-  return mix(c, rods * tint, night * cones);
+  return mix(c, rods * tint, night * rods_share);
 }
 
 fn tonemapped(uv: vec2<f32>) -> vec3<f32> {
@@ -115,7 +118,7 @@ fn curve(uv: vec2<f32>) -> vec3<f32> {
   } else {
     lit = sample_exact(source, linear_sampler, uv).rgb;
   }
-  var c = night_vision(lit, lit * exposure());
+  var c = night_vision(lit * exposure());
   if (post.bloom.z > 0.0) {
     c += textureSampleLevel(bloom_tex, linear_sampler, uv, 0.0).rgb * post.bloom.z;
   }

@@ -135,6 +135,7 @@ impl CustomPosts {
                     },
                     count: None,
                 },
+                tex(6, false),
             ],
         });
         let pipeline = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -276,7 +277,8 @@ impl CustomPosts {
     }
 
     /// Records post pass `post` (the scene's index) from `read` (with the
-    /// lit image `scene_color`, `lindepth` and `gbuffer`) into `write`.
+    /// lit image `scene_color`, `lindepth` and `gbuffer`) into `write`,
+    /// `stored` the frame's pre-exposure texel.
     #[allow(clippy::too_many_arguments)]
     pub fn encode(
         &self,
@@ -286,6 +288,7 @@ impl CustomPosts {
         scene: &RenderScene,
         post: usize,
         views: [&wgpu::TextureView; 5],
+        stored: &wgpu::TextureView,
         size: (u32, u32),
         inv_view_proj: [[f32; 4]; 4],
         camera_pos: [f32; 4],
@@ -336,6 +339,7 @@ impl CustomPosts {
                         wgpu::BindingResource::TextureView(gbuffer),
                         wgpu::BindingResource::Sampler(sampler),
                         uniform.as_entire_binding(),
+                        wgpu::BindingResource::TextureView(stored),
                     ],
                 )
             },

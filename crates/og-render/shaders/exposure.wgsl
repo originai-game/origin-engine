@@ -1,5 +1,6 @@
 // Temporal exposure adaptation (every Exposure::Auto; the passes after it
-// and the next frame's TAA read what it writes). The metered target EV
+// read what it writes, and the next frame is stored by it:
+// pre_exposure.wgsl). The metered target EV
 // (fullscreen.wgsl's metered_ev) from the 1x1 log2-luminance texel is
 // approached from the previous frame's EV at `up` EV per second upwards and
 // `down` downwards over the frame's tick time (a value the renderer hands
@@ -8,10 +9,19 @@
 // (UE5's exponential transition distance), so the exposure settles without
 // a visible stop and a meter wavering by a fraction of a stop moves it
 // only in part. A speed of 0 reaches the target at once in that direction.
-// The metered luminance is the frame's own mixed in log2 with the incident
-// meter's (exposure_incident.wgsl, the light at the eye on a world of
-// middle grey) by the incident share (`incident_share`). Prepended by
-// fullscreen.wgsl.
+// The metered luminance is the frame's own (metered off the HDR target,
+// which holds the frame in its pre-exposure: taken out here) mixed in log2
+// with the incident meter's (exposure_incident.wgsl, the light at the eye
+// on a world of middle grey) by the incident share (`incident_share`).
+//
+// It writes two exposures: r the adapted one, which the next frame adapts
+// from and is stored by; b the one the frame is shown with, and g what is
+// left of that over the frame's pre-exposure (fullscreen.wgsl
+// `exposure_from`). The two differ in a frame far brighter than the eye is
+// adapted to (`shown`). And in a the inverse of this frame's pre-exposure,
+// for the next frame to read this frame's images by. World snapshots keep
+// the texel.
+// Prepended by fullscreen.wgsl.
 struct Adapt {
   speed: vec4<f32>,     // x: seconds since the previous adapted frame, y: up EV/s, z: down EV/s, w: 1 snaps to the target
   meter: vec4<f32>,     // x: compensation, y: min ev, z: max ev, w: the ease (EV)
@@ -21,42 +31,71 @@ struct Adapt {
 @group(0) @binding(1) var previous: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> adapt: Adapt;
 @group(0) @binding(3) var incident: texture_2d<f32>;
+@group(0) @binding(4) var pre_exposure: texture_2d<f32>;
 
-// The brightest mean reflectance a world shows (fresh snow, a white
-// room): a frame brighter than that under the light at the eye holds
-// light the incident meter does not see.
-const BRIGHTEST_WORLD: f32 = 0.9;
+// The brightest a world shows under the light at the eye, as a
+// reflectance: a white of 1 (fresh snow is 0.9).
+const BRIGHTEST_WORLD: f32 = 1.0;
 
 // How much of the meter is the incident meter's, the frame's own mean
-// `own` against its `seen` (both log2 luminance; the incident one a
-// world of 18 % under the light at the eye). The light at the eye does not
-// hold everything that lights a view: a lamp or a spot lighting what the
+// `own` against the incident meter's `seen` (log2 luminance: x a world of
+// 18 % under the light at the eye, y the brightest of the sky within the
+// view by that light, exposure_incident.wgsl). The light at the eye does not hold
+// everything that lights a view: a lamp or a spot lighting what the
 // camera looks at from where it does not reach the camera, emissive strips
 // in a dark gallery, a lit street seen from the dark. Then the frame is
-// brighter than a white world under that light could be, so the frame's
-// own meter tells the light better: the incident share fades out over the
-// stop past the brightest world's reflectance.
-fn incident_share(own: f32, seen: f32) -> f32 {
-  let past = own - seen - log2(BRIGHTEST_WORLD / 0.18);
+// brighter than both a white world under that light and the sky in view
+// could make it, so the frame's own meter tells the light better: the
+// incident share fades out over the stop past the brighter of the two.
+fn incident_share(own: f32, seen: vec2<f32>) -> f32 {
+  let past = own - max(seen.x + log2(BRIGHTEST_WORLD / 0.18), seen.y);
   return clamp(adapt.incident.x, 0.0, 1.0) * (1.0 - clamp(past, 0.0, 1.0));
 }
 
-@fragment
-fn fs_adapt(in: VsOut) -> @location(0) vec4<f32> {
-  let own = metered_log(textureLoad(metered, vec2<i32>(0), 0));
-  let seen = textureLoad(incident, vec2<i32>(0), 0).r;
-  let avg = mix(own, seen, incident_share(own, seen));
-  let goal = metered_ev(avg, adapt.meter.x, adapt.meter.y, adapt.meter.z);
-  if (adapt.speed.w > 0.5) { return vec4<f32>(goal, 0.0, 0.0, 1.0); }
-  let prev = textureLoad(previous, vec2<i32>(0), 0).r;
+// The adapted exposure after this frame: `goal` approached from `prev`.
+fn adapted(goal: f32, prev: f32) -> f32 {
   let d = goal - prev;
   let speed = select(adapt.speed.z, adapt.speed.y, d > 0.0);
-  if (speed <= 0.0) { return vec4<f32>(goal, 0.0, 0.0, 1.0); }
+  if (speed <= 0.0) { return goal; }
   // The stops this frame's time moves it at full speed, the linear part
   // first, then what is left of it within the ease, exactly integrated.
   let ease = max(adapt.meter.w, 1e-3);
   let travel = speed * adapt.speed.x;
   let linear = min(travel, max(abs(d) - ease, 0.0));
   let left = (abs(d) - linear) * exp(-(travel - linear) / ease);
-  return vec4<f32>(goal - sign(d) * left, 0.0, 0.0, 1.0);
+  return goal - sign(d) * left;
+}
+
+// How many stops over its key a frame is shown at most.
+const GLARE_ROOM: f32 = 1.5;
+
+// The exposure a frame of mean luminance `avg` (log2) is shown with, the eye
+// adapted to `ev`. The adaptation above is the slow one (the pupil, the
+// pigments): it takes seconds, and a single bright frame hardly moves it.
+// The retina's own response is fast: within a few hundredths of a second
+// it compresses a light far over what the eye is adapted to (Pattanaik et
+// al., "Time-Dependent Visual Adaptation for Fast Realistic Image
+// Display", 2000: the neural part of adaptation). So a frame is never
+// shown more than GLARE_ROOM stops over the key of the light the eye is
+// adapted to: a lightning stroke over a night lights the clouds and the
+// land in a frame that is still a night's, a step out of a tunnel is
+// bright and not a white screen, and the adapted exposure goes its slow
+// way underneath.
+fn shown(ev: f32, avg: f32) -> f32 {
+  let key = log2(metered_key(adapting_log(exp2(ev))));
+  return min(ev, key + GLARE_ROOM - avg);
+}
+
+@fragment
+fn fs_adapt(in: VsOut) -> @location(0) vec4<f32> {
+  let stored = textureLoad(pre_exposure, vec2<i32>(0), 0);
+  let pre = stored.w;
+  let own = metered_log(textureLoad(metered, vec2<i32>(0), 0)) - pre;
+  let seen = textureLoad(incident, vec2<i32>(0), 0).rg;
+  let avg = mix(own, seen.x, incident_share(own, seen));
+  let goal = metered_ev(avg, adapt.meter.x, adapt.meter.y, adapt.meter.z);
+  var ev = goal;
+  if (adapt.speed.w < 0.5) { ev = adapted(goal, textureLoad(previous, vec2<i32>(0), 0).r); }
+  let show = shown(ev, avg);
+  return vec4<f32>(ev, show - pre, show, stored.y);
 }

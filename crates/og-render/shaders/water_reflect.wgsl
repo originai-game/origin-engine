@@ -37,7 +37,7 @@ fn water_environment(r: vec3<f32>, p: vec3<f32>, rough: f32) -> vec3<f32> {
 fn water_planar(uv: vec2<f32>, tilt: vec2<f32>, dist: f32) -> vec3<f32> {
   let shift = tilt * (12.0 / max(dist, 1.0)) * vec2<f32>(1.0, -1.0);
   let puv = clamp(vec2<f32>(1.0 - uv.x, uv.y) + vec2<f32>(-shift.x, shift.y), vec2<f32>(0.0), vec2<f32>(1.0));
-  return textureSampleLevel(reflection_tex, water_clamp, puv, 0.0).rgb;
+  return unexposed(textureSampleLevel(reflection_tex, water_clamp, puv, 0.0).rgb);
 }
 
 // The standard normal's density and distribution (Abramowitz and Stegun 7.1.26 for erf, within 1.5e-7).

@@ -914,7 +914,7 @@ pub struct RenderSettings {
     #[og::max(2)]
     pub bloomContrast: f32,
     #[og::group("Exposure and tone mapping")]
-    /// Meter every frame, mostly by the light arriving at the camera (autoExposureIncident), to a key that follows that light as an eye does: daylight, an overcast sky and a lit interior alike at the exposure their light asks (a snowfield stays white, coal black), a moonlit or starlit night opened up only part of the way and drawn in the eye's bluish night vision (colours fade below about 3 cd/m²), so it stays darker than a day. Camera.exposure applies as compensation. With both adapt speeds 0 the exposure is the frame's own; otherwise it adapts from the exposure metered on the first frame after the first tick, so hosts draw alike.
+    /// Meter every frame, mostly by the light arriving at the camera (autoExposureIncident), to a key that follows that light as an eye does: daylight, an overcast sky and a lit interior alike at the exposure their light asks (a snowfield stays white, coal black); a view dimmer than about 30 cd/m² (a room by one small lamp, dusk) is opened up only part of the way, so it stays dim, and a moonlit or starlit night is drawn in the eye's bluish night vision (colours fade below about 3 cd/m²), darker than a day. A light far brighter than the view was a moment ago (a lightning stroke, a step out of a tunnel) is shown at most a stop and a half over that, never as a white screen, while the exposure adapts at its speeds. Camera.exposure applies as compensation. With both adapt speeds 0 the exposure is the frame's own; otherwise it adapts from the exposure metered on the first frame after the first tick, so hosts draw alike.
     #[og::default(true)]
     pub autoExposure: bool,
     /// The least exposure auto exposure applies, in stops (EV: the image times 2^EV, Camera.exposure's compensation included): a very bright view is darkened no further.
@@ -923,13 +923,13 @@ pub struct RenderSettings {
     #[og::max(20)]
     #[og::tunable]
     pub autoExposureMin: f32,
-    /// The most exposure auto exposure applies, in stops (EV, compensation included): a dark view is brightened no further. The default, 20, opens up as far as a moonless night's light asks (about 10⁻⁷ of a clear noon's), which the meter's key still keeps darker than a day and the eye's night vision draws in the rods' bluish grey (below about 3 cd/m² the colours fade). Below autoExposureMin it is taken as autoExposureMin.
-    #[og::default(20)]
+    /// The most exposure auto exposure applies, in stops (EV, compensation included): a dark view is brightened no further. The default, 24, stops a stop short of what a clear moonless night's light asks (starlight and airglow, under 0.001 lux: 10⁻⁸ of a clear noon's), as an eye does: starlight stays darker than moonlight, which the meter's key still keeps darker than a day and the eye's night vision draws in the rods' bluish grey (below about 3 cd/m² the colours fade). Below autoExposureMin it is taken as autoExposureMin.
+    #[og::default(24)]
     #[og::min(-24)]
-    #[og::max(24)]
+    #[og::max(30)]
     #[og::tunable]
     pub autoExposureMax: f32,
-    /// The darkest share of the frame auto exposure leaves out of its meter, 0 to 1: with autoExposureHigh a window over the pixels from darkest to brightest whose mean log luminance it meters. The defaults, 0.1 and 0.95, leave the darkest tenth and the brightest twentieth out, so a muzzle flash or the sun's disc does not darken the frame; 0 and 1 meter every pixel; a window holding nothing (autoExposureHigh not past it) meters them all.
+    /// The darkest share of the frame auto exposure leaves out of its meter, 0 to 1: with autoExposureHigh a window over the pixels from darkest to brightest whose mean luminance it meters. The defaults, 0.1 and 0.95, leave the darkest tenth and the brightest twentieth out, so a muzzle flash or the sun's disc does not darken the frame; 0 and 1 meter every pixel; a window holding nothing (autoExposureHigh not past it) meters them all.
     #[og::default(0.1)]
     #[og::min(0)]
     #[og::max(1)]
@@ -950,7 +950,7 @@ pub struct RenderSettings {
     #[og::unit(ratio)]
     #[og::tunable]
     pub autoExposureCentre: f32,
-    /// How much of what auto exposure meters is the light arriving at the camera rather than the frame's own luminance, 0 to 1: the sun through its shadows and the clouds', the light the scene bounces and the sky's, as a world of middle grey (18 %) would show it, the way an incident light meter reads the light and not the subject. The light alone keeps a white world white and a dark one dark (a snowfield under an overcast sky is a bright white, not a grey; coal stays black; a stormy night stays night), the frame's own share follows what the light at the camera does not hold (a lamp-lit room). The default, 0.7, meters mostly by the light; 0 meters the frame alone.
+    /// How much of what auto exposure meters is the light arriving at the camera rather than the frame's own luminance, 0 to 1: the sun through its shadows and the clouds', the light the scene bounces and the sky's, as a world of middle grey (18 %) would show it, the way an incident light meter reads the light and not the subject. The light alone keeps a white world white and a dark one dark (a snowfield under an overcast sky is a bright white, not a grey; coal stays black; a stormy night stays night), the frame's own share follows what the light at the camera does not hold (a lamp-lit room). Where the frame is far brighter than the light at the camera could make a white world and its sky (lamps and emissive strips seen from the dark), the frame's own luminance is metered alone. The default, 0.7, meters mostly by the light; 0 meters the frame alone.
     #[og::default(0.7)]
     #[og::min(0)]
     #[og::max(1)]

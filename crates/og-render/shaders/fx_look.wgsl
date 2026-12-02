@@ -33,11 +33,10 @@ struct FxOut {
 
 // What an emissive look's light is scaled by for its exposure weight `w`
 // (HDRP's): 1 at 1 (exposed with the scene), towards the inverse of the
-// frame's exposure at 0, where its colour reaches the screen as authored.
+// frame's exposure (frame.wgsl `exposed`: the one the frame before was
+// shown with) at 0, where its colour reaches the screen as authored.
 fn fx_exposure_scale(w: f32) -> f32 {
-  if (w >= 1.0) { return 1.0; }
-  let ev = textureLoad(fx_exposure, vec2<i32>(0), 0).r;
-  return mix(exp2(-ev), 1.0, clamp(w, 0.0, 1.0));
+  return mix(frame.exposure.y, 1.0, clamp(w, 0.0, 1.0));
 }
 
 // An emissive look's fragment of straight colour `c` (c.a its coverage):
@@ -87,17 +86,21 @@ fn fx_air(world: vec3<f32>, frag: vec2<f32>) -> FxAir {
   return FxAir(air.rgb, vec3<f32>(air.a));
 }
 
-// `o` seen through the air and the fog: what it covers takes their light
-// and is dimmed, the light it adds is dimmed only; a multiply or subtract
-// fades out (towards changing nothing) as they hide it.
+// `o` seen through the air and the fog, as the frame holds it: what it
+// covers takes their light and is dimmed, the light it adds is dimmed
+// only; a multiply or subtract fades out (towards changing nothing) as
+// they hide it. Its light in the frame's exposure (frame.wgsl `exposed`);
+// a multiply's colour is a factor and a distortion's the image's own,
+// exposed already.
 fn fx_aired(o: FxOut, kind: u32, world: vec3<f32>, frag: vec2<f32>) -> FxOut {
   if (kind == FX_DISTORT) { return o; }
   let air = fx_air(world, frag);
   if (kind == FX_MULTIPLY || kind == FX_SUBTRACT) {
     let keep = dot(air.through, vec3<f32>(1.0 / 3.0));
-    return FxOut(vec4<f32>(o.over.rgb, o.over.a * keep), o.emit);
+    let rgb = select(o.over.rgb, exposed(o.over.rgb), kind == FX_SUBTRACT);
+    return FxOut(vec4<f32>(rgb, o.over.a * keep), o.emit);
   }
-  return FxOut(vec4<f32>(o.over.rgb * air.through + air.light, o.over.a), o.emit * air.through);
+  return FxOut(vec4<f32>(exposed(o.over.rgb * air.through + air.light), o.over.a), exposed(o.emit * air.through));
 }
 
 // What the fragment writes over the image with its look's blend

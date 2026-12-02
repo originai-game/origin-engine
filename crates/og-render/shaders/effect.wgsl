@@ -36,10 +36,6 @@ struct Effect {
 @group(3) @binding(4) var effect_flow: texture_2d<f32>;
 @group(3) @binding(5) var effect_sampler: sampler;
 @group(3) @binding(6) var fx_froxel: texture_3d<f32>;
-// The exposure of the frame before (EV; effect.rs `ExposureNow`): what an
-// emissive look of exposure weight below 1 is exposed against
-// (fx_look.wgsl `fx_exposure_scale`).
-@group(3) @binding(7) var fx_exposure: texture_2d<f32>;
 
 const FX_ON: u32 = 1u;
 const FX_MAIN: u32 = 2u;

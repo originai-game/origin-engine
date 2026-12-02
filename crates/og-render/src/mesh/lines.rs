@@ -370,6 +370,10 @@ pub(crate) struct LineUniform {
     pub view_proj: [[f32; 4]; 4],
     pub viewport: [f32; 4],
     pub proj: [f32; 4],
+    /// The exposure the target holds its colours in (frame.wgsl
+    /// `exposed`): 1 as written; the main camera's scene lines take the
+    /// frame's from the GPU (`post::pre_exposure`).
+    pub exposure: [f32; 4],
 }
 
 impl LineUniform {
@@ -393,6 +397,7 @@ impl LineUniform {
             view_proj: view_proj.to_cols_array_2d(),
             viewport: [width as f32, height as f32, scale, encode as u32 as f32],
             proj: [proj.y_axis.y, 0.0, 0.0, 0.0],
+            exposure: crate::frame::UNEXPOSED,
         }
     }
 }
@@ -787,6 +792,15 @@ impl LineRenderer {
 
     pub fn set_scene_uniform(&self, queue: &wgpu::Queue, u: &LineUniform) {
         crate::traffic::write_buffer(queue, &self.scene_uniform, 0, bytemuck::bytes_of(u));
+    }
+
+    /// The scene lines' uniform and where its exposure row is, for the
+    /// frame's pre-exposure to be copied into.
+    pub fn scene_exposure(&self) -> (&wgpu::Buffer, u64) {
+        (
+            &self.scene_uniform,
+            std::mem::offset_of!(LineUniform, exposure) as u64,
+        )
     }
 
     pub fn set_overlay_uniform(&self, queue: &wgpu::Queue, u: &LineUniform) {

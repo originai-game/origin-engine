@@ -117,20 +117,28 @@ fn underwater_sun() -> f32 {
   return frame.fog_sun.w * smoothstep(0.0, 0.15, normalize(frame.light_dir.xyz).y);
 }
 
-// The air and the fog between the eye and an opaque surface at `p` (one the
-// prepass draws, the water's among them): in the main
-// camera's view with the air's volume (frame.aerial.x 2, aerial.rs) its pass
-// draws both over the surfaces by their depth, so the colour is returned as
-// it came; elsewhere `apply_fog_over`'s.
+// What a surface at `p` of radiance `color` writes into the frame's HDR
+// target: seen through the air and the fog, in the frame's exposure
+// (frame.wgsl `exposed`). The last step of every surface's fragment.
+//
+// For an opaque surface (one the prepass draws, the water's among them):
+// in the main camera's view with the air's volume (frame.aerial.x 2,
+// aerial.rs) its pass draws the air and the fog over the surfaces by their
+// depth, so the colour is only exposed; elsewhere `apply_fog_over`'s.
 fn apply_fog(color: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
-  if (frame.aerial.x > 1.5) { return color; }
+  if (frame.aerial.x > 1.5) { return exposed(color); }
   return apply_fog_over(color, p);
 }
 
-// The air and the fog between the eye and a surface at `p` drawn over the
-// opaque scene (blended and transmissive surfaces, particles, sprites): the
-// air (aerial.wgsl `air_to`), then the fog in front of it.
+// `apply_fog` for a surface drawn over the opaque scene (blended and
+// transmissive surfaces, particles, sprites): the air (aerial.wgsl
+// `air_to`), then the fog in front of it.
 fn apply_fog_over(color: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
+  return exposed(fogged(color, p));
+}
+
+// The radiance `color` of a surface at `p` through the air and the fog.
+fn fogged(color: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
   let air = air_to(p);
   let c = color * air.a + air.rgb;
   if (frame.fog_color.w > 1.5) {

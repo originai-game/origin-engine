@@ -264,55 +264,8 @@ pub(crate) fn group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
                 },
                 count: None,
             },
-            wgpu::BindGroupLayoutEntry {
-                binding: 7,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
         ],
     })
-}
-
-/// The exposure effects of exposure weight below 1 are exposed against
-/// (group 3 binding 7, fx_look.wgsl `fx_exposure_scale`): one R32Float
-/// texel of EV, the frame before's adapted exposure copied in under auto
-/// exposure, the manual EV written otherwise (0 before any frame adapted).
-struct ExposureNow {
-    texture: wgpu::Texture,
-    view: wgpu::TextureView,
-    /// The manual EV last written; None while it holds a copy.
-    written: std::cell::Cell<Option<f32>>,
-}
-
-impl ExposureNow {
-    fn new(device: &wgpu::Device) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("effect exposure"),
-            size: wgpu::Extent3d {
-                width: 1,
-                height: 1,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R32Float,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        let view = texture.create_view(&Default::default());
-        ExposureNow {
-            texture,
-            view,
-            written: std::cell::Cell::new(None),
-        }
-    }
 }
 
 /// The hooks section of an effect draw module: the material hook contract
@@ -343,7 +296,6 @@ pub(crate) struct EffectRenderer {
     froxel_empty: wgpu::TextureView,
     /// Currently bound integrated 3D froxel volume (if any).
     froxel: Option<wgpu::TextureView>,
-    exposure: ExposureNow,
     /// By material index + 1 (0: none), each with the texture views it was
     /// made with: a material whose views are the same keeps its group.
     groups: Vec<([Option<wgpu::TextureView>; 4], wgpu::BindGroup)>,
@@ -446,7 +398,6 @@ impl EffectRenderer {
             white,
             froxel_empty,
             froxel: None,
-            exposure: ExposureNow::new(device),
             groups: Vec::new(),
             bytes: Vec::new(),
             cached: Vec::new(),
@@ -511,50 +462,8 @@ impl EffectRenderer {
                     binding: 6,
                     resource: wgpu::BindingResource::TextureView(froxel),
                 },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::TextureView(&self.exposure.view),
-                },
             ],
         })
-    }
-
-    /// Brings the exposure effects are exposed against up to the frame
-    /// before's: `adapted` the texture of its adapted exposure (auto
-    /// exposure that adapts), else the camera's manual EV (`manual`).
-    pub(crate) fn set_exposure(
-        &self,
-        encoder: &mut crate::Encoder,
-        queue: &wgpu::Queue,
-        adapted: Option<&wgpu::Texture>,
-        manual: f32,
-    ) {
-        let one = wgpu::Extent3d {
-            width: 1,
-            height: 1,
-            depth_or_array_layers: 1,
-        };
-        if let Some(t) = adapted {
-            encoder.copy_texture_to_texture(
-                t.as_image_copy(),
-                self.exposure.texture.as_image_copy(),
-                one,
-            );
-            self.exposure.written.set(None);
-        } else if self.exposure.written.get() != Some(manual) {
-            crate::traffic::write_texture(
-                queue,
-                self.exposure.texture.as_image_copy(),
-                &manual.to_le_bytes(),
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(4),
-                    rows_per_image: None,
-                },
-                one,
-            );
-            self.exposure.written.set(Some(manual));
-        }
     }
 
     /// Binds the integrated 3D volumetric froxel texture into every cached

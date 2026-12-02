@@ -155,6 +155,7 @@ fn fs_effect_mesh_reactive(in: EffectMeshOut) -> @location(0) vec4<f32> {
   let kind = fx_kind(in.fx_look);
   var o = fx_covering(c.rgb, c.a);
   if (kind == FX_EMISSIVE) { o = fx_emissive(c, in.fx_look); }
+  o.emit = exposed(o.emit);
   return fx_reactive(o, kind);
 }
 

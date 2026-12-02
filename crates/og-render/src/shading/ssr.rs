@@ -139,6 +139,9 @@ struct SsrUniform {
     chain: [f32; 4],
     jitter: [f32; 4],
     lit_offset: [f32; 4],
+    /// The frame's exposure (`FrameUniform::exposure`), which the frame's
+    /// pre-exposure pass copies in.
+    exposure: [f32; 4],
 }
 
 /// The camera of the frame the reflections are traced for.
@@ -565,6 +568,15 @@ impl SsrRenderer {
         }
     }
 
+    /// The uniform and where its exposure row is, for the frame's
+    /// pre-exposure to be copied into.
+    pub fn exposure_row(&self) -> (&wgpu::Buffer, u64) {
+        (
+            &self.uniform,
+            std::mem::offset_of!(SsrUniform, exposure) as u64,
+        )
+    }
+
     /// Writes the uniform of a frame of `size` with `s` (its targets made
     /// by [`Self::ensure_targets`]); `prev_lit`: the previous frame's lit
     /// image is there to read.
@@ -645,6 +657,7 @@ impl SsrRenderer {
                 previous_jitter.y,
             ],
             lit_offset: [lit_offset.x, lit_offset.y, 0.0, 0.0],
+            exposure: crate::frame::UNEXPOSED,
         };
         crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::bytes_of(&u));
         self.history = Some((frame, camera.view_proj, camera.jitter));

@@ -31,15 +31,6 @@ pub(crate) const SCATTER_VEC4S: usize = 6 + 2 * MS_ENTRIES;
 /// noon through the air), so the land and the sky are lit by one sun.
 pub const SUN_ILLUMINANCE: f32 = 3.5;
 
-/// The night's light (the moonless sky, the moon, the stars, the aurora)
-/// over its real value. The frame's HDR target (Rgba16Float, drawn without
-/// a pre-exposure) holds nothing finer than about 6·10⁻⁸: a real moonless
-/// sky's 7·10⁻⁹ rounds to black, a moonlit field's 6·10⁻⁷ to tenths. A
-/// hundred keeps the night's proportions (the moonlit land 85 times the
-/// moonless sky) within what the target holds, a moonlit field at some
-/// 2 cd/m² and the moonless sky at 0.02: the eye's dark vision still turns
-/// both blue. 1 once the renderer pre-exposes its HDR target.
-pub const NIGHT_SCALE: f32 = 100.0;
 /// The ozone layer: a tent from 10 to 40 km peaking at 25 km (15 km of
 /// column at peak density).
 const OZONE_CENTER: f32 = 25.0;
@@ -103,14 +94,10 @@ impl PhysicalAtmosphere {
         thickness: 100.0,
         altitude: 0.0,
         // A moonless night's sky, 2·10⁻⁴ cd/m² (the engine's radiance is
-        // 28 571 cd/m² a unit: SUN_ILLUMINANCE 3.5 is 100 000 lx), times
-        // NIGHT_SCALE; the airglow's green and red with the zodiacal light's
-        // white: close to neutral, the eye's dark vision turns it blue.
-        night: Vec3::new(
-            6.6e-9 * NIGHT_SCALE,
-            7.0e-9 * NIGHT_SCALE,
-            7.6e-9 * NIGHT_SCALE,
-        ),
+        // 28 571 cd/m² a unit: SUN_ILLUMINANCE 3.5 is 100 000 lx); the
+        // airglow's green and red with the zodiacal light's white: close
+        // to neutral, the eye's dark vision turns it blue.
+        night: Vec3::new(6.6e-9, 7.0e-9, 7.6e-9),
     };
 
     /// The model in km units, with every input made safe.

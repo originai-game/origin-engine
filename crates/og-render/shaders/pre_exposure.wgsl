@@ -1,0 +1,52 @@
+// The frame's pre-exposure (post/pre_exposure.rs): the scale the frame's
+// radiance is written into the HDR target with (frame.wgsl `exposed`), one
+// fragment into a 1x1 texel before the frame's passes. Prepended by
+// fullscreen.wgsl.
+//
+// Under a manual exposure it is that exposure: the target holds the image
+// exposed. Under auto exposure it is the adapted exposure the frame before
+// was left with, which this frame's light is near; no higher than the
+// exposure this frame's incident meter (exposure_incident.wgsl) would ask
+// for alone by more than FLASH_ROOM, so a light that was not there a frame
+// ago (a lightning stroke over a night adapted to starlight) is stored
+// within the target's range and not cut off at its top. Without a frame
+// before, it is the incident meter's, less FIRST_ROOM: what the eye looks
+// at may be lit by more than reaches the eye (lamps in a dark hall).
+struct PreExposure {
+  mode: vec4<f32>,   // x: 1 under auto exposure, y: the manual EV, z: 1 when `adapted` holds the frame before's, w: under a manual exposure the inverse of the frame before's scale (0: none)
+  meter: vec4<f32>,  // x: the meter's compensation, y: its least EV, z: its most
+};
+// The frame before's exposures (exposure.wgsl): r adapted, a the inverse
+// of the scale that frame was stored with.
+@group(0) @binding(0) var adapted: texture_2d<f32>;
+@group(0) @binding(1) var incident: texture_2d<f32>;
+@group(0) @binding(2) var<uniform> pre: PreExposure;
+
+// How many stops over the incident meter's own exposure the scale may be:
+// a half float holds sixteen stops over a middle grey stored at 1, so the
+// frame's lit surfaces and all but its brightest sources fit, with the
+// stops the stroke's own light is over what of it reaches the eye's meter.
+const FLASH_ROOM: f32 = 4.0;
+// How many stops under the incident meter's own exposure a first frame is
+// stored: ten stops under 1 still have a half float's whole precision.
+const FIRST_ROOM: f32 = 6.0;
+
+// x the scale, y its inverse, z the inverse of the frame before's (its
+// own without one: nothing of that frame is read), w the scale in EV.
+@fragment
+fn fs_pre_exposure(in: VsOut) -> @location(0) vec4<f32> {
+  var ev = pre.mode.y;
+  var inverse_before = pre.mode.w;
+  if (pre.mode.x > 0.5) {
+    let seen = metered_ev(textureLoad(incident, vec2<i32>(0), 0).r, pre.meter.x, pre.meter.y, pre.meter.z);
+    ev = seen - FIRST_ROOM;
+    if (pre.mode.z > 0.5) {
+      let before = textureLoad(adapted, vec2<i32>(0), 0);
+      ev = min(before.r, seen + FLASH_ROOM);
+      inverse_before = before.a;
+    }
+  }
+  let scale = exp2(ev);
+  if (inverse_before <= 0.0) { inverse_before = 1.0 / scale; }
+  return vec4<f32>(scale, 1.0 / scale, inverse_before, ev);
+}

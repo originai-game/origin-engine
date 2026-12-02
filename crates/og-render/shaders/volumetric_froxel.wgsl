@@ -366,5 +366,5 @@ fn fs_froxel(in: VolOut) -> @location(0) vec4<f32> {
   let far = far_air(view_ray(uv), depth);
   o = vec4<f32>(o.rgb + o.a * far.rgb, o.a * far.a);
   // The water's fog has dimmed the scene already.
-  return vec4<f32>(o.rgb, select(o.a, 1.0, VOL_WATER));
+  return vec4<f32>(exposed(o.rgb), select(o.a, 1.0, VOL_WATER));
 }

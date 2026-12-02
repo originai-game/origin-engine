@@ -10,8 +10,8 @@
 // of nothing else still meters it. `fs_meter_bins` sorts the grid into
 // METER_BINS log2 luminance bins over eight slices of its rows (a texel
 // each: the bin's mean log2 luminance and its weight), and
-// `fs_meter_window` takes their mean over the window into the metered
-// texel. Prepended by fullscreen.wgsl and exposure_meter.wgsl.
+// `fs_meter_window` takes the mean of the bins' luminance over the window
+// into the metered texel, as its log2. Prepended by fullscreen.wgsl and exposure_meter.wgsl.
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var source_sampler: sampler;
 // exposure_hist.wgsl's HistParams: flags, and x, y the window's low and
@@ -77,38 +77,33 @@ fn fs_meter_bins(in: VsOut) -> @location(0) vec4<f32> {
   return vec4<f32>(lw / max(w, 1e-6), w, 0.0, 1.0);
 }
 
-// The bins' mean log2 luminance over the window (as (mean, 1), for
+// The log2 of the bins' mean luminance over the window (as (it, 1), for
 // `metered_log`).
 @fragment
 fn fs_meter_window(in: VsOut) -> @location(0) vec4<f32> {
   let size = vec2<i32>(textureDimensions(source));
   var total = 0.0;
-  var all = 0.0;
   for (var b = 0; b < size.x; b++) {
     for (var s = 0; s < size.y; s++) {
-      let t = textureLoad(source, vec2<i32>(b, s), 0).rg;
-      total += t.g;
-      all += t.r * t.g;
+      total += textureLoad(source, vec2<i32>(b, s), 0).g;
     }
   }
   if (total <= 0.0) { return vec4<f32>(MIN_LOG_LUM, 1.0, 0.0, 1.0); }
-  let window = meter.window.xy;
-  if (meter_window_whole(window)) { return vec4<f32>(all / total, 1.0, 0.0, 1.0); }
   var taken = 0.0;
   var weight = 0.0;
   var below = 0.0;
   for (var b = 0; b < size.x; b++) {
-    var lw = 0.0;
+    var light = 0.0;
     var w = 0.0;
     for (var s = 0; s < size.y; s++) {
       let t = textureLoad(source, vec2<i32>(b, s), 0).rg;
-      lw += t.r * t.g;
+      light += exp2(t.r) * t.g;
       w += t.g;
     }
-    let share = meter_window_share(below, w, total, window);
-    taken += share * lw / max(w, 1e-6);
+    let share = meter_window_share(below, w, total, meter.window.xy);
+    taken += share * light / max(w, 1e-6);
     weight += share;
     below += w;
   }
-  return vec4<f32>(taken / max(weight, 1e-6), 1.0, 0.0, 1.0);
+  return vec4<f32>(log2(taken / max(weight, 1e-6)), 1.0, 0.0, 1.0);
 }

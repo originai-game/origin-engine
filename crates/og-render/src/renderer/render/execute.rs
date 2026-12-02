@@ -94,6 +94,40 @@ impl Renderer {
     ) {
         let clock = self.clock;
         let caps = self.info.caps;
+        // The light at the eye (auto exposure's incident meter, through
+        // the frame group the lit passes read), then the frame's
+        // pre-exposure from it and the exposure the frame before left,
+        // before any pass that writes or reads the HDR target: into the
+        // main camera's frame uniform, its mirrors', its lines' and the
+        // post effects' (frame.wgsl `exposed`).
+        let frame_row = std::mem::offset_of!(crate::frame::FrameUniform, exposure) as u64;
+        let fx_row = std::mem::offset_of!(post::FxPostUniform, exposure) as u64;
+        if matches!(
+            ctx.scene.frame.camera.exposure,
+            crate::Exposure::Auto { .. }
+        ) {
+            self.post.exposure.incident.encode(
+                &self.device,
+                &self.frame_layout,
+                encoder,
+                frame_bind_group,
+            );
+        }
+        self.post.exposure.pre.encode(
+            &self.device,
+            encoder,
+            slot,
+            std::iter::once(&self.lights.frame_buffer)
+                .chain(&self.reflections.reflection_buffer)
+                .map(|b| (b, frame_row))
+                .chain([
+                    self.lines.scene_exposure(),
+                    (&self.post.fx_buffer, fx_row),
+                    (&self.post.fx_after_buffer, fx_row),
+                    self.ssr.exposure_row(),
+                    self.post.fsr.exposure_row(),
+                ]),
+        );
         // The passes over the finished frame are drawn again each frame:
         // they may skip a draw whose pipeline is not ready (deferred.rs).
         let mut tail = None;

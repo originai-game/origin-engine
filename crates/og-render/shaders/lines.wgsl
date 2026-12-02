@@ -24,6 +24,8 @@ struct LineFrame {
   viewport: vec4<f32>,
   // x: the projection's [1][1] (pixels per world unit at depth 1, halved).
   proj: vec4<f32>,
+  // x: the exposure the target holds its colours in (frame.wgsl `exposed`: the main camera's HDR target; 1 elsewhere).
+  exposure: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> lf: LineFrame;
 
@@ -183,5 +185,5 @@ fn shade(in: LineOut, color: vec4<f32>) -> vec4<f32> {
   if (lf.viewport.w > 0.5) {
     return vec4<f32>(srgb_encode(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0))), c.a);
   }
-  return c;
+  return vec4<f32>(min(c.rgb * lf.exposure.x, vec3<f32>(65504.0)), c.a);
 }

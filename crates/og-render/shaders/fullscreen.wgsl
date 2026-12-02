@@ -66,40 +66,79 @@ fn to_output(c: vec3<f32>, px: vec2<f32>, dither: bool) -> vec3<f32> {
 // 100 000 lux.
 const CANDELAS_PER_UNIT: f32 = 28571.0;
 
-// The key the meter gives a scene of mean log2 luminance `avg`: the display
-// luminance its mean is exposed to, by the light the eye adapts to (in
-// cd/m², CANDELAS_PER_UNIT). In daylight, photopic down to a dim room's
-// 30 cd/m², the eye adapts whole: one key, 0.15, which brings a clear
-// noon's colonnade (a mean of 2^-3.5) to +0.8 EV under the AgX curve
-// (middle grey at 0.124), so a noon, an overcast day and a lit interior
-// are exposed alike and what tells them apart is the light the meter
-// takes in (exposure.wgsl: mostly the light at the eye, so a white world
-// stays white). Below it, through the mesopic range to the scotopic
-// 0.003 cd/m², the eye stops adapting the whole way: the key falls log-
-// linearly to 0.045, so a moonlit or a starlit night is drawn darker than
-// a day (and in the rods' bluish grey, post.wgsl `night_vision`).
+// The key the meter gives a scene whose mean luminance is `avg` (log2):
+// the display luminance that mean is exposed to, by the light the eye
+// adapts to (in cd/m², CANDELAS_PER_UNIT).
+// - Photopic, from PHOTOPIC (30 cd/m², a lit room's walls) up, the eye
+//   adapts whole: one key, 0.15, which brings a clear noon's colonnade to
+//   +0.8 EV under the AgX curve (middle grey at 0.124), so a noon, an
+//   overcast day and a lit interior are exposed alike and what tells them
+//   apart is the light the meter takes in (exposure.wgsl: mostly the light
+//   at the eye, so a white world stays white).
+// - Mesopic, below it, the eye no longer makes up for the light it lacks:
+//   the key falls as Krawczyk, Myszkowski and Seidel's does ("Perceptual
+//   Effects in Real-Time Tone Mapping", 2005: 1.03 - 2 / (2 + log10(Y + 1)),
+//   their fit to how light a scene of luminance Y is seen), taken over its
+//   value at PHOTOPIC. A dim interior of 10 cd/m² is drawn a third of a
+//   stop under a lit one, one of 3 cd/m² (a room by a small lamp) 0.8
+//   stops, a candle's 1 cd/m² a stop and a half: dark and legible, not
+//   brought to middle grey.
+// - No further than NIGHT_KEY (0.045, 1.7 stops under a day), reached
+//   under 1 cd/m²: what moonlight and starlight are opened up to, so the
+//   land of a night still reads (and in the rods' bluish grey, post.wgsl
+//   `night_vision`).
+const PHOTOPIC: f32 = 30.0;
+const NIGHT_KEY: f32 = 0.045;
+fn krawczyk_key(candelas: f32) -> f32 {
+  return 1.03 - 2.0 / (2.0 + log2(candelas + 1.0) * 0.30103);
+}
 fn metered_key(avg: f32) -> f32 {
-  let y = log2(max(exp2(avg) * CANDELAS_PER_UNIT, 1e-12)) * 0.30103;
-  return 0.045 * pow(0.15 / 0.045, smoothstep(-2.52, 1.48, y));
+  let y = min(exp2(avg) * CANDELAS_PER_UNIT, PHOTOPIC);
+  return max(0.15 * krawczyk_key(y) / krawczyk_key(PHOTOPIC), NIGHT_KEY);
 }
 
-// The exposure EV the meter asks for: the scene's mean log2 luminance `avg`
-// brought to its key (metered_key), moved by `compensation` EV, within
+// The exposure EV the meter asks for: the scene's mean luminance (`avg` its
+// log2) brought to its key (metered_key), moved by `compensation` EV, within
 // `lo`..`hi`.
 fn metered_ev(avg: f32, compensation: f32, lo: f32, hi: f32) -> f32 {
   return clamp(log2(metered_key(avg)) - avg + compensation, lo, hi);
 }
 
-// The mean log2 luminance a meter texel holds (luminance.wgsl): its
-// weighted sum over its weight.
+// The log2 of the mean luminance a meter texel holds (luminance.wgsl,
+// exposure_meter.wgsl): its weighted sum over its weight.
 fn metered_log(t: vec4<f32>) -> f32 {
   return t.r / max(t.g, 1e-6);
 }
 
-// The exposure multiplier of a pass's Post rows: `e` is post.exposure (x:
-// manual EV, y: 0 manual, 1 auto, zw: the auto EV range), `luminance` the
-// adapted EV of auto exposure (exposure.wgsl, compensation included).
+// The log2 of the luminance the eye is adapted to under the exposure
+// multiplier `e`: the key over the exposure, the key taken at that
+// estimate and once more (it changes slowly with the light: each step
+// halves what is left of the error or better).
+fn adapting_log(e: f32) -> f32 {
+  let first = log2(metered_key(log2(0.15 / e)) / e);
+  return log2(metered_key(first) / e);
+}
+
+// What a pass multiplies the HDR target's colours by to expose them. The
+// target holds the frame in its pre-exposure (frame.wgsl `exposed`): under
+// a manual exposure (`e` is post.exposure, y 0) that is the whole of it;
+// under auto exposure (y 1) `luminance` holds what is left over it in g
+// (exposure.wgsl).
 fn exposure_from(e: vec4<f32>, luminance: texture_2d<f32>) -> f32 {
-  if (e.y > 0.5) { return exp2(textureLoad(luminance, vec2<i32>(0), 0).r); }
+  if (e.y > 0.5) { return exp2(textureLoad(luminance, vec2<i32>(0), 0).g); }
+  return 1.0;
+}
+
+// The whole exposure the frame is shown with: what a pass multiplies an
+// unexposed radiance by (a light's own, not read from the HDR target).
+fn shown_exposure(e: vec4<f32>, luminance: texture_2d<f32>) -> f32 {
+  if (e.y > 0.5) { return exp2(textureLoad(luminance, vec2<i32>(0), 0).b); }
+  return exp2(e.x);
+}
+
+// The scale the HDR target holds the frame's radiance in (its
+// pre-exposure): exposure.wgsl keeps its inverse in a.
+fn stored_exposure(e: vec4<f32>, luminance: texture_2d<f32>) -> f32 {
+  if (e.y > 0.5) { return 1.0 / textureLoad(luminance, vec2<i32>(0), 0).a; }
   return exp2(e.x);
 }

@@ -26,6 +26,9 @@ struct Params {
   // The moon the physical sky scatters: [0] xyz towards it, [1] rgb its
   // light above the air (ProceduralSky::moon_light; zero: none).
   moon: array<vec4<f32>, 2>,
+  // x: 1 when the capture's alpha is the inverse square root of the scale it holds its radiance in (the live sky's: sky.wgsl
+  // `sky_stored_alpha`), which its filter keeps; 0 when it is whatever its surfaces drew (a probe's), stored as 1.
+  stored: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var source_cube: texture_cube<f32>;
@@ -95,7 +98,9 @@ fn fs_sky_sh(in: VsOut) -> @location(0) vec4<f32> {
         let uv = (vec2<f32>(f32(i), f32(j)) + 0.5) * (2.0 / f32(SH_TEXELS)) - 1.0;
         let w = 1.0 / pow(1.0 + dot(uv, uv), 1.5);
         let d = face_dir(face, uv);
-        sum += textureSampleLevel(source_cube, cube_sampler, d, lod).rgb * (sh_basis(k, d) * w);
+        // (The radiance over its stored scale: the harmonics hold it whole, in floats.)
+        let s = textureSampleLevel(source_cube, cube_sampler, d, lod);
+        sum += s.rgb * (s.a * s.a * sh_basis(k, d) * w);
       }
     }
   }
@@ -185,12 +190,14 @@ fn fs_prefilter(in: VsOut) -> @location(0) vec4<f32> {
 // A GGX-prefiltered level of a radiance cube into a level of an atlas
 // layer: the environment's (the sky's cube) or a probe's (its capture's).
 // None of its samples reads the source finer than the level's own texels.
+// The alpha is the inverse square root of the scale the radiance is stored with.
 @fragment
 fn fs_oct_prefilter(in: VsOut) -> @location(0) vec4<f32> {
   let n = oct_texel_dir(in.pos.xy, params.oct.x, params.oct.y);
   let content = params.oct.x * params.oct.y;
   let floor_mip = max(0.5 * log2(6.0 * params.source_size * params.source_size / (content * content)), 0.0);
-  return vec4<f32>(ggx_prefilter(n, floor_mip), 1.0);
+  // The source's stored scale goes with its radiance (its inverse square root in the alpha, one value over the cube).
+  return vec4<f32>(ggx_prefilter(n, floor_mip), textureSampleLevel(source_cube, cube_sampler, n, floor_mip).a);
 }
 
 // A reflection probe's radiance (probes.rs) from its capture, whose faces
@@ -201,7 +208,8 @@ fn fs_probe_copy(in: VsOut) -> @location(0) vec4<f32> {
   let d = face_dir(params.face, in.uv);
   let x_major = abs(d.x) >= max(abs(d.y), abs(d.z));
   let m = select(vec3<f32>(-d.x, d.y, d.z), vec3<f32>(d.x, d.y, -d.z), x_major);
-  return vec4<f32>(textureSampleLevel(source_cube, cube_sampler, m, 0.0).rgb, 1.0);
+  let c = textureSampleLevel(source_cube, cube_sampler, m, 0.0);
+  return vec4<f32>(c.rgb, select(1.0, c.a, params.stored.x > 0.5));
 }
 
 // An equirectangular image into a cube face (an uncooked environment,

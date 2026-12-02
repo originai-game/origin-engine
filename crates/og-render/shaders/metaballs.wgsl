@@ -75,5 +75,5 @@ fn fs_composite(in: FullOut) -> @location(0) vec4<f32> {
   var c = body.rgb * (1.15 - 0.4 * depth);
   let rim = 1.0 - smoothstep(th, th + fluid.rim.w, f);
   c = mix(c, fluid.rim.rgb, rim * 0.85);
-  return vec4<f32>(c, alpha * body.a);
+  return vec4<f32>(exposed(c), alpha * body.a);
 }

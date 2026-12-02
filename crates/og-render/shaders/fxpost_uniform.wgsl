@@ -39,4 +39,8 @@ struct FxPost {
   // xy: the jitter the prepass was drawn at (scene pixels, y down) in the
   // passes after TAA, which read the image it resolved; 0 before it.
   jitter: vec4<f32>,
+  // The exposure the lit image holds its radiance in (frame.wgsl `exposed`; post/pre_exposure.rs copies the frame's
+  // in): x the scale, y its inverse, z the inverse of the frame before's. A colour a pass draws into the lit image
+  // is multiplied by x.
+  exposure: vec4<f32>,
 };

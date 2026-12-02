@@ -223,6 +223,7 @@ impl Renderer {
                 ],
                 _ => [0.0; 4],
             },
+            exposure: frame::UNEXPOSED,
         };
         if let Some(water) = &underwater {
             uniform.atmosphere.underwater(water);
@@ -363,6 +364,12 @@ impl Renderer {
             &uniform,
             camera,
             scene.frame.quality.sky_capture_sliced,
+            match scene.lighting.background() {
+                Background::Procedural => {
+                    crate::sky_clear::stored_scale(&scene.lighting.environment.sky)
+                }
+                _ => 1.0,
+            },
         );
         let probe_positions: Vec<Vec3> = probe_frame
             .due

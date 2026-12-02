@@ -47,7 +47,7 @@ fn vs_aerial(@builtin(vertex_index) i: u32) -> AirOut {
   return o;
 }
 
-// (light, share let through), blended over the lit image as colour × share + light: the air to the pixel's surface,
+// (light in the frame's exposure, share let through), blended over the lit image as colour × share + light: the air to the pixel's surface,
 // then the fog in front of it (media.wgsl `apply_fog_over`'s order). The sky's pixels keep what the sky pass drew.
 @fragment
 fn fs_aerial(in: AirOut) -> @location(0) vec4<f32> {
@@ -63,5 +63,5 @@ fn fs_aerial(in: AirOut) -> @location(0) vec4<f32> {
     let f = fog_amount(frame.view_pos.xyz + dir * t);
     o = vec4<f32>(o.rgb * (1.0 - f.a) + f.rgb * f.a, o.a * (1.0 - f.a));
   }
-  return o;
+  return vec4<f32>(exposed(o.rgb), o.a);
 }

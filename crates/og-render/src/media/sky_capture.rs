@@ -283,7 +283,14 @@ impl SkyCapture {
     /// captured again every [`CLOUD_REFRESH_SECONDS`] of the clock
     /// (never while it is paused), sliced over [`STEPS`] frames, each
     /// slice from the one snapshot taken at its start.
-    pub fn write(&self, queue: &wgpu::Queue, base: &FrameUniform, camera: &Camera, sliced: bool) {
+    pub fn write(
+        &self,
+        queue: &wgpu::Queue,
+        base: &FrameUniform,
+        camera: &Camera,
+        sliced: bool,
+        scale: f32,
+    ) {
         let mut atmosphere = base.atmosphere;
         let clouds_on = crate::clouds::on(&atmosphere.clouds);
         let aurora_on = atmosphere.aurora[0][1] > 0.5;
@@ -346,6 +353,7 @@ impl SkyCapture {
             // as drawn: it is the environment the intensity then scales.
             u.view_up[3] = 0.0;
             u.atmosphere.sky[2][3] = 0.0;
+            u.exposure = [scale, 1.0 / scale, 1.0 / scale, 0.0];
             crate::clouds::for_capture(&mut u.atmosphere.clouds);
             let at = face as usize * self.stride as usize;
             bytes[at..at + size].copy_from_slice(bytemuck::bytes_of(&u));

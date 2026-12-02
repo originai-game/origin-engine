@@ -206,7 +206,10 @@ impl SkyLut {
         let u = SkyLutUniform {
             scatter,
             sun_dir: [sun.x, sun.y, sun.z, h0],
-            sun_light: sky.sun_light.extend(1.0).to_array(),
+            sun_light: sky
+                .sun_light
+                .extend(crate::sky_clear::stored_scale(sky))
+                .to_array(),
             moon_dir: [moon.x, moon.y, moon.z, if moon_on { 1.0 } else { 0.0 }],
             moon_light: [moon_light.x, moon_light.y, moon_light.z, 0.0],
         };

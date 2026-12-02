@@ -56,7 +56,8 @@ fn gi_reflected_sky(sky: vec3<f32>, left: f32, r: vec3<f32>, s: GiSample) -> vec
   if (s.w <= 0.0 || left <= 0.0) { return sky; }
   let field = gi_eval(s, r);
   let sky_e = sky_irradiance(r) * frame.params.x;
-  let floor = vec3<f32>(0.05 * dot(field, LUMA) + 1e-5);
+  // (A share of the field's own light: a night's sky is 10⁻⁹, under any fixed floor.)
+  let floor = vec3<f32>(0.05 * dot(field, LUMA) + 1e-20);
   let detail = min((sky / left + floor) / (max(sky_e, vec3<f32>(0.0)) + floor), vec3<f32>(4.0));
   return mix(sky, field * detail * left, s.w);
 }

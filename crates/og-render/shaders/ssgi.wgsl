@@ -335,8 +335,12 @@ fn fs_ssgi(in: VsOut) -> @location(0) vec4<f32> {
                 let color_lod = clamp(log2(max(c_off * 0.25, 1.0)), 0.0, color_top);
                 var l = max(textureSampleLevel(tex_a, fx_linear, prev, color_lod).rgb, vec3<f32>(0.0));
                 // Fireflies: a tiny bright emitter a few taps meet is
-                // held to a level the blur can spread.
+                // held to a level the blur can spread (in the exposure
+                // it was drawn in, the frame before's).
                 l *= min(1.0, 32.0 / max(luma(l), 1e-4));
+                // Into this frame's exposure, which the gather is stored
+                // in (screen_ao.wgsl `screen_occlusion` takes it out).
+                l *= fxp.exposure.x * fxp.exposure.z;
                 // With the probes, a surface fading out by the screen's
                 // edge gives way to them.
                 let edge = min(min(prev.x, 1.0 - prev.x), min(prev.y, 1.0 - prev.y));

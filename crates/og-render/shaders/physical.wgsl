@@ -392,14 +392,14 @@ fn bicubic_level(uv: vec2<f32>, level: f32) -> vec3<f32> {
   return g0.y * (g0.x * a + g1.x * b) + g1.y * (g0.x * c + g1.x * d);
 }
 
-// The opaque scene behind the point, blurred by `lod` levels (the copy
-// has a full mip chain).
+// The opaque scene's radiance behind the point, blurred by `lod` levels
+// (the copy has a full mip chain, in the frame's exposure).
 fn scene_behind(uv: vec2<f32>, lod: f32) -> vec3<f32> {
   let size = vec2<f32>(textureDimensions(transmission_tex));
   let top = floor(log2(max(size.x, size.y)));
   let lo = min(floor(lod), top);
   let hi = min(lo + 1.0, top);
-  return mix(bicubic_level(uv, lo), bicubic_level(uv, hi), fract(lod));
+  return unexposed(mix(bicubic_level(uv, lo), bicubic_level(uv, hi), fract(lod)));
 }
 
 // The geometric back surface, through the same vertex hooks, morphs and

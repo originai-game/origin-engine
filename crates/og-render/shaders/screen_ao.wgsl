@@ -39,8 +39,8 @@ struct ScreenOcclusion {
   // three.js-era post AO multiplies everything).
   all: f32,
   // Screen-space GI's bounce (ssgi.rs: the AO texture's gba with `ao.w`
-  // 1), the light a diffuse surface receives from what the screen shows
-  // around it.
+  // 1, held in the frame's exposure), the light a diffuse surface
+  // receives from what the screen shows around it.
   bounce: vec3<f32>,
 };
 
@@ -52,7 +52,7 @@ fn screen_occlusion(frag: vec2<f32>) -> ScreenOcclusion {
   var o = ScreenOcclusion(1.0, 1.0, vec3<f32>(0.0));
   if (fx.ao.x < 0.5 || oit_pass) { return o; }
   let texel = textureSampleLevel(ssao_tex, fx_sampler, frag * fx.screen.zw, 0, 0.0);
-  if (fx.ao.w > 0.5 && fx.ao.w < 1.5) { o.bounce = texel.gba; }
+  if (fx.ao.w > 0.5 && fx.ao.w < 1.5) { o.bounce = unexposed(texel.gba); }
   o.ambient = mix(mix(1.0, texel.r, fx.ao.y), mix(0.35, 1.0, texel.r), fx.ao.z);
   o.all = mix(1.0, mix(0.35, 1.0, texel.r), fx.ao.z);
   return o;

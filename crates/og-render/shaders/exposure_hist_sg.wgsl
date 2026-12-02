@@ -60,12 +60,12 @@ fn cs_histogram(
   if (c > 0u) { atomicAdd(&histogram[li], c); }
 }
 
-// Single-workgroup reduction: the weighted mean log2 luminance over the
-// window's share of each bin, as exposure_hist.wgsl's `cs_average`,
-// written as (mean, 1, 0, 1) for `metered_log` in fullscreen.wgsl; zeros
+// Single-workgroup reduction: the log2 of the weighted mean luminance over
+// the window's share of each bin, as exposure_hist.wgsl's `cs_average`,
+// written as (it, 1, 0, 1) for `metered_log` in fullscreen.wgsl; zeros
 // `histogram` in place for the next frame. With the whole window each
-// subgroup sums its bins' weights and weighted logs, then the first sums
-// the subgroups'; otherwise one thread takes the bins in order.
+// subgroup sums its bins' weights and weighted luminances, then the first
+// sums the subgroups'; otherwise one thread takes the bins in order.
 @compute @workgroup_size(256, 1, 1)
 fn cs_average(
   @builtin(local_invocation_index) li: u32,
@@ -78,7 +78,7 @@ fn cs_average(
   let num_sgs = (256u + sg_size - 1u) / sg_size;
 
   let local_total = subgroupAdd(count);
-  let local_weighted = subgroupAdd(f32(count) * (MIN_LOG_LUM + (f32(li) / 255.0) * LOG_RANGE));
+  let local_weighted = subgroupAdd(f32(count) * exp2(MIN_LOG_LUM + (f32(li) / 255.0) * LOG_RANGE));
   if (sg_lane == 0u) {
     sg_u32[sg_id] = local_total;
     sg_f32[sg_id] = local_weighted;
@@ -94,7 +94,7 @@ fn cs_average(
     weighted += subgroupAdd(select(0.0, sg_f32[idx], idx < num_sgs));
   }
   if (li == 0u) {
-    var avg_log = select(MIN_LOG_LUM, weighted / f32(max(total, 1u)), total > 0u);
+    var avg_log = select(MIN_LOG_LUM, log2(weighted / f32(max(total, 1u))), total > 0u);
     let window = params.window.xy;
     if (!meter_window_whole(window)) {
       var taken = 0.0;
@@ -103,11 +103,11 @@ fn cs_average(
       for (var i = 0u; i < 256u; i++) {
         let w = f32(window_bins[i]);
         let share = meter_window_share(below, w, f32(total), window);
-        taken += share * (MIN_LOG_LUM + (f32(i) / 255.0) * LOG_RANGE);
+        taken += share * exp2(MIN_LOG_LUM + (f32(i) / 255.0) * LOG_RANGE);
         weight += share;
         below += w;
       }
-      avg_log = select(MIN_LOG_LUM, taken / max(weight, 1e-6), weight > 0.0);
+      avg_log = select(MIN_LOG_LUM, log2(taken / max(weight, 1e-6)), weight > 0.0);
     }
     textureStore(metered_out, vec2<i32>(0, 0), vec4<f32>(avg_log, 1.0, 0.0, 1.0));
   }

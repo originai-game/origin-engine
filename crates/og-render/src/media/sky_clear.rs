@@ -92,6 +92,25 @@ pub(crate) fn clear_sky_light_cached(p: &ProceduralSky) -> ([Vec3; 4], Vec3) {
     out
 }
 
+/// The scale the sky's own images hold its radiance in (the Sky-View LUT,
+/// the live sky's capture and what is filtered from it: half floats, which
+/// hold nothing under 6·10⁻⁸ and have their precision only above 6·10⁻⁵):
+/// the power of four that brings the clear sky's mean overhead to a
+/// sixteenth or more, never under 1 (a day's sky is stored as it is). A
+/// moonless sky's 7·10⁻⁹ would be stored as black and a moonlit one's
+/// 5·10⁻⁷ in three bits. Each image keeps the scale's inverse square root
+/// in its alpha, which its readers multiply by twice: a power of two no
+/// smaller than 2⁻¹⁴, so a half float holds it exactly (the inverse itself,
+/// 2⁻²⁵ for a moonless sky, is under the least a half float holds: stored
+/// as 0, which put the sky's light out). From the sky alone, not the
+/// exposure: what the sky lights is the same whatever the eye is adapted
+/// to.
+pub(crate) fn stored_scale(p: &ProceduralSky) -> f32 {
+    let mean = clear_sky_light_cached(p).0[0].dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    let fours = ((0.25 / mean.max(1e-12)).log2() * 0.5).floor();
+    (2.0 * fours.clamp(0.0, 14.0)).exp2()
+}
+
 /// The cosine weighted mean of [`clear_sky`] over the hemisphere about unit
 /// `n` ([`clear_sky_light`]). About straight down it is what lies under
 /// the horizon: the ground the sky draws there, which a surface facing

@@ -27,8 +27,8 @@ struct Fsr {
   device_to_view: vec4<f32>,
   // xy: this frame's jitter (render pixels, y down), zw: the previous's.
   jitter: vec4<f32>,
-  // x: delta time (s, 0..1), y: delta pre-exposure, z: frame index (0 on a
-  // reset), w: jitter sequence length.
+  // x: delta time (s, 0..1), y: unused, z: frame index (0 on a reset),
+  // w: jitter sequence length.
   frame: vec4<f32>,
   // x: velocity factor, y: reactiveness scale, z: shading change scale,
   // w: accumulation added per frame.
@@ -39,6 +39,10 @@ struct Fsr {
   extra: vec4<f32>,
   // x: the luma pyramid's workgroups (luma_partials' length), yzw: 0.
   misc: vec4<f32>,
+  // The exposure the lit image holds its radiance in (frame.wgsl
+  // `exposed`; post/pre_exposure.rs copies the frame's in): x the scale,
+  // z the inverse of the frame before's.
+  exposure: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> fsr: Fsr;
@@ -75,7 +79,8 @@ fn max_render_size() -> vec2<i32> { return fsr.max_size.xy; }
 fn jitter() -> vec2<f32> { return fsr.jitter.xy; }
 fn previous_jitter() -> vec2<f32> { return fsr.jitter.zw; }
 fn delta_time() -> f32 { return fsr.frame.x; }
-fn delta_pre_exposure() -> f32 { return fsr.frame.y; }
+// What a history's light is multiplied by: it holds the frame before's exposure.
+fn delta_pre_exposure() -> f32 { return fsr.exposure.x * fsr.exposure.z; }
 fn frame_index() -> f32 { return fsr.frame.z; }
 fn jitter_sequence_length() -> f32 { return fsr.frame.w; }
 fn velocity_factor() -> f32 { return fsr.tuning.x; }

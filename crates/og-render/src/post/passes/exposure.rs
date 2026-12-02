@@ -15,12 +15,12 @@ impl PostPasses {
     }
 
     /// Advances the adapted exposure's clock to this frame's tick and writes
-    /// the adaptation uniform. `exposure` is auto (at once in a direction
-    /// whose speed is 0, [`Exposure::adaptation`]); `slot` is the texture
-    /// this frame writes. Returns nothing: the frame's adapt pass does the
-    /// rest. `incident` is the incident meter's share of the metered
-    /// luminance (`incident::weight`). A frame without auto exposure calls
-    /// [`PostPasses::forget_exposure`] instead.
+    /// the adaptation's and the pre-exposure's uniforms. `slot` is the
+    /// texture this frame writes; `incident` is the incident meter's share
+    /// of the metered luminance (`incident::weight`). The frame's
+    /// pre-exposure and adapt passes do the rest. Auto exposure adapts (at
+    /// once in a direction whose speed is 0, [`Exposure::adaptation`]); a
+    /// manual one starts the next auto frame afresh.
     #[allow(clippy::too_many_arguments)]
     pub fn advance_exposure(
         &mut self,
@@ -32,6 +32,12 @@ impl PostPasses {
         frame_dt_s: f32,
         slot: usize,
     ) {
+        let before = self
+            .exposure
+            .drawn
+            .take()
+            .is_some_and(|(written, both)| written != slot || both);
+        self.exposure.pre.write(queue, exposure, before);
         let Exposure::Auto {
             compensation,
             min_ev,
@@ -39,8 +45,10 @@ impl PostPasses {
             ..
         } = exposure
         else {
+            self.exposure.last = None;
             return;
         };
+        self.exposure.drawn = Some((slot, false));
         let (up, down) = exposure.adaptation().unwrap_or((0.0, 0.0));
         // The previous adapted exposure must be in the texture this frame
         // reads; a frame whose tick went back starts again. A frame of tick
@@ -77,9 +85,12 @@ impl PostPasses {
         crate::traffic::write_buffer(queue, &self.adapt_buffer, 0, bytemuck::bytes_of(&u));
     }
 
-    /// A frame without auto exposure: the next one starts afresh.
+    /// The next frame starts afresh: it adapts from nothing and is stored
+    /// by its own incident light (a capture's first frame, which draws the
+    /// same whatever was drawn before it).
     pub fn forget_exposure(&mut self) {
         self.exposure.last = None;
+        self.exposure.drawn = None;
     }
 
     fn texel_copy(
@@ -118,14 +129,15 @@ impl PostPasses {
         );
     }
 
-    /// Keeps the adapted exposure as it is now; the answer names it for
+    /// Keeps the exposures as they are now (the adapted one and the last
+    /// frame's pre-exposure with it); the answer names them for
     /// [`PostPasses::restore_exposure`]. Recorded into `encoder`, so it
     /// copies what the frames submitted before it wrote.
     pub fn save_exposure(&mut self, encoder: &mut crate::Encoder) -> u64 {
         let id = self.exposure.next_id;
         self.exposure.next_id += 1;
         let at = (id % EXPOSURE_SAVES as u64) as u32;
-        if let Some((_, written, _)) = self.exposure.last {
+        if let Some((written, _)) = self.exposure.drawn {
             Self::texel_copy(
                 encoder,
                 &self.exposure.textures[written],
@@ -136,26 +148,25 @@ impl PostPasses {
         }
         self.exposure.ring[at as usize] = Some(ExposureSave {
             id,
+            drawn: self.exposure.drawn.is_some(),
             last_tick: self.exposure.last.map(|(t, ..)| t),
         });
         id
     }
 
-    /// Brings back the adapted exposure [`PostPasses::save_exposure`] kept
-    /// as `id`; one no longer kept (or 0) starts the next adapted frame
-    /// afresh. Recorded into `encoder`.
+    /// Brings back the exposures [`PostPasses::save_exposure`] kept as
+    /// `id`; one no longer kept (or 0) starts the next frame afresh.
+    /// Recorded into `encoder`.
     pub fn restore_exposure(&mut self, encoder: &mut crate::Encoder, id: u64) {
         let at = (id % EXPOSURE_SAVES as u64) as usize;
-        let kept = self.exposure.ring[at].filter(|s| s.id == id && id != 0);
-        self.exposure.last = match kept.and_then(|s| s.last_tick) {
-            Some(tick) => {
-                for t in &self.exposure.textures {
-                    Self::texel_copy(encoder, &self.exposure.saves, at as u32, t, 0);
-                }
-                // Both textures hold it: whichever the next frame reads.
-                Some((tick, 0, true))
+        let kept = self.exposure.ring[at].filter(|s| s.id == id && id != 0 && s.drawn);
+        if kept.is_some() {
+            for t in &self.exposure.textures {
+                Self::texel_copy(encoder, &self.exposure.saves, at as u32, t, 0);
             }
-            None => None,
-        };
+        }
+        // Both textures hold them: whichever the next frame reads.
+        self.exposure.drawn = kept.map(|_| (0, true));
+        self.exposure.last = kept.and_then(|s| s.last_tick).map(|tick| (tick, 0, true));
     }
 }

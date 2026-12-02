@@ -308,7 +308,7 @@ const HALO_SHARE: f32 = 0.5;
 /// stroke's some 5·10¹¹ lm last tens of microseconds, so over the flash's
 /// first 50 ms pulse (`lightning_flash`) its mean is some 4·10⁷ cd: from
 /// 100 m up the channel, some 400 lx at 300 m, a lamp-lit street's light
-/// over the whole land for a moment, a hundred times the moonlit night.
+/// over the whole land for a moment, some 1 500 times a full moon's.
 const CHANNEL: f32 = 1.25e3;
 
 /// The glowing underside of the deck at the flash's peak, as a frame holds

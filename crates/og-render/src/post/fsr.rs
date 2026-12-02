@@ -76,6 +76,9 @@ struct FsrUniform {
     tuning: [f32; 4],
     extra: [f32; 4],
     misc: [f32; 4],
+    /// The frame's exposure (`FrameUniform::exposure`), which the frame's
+    /// pre-exposure pass copies in.
+    exposure: [f32; 4],
 }
 
 /// What one binding of a compute pass is (also the contact-shadow pass's,
@@ -667,6 +670,15 @@ impl FsrPasses {
 
     /// Whether this frame resolves with FSR ([`FsrPasses::prepare`] ran
     /// since the last [`FsrPasses::release`]).
+    /// The uniform and where its exposure row is, for the frame's
+    /// pre-exposure to be copied into.
+    pub fn exposure_row(&self) -> (&wgpu::Buffer, u64) {
+        (
+            &self.uniform,
+            std::mem::offset_of!(FsrUniform, exposure) as u64,
+        )
+    }
+
     pub fn active(&self) -> bool {
         self.recorded.is_some()
     }
@@ -781,7 +793,7 @@ impl FsrPasses {
             max_size: [i(f.upscale), i(f.upscale)].concat().try_into().unwrap(),
             device_to_view,
             jitter: [f.jitter.x, f.jitter.y, prev_jitter.x, prev_jitter.y],
-            frame: [dt, 1.0, self.frame_index as f32, f.phases as f32],
+            frame: [dt, 0.0, self.frame_index as f32, f.phases as f32],
             tuning: [1.0, 1.0, 1.0, 1.0 / 3.0],
             extra: [
                 -1.0 / 3.0,
@@ -790,6 +802,7 @@ impl FsrPasses {
                 0.0,
             ],
             misc: [(luma_groups.0 * luma_groups.1) as f32, 0.0, 0.0, 0.0],
+            exposure: crate::frame::UNEXPOSED,
         };
         crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::bytes_of(&u));
 
