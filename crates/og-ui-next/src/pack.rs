@@ -9,9 +9,15 @@
 pub mod design;
 pub mod input;
 
-/// The default UI face, bundled for games with UI documents and drawn
-/// first wherever no game font or style names a role.
-pub const DEFAULT_FONT_ASSET: &str = "@styles/shared/InstrumentSans[wdth,wght].ttf";
+/// The default UI faces, bundled for games with UI documents and drawn
+/// first wherever no game font or style names a role: the condensed game
+/// faces the default pack's families name (Latin-1), then Instrument Sans
+/// for the characters they lack.
+pub const DEFAULT_FONT_ASSETS: &[&str] = &[
+    "@styles/shared/BarlowSemiCondensed-SemiBold.ttf",
+    "@styles/shared/BarlowCondensed-SemiBold.ttf",
+    "@styles/shared/InstrumentSans[wdth,wght].ttf",
+];
 
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;

@@ -525,11 +525,11 @@
       "accent-active": "#2cc9bc",
       "accent-border": "#3ce6d86b",
       "accent-fg": "#03201d",
-      "accent-fill-fg": "#0c1017",
-      "accent-hi": "#f4f6fa",
+      "accent-fill-fg": "#261400",
+      "accent-hi": "#ffd56a",
       "accent-hover": "#74efe5",
       "accent-ink": "#62ece1",
-      "accent-lo": "#d6dce7",
+      "accent-lo": "#f0a326",
       "accent-soft": "#3ce6d81f",
       "accent-surface": "#3ce6d829",
       "accent-tone": "#3ce6d8",
@@ -602,8 +602,8 @@
       "fx-spark": "#fff2c4",
       "fx-uncommon": "#55e39a",
       "glass": "#161a22",
-      "glass-hi": "#1f242ecc",
-      "glass-lo": "#11141bbd",
+      "glass-hi": "#1e2534f7",
+      "glass-lo": "#0c0f17f7",
       "glow": "#3ce6d83d",
       "glow-soft": "#3ce6d81a",
       "gold": "#f0c45e",
@@ -692,8 +692,8 @@
       "minimap-edge": "#ffffff1f",
       "mythic": "#ff9aa3",
       "mythic-fg": "#1c0306",
-      "plate-hi": "#232833d1",
-      "plate-lo": "#13171ec2",
+      "plate-hi": "#242c3cf2",
+      "plate-lo": "#121620f2",
       "pressed": "#00000042",
       "raised-hi": "#2b313c",
       "raised-hover-hi": "#353c48",
@@ -839,127 +839,127 @@
       ]
     },
     "fontFamily": {
-      "display": "\"Instrument Sans\", \"Inter Variable\", \"Inter\", \"SF Pro Display\", -apple-system, BlinkMacSystemFont, \"Segoe UI Variable Display\", \"Segoe UI\", system-ui, Roboto, \"PingFang SC\", \"HarmonyOS Sans SC\", \"MiSans\", \"Noto Sans SC\", \"Microsoft YaHei\", sans-serif",
+      "display": "\"Barlow Condensed\", \"Barlow Semi Condensed\", \"Noto Sans SC\", \"Instrument Sans\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
       "mono": "\"Geist Mono Variable\", \"Geist Mono\", ui-monospace, \"SF Mono\", Menlo, monospace",
-      "rounded": "ui-rounded, \"SF Pro Rounded\", \"Nunito Variable\", \"Nunito\", \"PingFang SC\", \"HarmonyOS Sans SC\", \"MiSans\", \"Noto Sans SC\", \"Microsoft YaHei\", system-ui, sans-serif",
-      "sans": "\"Instrument Sans\", -apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, Roboto, \"PingFang SC\", \"HarmonyOS Sans SC\", \"MiSans\", \"Noto Sans SC\", \"Microsoft YaHei\", \"Helvetica Neue\", Arial, sans-serif"
+      "rounded": "\"Barlow Semi Condensed\", \"Noto Sans SC\", \"Instrument Sans\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
+      "sans": "\"Barlow Semi Condensed\", \"Noto Sans SC\", \"Instrument Sans\", system-ui, \"PingFang SC\", \"HarmonyOS Sans SC\", \"MiSans\", \"Microsoft YaHei\", sans-serif"
     },
     "fontSize": {
       "2xl": [
-        22.0,
-        1.2727
+        26.0,
+        1.1538
       ],
       "2xs": [
-        11.0,
-        1.2727
+        12.0,
+        1.1667
       ],
       "3xl": [
-        26.0,
-        1.2308
+        30.0,
+        1.1333
       ],
       "4xl": [
-        30.0,
-        1.2
-      ],
-      "5xl": [
         36.0,
         1.1111
       ],
-      "6xl": [
-        44.0,
-        1.0909
+      "5xl": [
+        42.0,
+        1.0952
       ],
-      "7xl": [
+      "6xl": [
         52.0,
         1.0769
       ],
+      "7xl": [
+        60.0,
+        1.0333
+      ],
       "8xl": [
-        64.0,
-        1.0
-      ],
-      "base": [
-        16.0,
-        1.5
-      ],
-      "body": [
-        14.0,
-        1.4286
-      ],
-      "caption": [
-        13.0,
-        1.3846
-      ],
-      "display-2xl": [
-        56.0,
-        1.0714
-      ],
-      "display-3xl": [
         72.0,
         1.0
       ],
-      "display-4xl": [
-        96.0,
-        0.9583
-      ],
-      "display-lg": [
-        40.0,
-        1.1
-      ],
-      "display-md": [
-        34.0,
-        1.1176
-      ],
-      "display-sm": [
-        28.0,
-        1.1429
-      ],
-      "display-xl": [
-        48.0,
-        1.0833
-      ],
-      "lg": [
+      "base": [
         18.0,
         1.4444
       ],
-      "menu": [
-        20.0,
-        1.3
+      "body": [
+        16.0,
+        1.375
       ],
-      "menu-minor": [
-        18.0,
+      "caption": [
+        15.0,
         1.3333
       ],
-      "menu-minor-wide": [
-        26.0,
-        1.2308
+      "display-2xl": [
+        64.0,
+        1.0313
       ],
-      "menu-wide": [
-        30.0,
-        1.2
+      "display-3xl": [
+        84.0,
+        1.0
       ],
-      "meta": [
-        13.0,
-        1.3846
+      "display-4xl": [
+        112.0,
+        0.9286
       ],
-      "reading": [
-        15.0,
-        1.6
+      "display-lg": [
+        46.0,
+        1.087
       ],
-      "sm": [
-        14.0,
-        1.4286
+      "display-md": [
+        38.0,
+        1.1053
       ],
-      "title": [
-        24.0,
-        1.1667
+      "display-sm": [
+        32.0,
+        1.125
       ],
-      "xl": [
+      "display-xl": [
+        56.0,
+        1.0357
+      ],
+      "lg": [
         20.0,
         1.4
       ],
-      "xs": [
-        12.0,
+      "menu": [
+        24.0,
+        1.25
+      ],
+      "menu-minor": [
+        20.0,
+        1.3
+      ],
+      "menu-minor-wide": [
+        28.0,
+        1.2143
+      ],
+      "menu-wide": [
+        34.0,
+        1.1765
+      ],
+      "meta": [
+        15.0,
         1.3333
+      ],
+      "reading": [
+        17.0,
+        1.5294
+      ],
+      "sm": [
+        16.0,
+        1.375
+      ],
+      "title": [
+        28.0,
+        1.1429
+      ],
+      "xl": [
+        22.0,
+        1.2727
+      ],
+      "xs": [
+        14.0,
+        1.2857
       ]
     },
     "fontWeight": {
@@ -981,21 +981,21 @@
       "vignette": "inset 0 0 120px 24px #ff9aa3"
     },
     "leading": {
-      "cjk-2xl": 1.4545,
-      "cjk-3xl": 1.3846,
-      "cjk-4xl": 1.3333,
-      "cjk-5xl": 1.2778,
-      "cjk-6xl": 1.2273,
-      "cjk-7xl": 1.1923,
-      "cjk-8xl": 1.1563,
-      "cjk-display-2xl": 1.2143,
-      "cjk-display-3xl": 1.1667,
-      "cjk-display-4xl": 1.125,
-      "cjk-display-lg": 1.25,
-      "cjk-display-md": 1.2941,
-      "cjk-display-sm": 1.3571,
-      "cjk-display-xl": 1.25,
-      "cjk-xl": 1.5,
+      "cjk-2xl": 1.2308,
+      "cjk-3xl": 1.2,
+      "cjk-4xl": 1.1111,
+      "cjk-5xl": 1.0952,
+      "cjk-6xl": 1.0385,
+      "cjk-7xl": 1.0333,
+      "cjk-8xl": 1.0278,
+      "cjk-display-2xl": 1.0625,
+      "cjk-display-3xl": 1.0,
+      "cjk-display-4xl": 0.9643,
+      "cjk-display-lg": 1.087,
+      "cjk-display-md": 1.1579,
+      "cjk-display-sm": 1.1875,
+      "cjk-display-xl": 1.0714,
+      "cjk-xl": 1.3636,
       "flat": 1.0,
       "loose": 1.6,
       "normal": 1.45,
@@ -1015,15 +1015,15 @@
     },
     "radius": {
       "block": 6.0,
-      "button": 6.0,
+      "button": 8.0,
       "capsule": 9999.0,
       "card": 8.0,
-      "control": 5.0,
+      "control": 4.0,
       "field": 6.0,
-      "panel": 10.0,
-      "sheet": 14.0
+      "panel": 12.0,
+      "sheet": 12.0
     },
-    "rem": 14.0,
+    "rem": 16.0,
     "scale": {
       "breathe": 0.45,
       "combo-pop": 1.25,
@@ -1407,20 +1407,20 @@
       "tag": "1.5px 0 0 contrast-color(currentColor), -1.5px 0 0 contrast-color(currentColor), 0 1.5px 0 contrast-color(currentColor), 0 -1.5px 0 contrast-color(currentColor), 1px 1px 0 contrast-color(currentColor), -1px 1px 0 contrast-color(currentColor), 1px -1px 0 contrast-color(currentColor), -1px -1px 0 contrast-color(currentColor)"
     },
     "tracking": {
-      "2xl": -0.015,
-      "3xl": -0.02,
-      "4xl": -0.022,
-      "5xl": -0.025,
-      "6xl": -0.03,
-      "7xl": -0.032,
-      "8xl": -0.035,
-      "display-2xl": -0.025,
-      "display-3xl": -0.02,
-      "display-4xl": -0.02,
-      "display-lg": -0.02,
-      "display-md": -0.016,
-      "display-sm": -0.012,
-      "display-xl": -0.022,
+      "2xl": 0.0,
+      "3xl": 0.0,
+      "4xl": 0.0,
+      "5xl": 0.0,
+      "6xl": 0.0,
+      "7xl": 0.0,
+      "8xl": 0.0,
+      "display-2xl": 0.0,
+      "display-3xl": 0.0,
+      "display-4xl": 0.0,
+      "display-lg": 0.0,
+      "display-md": 0.0,
+      "display-sm": 0.0,
+      "display-xl": 0.0,
       "kicker": 0.18,
       "label": 0.14,
       "lg": 0.08,

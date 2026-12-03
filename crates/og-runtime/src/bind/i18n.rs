@@ -184,7 +184,7 @@ pub(crate) fn request(eng: &Engine, locale: &str) {
 /// tables', each loaded from the bundle; and its direction.
 pub(crate) fn apply(eng: &Engine) -> Result<(), String> {
     let locale = language(eng.id);
-    let (mut paths, _) = with(eng.id, |s| {
+    let (paths, _) = with(eng.id, |s| {
         let mut paths: Vec<String> =
             s.l.catalog
                 .active()
@@ -216,22 +216,12 @@ pub(crate) fn apply(eng: &Engine) -> Result<(), String> {
         }
         (paths, s.l.catalog.direction())
     });
-    // The default face draws a role the game gave no font.
-    if eng.state.borrow().ui_desc.font.is_none()
-        && eng
-            .assets
-            .borrow()
-            .bundle_for(og_ui_next::pack::DEFAULT_FONT_ASSET)
-            .is_ok_and(|(bundle, _)| bundle.output(og_ui_next::pack::DEFAULT_FONT_ASSET).is_ok())
-    {
-        paths.insert(0, og_ui_next::pack::DEFAULT_FONT_ASSET.to_string());
-    }
-    // The same fonts for TSX text (present::faces): the default face
-    // whenever the bundle has it, then the locale's in order, so a family
+    // The same fonts for TSX text (present::faces): the default faces
+    // whenever the bundle has them, then the locale's in order, so a family
     // no file backs and a character no family has still draw.
-    let mut faces = Vec::with_capacity(paths.len() + 1);
+    let mut faces = Vec::with_capacity(paths.len() + 3);
     let mut pending = Vec::new();
-    let mut drawn = Vec::with_capacity(paths.len());
+    let mut drawn = Vec::with_capacity(paths.len() + 3);
     for p in &paths {
         let id = og_bundle::runtime::asset_id(p);
         if eng.assets.borrow().pending(id) {
@@ -240,19 +230,22 @@ pub(crate) fn apply(eng: &Engine) -> Result<(), String> {
         }
         drawn.push(p.clone());
         let i = crate::world::assets::load_font(eng, p).map_err(|e| format!("font '{p}': {e}"))?;
-        if p == og_ui_next::pack::DEFAULT_FONT_ASSET {
-            faces.insert(0, i);
-        } else {
-            faces.push(i);
-        }
+        faces.push(i);
     }
-    let default = og_ui_next::pack::DEFAULT_FONT_ASSET;
-    let has_default = eng
-        .assets
-        .borrow()
-        .bundle_for(default)
-        .is_ok_and(|(bundle, _)| bundle.output(default).is_ok());
-    if has_default {
+    // The default faces lead, in their order, right behind the pack's
+    // faces and before the locale's: a character a pack face lacks (→ in
+    // Fredoka) takes a default face, as a browser takes its default font.
+    let unfonted = eng.state.borrow().ui_desc.font.is_none();
+    let mut lead = Vec::new();
+    for &default in og_ui_next::pack::DEFAULT_FONT_ASSETS {
+        let bundled = eng
+            .assets
+            .borrow()
+            .bundle_for(default)
+            .is_ok_and(|(bundle, _)| bundle.output(default).is_ok());
+        if !bundled {
+            continue;
+        }
         if eng
             .assets
             .borrow()
@@ -261,15 +254,17 @@ pub(crate) fn apply(eng: &Engine) -> Result<(), String> {
             if !pending.iter().any(|p| p == default) {
                 pending.push(default.to_string());
             }
-        } else {
-            let i = crate::world::assets::load_font(eng, default)
-                .map_err(|e| format!("font '{default}': {e}"))?;
-            // Right behind the pack's faces, before the locale's: a
-            // character a pack face lacks (→ in Fredoka) takes the default
-            // body face, as a browser takes its default font.
-            faces.insert(0, i);
+            continue;
+        }
+        lead.push(
+            crate::world::assets::load_font(eng, default)
+                .map_err(|e| format!("font '{default}': {e}"))?,
+        );
+        if unfonted {
+            drawn.insert(lead.len() - 1, default.to_string());
         }
     }
+    faces.splice(0..0, lead);
     // The style pack's files, in its order, by the same rule: one still
     // being fetched joins when it lands, and text draws from the next
     // face meanwhile.

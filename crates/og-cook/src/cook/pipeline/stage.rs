@@ -222,7 +222,11 @@ pub(crate) fn reachable_sources(
         }
     }
     if code.tsx {
-        roots.insert(og_ui_next::pack::DEFAULT_FONT_ASSET.to_owned());
+        roots.extend(
+            og_ui_next::pack::DEFAULT_FONT_ASSETS
+                .iter()
+                .map(|f| (*f).to_owned()),
+        );
         roots.extend(
             og_ui_next::pack::Layer::default_pack()
                 .assets()
@@ -1208,7 +1212,7 @@ pub(crate) fn group(
             || code.prefixes.iter().any(|p| id.starts_with(p))
             || content.roots.iter().any(|r| r.target == *id)
             || code.tsx
-                && (id == og_ui_next::pack::DEFAULT_FONT_ASSET
+                && (og_ui_next::pack::DEFAULT_FONT_ASSETS.contains(&id.as_str())
                     || default_assets.contains(&id.as_str()))
         {
             users.insert(None);
@@ -1248,11 +1252,10 @@ pub(crate) fn group(
                 .map(|f| crate::runtime::asset_id(f).to_owned()),
         );
     }
-    if sources
-        .iter()
-        .any(|s| s.rel == og_ui_next::pack::DEFAULT_FONT_ASSET)
-    {
-        pack_faces.insert(og_ui_next::pack::DEFAULT_FONT_ASSET.to_string());
+    for face in og_ui_next::pack::DEFAULT_FONT_ASSETS {
+        if sources.iter().any(|s| s.rel == *face) {
+            pack_faces.insert(face.to_string());
+        }
     }
     Grouped {
         groups,

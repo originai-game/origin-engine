@@ -648,9 +648,11 @@ pub(crate) fn add_code(
             .map(|a| a.id.clone()),
     );
     if code.tsx {
-        index
-            .roots
-            .insert(og_ui_next::pack::DEFAULT_FONT_ASSET.to_owned());
+        index.roots.extend(
+            og_ui_next::pack::DEFAULT_FONT_ASSETS
+                .iter()
+                .map(|f| (*f).to_owned()),
+        );
         index.roots.extend(
             og_ui_next::pack::Layer::default_pack()
                 .assets()

@@ -34,9 +34,9 @@
   /* Primary fill (obsidian) and accent (deep titanium teal) */
   --color-accent-tone: #3ce6d8;
   --color-accent: #3ce6d8;
-  --color-accent-hi: #f4f6fa;
-  --color-accent-lo: #d6dce7;
-  --color-accent-fill-fg: #0c1017;
+  --color-accent-hi: #ffd56a;
+  --color-accent-lo: #f0a326;
+  --color-accent-fill-fg: #261400;
   --color-accent-hover: #74efe5;
   --color-accent-active: #2cc9bc;
   --color-accent-soft: rgb(60 230 216 / 0.12);
@@ -188,11 +188,11 @@
   --color-chart-expert-fg: #ffffff;
   --color-chart-master-fg: #ffffff;
   /* Layered frosted studio glass & control faces */
-  --color-glass-hi: rgb(31 36 46 / 0.80);
+  --color-glass-hi: rgb(30 37 52 / 0.97);
   --color-glass: #161a22;
-  --color-glass-lo: rgb(17 20 27 / 0.74);
-  --color-plate-hi: rgb(35 40 51 / 0.82);
-  --color-plate-lo: rgb(19 23 30 / 0.76);
+  --color-glass-lo: rgb(12 15 23 / 0.97);
+  --color-plate-hi: rgb(36 44 60 / 0.95);
+  --color-plate-lo: rgb(18 22 32 / 0.95);
   --color-rim: #3b4351;
   --color-rim-soft: #2a303b;
   --color-rim-strong: #6b7585;

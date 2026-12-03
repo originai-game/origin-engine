@@ -1,93 +1,93 @@
 /* Type: the font stacks, the scale's steps and the CJK leading. */
 :root {
-  --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
-  --font-display: "Instrument Sans", "Inter Variable", "Inter", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", system-ui, Roboto, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-sans: "Barlow Semi Condensed", "Noto Sans SC", "Instrument Sans", system-ui, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", sans-serif;
+  --font-display: "Barlow Condensed", "Barlow Semi Condensed", "Noto Sans SC", "Instrument Sans", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  --font-rounded: ui-rounded, "SF Pro Rounded", "Nunito Variable", "Nunito", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-rounded: "Barlow Semi Condensed", "Noto Sans SC", "Instrument Sans", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
   /* `2xs` is the smallest label that still reads: a world nameplate's
      level, a card face's cost. */
-  --font-scale-2xs-size: 11px;
+  --font-scale-2xs-size: 12px;
   --font-scale-2xs-line-height: 14px;
-  --font-scale-xs-size: 12px;
-  --font-scale-xs-line-height: 16px;
-  --font-scale-meta-size: 13px;
-  --font-scale-meta-line-height: 18px;
-  --font-scale-caption-size: 13px;
-  --font-scale-caption-line-height: 18px;
-  --font-scale-sm-size: 14px;
-  --font-scale-sm-line-height: 20px;
-  --font-scale-body-size: 14px;
-  --font-scale-body-line-height: 20px;
+  --font-scale-xs-size: 14px;
+  --font-scale-xs-line-height: 18px;
+  --font-scale-meta-size: 15px;
+  --font-scale-meta-line-height: 20px;
+  --font-scale-caption-size: 15px;
+  --font-scale-caption-line-height: 20px;
+  --font-scale-sm-size: 16px;
+  --font-scale-sm-line-height: 22px;
+  --font-scale-body-size: 16px;
+  --font-scale-body-line-height: 22px;
   /* The text the root sets in --font-body: the body step's weight and line
      height (a pack may give a number instead). */
   --font-weight-body: var(--font-weight-regular);
   --line-height-body: var(--font-scale-body-line-height);
-  --font-scale-reading-size: 15px;
-  --font-scale-reading-line-height: 24px;
-  --font-scale-base-size: 16px;
-  --font-scale-base-line-height: 24px;
-  --font-scale-lg-size: 18px;
-  --font-scale-lg-line-height: 26px;
-  --font-scale-xl-size: 20px;
+  --font-scale-reading-size: 17px;
+  --font-scale-reading-line-height: 26px;
+  --font-scale-base-size: 18px;
+  --font-scale-base-line-height: 26px;
+  --font-scale-lg-size: 20px;
+  --font-scale-lg-line-height: 28px;
+  --font-scale-xl-size: 22px;
   --font-scale-xl-line-height: 28px;
-  --font-scale-xl-letter-spacing: -0.01em;
-  --font-scale-2xl-size: 22px;
-  --font-scale-2xl-line-height: 28px;
-  --font-scale-2xl-letter-spacing: -0.015em;
+  --font-scale-xl-letter-spacing: 0em;
+  --font-scale-2xl-size: 26px;
+  --font-scale-2xl-line-height: 30px;
+  --font-scale-2xl-letter-spacing: 0em;
   /* `title` is a menu row, a results figure or a HUD's leading number. */
-  --font-scale-title-size: 24px;
-  --font-scale-title-line-height: 28px;
+  --font-scale-title-size: 28px;
+  --font-scale-title-line-height: 32px;
   /* A menu measures its own column, never the viewport's orientation. */
-  --font-scale-menu-size: 20px;
-  --font-scale-menu-line-height: 26px;
-  --font-scale-menu-wide-size: 30px;
-  --font-scale-menu-wide-line-height: 36px;
-  --font-scale-menu-minor-size: 18px;
-  --font-scale-menu-minor-line-height: 24px;
-  --font-scale-menu-minor-wide-size: 26px;
-  --font-scale-menu-minor-wide-line-height: 32px;
-  --font-scale-3xl-size: 26px;
-  --font-scale-3xl-line-height: 32px;
-  --font-scale-3xl-letter-spacing: -0.02em;
-  --font-scale-4xl-size: 30px;
-  --font-scale-4xl-line-height: 36px;
-  --font-scale-4xl-letter-spacing: -0.022em;
-  --font-scale-5xl-size: 36px;
-  --font-scale-5xl-line-height: 40px;
-  --font-scale-5xl-letter-spacing: -0.025em;
-  --font-scale-6xl-size: 44px;
-  --font-scale-6xl-line-height: 48px;
-  --font-scale-6xl-letter-spacing: -0.03em;
-  --font-scale-7xl-size: 52px;
-  --font-scale-7xl-line-height: 56px;
-  --font-scale-7xl-letter-spacing: -0.032em;
-  --font-scale-8xl-size: 64px;
-  --font-scale-8xl-line-height: 64px;
-  --font-scale-8xl-letter-spacing: -0.035em;
-  --font-scale-display-sm-size: 28px;
-  --font-scale-display-sm-line-height: 32px;
-  --font-scale-display-sm-letter-spacing: -0.012em;
-  --font-scale-display-md-size: 34px;
-  --font-scale-display-md-line-height: 38px;
-  --font-scale-display-md-letter-spacing: -0.016em;
-  --font-scale-display-lg-size: 40px;
-  --font-scale-display-lg-line-height: 44px;
-  --font-scale-display-lg-letter-spacing: -0.02em;
-  --font-scale-display-xl-size: 48px;
-  --font-scale-display-xl-line-height: 52px;
-  --font-scale-display-xl-letter-spacing: -0.022em;
-  --font-scale-display-2xl-size: 56px;
-  --font-scale-display-2xl-line-height: 60px;
-  --font-scale-display-2xl-letter-spacing: -0.025em;
+  --font-scale-menu-size: 24px;
+  --font-scale-menu-line-height: 30px;
+  --font-scale-menu-wide-size: 34px;
+  --font-scale-menu-wide-line-height: 40px;
+  --font-scale-menu-minor-size: 20px;
+  --font-scale-menu-minor-line-height: 26px;
+  --font-scale-menu-minor-wide-size: 28px;
+  --font-scale-menu-minor-wide-line-height: 34px;
+  --font-scale-3xl-size: 30px;
+  --font-scale-3xl-line-height: 34px;
+  --font-scale-3xl-letter-spacing: 0em;
+  --font-scale-4xl-size: 36px;
+  --font-scale-4xl-line-height: 40px;
+  --font-scale-4xl-letter-spacing: 0em;
+  --font-scale-5xl-size: 42px;
+  --font-scale-5xl-line-height: 46px;
+  --font-scale-5xl-letter-spacing: 0em;
+  --font-scale-6xl-size: 52px;
+  --font-scale-6xl-line-height: 56px;
+  --font-scale-6xl-letter-spacing: 0em;
+  --font-scale-7xl-size: 60px;
+  --font-scale-7xl-line-height: 62px;
+  --font-scale-7xl-letter-spacing: 0em;
+  --font-scale-8xl-size: 72px;
+  --font-scale-8xl-line-height: 72px;
+  --font-scale-8xl-letter-spacing: 0em;
+  --font-scale-display-sm-size: 32px;
+  --font-scale-display-sm-line-height: 36px;
+  --font-scale-display-sm-letter-spacing: 0em;
+  --font-scale-display-md-size: 38px;
+  --font-scale-display-md-line-height: 42px;
+  --font-scale-display-md-letter-spacing: 0em;
+  --font-scale-display-lg-size: 46px;
+  --font-scale-display-lg-line-height: 50px;
+  --font-scale-display-lg-letter-spacing: 0em;
+  --font-scale-display-xl-size: 56px;
+  --font-scale-display-xl-line-height: 58px;
+  --font-scale-display-xl-letter-spacing: 0em;
+  --font-scale-display-2xl-size: 64px;
+  --font-scale-display-2xl-line-height: 66px;
+  --font-scale-display-2xl-letter-spacing: 0em;
   /* A game's wordmark and headline steps (a title screen's name set in
      type, a VICTORY banner): beyond the editorial ramp, for the one word a
      screen is about. */
-  --font-scale-display-3xl-size: 72px;
-  --font-scale-display-3xl-line-height: 72px;
-  --font-scale-display-3xl-letter-spacing: -0.02em;
-  --font-scale-display-4xl-size: 96px;
-  --font-scale-display-4xl-line-height: 92px;
-  --font-scale-display-4xl-letter-spacing: -0.02em;
+  --font-scale-display-3xl-size: 84px;
+  --font-scale-display-3xl-line-height: 84px;
+  --font-scale-display-3xl-letter-spacing: 0em;
+  --font-scale-display-4xl-size: 112px;
+  --font-scale-display-4xl-line-height: 104px;
+  --font-scale-display-4xl-letter-spacing: 0em;
   /* Chinese text (any element under lang="zh…"): PingFang and its peers are set
      at zero tracking, and display steps get looser leading because CJK glyphs
      fill the em box. build.mjs emits these as overrides of the --text-*
@@ -120,7 +120,7 @@
   /* Steps in em of the text a part stands in, so a part sized with one
      follows the player's text scale (the scale's own sizes are px). `md` is
      the surrounding size. `px` is one CSS px at 100 % text grown by the
-     scale (rem is the body step, 14 px at 100 %), for a part that grows
+     scale (rem is the body step, 16 px at 100 %), for a part that grows
      with the text as a whole, such as a HUD slot. */
   --font-step-2xs: 0.72em;
   --font-step-xs: 0.86em;
@@ -133,7 +133,7 @@
   --font-step-4xl: 2em;
   --font-step-5xl: 3em;
   --font-step-6xl: 4.29em;
-  --font-step-px: calc(1rem / 14);
+  --font-step-px: calc(1rem / 16);
   /* Tracking a style opens its capitals and small labels with: `label` a
      HUD label's capitals, `kicker` the small line over a title; `tight`
      closes a large figure. */

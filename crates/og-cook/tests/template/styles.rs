@@ -159,7 +159,9 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
         let report = cook_project(&root, &options).unwrap();
         assert!(report.ok(), "{:?}", report.errors());
         let bundle = Bundle::open(&root.join("cooked")).unwrap();
-        let default = bundle.output(og_ui_next::pack::DEFAULT_FONT_ASSET).unwrap();
+        let default = bundle
+            .output(og_ui_next::pack::DEFAULT_FONT_ASSETS[0])
+            .unwrap();
         assert!(
             default.group.is_none(),
             "the default face cannot depend on a style's residency"

@@ -19,13 +19,13 @@
   --space-plate-tag-y: 1px;
   --space-gutter: 24px;
   --space-section: 40px;
-  --radius-control: 5px;
+  --radius-control: 4px;
   --radius-field: 6px;
   --radius-block: 6px;
   --radius-card: 8px;
-  --radius-panel: 10px;
-  --radius-sheet: 14px;
-  --radius-button: 6px;
+  --radius-panel: 12px;
+  --radius-sheet: 12px;
+  --radius-button: 8px;
   --radius-capsule: 9999px;
   /* Icon, avatar and art sizes (`--size-*`); `touch` is the smallest target a
      finger gets. */
@@ -41,9 +41,9 @@
   --size-6xl: 240px;
   --size-7xl: 288px;
   --size-touch: 44px;
-  --size-control-sm: 32px;
-  --size-control: 36px;
-  --size-control-lg: 40px;
+  --size-control-sm: 36px;
+  --size-control: 44px;
+  --size-control-lg: 52px;
   --size-row: 44px;
   --size-header: 56px;
   --size-portrait: 52px;
