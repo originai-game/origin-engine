@@ -16,14 +16,14 @@ pub struct GroundCover {
     #[og::max(16)]
     #[og::tunable]
     pub edge: f32,
-    /// The size of the patches `patchThreshold` gathers copies into.
+    /// The size of the patches `patchThreshold` gathers copies or blades into.
     #[og::default(8)]
     #[og::min(0.1)]
     #[og::max(1000)]
     #[og::unit(m)]
     #[og::tunable]
     pub patchSize: f32,
-    /// Gathers the copies into patches: a copy grows only where a smooth noise of patchSize patches (0 to 1, about half of it past 0.5) rises past this, the patches' edges thinning out and their copies shrinking over the 0.1 either side of it. 0: everywhere.
+    /// Gathers the copies or blades into patches: one grows only where a smooth noise of patchSize patches (0 to 1, about half of it past 0.5) rises past this, the patches' edges thinning out and their copies and blades shrinking over the 0.1 either side of it. Each cover's seed draws its own patches: two blade covers of one seed share them, of different seeds they mingle. 0: everywhere.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]

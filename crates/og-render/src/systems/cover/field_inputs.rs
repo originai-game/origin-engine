@@ -69,8 +69,9 @@ const CLUSTER_BAND: u32 = ONE / 10;
 
 /// A rule growing on the terrain layers of the mask `layers` (0:
 /// anywhere) with an edge `edge` spacings wide and copies `spacing`
-/// metres apart, in patches of `patch` metres past `threshold` (0 size:
-/// none).
+/// metres apart, in patches `patch.0` metres across past the threshold
+/// `patch.1` (0: everywhere), as a scatter's
+/// ([`crate::TerrainScatter::rule`]).
 pub(crate) fn rule_of(layers: u32, edge: f32, spacing: f32, patch: (f32, f32), seed: u32) -> Rule {
     let radius =
         ((spacing.max(0.01) * UNITS as f32) as u32).clamp(1, og_cover::rules::MAX_DISTANCE);
@@ -81,8 +82,8 @@ pub(crate) fn rule_of(layers: u32, edge: f32, spacing: f32, patch: (f32, f32), s
             layers,
             edge: (edge.clamp(0.0, 64.0) * 256.0) as u32,
         }),
-        cluster: (patch.0 > 0.0).then(|| Cluster {
-            scale: (patch.0 * UNITS as f32) as u32,
+        cluster: (patch.1 > 0.0).then(|| Cluster {
+            scale: (patch.0.max(0.1) * UNITS as f32) as u32,
             threshold: (patch.1.clamp(0.0, 1.0) * ONE as f32) as u32,
             band: CLUSTER_BAND,
         }),

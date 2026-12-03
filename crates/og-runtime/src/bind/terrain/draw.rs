@@ -235,6 +235,8 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                 grass: og_render::Grass {
                     layers: v.layers,
                     edge: v.edge,
+                    noise_scale: v.patch_size,
+                    noise_threshold: v.patch_threshold,
                     density: b.density,
                     height: b.height,
                     height_variation: b.height_variation,

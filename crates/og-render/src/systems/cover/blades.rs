@@ -90,6 +90,12 @@ pub struct Grass {
     /// How wide the layers' edge is, in clump spacings: the field
     /// frays into tufts and its blades shorten across it.
     pub edge: f32,
+    /// Patches, as a scatter's ([`crate::TerrainScatter::noise_scale`]):
+    /// blades grow only where a smooth noise of patches `noise_scale`
+    /// metres across rises past `noise_threshold` (0..1; 0 everywhere),
+    /// fraying into tufts over 0.1 either side of it.
+    pub noise_scale: f32,
+    pub noise_threshold: f32,
     /// Blades per square metre where the layers' weight is 1, near the
     /// camera, at full vegetation quality. How far they reach is the
     /// quality's ([`crate::VegetationBudget::blade_reach`]).
@@ -156,6 +162,8 @@ impl Default for Grass {
     fn default() -> Self {
         Grass {
             layers: 1,
+            noise_scale: 8.0,
+            noise_threshold: 0.0,
             edge: 3.0,
             density: 400.0,
             height: 0.45,
@@ -239,7 +247,7 @@ impl Grass {
             self.layers,
             self.edge,
             self.clump_size.max(self.density.max(1e-3).sqrt().recip()),
-            (0.0, 0.0),
+            (self.noise_scale, self.noise_threshold),
             self.seed,
         );
         rule.avoid_water =
