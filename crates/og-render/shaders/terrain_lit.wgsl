@@ -226,7 +226,8 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
   // The height field's occlusion darkens the sky's light alone: where the
   // probe GI holds, its gather traced the ground and the stamps and is
   // already the light that comes past them (a cave's walls see the lamp's
-  // bounce, not the shut sky's nothing).
+  // bounce, not the shut sky's nothing). The cover's share stays: the
+  // probes trace no blades and no far canopy (gi_scene.rs).
   let kept = cover.light.y * mix(sky, 1.0, around.gi.w);
   let lit = surface_sum(s, direct, around, decal_emissive, 1.0, kept * sun.keep);
   let view = u32(frame.light_color.w);

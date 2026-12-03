@@ -60,6 +60,10 @@ pub(crate) struct CoverGpu {
     pub far: [f32; 4],
 }
 
+/// The height (m) from which a leafy plant's crown is a canopy over the
+/// ground and no longer cover on it.
+const CANOPY_HEIGHT: f32 = 3.0;
+
 /// Half the band of the cluster noise its patches thin out over (Q16).
 const CLUSTER_BAND: u32 = ONE / 10;
 
@@ -116,7 +120,7 @@ pub(crate) fn covers_of(
             rule: g.rule(),
             color: g.base_color.lerp(g.tip_color, 0.6),
             fill: 1.0 - (-2.0 * cover).exp(),
-            root_sky: (1.0 + 0.6 * extinction * height).powi(-2),
+            root_sky: (1.0 + 0.75 * extinction * height).powi(-2),
             dry: g.dry_color,
             dryness: g.dryness.clamp(0.0, 1.0),
             season: f32::from(u8::from(g.seasonal)),
@@ -190,13 +194,17 @@ fn cover_of(
         handoff: 0.0,
         density_map: s.density_map,
     };
-    // A tree: the part with leaves, its crown standing in for the copies.
+    // A tree: a leafy plant [`CANOPY_HEIGHT`] tall, its crown standing in
+    // for the copies. Shrubs, ferns and flowers stay on the ground
+    // (`Reach::Ground`): they lay no litter and shut no sky.
     let leaves = parts.iter().find_map(|d| {
         let f = scene.mesh_foliage(d.mesh)?;
         (f.leaves && f.albedo.max_element() > 0.0).then_some((d, f))
     });
-    if let Some((d, f)) = leaves {
-        let look = looks.of(scene, d.mesh)?;
+    if let Some((d, f)) = leaves
+        && let Some(look) = looks.of(scene, d.mesh)
+        && look.top * scale >= CANOPY_HEIGHT
+    {
         // The crown its leaves fill (their ellipsoid, else the mesh's box),
         // as much of the sky as one hides: its disc, darkened through by
         // its leaves along a mean path of 4/3 its half height.

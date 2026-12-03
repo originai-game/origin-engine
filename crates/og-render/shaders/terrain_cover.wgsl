@@ -21,8 +21,8 @@ struct TerrainCover {
   blades: vec2<f32>,
 };
 
-// The fallen leaves and needles under a canopy (linear albedo).
-const COVER_LITTER: vec3<f32> = vec3<f32>(0.105, 0.072, 0.045);
+// The fallen leaves and needles under a dense canopy (linear albedo).
+const COVER_LITTER: vec3<f32> = vec3<f32>(0.088, 0.068, 0.042);
 
 // The far canopy's lift over the ground at world `p` (m): its crowns'
 // mean height over their footprint. Unresident patches among nearby
@@ -57,21 +57,25 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   let at = p.xz + frame.origin.xz;
   let eye = frame.view_pos.xyz;
   let dist = distance(p, eye);
-  // Damp ground darkens; under a canopy it lies in its litter, in patches.
-  var ground = albedo * mix(1.0, 0.75, smoothstep(0.55, 1.0, c.moisture));
-  let litter = COVER_LITTER * (0.85 + 0.3 * grad_noise2(at / 2.3, 0x4c1u));
-  ground = mix(ground, litter, 0.6 * c.canopy.a);
+  // Damp ground darkens gently; leaf litter only accumulates under closed
+  // woodland canopies instead of painting brown blotches across open scatter.
+  var ground = albedo * mix(1.0, 0.84, smoothstep(0.55, 1.0, c.moisture));
+  let litter_noise = 0.82 + 0.24 * grad_noise2(at / 2.3, 0x4c1u) + 0.14 * grad_noise2(at / 0.65, 0x7e9u);
+  let litter = COVER_LITTER * litter_noise;
+  ground = mix(ground, litter, 0.42 * smoothstep(0.35, 0.85, c.canopy.a));
   // The low cover between and past its blades, and past its copies'
-  // reach: its mean colour, with the grain of its tufts while a pixel
-  // resolves it.
+  // reach: its mean colour, with meadow patch variation and tuft grain
+  // so bare floor between blades matches the grass's macro contrast.
   let low = cover_ground_seen(dist, c);
   let grain = grad_noise2(at / 0.7, 0x9a3u) * (1.0 - smoothstep(0.3, 1.5, footprint));
-  o.albedo = mix(ground, c.ground.rgb * (1.0 + 0.25 * grain), low);
-  // The blades shade their own floor; a canopy takes the sky over it.
-  // A horizontal floor gathers half its cosine-weighted skylight above
-  // 45 degrees. The sides of the crowns obscure more sky than their
-  // vertical footprints; sunlight in a gap still comes through normally.
-  let open_sky = mix(1.0, dot(c.canopy.rgb, LUMA), cover_canopy_seen(c, 1.0));
+  let patch_at = at / 7.2;
+  let patch_uv = vec2<f32>(patch_at.x * 0.83 - patch_at.y * 0.56, patch_at.x * 0.56 + patch_at.y * 0.83);
+  let patch_tone = mix(0.88, 1.12, grad_noise2(patch_uv, 0x3b7u) * 0.5 + 0.5);
+  o.albedo = mix(ground, c.ground.rgb * patch_tone * (1.0 + 0.22 * grain), low);
+  // The blades shade their own floor; a closed tree canopy admits diffuse
+  // skylight plus canopy-bounced indirect light (~42% under full closure),
+  // never crushing the floor by single-leaf albedo (~9%).
+  let open_sky = mix(1.0, 0.42, cover_canopy_seen(c, 1.0));
   o.blades = vec2<f32>(c.ground.a * (1.0 - c.copies), c.root_sky);
   o.light = vec2<f32>(mix(1.0, 0.85, low), mix(1.0, 0.8, max(low - o.blades.x, 0.0)) * open_sky);
   let v = toward_eye(p);
