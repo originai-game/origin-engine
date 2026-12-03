@@ -52,11 +52,11 @@
 //!
 //! **Who draws one.** og-runtime picks a model's impostor as the last
 //! level of its chain (`lod.rs`): the model's levels' errors end with the
-//! impostor's, the size of one atlas texel on the model (`2 × radius /
-//! frame pixels`), so a model switches to its impostor once a texel of it
-//! covers less than a pixel; a chain's errors only rise, so the impostor
-//! replaces the mesh levels coarser than a texel (drawn where the
-//! coarsest of them would be). A [`crate::ScatterDraw`] with an impostor
+//! impostor's, the size of two atlas texels on the model (`4 × radius /
+//! frame pixels`), so a model switches to its impostor once two texels of
+//! it fit in a pixel and the card is never drawn magnified; a chain's
+//! errors only rise, so the impostor replaces the mesh levels coarser than
+//! that (drawn where the coarsest of them would be). A [`crate::ScatterDraw`] with an impostor
 //! draws its copies past [`crate::ScatterDraw::impostor_distance`] as
 //! impostors (dithered across the last tenth before it).
 
@@ -87,9 +87,9 @@ pub struct Impostor {
     /// The card's outline: how much of the sphere's square its frames can
     /// draw ([`CardTrim`]).
     pub trim: CardTrim,
-    /// One atlas texel's size on the model (`2 × radius / frame pixels`,
+    /// Two atlas texels' size on the model (`4 × radius / frame pixels`,
     /// its error in the model's units): a scatter whose impostor distance
-    /// is 0 switches to the card where one covers a pixel.
+    /// is 0 switches to the card where the two fit in a pixel.
     pub error: f32,
 }
 

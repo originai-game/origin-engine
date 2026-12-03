@@ -69,20 +69,12 @@ fn meshlet_model_dir(model: mat4x4<f32>, d: vec3<f32>) -> vec3<f32> {
 // What the tree's own crown hides from the point `p` (the mesh's own
 // space, at rest): x of the light around it, facing `axis` (its normal in
 // that space; a leaf card's, which is lit from both faces, the canopy
-// dome's), y of the sun towards `sun` (that space); 0 none, towards 1
-// deep in a dense crown. After Hegeman, Premoze, Ashikhmin and Drettakis,
-// "Approximate ambient occlusion for trees" (I3D 2006): the crown is an
-// ellipsoid of randomly placed leaves, `h0` the region's first row (its
-// centre) and `h4` its fifth (half-extents, extinction), and light
-// reaches `p` through gaps and clumps: mean Beer transmittance for an
-// exponential distribution of leaf columns, 1/(1 + mean depth), from the
-// sky or the ground: seven directions of the hemisphere about `axis`,
-// cosine-weighted, and the sun's own. The ellipsoid a point lies in is
-// the crown's drawn in to its surface the point's way (`outline`:
-// `crown_reach`'s), so a leaf on the crown's face is on the ellipsoid's
-// whatever the crown's shape.
-fn meshlet_crown(p: vec3<f32>, axis: vec3<f32>, sun: vec3<f32>, h0: vec4<f32>, h4: vec4<f32>, outline: f32) -> vec2<f32> {
-  if (h4.w <= 0.0 || min(h4.x, min(h4.y, h4.z)) <= 0.0 || dot(axis, axis) <= 1e-12) { return vec2<f32>(0.0); }
+// dome's), y of the sun towards `sun` (that space), and z the path length
+// in model space along `sun` to exit the crown ellipsoid (used to probe
+// external shadows outside this tree's own canopy). 0 none, towards 1
+// deep in a dense crown.
+fn meshlet_crown(p: vec3<f32>, axis: vec3<f32>, sun: vec3<f32>, h0: vec4<f32>, h4: vec4<f32>, outline: f32) -> vec3<f32> {
+  if (h4.w <= 0.0 || min(h4.x, min(h4.y, h4.z)) <= 0.0 || dot(axis, axis) <= 1e-12) { return vec3<f32>(0.0); }
   let z = normalize(axis);
   let x = normalize(cross(select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(z.y) > 0.9), z));
   let y = cross(z, x);
@@ -102,7 +94,8 @@ fn meshlet_crown(p: vec3<f32>, axis: vec3<f32>, sun: vec3<f32>, h0: vec4<f32>, h
     }
     seen += w / (1.0 + h4.w * meshlet_crown_path(q, d, h));
   }
-  return vec2<f32>(1.0 - seen, 1.0 - 1.0 / (1.0 + h4.w * meshlet_crown_path(q, sun, h)));
+  let sun_path = meshlet_crown_path(q, sun, h);
+  return vec3<f32>(1.0 - seen, 1.0 - 1.0 / (1.0 + h4.w * sun_path), sun_path);
 }
 
 // `meshlet_crown`'s axis for a vertex of normal `n` (the mesh's own

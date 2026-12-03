@@ -511,8 +511,14 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   }
   // Caustics where the surface lies under the frame's water (0 without).
   color += s.albedo * sun_color * n_dot_l * shadow * caustics(in.world_pos);
-  // What the crown's leaves pass on of the sun they took (crown_passed_sun).
-  color += crown_passed_sun(s, map_shadow, in.crown.y) * sun_cloud_restore(in.world_pos);
+  // What the crown's leaves pass on of the sun they took (crown_passed_sun),
+  // probing the cascade shadow just outside this tree's own crown so its
+  // outer leaves never zero out interior scattering.
+  var crown_outside = map_shadow;
+  if (s.translucency > 0.0 && in.crown.y > 0.02 && map_shadow < 0.99 && frame.light_dir.w > 0.5 && receives) {
+    crown_outside = cascade_shadow_lookup(in.world_pos + l * (in.crown.z + 0.6), l, 1.0, false);
+  }
+  color += crown_passed_sun(s, crown_outside, in.crown.y, v, l) * sun_cloud_restore(in.world_pos);
   // The material style's shadow darkness: where the sun does not reach, the
   // surface loses that share of the sun's ramp and of the ambient light.
   let keep = shadow_keep(n_dot_l * shadow, mode);

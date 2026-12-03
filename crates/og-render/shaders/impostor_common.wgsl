@@ -194,18 +194,23 @@ fn imp_card(model: mat4x4<f32>, vertex: u32, toward: vec3<f32>, is_dir: bool) ->
   return o;
 }
 
-// Where frame `f`'s point `uv` is in the atlas, kept half a texel inside
-// the frame's square; `w` is zeroed outside it.
-fn imp_atlas(f: u32, uv: vec2<f32>) -> vec2<f32> {
+// Where frame `f`'s point `uv` is in the atlas at mip `level`, kept half a
+// mip-level texel inside the frame's square so bilinear filtering never bleeds
+// across adjacent octahedral views.
+fn imp_atlas_at(f: u32, uv: vec2<f32>, level: f32) -> vec2<f32> {
   let g = imp_grid();
   // Frames across and down: the lower hemisphere's stand right of the
   // upper one's.
   let cells = vec2<f32>(f32(select(g, 2u * g, imp_below())), f32(g));
   let size = vec2<f32>(textureDimensions(base_color_tex, 0));
-  let half = 0.5 * cells / size;
+  let half = min(0.5 * exp2(max(level, 0.0)) * cells / size, vec2<f32>(0.45));
   let inside = clamp(vec2<f32>(uv.x * 0.5 + 0.5, 0.5 - uv.y * 0.5), half, vec2<f32>(1.0) - half);
   let k = f % (g * g);
   return (vec2<f32>(f32(k % g + (f / (g * g)) * g), f32(k / g)) + inside) / cells;
+}
+
+fn imp_atlas(f: u32, uv: vec2<f32>) -> vec2<f32> {
+  return imp_atlas_at(f, uv, imp_level);
 }
 
 fn imp_inside(uv: vec2<f32>) -> f32 {
@@ -220,7 +225,7 @@ struct ImpDepthAt {
 };
 
 fn imp_depth_at(f: u32, at: vec2<f32>, level: f32) -> ImpDepthAt {
-  let a = imp_atlas(f, at);
+  let a = imp_atlas_at(f, at, level);
   var o: ImpDepthAt;
   o.depth = textureSampleLevel(normal_tex, material_sampler, a, level).a * 2.0 - 1.0;
   o.covered = textureSampleLevel(base_color_tex, material_sampler, a, level).a * imp_inside(at) > 0.5;
@@ -265,7 +270,7 @@ fn imp_parallax(f: u32, uv: vec2<f32>, par: vec2<f32>, pd: f32, march: bool) -> 
   if (landed.covered && abs(landed.depth - z) < IMP_LANDED * exp2(imp_level)) {
     return vec3<f32>(at, z);
   }
-  if (!landed.covered && textureSampleLevel(base_color_tex, material_sampler, imp_atlas(f, at), imp_level + IMP_NEAR).a <= 0.0) {
+  if (!landed.covered && textureSampleLevel(base_color_tex, material_sampler, imp_atlas_at(f, at, imp_level + IMP_NEAR), imp_level + IMP_NEAR).a <= 0.0) {
     return vec3<f32>(at, z);
   }
   // The ray at frame depth 0, and the part of it inside the model's
@@ -462,17 +467,22 @@ var<private> imp_level: f32;
 
 // Sets imp_level from frame coordinates `uv` ([-1, 1]² a frame) before
 // any sample; called first in a fragment stage, in uniform control flow.
+// Clamped so even coarse reads (`imp_level + IMP_COARSE`) stay on exact
+// integer frame boundaries (critical for 12×12 foliage atlases).
 fn imp_set_level(uv: vec2<f32>) {
-  let texels = f32(textureDimensions(base_color_tex, 0).y) / (2.0 * f32(imp_grid()));
-  let d = max(length(dpdxFine(uv)), length(dpdyFine(uv))) * texels;
-  imp_level = max(log2(max(d, 1e-6)), 0.0);
+  let frame_px = f32(textureDimensions(base_color_tex, 0).y) / f32(imp_grid());
+  let d = max(length(dpdxFine(uv)), length(dpdyFine(uv))) * (0.5 * frame_px);
+  let max_level = max(floor(log2(max(frame_px, 1.0))) - 2.0, 0.0);
+  imp_level = clamp(log2(max(d, 1e-6)), 0.0, max_level);
 }
 
 // Whether the pixel at `pixel` leaves the card's blended coverage `alpha`
-// out. The atlas's alpha is the share of the model's samples its texel
-// covers (the cook's bake), so the card covers that share of pixels, by a
-// dither turned off the fade's, rather than every pixel past a cut, which
-// fills thin foliage into a blob.
+// out. Solid canopy interior (`alpha >= 0.65`) stays completely opaque
+// without screen-door stipple; only the feathery rim (`0.15..0.65`) is
+// softly dithered so thin needles and silhouettes read cleanly.
 fn imp_cut(alpha: f32, pixel: vec2<f32>, turn: u32) -> bool {
-  return dither_cut(1.0 - clamp(alpha, 0.0, 1.0), pixel, turn + 29u);
+  if (alpha >= 0.65) { return false; }
+  if (alpha <= 0.15) { return true; }
+  let edge = smoothstep(0.15, 0.65, alpha);
+  return dither_cut(1.0 - edge, pixel, turn + 29u);
 }

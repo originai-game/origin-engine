@@ -747,7 +747,7 @@ pub fn cook(
         });
     }
     // The impostor: its atlases' ids and the sphere they cover (the
-    // bounds', as og-runtime's levels use), its error an atlas texel.
+    // bounds', as og-runtime's levels use), its error two atlas texels.
     let mut impostors = Vec::new();
     let mut impostor_materials = Vec::new();
     if let Some(b) = opts.impostor.filter(|_| !proxy).map(|b| b.resolved(src)) {
@@ -777,7 +777,7 @@ pub fn cook(
             center_y: center.y,
             center_z: center.z,
             radius,
-            error: 2.0 * radius / b.frame as f32,
+            error: 4.0 * radius / b.frame as f32,
             below: u32::from(b.below),
             trim_w0: trim.widths[0],
             trim_w1: trim.widths[1],

@@ -226,11 +226,12 @@ fn imp_frame_shadow(x: vec3<f32>, l: vec3<f32>, f: u32) -> f32 {
   let d = imp_frame_dir(f);
   let uv = imp_frame_uv(x, f);
   if (any(abs(uv) > vec2<f32>(1.0))) { return 1.0; }
-  let depth0 = textureSampleLevel(normal_tex, material_sampler, imp_atlas(f, uv), imp_level + 1.0).a * 2.0 - 1.0;
+  let mip = imp_level + 1.0;
+  let depth0 = textureSampleLevel(normal_tex, material_sampler, imp_atlas_at(f, uv, mip), mip).a * 2.0 - 1.0;
   let at = uv + imp_frame_uv(l, f) * (max(depth0 - dot(x, d), 0.0) / max(dot(l, d), 0.2));
-  let a = imp_atlas(f, at);
-  let covered = textureSampleLevel(base_color_tex, material_sampler, a, imp_level + 1.0).a * imp_inside(at);
-  let depth = textureSampleLevel(normal_tex, material_sampler, a, imp_level + 1.0).a * 2.0 - 1.0;
+  let a = imp_atlas_at(f, at, mip);
+  let covered = textureSampleLevel(base_color_tex, material_sampler, a, mip).a * imp_inside(at);
+  let depth = textureSampleLevel(normal_tex, material_sampler, a, mip).a * 2.0 - 1.0;
   let ahead = depth - dot(x, d);
   return 1.0 - smoothstep(0.08, 0.25, ahead) * smoothstep(0.3, 0.7, covered);
 }
@@ -257,8 +258,14 @@ fn imp_direct(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, agree: f32) 
   let one = clamp(2.0 * agree - 1.0, 0.0, 1.0);
   var opaque = s;
   opaque.translucency = 0.0;
+  // Widen roughness by normal dispersion (Toksvig) so foliage impostors keep
+  // energy-conserving GGX specular sheen instead of losing highlights when agree < 0.5.
+  opaque.roughness = sqrt(clamp(s.roughness * s.roughness + (1.0 - agree) * 0.45, 0.04, 1.0));
+  let full = brdf(opaque, n, v, l);
+  let diff_one = k * max(c, 0.0) / PI;
+  let spec = max(full - diff_one, vec3<f32>(0.0));
   var d: ImpDirect;
-  d.reflected = mix(k * imp_facing(agree * c, w) / PI, brdf(opaque, n, v, l), one);
+  d.reflected = mix(k * imp_facing(agree * c, w) / PI + spec, full, one);
   d.transmitted = mix(k * through * imp_facing(-agree * c, w), foliage_transmission(s.albedo, kd, s.translucency, n, v, l), one);
   return d;
 }
@@ -272,14 +279,15 @@ fn imp_facing(mu: f32, w: f32) -> f32 {
 
 // How much of the light around the card's point `world` (normal `n`,
 // towards the sun `l`) its tree's own crown hides (foliage_canopy.wgsl
-// meshlet_crown's x): the point and directions taken into the model's
-// space, where the crown (scatter.card_crown) is; 0 without one.
-fn imp_crown(in: ImpostorOut, world: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> f32 {
-  if (scatter.card_crown[1].w <= 0.0) { return 0.0; }
+// meshlet_crown: x sky, y sun, z exit path): the point and directions
+// taken into the model's space, where the crown (scatter.card_crown) is;
+// 0 without one.
+fn imp_crown(in: ImpostorOut, world: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
+  if (scatter.card_crown[1].w <= 0.0) { return vec3<f32>(0.0); }
   let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
   let unscale = scatter.impostor.w / max(in.root_extent.w, 1e-6);
   let p = scatter.impostor.xyz + transpose(m3) * (world - (in.world - in.rest) - in.centre) * unscale;
-  return meshlet_crown(p, transpose(m3) * n, transpose(m3) * l, scatter.card_crown[0], scatter.card_crown[1], scatter.card_crown[0].w).x;
+  return meshlet_crown(p, transpose(m3) * n, transpose(m3) * l, scatter.card_crown[0], scatter.card_crown[1], scatter.card_crown[0].w);
 }
 
 // How far from the model's centre (radii) a surface point the card stands
@@ -348,7 +356,7 @@ fn fs_impostor(in: ImpostorOut) -> ImpostorLit {
   // pipeline then has none) the dither of imp_cut takes it of the pixels,
   // as the prepass does.
   let a2c = scatter.impostor_grid.z > 0.5;
-  let coverage = clamp(alpha, 0.0, 1.0);
+  let coverage = clamp((alpha - 0.4) / max(fwidthFine(alpha), 0.12) + 0.5, 0.0, 1.0);
   // Its leaves fallen this year are cut by the one dither (common.wgsl
   // dither_cut), as a fade is.
   let leaf = imp_leaf(in, surface);
@@ -419,11 +427,13 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   // than a texel.
   if (frame.light_dir.w > 0.5) { outside = cascade_shadow_lookup(surface.world + l * (max(leave, 0.0) + 0.5 * in.root_extent.w), n, max(n_dot_l, 0.05), false); }
   if (n_dot_l > 0.0 || surface.agree < 1.0 || s.translucency > 0.0) { shadow = outside * own * mat.w; }
-  // The light through the leaves takes no shadow of the card's own: the
-  // depth atlas is a solid shell, so a face away from the sun always
-  // stands behind it, and the leaves' share of the sun is baked in mat.w.
+  // The crown optical depth (x sky, y sun) matches the mesh it hands off from.
+  let crown = imp_crown(in, surface.world, n, l);
   let card = imp_direct(s, n, v, l, surface.agree);
-  let sunlit = card.reflected * shadow + card.transmitted * outside * mat.w;
+  // Attenuate transmitted sunlight by the crown's own optical depth and self-shadow
+  // so shaded sides of dense shrubs/trees do not glow unnaturally yellow-green.
+  let trans_occ = mix(1.0 - crown.y, own, 0.35);
+  let sunlit = card.reflected * shadow + card.transmitted * outside * mat.w * trans_occ;
   // The sun under the frame's material style (lighting.wgsl style_sun_of), as
   // the model the card stands for, unless its material is unstyled (mode 8).
   // Toon draws the bands alone, without the light through the leaves.
@@ -433,6 +443,7 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   sun.direct = sunlit * frame.light_color.rgb;
   sun.keep = 1.0;
   if (styled) { sun = style_sun_of(sunlit, s, n, l, shadow, band_aa); }
+  sun.direct += crown_passed_sun(s, outside, crown.y, v, l);
   // The caustics, the local lights and the light around the card, as the
   // model's it stands for (surface_shade.wgsl); the screen-space
   // reflections unless blended.
@@ -440,9 +451,8 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   // The light around it under its own crown, as its mesh's leaves take
   // it (scatter.wgsl crown_ambient): a card lit by the open sky stood a
   // pale band beside the meshes it hands off from.
-  let crown = imp_crown(in, surface.world, n, l);
   let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow);
-  let around = crown_ambient(surface_ambient(s, at, n, crown), s, clamp(dot(n, v), 1e-4, 1.0), crown);
+  let around = crown_ambient(surface_ambient(s, at, n, crown.x), s, clamp(dot(n, v), 1e-4, 1.0), crown.x);
   let lit = surface_sum(s, direct, around, emissive + decaled.emissive, material.flags.z, sun.keep);
   if (dbg > 0u) {
     return vec4<f32>(shaded_debug(lit, s.albedo, dbg), alpha);
