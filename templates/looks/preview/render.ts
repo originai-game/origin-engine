@@ -157,9 +157,8 @@ for (const slot of slots) {
   mkdirSync(join(dir, "node_modules/@origingame"), { recursive: true });
   symlinkSync(engine, join(dir, "node_modules/@origingame/engine"));
   if (slot.kind === "default") {
-    const manifest = JSON.parse(readFileSync(join(dir, "og-project.json"), "utf8"));
-    delete manifest.look;
-    writeFileSync(join(dir, "og-project.json"), JSON.stringify(manifest, null, 2) + "\n");
+    const project = join(dir, "project.ts");
+    writeFileSync(project, readFileSync(project, "utf8").replace(/  "look": \{\n    "\$ogRef": "base\/looks\/main"\n  \},\n/, ""));
     const entry = join(dir, "src/main.ts");
     writeFileSync(entry, readFileSync(entry, "utf8")
       .replace('  look: "base/looks/main",\n', "")
