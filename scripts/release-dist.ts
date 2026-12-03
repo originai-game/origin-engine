@@ -35,7 +35,7 @@
 //   engine/              @origingame/engine as packed, with native/origin-engine.<platform>.node
 //   create/              @origingame/create-game as packed (`og create` runs its bin/create.ts, which reads engine/knowledge's brief.ts)
 //   design/              @origingame/design as packed (when <dir> has it; npm never had it)
-//   node_modules/@tsrs/<tsrs platform>/   the type checker og check finds beside the engine (none on Windows: tsgo)
+//   node_modules/@tsrs/<tsrs platform>/   the type checker og check and og api gen find beside the engine
 //
 // Beside the target archives, one archive per downloadable effect pack
 // (docs/release.md §1, docs/art.md §3): every packages/vfx-packs/<name>/
@@ -81,7 +81,7 @@ import { checkPacks, recordName, type PackRecord } from "./release-stage.ts";
 export const TARGETS = {
   "x86_64-unknown-linux-gnu": { platform: "linux-x64", tsrs: "linux-x64-gnu", exe: "og" },
   "aarch64-apple-darwin": { platform: "darwin-arm64", tsrs: "darwin-arm64", exe: "og" },
-  "x86_64-pc-windows-msvc": { platform: "win32-x64", tsrs: null, exe: "og.exe" },
+  "x86_64-pc-windows-msvc": { platform: "win32-x64", tsrs: "win32-x64", exe: "og.exe" },
 } as const;
 export type Target = keyof typeof TARGETS;
 /** A concrete x.y.z publication. */

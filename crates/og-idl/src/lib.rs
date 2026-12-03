@@ -393,7 +393,12 @@ pub fn ui_declarations(
     let scratch = scratch_dir();
     let out = scratch.join("out");
     std::fs::create_dir_all(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
-    let path = |p: &Path| p.to_string_lossy().replace('\\', "/");
+    // Windows canonicalizes to a verbatim `\\?\C:\…` path, which tsrs
+    // refuses as a network path: name the drive path it stands for.
+    let path = |p: &Path| {
+        let s = p.to_string_lossy();
+        s.strip_prefix(r"\\?\").unwrap_or(&s).replace('\\', "/")
+    };
     let config = format!(
         r#"{{"compilerOptions": {{"target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "lib": ["ES2022", "DOM"], "types": [], "strict": true, "exactOptionalPropertyTypes": true, "isolatedModules": true, "verbatimModuleSyntax": true, "allowImportingTsExtensions": true, "declaration": true, "emitDeclarationOnly": true, "stripInternal": true, "skipLibCheck": true, "rootDir": "{e}", "outDir": "{o}", "paths": {{"@origingame/engine": ["{e}/types/index.d.ts"]}}}}, "files": ["{s}/pack-slots.d.ts", "{e}/src/ui/index.ts", "{e}/src/ui/workbench.ts"]}}"#,
         e = path(&engine),

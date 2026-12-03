@@ -312,6 +312,7 @@ pub fn platform() -> Option<&'static str> {
         ("linux", "x86_64", true) => Some("linux-x64-musl"),
         ("linux", "aarch64", true) => Some("linux-arm64-musl"),
         ("macos", "aarch64", _) => Some("darwin-arm64"),
+        ("windows", "x86_64", _) => Some("win32-x64"),
         _ => None,
     }
 }

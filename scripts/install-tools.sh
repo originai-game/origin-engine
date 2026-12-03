@@ -210,7 +210,9 @@ fi # need_web
 # TSRS_VERSION, and packages/engine/package.json's optionalDependencies
 # copy the version). The binary reads lib.*.d.ts from its own directory, so
 # the whole package goes to $BIN/../lib/tsrs-<version>/ and $BIN/tsrs is a
-# symlink. No package for Windows and Intel macOS: og check falls back to tsgo.
+# symlink. On Windows og finds @tsrs/win32-x64 in packages/engine's
+# node_modules (bun install); Intel macOS has no package: og check falls
+# back to tsgo.
 if command -v tsrs >/dev/null && [ "$(tsrs --version | awk '{print $2}')" = "$TSRS_REPORTS" ]; then
   og_say "tsrs $TSRS_VERSION: present"
 else
@@ -225,7 +227,10 @@ else
     *) pkg="" ;;
   esac
   if [ -z "$pkg" ]; then
-    og_say "tsrs: no package for $os-$arch; og check falls back to tsgo (bun x typescript)"
+    case "$os" in
+      MINGW*|MSYS*|CYGWIN*) og_say "tsrs: og finds @tsrs/win32-x64 in packages/engine/node_modules (bun install)" ;;
+      *) og_say "tsrs: no package for $os-$arch; og check falls back to tsgo (bun x typescript)" ;;
+    esac
   else
     og_say "tsrs $TSRS_VERSION: installing (@tsrs/$pkg)"
     fetch "https://registry.npmjs.org/@tsrs/$pkg/-/$pkg-$TSRS_VERSION.tgz" "$tmp/tsrs.tgz"
