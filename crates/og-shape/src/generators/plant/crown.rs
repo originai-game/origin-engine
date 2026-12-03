@@ -41,27 +41,47 @@ impl Envelope {
     /// wide as nine in ten of them, round the trunk's axis `axis`.
     pub fn fit(shape: CrownShape, points: &[DVec3], axis: [f64; 2], base: f64) -> Option<Self> {
         let mut top = base;
-        let mut reach: Vec<f64> = Vec::with_capacity(points.len());
+        let mut count = 0usize;
         for p in points.iter().filter(|p| p.y >= base) {
             top = top.max(p.y);
-            let (dx, dz) = (p.x - axis[0], p.z - axis[1]);
-            reach.push((dx * dx + dz * dz).sqrt());
+            count += 1;
         }
-        if reach.len() < 4 || top - base < 1e-3 {
+        let h = top - base;
+        if count < 4 || h < 1e-3 {
             return None;
+        }
+        let mut reach: Vec<f64> = Vec::with_capacity(count);
+        for p in points.iter().filter(|p| p.y >= base) {
+            let (dx, dz) = (p.x - axis[0], p.z - axis[1]);
+            let r = (dx * dx + dz * dz).sqrt();
+            if shape == CrownShape::Cone {
+                let t = (p.y - base) / h;
+                if t <= 0.85 {
+                    reach.push(r / (1.0 - t).max(0.15));
+                }
+            } else {
+                reach.push(r);
+            }
+        }
+        if reach.len() < 4 {
+            reach.clear();
+            for p in points.iter().filter(|p| p.y >= base) {
+                let (dx, dz) = (p.x - axis[0], p.z - axis[1]);
+                reach.push((dx * dx + dz * dz).sqrt());
+            }
         }
         reach.sort_by(f64::total_cmp);
         let radius = reach[(reach.len() * 9 / 10).min(reach.len() - 1)].max(0.05);
         // A weeping crown's sides hang below the limbs' feet.
         let base = match shape {
-            CrownShape::Weeping => base - 0.35 * (top - base),
+            CrownShape::Weeping => base - 0.35 * h,
             _ => base,
         };
         Some(Envelope {
             shape,
             axis,
             base,
-            top: top + 0.04 * (top - base),
+            top: top + 0.04 * h,
             radius,
         })
     }
@@ -98,21 +118,57 @@ impl Envelope {
         }
     }
 
-    /// The direction from `p` into the crown: towards its heart.
-    pub fn inward(&self, p: DVec3) -> DVec3 {
+    /// The crown's heart: where radial dome normals fan out from.
+    fn heart(&self) -> DVec3 {
         let c = match self.shape {
             CrownShape::Cone => 0.3,
             CrownShape::Column => 0.5,
             s => widest(s),
         };
-        let heart = DVec3::new(self.axis[0], self.base + c * self.height(), self.axis[1]);
-        (heart - p).normalize_or(DVec3::NEG_Y)
+        DVec3::new(self.axis[0], self.base + c * self.height(), self.axis[1])
+    }
+
+    /// The direction from `p` into the crown: opposite the envelope's level-set
+    /// gradient, so limbs deflect gently along the silhouette instead of
+    /// curling inward into a closed cylinder.
+    pub fn inward(&self, p: DVec3) -> DVec3 {
+        let h = self.height();
+        let r = self.radius;
+        let t = (p.y - self.base) / h;
+        let rad = DVec3::new(p.x - self.axis[0], 0.0, p.z - self.axis[1]);
+        let rho = rad.length();
+        let rad_dir = if rho > 1e-9 { rad / rho } else { DVec3::ZERO };
+        let grad = match self.shape {
+            CrownShape::Cone => {
+                if t < 0.0 {
+                    rad_dir / r - DVec3::Y * (4.0 / h)
+                } else {
+                    rad_dir / r + DVec3::Y / h
+                }
+            }
+            CrownShape::Column => {
+                let d = rho / r;
+                let v = 2.0 * t - 1.0;
+                if d >= v.abs() {
+                    rad_dir
+                } else {
+                    DVec3::Y * v.signum()
+                }
+            }
+            s => {
+                let c = widest(s);
+                let scale = if t < c { c } else { 1.0 - c };
+                let st = (t - c) / scale;
+                rad_dir * (rho / (r * r)) + DVec3::Y * (st / (scale * h))
+            }
+        };
+        (-grad).normalize_or((self.heart() - p).normalize_or(DVec3::NEG_Y))
     }
 
     /// The direction from the crown's heart out through `p` and a little
     /// up: the way a leaf there faces the sky it sees.
     pub fn outward(&self, p: DVec3) -> DVec3 {
-        let r = -self.inward(p);
+        let r = (p - self.heart()).normalize_or(DVec3::Y);
         (r + DVec3::new(0.0, 0.45, 0.0)).normalize_or(DVec3::Y)
     }
 

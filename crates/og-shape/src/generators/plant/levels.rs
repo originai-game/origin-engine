@@ -13,7 +13,7 @@ use super::PlantMesh;
 use super::clusters::cards;
 use super::desc::{Canopy, LeafShape, Plant};
 use super::grow::Skeleton;
-use super::leaves::Span;
+use super::leaves::FoliageSpans;
 use super::masses::masses;
 use super::textures::{TUFT_TEXELS, tuft_texture};
 use super::wood::wood;
@@ -54,7 +54,7 @@ pub(super) fn chain(
     sk: &Skeleton,
     full: &PlantMesh,
     leaves: &Mesh,
-    spans: &[Span],
+    spans: &FoliageSpans,
 ) -> (Vec<PlantMesh>, Option<Atlas>) {
     let deepest = sk.limbs.iter().map(|l| l.level).max().unwrap_or(0);
     let tris = |m: &PlantMesh| m.wood.triangle_count() + m.leaves.triangle_count();
@@ -68,15 +68,17 @@ pub(super) fn chain(
             let cut = texture.as_deref().map(|t| (t, TUFT_TEXELS as usize));
             if let Some(c) = cards(sk, spans, leaves, cut) {
                 let twigs = deepest.max(1);
-                // A card stands for leaves a few times its leaf's width
-                // apart: drawn once a leaf is a few pixels across.
+                // Calibrate near and far card errors to stay strictly ordered
+                // below the impostor switch so crossed cluster cards actually
+                // bridge full geometry to the octahedral card.
                 let leaf = p.leaves.map_or(0.2, |l| l.size * l.width.min(1.0));
                 let mut near = wood_of(sk, |l| l < twigs, 2, 0.5);
                 near.take_leaves(c.near);
-                near.error = 0.3 * leaf;
-                let mut far = wood_of(sk, |l| l <= 1, 4, 0.25);
+                near.error = (0.32 * leaf).clamp(0.022, 0.072);
+                let far_limbs = deepest.saturating_sub(1).max(1);
+                let mut far = wood_of(sk, |l| l <= far_limbs, 4, 0.25);
                 far.take_leaves(c.far);
-                far.error = 1.5 * leaf;
+                far.error = (0.75 * leaf).clamp(0.045, 0.13);
                 levels.extend([near, far]);
                 atlas = Some(Atlas {
                     rgba: c.atlas,
@@ -91,7 +93,7 @@ pub(super) fn chain(
         Canopy::Masses => {
             let mut coarse = wood_of(sk, |l| l <= 1, 2, 0.5);
             let count = (sk.leaves.len() / 600).clamp(2, 10);
-            coarse.take_leaves(masses(sk, spans, leaves, count, 14));
+            coarse.take_leaves(masses(sk, &spans.leaves, leaves, count, 14));
             coarse.error = sk.envelope.map_or(0.5, |e| 0.04 * e.height());
             levels.push(coarse);
         }

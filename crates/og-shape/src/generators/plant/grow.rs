@@ -183,6 +183,43 @@ fn spread(
         .collect()
 }
 
+/// `count` places along an evergreen trunk arranged in natural branch whorls
+/// (tiered layers with open air gaps between them and golden-angle rotation).
+fn spread_whorls(
+    sections: &[Section],
+    count: u32,
+    (start, end): (f64, f64),
+    rng: &mut Rng,
+) -> Vec<(f64, Section, f64)> {
+    let count = count as usize;
+    if count < 8 {
+        return spread(sections, count as u32, (start, end), 0, rng);
+    }
+    let start = start.clamp(0.0, 1.0);
+    let end = end.clamp(start, 1.0);
+    let per_whorl = if count < 16 { 4 } else { 5 };
+    let tiers = count.div_ceil(per_whorl).max(1);
+    let tier_step = (end - start) / tiers as f64;
+    let offset = rng.next_f64() * double::TAU;
+    let golden = 2.399963229728653;
+    let mut out = Vec::with_capacity(count);
+    for t in 0..tiers {
+        let lo = t * count / tiers;
+        let hi = (t + 1) * count / tiers;
+        let n = hi - lo;
+        let tier_at = start + (t as f64 + 0.5) * tier_step;
+        let base_round = offset + t as f64 * golden;
+        for j in 0..n {
+            let at = (tier_at + rng.range(-0.18, 0.18) * tier_step).clamp(start, 0.99);
+            let s = along(sections, at);
+            let round =
+                base_round + double::TAU * (j as f64 + rng.range(-0.18, 0.18)) / n.max(1) as f64;
+            out.push((at, s, round));
+        }
+    }
+    out
+}
+
 /// How many branches and leaves `p` grows at most.
 fn counts(p: &Plant, topo: &Topology) -> (u64, u64) {
     let levels = (p.levels as usize).min(LEVELS - 1);
@@ -354,7 +391,12 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
             if let Some(env) = env
                 && bud.level > 0
                 && !hanging
-                && env.depth(origin) > 1.3
+                && env.depth(origin)
+                    > if p.crown_shape() == CrownShape::Cone {
+                        1.18
+                    } else {
+                        1.3
+                    }
             {
                 outside = true;
                 break;
@@ -389,7 +431,12 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
                 if over > 0.0 {
                     let dir = q * DVec3::Y;
                     let to = arc(dir, env.inward(origin));
-                    let bend = (competition * 3.0 * over).clamp(0.0, 1.0);
+                    let (gain, cap) = if p.crown_shape() == CrownShape::Cone {
+                        (0.8, 0.35)
+                    } else {
+                        (1.8, 0.65)
+                    };
+                    let bend = (competition * gain * over).clamp(0.0, cap);
                     q = between(DQuat::IDENTITY, to, bend) * q;
                 }
             }
@@ -467,13 +514,23 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
                 }
             }
         }
+        let parent_scale = if bud.level == 0 || l.length <= 1e-6 {
+            1.0
+        } else {
+            (bud.length / l.length).clamp(0.08, 1.0)
+        };
         if last_level {
             if let Some(lv) = &p.leaves {
                 let v = lv.size_variance.clamp(0.0, 1.0);
+                let leaf_scale = if p.growth == Growth::Evergreen {
+                    0.65 + 0.35 * parent_scale
+                } else {
+                    1.0
+                };
                 for (at, s, round) in
                     spread(&sections, lv.count, (lv.start, lv.end), lv.rows, &mut rng)
                 {
-                    let size = lv.size * (1.0 + rng.range(-v, v));
+                    let size = lv.size * leaf_scale * (1.0 + rng.range(-v, v));
                     if lit(s.origin, &mut shading) {
                         leaves.push(Leaf {
                             origin: s.origin,
@@ -530,11 +587,26 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
             }
         } else {
             let c = p.level[bud.level + 1];
-            for (at, s, round) in spread(&sections, l.children, (c.start, 1.0), 0, &mut rng) {
+            let child_count = if p.growth == Growth::Evergreen && bud.level >= 1 {
+                ((f64::from(l.children) * (0.35 + 0.65 * parent_scale)).round() as u32)
+                    .clamp(3.min(l.children), l.children)
+            } else {
+                l.children
+            };
+            let places = if p.growth == Growth::Evergreen && bud.level == 0 {
+                spread_whorls(&sections, child_count, (c.start, 1.0), &mut rng)
+            } else {
+                spread(&sections, child_count, (c.start, 1.0), 0, &mut rng)
+            };
+            for (at, s, round) in places {
                 let radius = (c.radius * s.radius).max(1e-4);
                 let length = c.length.max(0.0)
                     * if p.growth == Growth::Evergreen {
-                        1.0 - at
+                        if bud.level == 0 {
+                            1.0 - 0.88 * at
+                        } else {
+                            (0.22 + 0.78 * parent_scale) * (1.0 - 0.65 * at)
+                        }
                     } else {
                         1.0
                     };

@@ -17,7 +17,7 @@
 
 use super::crown::Envelope;
 use super::grow::{Leaf, Skeleton};
-use super::leaves::{DOME, Span};
+use super::leaves::{DOME, FoliageSpans};
 use super::raster::{Corner, Cut, Target};
 use super::textures::{srgb, unorm};
 use super::{LeafKind, PlantMesh, wind_of};
@@ -43,17 +43,20 @@ const SUPER: usize = 3;
 /// The tile's margin in texels, so filtering never reads a neighbour.
 const MARGIN: f64 = 4.0;
 
-/// One cluster: its leaves and the card's frame.
+/// One cluster: its leaves, any flowers on the same limbs, and the card's frame.
 struct Cluster {
     leaves: Vec<usize>,
+    flowers: Vec<usize>,
     centre: DVec3,
     /// The card's face, its along (the limb's way) and its up.
     n: DVec3,
     x: DVec3,
     y: DVec3,
-    /// Its leaves' extent in the card's plane, about its centre.
+    /// Its pieces' extent in the card's plane, about its centre.
     rect: [f64; 4],
-    /// Its leaves' mean colour (the leaves mesh's, shade included).
+    /// Its pieces' thickness along `n`, about its centre.
+    depth: [f64; 2],
+    /// Its pieces' mean colour (the leaves mesh's, shade included).
     color: [f64; 3],
 }
 
@@ -68,6 +71,9 @@ impl Cluster {
         let [w, h] = self.size();
         w / h
     }
+    fn piece_count(&self) -> usize {
+        self.leaves.len() + self.flowers.len()
+    }
 }
 
 /// The two card levels' leaves, and the atlas they read.
@@ -80,47 +86,77 @@ pub(super) struct Cards {
 }
 
 /// A crown's cards (see the module's doc), from its skeleton and its full
-/// leaves (`spans` each leaf's place in `mesh`). `cut`: the leaves' alpha
-/// texture (a tuft's needles), with its side in texels. `None` with too
-/// few leaves to be worth a card.
+/// leaves (`spans` each leaf's and flower's place in `mesh`). `cut`: the
+/// leaves' alpha texture (a tuft's needles), with its side in texels.
+/// `None` with too few leaves to be worth a card.
 pub(super) fn cards(
     sk: &Skeleton,
-    spans: &[Span],
+    spans: &FoliageSpans,
     mesh: &Mesh,
     cut: Option<(&[u8], usize)>,
 ) -> Option<Cards> {
-    if spans.len() < 48 {
+    if spans.leaves.len() < 48 {
         return None;
     }
     let env = sk.envelope.as_ref();
     let cut = cut.map(|(rgba, side)| Cut { side, rgba });
-    // Near: runs of about a dozen leaves along each limb.
+    // Near: runs of about a dozen leaves along each limb, carrying any flowers
+    // attached to that segment of the limb.
     let mut by_limb: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
     for (i, l) in sk.leaves.iter().enumerate() {
         by_limb.entry(l.limb).or_default().push(i);
     }
-    let mut near_groups = Vec::new();
-    for leaves in by_limb.values() {
+    let mut flowers_by_limb: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+    for (i, f) in sk.flowers.iter().enumerate() {
+        flowers_by_limb.entry(f.limb).or_default().push(i);
+    }
+    let mut near_groups: Vec<(Vec<usize>, Vec<usize>)> = Vec::new();
+    for (&limb, leaves) in &by_limb {
         let mut leaves = leaves.clone();
         leaves.sort_by(|a, b| sk.leaves[*a].at.total_cmp(&sk.leaves[*b].at).then(a.cmp(b)));
         let runs = leaves.len().div_ceil(12).max(1);
         let per = leaves.len().div_ceil(runs);
-        near_groups.extend(leaves.chunks(per).map(<[usize]>::to_vec));
+        let chunks: Vec<Vec<usize>> = leaves.chunks(per).map(<[usize]>::to_vec).collect();
+        let mut chunk_flowers: Vec<Vec<usize>> = vec![Vec::new(); chunks.len()];
+        if let Some(fls) = flowers_by_limb.get(&limb) {
+            for &fi in fls {
+                let at = sk.flowers[fi].at;
+                let best = chunks
+                    .iter()
+                    .enumerate()
+                    .min_by(|(_, a), (_, b)| {
+                        let mid = |c: &[usize]| {
+                            0.5 * (sk.leaves[c[0]].at + sk.leaves[*c.last().expect("chunk")].at)
+                        };
+                        (mid(a) - at).abs().total_cmp(&(mid(b) - at).abs())
+                    })
+                    .map_or(0, |(k, _)| k);
+                chunk_flowers[best].push(fi);
+            }
+        }
+        near_groups.extend(chunks.into_iter().zip(chunk_flowers));
     }
-    // Far: every leaf of the limbs leaving one parent.
-    let mut by_parent: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+    // Far: every leaf and flower of the limbs leaving one parent.
+    let mut by_parent: std::collections::BTreeMap<usize, (Vec<usize>, Vec<usize>)> =
+        Default::default();
     for (i, l) in sk.leaves.iter().enumerate() {
         let parent = sk.limbs[l.limb].parent.map_or(l.limb, |(p, _)| p);
-        by_parent.entry(parent).or_default().push(i);
+        by_parent.entry(parent).or_default().0.push(i);
     }
-    let far_groups: Vec<Vec<usize>> = by_parent.into_values().collect();
+    for (i, f) in sk.flowers.iter().enumerate() {
+        let parent = sk.limbs[f.limb].parent.map_or(f.limb, |(p, _)| p);
+        if let Some(entry) = by_parent.get_mut(&parent) {
+            entry.1.push(i);
+        }
+    }
+    let far_groups: Vec<(Vec<usize>, Vec<usize>)> = by_parent.into_values().collect();
     let near: Vec<Cluster> = near_groups
         .into_iter()
-        .filter_map(|g| cluster(g, sk, spans, mesh, env))
+        .filter_map(|(ls, fs)| cluster(ls, fs, sk, spans, mesh, env))
         .collect();
     let far: Vec<Cluster> = far_groups
         .into_iter()
-        .filter_map(|g| cluster(g, sk, spans, mesh, env))
+        .filter_map(|(ls, fs)| cluster(ls, fs, sk, spans, mesh, env))
         .collect();
     let side = ATLAS_TEXELS as usize;
     let mut atlas = vec![0u8; side * side * 4];
@@ -183,17 +219,19 @@ fn own_tile(cut: Option<&Cut>, atlas: &mut [u8]) -> [f32; 4] {
     ]
 }
 
-/// The card of the leaves `g`.
+/// The card of the leaves `g` and flowers `f`.
 fn cluster(
     g: Vec<usize>,
+    f: Vec<usize>,
     sk: &Skeleton,
-    spans: &[Span],
+    spans: &FoliageSpans,
     mesh: &Mesh,
     env: Option<&Envelope>,
 ) -> Option<Cluster> {
     let verts = || {
         g.iter()
-            .flat_map(|&i| spans[i].vertices.clone())
+            .flat_map(|&i| spans.leaves[i].vertices.clone())
+            .chain(f.iter().flat_map(|&i| spans.flowers[i].vertices.clone()))
             .map(|v| v as usize)
     };
     let count = verts().count();
@@ -223,38 +261,52 @@ fn cluster(
     let x = x.normalize();
     let y = n.cross(x);
     let mut rect = [f64::MAX, f64::MIN, f64::MAX, f64::MIN];
-    let mut color = [0.0; 3];
+    let mut depth = [f64::MAX, f64::MIN];
     for v in verts() {
         let d = pos(v) - centre;
-        let (px, py) = (d.dot(x), d.dot(y));
+        let (px, py, pn) = (d.dot(x), d.dot(y), d.dot(n));
         rect = [
             rect[0].min(px),
             rect[1].max(px),
             rect[2].min(py),
             rect[3].max(py),
         ];
-        for (k, c) in color.iter_mut().enumerate() {
-            *c += f64::from(mesh.colors[v][k]);
+        depth = [depth[0].min(pn), depth[1].max(pn)];
+    }
+    // Average the card's tint colour from its leaf vertices alone so bright
+    // many-vertex flowers keep their own blossom colour in the atlas without
+    // washing the green foliage out to pale beige.
+    let mut color = [0.0; 3];
+    let mut leaf_verts = 0usize;
+    for &i in &g {
+        for v in spans.leaves[i].vertices.clone() {
+            let v = v as usize;
+            for (k, c) in color.iter_mut().enumerate() {
+                *c += f64::from(mesh.colors[v][k]);
+            }
+            leaf_verts += 1;
         }
     }
     Some(Cluster {
         leaves: g,
+        flowers: f,
         centre,
         n,
         x,
         y,
         rect,
-        color: color.map(|c| c / count as f64),
+        depth,
+        color: color.map(|c| c / leaf_verts.max(1) as f64),
     })
 }
 
-/// `k` clusters spread over the clusters' leaf counts and shapes, as
+/// `k` clusters spread over the clusters' piece counts and shapes, as
 /// indices into `cs`.
 fn templates(cs: &[Cluster], k: usize) -> Vec<usize> {
     let mut order: Vec<usize> = (0..cs.len()).collect();
     order.sort_by(|a, b| {
-        (cs[*a].leaves.len(), cs[*a].aspect())
-            .partial_cmp(&(cs[*b].leaves.len(), cs[*b].aspect()))
+        (cs[*a].piece_count(), cs[*a].aspect())
+            .partial_cmp(&(cs[*b].piece_count(), cs[*b].aspect()))
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(a.cmp(b))
     });
@@ -273,10 +325,10 @@ struct Tile {
     gain: [f64; 3],
 }
 
-/// Draws cluster `c`'s leaves into atlas tile `slot` (see the module's doc).
+/// Draws cluster `c`'s leaves and flowers into atlas tile `slot` (see the module's doc).
 fn bake(
     c: &Cluster,
-    spans: &[Span],
+    spans: &FoliageSpans,
     mesh: &Mesh,
     cut: Option<&Cut>,
     slot: usize,
@@ -290,8 +342,7 @@ fn bake(
     let off = [MARGIN + 0.5 * (inner - uw), MARGIN + 0.5 * (inner - uh)];
     let mut target = Target::new(tile * SUPER);
     let s = SUPER as f64;
-    for &leaf in &c.leaves {
-        let span = &spans[leaf];
+    let draw_span = |target: &mut Target, span: &super::leaves::Span, alpha: Option<&Cut>| {
         for t in mesh.indices[span.indices.clone()].as_chunks::<3>().0 {
             let corner = |v: u32| {
                 let v = v as usize;
@@ -307,8 +358,14 @@ fn bake(
                     uv: [f64::from(mesh.uvs[v][0]), f64::from(mesh.uvs[v][1])],
                 }
             };
-            target.triangle([corner(t[0]), corner(t[1]), corner(t[2])], cut);
+            target.triangle([corner(t[0]), corner(t[1]), corner(t[2])], alpha);
         }
+    };
+    for &leaf in &c.leaves {
+        draw_span(&mut target, &spans.leaves[leaf], cut);
+    }
+    for &flower in &c.flowers {
+        draw_span(&mut target, &spans.flowers[flower], None);
     }
     // Down to texels: coverage the share of samples, colour their mean.
     let mut cover = vec![0.0f64; tile * tile];
@@ -340,10 +397,15 @@ fn bake(
         }
     }
     let mean = mean.map(|v| v / weight.max(1e-9));
-    // Stored brighter than the leaves (their mean's brightest channel at
-    // a half), so 8-bit sRGB keeps their detail; the card's tint undoes it.
-    let gain_all = (0.5 / mean.iter().copied().fold(1e-6, f64::max)).clamp(1.0, 8.0);
-    dilate(&mut color, &cover, tile, mean);
+    // Normalize the tile's 8-bit storage gain against the template's leaf colour
+    // so leaf tinting recovers exact foliage hues while flowers keep their blossom colour.
+    let ref_color = if c.color.iter().copied().fold(0.0, f64::max) > 1e-6 {
+        c.color
+    } else {
+        mean
+    };
+    let gain_all = (0.5 / ref_color.iter().copied().fold(1e-6, f64::max)).clamp(1.0, 8.0);
+    dilate(&mut color, &cover, tile, ref_color);
     let (col, row) = (slot % ATLAS_TILES as usize, slot / ATLAS_TILES as usize);
     let side = ATLAS_TEXELS as usize;
     for ty in 0..tile {
@@ -351,18 +413,18 @@ fn bake(
             let i = ty * tile + tx;
             let at = ((row * tile + ty) * side + col * tile + tx) * 4;
             for k in 0..3 {
-                atlas[at + k] = unorm(srgb(color[i][k] * gain_all));
+                atlas[at + k] = unorm(srgb((color[i][k] * gain_all).min(1.0)));
             }
             // A little more coverage than sampled: the alpha cut at half
             // keeps thin leaves and needles that a texel only partly holds.
-            atlas[at + 3] = unorm((cover[i] * 1.5).min(1.0));
+            atlas[at + 3] = unorm((cover[i] * 1.35).min(1.0));
         }
     }
     let t = ATLAS_TEXELS as f64;
     let (u0, v0) = ((col * tile) as f64 + off[0], (row * tile) as f64 + off[1]);
     Tile {
         uv: [u0 / t, v0 / t, (u0 + uw) / t, (v0 + uh) / t],
-        gain: mean.map(|m| (m * gain_all).max(1e-6)),
+        gain: ref_color.map(|m| (m * gain_all).max(1e-6)),
     }
 }
 
@@ -408,7 +470,8 @@ fn dilate(color: &mut [[f64; 3]], cover: &[f64], side: usize, mean: [f64; 3]) {
 }
 
 /// The cards of `cs`, each with the template (of `templates`, baked as
-/// `tiles`) nearest its shape, as a leaves mesh.
+/// `tiles`) nearest its shape, as two orthogonal crossed quads per cluster
+/// so silhouettes stay volumetric from every angle.
 fn emit(
     cs: &[Cluster],
     templates: &[usize],
@@ -420,7 +483,7 @@ fn emit(
         leaf_kind: LeafKind::Cards,
         ..PlantMesh::default()
     };
-    let most = cs.iter().map(|c| c.leaves.len()).max().unwrap_or(1) as f64;
+    let most = cs.iter().map(Cluster::piece_count).max().unwrap_or(1) as f64;
     for c in cs {
         let (t, tile) = templates
             .iter()
@@ -428,7 +491,7 @@ fn emit(
             .min_by(|(a, _), (b, _)| {
                 let d = |t: &Cluster| {
                     let r = double::ln(c.aspect() / t.aspect());
-                    let k = (c.leaves.len() as f64 - t.leaves.len() as f64) / most;
+                    let k = (c.piece_count() as f64 - t.piece_count() as f64) / most;
                     r * r + k * k
                 };
                 d(&cs[**a]).total_cmp(&d(&cs[**b]))
@@ -441,34 +504,55 @@ fn emit(
         let (cw, ch) = ((area * aspect).sqrt(), (area / aspect).sqrt());
         let mid = c.centre
             + c.x * (0.5 * (c.rect[0] + c.rect[1]))
-            + c.y * (0.5 * (c.rect[2] + c.rect[3]));
+            + c.y * (0.5 * (c.rect[2] + c.rect[3]))
+            + c.n * (0.5 * (c.depth[0] + c.depth[1]));
         let (hx, hy) = (c.x * (0.5 * cw), c.y * (0.5 * ch));
+        let cd = (c.depth[1] - c.depth[0]).clamp(0.45 * ch, ch);
+        let hn = c.n * (0.5 * cd);
         let leaf: &Leaf = &sk.leaves[c.leaves[0]];
         let wind = wind_of(leaf.sway, c.centre, 0.6);
-        let normal = env.map_or(c.n, |e| {
-            let o = e.outward(c.centre);
-            c.n.lerp(o, DOME).normalize_or(c.n)
+        let dome = env.map(|e| e.outward(c.centre));
+        let normal = dome.map_or(c.n, |o| c.n.lerp(o, DOME).normalize_or(c.n));
+        let cross_normal = dome.map_or(c.y, |o| {
+            let side = if c.y.dot(o) < 0.0 { -c.y } else { c.y };
+            side.lerp(o, 0.7).normalize_or(o)
         });
         let tint: [f32; 3] =
             std::array::from_fn(|k| (c.color[k] / tile.gain[k]).clamp(0.0, 1.0) as f32);
         let [u0, v0, u1, v1] = tile.uv.map(|v| v as f32);
-        let m = &mut out.leaves;
-        let first = m.positions.len() as u32;
-        for (p, uv) in [
-            (mid - hx + hy, [u0, v0]),
-            (mid - hx - hy, [u0, v1]),
-            (mid + hx - hy, [u1, v1]),
-            (mid + hx + hy, [u1, v0]),
-        ] {
-            m.positions.push(p.as_vec3().to_array());
-            m.normals.push(normal.as_vec3().to_array());
-            m.uvs.push(uv);
-            m.colors.push([tint[0], tint[1], tint[2], 1.0]);
-            out.leaf_wind.push(wind);
-        }
-        m.indices
-            .extend([first, first + 1, first + 2, first, first + 2, first + 3]);
+        let mut push_quad = |corners: [(DVec3, [f32; 2]); 4], n: DVec3| {
+            let m = &mut out.leaves;
+            let first = m.positions.len() as u32;
+            for (p, uv) in corners {
+                m.positions.push(p.as_vec3().to_array());
+                m.normals.push(n.as_vec3().to_array());
+                m.uvs.push(uv);
+                m.colors.push([tint[0], tint[1], tint[2], 1.0]);
+                out.leaf_wind.push(wind);
+            }
+            m.indices
+                .extend([first, first + 1, first + 2, first, first + 2, first + 3]);
+        };
+        push_quad(
+            [
+                (mid - hx + hy, [u0, v0]),
+                (mid - hx - hy, [u0, v1]),
+                (mid + hx - hy, [u1, v1]),
+                (mid + hx + hy, [u1, v0]),
+            ],
+            normal,
+        );
+        push_quad(
+            [
+                (mid - hx + hn, [u1, v0]),
+                (mid - hx - hn, [u1, v1]),
+                (mid + hx - hn, [u0, v1]),
+                (mid + hx + hn, [u0, v0]),
+            ],
+            cross_normal,
+        );
         out.leaf_count += c.leaves.len();
+        out.flower_count += c.flowers.len();
     }
     out
 }
