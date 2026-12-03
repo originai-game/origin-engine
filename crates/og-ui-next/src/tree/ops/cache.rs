@@ -500,9 +500,41 @@ impl Tree {
     /// page's body does.
     fn take_root(&mut self, resolve: &Resolve) {
         let mut shadow = resolve("bg-bg", "", 0, "").skin.fill;
-        shadow[3] *= 0.45;
-        let fg = resolve("text-fg bg-focus", "", 0, "");
-        self.cursor_colors = [shadow, fg.skin.ink, fg.skin.fill];
+        if shadow[3] <= 0.0 {
+            shadow = [0.0, 0.0, 0.0, 1.0];
+        }
+        shadow[3] = (shadow[3] * 0.60).clamp(0.38, 0.72);
+        let primary = resolve("text-fg bg-focus border-rim", "", 0, "").skin;
+        let secondary = resolve("bg-accent border-rim-strong", "", 0, "").skin;
+        let ink = if primary.ink[3] > 0.0 {
+            primary.ink
+        } else {
+            [1.0; 4]
+        };
+        let focus = if primary.fill[3] > 0.0 {
+            primary.fill
+        } else {
+            ink
+        };
+        let accent = if secondary.fill[3] > 0.0 {
+            secondary.fill
+        } else {
+            focus
+        };
+        let rim = if secondary.border_color[3] > 0.0 {
+            secondary.border_color
+        } else if primary.border_color[3] > 0.0 {
+            primary.border_color
+        } else {
+            ink
+        };
+        self.cursor_theme = super::vcursor::Theme {
+            shadow,
+            focus,
+            accent,
+            rim,
+            ink,
+        };
         let mut root = resolve("text-fg text-body font-body", "", 0, "");
         root.text.set = 0;
         self.root = Inherit {

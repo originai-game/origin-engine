@@ -91,7 +91,7 @@ struct Parsed {
     list: ClassList,
     /// Resource utilities projected to independent z-index lists so NSH
     /// applies its own variant and order rules to each resource kind.
-    resources: [(Vec<Box<str>>, Option<ClassList>); 4],
+    resources: [(Vec<Box<str>>, Option<ClassList>); 5],
     /// Its last `stagger-<step>[/<cap>]`, in seconds.
     stagger: Option<[f32; 2]>,
     /// It has `transition-count`.
@@ -146,8 +146,24 @@ fn stagger(class: &str) -> Option<[f32; 2]> {
 }
 
 /// The utilities resolved by name after NSH picks one under its variants:
-/// a pack image, material or emitter, and an orbit.
-const RESOURCES: [&str; 4] = ["nine-", "material-", "emitter-", "orbit-"];
+/// a pack image, material or emitter, an orbit, or a polygonal clip shape.
+const RESOURCES: [&str; 5] = ["nine-", "material-", "emitter-", "orbit-", "clip-"];
+
+/// Analytic polygonal clip/shape utility (`clip-hex`, `clip-hex-flat`,
+/// `clip-octagon`, `clip-diamond`, `clip-slant`, `clip-slant-left`) packed as
+/// [`og_draw::paint::corner_pack`].
+fn clip_shape(name: &str) -> Option<u8> {
+    use og_draw::paint::{CornerShape, corner_pack};
+    Some(match name {
+        "hex" => corner_pack(CornerShape::Hex, 0),
+        "hex-flat" => corner_pack(CornerShape::Hex, 1),
+        "octagon" => corner_pack(CornerShape::Octagon, 0),
+        "diamond" => corner_pack(CornerShape::Diamond, 0),
+        "slant" => corner_pack(CornerShape::Slant, 0),
+        "slant-left" => corner_pack(CornerShape::Slant, 1),
+        _ => return None,
+    })
+}
 
 /// `orbit-[<from>,<step>]` (`orbit-[195,-46]`): its children sit on a
 /// circle round its centre, the first at `from` degrees (0 to the right,
@@ -311,7 +327,7 @@ impl Classes {
         if !self.lists.contains_key(classes) {
             let expanded = self.expand(classes);
             let mut rest = String::new();
-            let mut resources: [(Vec<Box<str>>, String); 4] = Default::default();
+            let mut resources: [(Vec<Box<str>>, String); 5] = Default::default();
             let (mut stag, mut count) = (None, false);
             let mut glide = None;
             let mut fit = None;
@@ -430,7 +446,8 @@ impl Classes {
                     0 => self.images.contains_key(&**name),
                     1 => self.materials.contains_key(&**name),
                     2 => self.emitters.contains_key(&**name),
-                    _ => orbit(name).is_some(),
+                    3 => orbit(name).is_some(),
+                    _ => clip_shape(name).is_some(),
                 };
                 if &**name != "none" && !known {
                     out.push(format!("{prefix}{name}"));
@@ -628,7 +645,12 @@ impl Classes {
                     }
                     1 => record.material = self.materials.get(&**name).copied().flatten(),
                     2 => record.emitter = self.emitters.get(&**name).copied().flatten(),
-                    _ => record.orbit = orbit(name),
+                    3 => record.orbit = orbit(name),
+                    _ => {
+                        if let Some(packed) = clip_shape(name) {
+                            record.skin.corner_shape = packed;
+                        }
+                    }
                 }
             }
         }
@@ -840,5 +862,39 @@ mod tests {
         assert!(er.edge_rotate);
         let custom_fit = c.record("text-fit-11", &env);
         assert_eq!(custom_fit.text.fit_min, 11.0);
+
+        let clips =
+            "clip-hex clip-hex-flat clip-octagon clip-diamond clip-slant clip-slant-left clip-none";
+        assert!(
+            c.unknown(clips).is_empty(),
+            "unknown: {:?}",
+            c.unknown(clips)
+        );
+        assert_eq!(
+            c.record("clip-hex", &env).skin.corner_shape,
+            og_draw::paint::corner_pack(og_draw::paint::CornerShape::Hex, 0)
+        );
+        assert_eq!(
+            c.record("clip-hex-flat", &env).skin.corner_shape,
+            og_draw::paint::corner_pack(og_draw::paint::CornerShape::Hex, 1)
+        );
+        assert_eq!(
+            c.record("clip-octagon", &env).skin.corner_shape,
+            og_draw::paint::corner_pack(og_draw::paint::CornerShape::Octagon, 0)
+        );
+        assert_eq!(
+            c.record("clip-diamond", &env).skin.corner_shape,
+            og_draw::paint::corner_pack(og_draw::paint::CornerShape::Diamond, 0)
+        );
+        assert_eq!(
+            c.record("clip-slant", &env).skin.corner_shape,
+            og_draw::paint::corner_pack(og_draw::paint::CornerShape::Slant, 0)
+        );
+        assert_eq!(
+            c.record("clip-slant-left", &env).skin.corner_shape,
+            og_draw::paint::corner_pack(og_draw::paint::CornerShape::Slant, 1)
+        );
+        assert_eq!(c.record("clip-hex clip-none", &env).skin.corner_shape, 0);
+        assert_eq!(c.unknown("clip-bogus"), vec!["clip-bogus"]);
     }
 }

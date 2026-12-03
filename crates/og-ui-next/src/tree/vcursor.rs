@@ -77,6 +77,29 @@ pub struct Pointer {
     pub wheel: [f32; 2],
 }
 
+/// Pack-resolved colours for the virtual cursor (`focus`, `accent`, `rim`,
+/// `ink`, and contrast shadow).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Theme {
+    pub(super) shadow: Rgba,
+    pub(super) focus: Rgba,
+    pub(super) accent: Rgba,
+    pub(super) rim: Rgba,
+    pub(super) ink: Rgba,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Theme {
+            shadow: [0.0, 0.0, 0.0, 0.55],
+            focus: [0.49, 0.95, 0.91, 1.0],
+            accent: [0.24, 0.90, 0.85, 1.0],
+            rim: [0.85, 0.88, 0.92, 0.9],
+            ink: [1.0; 4],
+        }
+    }
+}
+
 /// The cursor between ticks.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct State {
@@ -242,45 +265,120 @@ impl Tree {
         })
     }
 
-    /// The cursor as drawn: a ring in the pack's focus colour on a shadow,
-    /// a dot of ink at its point; larger over a control, smaller pressed.
+    /// The cursor as drawn: a hollow pack-themed reticle using the active
+    /// pack's `focus`, `accent`, `rim` and `ink` tokens — soft contrast halo,
+    /// crisp ring, four corner-reticle brackets, and a pinpoint centre pip;
+    /// expands over a control and snaps inward while pressed.
     pub(super) fn paint_virtual_cursor(&self, quads: &mut Vec<PaintQuad>) {
         let v = &self.vcursor;
         if v.desc.is_none() || !v.shown {
             return;
         }
         let (w, h) = self.size;
-        let [shadow, ink, focus] = self.cursor_colors;
+        let clip = [0.0, 0.0, w, h];
+        let [cx, cy] = v.pos;
+        let t = self.cursor_theme;
         let mut r: f32 = 11.0;
         if v.over {
-            r *= 1.25;
+            r = 13.5;
         }
         if v.down {
-            r *= 0.85;
+            r *= 0.82;
         }
-        let disc = |r: f32, color: Rgba| PaintQuad {
-            rect: [v.pos[0] - r, v.pos[1] - r, 2.0 * r, 2.0 * r],
-            clip: [0.0, 0.0, w, h],
-            color,
-            radius: [r; 4],
-            p: [0.0; 4],
-            kind: PaintKind::Solid as u32,
-            a: 0,
-            b: 0,
-            xf: 0,
-            uv: [0.0; 4],
-            wipe: [0.0; 4],
-            mask: 0,
-            filter: 0,
-            round: 0,
-            blend: 0,
-            alpha: 0,
+        let quad = |kind: PaintKind, rect: [f32; 4], color: Rgba, radius: [f32; 4], p: [f32; 4]| {
+            PaintQuad {
+                rect,
+                clip,
+                color,
+                radius,
+                p,
+                kind: kind as u32,
+                a: 0,
+                b: 0,
+                xf: 0,
+                uv: [0.0; 4],
+                wipe: [0.0; 4],
+                mask: 0,
+                filter: 0,
+                round: 0,
+                blend: 0,
+                alpha: 0,
+            }
         };
-        quads.extend([
-            disc(r + 3.0, shadow),
-            disc(r, ink),
-            disc(r - 2.5, focus),
-            disc(2.5, ink),
-        ]);
+        let circle = |rad: f32| [cx - rad, cy - rad, 2.0 * rad, 2.0 * rad];
+        let ring_color = if v.over || v.down { t.accent } else { t.focus };
+        let ring_w = if v.over { 2.25 } else { 1.75 };
+        let bracket_color = if v.over || v.down { t.focus } else { t.rim };
+
+        // 1. Soft contrast shadow around the ring.
+        quads.push(quad(
+            PaintKind::Shadow,
+            circle(r),
+            t.shadow,
+            [r; 4],
+            [0.0, 0.0, 4.5, 1.0],
+        ));
+        // 2. Subtle translucent press pulse inside the hollow ring while held.
+        if v.down {
+            let tint = [t.accent[0], t.accent[1], t.accent[2], t.accent[3] * 0.22];
+            let ir = (r - ring_w).max(2.0);
+            quads.push(quad(PaintKind::Solid, circle(ir), tint, [ir; 4], [0.0; 4]));
+        }
+        // 3. Outer contrast backing rim + crisp hollow themed focus/accent ring.
+        quads.push(quad(
+            PaintKind::Border,
+            circle(r + 1.0),
+            t.shadow,
+            [r + 1.0; 4],
+            [1.0; 4],
+        ));
+        quads.push(quad(
+            PaintKind::Border,
+            circle(r),
+            ring_color,
+            [r; 4],
+            [ring_w; 4],
+        ));
+        // 4. Four crisp L-shaped corner reticle brackets framing the ring.
+        let b = r + 3.0;
+        let arm = if v.over { 6.0 } else { 4.5 };
+        let thick = if v.over { 2.0 } else { 1.5 };
+        let br = [0.5; 4];
+        for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let hx = if sx < 0.0 { cx - b } else { cx + b - arm };
+            let hy = if sy < 0.0 { cy - b } else { cy + b - thick };
+            let vx = if sx < 0.0 { cx - b } else { cx + b - thick };
+            let vy = if sy < 0.0 { cy - b } else { cy + b - arm };
+            quads.push(quad(
+                PaintKind::Solid,
+                [hx, hy, arm, thick],
+                bracket_color,
+                br,
+                [0.0; 4],
+            ));
+            quads.push(quad(
+                PaintKind::Solid,
+                [vx, vy, thick, arm],
+                bracket_color,
+                br,
+                [0.0; 4],
+            ));
+        }
+        // 5. Pinpoint centre aim pip (contrast halo + crisp ink/focus dot).
+        let pip_color = if v.down { t.focus } else { t.ink };
+        quads.push(quad(
+            PaintKind::Solid,
+            circle(2.5),
+            t.shadow,
+            [2.5; 4],
+            [0.0; 4],
+        ));
+        quads.push(quad(
+            PaintKind::Solid,
+            circle(1.5),
+            pip_color,
+            [1.5; 4],
+            [0.0; 4],
+        ));
     }
 }

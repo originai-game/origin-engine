@@ -107,12 +107,27 @@ pub enum CornerShape {
     Scoop = 4,
     /// Pixel-art staircase corner (`corner-pixel`).
     PixelStepped = 5,
+    /// Pointy-top hexagon (`clip-hex`; variant bit 0 selects flat-top `clip-hex-flat`).
+    Hex = 6,
+    /// Regular 45° chamfered octagon (`clip-octagon`).
+    Octagon = 7,
+    /// Axis-aligned diamond / rhombus (`clip-diamond`).
+    Diamond = 8,
+    /// Skewed parallelogram card (`clip-slant`; variant bit 0 slants left `clip-slant-left`).
+    Slant = 9,
 }
 
 /// Packs a [`CornerShape`] and 4-bit corner mask (`0` = all 4 corners;
-/// otherwise bit 0 TL, 1 TR, 2 BR, 3 BL — unmasked corners stay sharp) into one byte.
+/// otherwise bit 0 TL, 1 TR, 2 BR, 3 BL — unmasked corners stay sharp;
+/// for polygonal clip shapes `Hex`/`Slant`, bit 0 selects orientation variant) into one byte.
 pub const fn corner_pack(shape: CornerShape, mask: u8) -> u8 {
     (shape as u8 & 0x0f) | ((mask & 0x0f) << 4)
+}
+
+/// Whether a packed corner byte selects a full-box polygonal clip shape
+/// (`Hex`, `Octagon`, `Diamond`, `Slant`) that applies even with zero corner radii.
+pub const fn is_clip_shape(corner: u8) -> bool {
+    (corner & 0x0f) >= CornerShape::Hex as u8
 }
 
 /// Procedural GPU surface shading flags carried in [`PaintQuad::blend`]'s upper bits.
@@ -268,6 +283,73 @@ pub fn round_box_distance(p: [f32; 2], half: [f32; 2], radius: [f32; 4]) -> f32 
     let (ox, oy) = (q[0].max(0.0), q[1].max(0.0));
     let outside = (ox * ox + oy * oy).sqrt();
     outside + q[0].max(q[1]).min(0.0) - r
+}
+
+/// Signed distance at `p` (from the box's centre, y down) to a shaped box of
+/// half size `half`, radii `radius`, and packed [`CornerShape`] byte `corner`.
+/// Matches `ui_paint.wgsl`'s `sd_shaped_box` so hit-testing agrees with drawing.
+pub fn shaped_box_distance(p: [f32; 2], half: [f32; 2], radius: [f32; 4], corner: u8) -> f32 {
+    let shape = corner & 0x0f;
+    let variant = (corner >> 4) & 0x0f;
+    let hypot2 = |x: f32, y: f32| (x * x + y * y).sqrt();
+    let seg_dist = |pt: [f32; 2], a: [f32; 2], ab: [f32; 2]| -> f32 {
+        let q = [pt[0] - a[0], pt[1] - a[1]];
+        let denom = (ab[0] * ab[0] + ab[1] * ab[1]).max(1e-6);
+        let t = ((q[0] * ab[0] + q[1] * ab[1]) / denom).clamp(0.0, 1.0);
+        hypot2(q[0] - t * ab[0], q[1] - t * ab[1])
+    };
+    match shape {
+        6 => {
+            // Hex: pointy-top (variant bit 0 == 0) or flat-top (variant bit 0 == 1).
+            let (a, h) = if (variant & 1) == 0 {
+                ([p[0].abs(), p[1].abs()], half)
+            } else {
+                ([p[1].abs(), p[0].abs()], [half[1], half[0]])
+            };
+            let d1 = seg_dist(a, [0.0, h[1]], [h[0], -0.5 * h[1]]);
+            let d2 = hypot2(a[0] - h[0], (a[1] - 0.5 * h[1]).max(0.0));
+            let dist = d1.min(d2);
+            let inside = a[0] <= h[0] && (a[0] * 0.5 * h[1] + a[1] * h[0]) <= h[0] * h[1];
+            if inside { -dist } else { dist }
+        }
+        7 => {
+            // Octagon: 45° chamfered regular octagon (`cut = (2 - sqrt(2)) * min(hx, hy)`).
+            let a = [p[0].abs(), p[1].abs()];
+            let cut = 0.585_786_44 * half[0].min(half[1]).max(0.0);
+            let start = [half[0] - cut, half[1]];
+            let q = [a[0] - start[0], a[1] - start[1]];
+            let d_cut = seg_dist(a, start, [cut, -cut]);
+            let d_top = hypot2(q[0].max(0.0), a[1] - half[1]);
+            let d_side = hypot2(a[0] - half[0], (a[1] - half[1] + cut).max(0.0));
+            let dist = d_cut.min(d_top.min(d_side));
+            let inside = (a[0] - half[0]).max(a[1] - half[1]) <= 0.0 && (q[0] + q[1]) <= 0.0;
+            if inside { -dist } else { dist }
+        }
+        8 => {
+            // Diamond: exact rhombus SDF.
+            let a = [p[0].abs(), p[1].abs()];
+            let dist = seg_dist(a, [0.0, half[1]], [half[0], -half[1]]);
+            let inside = (a[0] * half[1] + a[1] * half[0]) <= half[0] * half[1];
+            if inside { -dist } else { dist }
+        }
+        9 => {
+            // Slant: skewed parallelogram card.
+            let pt = if (variant & 1) == 0 { p } else { [-p[0], p[1]] };
+            let s = (half[1] * 0.55).min(half[0] * 0.45).max(0.0);
+            let u = 0.5 * s;
+            let w = (half[0] - u).max(0.0);
+            let h = half[1].max(0.0);
+            let d_top = hypot2(pt[0] - pt[0].clamp(u - w, u + w), pt[1] + h);
+            let d_bot = hypot2(pt[0] - pt[0].clamp(-u - w, -u + w), pt[1] - h);
+            let d_r = seg_dist(pt, [half[0], -h], [-s, 2.0 * h]);
+            let d_l = seg_dist([-pt[0], -pt[1]], [half[0], -h], [-s, 2.0 * h]);
+            let dist = d_top.min(d_bot).min(d_r.min(d_l));
+            let cx = -u * (pt[1] / h.max(1e-6));
+            let inside = pt[1].abs() <= h && (pt[0] - cx).abs() <= w;
+            if inside { -dist } else { dist }
+        }
+        _ => round_box_distance(p, half, radius),
+    }
 }
 
 /// One step of what a [`PaintGroup`] does to what it holds, in CSS's

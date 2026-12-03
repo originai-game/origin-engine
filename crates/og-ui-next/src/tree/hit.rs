@@ -92,10 +92,11 @@ impl Tree {
                             && lx < bx + b.w
                             && ly >= by
                             && ly < by + b.h
-                            && og_draw::paint::round_box_distance(
+                            && og_draw::paint::shaped_box_distance(
                                 [lx - bx - b.w * 0.5, ly - by - b.h * 0.5],
                                 [b.w * 0.5, b.h * 0.5],
                                 super::paint::radii(skin.radius, b.w, b.h),
+                                skin.corner_shape,
                             ) <= 0.0
                     }
                     None => false,
@@ -139,10 +140,11 @@ impl Tree {
                 return false;
             };
             let [l, t, r, b] = round.rect;
-            let inside = og_draw::paint::round_box_distance(
+            let inside = og_draw::paint::shaped_box_distance(
                 [x - (l + r) * 0.5, y - (t + b) * 0.5],
                 [(r - l) * 0.5, (b - t) * 0.5],
                 round.radius,
+                round.corner as u8,
             ) <= 0.0;
             if inside == (round.invert != 0) {
                 return false;

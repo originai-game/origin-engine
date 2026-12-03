@@ -229,11 +229,10 @@ pub struct Tree {
     warned_layers: Vec<u32>,
     /// The screen transition cover [`Tree::set_cover`] gave this frame.
     cover: Option<(crate::cover::Cover, bool)>,
-    /// The pad's virtual cursor ([`Tree::virtual_cursor`]), and its
-    /// shadow, ink and focus colours (the pack's `bg-bg`, `text-fg` and
-    /// `bg-focus`, read with the class resolver).
+    /// The pad's virtual cursor ([`Tree::virtual_cursor`]), and its pack-themed
+    /// palette (`focus`, `accent`, `rim`, `ink`, and contrast shadow).
     vcursor: vcursor::State,
-    cursor_colors: [Rgba; 3],
+    cursor_theme: vcursor::Theme,
     /// Paragraphs to lay out again, and whether they are being; the ones
     /// warned of a box they cannot hold in a line.
     paras: Vec<u32>,
@@ -514,7 +513,7 @@ impl Tree {
             warned_layers: Vec::new(),
             cover: None,
             vcursor: Default::default(),
-            cursor_colors: [[0.0, 0.0, 0.0, 0.45], [1.0; 4], [0.9, 0.9, 0.95, 1.0]],
+            cursor_theme: vcursor::Theme::default(),
             paras: Vec::new(),
             para_box_roots: Vec::new(),
             composing: false,
@@ -1444,6 +1443,78 @@ mod tests {
             leaf.width() <= 73.0,
             "shrunk text fits within 72px container: width={}",
             leaf.width()
+        );
+        let fitted_before = leaf.size();
+        // Taffy `Avail::Min` probe must not clobber the leaf's fitted scale.
+        let (_, run) = tree.arena.text_run(fit_leaf).clone().unwrap();
+        let _ = tree.texts.measure(
+            &mut fonts,
+            fit_leaf,
+            "LEGENDARY",
+            &run,
+            crate::arena::Avail::Min,
+        );
+        assert_eq!(
+            tree.texts.leaf(fit_leaf).unwrap().size(),
+            fitted_before,
+            "Avail::Min probe must preserve fitted size"
+        );
+
+        // 7. `CueFlash` brightens gradient stops and `cueKey` gates re-fires.
+        tree.apply(&[
+            UiOp::Create(UiCreateOp {
+                id: 60,
+                tag: UiHostTag::View,
+            }),
+            UiOp::SetClass(UiTextOp {
+                id: 60,
+                text: "w-20 h-10 bg-linear-to-r from-[#202020] to-[#404040]".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 60,
+                name: "cue".into(),
+                value: "flash".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 60,
+                name: "cueKey".into(),
+                value: "1".into(),
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 0,
+                child: 60,
+                before: u32::MAX,
+            }),
+        ])
+        .unwrap();
+        tree.motion.tick_at(0.1);
+        let node60 = tree.els[tree.by_js[60] as usize].node;
+        let base_grad = tree.els[tree.by_js[60] as usize]
+            .record
+            .skin
+            .gradient
+            .unwrap();
+        let flashed_grad = tree
+            .motion
+            .skin(node60, &tree.els[tree.by_js[60] as usize].record.skin)
+            .gradient
+            .unwrap();
+        assert!(
+            flashed_grad.stops[0].1[0] > base_grad.stops[0].1[0],
+            "CueFlash must brighten gradient stop 0"
+        );
+        // Settle the flash, then change `cue` while keeping `cueKey="1"`: must NOT re-fire.
+        tree.motion.tick_at(1.0);
+        assert!(!tree.motion.settling());
+        tree.apply(&[UiOp::SetProp(UiPropOp {
+            id: 60,
+            name: "cue".into(),
+            value: "shake".into(),
+        })])
+        .unwrap();
+        assert!(
+            !tree.motion.settling(),
+            "changing cue while cueKey is unchanged must not spuriously re-fire"
         );
     }
 }

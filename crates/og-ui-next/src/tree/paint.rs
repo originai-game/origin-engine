@@ -866,7 +866,8 @@ impl Tree {
             let corner = s.corner_shape;
             let surface = s.surface;
             self.rounds[e] = pround;
-            if cuts {
+            let clip_poly = og_draw::paint::is_clip_shape(corner);
+            if cuts || clip_poly {
                 let outer = radii(s.radius, b.w, b.h);
                 let inner = [
                     outer[0] - bt.max(bl),
@@ -876,25 +877,37 @@ impl Tree {
                 ]
                 .map(|k| k.max(0.0));
                 let has_radius = cut_x && cut_y && inner.iter().any(|&k| k > 0.0);
-                let rotated = xf != 0 && {
+                let rotated = cuts && xf != 0 && {
                     let [_, mb, mc, ..] = p.transforms[xf as usize];
                     mb.abs() > 1e-5 || mc.abs() > 1e-5
                 };
-                if has_radius || rotated {
+                if clip_poly || has_radius || rotated {
                     let big = 1.0e5;
-                    let clip_rect = [
-                        if cut_x { padding[0] } else { gx0 - big },
-                        if cut_y { padding[1] } else { gy0 - big },
-                        if cut_x { padding[2] } else { gx1 + big },
-                        if cut_y { padding[3] } else { gy1 + big },
-                    ];
+                    let clip_rect = if clip_poly {
+                        padding
+                    } else {
+                        [
+                            if cut_x { padding[0] } else { gx0 - big },
+                            if cut_y { padding[1] } else { gy0 - big },
+                            if cut_x { padding[2] } else { gx1 + big },
+                            if cut_y { padding[3] } else { gy1 + big },
+                        ]
+                    };
                     p.rounds.push(og_draw::paint::PaintRound {
                         rect: clip_rect,
-                        radius: if has_radius { inner } else { [0.0; 4] },
+                        radius: if clip_poly || has_radius {
+                            inner
+                        } else {
+                            [0.0; 4]
+                        },
                         xf,
                         invert: 0,
                         parent: pround,
-                        corner: if has_radius { u32::from(corner) } else { 0 },
+                        corner: if clip_poly || has_radius {
+                            u32::from(corner)
+                        } else {
+                            0
+                        },
                     });
                     self.rounds[e] = p.rounds.len() as u32;
                 }
@@ -1394,8 +1407,9 @@ impl Tree {
                     _ => (rect, im.uv),
                 };
                 // An image with `rounded-*` (not a nine-slice frame) clips
-                // directly to its own shaped border box.
-                let img_round = if !framed && radius.iter().any(|&k| k > 0.0) {
+                // directly to its own shaped border box; polygonal `clip-*`
+                // shapes already pushed their clip into `self.rounds[e]`.
+                let img_round = if !framed && !clip_poly && radius.iter().any(|&k| k > 0.0) {
                     p.rounds.push(og_draw::paint::PaintRound {
                         rect: [gx0, gy0, gx1, gy1],
                         radius,

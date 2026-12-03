@@ -186,12 +186,72 @@ fn corner_radius_masked(p: vec2<f32>, half: vec2<f32>, r: vec4<f32>, mask: u32) 
   return clamp(k, 0.0, max(min(half.x, half.y), 0.0));
 }
 
+fn sd_seg(p: vec2<f32>, a: vec2<f32>, ab: vec2<f32>) -> f32 {
+  let q = p - a;
+  let t = clamp(dot(q, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+  return length(q - t * ab);
+}
+
 // Signed distance to a box of half size `half` with per-corner radii `r` and
 // packed `corner_byte` (bits 0..3 shape: 0 Round, 1 Squircle, 2 Bevel,
-// 3 Notch, 4 Scoop, 5 PixelStepped; bits 4..7 per-corner mask).
+// 3 Notch, 4 Scoop, 5 PixelStepped, 6 Hex, 7 Octagon, 8 Diamond, 9 Slant;
+// bits 4..7 per-corner mask or polygonal orientation variant).
 fn sd_shaped_box(p: vec2<f32>, half: vec2<f32>, r: vec4<f32>, corner_byte: u32) -> f32 {
   let shape = corner_byte & 0xfu;
   let mask = (corner_byte >> 4u) & 0xfu;
+  if (shape >= 6u) {
+    let a = abs(p);
+    switch shape {
+      case 6u: {
+        // Hex: pointy-top (`clip-hex`, bit 0 == 0) or flat-top (`clip-hex-flat`, bit 0 == 1).
+        let flat = (mask & 1u) != 0u;
+        let ha = select(a, a.yx, flat);
+        let hh = select(half, half.yx, flat);
+        let d1 = sd_seg(ha, vec2<f32>(0.0, hh.y), vec2<f32>(hh.x, -0.5 * hh.y));
+        let d2 = length(vec2<f32>(ha.x - hh.x, max(ha.y - 0.5 * hh.y, 0.0)));
+        let dist = min(d1, d2);
+        let inside = (ha.x <= hh.x) && ((ha.x * 0.5 * hh.y + ha.y * hh.x) <= hh.x * hh.y);
+        return select(dist, -dist, inside);
+      }
+      case 7u: {
+        // Octagon: 45° chamfered regular octagon (`clip-octagon`).
+        let cut = 0.58578644 * max(min(half.x, half.y), 0.0);
+        let start = half - vec2<f32>(cut, 0.0);
+        let q = a - start;
+        let d_cut = sd_seg(a, start, vec2<f32>(cut, -cut));
+        let d_top = length(vec2<f32>(max(q.x, 0.0), a.y - half.y));
+        let d_side = length(vec2<f32>(a.x - half.x, max(a.y - half.y + cut, 0.0)));
+        let dist = min(d_cut, min(d_top, d_side));
+        let inside = (max(a.x - half.x, a.y - half.y) <= 0.0) && ((q.x + q.y) <= 0.0);
+        return select(dist, -dist, inside);
+      }
+      case 8u: {
+        // Diamond: exact rhombus SDF (`clip-diamond`).
+        let dist = sd_seg(a, vec2<f32>(0.0, half.y), vec2<f32>(half.x, -half.y));
+        let inside = (a.x * half.y + a.y * half.x) <= half.x * half.y;
+        return select(dist, -dist, inside);
+      }
+      case 9u: {
+        // Slant: skewed parallelogram card (`clip-slant`, bit 0 == 1 slants left).
+        let pt = select(p, vec2<f32>(-p.x, p.y), (mask & 1u) != 0u);
+        let s = max(min(half.y * 0.55, half.x * 0.45), 0.0);
+        let u = 0.5 * s;
+        let w = max(half.x - u, 0.0);
+        let h = max(half.y, 0.0);
+        let d_top = length(vec2<f32>(pt.x - clamp(pt.x, u - w, u + w), pt.y + h));
+        let d_bot = length(vec2<f32>(pt.x - clamp(pt.x, -u - w, -u + w), pt.y - h));
+        let d_r = sd_seg(pt, vec2<f32>(half.x, -h), vec2<f32>(-s, 2.0 * h));
+        let d_l = sd_seg(-pt, vec2<f32>(half.x, -h), vec2<f32>(-s, 2.0 * h));
+        let dist = min(min(d_top, d_bot), min(d_r, d_l));
+        let cx = -u * (pt.y / max(h, 1e-6));
+        let inside = (abs(pt.y) <= h) && (abs(pt.x - cx) <= w);
+        return select(dist, -dist, inside);
+      }
+      default: {
+        return sd_box_2d(p, half);
+      }
+    }
+  }
   let rad = corner_radius_masked(p, half, r, mask);
   if (rad <= 1e-4) {
     return sd_box_2d(p, half);
@@ -279,7 +339,42 @@ fn gaussian(x: f32, sigma: f32) -> f32 {
 }
 
 // Horizontal closed-form Gaussian integral across a shaped box slice at `y`.
-fn box_shadow_x(x: f32, y: f32, sigma: f32, corner: f32, half: vec2<f32>, shape: u32) -> f32 {
+fn box_shadow_x(x: f32, y: f32, sigma: f32, corner: f32, half: vec2<f32>, corner_byte: u32) -> f32 {
+  let shape = corner_byte & 0xfu;
+  let variant = (corner_byte >> 4u) & 0xfu;
+  if (shape >= 6u) {
+    var x0 = -half.x;
+    var x1 = half.x;
+    let hy = max(half.y, 1e-4);
+    if (shape == 6u) {
+      let hx = select(
+        min(half.x, 2.0 * half.x * max(0.0, 1.0 - abs(y) / hy)),
+        half.x * max(0.0, 1.0 - 0.5 * abs(y) / hy),
+        (variant & 1u) != 0u,
+      );
+      x0 = -hx;
+      x1 = hx;
+    } else if (shape == 7u) {
+      let cut = 0.58578644 * max(min(half.x, half.y), 0.0);
+      let hx = max(half.x - max(abs(y) - (half.y - cut), 0.0), 0.0);
+      x0 = -hx;
+      x1 = hx;
+    } else if (shape == 8u) {
+      let hx = half.x * max(0.0, 1.0 - abs(y) / hy);
+      x0 = -hx;
+      x1 = hx;
+    } else if (shape == 9u) {
+      let s = max(min(half.y * 0.55, half.x * 0.45), 0.0);
+      let u = 0.5 * s;
+      let w = max(half.x - u, 0.0);
+      let dir = select(1.0, -1.0, (variant & 1u) != 0u);
+      let cx = -dir * u * (y / hy);
+      x0 = cx - w;
+      x1 = cx + w;
+    }
+    let integral = 0.5 + 0.5 * erf2(vec2<f32>(x - x1, x - x0) * (0.70710678 / sigma));
+    return integral.y - integral.x;
+  }
   let delta = min(half.y - corner - abs(y), 0.0);
   var curved = half.x;
   if (corner > 1e-4 && delta < 0.0) {
@@ -322,7 +417,6 @@ fn box_shadow_cov(p: vec2<f32>, half: vec2<f32>, r: vec4<f32>, corner_byte: u32,
   if (sigma * scale < 0.5) {
     return edge(sd_shaped_box(p, half, r, corner_byte), scale);
   }
-  let shape = corner_byte & 0xfu;
   let mask = (corner_byte >> 4u) & 0xfu;
   let low = p.y - half.y;
   let high = p.y + half.y;
@@ -337,7 +431,7 @@ fn box_shadow_cov(p: vec2<f32>, half: vec2<f32>, r: vec4<f32>, corner_byte: u32,
   for (var i = 0; i < 6; i++) {
     let py = p.y - y;
     let c = corner_radius_masked(vec2<f32>(p.x, py), half, r, mask);
-    value += box_shadow_x(p.x, py, sigma, c, half, shape) * gaussian(y, sigma) * step;
+    value += box_shadow_x(p.x, py, sigma, c, half, corner_byte) * gaussian(y, sigma) * step;
     y += step;
   }
   return clamp(value, 0.0, 1.0);
@@ -832,11 +926,15 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
           q.r,
           cshape >= 3u && cshape <= 5u,
         );
+        let d_outer = sd_shaped_box(b_local, b_half, q.r, corner_byte);
+        let outer = edge(d_outer, scale);
         var inner = 0.0;
-        if (ihalf.x > 0.0 && ihalf.y > 0.0) {
+        let uniform_w = (w.x == w.y) && (w.y == w.z) && (w.z == w.w);
+        if (cshape >= 6u && uniform_w) {
+          inner = edge(d_outer + w.x, scale);
+        } else if (ihalf.x > 0.0 && ihalf.y > 0.0) {
           inner = edge(sd_shaped_box(b_local - ic, ihalf, ir, corner_byte), scale);
         }
-        let outer = edge(sd_shaped_box(b_local, b_half, q.r, corner_byte), scale);
         let ring = clamp(outer - inner, 0.0, 1.0) * radial_wipe(b_local, q.w, scale);
         if ((q.k.z & 32u) != 0u) {
           // Gradient border (`BORDER_GRADIENT`).

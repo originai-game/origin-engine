@@ -1041,7 +1041,7 @@ impl Tree {
                 UiOp::Refresh(op) => self.refresh_components(op.begin),
             }
         }
-        for (e, cue_changed, _key_changed) in cue_candidates {
+        for (e, cue_changed, key_changed) in cue_candidates {
             let el = &self.els[e as usize];
             if el.dead {
                 continue;
@@ -1051,7 +1051,7 @@ impl Tree {
                 continue;
             }
             let fire = if !per.motion_cue_key.is_empty() {
-                !matches!(&*per.motion_cue_key, "0" | "false")
+                key_changed && !matches!(&*per.motion_cue_key, "0" | "false")
             } else {
                 cue_changed
             };

@@ -218,6 +218,12 @@ pub(super) fn pose(
                 }
             };
             flash_rgb(&mut s.fill);
+            if let Some(g) = &mut s.gradient {
+                let n = usize::from(g.count).min(g.stops.len());
+                for (_, col) in &mut g.stops[..n] {
+                    flash_rgb(col);
+                }
+            }
             flash_rgb(&mut s.border_color);
             flash_rgb(&mut s.border_side);
             for col in &mut s.border_colors {

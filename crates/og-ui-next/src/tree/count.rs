@@ -120,27 +120,50 @@ impl Number {
     /// `text`, the one this number was read from, with `v` in its place,
     /// written as it is (stepping cleanly across compact K/M/B/T boundaries).
     fn show(&self, v: f64, text: &str) -> String {
+        const SCALES: [f64; 5] = [1.0, 1e3, 1e6, 1e9, 1e12];
         let abs = v.abs();
-        let (scaled, dec, suffix) = if let Some(upper) = self.compact {
-            if abs >= 1e12 {
-                (abs / 1e12, self.compact_decimals, "T")
+        let (n, suffix) = if let Some(upper) = self.compact {
+            let mut tier = if abs >= 1e12 {
+                4
             } else if abs >= 1e9 {
-                (abs / 1e9, self.compact_decimals, "B")
+                3
             } else if abs >= 1e6 {
-                (abs / 1e6, self.compact_decimals, "M")
+                2
             } else if abs >= 1e3 {
-                (
-                    abs / 1e3,
-                    self.compact_decimals,
-                    if upper { "K" } else { "k" },
-                )
+                1
             } else {
-                (abs, self.decimals, "")
+                0
+            };
+            let dec = if tier == 0 {
+                self.decimals
+            } else {
+                self.compact_decimals
+            };
+            let mut n = format!("{:.*}", dec, abs / SCALES[tier]);
+            // Promote to the next magnitude tier when rounding reaches 1000
+            // (e.g. `999_990` with 1 decimal formats as `"1.0M"`, never `"1000.0K"`).
+            if tier < 4 && n.split_once('.').map_or(n.len(), |(i, _)| i.len()) >= 4 {
+                tier += 1;
+                let promoted = (abs / SCALES[tier]).max(1.0);
+                n = format!("{:.*}", self.compact_decimals, promoted);
             }
+            let suffix = match tier {
+                4 => "T",
+                3 => "B",
+                2 => "M",
+                1 => {
+                    if upper {
+                        "K"
+                    } else {
+                        "k"
+                    }
+                }
+                _ => "",
+            };
+            (n, suffix)
         } else {
-            (abs, self.decimals, "")
+            (format!("{:.*}", self.decimals, abs), "")
         };
-        let n = format!("{:.*}", dec, scaled);
         let (int, frac) = n.split_once('.').unwrap_or((&n, ""));
         let mut out = String::with_capacity(text.len() + 6);
         out.push_str(&text[..self.at[0]]);
@@ -185,22 +208,45 @@ impl Tree {
             && el.parent != NONE
             && self.els[el.parent as usize].record.count
             && !self.motion.reduced();
-        // A number written short (`0`) rolls written as the long one was, and
-        // compact suffixes (`999` <-> `1.2K` <-> `1.5M`) roll continuously
-        // across unit boundaries while non-numeric words/units still jump.
+        // A number written short (`< 1000`, e.g. `0` or `950`) inherits the
+        // previous grouping/compact style while rolling across the 1000
+        // threshold; an explicit `>= 1000` target (`1,500` or `1500`) keeps
+        // its own format so rolling `"1.2K"` -> `"1,500"` never jumps on rest.
+        let active = self
+            .counts
+            .iter()
+            .position(|c| c.e == e)
+            .map(|i| self.counts.swap_remove(i));
+        let el = &self.els[e as usize];
         let old = Number::of(&el.text);
-        let group = old.and_then(|n| n.group);
-        let old_compact = old.and_then(|n| n.compact);
-        let old_compact_dec = old.map_or(0, |n| n.compact_decimals);
-        let to = Number::of(text).map(|n| Number {
-            group: n.group.or(group),
-            compact: n.compact.or(old_compact),
-            compact_decimals: if n.compact.is_some() {
-                n.compact_decimals
-            } else {
-                old_compact_dec
-            },
-            ..n
+        let group = old
+            .and_then(|n| n.group)
+            .or_else(|| active.as_ref().and_then(|c| c.to.group));
+        let old_compact = old
+            .and_then(|n| n.compact)
+            .or_else(|| active.as_ref().and_then(|c| c.to.compact));
+        let old_compact_dec = if old.and_then(|n| n.compact).is_some() {
+            old.map_or(0, |n| n.compact_decimals)
+        } else {
+            active.as_ref().map_or(0, |c| c.to.compact_decimals)
+        };
+        let to = Number::of(text).map(|n| {
+            let inherit_fmt = n.value.abs() < 1e3;
+            let compact = n
+                .compact
+                .or(old_compact.filter(|_| inherit_fmt && n.group.is_none()));
+            Number {
+                group: n.group.or(group.filter(|_| inherit_fmt)),
+                compact,
+                compact_decimals: if n.compact.is_some() {
+                    n.compact_decimals
+                } else if compact.is_some() {
+                    old_compact_dec
+                } else {
+                    0
+                },
+                ..n
+            }
         });
         let same = match (old, to) {
             (Some(o), Some(to)) => {
@@ -208,11 +254,7 @@ impl Tree {
             }
             _ => false,
         };
-        let shown = self.counts.iter().position(|c| c.e == e);
-        let from = match shown {
-            Some(i) => Some(self.counts.swap_remove(i).now),
-            None => Number::of(&el.text).map(|n| n.value),
-        };
+        let from = active.map(|c| c.now).or_else(|| old.map(|n| n.value));
         let el = &mut self.els[e as usize];
         el.text.clear();
         el.text.push_str(text);
@@ -273,5 +315,19 @@ impl Tree {
                 i += 1;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Number;
+
+    #[test]
+    fn compact_rounding_promotes_tier_before_showing_1000() {
+        let n = Number::of("1.2K").expect("compact");
+        assert_eq!(n.show(999_990.0, "1.2K"), "1.0M");
+        assert_eq!(n.show(999_940.0, "1.2K"), "999.9K");
+        assert_eq!(n.show(999.6, "1.2K"), "1.0K");
+        assert_eq!(n.show(999_999_990_000.0, "1.2K"), "1.0T");
     }
 }

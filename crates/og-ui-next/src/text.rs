@@ -724,65 +724,70 @@ impl Texts {
                 },
                 ..eff_run
             };
-            // Restore unshrunk shaping if a prior break had shrunk this leaf.
-            if (leaf.fitted_scale - 1.0).abs() > 1e-4 {
-                let s0 = style(
-                    &eff_run, fam_str, features, direction, writing, false, is_cjk,
-                );
-                with_rich(drawn, rich, map, 1.0, |spans, boxes| {
-                    layout.shape(fonts, drawn, &Style { spans, boxes, ..s0 })
-                });
-                leaf.fitted_scale = 1.0;
-                leaf.fitted_size = run.size;
-                leaf.decorations = None;
-            }
             let can_fit = run.fit_min > 0.0
                 && run.fit_min + 0.05 < run.size
                 && !run.vertical
                 && !drawn.is_empty();
-            if can_fit && matches!(avail, Avail::Min) {
-                let ratio = (run.fit_min / run.size).clamp(0.05, 1.0);
+            let same_width = leaf.broken.is_some_and(|(w, _)| w == avail.key());
+            if same_width
+                && can_fit
+                && let Avail::Width(w) = avail
+                && w > 0.0
+            {
+                // Width unchanged (e.g. `measure` -> `paint` flipping `ellipsis`):
+                // reuse the existing fitted shaping and only re-break lines.
+                let ratio = leaf.fitted_scale.clamp(0.05, 1.0);
                 let sr = scaled_run(ratio);
-                let s = style(&sr, fam_str, features, direction, writing, false, is_cjk);
+                let s = style(&sr, fam_str, features, direction, writing, ellipsis, is_cjk);
+                let target_w = w + taffy::LAYOUT_SLACK;
                 with_rich(drawn, rich, map, ratio, |spans, boxes| {
-                    let st = Style { spans, boxes, ..s };
-                    layout.shape(fonts, drawn, &st);
-                    let min_w = layout.content_widths().0;
-                    layout.break_at(fonts, drawn, &st, Some(min_w));
+                    layout.break_at(fonts, drawn, &Style { spans, boxes, ..s }, Some(target_w));
                 });
-                leaf.fitted_scale = ratio;
-                leaf.fitted_size = run.fit_min;
-                leaf.decorations = None;
             } else if can_fit
                 && let Avail::Width(w) = avail
                 && w > 0.0
             {
+                // Restore unshrunk shaping before probing base size at a new width.
+                if (leaf.fitted_scale - 1.0).abs() > 1e-4 {
+                    let s0 = style(
+                        &eff_run, fam_str, features, direction, writing, false, is_cjk,
+                    );
+                    with_rich(drawn, rich, map, 1.0, |spans, boxes| {
+                        layout.shape(fonts, drawn, &Style { spans, boxes, ..s0 })
+                    });
+                    leaf.fitted_scale = 1.0;
+                    leaf.fitted_size = run.size;
+                    leaf.decorations = None;
+                }
                 let target_w = w + taffy::LAYOUT_SLACK;
-                let mut probe_fits = |layout: &mut Text, ratio: f32| -> bool {
+                let mut shaped_ratio = 1.0f32;
+                let mut probe = |layout: &mut Text, ratio: f32| -> (bool, f32, u16) {
                     let sr = scaled_run(ratio);
                     let probe_run = Run { clamp: 0, ..sr };
                     let s = style(
                         &probe_run, fam_str, features, direction, writing, false, is_cjk,
                     );
+                    let need_shape = (ratio - shaped_ratio).abs() > 1e-4;
                     with_rich(drawn, rich, map, ratio, |spans, boxes| {
                         let st = Style { spans, boxes, ..s };
-                        if (ratio - 1.0).abs() > 1e-4 {
+                        if need_shape {
                             layout.shape(fonts, drawn, &st);
                         }
                         layout.break_at(fonts, drawn, &st, Some(target_w));
                     });
-                    if layout.width() > target_w {
-                        return false;
+                    if need_shape {
+                        shaped_ratio = ratio;
                     }
+                    let lw = layout.width();
+                    let mut lines = 0u16;
                     if eff_run.clamp > 0 {
-                        let mut lines = 0u16;
                         layout.lines(|_, _| lines = lines.saturating_add(1));
-                        lines <= eff_run.clamp
-                    } else {
-                        true
                     }
+                    let fits = lw <= target_w && (eff_run.clamp == 0 || lines <= eff_run.clamp);
+                    (fits, lw, lines)
                 };
-                if probe_fits(layout, 1.0) {
+                let (fits0, w0, lines0) = probe(layout, 1.0);
+                if fits0 {
                     // Base size already fits; apply caller's clamp/ellipsis settings cleanly.
                     if ellipsis || eff_run.clamp > 0 {
                         let s = style(
@@ -800,27 +805,121 @@ impl Texts {
                 } else {
                     let mut lo = run.fit_min.max(1.0);
                     let mut hi = run.size;
-                    for _ in 0..7 {
-                        let mid = 0.5 * (lo + hi);
-                        if probe_fits(layout, mid / run.size) {
-                            lo = mid;
+                    let w_ratio = if w0 > target_w { target_w / w0 } else { 1.0 };
+                    let l_ratio = if eff_run.clamp > 0 && lines0 > eff_run.clamp {
+                        (f32::from(eff_run.clamp) / f32::from(lines0)).sqrt()
+                    } else {
+                        1.0
+                    };
+                    let est = (run.size * w_ratio.min(l_ratio)).clamp(lo, hi);
+                    let mut done = false;
+                    if est <= lo + 0.25 {
+                        let (fits, lw, _) = probe(layout, lo / run.size);
+                        if !fits || (eff_run.clamp == 0 && lw >= target_w * 0.97) {
+                            done = true;
                         } else {
-                            hi = mid;
+                            let up = (lo * 1.15).min(hi);
+                            if up < hi - 0.25 {
+                                let (uf, _, _) = probe(layout, up / run.size);
+                                if uf {
+                                    lo = up;
+                                } else {
+                                    hi = up;
+                                }
+                            }
+                        }
+                    } else if est < hi - 0.25 {
+                        let (fits, lw, _) = probe(layout, est / run.size);
+                        if fits {
+                            lo = est;
+                            if eff_run.clamp == 0 && lw >= target_w * 0.97 {
+                                done = true;
+                            } else {
+                                let up = (est * 1.12).min(hi);
+                                if up < hi - 0.25 {
+                                    let (uf, _, _) = probe(layout, up / run.size);
+                                    if uf {
+                                        lo = up;
+                                    } else {
+                                        hi = up;
+                                    }
+                                }
+                            }
+                        } else {
+                            hi = est;
+                            if eff_run.clamp == 0 && lw > target_w {
+                                let est2 = (est * (target_w / lw) * 0.99).clamp(lo, hi);
+                                if est2 > lo + 0.1 && est2 < hi - 0.25 {
+                                    let (f2, lw2, _) = probe(layout, est2 / run.size);
+                                    if f2 {
+                                        lo = est2;
+                                        if lw2 >= target_w * 0.97 {
+                                            done = true;
+                                        }
+                                    } else {
+                                        hi = est2;
+                                    }
+                                }
+                            } else {
+                                let dn = (est * 0.88).max(lo);
+                                if dn > lo + 0.25 {
+                                    let (df, _, _) = probe(layout, dn / run.size);
+                                    if df {
+                                        lo = dn;
+                                    } else {
+                                        hi = dn;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !done {
+                        for _ in 0..4 {
+                            if hi - lo <= 0.35 {
+                                break;
+                            }
+                            let mid = 0.5 * (lo + hi);
+                            let (fits, mw, _) = probe(layout, mid / run.size);
+                            if fits {
+                                lo = mid;
+                                if eff_run.clamp == 0 && mw >= target_w * 0.97 {
+                                    break;
+                                }
+                            } else {
+                                hi = mid;
+                            }
                         }
                     }
                     let ratio = (lo / run.size).clamp(0.05, 1.0);
-                    let sr = scaled_run(ratio);
-                    let s = style(&sr, fam_str, features, direction, writing, ellipsis, is_cjk);
-                    with_rich(drawn, rich, map, ratio, |spans, boxes| {
-                        let st = Style { spans, boxes, ..s };
-                        layout.shape(fonts, drawn, &st);
-                        layout.break_at(fonts, drawn, &st, Some(target_w));
-                    });
+                    let need_shape = (shaped_ratio - ratio).abs() > 1e-4;
+                    if need_shape || ellipsis || eff_run.clamp > 0 {
+                        let sr = scaled_run(ratio);
+                        let s = style(&sr, fam_str, features, direction, writing, ellipsis, is_cjk);
+                        with_rich(drawn, rich, map, ratio, |spans, boxes| {
+                            let st = Style { spans, boxes, ..s };
+                            if need_shape {
+                                layout.shape(fonts, drawn, &st);
+                            }
+                            layout.break_at(fonts, drawn, &st, Some(target_w));
+                        });
+                    }
                     leaf.fitted_scale = ratio;
                     leaf.fitted_size = lo;
                     leaf.decorations = None;
                 }
             } else {
+                // Restore unshrunk shaping if a prior break had shrunk this leaf.
+                if (leaf.fitted_scale - 1.0).abs() > 1e-4 {
+                    let s0 = style(
+                        &eff_run, fam_str, features, direction, writing, false, is_cjk,
+                    );
+                    with_rich(drawn, rich, map, 1.0, |spans, boxes| {
+                        layout.shape(fonts, drawn, &Style { spans, boxes, ..s0 })
+                    });
+                    leaf.fitted_scale = 1.0;
+                    leaf.fitted_size = run.size;
+                    leaf.decorations = None;
+                }
                 let s = style(
                     &eff_run, fam_str, features, direction, writing, ellipsis, is_cjk,
                 );
@@ -889,6 +988,59 @@ impl Texts {
             let h = self.empty_scratch.height();
             self.empty_cache = Some((key, h));
             return (0.0, h);
+        }
+        // Under `text-fit`, measure Taffy's intrinsic `Avail::Min` probe on the
+        // scratch layout at `fit_min` without clobbering the leaf's fitted scale
+        // or invalidating its cached width layout.
+        if !run.vertical
+            && run.fit_min > 0.0
+            && run.fit_min + 0.05 < run.size
+            && matches!(avail, Avail::Min)
+        {
+            self.shaped(fonts, id, text, run);
+            let leaf = self.leaves[id as usize].as_deref().expect("shaped");
+            let drawn = leaf.drawn_str();
+            if !drawn.is_empty() {
+                let eff_run = effective_rich_run(run, &leaf.rich);
+                let ratio = (run.fit_min / run.size).clamp(0.05, 1.0);
+                let sr = Run {
+                    size: eff_run.size * ratio,
+                    tracking: eff_run.tracking * ratio,
+                    line: if eff_run.line >= 0.0 {
+                        eff_run.line * ratio
+                    } else {
+                        eff_run.line
+                    },
+                    ..eff_run
+                };
+                let family = eff_run.family.map(|f| f.name());
+                let fam_str = family.as_deref().unwrap_or(SANS);
+                features_of(eff_run.variant, &mut self.features);
+                let s = style(
+                    &sr,
+                    fam_str,
+                    &self.features,
+                    self.direction,
+                    &self.locale,
+                    false,
+                    has_cjk(drawn),
+                );
+                let scratch = &mut self.empty_scratch;
+                with_rich(
+                    drawn,
+                    &leaf.rich,
+                    &leaf.raw_to_shaped,
+                    ratio,
+                    |spans, boxes| {
+                        let st = Style { spans, boxes, ..s };
+                        scratch.shape(fonts, drawn, &st);
+                        let min_w = scratch.content_widths().0;
+                        scratch.break_at(fonts, drawn, &st, Some(min_w));
+                    },
+                );
+                let width = scratch.content_widths().0.max(scratch.width());
+                return (width, scratch.height());
+            }
         }
         let leaf = self.broken(fonts, id, text, run, avail, false);
         let width = match avail {
