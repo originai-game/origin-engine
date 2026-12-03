@@ -1,5 +1,6 @@
-import { Portal, Scroll, Show, Text, View, apiEvent, createFocusTrap, definePrimitive, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
-import { Button } from "./button";
+import { Icon, Portal, Scroll, Show, Text, View, apiEvent, createFocusTrap, definePrimitive, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Button, type ButtonVariant } from "./button";
+import { HintBar, type HintEntry } from "./hint-bar";
 import { IconButton } from "./icon-button";
 
 export type DialogSize = "sm" | "md" | "lg" | "full";
@@ -51,6 +52,8 @@ export const ModalPrimitive = definePrimitive({
 export interface DialogProps extends DialogOptions {
   /** A stable id: the probe's `#id`. */
   id?: string | undefined;
+  /** Optional emblem, crest, or warning medallion rendered above the dialog header. */
+  emblem?: UiChild | (() => UiChild) | undefined;
   /** Its heading, which screen readers name it by. */
   title?: string | undefined;
   /** What it says under the heading. */
@@ -65,6 +68,16 @@ export interface DialogProps extends DialogOptions {
   panelClass?: string | undefined;
   /** An explicit alert dialog (for example Confirm). */
   role?: "dialog" | "alertdialog" | undefined;
+  /** Optional hold-to-confirm duration in seconds for a built-in confirm action (`onConfirm`). */
+  confirmHold?: number | undefined;
+  /** Label for the built-in confirm button when `confirmHold` or `onConfirm` is provided (default `"Confirm"`). */
+  confirmLabel?: string | undefined;
+  /** Visual variant for the built-in confirm button (default `"danger"` when `confirmHold` is set, else `"primary"`). */
+  confirmVariant?: ButtonVariant | undefined;
+  /** Fires when the built-in confirm / hold-to-confirm button completes. */
+  onConfirm?: ((e: UiEvent) => void) | undefined;
+  /** Optional input-hint strip rendered along the bottom of the dialog (`HintBar`). */
+  hints?: ReadonlyArray<HintEntry> | undefined;
   /** The buttons, in a row at its foot. */
   actions?: any;
   /** What it holds between its header and its buttons (scrolls independently of header/footer). */
@@ -73,23 +86,30 @@ export interface DialogProps extends DialogOptions {
 
 /**
  * A dialog over a translucent blurred scrim, mounted on the `modal` `<Portal>`
- * ONLY while open. Header (title, description, close button) and footer actions
- * stay pinned outside the scrollable body so headers never scroll away.
+ * ONLY while open. Supports an optional top `emblem`, pinned header/actions,
+ * `confirmHold` destructive hold-to-confirm button, and integrated `hints` bar.
  */
 export function Dialog(props: DialogProps): UiChild {
   const canClose = () => props.dismissible !== false && props.showClose !== false;
   const hasHeader = () => Boolean(props.title || props.description || canClose());
+  const hasConfirmButton = () => Boolean((props.confirmHold ?? 0) > 0 || props.onConfirm);
+  const renderEmblem = () => (typeof props.emblem === "function" ? props.emblem() : props.emblem);
   return (
     <Show when={props.open}>
       <Portal layer="modal">
         <ModalPrimitive.Root open={props.open} dismissible={props.dismissible} onClose={props.onClose} id={props.id} class={`p-safe-4 ${props.class ?? ""}`}>
           <ModalPrimitive.Scrim />
           <ModalPrimitive.Panel
-            role={props.role ?? (props.actions && !props.children ? "alertdialog" : "dialog")}
+            role={props.role ?? ((props.actions || hasConfirmButton()) && !props.children ? "alertdialog" : "dialog")}
             label={props.title}
             description={props.description}
             class={`${packClass("Dialog", "frame")} ${packClass("Modal", "frame")} ${SIZE_CLASS[props.size ?? "md"]} @Layout.pane max-w-full max-h-full overflow-hidden ${props.panelClass ?? ""}`}
           >
+            <Show when={props.emblem !== undefined}>
+              <View class="@Layout.content flex-row items-center justify-center pb-xs">
+                {renderEmblem()}
+              </View>
+            </Show>
             <Show when={hasHeader()}>
               <View class={`flex-row items-start justify-between gap-md @Layout.content ${packClass("Dialog", "header")}`}>
                 <View class="flex-col @Layout.viewport min-w-0 gap-xs">
@@ -117,8 +137,25 @@ export function Dialog(props: DialogProps): UiChild {
                 {props.children}
               </Scroll>
             </Show>
-            <Show when={props.actions !== undefined}>
-              <View class={`${packClass("Dialog", "actions")} @Layout.content`}>{props.actions}</View>
+            <Show when={props.actions !== undefined || hasConfirmButton()}>
+              <View class={`${packClass("Dialog", "actions")} @Layout.content`}>
+                {props.actions}
+                <Show when={hasConfirmButton()}>
+                  <Button
+                    variant={props.confirmVariant ?? ((props.confirmHold ?? 0) > 0 ? "danger" : "primary")}
+                    hold={props.confirmHold}
+                    autofocus={props.actions === undefined}
+                    onPress={(e) => props.onConfirm?.(e)}
+                  >
+                    {props.confirmLabel ?? "Confirm"}
+                  </Button>
+                </Show>
+              </View>
+            </Show>
+            <Show when={props.hints && props.hints.length > 0}>
+              <View class="@Layout.content pt-xs border-t border-border-muted flex-row justify-center">
+                <HintBar hints={props.hints!} />
+              </View>
             </Show>
           </ModalPrimitive.Panel>
         </ModalPrimitive.Root>
@@ -139,6 +176,22 @@ export const fixtures: Record<string, Partial<DialogProps>> = {
       <Button variant="ghost-muted" onPress={press}><Text>Stay</Text></Button>,
       <Button variant="danger" autofocus onPress={press}><Text>Leave</Text></Button>,
     ],
+  },
+  destructive: {
+    open: true,
+    emblem: () => (
+      <View class="size-lg rounded-capsule bg-danger-surface inset-ring-regular inset-ring-danger-border flex items-center justify-center">
+        <Icon name="warning" class="size-icon-lg text-danger" />
+      </View>
+    ),
+    title: "Dismantle Relic?",
+    description: "Hold to permanently destroy Sunfire Blade and recover 400 Aether Shards.",
+    confirmHold: 1.5,
+    confirmLabel: "Hold to Dismantle",
+    onConfirm: press,
+    onClose: press,
+    actions: () => <Button variant="ghost-muted" onPress={press}><Text>Cancel</Text></Button>,
+    hints: [{ action: "confirm", label: "Hold Confirm" }, { action: "back", label: "Cancel" }],
   },
   large: {
     open: true,

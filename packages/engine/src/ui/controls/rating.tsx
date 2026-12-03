@@ -10,6 +10,10 @@ export interface RatingOptions {
   clearable?: boolean | undefined;
   readOnly?: boolean | undefined;
   disabled?: boolean | undefined;
+  /** Staggered `animate-stamp` readonly victory/clear-grade presentation. */
+  reveal?: boolean | undefined;
+  /** Custom atlas icon name for each pip (default `"star"`). */
+  icon?: string | undefined;
   onValueChange?: ((value: number, details: ChangeDetails) => void) | undefined;
 }
 
@@ -22,9 +26,22 @@ export interface RatingOptions {
  */
 export const RatingPrimitive = definePrimitive({
   name: "Rating",
-  options: { value: "number", defaultValue: "number", max: "number", clearable: "boolean", readOnly: "boolean", disabled: "boolean", onValueChange: "callback" },
-  state: (o: RatingOptions) => ({ value: o.value ?? o.defaultValue ?? 0, hover: null as number | null, disabled: o.disabled === true, readOnly: o.readOnly === true }),
-  sync: (o) => ({ disabled: o.disabled === true, readOnly: o.readOnly === true, ...(o.value === undefined ? {} : { value: o.value }) }),
+  options: { value: "number", defaultValue: "number", max: "number", clearable: "boolean", readOnly: "boolean", disabled: "boolean", reveal: "boolean", icon: "string", onValueChange: "callback" },
+  state: (o: RatingOptions) => ({
+    value: o.value ?? o.defaultValue ?? 0,
+    hover: null as number | null,
+    disabled: o.disabled === true,
+    readOnly: o.readOnly === true || o.reveal === true,
+    reveal: o.reveal === true,
+    icon: o.icon || "star",
+  }),
+  sync: (o) => ({
+    disabled: o.disabled === true,
+    readOnly: o.readOnly === true || o.reveal === true,
+    reveal: o.reveal === true,
+    icon: o.icon || "star",
+    ...(o.value === undefined ? {} : { value: o.value }),
+  }),
   api: (ctx) => {
     const change = createChange(ctx);
     const max = () => Math.max(1, Math.round(ctx.options().max ?? 5));
@@ -55,9 +72,21 @@ export const RatingPrimitive = definePrimitive({
     }),
     star: slot<{ value: number; clearable?: boolean | undefined }>({
       render: "icon",
-      class: (s, p) =>
-        `@Layout.content size-control p-2 transition duration-instant ease-out active:scale-press data-on:scale-105 data-preview:scale-115 ${Number(p.key) <= (s.hover ?? s.value) ? "text-gold" : "text-fg-subtle opacity-dim"}`,
-      attrs: () => ({ name: "star", haptic: "tick" }),
+      class: (s, p) => {
+        const n = Number(p.key);
+        const lit = n <= (s.hover ?? s.value);
+        const stamp = s.reveal && lit ? "animate-stamp" : "";
+        return `@Layout.content size-control p-2 transition duration-instant ease-out active:scale-press data-on:scale-105 data-preview:scale-115 ${lit ? "text-gold" : "text-fg-subtle opacity-dim"} ${stamp}`;
+      },
+      attrs: (s, p) => {
+        const n = Number(p.key);
+        const lit = n <= (s.hover ?? s.value);
+        return {
+          name: s.icon,
+          haptic: "tick",
+          ...(s.reveal && lit ? { style: { animationDelay: `${(n - 1) * 120}ms` } } : {}),
+        };
+      },
       state: (s, p) => ({ on: Number(p.key) <= (s.hover ?? s.value), preview: s.hover !== null && Number(p.key) <= s.hover }),
       on: {
         pointerMove: (_e, c) => {
@@ -107,4 +136,6 @@ export const fixtures: Record<string, Partial<RatingProps>> = {
   default: { label: "Rate this level", value: 3, onValueChange: change },
   empty: { label: "Rate this level", value: 0, onValueChange: change },
   "read only": { label: "Average rating", value: 4, readOnly: true },
+  reveal: { label: "Stage clear rating", value: 3, max: 3, reveal: true },
+  customIcon: { label: "Threat level", value: 4, max: 5, icon: "flame", readOnly: true },
 };

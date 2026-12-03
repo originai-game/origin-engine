@@ -1,4 +1,5 @@
-import { Scroll, Show, Text, createChange, createSpatialNav, createValueGroup, definePrimitive, packClass, type ChangeDetails, type HostProps, type UiChild } from "@origingame/engine/ui";
+import { Scroll, Show, Text, View, createChange, createSpatialNav, createValueGroup, definePrimitive, packClass, type ChangeDetails, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { InputGlyph } from "./input-glyph";
 
 export type TabsVariant = "underline" | "pills" | "enclosed";
 export type TabsOrientation = "horizontal" | "vertical";
@@ -34,6 +35,24 @@ export const TabsPrimitive = definePrimitive({
   }),
   api: (ctx) => {
     const change = createChange(ctx);
+    const items: Array<{ value: string; disabled: () => boolean }> = [];
+    const register = (value: string, disabled: () => boolean) => {
+      const entry = { value, disabled };
+      items.push(entry);
+      return () => {
+        const idx = items.indexOf(entry);
+        if (idx >= 0) items.splice(idx, 1);
+      };
+    };
+    const step = (delta: number, event?: UiEvent) => {
+      const enabled = items.filter((item) => !item.disabled());
+      if (enabled.length === 0) return false;
+      const current = ctx.store.peek().value;
+      const idx = enabled.findIndex((item) => item.value === current);
+      const next = enabled[((idx < 0 ? 0 : idx) + delta + enabled.length) % enabled.length];
+      if (!next || next.value === current) return false;
+      return change("value", next.value, { reason: "tab-cycle", event });
+    };
     return {
       nav: createSpatialNav({ oneStop: true }),
       group: createValueGroup({
@@ -42,6 +61,8 @@ export const TabsPrimitive = definePrimitive({
         followFocus: () => true,
         states: ["selected"],
       }),
+      register,
+      step,
       select: (value: string) => change("value", value, { reason: "imperative" }),
     };
   },
@@ -55,8 +76,18 @@ export const TabsPrimitive = definePrimitive({
         `${s.orientation === "vertical" ? "flex-col items-stretch" : "flex-row flex-nowrap items-stretch"} @Layout.text`,
       attrs: (s) => ({ "data-orientation": s.orientation, "data-variant": s.variant }),
       use: (api) => [api.nav.region],
+      on: {
+        action: {
+          tabPrev: (e, c) => {
+            if (c.api.step(-1, e)) return false;
+          },
+          tabNext: (e, c) => {
+            if (c.api.step(1, e)) return false;
+          },
+        },
+      },
     }),
-    item: slot<{ value: string }>({
+    item: slot<{ value: string; disabled?: boolean | undefined }>({
       role: "tab",
       focus: "roving",
       variant: (s) => (s.variant === "underline" ? undefined : s.variant),
@@ -64,6 +95,7 @@ export const TabsPrimitive = definePrimitive({
       class: "@Layout.content whitespace-nowrap focus-visible:@Focus.ring relative group/tab min-h-control py-xs transition duration-instant active:scale-press",
       attrs: () => ({ haptic: "tick" }),
       use: (api) => [api.group.item],
+      bind: (_node, part) => part.api.register(part.key, () => Boolean(part.props.disabled)),
     }),
     mark: slot<{ value: string }>({
       class: (s) =>
@@ -85,6 +117,8 @@ export interface TabsProps extends TabsOptions, HostProps {
   label?: string | undefined;
   /** Wrap horizontal tabs in a smooth single-row `<Scroll>` strip (default true for horizontal). */
   scrollable?: boolean | undefined;
+  /** Show flanking `LB` / `RB` (`tabPrev` / `tabNext`) bumper caps on horizontal strips. */
+  bumpers?: boolean | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
   /** Its `Tab`s; a game shows the selected tab's content beside it, or in `TabsPrimitive.Panel`s. */
@@ -93,21 +127,52 @@ export interface TabsProps extends TabsOptions, HostProps {
 
 /**
  * The tab list around `Tab`s (`Tabs`): single-row scrollable strip on horizontal
- * (never wraps into broken 2-row floating underlines!), plus `pills`, `enclosed`,
+ * (never wraps into broken 2-row floating underlines!), native `tabPrev`/`tabNext`
+ * shoulder-bumper cycling, optional bumper keycaps, plus `pills`, `enclosed`,
  * and `vertical` support.
  */
 export function Tabs(props: TabsProps): UiChild {
   const isScrollable = () => (props.orientation ?? "horizontal") === "horizontal" && props.scrollable !== false;
+  const showBumpers = () => props.bumpers === true && (props.orientation ?? "horizontal") === "horizontal";
+  let apiRef: { step: (delta: number, event?: UiEvent) => boolean } | undefined;
+  const controller = {
+    connect(api: { step: (delta: number, event?: UiEvent) => boolean } | undefined) {
+      apiRef = api;
+    },
+  };
+  const strip = (stripClass?: string) => (
+    <Show
+      when={isScrollable()}
+      fallback={<TabsPrimitive.Root {...props} controller={controller} class={stripClass ?? props.class} />}
+    >
+      <Scroll scrollbar={false} class={`grow-0 max-w-full mask-scroll-x ${stripClass ?? props.class ?? ""}`} contentClass="flex-row items-stretch py-xxs">
+        <TabsPrimitive.Root {...props} controller={controller} class="w-fit min-w-full" />
+      </Scroll>
+    </Show>
+  );
   // The strip is content-tall (`grow-0`), not a viewport that grows into a
   // column's free height: its document stretches the tray to its height.
   return (
-    <Show
-      when={isScrollable()}
-      fallback={<TabsPrimitive.Root {...props} />}
-    >
-      <Scroll scrollbar={false} class={`grow-0 max-w-full mask-scroll-x ${props.class ?? ""}`} contentClass="flex-row items-stretch py-xxs">
-        <TabsPrimitive.Root {...props} class="w-fit min-w-full" />
-      </Scroll>
+    <Show when={showBumpers()} fallback={strip()}>
+      <View class={`flex-row items-center gap-xs max-w-full ${props.class ?? ""}`}>
+        <View
+          role="button"
+          label="Previous tab"
+          class="@Layout.content rounded-control px-xs py-xxs hover:bg-hover active:scale-press transition duration-instant"
+          onPress={(e) => { apiRef?.step(-1, e); }}
+        >
+          <InputGlyph action="tabPrev" size="sm" />
+        </View>
+        {strip("grow min-w-0")}
+        <View
+          role="button"
+          label="Next tab"
+          class="@Layout.content rounded-control px-xs py-xxs hover:bg-hover active:scale-press transition duration-instant"
+          onPress={(e) => { apiRef?.step(1, e); }}
+        >
+          <InputGlyph action="tabNext" size="sm" />
+        </View>
+      </View>
     </Show>
   );
 }
@@ -116,6 +181,10 @@ export interface TabProps extends HostProps {
   /** Its value, unique in its list. */
   value: string;
   disabled?: boolean | undefined;
+  /** Optional count or short badge pill shown inside the tab (`Tab.count`). */
+  badge?: string | number | undefined;
+  /** Unread/new notification indicator dot. */
+  dot?: boolean | undefined;
   /** What a screen reader calls it when its children have no text that says it (an icon). */
   label?: string | undefined;
   description?: string | undefined;
@@ -134,6 +203,12 @@ export function Tab(props: TabProps): UiChild {
     <TabsPrimitive.Item {...props}>
       <TabsPrimitive.Mark value={props.value} />
       {props.children}
+      <Show when={props.badge !== undefined && props.badge !== ""}>
+        <Text class={packClass("Tab", "count")}>{String(props.badge)}</Text>
+      </Show>
+      <Show when={props.dot}>
+        <View class="size-dot rounded-capsule bg-danger shrink-0" />
+      </Show>
     </TabsPrimitive.Item>
   );
 }
@@ -146,10 +221,20 @@ export const fixtures: Record<string, Partial<TabsProps>> = {
     label: "Sections",
     defaultValue: "heroes",
     children: () => [
-      <Tab value="heroes"><Text>Heroes</Text><Text class={packClass("Tab", "count")}>3</Text></Tab>,
-      <Tab value="gear"><Text>Gear</Text><Text class={packClass("Tab", "count")}>12</Text></Tab>,
+      <Tab value="heroes" badge={3}><Text>Heroes</Text></Tab>,
+      <Tab value="gear" badge={12} dot><Text>Gear</Text></Tab>,
       <Tab value="skills"><Text>Skills</Text></Tab>,
       <Tab value="pets" disabled><Text>Pets</Text></Tab>,
+    ],
+  },
+  bumpers: {
+    label: "Sections",
+    bumpers: true,
+    defaultValue: "gear",
+    children: () => [
+      <Tab value="heroes" badge={3}><Text>Heroes</Text></Tab>,
+      <Tab value="gear" dot><Text>Gear</Text></Tab>,
+      <Tab value="skills"><Text>Skills</Text></Tab>,
     ],
   },
   pills: {

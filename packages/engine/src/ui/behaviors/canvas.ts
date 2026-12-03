@@ -8,7 +8,8 @@ import type { World } from "@origingame/engine";
 import type { UiEvent } from "../types.ts";
 import { apiEvent, type ChangeOptions } from "./change.ts";
 import { definePrimitive, type SlotPiece } from "./primitive.ts";
-import { batch, createMemo, createSignal } from "../signals.ts";
+import { RendererContext } from "../rt.ts";
+import { batch, createEffect, createMemo, createSignal, untrack, useContext } from "../signals.ts";
 
 type Why = ChangeOptions<string>;
 
@@ -19,12 +20,27 @@ export interface ViewportValue {
   zoom: number;
 }
 
+/** Optional content bounds for clamping viewport pan offsets. */
+export interface ViewportBounds {
+  /** Content width in content-space px (origin at 0). */
+  width: number;
+  /** Content height in content-space px (origin at 0). */
+  height: number;
+  /** Optional viewport width override before `onLayout` fires. */
+  viewportWidth?: number | undefined;
+  /** Optional viewport height override before `onLayout` fires. */
+  viewportHeight?: number | undefined;
+  /** Optional overscroll margin in UI px (default 0). */
+  padding?: number | undefined;
+}
+
 /**
  * Pan and zoom over content larger than its box (ui-sdk's
  * `createViewport`): a world map, a skill tree, a crafting graph. A drag
- * pans, the wheel zooms about the transform origin and a pinch about its
- * focal point; arrows pan and `+`/`-` zoom. `center(x, y)` brings a point (a focused node) to the
- * middle. The content's piece writes its transform as classes-free style.
+ * pans with optional inertial coasting, the wheel zooms toward the pointer
+ * coordinates, and a pinch zooms about its focal point; arrows pan and `+`/`-`
+ * zoom around the frame center. `center(x, y)` brings a point (a focused node)
+ * to the middle. The content's piece writes its transform as classes-free style.
  */
 export function createViewport(options: {
   value: () => ViewportValue;
@@ -33,59 +49,172 @@ export function createViewport(options: {
   maxZoom?: (() => number) | undefined;
   /** Px an arrow pans (48). */
   step?: (() => number) | undefined;
-  /** The transform origin in UI input units, for a pinch's focal point. */
+  /** The transform origin in UI input units, for pointer/pinch focal points. */
   origin?: (() => readonly [number, number]) | undefined;
+  /** Optional content bounds to clamp pan within the viewport. */
+  bounds?: (() => ViewportBounds | null | undefined) | undefined;
+  /** World time in seconds for velocity estimation during drags. */
+  now?: (() => number) | undefined;
+  /** Exponential inertial damping rate in 1/s (default 8; 0 disables inertia). */
+  damping?: number | undefined;
 }) {
   const clampZoom = (z: number) => Math.min(options.maxZoom?.() ?? 4, Math.max(options.minZoom?.() ?? 0.25, z));
   const from = createSignal<{ x: number; y: number; at: ViewportValue } | null>(null);
   let pinchStart: { x: number; y: number; at: ViewportValue } | null = null;
+  let lastPointer: { x: number; y: number } | null = null;
+  let frameSize: { width: number; height: number } | null = null;
+  let lastDragPos: { x: number; y: number; t: number } | null = null;
+  let vx = 0;
+  let vy = 0;
+  const damping = () => {
+    const d = options.damping ?? 8;
+    return Number.isFinite(d) && d > 0 ? d : 0;
+  };
+  const stopInertia = () => {
+    vx = 0;
+    vy = 0;
+  };
+  const clampValue = (next: ViewportValue): ViewportValue => {
+    const zoom = clampZoom(next.zoom);
+    const b = options.bounds?.();
+    if (!b || !Number.isFinite(b.width) || !Number.isFinite(b.height)) {
+      return { x: next.x, y: next.y, zoom };
+    }
+    const vw = b.viewportWidth ?? frameSize?.width ?? 0;
+    const vh = b.viewportHeight ?? frameSize?.height ?? 0;
+    if (vw <= 0 || vh <= 0) return { x: next.x, y: next.y, zoom };
+    const pad = b.padding ?? 0;
+    const sw = b.width * zoom;
+    const sh = b.height * zoom;
+    const minX = Math.min(0, vw - sw) - pad;
+    const maxX = Math.max(0, vw - sw) + pad;
+    const minY = Math.min(0, vh - sh) - pad;
+    const maxY = Math.max(0, vh - sh) + pad;
+    return {
+      x: Math.min(maxX, Math.max(minX, next.x)),
+      y: Math.min(maxY, Math.max(minY, next.y)),
+      zoom,
+    };
+  };
+  const commit = (next: ViewportValue, why: Why) => options.setValue(clampValue(next), why);
+  const recordPointer = (e: UiEvent) => {
+    if (e.bounds) {
+      frameSize = { width: e.bounds.width, height: e.bounds.height };
+      lastPointer = { x: e.x - e.bounds.x, y: e.y - e.bounds.y };
+    } else if (options.origin) {
+      const [ox, oy] = options.origin();
+      lastPointer = { x: e.x - ox, y: e.y - oy };
+    } else {
+      lastPointer = { x: e.x, y: e.y };
+    }
+  };
+  const focalPoint = (): readonly [number, number] => {
+    if (lastPointer) return [lastPointer.x, lastPointer.y];
+    if (frameSize) return [frameSize.width / 2, frameSize.height / 2];
+    return [0, 0];
+  };
   const zoomAt = (z: number, px: number, py: number, why: Why) => {
+    stopInertia();
     const v = options.value();
     const zoom = clampZoom(z);
     const k = zoom / v.zoom;
-    return options.setValue({ zoom, x: px - (px - v.x) * k, y: py - (py - v.y) * k }, why);
+    return commit({ zoom, x: px - (px - v.x) * k, y: py - (py - v.y) * k }, why);
+  };
+  const tick = (dt: number) => {
+    const rate = damping();
+    if (rate <= 0 || from() !== null || pinchStart !== null || dt <= 0) return;
+    if (Math.hypot(vx, vy) <= 4) {
+      stopInertia();
+      return;
+    }
+    const v = options.value();
+    const desiredX = v.x + vx * dt;
+    const desiredY = v.y + vy * dt;
+    const clamped = clampValue({ ...v, x: desiredX, y: desiredY });
+    if (Math.abs(clamped.x - desiredX) > 0.5) vx = 0;
+    if (Math.abs(clamped.y - desiredY) > 0.5) vy = 0;
+    const decay = Math.exp(-rate * dt);
+    vx *= decay;
+    vy *= decay;
+    if (Math.hypot(vx, vy) <= 4) stopInertia();
+    if (clamped.x !== v.x || clamped.y !== v.y) {
+      options.setValue(clamped, { reason: "inertia" });
+    }
   };
   const frame: SlotPiece<object, unknown, unknown> = {
     host: () => ({ tabIndex: 0, keys: "ArrowLeft ArrowRight ArrowUp ArrowDown Equal Minus NumpadAdd NumpadSubtract", "data-panning": from() !== null || undefined, class: "overflow-hidden" }),
     on: {
+      layout: (e) => {
+        if (e.bounds) frameSize = { width: e.bounds.width, height: e.bounds.height };
+      },
+      pointerEnter: (e) => {
+        if (e.bounds) recordPointer(e);
+      },
       pointerDown: (e) => {
+        stopInertia();
+        recordPointer(e);
+        const t = options.now?.() ?? 0;
+        lastDragPos = { x: e.x, y: e.y, t };
         from.set({ x: e.x, y: e.y, at: options.value() });
       },
       pointerMove: (e) => {
+        recordPointer(e);
         const start = from();
-        if (start) options.setValue({ ...start.at, x: start.at.x + e.x - start.x, y: start.at.y + e.y - start.y }, { reason: "drag", event: e });
+        if (!start) return;
+        const t = options.now?.() ?? (lastDragPos ? lastDragPos.t + 1 / 60 : 0);
+        if (lastDragPos) {
+          const dt = Math.max(1 / 240, t - lastDragPos.t);
+          const ivx = (e.x - lastDragPos.x) / dt;
+          const ivy = (e.y - lastDragPos.y) / dt;
+          vx = vx * 0.5 + ivx * 0.5;
+          vy = vy * 0.5 + ivy * 0.5;
+        }
+        lastDragPos = { x: e.x, y: e.y, t };
+        commit({ ...start.at, x: start.at.x + e.x - start.x, y: start.at.y + e.y - start.y }, { reason: "drag", event: e });
       },
       pointerUp: () => {
+        if (Math.hypot(vx, vy) <= 24 || damping() <= 0) stopInertia();
+        lastDragPos = null;
         from.set(null);
       },
       wheel: (e) => {
         const v = options.value();
-        zoomAt(v.zoom * Math.exp(-e.y * 0.0015), 0, 0, { reason: "scroll", event: e });
+        const [px, py] = focalPoint();
+        zoomAt(v.zoom * Math.exp(-e.y * 0.0015), px, py, { reason: "scroll", event: e });
         return false;
       },
       pinch: (e) => {
+        stopInertia();
         const [x, y] = options.origin?.() ?? [0, 0];
         if (e.key === "start") {
           from.set(null);
+          lastDragPos = null;
           pinchStart = { at: options.value(), x: e.x - x, y: e.y - y };
         }
         else if (e.key === "move" && pinchStart) {
           const zoom = clampZoom(pinchStart.at.zoom * Number(e.value));
           const k = zoom / pinchStart.at.zoom;
-          options.setValue({ zoom, x: e.x - x - (pinchStart.x - pinchStart.at.x) * k, y: e.y - y - (pinchStart.y - pinchStart.at.y) * k }, { reason: "drag", event: e });
+          commit({ zoom, x: e.x - x - (pinchStart.x - pinchStart.at.x) * k, y: e.y - y - (pinchStart.y - pinchStart.at.y) * k }, { reason: "drag", event: e });
         }
         else pinchStart = null;
         return false;
       },
-      blur: () => { from.set(null); pinchStart = null; },
+      blur: () => {
+        stopInertia();
+        lastDragPos = null;
+        from.set(null);
+        pinchStart = null;
+      },
       key: (e) => {
+        stopInertia();
         const s = options.step?.() ?? 48;
         const v = options.value();
         const pan: Record<string, [number, number]> = { ArrowLeft: [s, 0], ArrowRight: [-s, 0], ArrowUp: [0, s], ArrowDown: [0, -s] };
         const p = pan[e.key];
-        if (p) options.setValue({ ...v, x: v.x + p[0], y: v.y + p[1] }, { reason: "step", event: e });
-        else if (e.key === "Equal" || e.key === "NumpadAdd") zoomAt(v.zoom * 1.25, 0, 0, { reason: "step", event: e });
-        else if (e.key === "Minus" || e.key === "NumpadSubtract") zoomAt(v.zoom / 1.25, 0, 0, { reason: "step", event: e });
+        const [cx, cy] = frameSize ? [frameSize.width / 2, frameSize.height / 2] : [0, 0];
+        if (p) commit({ ...v, x: v.x + p[0], y: v.y + p[1] }, { reason: "step", event: e });
+        else if (e.key === "Equal" || e.key === "NumpadAdd") zoomAt(v.zoom * 1.25, cx, cy, { reason: "step", event: e });
+        else if (e.key === "Minus" || e.key === "NumpadSubtract") zoomAt(v.zoom / 1.25, cx, cy, { reason: "step", event: e });
         else return;
         return false;
       },
@@ -102,14 +231,18 @@ export function createViewport(options: {
     frame,
     content,
     zoomAt,
-    /** Requests absolute pan offsets in UI px, preserving zoom. */
+    /** Advances inertial coasting by `dt` seconds on the deterministic world clock. */
+    tick,
+    /** Requests absolute pan offsets in UI px, preserving zoom (clamped to `bounds` when set). */
     pan(x: number, y: number, why: Why = {}) {
-      return options.setValue({ ...options.value(), x, y }, why);
+      stopInertia();
+      return commit({ ...options.value(), x, y }, why);
     },
     /** Brings content point `x`, `y` to the middle of a `w` × `h` frame. */
     center(x: number, y: number, w: number, h: number, why: Why = {}) {
+      stopInertia();
       const v = options.value();
-      return options.setValue({ ...v, x: w / 2 - x * v.zoom, y: h / 2 - y * v.zoom }, why);
+      return commit({ ...v, x: w / 2 - x * v.zoom, y: h / 2 - y * v.zoom }, why);
     },
   };
 }
@@ -131,6 +264,10 @@ export interface ViewportOptions {
   maxZoom?: number | undefined;
   /** One arrow key's pan in UI px; default 48. */
   panStep?: number | undefined;
+  /** Optional content bounds to clamp pan within the viewport. */
+  bounds?: ViewportBounds | undefined;
+  /** Exponential inertial damping rate in 1/s (default 8; 0 disables inertia). */
+  damping?: number | undefined;
   /** Pointer, keys and agent actions request one viewport. The game passes it back as panX, panY and zoom. No callback makes the viewport read-only, not its children. */
   onViewportChange?: ((event: UiEvent, value: ViewportValue) => void) | undefined;
 }
@@ -140,10 +277,12 @@ const viewportValue = (o: ViewportOptions): ViewportValue => ({ x: o.panX ?? 0, 
 /** A named, focusable group composed with createViewport. Agent pan takes absolute `x y` UI px; zoom takes an absolute scale. Children remain semantic targets even without a viewport callback. */
 export const ViewportPrimitive = definePrimitive({
   name: "Viewport",
-  options: { panX: "number", panY: "number", zoom: "number", minZoom: "number", maxZoom: "number", panStep: "number", origin: "callback", onViewportChange: "callback" },
+  options: { panX: "number", panY: "number", zoom: "number", minZoom: "number", maxZoom: "number", panStep: "number", damping: "number", origin: "callback", onViewportChange: "callback" },
   state: (o: ViewportOptions & { origin?: ((world: World) => readonly [number, number]) | undefined }) => viewportValue(o),
   sync: (o) => viewportValue(o),
   api: (ctx) => {
+    const renderer = useContext(RendererContext);
+    const clock = renderer?.clock;
     const viewport = createViewport({
       value: () => ctx.store(),
       setValue: (value, why) => {
@@ -156,7 +295,16 @@ export const ViewportPrimitive = definePrimitive({
       maxZoom: () => ctx.options().maxZoom ?? 4,
       step: () => ctx.options().panStep ?? 48,
       origin: () => ctx.options().origin?.(ctx.world) ?? [0, 0],
+      bounds: () => ctx.options().bounds,
+      now: clock ? () => { const c = untrack(clock); return c.tick * c.dt; } : undefined,
+      damping: ctx.options().damping,
     });
+    if (clock) {
+      createEffect(() => {
+        const c = clock();
+        untrack(() => viewport.tick(c.dt));
+      });
+    }
     return {
       frame: viewport.frame,
       available: (): ("pan" | "zoom")[] => ctx.options().onViewportChange ? ["pan", "zoom"] : [],

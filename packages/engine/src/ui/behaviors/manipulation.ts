@@ -10,7 +10,8 @@
 import type { UiEvent } from "../types.ts";
 import type { ChangeOptions } from "./change.ts";
 import type { SlotPiece } from "./primitive.ts";
-import { createSignal } from "../signals.ts";
+import { RendererContext } from "../rt.ts";
+import { createSignal, untrack, useContext } from "../signals.ts";
 
 type Why = ChangeOptions<string>;
 
@@ -67,14 +68,19 @@ export interface RangeOptions {
   onCommit?: ((value: number, why: Why) => void) | undefined;
   disabled?: (() => boolean) | undefined;
   vertical?: (() => boolean) | undefined;
+  /** World time in seconds for hold-accelerated arrow/d-pad stepping. */
+  now?: (() => number) | undefined;
+  /** Enable hold-accelerated keyboard/d-pad stepping (default true). */
+  accelerate?: boolean | undefined;
 }
 
 /**
  * A value along a track (ui-sdk's `createMove` on one axis, the slider's
  * logic): a press or drag sets it from where the pointer is on the track,
- * the arrow keys, Page Up and Down, Home and End step it, the d-pad steps
- * it too (og-ui-next sends Left and Right to a focused slider). Its piece
- * goes on the track; `share()` is where the thumb sits, 0 to 1.
+ * the arrow keys, Page Up and Down, Home and End step it with hold acceleration
+ * when repeated continuously, and the d-pad steps it too (og-ui-next sends
+ * Left and Right to a focused slider). Its piece goes on the track; `share()`
+ * is where the thumb sits, 0 to 1.
  */
 export function createRange(options: RangeOptions) {
   const vertical = () => options.vertical?.() ?? false;
@@ -83,6 +89,43 @@ export function createRange(options: RangeOptions) {
     return next !== options.value() && options.setValue(next, why);
   };
   const dragging = createSignal(false);
+  let lastStepKey = "";
+  let lastStepAt = -Infinity;
+  let repeatStreak = 0;
+  const resetStreak = () => {
+    lastStepKey = "";
+    lastStepAt = -Infinity;
+    repeatStreak = 0;
+  };
+  const renderer = useContext(RendererContext);
+  const readNow = () => {
+    if (options.now) return options.now();
+    if (!renderer) return undefined;
+    const c = untrack(renderer.clock);
+    return c.tick * c.dt;
+  };
+  const acceleratedStep = (key: string): number => {
+    const base = options.step();
+    if (options.accelerate === false) return base;
+    const isArrow = key === "ArrowLeft" || key === "ArrowRight" || key === "ArrowUp" || key === "ArrowDown";
+    if (!isArrow) {
+      resetStreak();
+      return base;
+    }
+    const now = readNow();
+    const withinWindow = now === undefined ? true : now - lastStepAt <= 0.35;
+    if (key === lastStepKey && withinWindow) {
+      repeatStreak++;
+    } else {
+      repeatStreak = 1;
+    }
+    lastStepKey = key;
+    if (now !== undefined) lastStepAt = now;
+    const mult = repeatStreak >= 16 ? 10 : repeatStreak >= 10 ? 5 : repeatStreak >= 5 ? 2 : 1;
+    const span = Math.max(base, options.max() - options.min());
+    const maxStep = Math.max(base, span / 4);
+    return Math.min(base * mult, maxStep);
+  };
   const fromPointer = (e: UiEvent) => {
     const [bx, by, bw, bh] = boxOf(e);
     const t = vertical() ? 1 - (e.y - by) / (bh || 1) : (e.x - bx) / (bw || 1);
@@ -104,6 +147,7 @@ export function createRange(options: RangeOptions) {
     on: {
       pointerDown: (e) => {
         if (options.disabled?.()) return;
+        resetStreak();
         dragging.set(true);
         set(fromPointer(e), { reason: "drag", event: e });
       },
@@ -115,10 +159,14 @@ export function createRange(options: RangeOptions) {
         dragging.set(false);
         options.onCommit?.(options.value(), { reason: "drag", event: e });
       },
-      blur: () => dragging.set(false),
+      blur: () => {
+        dragging.set(false);
+        resetStreak();
+      },
       key: (e) => {
         if (options.disabled?.()) return;
-        const v = stepKey(e.key, options.value(), options.min(), options.max(), options.step(), vertical());
+        const effectiveStep = acceleratedStep(e.key);
+        const v = stepKey(e.key, options.value(), options.min(), options.max(), effectiveStep, vertical());
         if (v === undefined) return;
         set(v, { reason: "step", event: e });
         options.onCommit?.(options.value(), { reason: "step", event: e });

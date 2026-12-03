@@ -1,4 +1,5 @@
-import { Icon, Show, Text, definePrimitive, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Show, Text, View, createSignal, definePrimitive, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { InputGlyph } from "./input-glyph";
 
 /** rune-kit's button variants. */
 export type ButtonVariant = "neutral" | "primary" | "danger" | "warning" | "outline" | "contrast" | "ghost" | "ghost-muted" | "ghost-faint" | "menu" | "menu-danger";
@@ -38,8 +39,16 @@ export interface ButtonOptions {
   leadingIcon?: string | undefined;
   /** Optional trailing atlas icon. */
   trailingIcon?: string | undefined;
+  /** Optional input action whose binding glyph is shown inside the button (e.g. `"confirm"`, `"interact"`). */
+  action?: string | undefined;
+  /** Optional resource cost label shown beside the label (e.g. `"50g"`, `"3 MP"`). */
+  cost?: string | undefined;
+  /** Optional short badge tag shown at the trailing edge (e.g. `"NEW"`, `"HOLD"`). */
+  badge?: string | undefined;
   /** Seconds a press or confirm must be held before it presses (hold-to-confirm); `onHold` hears the progress. */
   hold?: number | undefined;
+  /** Optional controlled/preview hold progress (0..1); driven automatically by `onHold` when omitted. */
+  holdProgress?: number | undefined;
   onPress?: ((e: UiEvent) => void) | undefined;
   /** The hold's progress, 0 to 1, in `e.value` ("0" when let go early). */
   onHold?: ((e: UiEvent) => void) | undefined;
@@ -108,17 +117,50 @@ export interface ButtonProps extends ButtonOptions, HostProps {
  */
 export function Button(props: ButtonProps): UiChild {
   const iconClass = () => `${ICON_SIZE[props.size ?? "md"]} @Layout.content`;
+  const liveHold = createSignal(0);
+  const holdShare = () => {
+    const p = props.holdProgress !== undefined ? props.holdProgress : liveHold();
+    return Number.isFinite(p) ? Math.min(1, Math.max(0, p)) : 0;
+  };
+  const hasHold = () => (props.hold ?? 0) > 0 || props.holdProgress !== undefined;
   const handlePress = (e: UiEvent) => {
     if (props.busy) return;
+    liveHold.set(0);
     props.onPress?.(e);
   };
+  const handleHold = (e: UiEvent) => {
+    const p = Math.min(1, Math.max(0, Number(e.value) || 0));
+    liveHold.set(p >= 1 ? 0 : p);
+    props.onHold?.(e);
+  };
+  const handleBlur = (e: UiEvent) => {
+    if (liveHold() > 0) liveHold.set(0);
+    props.onBlur?.(e);
+  };
+  const isPrimaryFill = () => props.variant === "primary" || props.variant === "contrast";
+  const glyphSize = () => (props.size === "lg" ? "md" : "sm");
   return (
     <ButtonPrimitive.Root
       {...props}
+      class={`${hasHold() ? "relative overflow-hidden" : ""} ${props.class ?? ""}`}
       onPress={props.onPress ? handlePress : undefined}
+      onHold={hasHold() || props.onHold ? handleHold : undefined}
+      onBlur={handleBlur}
       data-pressed={props.pressed}
+      data-holding={holdShare() > 0 || undefined}
     >
+      <Show when={hasHold() && holdShare() > 0}>
+        <View
+          class={`absolute inset-y-0 start-0 pointer-events-none ${isPrimaryFill() ? "bg-accent-fg/20" : props.variant === "danger" ? "bg-stage/35" : "bg-accent/25"}`}
+          style={{ width: `${holdShare() * 100}%` }}
+        >
+          <View class={`absolute inset-x-0 bottom-0 h-indicator ${isPrimaryFill() ? "bg-accent-fg/60" : props.variant === "danger" ? "bg-danger-fill-fg/80" : "bg-accent"}`} />
+        </View>
+      </Show>
       <ButtonPrimitive.Spinner />
+      <Show when={props.action && !props.busy}>
+        <InputGlyph action={props.action} size={glyphSize()} />
+      </Show>
       <Show when={props.leadingIcon && !props.busy}>
         <Icon name={props.leadingIcon!} class={iconClass()} />
       </Show>
@@ -127,6 +169,16 @@ export function Button(props: ButtonProps): UiChild {
       ) : (
         props.children
       )}
+      <Show when={props.cost}>
+        <Text class={`@Layout.content px-1.5 py-xxs rounded-control text-xs font-bold tabular-nums whitespace-nowrap ${isPrimaryFill() ? "bg-accent-fg/15" : "bg-pressed text-fg-muted"}`}>
+          {props.cost}
+        </Text>
+      </Show>
+      <Show when={props.badge}>
+        <Text class={`@Layout.content px-1.5 py-xxs rounded-capsule text-2xs font-bold uppercase tracking-wider leading-tight whitespace-nowrap ${isPrimaryFill() ? "bg-accent-fg/20 text-accent-fill-fg" : "bg-accent text-accent-fg"}`}>
+          {props.badge}
+        </Text>
+      </Show>
       <Show when={props.trailingIcon}>
         <Icon name={props.trailingIcon!} class={iconClass()} />
       </Show>
@@ -143,6 +195,9 @@ export const fixtures: Record<string, Partial<ButtonProps>> = {
   default: { onPress: press, children: () => <Text>Continue</Text> },
   primary: { variant: "primary", onPress: press, children: () => <Text>Start</Text> },
   danger: { variant: "danger", onPress: press, children: () => <Text>Delete save</Text> },
+  hold: { variant: "danger", hold: 1.2, holdProgress: 0.62, onPress: press, children: () => <Text>Hold to dismantle</Text> },
+  action: { variant: "primary", action: "confirm", cost: "120g", onPress: press, children: () => <Text>Upgrade</Text> },
+  badge: { variant: "neutral", badge: "NEW", onPress: press, children: () => <Text>Loadout</Text> },
   warning: { variant: "warning", onPress: press, children: () => <Text>Spend 50</Text> },
   contrast: { variant: "contrast", onPress: press, children: () => <Text>Sign in</Text> },
   outline: { variant: "outline", onPress: press, children: () => <Text>Cancel</Text> },

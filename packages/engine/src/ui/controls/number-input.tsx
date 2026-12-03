@@ -1,4 +1,5 @@
-import { Text, createChange, createEffect, createRepeat, createSignal, definePrimitive, stepKey, untrack, useClock, type ChangeDetails, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Show, Text, View, createChange, createEffect, createRepeat, createSignal, definePrimitive, snap, stepKey, untrack, useClock, type ChangeDetails, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Button } from "./button";
 
 export interface NumberInputOptions {
   /** The number. Given, the game owns it: a step, key, or typed commit reports the next one with `onValueChange`. Left out, the input keeps its own, from `defaultValue`. */
@@ -135,25 +136,79 @@ export interface NumberInputProps extends NumberInputOptions {
   id?: string | undefined;
   /** What a screen reader calls it ("Quantity"). */
   label?: string | undefined;
+  /** Show compact `Min` / `Half` / `Max` quick-jump buttons for RPG crafting and shop stack selection. */
+  quick?: boolean | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
 }
 
 /**
  * A number stepped up and down or typed directly via `<Input inputMode="decimal">`
- * with Enter/blur clamping and repeating stepper buttons.
+ * with Enter/blur clamping, repeating stepper buttons, and optional `Min`/`Half`/`Max`
+ * quick-jump controls (`quick`).
  */
 export function NumberInput(props: NumberInputProps): UiChild {
   const inst = NumberInputPrimitive.use(() => props);
-  return inst.part("root", {
-    id: props.id,
-    class: props.class,
-    children: [
-      inst.part("decrement", { children: <Text>−</Text> }),
-      inst.part("field", { label: props.label }),
-      inst.part("increment", { children: <Text>+</Text> }),
-    ],
-  });
+  const hasMin = () => Number.isFinite(inst.api.lo());
+  const hasMax = () => Number.isFinite(inst.api.hi());
+  const halfValue = () => {
+    const lo = inst.api.lo();
+    const hi = inst.api.hi();
+    return snap(lo + (hi - lo) / 2, lo, hi, inst.api.step());
+  };
+  const showQuick = () => props.quick === true && (hasMin() || hasMax());
+  const stepper = (rootClass?: string) =>
+    inst.part("root", {
+      id: props.id,
+      class: rootClass ?? props.class,
+      children: [
+        inst.part("decrement", { children: <Text>−</Text> }),
+        inst.part("field", { label: props.label }),
+        inst.part("increment", { children: <Text>+</Text> }),
+      ],
+    });
+  return (
+    <Show when={showQuick()} fallback={stepper()}>
+      <View class={`flex-col gap-xs @Layout.content ${props.class ?? ""}`}>
+        {stepper("")}
+        <View class="flex-row items-center gap-xs">
+          <Show when={hasMin()}>
+            <Button
+              size="sm"
+              variant="ghost-muted"
+              class="grow px-sm text-xs"
+              disabled={inst.state().disabled || inst.state().value <= inst.api.lo()}
+              onPress={(e) => inst.api.set(inst.api.lo(), { reason: "quick", event: e })}
+            >
+              Min
+            </Button>
+          </Show>
+          <Show when={hasMin() && hasMax()}>
+            <Button
+              size="sm"
+              variant="ghost-muted"
+              class="grow px-sm text-xs"
+              disabled={inst.state().disabled || inst.state().value === halfValue()}
+              onPress={(e) => inst.api.set(halfValue(), { reason: "quick", event: e })}
+            >
+              Half
+            </Button>
+          </Show>
+          <Show when={hasMax()}>
+            <Button
+              size="sm"
+              variant="ghost-muted"
+              class="grow px-sm text-xs"
+              disabled={inst.state().disabled || inst.state().value >= inst.api.hi()}
+              onPress={(e) => inst.api.set(inst.api.hi(), { reason: "quick", event: e })}
+            >
+              Max
+            </Button>
+          </Show>
+        </View>
+      </View>
+    </Show>
+  );
 }
 
 const change = () => {};
@@ -163,6 +218,7 @@ export const ground = "panel";
 
 export const fixtures: Record<string, Partial<NumberInputProps>> = {
   default: { value: 3, min: 1, max: 99, label: "Quantity", onValueChange: change },
+  quick: { value: 12, min: 1, max: 99, quick: true, label: "Craft quantity", onValueChange: change },
   "at min": { value: 1, min: 1, max: 99, label: "Quantity", onValueChange: change },
   disabled: { value: 12, label: "Quantity", disabled: true, onValueChange: change },
 };

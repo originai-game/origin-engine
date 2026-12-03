@@ -1,5 +1,4 @@
 import { For, Icon, Show, Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
-import { Button } from "./button";
 import { Tooltip } from "./tooltip";
 
 export type RichTone = "fg" | "muted" | "accent" | "success" | "warn" | "danger" | "info" | "gold" | "common" | "uncommon" | "rare" | "epic" | "legendary" | "mythic";
@@ -46,77 +45,101 @@ const TONE: Record<RichTone, string> = {
   mythic: "text-mythic",
 };
 
+const NO_SPACE_BEFORE = /^[\s.,;:!?)\]\}”’'…%°。，、；：！？）】》]/;
+const NO_SPACE_AFTER = /[\s(\[\{“‘/—–-]$/;
+
+function spanWords(span: RichSpan): string {
+  return span.text ?? (span.keyword ?? "");
+}
+
+function needsSeparator(spans: ReadonlyArray<RichSpan>, index: number): boolean {
+  if (index <= 0) return false;
+  const prev = spans[index - 1]!;
+  const curr = spans[index]!;
+  const prevText = spanWords(prev);
+  const currText = spanWords(curr);
+  if (currText && !curr.icon && NO_SPACE_BEFORE.test(currText)) return false;
+  if (prevText && NO_SPACE_AFTER.test(prevText)) return false;
+  return Boolean(prevText || prev.icon) && Boolean(currText || curr.icon);
+}
+
 /**
  * Structured inline text for tooltips, card rules and item descriptions:
- * runs of words in a tone, bold or italic, inline icons, and keywords that
- * take focus and show their gloss in a tooltip (`RichText.keyword`,
- * `RichText.gloss`). The runs wrap as one paragraph. It decides nothing:
- * the game writes the runs.
+ * rendered as a single Parley `<Text>` paragraph with nested `<Text>` spans,
+ * inline `<Icon>` boxes, and inline `<Tooltip>` keyword pills (backed by
+ * `para.rs` inline `Kind::Box` support) so multi-word runs wrap naturally
+ * and punctuation never detaches with a flex gap.
  */
 export function RichText(props: RichTextProps) {
-  return (
-    <View class={`flex-row flex-wrap items-baseline gap-x-1 gap-y-0.5 @Layout.text ${props.class ?? ""}`}>
-      <For each={props.spans}>
-        {(s) => (
-          <Show
-            when={s().keyword}
-            fallback={
-              <View class="flex-row items-baseline gap-0.5 @Layout.text">
-                <Show when={s().icon}>
-                  <Icon class={`size-icon-sm self-center ${TONE[s().tone ?? "fg"]}`} name={s().icon ?? ""} />
-                </Show>
-                <Show when={s().text}>
-                  <Text class={`${TONE[s().tone ?? "fg"]} ${s().bold ? "font-bold" : ""} ${s().italic ? "italic" : ""}`}>{s().text}</Text>
-                </Show>
-              </View>
-            }
-          >
-            <Show
-              when={s().gloss}
-              fallback={
-                <Button
-                  variant="ghost"
-                  class={`group/kw relative items-baseline gap-0.5 px-0 min-h-0 ${packClass("RichText", "keyword")}`}
-                  label={s().keyword}
-                  onFocus={(e) => props.onKeyword?.(e, s().keyword ?? "")}
-                  onPress={(e) => props.onKeyword?.(e, s().keyword ?? "")}
-                >
-                  <Show when={s().icon}>
-                    <Icon class={`size-icon-sm self-center ${TONE[s().tone ?? "accent"]}`} name={s().icon ?? ""} />
-                  </Show>
-                  <Text class={`${TONE[s().tone ?? "accent"]} ${s().bold === false ? "" : "font-semibold"}`}>{s().text || s().keyword}</Text>
-                </Button>
-              }
-            >
-              <Tooltip
-                placement="top"
-                delay={0.2}
-                content={() => (
-                  <View class={`flex-col gap-xxs ${packClass("RichText", "gloss")}`}>
-                    <Text class="font-bold">{s().keyword}</Text>
-                    <Text class="text-fg-muted">{s().gloss}</Text>
-                  </View>
-                )}
-              >
-                <Button
-                  variant="ghost"
-                  class={`group/kw relative items-baseline gap-0.5 px-0 min-h-0 ${packClass("RichText", "keyword")}`}
-                  label={s().keyword}
-                  description={s().gloss}
-                  onFocus={(e) => props.onKeyword?.(e, s().keyword ?? "")}
-                  onPress={(e) => props.onKeyword?.(e, s().keyword ?? "")}
-                >
-                  <Show when={s().icon}>
-                    <Icon class={`size-icon-sm self-center ${TONE[s().tone ?? "accent"]}`} name={s().icon ?? ""} />
-                  </Show>
-                  <Text class={`${TONE[s().tone ?? "accent"]} ${s().bold === false ? "" : "font-semibold"}`}>{s().text || s().keyword}</Text>
-                </Button>
-              </Tooltip>
-            </Show>
-          </Show>
-        )}
-      </For>
+  const keywordChip = (span: () => RichSpan, tone: () => string) => (
+    <View
+      role="button"
+      tabIndex={0}
+      label={span().keyword}
+      description={span().gloss}
+      class={`flex-row items-center gap-0.5 px-xxs ${packClass("RichText", "keyword")}`}
+      onFocus={(e) => props.onKeyword?.(e, span().keyword ?? "")}
+      onPress={(e) => props.onKeyword?.(e, span().keyword ?? "")}
+    >
+      <Show when={span().icon}>
+        <Icon class={`size-icon-xs shrink-0 ${tone()}`} name={span().icon ?? ""} />
+      </Show>
+      <Text class={`whitespace-nowrap ${tone()} ${span().bold === false ? "" : "font-semibold"}`}>
+        {span().text || span().keyword}
+      </Text>
     </View>
+  );
+
+  return (
+    <Text class={`@Layout.text leading-normal ${props.class ?? ""}`}>
+      <For each={props.spans}>
+        {(s, idx) => {
+          const sep = () => (needsSeparator(props.spans, idx()) ? " " : "");
+          const words = () => spanWords(s());
+          const tone = () => TONE[s().tone ?? (s().keyword ? "accent" : "fg")];
+          return (
+            <>
+              {sep()}
+              <Show
+                when={s().keyword}
+                fallback={
+                  <>
+                    <Show when={s().icon}>
+                      <Icon class={`size-icon-xs ${tone()}`} name={s().icon ?? ""} />
+                      {words() ? "\u00A0" : ""}
+                    </Show>
+                    <Show when={s().text}>
+                      <Text class={`${tone()} ${s().bold ? "font-bold" : ""} ${s().italic ? "italic" : ""}`}>
+                        {s().text}
+                      </Text>
+                    </Show>
+                  </>
+                }
+              >
+                <Show
+                  when={s().gloss}
+                  fallback={keywordChip(s, tone)}
+                >
+                  <Tooltip
+                    placement="top"
+                    delay={0.2}
+                    interactive
+                    content={() => (
+                      <View class={`flex-col gap-xxs ${packClass("RichText", "gloss")}`}>
+                        <Text class="font-bold">{s().keyword}</Text>
+                        <Text class="text-fg-muted">{s().gloss}</Text>
+                      </View>
+                    )}
+                  >
+                    {keywordChip(s, tone)}
+                  </Tooltip>
+                </Show>
+              </Show>
+            </>
+          );
+        }}
+      </For>
+    </Text>
   );
 }
 
@@ -130,6 +153,17 @@ export const fixtures: Record<string, Partial<RichTextProps>> = {
       { text: "damage and apply" },
       { keyword: "Burn", icon: "flame", tone: "warn", gloss: "Takes 4 damage each second for 3 seconds." },
       { text: "." },
+    ],
+  },
+  wrapping: {
+    class: "max-w-xs",
+    spans: [
+      { text: "Gain" },
+      { text: "8", bold: true, tone: "info" },
+      { keyword: "Block", icon: "shield", tone: "info", gloss: "Prevents incoming damage until your next turn." },
+      { text: ", draw 2 cards, and trigger" },
+      { keyword: "Overcharge", icon: "bolt", tone: "gold", gloss: "Next skill deals 50% bonus damage." },
+      { text: "!" },
     ],
   },
   rarity: { spans: [{ text: "Drops a" }, { text: "Legendary", tone: "legendary", bold: true }, { text: "relic." }] },

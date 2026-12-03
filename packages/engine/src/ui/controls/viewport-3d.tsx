@@ -1,0 +1,263 @@
+import type { Texture } from "@origingame/engine";
+import { Icon, Image, Show, Text, View, createEffect, createSignal, untrack, useClock, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { IconButton } from "./icon-button";
+import { InputGlyph } from "./input-glyph";
+
+export interface Viewport3DOrbitState {
+  yaw: number;
+  pitch: number;
+  zoom: number;
+  deltaYaw: number;
+  deltaPitch: number;
+}
+
+export interface Viewport3DProps {
+  /** Render-target texture from `og.render.renderTarget` (`0` or omitted renders a studio pedestal placeholder). */
+  texture?: Texture | 0 | undefined;
+  /** Controlled horizontal orbit angle in degrees (uncontrolled internal state when omitted). */
+  yaw?: number | undefined;
+  /** Controlled vertical pitch angle in degrees (default `12`). */
+  pitch?: number | undefined;
+  /** Controlled zoom factor (default `1`). */
+  zoom?: number | undefined;
+  /** Pitch clamp bounds in degrees (default `-35` to `55`). */
+  minPitch?: number | undefined;
+  maxPitch?: number | undefined;
+  /** Zoom clamp bounds (default `0.6` to `2.2`). */
+  minZoom?: number | undefined;
+  maxZoom?: number | undefined;
+  /** Pointer drag sensitivity in degrees per CSS px (default `0.45`). */
+  sensitivity?: number | undefined;
+  /** Optional idle turntable spin speed in degrees/sec on the deterministic world clock (pauses while dragging). */
+  autoRotate?: number | undefined;
+  /** Fires whenever pointer drag, keyboard arrows, pinch, wheel, or autoRotate updates the orbit. */
+  onOrbit?: ((state: Viewport3DOrbitState, event?: UiEvent) => void) | undefined;
+  /** Fires when wheel or pinch changes zoom. */
+  onZoom?: ((zoom: number, event?: UiEvent) => void) | undefined;
+  /** Fires when the reset camera button or `R` key resets the turntable. */
+  onReset?: ((event?: UiEvent) => void) | undefined;
+  /** Draw a studio vignette & floor pedestal halo around the stage (default `true`). */
+  vignette?: boolean | undefined;
+  /** Bottom turntable hint label (`false` hides the hint pill; default `"Drag to rotate"`). */
+  hint?: string | false | undefined;
+  /** Optional input action glyph shown beside the turntable hint (e.g. `"rotate"`). */
+  rotateAction?: string | undefined;
+  /** Placeholder atlas icon shown on the pedestal when `texture` is `0`/omitted (default `"person"`). */
+  placeholderIcon?: string | undefined;
+  /** Optional caption shown beneath the placeholder icon when no texture is bound. */
+  placeholderLabel?: string | undefined;
+  /** Optional foreground HUD overlay (character nameplate, skin selector, rarity badge). */
+  overlay?: UiChild | (() => UiChild) | undefined;
+  /** Accessible label for the turntable viewport. */
+  label?: string | undefined;
+  class?: string | undefined;
+}
+
+const wrapYaw = (deg: number) => ((deg % 360) + 360) % 360;
+
+/**
+ * Drop-in 3D turntable preview control displaying an `og.render.renderTarget`
+ * `Texture` with pointer drag orbit, wheel/pinch zoom, keyboard/gamepad rotation,
+ * studio vignette framing, and turntable affordance hints.
+ */
+export function Viewport3D(props: Viewport3DProps): UiChild {
+  const clock = useClock();
+  const internalYaw = createSignal(props.yaw ?? 0);
+  const internalPitch = createSignal(props.pitch ?? 12);
+  const internalZoom = createSignal(props.zoom ?? 1);
+  const dragging = createSignal(false);
+
+  let lastDrag: { x: number; y: number } | null = null;
+  let pinchStartZoom: number | null = null;
+
+  const minPitch = () => props.minPitch ?? -35;
+  const maxPitch = () => props.maxPitch ?? 55;
+  const minZoom = () => props.minZoom ?? 0.6;
+  const maxZoom = () => props.maxZoom ?? 2.2;
+  const sensitivity = () => props.sensitivity ?? 0.45;
+
+  const currentYaw = () => (props.yaw !== undefined ? props.yaw : internalYaw());
+  const currentPitch = () => (props.pitch !== undefined ? props.pitch : internalPitch());
+  const currentZoom = () => (props.zoom !== undefined ? props.zoom : internalZoom());
+
+  const clampPitch = (p: number) => Math.min(maxPitch(), Math.max(minPitch(), p));
+  const clampZoom = (z: number) => Math.min(maxZoom(), Math.max(minZoom(), z));
+
+  const applyOrbit = (dYaw: number, dPitch: number, nextZoom?: number, event?: UiEvent) => {
+    const yaw = wrapYaw(untrack(currentYaw) + dYaw);
+    const pitch = clampPitch(untrack(currentPitch) + dPitch);
+    const zoom = nextZoom !== undefined ? clampZoom(nextZoom) : untrack(currentZoom);
+    if (props.yaw === undefined) internalYaw.set(yaw);
+    if (props.pitch === undefined) internalPitch.set(pitch);
+    if (nextZoom !== undefined && props.zoom === undefined) internalZoom.set(zoom);
+    if (nextZoom !== undefined) props.onZoom?.(zoom, event);
+    props.onOrbit?.({ yaw, pitch, zoom, deltaYaw: dYaw, deltaPitch: dPitch }, event);
+  };
+
+  const resetView = (e?: UiEvent) => {
+    const yaw = 0;
+    const pitch = 12;
+    const zoom = 1;
+    if (props.yaw === undefined) internalYaw.set(yaw);
+    if (props.pitch === undefined) internalPitch.set(pitch);
+    if (props.zoom === undefined) internalZoom.set(zoom);
+    props.onReset?.(e);
+    props.onOrbit?.({ yaw, pitch, zoom, deltaYaw: 0, deltaPitch: 0 }, e);
+  };
+
+  createEffect(() => {
+    const c = clock();
+    const speed = props.autoRotate ?? 0;
+    if (!speed || !Number.isFinite(speed) || untrack(dragging) || c.dt <= 0) return;
+    untrack(() => applyOrbit(speed * c.dt, 0));
+  });
+
+  const isDirty = () =>
+    Math.abs(currentYaw()) > 1 || Math.abs(currentPitch() - 12) > 1 || Math.abs(currentZoom() - 1) > 0.02;
+  const renderOverlay = () => (typeof props.overlay === "function" ? props.overlay() : props.overlay);
+  const showHint = () => props.hint !== false;
+  const hintLabel = () => (typeof props.hint === "string" ? props.hint : "Drag to rotate");
+
+  return (
+    <View
+      role="group"
+      label={props.label ?? "3D model turntable"}
+      tabIndex={0}
+      keys="ArrowLeft ArrowRight ArrowUp ArrowDown Equal Minus NumpadAdd NumpadSubtract KeyR"
+      data-dragging={dragging() || undefined}
+      class={`relative overflow-hidden rounded-panel bg-stage inset-ring-hairline inset-ring-stage-border focus-visible:@Focus.ring select-none ${props.class ?? "w-pane-sm h-6xl"}`}
+      onPointerDown={(e) => {
+        dragging.set(true);
+        lastDrag = { x: e.x, y: e.y };
+      }}
+      onPointerMove={(e) => {
+        if (!dragging() || !lastDrag) return;
+        const dx = e.x - lastDrag.x;
+        const dy = e.y - lastDrag.y;
+        lastDrag = { x: e.x, y: e.y };
+        applyOrbit(dx * sensitivity(), -dy * sensitivity() * 0.7, undefined, e);
+      }}
+      onPointerUp={() => {
+        dragging.set(false);
+        lastDrag = null;
+      }}
+      onBlur={() => {
+        dragging.set(false);
+        lastDrag = null;
+        pinchStartZoom = null;
+      }}
+      onWheel={(e) => {
+        const next = clampZoom(currentZoom() * Math.exp(-e.y * 0.0012));
+        applyOrbit(0, 0, next, e);
+      }}
+      onPinch={(e) => {
+        if (e.key === "start") {
+          dragging.set(false);
+          lastDrag = null;
+          pinchStartZoom = currentZoom();
+        } else if (e.key === "move" && pinchStartZoom !== null) {
+          const scale = Number(e.value);
+          if (Number.isFinite(scale) && scale > 0) {
+            applyOrbit(0, 0, clampZoom(pinchStartZoom * scale), e);
+          }
+        } else {
+          pinchStartZoom = null;
+        }
+      }}
+      onKey={(e) => {
+        if (e.key === "ArrowLeft") applyOrbit(-12, 0, undefined, e);
+        else if (e.key === "ArrowRight") applyOrbit(12, 0, undefined, e);
+        else if (e.key === "ArrowUp") applyOrbit(0, 8, undefined, e);
+        else if (e.key === "ArrowDown") applyOrbit(0, -8, undefined, e);
+        else if (e.key === "Equal" || e.key === "NumpadAdd") applyOrbit(0, 0, currentZoom() * 1.15, e);
+        else if (e.key === "Minus" || e.key === "NumpadSubtract") applyOrbit(0, 0, currentZoom() / 1.15, e);
+        else if (e.key === "KeyR") resetView(e);
+      }}
+      onAction={{
+        rotate: (e) => applyOrbit(24, 0, undefined, e),
+      }}
+    >
+      <Show
+        when={props.texture && props.texture !== 0}
+        fallback={
+          <View class="absolute inset-0 flex-col items-center justify-center gap-sm pointer-events-none">
+            <View class="relative flex items-center justify-center size-xxl rounded-capsule bg-stage-raised/70 inset-ring-hairline inset-ring-stage-border shadow-float">
+              <Icon name={props.placeholderIcon ?? "person"} class="size-icon-display text-stage-fg/80" />
+            </View>
+            <View class="w-3xl h-meter-lg rounded-capsule bg-accent/20 inset-ring-hairline inset-ring-accent/40" />
+            <Show when={props.placeholderLabel}>
+              <Text class="text-xs font-semibold tracking-wider uppercase text-stage-muted">
+                {props.placeholderLabel}
+              </Text>
+            </Show>
+          </View>
+        }
+      >
+        <Image src={props.texture} class="absolute inset-0 size-full pointer-events-none" />
+      </Show>
+
+      <Show when={props.vignette !== false}>
+        <View class="absolute inset-x-0 top-0 h-xl bg-linear-to-b from-stage/75 to-transparent pointer-events-none" />
+        <View class="absolute inset-x-0 bottom-0 h-xxl bg-linear-to-t from-stage/85 to-transparent pointer-events-none" />
+      </Show>
+
+      <Show when={isDirty()}>
+        <View class="absolute top-sm end-sm">
+          <IconButton
+            variant="ghost-muted"
+            size="sm"
+            icon="refresh"
+            label="Reset camera"
+            onPress={(e) => resetView(e)}
+          />
+        </View>
+      </Show>
+
+      <Show when={props.overlay !== undefined}>
+        <View class="absolute inset-0 pointer-events-none p-md flex-col justify-between">
+          {renderOverlay()}
+        </View>
+      </Show>
+
+      <Show when={showHint()}>
+        <View class="absolute bottom-sm start-1/2 -translate-x-1/2 flex-row items-center gap-xs px-sm py-xxs rounded-capsule bg-stage/85 border border-stage-border text-stage-fg pointer-events-none">
+          <Show when={props.rotateAction} fallback={<Icon name="refresh" class="size-icon-xs text-stage-muted" />}>
+            <InputGlyph action={props.rotateAction} size="sm" />
+          </Show>
+          <Text class="text-2xs font-semibold uppercase tracking-wider text-stage-fg whitespace-nowrap">
+            {hintLabel()}
+          </Text>
+          <Text class="text-2xs font-bold tabular-nums text-stage-fg whitespace-nowrap">
+            {`${Math.round(currentYaw())}°`}
+          </Text>
+        </View>
+      </Show>
+    </View>
+  );
+}
+
+/** The gallery mounts it inside a panel, where a game puts it. */
+export const ground = "panel";
+
+export const fixtures: Record<string, Partial<Viewport3DProps>> = {
+  default: {
+    placeholderIcon: "person",
+    placeholderLabel: "Valkyrie Armor",
+    class: "w-pane-sm h-6xl",
+  },
+  inspected: {
+    yaw: 45,
+    pitch: 18,
+    zoom: 1.25,
+    rotateAction: "rotate",
+    placeholderIcon: "sword",
+    placeholderLabel: "Sunfire Greatsword",
+    overlay: () => (
+      <View class="flex-col gap-xxs">
+        <Text class="text-2xs font-bold uppercase tracking-wider text-legendary">Mythic Weapon</Text>
+        <Text class="font-display text-lg font-bold text-stage-fg">Sunfire Greatsword</Text>
+      </View>
+    ),
+    class: "w-pane-sm h-6xl",
+  },
+};

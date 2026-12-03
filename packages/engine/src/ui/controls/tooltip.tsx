@@ -13,19 +13,24 @@ export interface TooltipOptions {
   closeDelay?: number | undefined;
   /** Render a directional arrow/beak via `Tooltip.arrow` (default true). */
   arrow?: boolean | undefined;
+  /** Keep pointer events active inside the bubble so nested keyword links, buttons, or scrolling work. */
+  interactive?: boolean | undefined;
+  /** Pin the tooltip open for inspection (implies interactive; dismissed via Escape or outside press). */
+  pinned?: boolean | undefined;
   onOpenChange?: ((open: boolean, details: ChangeDetails) => void) | undefined;
 }
 
 /**
  * The tooltip's primitive on `<Portal layer="tooltip">` + `createPopup`:
  * supports hover delay/closeDelay on the deterministic world clock, auto-flip
- * across placements, Escape dismissal, rich TSX content, and an arrow slot.
+ * across placements, Escape dismissal, interactive/pinned inspection,
+ * side-by-side comparison cards, rich TSX content, and an arrow slot.
  */
 export const TooltipPrimitive = definePrimitive({
   name: "Tooltip",
-  options: { placement: "string", open: "boolean", defaultOpen: "boolean", delay: "number", closeDelay: "number", arrow: "boolean", onOpenChange: "callback" },
-  state: (o: TooltipOptions) => ({ open: o.open ?? o.defaultOpen ?? false }),
-  sync: (o) => (o.open === undefined ? {} : { open: o.open === true }),
+  options: { placement: "string", open: "boolean", defaultOpen: "boolean", delay: "number", closeDelay: "number", arrow: "boolean", interactive: "boolean", pinned: "boolean", onOpenChange: "callback" },
+  state: (o: TooltipOptions) => ({ open: o.pinned === true || (o.open ?? o.defaultOpen ?? false) }),
+  sync: (o) => (o.pinned === true ? { open: true } : o.open === undefined ? {} : { open: o.open === true }),
   api: (ctx) => {
     const change = createChange(ctx);
     const clock = useClock();
@@ -33,17 +38,22 @@ export const TooltipPrimitive = definePrimitive({
     const popup = createPopup({
       id: ctx.id,
       open: () => ctx.store().open,
-      setOpen: (open, why) => change("open", open, why),
+      setOpen: (open, why) => {
+        if (!open && ctx.options().pinned === true && (why.reason === "hover" || why.reason === "focus-out")) {
+          return false;
+        }
+        return change("open", open, why);
+      },
       modal: () => false,
       placement: () => ctx.options().placement ?? "top",
       offset: () => 10,
       flip: () => true,
       shift: () => true,
-      dismissOutside: () => false,
+      dismissOutside: () => ctx.options().pinned === true,
       dismissBack: () => true,
       hover: {
         delay: ctx.options().delay ?? 0.4,
-        closeDelay: ctx.options().closeDelay ?? 0.1,
+        closeDelay: ctx.options().closeDelay ?? (ctx.options().interactive ? 0.25 : 0.1),
       },
       now,
     });
@@ -68,6 +78,7 @@ export const TooltipPrimitive = definePrimitive({
         },
       },
     }),
+    outside: slot({ present: (s) => s.open, use: (api) => [api.popup.outside] }),
     bubble: slot({
       role: "tooltip",
       pack: "frame",
@@ -95,6 +106,8 @@ export interface TooltipProps extends TooltipOptions {
   text?: string | undefined;
   /** Rich TSX tooltip content (takes precedence over `text` when provided). */
   content?: UiChild | (() => UiChild) | undefined;
+  /** Optional side-by-side comparison card (e.g. currently equipped item beside the hovered item). */
+  compare?: UiChild | (() => UiChild) | undefined;
   /** A stable id: the probe's `#id`. */
   id?: string | undefined;
   /** Classes after the trigger wrapper's own, on its root. Restyle the bubble through Tooltip.frame. */
@@ -105,17 +118,20 @@ export interface TooltipProps extends TooltipOptions {
 
 /**
  * A floating hint rendered on the `tooltip` portal layer via `createPopup`,
- * supporting hover delays, auto-flip placements, entrance motion, rich TSX
- * content, and a pack-styled arrow (`Tooltip.arrow`).
+ * supporting hover delays, auto-flip placements, interactive/pinned inspection,
+ * dual-card side-by-side `compare` slot, rich TSX content, and a pack-styled arrow.
  */
 export function Tooltip(props: TooltipProps): UiChild {
   const inst = TooltipPrimitive.use(() => props);
+  const isInteractive = () => props.interactive === true || props.pinned === true;
+  const hasCompare = () => props.compare !== undefined;
   const renderContent = () => {
     if (props.content !== undefined) {
       return typeof props.content === "function" ? props.content() : props.content;
     }
     return <Text>{props.text ?? ""}</Text>;
   };
+  const renderCompare = () => (typeof props.compare === "function" ? props.compare() : props.compare);
   return inst.part("root", {
     id: props.id,
     description: props.text,
@@ -125,10 +141,28 @@ export function Tooltip(props: TooltipProps): UiChild {
         props.children,
         <Show when={inst.state().open}>
           <Portal layer="tooltip">
-            {() =>
+            {() => [
+              <Show when={props.pinned === true}>{inst.part("outside")}</Show>,
               inst.part("bubble", {
-                class: "pointer-events-none",
+                class: hasCompare()
+                  ? `${isInteractive() ? "pointer-events-auto" : "pointer-events-none"} max-w-pane-lg flex-row items-start gap-sm bg-transparent bg-none p-0 shadow-none inset-shadow-none inset-ring-0 backdrop-blur-none`
+                  : isInteractive()
+                    ? "pointer-events-auto"
+                    : "pointer-events-none",
+                "data-interactive": isInteractive() || undefined,
+                "data-pinned": props.pinned === true || undefined,
                 get children() {
+                  if (hasCompare()) {
+                    return [
+                      <View class={`relative ${packClass("Tooltip", "frame")}`}>
+                        <Show when={props.arrow !== false}>{inst.part("arrow")}</Show>
+                        {renderContent()}
+                      </View>,
+                      <View class={`relative ${packClass("Tooltip", "frame")}`}>
+                        {renderCompare()}
+                      </View>,
+                    ];
+                  }
                   return [
                     <Show when={props.arrow !== false}>
                       {inst.part("arrow")}
@@ -136,8 +170,8 @@ export function Tooltip(props: TooltipProps): UiChild {
                     renderContent(),
                   ];
                 },
-              })
-            }
+              }),
+            ]}
           </Portal>
         </Show>,
       ];
@@ -165,5 +199,25 @@ export const fixtures: Record<string, Partial<TooltipProps>> = {
       </View>
     ),
     children: () => <Icon name="fire" class={`size-icon-xl ${packClass("Tile", "face")}`} />,
+  },
+  compare: {
+    open: true,
+    pinned: true,
+    placement: "bottom",
+    content: () => (
+      <View class="flex-col gap-xxs">
+        <Text class="text-2xs uppercase tracking-wider text-accent-ink font-bold">Hovered</Text>
+        <Text class="font-bold text-epic">Sunfire Blade</Text>
+        <Text class="text-xs text-success">+18 Attack · +8% Crit</Text>
+      </View>
+    ),
+    compare: () => (
+      <View class="flex-col gap-xxs">
+        <Text class="text-2xs uppercase tracking-wider text-fg-muted font-bold">Equipped</Text>
+        <Text class="font-bold text-rare">Iron Greatsword</Text>
+        <Text class="text-xs text-fg-muted">12 Attack · 0% Crit</Text>
+      </View>
+    ),
+    children: () => <Icon name="sword" class={`size-icon-xl ${packClass("Tile", "face")}`} />,
   },
 };

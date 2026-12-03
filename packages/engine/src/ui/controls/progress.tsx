@@ -1,4 +1,4 @@
-import { View, packClass } from "@origingame/engine/ui";
+import { For, Show, View, createEffect, createSignal, packClass, untrack, useClock } from "@origingame/engine/ui";
 
 export type ProgressSize = "sm" | "md" | "lg";
 
@@ -15,19 +15,89 @@ export interface ProgressProps {
   indeterminate?: boolean | undefined;
   /** Track height step: `"sm"`, `"md"` (default), or `"lg"`. */
   size?: ProgressSize | undefined;
+  /** Show a delayed damage-drain ghost trail behind the fill (lags only on decrease; snaps cleanly on increase/heal). */
+  trail?: boolean | undefined;
+  /** Explicit trail percentage (0..100) for damage preview or static display when `trail` is enabled. */
+  trailValue?: number | undefined;
+  /** Optional segment notch count (e.g. `4` or `5` divides the track with crisp tick notches). */
+  segments?: number | undefined;
+  /** Low-value critical threshold (0..100): pulses urgently with `data-critical` when `0 < value <= critical`. */
+  critical?: number | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
   /** What screen readers say is in progress. */
   label?: string | undefined;
 }
 
+const clampPct = (v: number) => (Number.isFinite(v) ? Math.min(Math.max(v, 0), 100) : 0);
+
 /**
- * A linear progress bar (`Progress`): supports `sm`/`md`/`lg` thickness and a
- * smooth sliding shimmer sweep while `indeterminate`.
+ * A linear progress bar (`Progress`): supports `sm`/`md`/`lg` thickness,
+ * delayed decrease-only damage `trail`, `segments` tick notches, low-value
+ * `critical` pulse state, and a smooth sliding shimmer sweep while `indeterminate`.
  */
 export function Progress(props: ProgressProps) {
   const size = () => props.size ?? "md";
-  const percent = () => (Number.isFinite(props.value) ? Math.min(Math.max(props.value, 0), 100) : 0);
+  const percent = () => clampPct(props.value);
+  const clock = useClock();
+  const initial = untrack(percent);
+  const trailPct = createSignal(initial);
+  let prevTarget = initial;
+  let holdUntil = 0;
+
+  createEffect(() => {
+    const target = percent();
+    const c = untrack(clock);
+    const now = c.tick * c.dt;
+    if (!props.trail || props.indeterminate) {
+      prevTarget = target;
+      trailPct.set(target);
+      return;
+    }
+    if (target >= prevTarget) {
+      // Heal / gain: snap trail immediately so healing never lags.
+      prevTarget = target;
+      trailPct.set(target);
+    } else {
+      // Damage / decrease: hold briefly then drain smoothly on the world clock.
+      const held = Math.max(untrack(trailPct), prevTarget);
+      prevTarget = target;
+      holdUntil = now + 0.3;
+      trailPct.set(held);
+    }
+  });
+
+  createEffect(() => {
+    const c = clock();
+    if (!props.trail || props.indeterminate || props.trailValue !== undefined) return;
+    const target = untrack(percent);
+    const current = untrack(trailPct);
+    if (current <= target) return;
+    const now = c.tick * c.dt;
+    if (now < holdUntil) return;
+    const dt = Math.max(0, c.dt);
+    const diff = current - target;
+    const step = Math.max(diff * Math.min(1, dt * 6), 18 * dt);
+    trailPct.set(Math.max(target, current - step));
+  });
+
+  const effectiveTrail = () => {
+    if (!props.trail || props.indeterminate) return 0;
+    const base = props.trailValue !== undefined ? clampPct(props.trailValue) : trailPct();
+    return base > percent() ? base : 0;
+  };
+  const notchFractions = () => {
+    const count = props.segments ? Math.min(20, Math.floor(props.segments)) : 0;
+    if (count < 2) return [];
+    return Array.from({ length: count - 1 }, (_, i) => ((i + 1) / count) * 100);
+  };
+  const isCritical = () =>
+    !props.indeterminate &&
+    props.critical !== undefined &&
+    Number.isFinite(props.critical) &&
+    percent() > 0 &&
+    percent() <= props.critical;
+
   return (
     <View
       role="progressbar"
@@ -36,13 +106,30 @@ export function Progress(props: ProgressProps) {
       valueMax={props.indeterminate ? undefined : 100}
       valueNow={props.indeterminate ? undefined : percent()}
       busy={props.indeterminate}
+      data-critical={isCritical() || undefined}
       class={`relative overflow-hidden ${packClass("Progress", "track", size())} ${TRACK_SIZE[size()]} ${props.class ?? ""}`}
     >
+      <Show when={effectiveTrail() > 0}>
+        <View
+          class="absolute inset-y-0 start-0 rounded-capsule bg-danger-hi/65 pointer-events-none"
+          style={{ width: `${effectiveTrail()}%` }}
+        />
+      </Show>
       <View
-        class={`h-full min-w-dot-lg ${packClass("Progress", "fill")} ${packClass("Bar", "fill")} data-empty:hidden ${props.indeterminate ? `w-1/3 bg-linear-to-r from-accent/60 via-accent to-accent/60 animate-shimmer ${packClass("Progress", "indeterminate")}` : ""}`}
+        class={`relative h-full min-w-dot-lg ${packClass("Progress", "fill")} ${packClass("Bar", "fill")} data-empty:hidden ${isCritical() ? "bg-none bg-danger-hi animate-pulse" : ""} ${props.indeterminate ? `w-1/3 bg-linear-to-r from-accent/60 via-accent to-accent/60 animate-shimmer ${packClass("Progress", "indeterminate")}` : ""}`}
         data-empty={!props.indeterminate && percent() <= 0}
         style={props.indeterminate ? undefined : { width: `${percent()}%` }}
       />
+      <Show when={notchFractions().length > 0}>
+        <For each={notchFractions()} key={(x) => x}>
+          {(x) => (
+            <View
+              class="absolute inset-y-0 w-line bg-bg/55 pointer-events-none"
+              style={{ start: `${x()}%` }}
+            />
+          )}
+        </For>
+      </Show>
     </View>
   );
 }
@@ -55,5 +142,7 @@ export const fixtures: Record<string, Partial<ProgressProps>> = {
   third: { value: 33 },
   full: { value: 100 },
   large: { value: 68, size: "lg" },
+  trail: { value: 44, trail: true, trailValue: 76, segments: 4, size: "lg", label: "Boss health" },
+  critical: { value: 18, critical: 25, segments: 5, size: "lg", label: "Shield integrity" },
   indeterminate: { value: 0, indeterminate: true, label: "Connecting" },
 };
