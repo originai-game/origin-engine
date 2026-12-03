@@ -1,5 +1,6 @@
-import { For, Text, formatNumber, packClass } from "@origingame/engine/ui";
+import { For, Text, formatNumber, packClass, t } from "@origingame/engine/ui";
 import type { Entity } from "@origingame/engine";
+import "./damage-numbers.en.strings.ts";
 
 export interface DamageHit {
   id: string;
@@ -43,7 +44,7 @@ function parsePoint(at: string): [number, number, number] {
 }
 
 function formatHit(hit: DamageHit): string {
-  if (hit.kind === "miss") return "MISS";
+  if (hit.kind === "miss") return t("hud.damage.miss");
   const num = formatNumber(hit.amount);
   if (hit.kind === "heal") return `+${num}`;
   if (hit.kind === "crit") return `${num}!`;

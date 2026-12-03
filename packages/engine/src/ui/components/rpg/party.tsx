@@ -4,23 +4,46 @@ import { Badge } from "../../controls/badge";
 import { HudBar } from "../hud/bar";
 import "./rpg.en.strings.ts";
 
+export interface RpgPartyMember {
+  id: string;
+  name: string;
+  portrait: Texture | 0;
+  /** Optional fallback atlas icon when portrait is 0. */
+  icon?: string;
+  level: number;
+  health: number;
+  healthMax: number;
+  /** Optional shield overlay stacked on the HP bar. */
+  shield?: number;
+  shieldMax?: number;
+  mana: number;
+  manaMax: number;
+  /** Optional ultimate energy charge, 0 to 1 (glows gold when ready at 1). */
+  ult?: number;
+  /** Optional icon inside the ultimate charge indicator (default "bolt"). */
+  ultIcon?: string;
+  /** Optional compact active buffs on this party member. */
+  buffs?: ReadonlyArray<{ id: string; icon: string; stacks?: number }>;
+  down: boolean;
+}
+
 export interface RpgPartyProps {
   class?: string;
-  /** Keyed rows of { id, name, portrait, level, health, healthMax, mana, manaMax, down }: portrait a texture (og.load.texture), 0 none; down greys the card and marks it. */
-  members?: ReadonlyArray<{ id: string; name: string; portrait: Texture | 0; level: number; health: number; healthMax: number; mana: number; manaMax: number; down: boolean }>;
+  /** Keyed party member rows. */
+  members?: ReadonlyArray<RpgPartyMember>;
   /** The member chosen; empty is none. */
   selected: string;
-  /** A wide but short place (a laptop window): wider, shorter portraits. */
+  /** Compact density for tight HUD docks. */
   dense: boolean;
   /** Choose (a member's key). */
   onChoose?: (e: UiEvent, id: string) => void;
 }
 
 /**
- * The party as a row of framed portrait cards: a level seal, constrained
- * portrait with hero silhouette fallback, the name, and health/mana HudBars
- * on a cohesive Plate surface so text stays crisp over any scene. Reports
- * choose (a member's key).
+ * Compact commercial portrait-led RPG party strips: portrait bust with level
+ * seal, name + compact buff icons, stacked HP/shield & MP bars, and optional
+ * radial ultimate-charge badge. Eliminates tall empty card bloat so the
+ * party sits cleanly at the edge of gameplay. Reports choose (a member's key).
  */
 export function RpgParty(props: RpgPartyProps) {
   return (
@@ -38,54 +61,109 @@ export function RpgParty(props: RpgPartyProps) {
           </View>
         }
       >
-        <View class="flex-row flex-wrap items-stretch gap-2 w-full" role="listbox" label={t("rpg.party.name")}>
+        <View class="flex-col gap-y-1.5 w-full max-w-pane-xs" role="listbox" label={t("rpg.party.name")}>
           <For each={props.members ?? []} key={(m) => m.id}>
-            {(m) => (
-              <View
-                class={`group/member relative @Layout.fill max-w-pane-xs min-w-tile flex-col gap-y-1.5 focus-visible:@Focus.ring ${packClass("Plate", "frame", "tight")} ${packClass("RpgParty", "member")}`}
-                role="option"
-                tabIndex={0}
-                label={m().name}
-                selected={m().id === props.selected}
-                data-selected={m().id === props.selected}
-                data-down={m().down}
-                onPress={(e) => props.onChoose?.(e, m().id)}
-              >
-                <View class={`relative w-full h-art group-data-dense/party:h-xl @max-reflow/party-body:h-xl ${packClass("RpgParty", "portrait")} overflow-hidden flex-row items-center justify-center`}>
-                  <Show
-                    when={m().portrait !== 0}
-                    fallback={
-                      <View class={`size-full items-center justify-center ${packClass("RpgParty", "portrait-glow")}`}>
-                        <Icon class={`size-icon-art ${packClass("RpgParty", "portrait-icon")}`} name={m().down ? "skull" : "person"} />
-                      </View>
-                    }
-                  >
-                    <Image class={`absolute inset-0 size-full object-cover ${packClass("RpgParty", "portrait-art")}`} src={m().portrait} />
+            {(m) => {
+              const selected = () => m().id === props.selected;
+              const ultCharge = () => m().ult !== undefined ? Math.min(Math.max(m().ult ?? 0, 0), 1) : -1;
+              const ultReady = () => !m().down && ultCharge() >= 1;
+              return (
+                <View
+                  class={`group/member relative flex-row items-center gap-x-2.5 w-full py-1.5 px-2 rounded-card bg-gradient-to-r from-surface via-surface/95 to-surface/90 border-hairline ${selected() ? "border-accent shadow-glow-sm" : "border-rim"} ${m().down ? "opacity-soft" : ""} focus-visible:@Focus.ring ${packClass("RpgParty", "member")}`}
+                  role="option"
+                  tabIndex={0}
+                  label={m().name}
+                  selected={selected()}
+                  data-selected={selected()}
+                  data-down={m().down}
+                  onPress={(e) => props.onChoose?.(e, m().id)}
+                >
+                  {/* Active selection edge accent */}
+                  <Show when={selected()}>
+                    <View class="absolute start-0 inset-y-xs w-indicator bg-accent rounded-capsule pointer-events-none" />
                   </Show>
-                  <Badge
-                    tone={m().down ? "danger" : "accent"}
-                    variant="solid"
-                    class="absolute start-xs top-xs"
-                    label={m().down ? t("rpg.party.down") : t("rpg.party.level", { level: m().level })}
-                  >
+                  {/* Portrait bust with corner level seal */}
+                  <View class={`relative @Layout.content size-portrait group-data-dense/party:size-lg rounded-control overflow-hidden flex items-center justify-center border-hairline ${m().down ? "border-danger-border bg-danger-surface opacity-muted" : selected() ? "border-accent-border bg-accent-surface" : "border-rim-strong bg-stage-surface"} ${packClass("RpgParty", "portrait")}`}>
                     <Show
-                      when={!m().down}
-                      fallback={<Icon class="size-icon-xs" name="skull" />}
+                      when={m().portrait !== 0}
+                      fallback={
+                        <View class={`size-full items-center justify-center ${packClass("RpgParty", "portrait-glow")}`}>
+                          <Icon class={`size-icon-lg ${packClass("RpgParty", "portrait-icon")}`} name={m().down ? "skull" : (m().icon || "person")} />
+                        </View>
+                      }
                     >
-                      <Text class={`${packClass("RpgParty", "level-label")}`}>{t("rpg.party.lv")}</Text>
-                      <Text class={`${packClass("RpgParty", "level")}`}>{formatNumber(m().level)}</Text>
+                      <Image class={`absolute inset-0 size-full object-cover ${packClass("RpgParty", "portrait-art")}`} src={m().portrait} />
                     </Show>
-                  </Badge>
+                    <Badge
+                      tone={m().down ? "danger" : "neutral"}
+                      variant="solid"
+                      class="absolute start-0 bottom-0 px-1 py-0"
+                      label={m().down ? t("rpg.party.down") : t("rpg.party.level", { level: m().level })}
+                    >
+                      <Show
+                        when={!m().down}
+                        fallback={<Icon class="size-icon-xxs" name="skull" />}
+                      >
+                        <Text class={`text-2xs font-bold leading-flat ${packClass("RpgParty", "level")}`}>{formatNumber(m().level)}</Text>
+                      </Show>
+                    </Badge>
+                  </View>
+                  {/* Name, buff row, and compact HP+Shield & MP bars */}
+                  <View class="@Layout.fill flex-col gap-y-1 min-w-0">
+                    <View class="flex-row items-center justify-between gap-x-1.5 min-w-0">
+                      <Text class={`@Layout.text text-start text-sm font-semibold leading-flat ${packClass("RpgParty", "name")} whitespace-nowrap truncate`}>
+                        {m().name}
+                      </Text>
+                      <Show when={(m().buffs ?? []).length > 0 && !m().down}>
+                        <View class="flex-row items-center gap-x-0.5 @Layout.content">
+                          <For each={(m().buffs ?? []).slice(0, 4)} key={(b) => b.id}>
+                            {(b) => (
+                              <View class="relative flex items-center justify-center size-icon-sm rounded-control bg-stage-surface border-hairline border-accent-border">
+                                <Icon class="size-icon-xxs text-accent-ink" name={b().icon} />
+                                <Show when={(b().stacks ?? 0) > 1}>
+                                  <Text class="absolute -end-xxs -bottom-xxs px-0.5 rounded-control bg-stage text-stage-fg text-2xs font-bold leading-flat">
+                                    {formatNumber(b().stacks ?? 0)}
+                                  </Text>
+                                </Show>
+                              </View>
+                            )}
+                          </For>
+                        </View>
+                      </Show>
+                    </View>
+                    <View class="flex-col gap-y-0.5 w-full">
+                      <HudBar
+                        value={m().health}
+                        max={m().healthMax}
+                        shield={m().shield}
+                        shieldMax={m().shieldMax ?? m().healthMax}
+                        low={!m().down && m().healthMax > 0 && m().health / m().healthMax <= 0.25}
+                        showValue
+                      />
+                      <Show when={m().manaMax > 0}>
+                        <HudBar value={m().mana} max={m().manaMax} kind="mana" />
+                      </Show>
+                    </View>
+                  </View>
+                  {/* Optional ultimate charge indicator */}
+                  <Show when={ultCharge() >= 0}>
+                    <View
+                      class={`relative @Layout.content size-control-sm rounded-full flex items-center justify-center overflow-hidden bg-stage/90 border-regular ${ultReady() ? "border-fx-gold shadow-glow-sm" : "border-stage-border"}`}
+                      role="progressbar"
+                      valueMin={0}
+                      valueMax={100}
+                      valueNow={ultCharge() * 100}
+                    >
+                      <View
+                        class={`absolute inset-0 pointer-events-none ${ultReady() ? "bg-fx-gold/35" : "bg-accent/35"}`}
+                        wipe={ultCharge()}
+                      />
+                      <Icon class={`relative size-icon-sm ${ultReady() ? "text-fx-gold" : "text-stage-fg"}`} name={m().ultIcon || "bolt"} />
+                    </View>
+                  </Show>
                 </View>
-                <Text class={`px-1 text-center ${packClass("RpgParty", "name")} whitespace-nowrap truncate`}>
-                  {m().name}
-                </Text>
-                <View class="flex-col gap-y-1">
-                  <HudBar value={m().health} max={m().healthMax} showValue />
-                  <HudBar value={m().mana} max={m().manaMax} kind="mana" showValue />
-                </View>
-              </View>
-            )}
+              );
+            }}
           </For>
         </View>
       </Show>
@@ -94,6 +172,6 @@ export function RpgParty(props: RpgPartyProps) {
 }
 
 export const fixtures: Record<string, Partial<RpgPartyProps>> = {
-  default: {"members":[{"id":"a","name":"Aerin","portrait":0,"level":8,"health":62,"healthMax":72,"mana":48,"manaMax":72,"down":false},{"id":"l","name":"Lys","portrait":0,"level":8,"health":0,"healthMax":60,"mana":0,"manaMax":80,"down":true}],"selected":"a"},
-  empty: {"members":[],"selected":""},
+  default: {"members":[{"id":"a","name":"Aerin","portrait":0,"icon":"sword","level":8,"health":62,"healthMax":72,"shield":14,"shieldMax":72,"mana":48,"manaMax":72,"ult":1,"ultIcon":"star","buffs":[{"id":"haste","icon":"bolt","stacks":2},{"id":"ward","icon":"shield"}],"down":false},{"id":"k","name":"Kael","portrait":0,"icon":"fire","level":7,"health":38,"healthMax":68,"mana":52,"manaMax":60,"ult":0.65,"ultIcon":"fire","buffs":[{"id":"regen","icon":"heart"}],"down":false},{"id":"l","name":"Lys","portrait":0,"icon":"star","level":8,"health":0,"healthMax":60,"mana":0,"manaMax":80,"ult":0.2,"down":true}],"selected":"a","dense":false},
+  empty: {"members":[],"selected":"","dense":false},
 };

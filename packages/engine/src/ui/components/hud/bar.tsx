@@ -42,6 +42,24 @@ export function HudBar(props: HudBarProps) {
   const text = () => props.valueText ?? t("hud.bar.figure", { now: props.value, max: max() });
   const cells = () => (props.segment ?? 0) > 0 && max() > 0 ? max() / (props.segment ?? 1) : 1;
   const name = () => props.name || (kind() === "mana" ? t("hud.bar.mana") : kind() === "stamina" ? t("hud.bar.stamina") : kind() === "shield" ? t("hud.bar.shield") : kind() === "xp" ? t("hud.bar.xp") : t("hud.bar.health"));
+
+  // Split damage-drain trail vs instant heal: only lag the ghost when value decreases (or explicit ghost > value).
+  let prevValue = props.value;
+  let lastWasLoss = false;
+  const isDraining = () => {
+    const cur = props.value;
+    if (cur < prevValue) lastWasLoss = true;
+    else if (cur > prevValue) lastWasLoss = false;
+    prevValue = cur;
+    return lastWasLoss || (props.ghost !== undefined && props.ghost > cur);
+  };
+  const hpShare = () => share(props.value);
+  const shieldShare = () => (props.shieldMax ?? 0) > 0 && (props.shield ?? 0) > 0
+    ? Math.min(Math.max((props.shield ?? 0) / (props.shieldMax ?? 1), 0), 1)
+    : 0;
+  // Stack shield cleanly after HP fill; if HP + shield exceeds 100%, anchor at the right end so left HP stays readable.
+  const shieldStart = () => Math.max(0, Math.min(hpShare(), 1 - shieldShare()));
+
   return (
     <View
       class={`group/bar relative w-full @Layout.text ${packClass("Bar", "frame")} ${props.showValue || props.thick ? packClass("Bar", "frame", "thick") : ""} ${props.low ? packClass("Bar", "frame", "low") : ""} ${props.class ?? ""}`}
@@ -54,13 +72,19 @@ export function HudBar(props: HudBarProps) {
       <Show when={(props.recoverable ?? 0) > props.value}>
         <View class={`absolute start-0 top-0 h-full ${packClass("Bar", "recoverable")}`} style={{ width: `${share(props.recoverable ?? 0) * 100}%` }} />
       </Show>
-      <View class={`absolute start-0 top-0 h-full ${packClass("Bar", "ghost")} ${packClass("Bar", "trail")}`} style={{ width: `${share(Math.max(props.ghost ?? props.value, props.value)) * 100}%` }} />
+      <View
+        class={`absolute start-0 top-0 h-full ${packClass("Bar", "ghost")} ${isDraining() ? packClass("Bar", "trail") : "transition-none"}`}
+        style={{ width: `${share(Math.max(props.ghost ?? props.value, props.value)) * 100}%` }}
+      />
       <Show when={(props.heal ?? 0) > 0}>
         <View class={`absolute start-0 top-0 h-full ${packClass("Bar", "heal")}`} style={{ width: `${share(props.value + (props.heal ?? 0)) * 100}%` }} />
       </Show>
-      <View class={`absolute start-0 top-0 h-full ${packClass("Bar", "fill")} ${packClass("Bar", "tone")} ${tone() ? packClass("Bar", "tone", tone()) : ""}`} style={{ width: `${share(props.value) * 100}%` }} />
-      <Show when={(props.shieldMax ?? 0) > 0 && (props.shield ?? 0) > 0}>
-        <View class={`absolute start-0 top-0 ${packClass("Bar", "shield")}`} style={{ width: `${Math.min(Math.max((props.shield ?? 0) / (props.shieldMax ?? 1), 0), 1) * 100}%` }} />
+      <View class={`absolute start-0 top-0 h-full ${packClass("Bar", "fill")} ${packClass("Bar", "tone")} ${tone() ? packClass("Bar", "tone", tone()) : ""}`} style={{ width: `${hpShare() * 100}%` }} />
+      <Show when={shieldShare() > 0}>
+        <View
+          class={`absolute top-0 h-full border-y-regular border-ally ${packClass("Bar", "shield")}`}
+          style={{ left: `${shieldStart() * 100}%`, width: `${shieldShare() * 100}%` }}
+        />
       </Show>
       <For each={Array.from({ length: Math.max(Math.ceil(cells()) - 1, 0) }, (_, i) => i)}>
         {(i) => <View class={`absolute top-0 bottom-0 ${packClass("Bar", "tick")}`} style={{ start: `${((i() + 1) / cells()) * 100}%` }} />}

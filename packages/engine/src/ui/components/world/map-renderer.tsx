@@ -142,12 +142,18 @@ export function MapRenderer(props: MapRendererProps) {
         <View class={`relative size-full ${packClass("Map", "shape", props.round ? "round" : undefined)} ${props.track ? "" : `overflow-hidden ${packClass("Map", "glass")}`}`}>
           <View class="absolute inset-0 pointer-events-none" style={{ transform: props.rotation ? `rotate(${props.rotation}deg)` : undefined }}>
             <Show when={(props.texture ?? 0) > 0} fallback={
-              <For each={Array.from({ length: props.grid ?? 0 }, (_, k) => (k + 1) / ((props.grid ?? 0) + 1))} key={(p) => p}>
-                {(p) => <>
-                  <View class={`absolute top-0 bottom-0 w-line ${packClass("Map", "grid")}`} style={{ left: `${p() * 100}%` }} />
-                  <View class={`absolute left-0 right-0 h-line ${packClass("Map", "grid")}`} style={{ top: `${p() * 100}%` }} />
-                </>}
-              </For>
+              <Show when={!props.track}>
+                <View class="absolute inset-0 bg-well/80 pointer-events-none">
+                  <For each={Array.from({ length: props.grid ?? 5 }, (_, k) => (k + 1) / ((props.grid ?? 5) + 1))} key={(p) => p}>
+                    {(p) => <>
+                      <View class={`absolute top-0 bottom-0 w-line bg-rim-soft/55 ${packClass("Map", "grid")}`} style={{ left: `${p() * 100}%` }} />
+                      <View class={`absolute left-0 right-0 h-line bg-rim-soft/55 ${packClass("Map", "grid")}`} style={{ top: `${p() * 100}%` }} />
+                    </>}
+                  </For>
+                  <View class="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-line bg-rim/65" />
+                  <View class="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-line bg-rim/65" />
+                </View>
+              </Show>
             }>
               <Image class="absolute" src={props.texture ?? 0} style={{
                 width: `${100 / region().width}%`, height: `${100 / region().height}%`,
@@ -175,8 +181,11 @@ export function MapRenderer(props: MapRendererProps) {
             <View class={`absolute left-1/2 top-1/2 size-23/25 -translate-x-1/2 -translate-y-1/2 ${packClass("Map", "range")} pointer-events-none`} />
           </Show>
           <Show when={props.cone}>
-            <View class={`absolute left-1/2 top-1/2 w-2/5 h-4/5 pointer-events-none ${packClass("Map", "cone")}`}
-              style={{ transform: `translate(-50%, -50%) rotate(${props.playerHeading ?? 0}deg)` }} />
+            <View class={`absolute inset-0 pointer-events-none ${packClass("Map", "cone")}`}
+              style={{ transform: `rotate(${props.playerHeading ?? 0}deg)` }}>
+              <View class="absolute left-1/2 bottom-1/2 -translate-x-1/2 w-2/5 h-1/2 bg-gradient-to-t from-hud-accent/30 via-hud-accent/15 to-transparent rounded-t-capsule" />
+              <Line class="absolute inset-0 size-full text-hud-accent/55" viewBox={[0, 0, 100, 100]} points={[26, 8, 50, 50, 74, 8]} />
+            </View>
           </Show>
           <Show when={props.playerHeading !== undefined}>
             <View class="absolute left-1/2 top-1/2 size-minimap-player pointer-events-none" style={{ transform: `translate(-50%, -50%) rotate(${props.playerHeading ?? 0}deg)` }}>

@@ -85,7 +85,7 @@ export function ShooterAbilities(props: ShooterAbilitiesProps) {
                   </Show>
                   <Show when={cooling()}>
                     <View
-                      class={`absolute inset-0 ${packClass("Ability", "sweep")} ${ult() ? packClass("Ability", "sweep", "ultimate") : ""}`}
+                      class={`absolute inset-0 opacity-sweep pointer-events-none ${packClass("Ability", "sweep")} ${ult() ? packClass("Ability", "sweep", "ultimate") : ""}`}
                       wipe={Math.min(s().cooldown ?? 0, 1)}
                       wipeCcw
                     />
@@ -93,7 +93,7 @@ export function ShooterAbilities(props: ShooterAbilitiesProps) {
                 </View>
                 <Show when={cooling() && (s().time ?? "") != ""}>
                   <View class="absolute inset-0 flex-row items-center justify-center pointer-events-none">
-                    <Text class={`whitespace-nowrap ${packClass("Ability", "count")}`}>{s().time}</Text>
+                    <Text class={`whitespace-nowrap text-shadow-soft font-bold tabular-nums ${packClass("Ability", "count")}`}>{s().time}</Text>
                   </View>
                 </Show>
                 <Show when={ult() && !cooling()}>

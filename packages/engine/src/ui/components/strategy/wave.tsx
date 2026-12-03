@@ -60,7 +60,7 @@ export function StrategyWave(props: StrategyWaveProps) {
         </Show>
         <View class={`flex-col gap-y-0.25 @Layout.fill`}>
           <View class={`flex-row items-center gap-x-1.5 @Layout.text`}>
-            <Text class={`@Layout.text ${packClass("StrategyWave", "title")} whitespace-nowrap`}>
+            <Text class={`@Layout.text ${packClass("StrategyWave", "title")} truncate whitespace-nowrap overflow-hidden`}>
               {props.waves > 0
                 ? (props.name !== "" ? t("strategy.wave.titleOfNamed", { wave: props.wave, waves: props.waves, name: props.name }) : t("strategy.wave.titleOf", { wave: props.wave, waves: props.waves }))
                 : (props.name !== "" ? t("strategy.wave.titleNamed", { wave: props.wave, name: props.name }) : t("strategy.wave.title", { wave: props.wave }))}
@@ -72,7 +72,7 @@ export function StrategyWave(props: StrategyWaveProps) {
             </Show>
           </View>
           <Show when={props.phase === "countdown" && next() >= 0} fallback={
-              <Text class={`@Layout.text ${packClass("StrategyWave", "phase")} whitespace-nowrap overflow-hidden`} role="status">
+              <Text class={`@Layout.text ${packClass("StrategyWave", "phase")} truncate whitespace-nowrap overflow-hidden`} role="status">
                 {props.phase === "done" ? t("strategy.wave.done") : props.phase === "active" ? t("strategy.wave.active") : t("strategy.wave.countdown")}
               </Text>
           }>
@@ -96,7 +96,7 @@ export function StrategyWave(props: StrategyWaveProps) {
             <View class={`group/enemy flex-row items-center gap-x-1.5 @Layout.text pt-0.5 pb-0.5 pe-2.5 ${e().scouted ? packClass("Row", "frame") : packClass("Row", "frame", "muted")}`} role="listitem" label={e().scouted ? t("strategy.wave.enemyName", { count: e().count, name: e().name }) : t("strategy.wave.unknown")} data-boss={e().boss} data-unscouted={!e().scouted}>
               <View class={`self-stretch w-indicator me-1 ${packClass("StrategyWave", "enemy-mark")}`} />
               <Icon class={`size-icon-sm ${packClass("StrategyWave", "enemy-icon")}`} name={e().icon} />
-              <Text class={`@Layout.fill ${packClass("StrategyWave", "enemy-name")} whitespace-nowrap overflow-hidden`}>
+              <Text class={`@Layout.fill ${packClass("StrategyWave", "enemy-name")} truncate whitespace-nowrap overflow-hidden`}>
                 {e().scouted ? e().name : t("strategy.wave.unknown")}
               </Text>
               <Show when={e().boss}>
@@ -126,7 +126,7 @@ export function StrategyWave(props: StrategyWaveProps) {
               {t("strategy.wave.callEarly")}
             </Text>
             <Show when={props.reward !== ""}>
-              <Text class={`@Layout.text max-w-full px-1.5 ${packClass("StrategyWave", "reward")} whitespace-nowrap overflow-hidden`}>
+              <Text class={`@Layout.text max-w-full px-1.5 ${packClass("StrategyWave", "reward")} truncate whitespace-nowrap overflow-hidden`}>
                 {props.reward}
               </Text>
             </Show>

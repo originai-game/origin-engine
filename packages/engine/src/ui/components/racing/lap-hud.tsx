@@ -40,7 +40,7 @@ export interface RacingLapHudProps {
   warnAt?: number;
 }
 
-const CAPTION = `@Layout.text ${packClass("RacingLapHud", "caption")} whitespace-nowrap overflow-hidden`;
+const CAPTION = `@Layout.text ${packClass("RacingLapHud", "caption")} truncate whitespace-nowrap overflow-hidden`;
 
 /**
  * The race's place and clock at the top left: the place huge and slanted
@@ -94,7 +94,7 @@ export function RacingLapHud(props: RacingLapHudProps) {
               <View
                 class={`@Layout.content size-dot-lg ${packClass("RacingLapHud", "trend")}`}
               />
-              <Text class={`@Layout.text ${packClass("RacingLapHud", "gained")} whitespace-nowrap overflow-hidden`}>
+              <Text class={`@Layout.text ${packClass("RacingLapHud", "gained")} truncate whitespace-nowrap overflow-hidden`}>
                 {props.gained > 0 ? t("racing.lap.up", { n: props.gained }) : t("racing.lap.down", { n: -props.gained })}
               </Text>
             </View>

@@ -57,7 +57,12 @@ export function CardReward(props: CardRewardProps) {
                       <CardFace name={c().name} cost={c().cost} icon={c().icon} art={c().art} type={c().type} typeLabel={c().typeLabel} rarity={c().rarity} text={c().text} dim={!c().enabled} />
                     </View>
                     <Show when={c().id === props.selected}>
-                      <View class={`absolute pointer-events-none -inset-xxs`} />
+                      <View class="absolute pointer-events-none -inset-xxs rounded-card border-regular border-accent shadow-glow-sm">
+                        <View class="absolute -top-xxs -start-xxs size-icon-xs border-t-thick border-s-thick border-gold-hi rounded-tl-control" />
+                        <View class="absolute -top-xxs -end-xxs size-icon-xs border-t-thick border-e-thick border-gold-hi rounded-tr-control" />
+                        <View class="absolute -bottom-xxs -start-xxs size-icon-xs border-b-thick border-s-thick border-gold-hi rounded-bl-control" />
+                        <View class="absolute -bottom-xxs -end-xxs size-icon-xs border-b-thick border-e-thick border-gold-hi rounded-br-control" />
+                      </View>
                     </Show>
                   </View>
                 </View>
@@ -79,7 +84,12 @@ export function CardReward(props: CardRewardProps) {
                     </Text>
                   </View>
                   <Show when={c().id === props.selected}>
-                    <View class={`absolute pointer-events-none -inset-xxs`} />
+                    <View class="absolute pointer-events-none -inset-xxs rounded-card border-regular border-accent shadow-glow-sm">
+                      <View class="absolute -top-xxs -start-xxs size-icon-xs border-t-thick border-s-thick border-gold-hi rounded-tl-control" />
+                      <View class="absolute -top-xxs -end-xxs size-icon-xs border-t-thick border-e-thick border-gold-hi rounded-tr-control" />
+                      <View class="absolute -bottom-xxs -start-xxs size-icon-xs border-b-thick border-s-thick border-gold-hi rounded-bl-control" />
+                      <View class="absolute -bottom-xxs -end-xxs size-icon-xs border-b-thick border-e-thick border-gold-hi rounded-br-control" />
+                    </View>
                   </Show>
                 </View>
               </View>

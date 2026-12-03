@@ -89,6 +89,8 @@ export function StrategyMinimap(props: StrategyMinimapProps) {
           props.onNavigate(e, coords(e));
         }}
         onPointerUp={() => { dragging = false; }}
+        onPointerLeave={() => { dragging = false; }}
+        onBlur={() => { dragging = false; }}
         onLongPress={(e) => {
           dragging = false;
           props.onPing?.(e, coords(e));

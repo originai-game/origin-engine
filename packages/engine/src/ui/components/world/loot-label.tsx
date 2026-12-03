@@ -1,4 +1,4 @@
-import { For, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { Entity } from "@origingame/engine";
 import { Button } from "../../controls/button";
 import "./world.en.strings.ts";
@@ -18,9 +18,11 @@ export interface LootLabelProps {
   height?: number;
   /** The item's name, in its tier's ink; a long one scrolls on one line. */
   name?: string;
+  /** Optional atlas icon for the item (defaults to a rarity-appropriate crest icon). */
+  icon?: string;
   /** A stack's size, shown as ×n from 2. */
   count?: number;
-  /** Its tier: common (empty), uncommon, rare, epic or legendary: the strip on the chip's leading edge, the name's ink and the glow on the ground; epic and legendary raise a beam, a legendary wears a gold wash and rim and shimmers every 2.4 s. */
+  /** Its tier: common (empty), uncommon, rare, epic, legendary or mythic: drives crest, border glow, and vertical light pillar. */
   rarity?: string;
   /** Aimed at or under the pointer (the chip takes :hover too): it lifts 1.06 times, its rim goes all round and the pick-up key shows. */
   hovered?: boolean;
@@ -51,17 +53,49 @@ function parsePoint(at?: string): [number, number, number] {
   ];
 }
 
+function defaultLootIcon(rarity: string): string {
+  if (rarity === "legendary" || rarity === "mythic") return "crown";
+  if (rarity === "epic" || rarity === "rare") return "gem";
+  if (rarity === "uncommon") return "star";
+  return "bag";
+}
+
+function pillarOuterClass(rarity: string): string {
+  if (rarity === "mythic") return "w-lg h-3xl bg-gradient-to-b from-fx-mythic/55 via-fx-mythic/20 to-transparent";
+  if (rarity === "legendary") return "w-lg h-3xl bg-gradient-to-b from-fx-legendary/55 via-fx-legendary/20 to-transparent";
+  if (rarity === "epic") return "w-md h-xxl bg-gradient-to-b from-fx-epic/45 via-fx-epic/15 to-transparent";
+  return "w-sm h-xl bg-gradient-to-b from-fx-rare/35 via-fx-rare/10 to-transparent";
+}
+
+function pillarCoreClass(rarity: string): string {
+  if (rarity === "mythic") return "bg-gradient-to-b from-fx-spark via-fx-mythic to-transparent";
+  if (rarity === "legendary") return "bg-gradient-to-b from-fx-spark via-fx-legendary to-transparent";
+  if (rarity === "epic") return "bg-gradient-to-b from-fx-spark via-fx-epic to-transparent";
+  return "bg-gradient-to-b from-fx-spark via-fx-rare to-transparent";
+}
+
+function crestDotClass(rarity: string): string {
+  if (rarity === "mythic") return "bg-fx-mythic shadow-glow-sm";
+  if (rarity === "legendary") return "bg-fx-legendary shadow-glow-sm";
+  if (rarity === "epic") return "bg-fx-epic";
+  if (rarity === "rare") return "bg-fx-rare";
+  if (rarity === "uncommon") return "bg-fx-uncommon";
+  return "bg-fx-common";
+}
+
 /**
- * An item on the ground: over it a dark chip with the tier's strip on its
- * leading edge and the name in the tier's ink (a stack's count after it);
- * epic, legendary and mythic raise a beam. Reports pick (the chip); the
- * game owns what is picked up.
+ * An item on the ground: a crisp rarity-crested chip with item icon, leading
+ * rarity strip, shimmer kept behind text, and a lush vertical glowing light
+ * pillar + ground flare for rare, epic, legendary and mythic drops. Reports
+ * pick; the game owns what is picked up.
  */
 export function LootLabel(props: LootLabelProps) {
   const rarity = () => ((props.rarity ?? "") == "" ? "common" : (props.rarity ?? ""));
   const name = () => props.name ?? "";
   const action = () => props.action ?? "";
   const more = () => props.more ?? 0;
+  const hasPillar = () => more() === 0 && (rarity() === "rare" || rarity() === "epic" || rarity() === "legendary" || rarity() === "mythic");
+  const isHighTier = () => rarity() === "legendary" || rarity() === "mythic";
   return (
     <View
       anchor={props.entity ? (props.entity as Entity) : parsePoint(props.at)}
@@ -81,47 +115,61 @@ export function LootLabel(props: LootLabelProps) {
       data-mythic={rarity() === "mythic"}
     >
       <Button variant="ghost" size="sm"
-        class={`group/chip relative overflow-hidden flex-row items-center gap-x-1.5 @Layout.content max-w-full whitespace-nowrap ${packClass("LootLabel", "chip")} ${packClass("Chip", "frame")}`}
+        class={`group/chip relative overflow-hidden flex-row items-center gap-x-1.5 ps-2.5 pe-2.5 py-1 @Layout.content max-w-full whitespace-nowrap ${packClass("LootLabel", "chip")} ${packClass("Chip", "frame")} ${isHighTier() ? "shadow-glow-sm" : ""}`}
         data-more={more() > 0}
         data-hovered={props.hovered}
         label={more() > 0 ? t("world.loot.moreName", { n: more() }) : name()}
         onPress={(e) => props.onPick?.(e)}
       >
-        <Show when={more() === 0 && (rarity() === "legendary" || rarity() === "mythic")}>
+        <Show when={more() === 0 && isHighTier()}>
           <View class={`absolute start-0 top-0 bottom-0 w-3/10 ${packClass("LootLabel", "shimmer")} pointer-events-none`} />
         </Show>
         <View class={`absolute start-0 top-0 bottom-0 w-indicator ${packClass("LootLabel", "strip")}`} />
         <Show when={props.hovered && action() !== ""}>
-          <Text class={`@Layout.content ${packClass("LootLabel", "key")}`} glyph={action()} />
+          <Text class={`relative @Layout.content ${packClass("LootLabel", "key")}`} glyph={action()} />
         </Show>
         <Show when={more() > 0}>
-          <Text class={`@Layout.content ${packClass("LootLabel", "count")}`}>{t("world.loot.more", { n: more() })}</Text>
+          <Text class={`relative @Layout.content ${packClass("LootLabel", "count")}`}>{t("world.loot.more", { n: more() })}</Text>
           <For each={props.tiers ?? []} key={(d) => d.id}>
-            {(d) => <View class={`@Layout.content size-dot-lg ${packClass("LootLabel", "tier")}`} data-rarity-uncommon={d().rarity === "uncommon"} data-rarity-rare={d().rarity === "rare"} data-rarity-epic={d().rarity === "epic"} data-rarity-legendary={d().rarity === "legendary"} data-rarity-mythic={d().rarity === "mythic"} />}
+            {(d) => <View class={`relative @Layout.content size-dot-lg ${packClass("LootLabel", "tier")}`} data-rarity-uncommon={d().rarity === "uncommon"} data-rarity-rare={d().rarity === "rare"} data-rarity-epic={d().rarity === "epic"} data-rarity-legendary={d().rarity === "legendary"} data-rarity-mythic={d().rarity === "mythic"} />}
           </For>
         </Show>
         <Show when={more() === 0}>
-          <Text class={`@Layout.text max-w-4xl truncate ${packClass("LootLabel", "name")}`}>{name()}</Text>
+          {/* Rarity crest + item icon */}
+          <View class="relative @Layout.content flex-row items-center gap-1 pointer-events-none">
+            <View class={`size-dot rotate-45 ${crestDotClass(rarity())}`} />
+            <Icon class={`size-icon-sm ${packClass("LootLabel", "name")}`} name={props.icon || defaultLootIcon(rarity())} />
+          </View>
+          <Text class={`relative @Layout.text max-w-4xl truncate font-semibold ${packClass("LootLabel", "name")}`}>{name()}</Text>
           <Show when={(props.count ?? 0) > 1}>
-            <Text class={`@Layout.content ${packClass("LootLabel", "count")}`}>{t("world.loot.count", { count: props.count ?? 0 })}</Text>
+            <Text class={`relative @Layout.content font-bold tabular-nums ${packClass("LootLabel", "count")}`}>{t("world.loot.count", { count: props.count ?? 0 })}</Text>
           </Show>
         </Show>
       </Button>
-      <Show when={more() === 0 && (rarity() === "epic" || rarity() === "legendary" || rarity() === "mythic")}>
-        <View class={`@Layout.content w-indicator h-control ${packClass("LootLabel", "beam")} pointer-events-none`} />
+      {/* Lush vertical glowing light pillar + collar diamond + ground flare */}
+      <Show when={hasPillar()}>
+        <View class="relative flex-col items-center pointer-events-none">
+          <View class={`-mt-xxs size-dot rotate-45 ${crestDotClass(rarity())}`} />
+          <View class={`relative flex-col items-center justify-end ${pillarOuterClass(rarity())} rounded-b-capsule ${packClass("LootLabel", "beam")}`}>
+            <View class={`w-indicator h-full ${pillarCoreClass(rarity())} rounded-capsule`} />
+            <Show when={isHighTier()}>
+              <View class={`absolute bottom-0 w-lg h-dot-xs rounded-full opacity-soft ${crestDotClass(rarity())}`} />
+            </Show>
+          </View>
+        </View>
       </Show>
     </View>
   );
 }
 
 export const fixtures: Record<string, Partial<LootLabelProps>> = {
-  default: {"entity":0,"at":"0 0 0","height":0,"name":"Ember Blade","count":1,"rarity":"epic","hovered":false,"action":"","more":0,"tiers":[]},
-  common: {"name":"Rusted Buckle","rarity":""},
-  stack: {"name":"Gold","count":214,"rarity":""},
-  uncommon: {"name":"Wolfhide Bracers","rarity":"uncommon"},
-  rare: {"name":"Stormglass Pendant","rarity":"rare"},
-  legendary: {"name":"Crown of the Ninefold King","rarity":"legendary"},
+  default: {"entity":0,"at":"0 0 0","height":0,"name":"Ember Blade","icon":"sword","count":1,"rarity":"epic","hovered":false,"action":"","more":0,"tiers":[]},
+  common: {"name":"Rusted Buckle","icon":"shield","rarity":""},
+  stack: {"name":"Gold","icon":"coin","count":214,"rarity":""},
+  uncommon: {"name":"Wolfhide Bracers","icon":"shield","rarity":"uncommon"},
+  rare: {"name":"Stormglass Pendant","icon":"gem","rarity":"rare"},
+  legendary: {"name":"Crown of the Ninefold King","icon":"crown","rarity":"legendary"},
   hovered: {"hovered":true,"action":"pick"},
   more: {"name":"","more":6,"rarity":"","tiers":[{"id":"a","rarity":"rare"},{"id":"b","rarity":"uncommon"},{"id":"c","rarity":"uncommon"},{"id":"d","rarity":""}]},
-  overflow: {"name":"Blade of the Ninefold King’s Last Oath, Reforged in Ember","count":1250,"rarity":"legendary"},
+  overflow: {"name":"Blade of the Ninefold King’s Last Oath, Reforged in Ember","icon":"sword","count":1250,"rarity":"legendary"},
 };

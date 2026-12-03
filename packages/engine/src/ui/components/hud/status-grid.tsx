@@ -1,6 +1,5 @@
 import { For, Icon, Show, Text, View, formatDuration, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./status-grid.en.strings.ts";
-import { HudPlate } from "./hud-plate";
 
 export interface StatusGridEffect {
   id: string;
@@ -69,62 +68,57 @@ function EffectTile(props: { effect: StatusGridEffect; debuff: boolean }) {
       data-type-bleed={props.effect.type === "bleed"}
     >
       <View
-        class={`relative size-md overflow-hidden ${packClass("StatusGrid", "tile")} flex-col items-center justify-center ${edge()}`}
+        class={`relative size-md overflow-hidden rounded-control bg-well/90 shadow-raise ${packClass("StatusGrid", "tile")} flex-col items-center justify-center ${edge()}`}
       >
         <Icon class={`size-icon-lg ${packClass("StatusGrid", "icon")}`} name={props.effect.icon} />
         <Show when={duration() > 0 && remaining() < duration()}>
-          <View class={`absolute inset-0 ${packClass("StatusGrid", "sweep")}`} wipe={Math.min(Math.max(1 - remaining() / duration(), 0), 1)} />
+          <View class={`absolute inset-0 pointer-events-none opacity-sweep ${packClass("StatusGrid", "sweep")}`} wipe={Math.min(Math.max(1 - remaining() / duration(), 0), 1)} />
+        </Show>
+        <Show when={stacks() > 1}>
+          <Text class={`absolute end-0 bottom-0 px-0.5 rounded-tl-control ${packClass("StatusGrid", "badge")} bg-stage text-stage-fg text-2xs font-bold tabular-nums leading-flat pointer-events-none`}>
+            {t("component.status-grid.stacks", { count: stacks() })}
+          </Text>
         </Show>
       </View>
-      <Show when={stacks() > 1 || remaining() > 0}>
-        <View class="flex-row items-center gap-x-1">
-          <Show when={stacks() > 1}>
-            <Text class={`${packClass("StatusGrid", "badge")} px-1 whitespace-nowrap`}>
-              {t("component.status-grid.stacks", { count: stacks() })}
-            </Text>
-          </Show>
-          <Show when={remaining() > 0}>
-            <Text class={`${packClass("StatusGrid", "badge")} px-1 whitespace-nowrap`}>
-              {effectTime(remaining())}
-            </Text>
-          </Show>
-        </View>
+      <Show when={remaining() > 0}>
+        <Text class={`px-1 rounded-control ${packClass("StatusGrid", "badge")} bg-stage/90 text-2xs font-bold tabular-nums leading-flat text-shadow-lift whitespace-nowrap ${props.effect.expiring ? "text-fx-gold" : "text-stage-fg"}`}>
+          {effectTime(remaining())}
+        </Text>
       </Show>
     </View>
   );
 }
 
 /**
- * Buffs and debuffs as a grid of tiles on a light tactical HUD plate
- * (HudPlate), the debuffs in their own row
- * bordered by type, and the effects past the shown ones folded into a +n
- * tile. Read only.
+ * Frameless floating buff & debuff status tiles directly over the scene:
+ * buffs and debuffs in clean rows, type-coloured rims, corner-pinned stack
+ * counts, and crisp outlined timers beneath each tile. Read only.
  */
 export function StatusGrid(props: StatusGridProps) {
   const buffs = () => props.buffs ?? [];
   const debuffs = () => props.debuffs ?? [];
   return (
-    <HudPlate variant="tactical" compact class={`min-w-0 max-w-sm gap-y-2 ${props.class ?? ""}`}>
-      <View class="flex-row flex-wrap items-start max-w-full gap-x-3 gap-y-3" role="list" label={t("component.status-grid.buffs")}>
+    <View class={`flex-col items-start min-w-0 max-w-sm gap-y-2 ${props.class ?? ""}`}>
+      <View class="flex-row flex-wrap items-start max-w-full gap-x-2 gap-y-2" role="list" label={t("component.status-grid.buffs")}>
         <For each={buffs()} key={(e) => e.id}>
           {(e) => <EffectTile effect={e()} debuff={false} />}
         </For>
         <Show when={(props.more ?? 0) > 0}>
           <View class="flex-col items-center gap-y-0.5 min-w-md">
-            <View class={`relative size-md overflow-hidden ${packClass("StatusGrid", "more")} flex-row items-center justify-center`}>
-              <Text class={`${packClass("StatusGrid", "more-count")} whitespace-nowrap`}>{`+${formatNumber(props.more ?? 0)}`}</Text>
+            <View class={`relative size-md overflow-hidden rounded-control ${packClass("StatusGrid", "more")} bg-stage/90 border-hairline border-stage-border shadow-raise flex-row items-center justify-center`}>
+              <Text class={`text-xs font-bold text-shadow-lift whitespace-nowrap ${packClass("StatusGrid", "more-count")} text-stage-fg`}>{`+${formatNumber(props.more ?? 0)}`}</Text>
             </View>
           </View>
         </Show>
       </View>
       <Show when={debuffs().length > 0}>
-        <View class="flex-row flex-wrap items-start max-w-full gap-x-3 gap-y-3" role="list" label={t("component.status-grid.debuffs")}>
+        <View class="flex-row flex-wrap items-start max-w-full gap-x-2 gap-y-2" role="list" label={t("component.status-grid.debuffs")}>
           <For each={debuffs()} key={(e) => e.id}>
             {(e) => <EffectTile effect={e()} debuff={true} />}
           </For>
         </View>
       </Show>
-    </HudPlate>
+    </View>
   );
 }
 

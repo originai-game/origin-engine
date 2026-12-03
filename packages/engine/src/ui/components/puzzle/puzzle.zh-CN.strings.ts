@@ -5,6 +5,7 @@ export default file.strings({
   "entries": {
     "puzzle.boosters.armed": "已启用",
     "puzzle.boosters.armedName": "{name}，剩余 {count}，已启用",
+    "puzzle.boosters.buy": "{name}，获取更多",
     "puzzle.boosters.count": "{name}，剩余 {count}",
     "puzzle.boosters.empty": "暂无道具",
     "puzzle.boosters.locked": "不可用",

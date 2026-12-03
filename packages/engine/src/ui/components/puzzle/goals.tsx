@@ -1,6 +1,6 @@
 import {For, Icon, Show, Text, View, formatDuration, formatNumber, t, packClass} from "@origingame/engine/ui";
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { HudCounter, HudLabel, HudPlate } from "../hud/hud-plate";
+import { HudCounter, HudDivider, HudLabel, HudPlate } from "../hud/hud-plate";
 import "./puzzle.en.strings.ts";
 
 export interface PuzzleGoalsProps {
@@ -35,68 +35,77 @@ export interface PuzzleGoalsProps {
 export function PuzzleGoals(props: PuzzleGoalsProps) {
   const slot = useDockedHudSlot();
   return (
-    <HudPlate variant="tactical" accent={props.low ? "start" : "none"} tone="warn" class={`w-full ${props.class ?? ""}`} label={t("puzzle.goals.name")}>
-    <View class={`@container/goals-body group/goals @Layout.content w-full max-w-full h-auto gap-2 ${packClass("PuzzleGoals", "root")}`} data-low={props.low === true} data-compact={slot?.().compact}>
-      <View class="flex-row flex-wrap p-1 gap-3 @max-reflow/goals-body:gap-1">
-        <View class={`@Layout.text max-w-full items-center justify-center gap-0 ${packClass("PuzzleGoals", "counter")} ${packClass("Plate", "frame", "tight")}`} role={props.counter === 'time' ? 'timer' : 'status'} label={props.counter === 'time' ? t("puzzle.goals.timeLeft", { time: formatDuration(props.seconds) }) : t("puzzle.goals.movesLeft", { moves: props.moves })} data-low={props.low === true}>
-          <HudCounter class={`${packClass("PuzzleGoals", "count")}`}>
-            {props.counter === 'time' ? formatDuration(props.seconds) : formatNumber(props.moves)}
-          </HudCounter>
-          <HudLabel>
-            {props.counter === 'time' ? t("puzzle.goals.time") : t("puzzle.goals.moves")}
-          </HudLabel>
-          <Show when={props.low}>
-            <Text class={`mt-0.5 whitespace-nowrap py-0 px-1 ${packClass("PuzzleGoals", "low")}`}>
-              {t("puzzle.goals.low")}
-            </Text>
-          </Show>
-        </View>
-        <View class={`flex-row flex-wrap @Layout.fill justify-center gap-1 @max-reflow/goals-body:@Layout.break`} role="list" label={t("puzzle.goals.name")}>
-          <Show when={(props.goals)?.length ?? 0} fallback={<Text class={`self-center text-center ${packClass("PuzzleGoals", "empty")}`}> {t("puzzle.goals.none")} </Text>}><For each={props.goals}>
-            {(g) => (
-            <View class={`relative @Layout.text items-center max-w-4xl gap-0 @max-reflow/goals-body:@Layout.fill ${packClass("Chip", "frame")}`} role="listitem" label={g().done ? t("puzzle.goals.done", { label: g().label }) : t("puzzle.goals.left", { label: g().label, left: g().left })} data-done={g().done}>
-              <View class={`group/socket @Layout.content justify-center items-center gap-2 size-icon-art @max-reflow/goals-body:size-icon-xl group-data-compact/goals:size-icon-xl`}>
-                <Icon class={`size-full ${packClass("PuzzleGoals", "art")}`} name={g().icon} />
-              </View>
+    <HudPlate variant="ribbon" accent={props.low ? "start" : "none"} tone="warn" class={`@container/goals-body group/goals w-full max-w-full flex-wrap items-center justify-between gap-3 @max-reflow/goals-body:gap-1.5 py-1.5 px-3 ${packClass("PuzzleGoals", "root")} ${props.class ?? ""}`} label={t("puzzle.goals.name")}>
+      <View
+        class={`@Layout.content items-center justify-center px-2 gap-0 ${packClass("PuzzleGoals", "counter")}`}
+        role={props.counter === 'time' ? 'timer' : 'status'}
+        label={props.counter === 'time' ? t("puzzle.goals.timeLeft", { time: formatDuration(props.seconds) }) : t("puzzle.goals.movesLeft", { moves: props.moves })}
+        data-low={props.low === true}
+      >
+        <HudCounter class={`${packClass("PuzzleGoals", "count")}`}>
+          {props.counter === 'time' ? formatDuration(props.seconds) : formatNumber(props.moves)}
+        </HudCounter>
+        <HudLabel>
+          {props.counter === 'time' ? t("puzzle.goals.time") : t("puzzle.goals.moves")}
+        </HudLabel>
+        <Show when={props.low}>
+          <Text class={`mt-0.5 whitespace-nowrap py-0 px-1 ${packClass("PuzzleGoals", "low")}`}>
+            {t("puzzle.goals.low")}
+          </Text>
+        </Show>
+      </View>
+      <HudDivider class="@max-reflow/goals-body:hidden" />
+      <View class={`flex-row flex-wrap @Layout.fill items-center justify-center gap-2.5 @max-reflow/goals-body:@Layout.break`} role="list" label={t("puzzle.goals.name")} data-compact={slot?.().compact}>
+        <Show when={(props.goals)?.length ?? 0} fallback={<Text class={`self-center text-center ${packClass("PuzzleGoals", "empty")}`}> {t("puzzle.goals.none")} </Text>}><For each={props.goals}>
+          {(g) => (
+          <View class={`relative @Layout.content flex-row items-center gap-1.5 py-0.5 px-1.5 rounded-control bg-well/60`} role="listitem" label={g().done ? t("puzzle.goals.done", { label: g().label }) : t("puzzle.goals.left", { label: g().label, left: g().left })} data-done={g().done}>
+            <View class="relative flex items-center justify-center size-icon-xl @max-reflow/goals-body:size-icon-lg">
+              <Icon class={`size-full ${g().done ? "opacity-dim" : ""} ${packClass("PuzzleGoals", "art")}`} name={g().icon} />
               <Show when={g().done}>
-                <Icon class={`absolute top-xxs end-xxs size-icon-sm ${packClass("PuzzleGoals", "check")}`} name="check" />
+                <View class="absolute -end-xxs -bottom-xxs flex items-center justify-center size-icon-sm rounded-full bg-success text-success-fg">
+                  <Icon class={`size-icon-xxs ${packClass("PuzzleGoals", "check")}`} name="check" />
+                </View>
               </Show>
-              <Text class={`whitespace-nowrap ${packClass("PuzzleGoals", "left")}`} data-done={g().done}>
-                {formatNumber(g().left)}
-              </Text>
-              <Text class={`max-w-full whitespace-nowrap text-ellipsis overflow-hidden ${packClass("PuzzleGoals", "goal-label")}`}>
+            </View>
+            <View class="flex-col items-start gap-0 min-w-0">
+              <Show when={!g().done}>
+                <Text class={`whitespace-nowrap font-bold tabular-nums leading-flat ${packClass("PuzzleGoals", "left")}`}>
+                  {formatNumber(g().left)}
+                </Text>
+              </Show>
+              <Text class={`max-w-3xl truncate whitespace-nowrap text-ellipsis overflow-hidden ${packClass("PuzzleGoals", "goal-label")}`}>
                 {g().label}
               </Text>
             </View>
-            )}
-          </For></Show>
-        </View>
-        <View class={`@Layout.text max-w-full justify-center py-1 px-2 gap-0.5 @max-reflow/goals-body:@Layout.fill`} role="status" label={t("puzzle.goals.scoreName", { score: formatNumber(props.score) })}>
-          <View class="flex-row items-baseline gap-2">
-            <HudLabel class="@Layout.fill">
-              {t("puzzle.goals.score")}
-            </HudLabel>
-            <HudCounter class={`${packClass("PuzzleGoals", "score")}`}>
-              {formatNumber(props.score)}
-            </HudCounter>
           </View>
-          <Show when={(props.progress ?? -1) >= 0}>
-            <View class="relative w-full h-xs">
-              <View class={`absolute top-3/10 h-meter inset-x-0 overflow-hidden ${packClass("PuzzleGoals", "track")}`}>
-                <View class={`h-full ${packClass("PuzzleGoals", "fill")}`} style={{ width: `${(100 * Math.min(Math.max(props.progress ?? 0, 0), 1))}%` }} />
-              </View>
-              <For each={props.stars}>
-                {(s) => (
-                <View class={`absolute top-0 -translate-x-1/2 size-icon-xs ${packClass("PuzzleGoals", "star")}`} data-lit={(props.progress ?? -1) >= s().at} style={{ left: `${Math.min(Math.max(s().at, 0), 1) * 100}%` }}>
-                  <Icon class={`size-full ${packClass("PuzzleGoals", "star-art")}`} name="star" />
-                </View>
-                )}
-              </For>
-            </View>
-          </Show>
-        </View>
+          )}
+        </For></Show>
       </View>
-    </View>
+      <HudDivider class="@max-reflow/goals-body:hidden" />
+      <View class={`@Layout.text max-w-full min-w-4xl justify-center py-0.5 px-1 gap-0.5 @max-reflow/goals-body:@Layout.fill`} role="status" label={t("puzzle.goals.scoreName", { score: formatNumber(props.score) })}>
+        <View class="flex-row items-baseline gap-2">
+          <HudLabel class="@Layout.fill">
+            {t("puzzle.goals.score")}
+          </HudLabel>
+          <HudCounter class={`${packClass("PuzzleGoals", "score")}`}>
+            {formatNumber(props.score)}
+          </HudCounter>
+        </View>
+        <Show when={(props.progress ?? -1) >= 0}>
+          <View class="relative w-full h-xs">
+            <View class={`absolute top-3/10 h-meter inset-x-0 overflow-hidden ${packClass("PuzzleGoals", "track")}`}>
+              <View class={`h-full ${packClass("PuzzleGoals", "fill")}`} style={{ width: `${(100 * Math.min(Math.max(props.progress ?? 0, 0), 1))}%` }} />
+            </View>
+            <For each={props.stars}>
+              {(s) => (
+              <View class={`absolute top-0 -translate-x-1/2 size-icon-xs ${packClass("PuzzleGoals", "star")}`} data-lit={(props.progress ?? -1) >= s().at} style={{ left: `${Math.min(Math.max(s().at, 0), 1) * 100}%` }}>
+                <Icon class={`size-full ${packClass("PuzzleGoals", "star-art")}`} name="star" />
+              </View>
+              )}
+            </For>
+          </View>
+        </Show>
+      </View>
     </HudPlate>
   );
 }

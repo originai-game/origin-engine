@@ -121,7 +121,7 @@ export function IdlePrestige(props: IdlePrestigeProps) {
                   <Progress
                     size="sm"
                     class="@Layout.fill min-w-lg"
-                    value={(props.progress ?? -1) > 1 ? 1 : (props.progress ?? -1)}
+                    value={Math.min(Math.max(props.progress ?? 0, 0), 1) * 100}
                     label={t("idle.prestige.progress")}
                   />
                   <Text class={`max-w-1/2 whitespace-nowrap text-ellipsis ${packClass("IdlePrestige", "progress")} overflow-hidden`}>

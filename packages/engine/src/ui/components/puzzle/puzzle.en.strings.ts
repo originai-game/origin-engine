@@ -5,6 +5,7 @@ export default file.strings({
   "entries": {
     "puzzle.boosters.armed": "Armed",
     "puzzle.boosters.armedName": "{name}, {count} left, armed",
+    "puzzle.boosters.buy": "{name}, get more",
     "puzzle.boosters.count": "{name}, {count} left",
     "puzzle.boosters.empty": "No boosters",
     "puzzle.boosters.locked": "Unavailable",

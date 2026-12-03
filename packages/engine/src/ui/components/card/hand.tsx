@@ -1,7 +1,6 @@
 import type { Texture } from "@origingame/engine";
-import { For, Scroll, Show, Text, type UiEvent, View, t, packClass } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, type UiEvent, View, t, packClass } from "@origingame/engine/ui";
 import { HudPlate } from "../hud/hud-plate";
-import { Button } from "../../controls/button";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import { CardFace } from "./face";
 import "./card.en.strings.ts";
@@ -10,7 +9,7 @@ export interface CardHandProps {
   class?: string;
   /** The hand in the game's order, keyed rows of { id, name, cost, icon, art, type, typeLabel, rarity, text, playable, reason, at }: playable is the game's answer (cost, targets, rules), never the hand's; reason the game's words for an unplayable card (No energy), empty Cannot be played; at is the card's place across a fanned hand from -1 (first) to 1 (last), 0 the middle, which the game derives from the order. */
   cards: ReadonlyArray<{ id: string; name: string; cost: string; icon: string; art: Texture | 0; type: string; typeLabel: string; rarity: string; text: string; playable: boolean; at: number; reason?: string }>;
-  /** The id of the card the player picked up (it rises and offers Play when playable); empty is none. */
+  /** The id of the card the player picked up (it rises crisply with an integrated quick-play crest); empty is none. */
   selected: string;
   /** How far a fanned hand turns its end cards, in degrees (the game's choice, 0 a flat row). */
   fan: number;
@@ -20,15 +19,31 @@ export interface CardHandProps {
   onPlay?: (e: UiEvent, key?: string) => void;
   /** The select event, with the row's key where it comes from a row. */
   onSelect?: (e: UiEvent, key?: string) => void;
+  /** Optional drag-to-play start callback (fires when a playable card is picked up for dragging). */
+  onDragStart?: (e: UiEvent, key?: string) => void;
+  /** Optional drag-to-play move callback (fires as the dragged card moves over drop targets). */
+  onDragMove?: (e: UiEvent, key?: string) => void;
+  /** Optional drag-to-play end callback (fires when dropped or cancelled). */
+  onDragEnd?: (e: UiEvent, key?: string) => void;
+}
+
+/** Overlap class for non-first cards so large hands compress cleanly inside the viewport instead of clipping off-screen. */
+function overlapClass(count: number): string {
+  if (count >= 9) return "-ms-3xl @max-reflow/hand-body:ms-0";
+  if (count >= 7) return "-ms-xxl @max-reflow/hand-body:ms-0";
+  if (count >= 5) return "-ms-md @max-reflow/hand-body:ms-0";
+  return "ms-xs @max-reflow/hand-body:ms-0";
 }
 
 /**
- * The player's hand: cards fanned on desktop with lifted hover z-index and
- * clamped Play action, collapsing cleanly into a horizontal scrollable row
- * on narrow/phone-portrait viewports so no card is ever buried or clipped.
+ * The player's hand: Slay-the-Spire / Balatro parabolic fan with arc drop
+ * (`at * at`), dynamic overlap compression on large hands, crisp raised
+ * selection with an integrated top quick-play crest (no dangling web Play
+ * button below the hand), and native drag/swipe-to-play hooks.
  */
 export function CardHand(props: CardHandProps) {
   const slot = useDockedHudSlot();
+  const count = () => props.cards.length;
   return (
     <View
       class={`@container/hand-body group/hand @Layout.fill w-full max-w-full ${packClass("CardHand", "frame")} justify-center p-0 gap-0 ${props.class ?? ""}`}
@@ -36,7 +51,7 @@ export function CardHand(props: CardHandProps) {
       data-compact={slot?.().compact}
     >
       <Show
-        when={props.cards.length}
+        when={count()}
         fallback={
           <View class="@Layout.fill justify-center items-center w-full gap-2" role="status">
             <HudPlate variant="tactical">
@@ -47,29 +62,64 @@ export function CardHand(props: CardHandProps) {
       >
         <Scroll
           class="w-full @Layout.fill mask-scroll-x"
-          contentClass="flex-row items-end min-w-full justify-center @max-reflow/hand-body:justify-start pt-14 pb-16 px-8 @max-reflow/hand-body:pt-10 @max-reflow/hand-body:pb-16 @max-reflow/hand-body:px-3 @max-reflow/hand-body:gap-2 gap-0"
+          contentClass="flex-row items-end min-w-full justify-center @max-reflow/hand-body:justify-start pt-16 pb-8 px-6 @max-reflow/hand-body:pt-12 @max-reflow/hand-body:pb-6 @max-reflow/hand-body:px-3 @max-reflow/hand-body:gap-2 gap-0"
           role="listbox"
           label={props.label || t("card.hand.name")}
         >
           <For each={props.cards}>
-            {(c) => (
-              <View
-                class={`group/card relative @Layout.text w-card aspect-32/45 origin-[50%_100%] @max-reflow/hand-body:@Layout.content data-tail:@Layout.content hover:z-20 ${packClass("CardHand", "slot")} data-selected:-translate-y-section data-selected:z-30`}
-                data-playable={c().playable}
-                data-tail={c().at === 1 || props.cards.length === 1}
-                data-selected={c().id === props.selected}
-                style={{ rotate: c().id === props.selected ? "0deg" : `${c().at * props.fan}deg` }}
-              >
-                <View class="absolute left-0 inset-y-0 w-card @max-reflow/hand-body:relative @max-reflow/hand-body:size-full">
+            {(c, i) => {
+              const selected = () => c().id === props.selected;
+              const afterSelected = () => i() > 0 && props.cards[i() - 1]?.id === props.selected;
+              const spacingClass = () => {
+                if (i() === 0) return "";
+                if (selected() || afterSelected()) return "ms-2 @max-reflow/hand-body:ms-0";
+                return overlapClass(count());
+              };
+              const parabolicDrop = () => {
+                if (selected() || props.fan === 0) return 0;
+                const arc = Math.min(Math.abs(props.fan) * 2.6, 26);
+                return Math.round(c().at * c().at * arc);
+              };
+              const cardAngle = () => (selected() ? 0 : c().at * props.fan);
+              const cardTranslateY = () => (selected() ? -26 : parabolicDrop());
+              return (
+                <View
+                  class={`group/card relative @Layout.content w-card aspect-32/45 origin-[50%_100%] transition-transform duration-fast ease-out hover:z-20 ${spacingClass()} ${packClass("CardHand", "slot")} data-selected:z-30`}
+                  data-playable={c().playable}
+                  data-tail={c().at === 1 || count() === 1}
+                  data-selected={selected()}
+                  style={{
+                    transform: `translateY(${cardTranslateY()}px) rotate(${cardAngle()}deg)${selected() ? " scale(1.06)" : ""}`,
+                  }}
+                >
                   <View
-                    class={`relative flex-row items-stretch size-full justify-stretch p-0 ${packClass("CardHand", "card")} focus-visible:@Focus.ring`}
+                    class={`relative flex-row items-stretch size-full justify-stretch p-0 rounded-card ${selected() ? (c().playable ? "ring-regular ring-accent shadow-glow" : "ring-regular ring-border-strong shadow-lift") : ""} ${packClass("CardHand", "card")} focus-visible:@Focus.ring`}
                     role="option"
                     tabIndex={0}
                     data-playable={c().playable}
-                    selected={c().id === props.selected}
+                    selected={selected()}
                     label={c().name}
                     description={c().playable ? c().text : (c().reason || t("card.hand.unplayable"))}
-                    onPress={(e) => props.onSelect?.(e, c().id)}
+                    draggable={c().playable ? c().id : undefined}
+                    onPress={(e) => {
+                      if (selected() && c().playable) {
+                        props.onPlay?.(e, c().id);
+                      } else {
+                        props.onSelect?.(e, c().id);
+                      }
+                    }}
+                    onSwipe={(e) => {
+                      if (c().playable && e.key === "up") props.onPlay?.(e, c().id);
+                    }}
+                    onDragStart={(e) => {
+                      props.onSelect?.(e, c().id);
+                      props.onDragStart?.(e, c().id);
+                    }}
+                    onDragMove={(e) => props.onDragMove?.(e, c().id)}
+                    onDragEnd={(e) => {
+                      props.onDragEnd?.(e, c().id);
+                      if (c().playable && e.value !== "") props.onPlay?.(e, c().id);
+                    }}
                     onAction={c().playable ? { details: (e) => props.onPlay?.(e, c().id) } : undefined}
                   >
                     <View class="size-full">
@@ -82,24 +132,27 @@ export function CardHand(props: CardHandProps) {
                         typeLabel={c().typeLabel}
                         rarity={c().rarity}
                         text={c().text}
+                        playable={c().playable}
                         dim={!c().playable}
                         lockReason={!c().playable ? (c().reason || t("card.hand.unplayable")) : undefined}
                       />
                     </View>
                   </View>
-                  <Show when={c().id === props.selected && c().playable}>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      class={`absolute left-1/10 top-full mt-1.5 w-4/5 min-h-control-sm ${packClass("CardHand", "play")}`}
+                  {/* Integrated top quick-play crest on raised selected playable card */}
+                  <Show when={selected() && c().playable}>
+                    <View
+                      class={`absolute -top-lg inset-x-sm flex-row items-center justify-center gap-1 py-0.5 px-2 rounded-capsule bg-accent text-accent-fg shadow-glow-sm cursor-pointer ${packClass("CardHand", "play")}`}
+                      role="button"
+                      label={t("card.hand.play")}
                       onPress={(e) => props.onPlay?.(e, c().id)}
                     >
-                      <Text>{t("card.hand.play")}</Text>
-                    </Button>
+                      <Icon class="size-icon-xxs" name="play" />
+                      <Text class="text-2xs font-bold uppercase tracking-label whitespace-nowrap">{t("card.hand.play")}</Text>
+                    </View>
                   </Show>
                 </View>
-              </View>
-            )}
+              );
+            }}
           </For>
         </Scroll>
       </Show>

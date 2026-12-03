@@ -113,48 +113,55 @@ export function StrategyCommands(props: StrategyCommandsProps) {
         )}
       </For>
       <Toolbar
-        class={`group/grid @Layout.grid grid-cols-4 gap-1.5 justify-start self-end @reflow/strategy-commands:grid-cols-8 group-data-compact/dock-strategy-commands:grid-cols-4 @max-reflow/strategy-commands:self-stretch group-data-compact/dock-strategy-commands:self-stretch ${packClass("Hud", "tray")}`}
+        class={`group/grid @Layout.grid grid-cols-4 gap-1.5 justify-start self-end @max-reflow/strategy-commands:self-stretch group-data-compact/dock-strategy-commands:self-stretch ${packClass("Hud", "tray")}`}
         label={t("strategy.commands.name")}
       >
         <For each={props.commands ?? []} key={(c) => c.id}>
-          {(c) => (
-            <Show when={c().name} fallback={<GameTile size="sm" empty />}>
-              <Tooltip
-                placement="top"
-                content={() => <CommandDetails command={c()} />}
+          {(c) => {
+            const tile = () => (
+              <GameTile
+                size="sm"
+                name={c().name}
+                image={c().icon}
+                icon={c().glyph}
+                hotkey={c().key || undefined}
+                action={c().key ? undefined : c().action || undefined}
+                cost={c().cooldown <= 0 && c().cost ? c().cost : undefined}
+                unaffordable={!c().affordable}
+                active={c().active}
+                disabled={!c().enabled || !c().affordable}
+                valueText={c().reason || c().readyText || c().detail || undefined}
+                onPress={(e) => props.onCommand?.(e, c().id)}
               >
-                <GameTile
-                  size="sm"
-                  name={c().name}
-                  image={c().icon}
-                  icon={c().glyph}
-                  hotkey={c().key || undefined}
-                  action={c().key ? undefined : c().action || undefined}
-                  cost={c().cooldown <= 0 && c().cost ? c().cost : undefined}
-                  unaffordable={!c().affordable}
-                  active={c().active}
-                  disabled={!c().enabled || !c().affordable}
-                  valueText={c().reason || c().readyText || c().detail || undefined}
-                  onPress={(e) => props.onCommand?.(e, c().id)}
-                >
-                  <Show when={c().cooldown > 0}>
-                    <View
-                      class={`absolute inset-0 pointer-events-none ${packClass("Tile", "cooldown")} ${packClass("Ability", "sweep")}`}
-                      wipe={Math.min(Math.max(c().cooldown, 0), 1)}
-                      wipeCcw
-                    />
-                  </Show>
-                  <Show when={c().cooldown > 0 && c().time}>
-                    <View class="absolute inset-0 flex items-center justify-center pointer-events-none">
-                      <Text class={`${packClass("StrategyCommands", "count")} whitespace-nowrap ${packClass("Tile", "count")}`}>
-                        {c().time}
-                      </Text>
-                    </View>
-                  </Show>
-                </GameTile>
-              </Tooltip>
-            </Show>
-          )}
+                <Show when={c().cooldown > 0}>
+                  <View
+                    class={`absolute inset-0 pointer-events-none ${packClass("Tile", "cooldown")} ${packClass("Ability", "sweep")}`}
+                    wipe={Math.min(Math.max(c().cooldown, 0), 1)}
+                    wipeCcw
+                  />
+                </Show>
+                <Show when={c().cooldown > 0 && c().time}>
+                  <View class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <Text class={`${packClass("StrategyCommands", "count")} whitespace-nowrap ${packClass("Tile", "count")}`}>
+                      {c().time}
+                    </Text>
+                  </View>
+                </Show>
+              </GameTile>
+            );
+            return (
+              <Show when={c().name} fallback={<GameTile size="sm" empty />}>
+                <Show when={!props.focused} fallback={tile()}>
+                  <Tooltip
+                    placement="top"
+                    content={() => <CommandDetails command={c()} />}
+                  >
+                    {tile()}
+                  </Tooltip>
+                </Show>
+              </Show>
+            );
+          }}
         </For>
       </Toolbar>
     </View>

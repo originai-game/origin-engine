@@ -66,7 +66,7 @@ export function RacingStandings(props: RacingStandingsProps) {
                     class={`@Layout.content w-indicator h-icon ${packClass("RacingStandings", "swatch")} @max-reflow/standings-body:h-icon-xs`}
                     style={{ backgroundColor: r().color || undefined }}
                   />
-                  <Text class={`@Layout.fill ${packClass("RacingStandings", "name")} whitespace-nowrap overflow-hidden`}>{r().name}</Text>
+                  <Text class={`@Layout.fill ${packClass("RacingStandings", "name")} truncate whitespace-nowrap overflow-hidden`}>{r().name}</Text>
                   <Show when={r().state !== "racing"}>
                     <Badge
                       tone={r().state === "pitting" ? "gold" : r().state === "retired" ? "danger" : "success"}

@@ -23,6 +23,8 @@ export interface ShooterRadarProps {
   zoom?: number;
   /** Degrees clockwise from north; north stays up. */
   heading?: number;
+  /** Optional tactical zone / callout caption shown beneath the radar (e.g. "B Site · Relay Tower"). */
+  callout?: string;
   blips?: ReadonlyArray<RadarBlip>;
   class?: string;
 }
@@ -32,10 +34,9 @@ const TICKS = Array.from({ length: 24 }, (_, k) => k * 15);
 const CARDINAL = `absolute ${packClass("ShooterRadar", "cardinal")} whitespace-nowrap`;
 
 /**
- * North-up radar: the map with its range rings, sweep and pinned
- * squad/objective markers, under a fine crosshair grid, a bearing ring
- * ticked each 15 degrees with N, E, S and W, and a scanning frame turning
- * round the rim. Read only; the game places every blip.
+ * North-up tactical radar: the map (or crisp tactical coordinate grid when
+ * texture === 0) with FOV cone, range rings, sweep, pinned squad/objective
+ * markers, bearing ticks, and optional zone callout caption. Read only.
  */
 export function ShooterRadar(props: ShooterRadarProps) {
   const zoom = () => (props.zoom ?? 0.4) > 0 ? props.zoom ?? 0.4 : 1;
@@ -43,12 +44,12 @@ export function ShooterRadar(props: ShooterRadarProps) {
   const cy = () => props.centerY ?? 0.5;
   return (
     <View class="@Layout.content relative flex-col items-center max-w-full">
-      <MapRenderer slot="radar" texture={props.map} round radar label={t("shooter.radar.name")}
+      <MapRenderer slot="radar" texture={props.map} round radar cone grid={4} caption={props.callout} label={t("shooter.radar.name")}
         region={{ x: cx() - zoom() / 2, y: cy() - zoom() / 2, width: zoom(), height: zoom() }}
         markers={(props.blips ?? []).map((m) => ({ ...m, x: 0.5 + (m.x - cx()) / zoom(), y: 0.5 + (m.y - cy()) / zoom() }))}
         playerHeading={props.heading ?? 0} north={t("shooter.radar.north")} class={props.class} />
       {/* The scope over the glass: crosshair grid, bearing ring and the scanning frame. North is the map's own chip. */}
-      <View class="absolute inset-0 pointer-events-none">
+      <View class="absolute inset-x-0 top-0 aspect-square pointer-events-none">
         <View class={`absolute inset-0 ${packClass("ShooterRadar", "scope")} overflow-hidden`}>
           <View class={`absolute inset-y-0 left-1/2 w-line -translate-x-1/2 ${packClass("ShooterRadar", "cross-v")}`} />
           <View class={`absolute inset-x-0 top-1/2 h-line -translate-y-1/2 ${packClass("ShooterRadar", "cross-h")}`} />
@@ -75,7 +76,7 @@ export function ShooterRadar(props: ShooterRadarProps) {
 }
 
 export const fixtures: Record<string, Partial<ShooterRadarProps>> = {
-  default: {"map":0,"centerX":0.5,"centerY":0.5,"zoom":0.4,"heading":-20,"blips":[{"id":"a1","kind":"ally","x":0.436,"y":0.54,"label":"Moraine"},{"id":"a2","kind":"ally","x":0.532,"y":0.58,"label":"Quill"},{"id":"f1","kind":"foe","x":0.548,"y":0.412,"label":"Enemy"},{"id":"f2","kind":"foe","x":0.596,"y":0.444,"label":"Enemy"},{"id":"o1","kind":"objective","x":0.476,"y":0.388,"label":"Relay tower"}]},
-  empty: {"map":0,"centerX":0.5,"centerY":0.5,"zoom":0.4,"heading":0,"blips":[]},
-  edge: {"map":0,"centerX":0.05,"centerY":0.95,"zoom":0.8,"heading":135,"blips":[{"id":"far","kind":"foe","x":0.9,"y":0.1,"label":"Enemy"},{"id":"near","kind":"objective","x":0.1,"y":0.9,"label":"Drop"}]},
+  default: {"map":0,"centerX":0.5,"centerY":0.5,"zoom":0.4,"heading":-20,"callout":"B Site · Relay Tower","blips":[{"id":"a1","kind":"ally","x":0.436,"y":0.54,"label":"Moraine"},{"id":"a2","kind":"ally","x":0.532,"y":0.58,"label":"Quill"},{"id":"f1","kind":"foe","x":0.548,"y":0.412,"label":"Enemy"},{"id":"f2","kind":"foe","x":0.596,"y":0.444,"label":"Enemy"},{"id":"o1","kind":"objective","x":0.476,"y":0.388,"label":"Relay tower"}]},
+  empty: {"map":0,"centerX":0.5,"centerY":0.5,"zoom":0.4,"heading":0,"callout":"Sector 01","blips":[]},
+  edge: {"map":0,"centerX":0.05,"centerY":0.95,"zoom":0.8,"heading":135,"callout":"South Perimeter","blips":[{"id":"far","kind":"foe","x":0.9,"y":0.1,"label":"Enemy"},{"id":"near","kind":"objective","x":0.1,"y":0.9,"label":"Drop"}]},
 };

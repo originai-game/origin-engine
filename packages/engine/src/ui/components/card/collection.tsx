@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import {For, Scroll, Show, Text, packClass, type UiEvent, View, formatNumber, t} from "@origingame/engine/ui";
+import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatNumber, t} from "@origingame/engine/ui";
 import { Badge } from "../../controls/badge";
 import { EmptyState } from "../base/empty-state";
 import { CardFace } from "./face";
@@ -93,7 +93,11 @@ export function CardCollection(props: CardCollectionProps) {
                           <CardFace name={c().name} cost={c().cost} icon={c().icon} art={c().art} type={c().type} typeLabel={c().typeLabel} rarity={c().rarity} text={c().text} dim={c().locked} />
                         </View>
                         <Show when={c().locked}>
-                          <View class="absolute pointer-events-none inset-0" />
+                          <View class="absolute pointer-events-none inset-0 flex items-center justify-center rounded-card bg-scrim border-hairline border-stage-border">
+                            <View class="flex items-center justify-center size-lg rounded-full bg-stage-surface border-regular border-stage-border shadow-raise">
+                              <Icon name="lock" class="size-icon-lg text-stage-fg" />
+                            </View>
+                          </View>
                         </Show>
                         <Show when={c().owned > 0}>
                           <Badge tone="neutral" variant="solid" class={`absolute end-xxs top-xxs ${packClass("CardCollection", "owned")}`}>
@@ -101,7 +105,12 @@ export function CardCollection(props: CardCollectionProps) {
                           </Badge>
                         </Show>
                         <Show when={c().id === props.selected}>
-                          <View class="absolute pointer-events-none -inset-xxs" />
+                          <View class="absolute pointer-events-none -inset-xxs rounded-card border-regular border-accent shadow-glow-sm">
+                            <View class="absolute -top-xxs -start-xxs size-icon-xs border-t-thick border-s-thick border-gold-hi rounded-tl-control" />
+                            <View class="absolute -top-xxs -end-xxs size-icon-xs border-t-thick border-e-thick border-gold-hi rounded-tr-control" />
+                            <View class="absolute -bottom-xxs -start-xxs size-icon-xs border-b-thick border-s-thick border-gold-hi rounded-bl-control" />
+                            <View class="absolute -bottom-xxs -end-xxs size-icon-xs border-b-thick border-e-thick border-gold-hi rounded-br-control" />
+                          </View>
                         </Show>
                       </View>
                     </View>
@@ -120,7 +129,12 @@ export function CardCollection(props: CardCollectionProps) {
                         </Badge>
                       </Show>
                       <Show when={c().id === props.selected}>
-                        <View class="absolute pointer-events-none -inset-xxs" />
+                        <View class="absolute pointer-events-none -inset-xxs rounded-card border-regular border-accent shadow-glow-sm">
+                          <View class="absolute -top-xxs -start-xxs size-icon-xs border-t-thick border-s-thick border-gold-hi rounded-tl-control" />
+                          <View class="absolute -top-xxs -end-xxs size-icon-xs border-t-thick border-e-thick border-gold-hi rounded-tr-control" />
+                          <View class="absolute -bottom-xxs -start-xxs size-icon-xs border-b-thick border-s-thick border-gold-hi rounded-bl-control" />
+                          <View class="absolute -bottom-xxs -end-xxs size-icon-xs border-b-thick border-e-thick border-gold-hi rounded-br-control" />
+                        </View>
                       </Show>
                     </View>
                   </View>

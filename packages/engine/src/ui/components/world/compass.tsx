@@ -1,6 +1,5 @@
 import { For, Icon, Show, Text, View, formatNumber, packClass, t, useHudSlot } from "@origingame/engine/ui";
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { HudPlate } from "../hud/hud-plate";
 import "./compass.en.strings.ts";
 
 export interface CompassPoi {
@@ -29,132 +28,157 @@ export interface CompassProps {
   units?: string;
 }
 
-/**
- * A strip of the horizon centred on the heading: the cardinal letters
- * large, the intercardinal ones dim, a tick each 15 degrees and a tall
- * one each 45, on a dark band that fades out at both ends. The heading
- * stands on a tag in the HUD's accent over it with a caret under the
- * ticks; each point of interest is a mark under the strip with its
- * distance. A lap (360 degrees) is three windows wide, so a window shows
- * 120 degrees; the strip is three laps and every mark repeats at its
- * bearing on each lap.
- */
-const TAU = Math.PI * 2;
-const K = 0.4774648;
+const RAD_TO_DEG = 180 / Math.PI;
+/** Total horizontal FOV displayed across the compass strip in degrees. */
+const WINDOW_DEG = 120;
+const HALF_WINDOW = WINDOW_DEG / 2;
+const RENDER_MARGIN = HALF_WINDOW + 8;
 
-const POINTS: ReadonlyArray<{ at: number; cardinal: boolean; key: string }> = [
-  { at: 0, cardinal: true, key: "component.compass.n" },
-  { at: 0.375, cardinal: false, key: "component.compass.ne" },
-  { at: 0.75, cardinal: true, key: "component.compass.e" },
-  { at: 1.125, cardinal: false, key: "component.compass.se" },
-  { at: 1.5, cardinal: true, key: "component.compass.s" },
-  { at: 1.875, cardinal: false, key: "component.compass.sw" },
-  { at: 2.25, cardinal: true, key: "component.compass.w" },
-  { at: 2.625, cardinal: false, key: "component.compass.nw" },
-];
+const CARDINALS: Readonly<Record<number, { cardinal: boolean; key: string }>> = {
+  0: { cardinal: true, key: "component.compass.n" },
+  45: { cardinal: false, key: "component.compass.ne" },
+  90: { cardinal: true, key: "component.compass.e" },
+  135: { cardinal: false, key: "component.compass.se" },
+  180: { cardinal: true, key: "component.compass.s" },
+  225: { cardinal: false, key: "component.compass.sw" },
+  270: { cardinal: true, key: "component.compass.w" },
+  315: { cardinal: false, key: "component.compass.nw" },
+};
 
-function PoiCopy(props: { poi: CompassPoi; wrap: number; units: string }) {
-  const bearing = () => ((((props.poi.bearing || 0) % TAU) + TAU) % TAU);
-  return (
-    <View
-      class="absolute flex-col items-center gap-y-0.5 top-xxl -translate-x-1/2"
-      label={props.poi.label}
-      style={{ left: `${((bearing() * K + props.wrap) / 9) * 100}%` }}
-    >
-      <Show when={props.poi.elevation === "above"}>
-        <View class={`size-dot-xs ${packClass("Compass", "above")}`} />
-      </Show>
-      <Show when={(props.poi.icon ?? "") !== ""} fallback={
-        <View class={`size-dot-lg m-0.25 ${packClass("Compass", "pip", props.poi.kind)}`} />
-      }>
-        <Icon class={`size-icon-xxs ${packClass("Compass", "icon", props.poi.kind)}`} name={props.poi.icon} />
-      </Show>
-      <Show when={props.poi.elevation === "below"}>
-        <View class={`size-dot-xs ${packClass("Compass", "below")}`} />
-      </Show>
-      <Show when={(props.poi.distance ?? -1) >= 0}>
-        <Text class={`px-1.5 py-0.5 whitespace-nowrap ${packClass("Compass", "distance")}`}>{`${formatNumber(props.poi.distance ?? 0, { decimals: 0 })}${props.units}`}</Text>
-      </Show>
-    </View>
-  );
+/** Shortest signed angular delta (target - heading) in [-180, 180). */
+function shortestDeltaDeg(targetDeg: number, headingDeg: number): number {
+  let d = (targetDeg - headingDeg) % 360;
+  if (d >= 180) d -= 360;
+  if (d < -180) d += 360;
+  return d;
+}
+
+function normDeg(d: number): number {
+  return ((d % 360) + 360) % 360;
+}
+
+interface VisibleTick {
+  deg: number;
+  leftPct: number;
+  major: boolean;
+  cardinal?: { cardinal: boolean; key: string };
+  labelOpacity: number;
 }
 
 /**
- * A compass strip: the cardinal and intercardinal points and ticks sliding
- * under the heading, the heading in degrees on a tab, and the points of
- * interest with their distances. Read only.
+ * Frameless performance-optimized horizon compass strip: renders ONLY the
+ * ~9 ticks and visible POIs inside the active 120° bearing window instead of
+ * translating 128+ offscreen DOM nodes every frame. Read only.
  */
 export function Compass(props: CompassProps) {
   const dock = useDockedHudSlot();
   const fallback = useHudSlot("compass");
   const slot = dock ?? fallback;
-  const heading = () => {
+  const headingDeg = () => {
     const h = props.heading ?? 0;
-    return Number.isFinite(h) ? (((h % TAU) + TAU) % TAU) : 0;
+    return Number.isFinite(h) ? normDeg(h * RAD_TO_DEG) : 0;
   };
-  const deg = () => Math.round(heading() * 57.2957795) % 360;
-  const degText = () => `${String(deg()).padStart(3, "0")}°`;
-  const pois = () => props.pois ?? [];
+  const degInt = () => Math.round(headingDeg()) % 360;
+  const degText = () => `${String(degInt()).padStart(3, "0")}°`;
+
+  const visibleTicks = (): VisibleTick[] => {
+    const h = headingDeg();
+    const startTick = Math.ceil((h - RENDER_MARGIN) / 15) * 15;
+    const endTick = Math.floor((h + RENDER_MARGIN) / 15) * 15;
+    const list: VisibleTick[] = [];
+    for (let raw = startTick; raw <= endTick; raw += 15) {
+      const d = normDeg(raw);
+      const delta = shortestDeltaDeg(d, h);
+      const leftPct = 50 + (delta / WINDOW_DEG) * 100;
+      const card = CARDINALS[d];
+      const labelOpacity = card ? Math.min(Math.max((Math.abs(delta) - 4) / 8, 0), 1) : 0;
+      list.push({
+        deg: d,
+        leftPct,
+        major: d % 45 === 0,
+        cardinal: card,
+        labelOpacity,
+      });
+    }
+    return list;
+  };
+
+  const visiblePois = () => {
+    const h = headingDeg();
+    const out: Array<{ poi: CompassPoi; leftPct: number }> = [];
+    for (const poi of props.pois ?? []) {
+      const bDeg = normDeg((poi.bearing || 0) * RAD_TO_DEG);
+      const delta = shortestDeltaDeg(bDeg, h);
+      if (Math.abs(delta) <= RENDER_MARGIN) {
+        out.push({ poi, leftPct: 50 + (delta / WINDOW_DEG) * 100 });
+      }
+    }
+    return out;
+  };
+
   return (
-    <View class={`@container/compass @Layout.content flex-col items-center w-compass max-w-full ${props.class ?? ""}`} data-compact={slot().compact} role="status" label={t("component.compass.name")} valueText={degText()}>
-      <HudPlate variant="minimal" class="w-full items-center">
+    <View
+      class={`@container/compass @Layout.content flex-col items-center w-compass max-w-full ${props.class ?? ""}`}
+      data-compact={slot().compact}
+      role="status"
+      label={t("component.compass.name")}
+      valueText={degText()}
+    >
       <View class="flex-col items-center relative z-1 -mb-1">
-        <Text class={`py-0 px-1.25 ${packClass("Compass", "heading")}`}>
+        <Text class={`py-0 px-1.5 rounded-control ${packClass("Compass", "heading")} bg-stage/90 text-stage-fg text-shadow-lift`}>
           {degText()}
         </Text>
       </View>
-      <View class={`relative w-full h-xxl overflow-hidden mask-[linear-gradient(to_right,transparent,black_12%,black_88%,transparent)] ${packClass("Hud", "text")}`}>
+      <View class={`relative w-full h-3xl overflow-hidden mask-[linear-gradient(to_right,transparent,black_14%,black_86%,transparent)] ${packClass("Hud", "text")}`}>
+        <View class="absolute inset-x-0 top-0 h-xxl bg-gradient-to-b from-stage/85 via-stage/65 to-transparent pointer-events-none" />
         <View class={`absolute inset-x-0 top-panel h-line ${packClass("Compass", "horizon")}`} />
-        <View
-          class="absolute top-0 bottom-0 left-1/2 w-9/1"
-          style={{ transform: `translateX(${(-(heading() * K + 3) / 9) * 100}%)` }}
-        >
-          <For each={POINTS.flatMap((p) => [0, 3, 6, 9].map((lap) => ({ at: p.at + lap, cardinal: p.cardinal, key: p.key, lap })))} key={(p) => `${p.key}-${p.lap}`}>
-            {(p) => {
-              const opacity = () => {
-                const d = Math.abs(p().at - heading() * K - 3);
-                return Math.min(Math.max((d - 0.05) * 25, 0), 1);
-              };
-              return (
+        <For each={visibleTicks()} key={(tk) => tk.deg}>
+          {(tk) => (
+            <>
+              <Show when={tk().cardinal}>
                 <Text
-                  class={`absolute top-0 -translate-x-1/2 whitespace-nowrap ${p().cardinal ? packClass("Compass", "cardinal") : packClass("Compass", "intercardinal")}`}
-                  style={{ left: `${(p().at / 9) * 100}%`, opacity: opacity() }}
+                  class={`absolute top-0 -translate-x-1/2 whitespace-nowrap text-shadow-lift ${tk().cardinal?.cardinal ? `${packClass("Compass", "cardinal")} text-stage-fg` : `${packClass("Compass", "intercardinal")} text-stage-muted`}`}
+                  style={{ left: `${tk().leftPct}%`, opacity: tk().labelOpacity }}
                 >
-                  {t(p().key)}
+                  {t(tk().cardinal!.key)}
                 </Text>
-              );
-            }}
-          </For>
-          <For each={Array.from({ length: 72 }, (_, k) => k)} key={(k) => k}>
-            {(k) => (
+              </Show>
               <View
-                class={`absolute top-xl w-line-thick h-dot-xs ${packClass("Compass", "tick")}`}
-                style={{ left: `${((k() * 0.125) / 9) * 100}%` }}
+                class={tk().major ? `absolute top-panel w-line-thick h-dot-lg -translate-x-1/2 ${packClass("Compass", "tick-major")}` : `absolute top-xl w-line h-dot-xs -translate-x-1/2 ${packClass("Compass", "tick")}`}
+                style={{ left: `${tk().leftPct}%` }}
               />
-            )}
-          </For>
-          <For each={Array.from({ length: 24 }, (_, k) => k)} key={(k) => k}>
-            {(k) => (
-              <View
-                class={`absolute top-panel w-line-thick h-dot-lg ${packClass("Compass", "tick-major")}`}
-                style={{ left: `${((k() * 0.375) / 9) * 100}%` }}
-              />
-            )}
-          </For>
-          <For each={pois()} key={(poi) => poi.id}>
-            {(poi) => (
-              <View class="absolute inset-0">
-                <PoiCopy poi={poi()} wrap={0} units={props.units ?? ""} />
-                <PoiCopy poi={poi()} wrap={3} units={props.units ?? ""} />
-                <PoiCopy poi={poi()} wrap={6} units={props.units ?? ""} />
-              </View>
-            )}
-          </For>
-        </View>
+            </>
+          )}
+        </For>
+        <For each={visiblePois()} key={(item) => item.poi.id}>
+          {(item) => (
+            <View
+              class="absolute flex-col items-center gap-y-0.5 top-xl -translate-x-1/2"
+              label={item().poi.label}
+              style={{ left: `${item().leftPct}%` }}
+            >
+              <Show when={item().poi.elevation === "above"}>
+                <View class={`size-dot-xs ${packClass("Compass", "above")}`} />
+              </Show>
+              <Show when={(item().poi.icon ?? "") !== ""} fallback={
+                <View class={`size-dot-lg m-0.25 ${packClass("Compass", "pip", item().poi.kind)}`} />
+              }>
+                <Icon class={`size-icon-xs text-shadow-lift ${packClass("Compass", "icon", item().poi.kind)}`} name={item().poi.icon} />
+              </Show>
+              <Show when={item().poi.elevation === "below"}>
+                <View class={`size-dot-xs ${packClass("Compass", "below")}`} />
+              </Show>
+              <Show when={(item().poi.distance ?? -1) >= 0}>
+                <Text class={`px-1 py-0 rounded-control text-2xs font-bold tabular-nums text-shadow-lift whitespace-nowrap ${packClass("Compass", "distance")} bg-stage/90 text-stage-fg`}>
+                  {`${formatNumber(item().poi.distance ?? 0, { decimals: 0 })}${props.units ?? ""}`}
+                </Text>
+              </Show>
+            </View>
+          )}
+        </For>
         <View class={`absolute top-xl bottom-0 left-1/2 -translate-x-1/2 w-line-thick ${packClass("Compass", "needle")}`} />
         <View class={`absolute top-xxl left-1/2 -translate-x-1/2 -translate-y-1/2 size-dot-lg ${packClass("Compass", "caret")}`} />
       </View>
-      </HudPlate>
     </View>
   );
 }

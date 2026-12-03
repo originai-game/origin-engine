@@ -40,7 +40,7 @@ export const NotificationPrimitive = definePrimitive({
     }),
     toast: slot<{
       id: string; tone?: string | undefined; presentation?: NotificationPresentation | undefined;
-      cue?: HostProps["sound"] | false | undefined; swipeDismiss?: boolean | undefined;
+      soundCue?: HostProps["sound"] | false | undefined; swipeDismiss?: boolean | undefined;
       onDismiss?: ((e: UiEvent) => void) | undefined;
     }>({
       pack: "Notification.frame",
@@ -49,7 +49,7 @@ export const NotificationPrimitive = definePrimitive({
       variants: ["toast", "notice", "compact", "banner", "announcement"],
       class: (_s, p) =>
         `@container/notification @Layout.content ${packClass("Notification", "motion")} ${packClass("Notification", "border", p.props.tone ?? "neutral")}`,
-      attrs: (_s, p) => ({ sound: p.props.cue === false ? undefined : p.props.cue ?? "notify" }),
+      attrs: (_s, p) => ({ sound: p.props.soundCue === false ? undefined : p.props.soundCue ?? "notify" }),
       on: {
         swipe: (e, c) => {
           if (c.props.swipeDismiss !== false && e.key !== "down") {
@@ -129,7 +129,7 @@ export function Notification(props: NotificationProps): UiChild {
   return (
     <NotificationPrimitive.Toast
       id={props.id} tone={props.tone} presentation={presentation()}
-      cue={props.sound} swipeDismiss={props.swipeDismiss} onDismiss={props.onDismiss}
+      soundCue={props.sound} swipeDismiss={props.swipeDismiss} onDismiss={props.onDismiss}
       data-leaving={props.leaving === true}
       class={props.class}
     >

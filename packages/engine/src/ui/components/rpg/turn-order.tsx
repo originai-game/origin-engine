@@ -1,55 +1,122 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
-import { For, Image, Show, t, View, packClass } from "@origingame/engine/ui";
-import { HudCounter, HudPlate } from "../hud/hud-plate";
+import { For, Icon, Image, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
+import { HudCounter } from "../hud/hud-plate";
 import "./rpg.en.strings.ts";
+
+export interface RpgTurnEntry {
+  id: string;
+  name: string;
+  portrait: Texture | 0;
+  /** Optional fallback atlas icon when portrait is 0 (defaults to shield for ally, skull for enemy, star for neutral). */
+  icon?: string;
+  side: string;
+  acting: boolean;
+  down: boolean;
+  /** Optional Action Value (AV) countdown to next turn (e.g. 0, 14, 38). */
+  av?: number;
+  /** Render a round-boundary divider after this turn entry. */
+  roundDividerAfter?: boolean;
+}
 
 export interface RpgTurnOrderProps {
   class?: string;
   /** The round, on the plate under the portraits. */
   round: number;
-  /** Keyed rows of { id, name, portrait, side, acting, down }, in the order they act: side ally, enemy or neutral; acting the one whose turn it is; portrait a texture, 0 none. */
-  turns?: ReadonlyArray<{ id: string; name: string; portrait: Texture | 0; side: string; acting: boolean; down: boolean }>;
+  /** Keyed rows in the order they act: side ally, enemy or neutral; acting the one whose turn it is; portrait a texture, 0 draws a role icon fallback; optional av (Action Value) & roundDividerAfter. */
+  turns?: ReadonlyArray<RpgTurnEntry>;
+}
+
+function fallbackIcon(side: string, icon?: string): string {
+  if (icon) return icon;
+  if (side === "enemy") return "skull";
+  if (side === "ally") return "shield";
+  return "star";
 }
 
 /**
- * The initiative: round portraits in acting order, the one acting first and
- * ringed, between two end flourishes, and a round plate on a rule under
- * them. All portraits share the width, so five fit a phone. Reports
- * nothing.
+ * The initiative timeline: portraits in acting order, the active combatant
+ * highlighted with a crisp ring, flanked by real ornamental end rules, with
+ * optional Action Value (AV) readouts and round boundary dividers. When
+ * portrait is 0, draws a tinted faction icon so no hollow boxes appear.
  */
 export function RpgTurnOrder(props: RpgTurnOrderProps) {
   const dock = useDockedHudSlot();
   return (
-    <HudPlate variant="minimal" class={`w-full items-center ${props.class ?? ""}`} label={t("rpg.turns.name")}>
-    <View class={`group/dock-rpg-turn-order @Layout.content flex-col items-center gap-1 w-full ${packClass("RpgTurnOrder", "frame")}`} data-compact={dock?.().compact}>
-      <View class="flex-row items-center gap-1 w-full">
-        <View class="@Layout.content w-glyph-lg h-control-sm" />
-        <View class={`@Layout.viewport @Layout.grid grid-flow-col auto-cols-fr py-1 px-0`} role="list">
+    <View
+      class={`group/dock-rpg-turn-order @Layout.content flex-col items-center gap-1 w-full px-2 py-1 ${packClass("RpgTurnOrder", "frame")} ${props.class ?? ""}`}
+      label={t("rpg.turns.name")}
+      data-compact={dock?.().compact}
+    >
+      <View class="flex-row items-center justify-center gap-1.5 w-full">
+        {/* Decorative start end-rule */}
+        <View class="@Layout.content flex-row items-center gap-1 pointer-events-none">
+          <View class={`w-md h-line ${packClass("RpgTurnOrder", "rule")}`} />
+          <View class="size-dot rotate-45 bg-gold shadow-glow-sm" />
+        </View>
+        <View class="flex-row items-center justify-center gap-1.5 py-0.5 px-1" role="list">
           <For each={props.turns ?? []} key={(u) => u.id}>
             {(u) => (
-              <View class={`group/turn flex-col items-center p-1 @Layout.text ${packClass("RpgTurnOrder", "turn")}`} role="listitem" label={u().name} data-acting={u().acting} data-down={u().down} data-foe={u().side === "enemy"} current={u().acting}>
-                <View class={`relative w-full max-w-art aspect-square overflow-hidden p-0.5 ${packClass("RpgTurnOrder", "portrait-frame")}`}>
-                  <Show when={u().portrait !== 0}>
-                    <Image class={`size-full ${packClass("RpgTurnOrder", "portrait")}`} src={u().portrait} />
+              <View class="flex-row items-center gap-1.5">
+                <View
+                  class={`group/turn flex-col items-center gap-0.5 @Layout.content ${packClass("RpgTurnOrder", "turn")}`}
+                  role="listitem"
+                  label={u().name}
+                  data-acting={u().acting}
+                  data-down={u().down}
+                  data-foe={u().side === "enemy"}
+                  current={u().acting}
+                >
+                  <View
+                    class={`relative overflow-hidden flex items-center justify-center p-0.5 ${u().acting ? "size-portrait border-regular border-gold-hi shadow-glow-sm" : "size-lg border-hairline"} ${u().side === "enemy" ? "border-foe bg-danger-surface" : u().side === "ally" ? "border-ally bg-accent-surface" : "border-border-strong bg-stage-surface"} ${u().down ? "opacity-dim" : ""} ${packClass("RpgTurnOrder", "portrait-frame")}`}
+                  >
+                    <Show
+                      when={u().portrait !== 0}
+                      fallback={
+                        <View class={`size-full flex items-center justify-center ${u().side === "enemy" ? "bg-danger-surface text-foe-ink" : u().side === "ally" ? "bg-accent-surface text-ally-ink" : "bg-stage-surface text-stage-fg"}`}>
+                          <Icon class="size-icon-lg" name={fallbackIcon(u().side, u().icon)} />
+                        </View>
+                      }
+                    >
+                      <Image class={`size-full object-cover ${packClass("RpgTurnOrder", "portrait")}`} src={u().portrait} />
+                    </Show>
+                  </View>
+                  <Show when={u().av !== undefined}>
+                    <Text class={`text-2xs font-bold tabular-nums leading-flat px-1.5 py-0.5 rounded-control bg-stage/90 text-shadow-lift ${u().acting ? "text-fx-gold" : "text-stage-fg"}`}>
+                      {t("rpg.turns.av", { av: formatNumber(u().av ?? 0) })}
+                    </Text>
                   </Show>
                 </View>
+                <Show when={u().roundDividerAfter}>
+                  <View class="flex-col items-center justify-center gap-0.5 px-1 pointer-events-none" role="separator">
+                    <View class="w-line h-sm bg-gold-border" />
+                    <Text class="px-1.5 py-0.5 rounded-capsule bg-stage/85 text-2xs font-bold uppercase tracking-label text-fx-gold text-shadow-lift whitespace-nowrap">
+                      {t("rpg.turns.nextRound")}
+                    </Text>
+                    <View class="w-line h-sm bg-gold-border" />
+                  </View>
+                </Show>
               </View>
             )}
           </For>
         </View>
-        <View class="@Layout.content w-glyph-lg h-control-sm" />
+        {/* Decorative end-rule */}
+        <View class="@Layout.content flex-row items-center gap-1 pointer-events-none">
+          <View class="size-dot rotate-45 bg-gold shadow-glow-sm" />
+          <View class={`w-md h-line ${packClass("RpgTurnOrder", "rule-end")}`} />
+        </View>
       </View>
-      <View class="flex-row items-center w-full gap-2">
+      <View class="flex-row items-center w-full max-w-pane-sm gap-2">
         <View class={`@Layout.viewport h-line ${packClass("RpgTurnOrder", "rule")}`} role="separator" />
-        <HudCounter class={`${packClass("RpgTurnOrder", "round")}`}>{t("rpg.turns.round", { round: props.round })}</HudCounter>
+        <HudCounter class={`px-2 py-0.5 rounded-capsule bg-stage/85 text-xs font-bold uppercase tracking-label text-shadow-lift ${packClass("RpgTurnOrder", "round")} text-stage-fg`}>
+          {t("rpg.turns.round", { round: props.round })}
+        </HudCounter>
         <View class={`@Layout.viewport h-line ${packClass("RpgTurnOrder", "rule-end")}`} role="separator" />
       </View>
     </View>
-    </HudPlate>
   );
 }
 
 export const fixtures: Record<string, Partial<RpgTurnOrderProps>> = {
-  default: {"round":3,"turns":[{"id":"a","name":"Aerin","portrait":0,"side":"ally","acting":true,"down":false},{"id":"o","name":"Oarsman","portrait":0,"side":"enemy","acting":false,"down":false}]},
+  default: {"round":3,"turns":[{"id":"a","name":"Aerin","portrait":0,"icon":"sword","side":"ally","acting":true,"down":false,"av":0},{"id":"o","name":"Oarsman","portrait":0,"icon":"skull","side":"enemy","acting":false,"down":false,"av":18},{"id":"l","name":"Lyra","portrait":0,"icon":"star","side":"ally","acting":false,"down":false,"av":34,"roundDividerAfter":true},{"id":"w","name":"Warden","portrait":0,"icon":"shield","side":"enemy","acting":false,"down":false,"av":62}]},
 };

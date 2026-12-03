@@ -2,7 +2,6 @@ import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine
 import { Badge } from "../../controls/badge";
 import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { HudPlate } from "../hud/hud-plate";
 
 export interface RhythmJudgementProps {
   class?: string;
@@ -37,27 +36,26 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
   const judgement = () => props.judgement ?? "none";
   return (
     <View
-      class={`@container/judgement-body @Layout.content group/judgement flex-col items-center w-full max-w-full ${props.class ?? ""}`}
+      class={`@container/judgement-body @Layout.content group/judgement flex-col items-center w-full max-w-full px-6 py-2 ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="group"
       label={t("rhythm.judge.name")}
     >
-      <HudPlate variant="minimal" class="items-center max-w-full px-10">
       <Show when={props.combo > 0 || props.broken}>
         <View class="flex-col items-center max-w-full gap-1">
           <Show when={!props.broken}>
             <Show when={Math.max(props.hit, 1)} keyed>
               {() => (
-              <Text class={`pe-2 ${packClass("RhythmJudgement", "combo")} whitespace-nowrap ${packClass("Hud", "text")}`}>
+              <Text class={`px-3 rounded-capsule bg-stage/60 pe-3 text-shadow-soft ${packClass("RhythmJudgement", "combo")} whitespace-nowrap ${packClass("Hud", "text")} text-stage-fg`}>
                 {formatNumber(props.combo)}
               </Text>
               )}
             </Show>
           </Show>
           <View class="flex-col items-center gap-1 @max-reflow/judgement-body:flex-row @max-reflow/judgement-body:flex-wrap @max-reflow/judgement-body:items-center @max-reflow/judgement-body:gap-2">
-            <View class={`px-2.5 py-0.5 ${packClass("RhythmJudgement", "pill")}`}>
+            <View class={`px-2.5 py-0.5 rounded-capsule ${packClass("RhythmJudgement", "pill")} bg-stage/85`}>
               <Text
-                class={`${packClass("RhythmJudgement", "combo-label")} whitespace-nowrap`}
+                class={`text-shadow-lift ${packClass("RhythmJudgement", "combo-label")} whitespace-nowrap ${props.broken ? "text-stage-danger" : "text-stage-fg"}`}
                 data-broken={props.broken}
               >
                 {props.broken ? t("rhythm.judge.broken") : t("rhythm.judge.combo")}
@@ -73,9 +71,9 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
       </Show>
       <Show when={judgement() !== "none" ? Math.max(props.hit, 1) : 0} keyed>
         {() => (
-        <View class={`flex-col items-center max-w-full mt-4 @max-reflow/judgement-body:mt-2 gap-1 ${packClass("RhythmJudgement", "stamp")}`}>
+        <View class={`flex-col items-center max-w-full mt-3 @max-reflow/judgement-body:mt-2 gap-1 ${packClass("RhythmJudgement", "stamp")}`}>
           <Text
-            class={`max-w-full @Layout.text pe-3 ${packClass("RhythmJudgement", "verdict")} text-center whitespace-nowrap text-ellipsis overflow-hidden ${packClass("Hud", "text")} ${packClass("RhythmJudgement", "verdict-grade")}`}
+            class={`max-w-full @Layout.text px-3 rounded-capsule bg-stage/65 text-shadow-soft ${packClass("RhythmJudgement", "verdict")} text-center whitespace-nowrap text-ellipsis overflow-hidden ${packClass("Hud", "text")} ${packClass("RhythmJudgement", "verdict-grade")} ${judgement() === "miss" ? "text-stage-danger" : judgement() === "perfect" ? "text-fx-gold" : "text-stage-fg"}`}
             data-judgement-great={judgement() === "great"}
             data-judgement-good={judgement() === "good"}
             data-judgement-bad={judgement() === "bad"}
@@ -84,10 +82,10 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
             {props.label !== "" ? props.label : (judgement() === "perfect" ? t("rhythm.judge.perfect") : (judgement() === "great" ? t("rhythm.judge.great") : (judgement() === "good" ? t("rhythm.judge.good") : (judgement() === "bad" ? t("rhythm.judge.bad") : t("rhythm.judge.miss")))))}
           </Text>
           <Show when={props.timing !== "" || props.offset !== ""}>
-            <View class={`flex-row items-baseline justify-center gap-1.5 px-2.5 py-0.5 ${packClass("RhythmJudgement", "pill")}`}>
+            <View class={`flex-row items-baseline justify-center gap-1.5 px-2.5 py-0.5 rounded-capsule ${packClass("RhythmJudgement", "pill")} bg-stage/85`}>
               <Show when={props.timing !== ""}>
                 <Text
-                  class={`${packClass("RhythmJudgement", "timing")} whitespace-nowrap`}
+                  class={`text-shadow-lift ${packClass("RhythmJudgement", "timing")} text-stage-fg data-timing-early:text-fx-rare data-timing-late:text-fx-gold whitespace-nowrap`}
                   data-timing-early={props.timing === "early"}
                   data-timing-late={props.timing === "late"}
                 >
@@ -96,7 +94,7 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
               </Show>
               <Show when={props.offset !== ""}>
                 <Text
-                  class={`${packClass("RhythmJudgement", "offset")} whitespace-nowrap`}
+                  class={`text-shadow-lift ${packClass("RhythmJudgement", "offset")} text-stage-fg data-timing-early:text-stage-fg data-timing-late:text-stage-fg whitespace-nowrap`}
                   data-timing-early={props.timing === "early"}
                   data-timing-late={props.timing === "late"}
                 >
@@ -108,7 +106,6 @@ export function RhythmJudgement(props: RhythmJudgementProps) {
         </View>
         )}
       </Show>
-      </HudPlate>
     </View>
   );
 }

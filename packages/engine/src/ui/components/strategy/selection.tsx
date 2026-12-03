@@ -87,7 +87,7 @@ export function StrategySelection(props: StrategySelectionProps) {
           <View class={`flex-row flex-wrap items-start justify-between gap-x-3 gap-y-1 @Layout.text`}>
             <View class={`flex-col gap-y-0.25 @Layout.fill`}>
               <View class={`flex-row items-baseline gap-x-1.5 @Layout.text`}>
-                <Text class={`@Layout.text ${packClass("StrategySelection", "name")} whitespace-nowrap overflow-hidden`}>
+                <Text class={`@Layout.text ${packClass("StrategySelection", "name")} truncate whitespace-nowrap overflow-hidden`}>
                   {props.name}
                 </Text>
                 <Show when={props.count > 1}>
@@ -97,7 +97,7 @@ export function StrategySelection(props: StrategySelectionProps) {
                 </Show>
               </View>
               <Show when={props.line !== ""}>
-                <Text class={`@Layout.text ${packClass("StrategySelection", "line")} whitespace-nowrap overflow-hidden`}>
+                <Text class={`@Layout.text ${packClass("StrategySelection", "line")} truncate whitespace-nowrap overflow-hidden`}>
                   {props.line}
                 </Text>
               </Show>
@@ -105,13 +105,13 @@ export function StrategySelection(props: StrategySelectionProps) {
             <Show when={(props.stats ?? []).length || props.status !== ""}>
               <View class={`flex-row flex-wrap items-center justify-end gap-x-1.25 gap-y-1 @Layout.text`} role="list" label={t("strategy.selection.stats")}>
                 <Show when={props.status !== ""}>
-                  <Text class={`@Layout.text ${packClass("StrategySelection", "status")} whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`} role="status">
+                  <Text class={`@Layout.text ${packClass("StrategySelection", "status")} truncate whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`} role="status">
                     {props.status}
                   </Text>
                 </Show>
                 <For each={props.stats ?? []} key={(s) => s.id}>
                   {(s) => (
-                  <Text class={`@Layout.text ${packClass("StrategySelection", "stat")} whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`} role="listitem" label={t("strategy.selection.stat", { label: s().label, value: s().value })}>
+                  <Text class={`@Layout.text ${packClass("StrategySelection", "stat")} truncate whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`} role="listitem" label={t("strategy.selection.stat", { label: s().label, value: s().value })}>
                     {t("strategy.selection.stat", { label: s().label, value: s().value })}
                   </Text>
                   )}

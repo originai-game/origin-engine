@@ -36,7 +36,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
   return (
     <View class={`group/dock-strategy-queue @container/strategy-queue flex-col items-start max-w-full @Layout.text ${packClass("StrategyQueue", "frame")} ${props.class ?? ""}`} label={props.title !== "" ? props.title : t("strategy.queue.title")} data-compact={dock?.().compact} data-full={props.full}>
       <HudPlate variant="ribbon" accent={props.full ? "start" : "none"} tone="gold" class="flex-wrap gap-x-2.5 gap-y-1.5 group-data-compact/dock-strategy-queue:gap-x-1.5">
-      <HudLabel class={`@Layout.text overflow-hidden ${packClass("StrategyQueue", "label")}`}>
+      <HudLabel class={`@Layout.text truncate overflow-hidden ${packClass("StrategyQueue", "label")}`}>
         {props.title !== "" ? props.title : t("strategy.queue.title")}
       </HudLabel>
       <HudDivider class="@max-reflow/strategy-queue:hidden group-data-compact/dock-strategy-queue:hidden" />
@@ -112,7 +112,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
             {q().state === "paused" ? t("strategy.queue.paused") : t("strategy.queue.blocked")}
           </Badge>
           <Show when={q().reason !== ""}>
-            <Text class={`@Layout.text ${packClass("StrategyQueue", "blocked")} whitespace-nowrap overflow-hidden`}>
+            <Text class={`@Layout.text ${packClass("StrategyQueue", "blocked")} truncate whitespace-nowrap overflow-hidden`}>
               {q().reason}
             </Text>
           </Show>
@@ -120,7 +120,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
         )}
       </For>
       <Show when={!(props.items ?? []).length}>
-        <Text class={`@Layout.text ${packClass("StrategyQueue", "empty")} whitespace-nowrap overflow-hidden`} role="status">
+        <Text class={`@Layout.text ${packClass("StrategyQueue", "empty")} truncate whitespace-nowrap overflow-hidden`} role="status">
           {t("strategy.queue.empty")}
         </Text>
       </Show>

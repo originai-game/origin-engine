@@ -9,12 +9,14 @@ import "./puzzle.en.strings.ts";
 
 export interface PuzzleBoostersProps {
   class?: string;
-  /** The boosters in tray order, keyed rows of { id, icon, name, count, available }: count how many the player holds, as the game counts them; available false when the game will not take it now (none left, not allowed on this level, a move in progress): the booster is disabled, sends nothing and says so. */
+  /** The boosters in tray order, keyed rows of { id, icon, name, count, available }: count how many the player holds (0 displays a clickable gold + buy affordance); available false with count > 0 disables the booster. */
   boosters?: ReadonlyArray<{ id: string; icon: string; name: string; count: number; available: boolean }>;
   /** The booster the game has armed (waiting for its target on the board); empty is none. Shown pressed and worded Armed. */
   armed: string;
   /** The choose event, with the row's key where it comes from a row. */
   onChoose?: (e: UiEvent, key?: string) => void;
+  /** Optional dedicated buy callback when tapping a 0-count booster; falls back to onChoose. */
+  onBuy?: (e: UiEvent, key?: string) => void;
 }
 
 /**
@@ -41,11 +43,22 @@ export function PuzzleBoosters(props: PuzzleBoostersProps) {
           <Toolbar class={`flex-row flex-wrap items-center justify-center pt-1 pb-0.5 px-0.5 gap-1 ${packClass("List", "cascade")}`} label={t("puzzle.boosters.name")}>
             <For each={props.boosters}>
               {(b) => {
-                const armed = () => b().available && b().id === props.armed;
+                const isBuy = () => b().count === 0;
+                const armed = () => b().available && !isBuy() && b().id === props.armed;
+                const isDisabled = () => !b().available && !isBuy();
                 return (
-                <Button variant="ghost" class={`flex-row items-center justify-center gap-1 group/booster @Layout.text max-w-4xl min-h-control py-0.5 px-1 ${packClass("List", "item")}`} pressed={b().id === props.armed} disabled={!b().available} label={!b().available ? t("puzzle.boosters.unavailable", { name: b().name }) : b().id === props.armed ? t("puzzle.boosters.armedName", { name: b().name, count: b().count }) : t("puzzle.boosters.count", { name: b().name, count: b().count })} onPress={(e) => props.onChoose?.(e, b().id)} data-armed={armed()} data-not-available={!(b().available)}>
+                <Button
+                  variant="ghost"
+                  class={`flex-row items-center justify-center gap-1 group/booster @Layout.text max-w-4xl min-h-control py-0.5 px-1 ${packClass("List", "item")}`}
+                  pressed={armed()}
+                  disabled={isDisabled()}
+                  label={isBuy() ? t("puzzle.boosters.buy", { name: b().name }) : isDisabled() ? t("puzzle.boosters.unavailable", { name: b().name }) : armed() ? t("puzzle.boosters.armedName", { name: b().name, count: b().count }) : t("puzzle.boosters.count", { name: b().name, count: b().count })}
+                  onPress={(e) => (isBuy() ? (props.onBuy ?? props.onChoose) : props.onChoose)?.(e, b().id)}
+                  data-armed={armed()}
+                  data-not-available={isDisabled()}
+                >
                   <View class="items-center gap-0.5">
-                    <Show when={!b().available || armed()} fallback={
+                    <Show when={isDisabled() || armed()} fallback={
                         <View class="h-xs mb-0.5" />
                     }>
                       <Badge tone={armed() ? "accent" : "neutral"} variant={armed() ? "solid" : "soft"} class="mb-0.5">
@@ -56,8 +69,8 @@ export function PuzzleBoosters(props: PuzzleBoostersProps) {
                       <View class={`@Layout.fill justify-center items-center absolute inset-0 gap-2 ${packClass("PuzzleBoosters", "socket")}`}>
                         <Icon class={`size-7/10 ${packClass("PuzzleBoosters", "art")}`} name={b().icon} />
                       </View>
-                      <Badge tone={b().count === 0 ? "gold" : "neutral"} variant="solid" class={`absolute -end-xs -bottom-xxs min-w-xs justify-center ${packClass("PuzzleBoosters", "count")}`}>
-                        {b().count === 0 ? "+" : t("puzzle.boosters.times", { count: formatNumber(b().count) })}
+                      <Badge tone={isBuy() ? "gold" : "neutral"} variant="solid" class={`absolute -end-xs -bottom-xxs min-w-xs justify-center ${packClass("PuzzleBoosters", "count")}`}>
+                        {isBuy() ? "+" : t("puzzle.boosters.times", { count: formatNumber(b().count) })}
                       </Badge>
                     </View>
                     <Text class={`max-w-4xl text-center line-clamp-2 overflow-hidden ${packClass("PuzzleBoosters", "name")}`}>
