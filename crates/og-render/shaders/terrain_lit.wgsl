@@ -223,11 +223,9 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
   var around = surface_ambient_from(s, at, n, gathered);
   let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));
   around.specular *= specular_horizon_occlusion(r_base, n_geo);
-  // The height field's occlusion darkens the sky's light alone: where the
-  // probe GI holds, its gather traced the ground and the stamps and is
-  // already the light that comes past them (a cave's walls see the lamp's
-  // bounce, not the shut sky's nothing).
-  let kept = cover.light.y * mix(sky, 1.0, around.gi.w);
+  // The height field's and canopy's sky occlusion darken sky light alone:
+  // where probe GI holds, its gather already traced terrain and canopies.
+  let kept = mix(cover.light.y * sky, 1.0, around.gi.w);
   let lit = surface_sum(s, direct, around, decal_emissive, 1.0, kept * sun.keep);
   let view = u32(frame.light_color.w);
   if (view > 3u) { return vec4<f32>(shaded_debug(lit, s.albedo, view), 1.0); }
