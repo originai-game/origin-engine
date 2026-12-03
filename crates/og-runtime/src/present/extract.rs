@@ -128,8 +128,6 @@ pub(crate) struct DrawLayouts {
     pub cover_pusher: Option<Layout>,
     /// og.CoverClearing (`crate::bind::terrain`): where nothing grows.
     pub cover_clearing: Option<Layout>,
-    /// og.CoverBladeKind (the kinds og.CoverBlades fields list in `types`).
-    pub blade_kind: Option<Layout>,
     /// og.Collider: what CPU-simulated particles bounce off.
     pub collider: Option<Layout>,
     /// og.ForceField: what particles with `forceFields` are accelerated by.
@@ -185,7 +183,6 @@ pub(crate) fn extract_layouts(
             stamp: get("og.TerrainStamp"),
             cover_pusher: get("og.CoverPusher"),
             cover_clearing: get("og.CoverClearing"),
-            blade_kind: get("og.CoverBladeKind"),
             collider: get("og.Collider"),
             force_field: get("og.ForceField"),
             lines: get("og.Lines"),

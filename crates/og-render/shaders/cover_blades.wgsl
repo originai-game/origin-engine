@@ -37,6 +37,8 @@ struct GrassOut {
   @location(7) local: vec3<f32>,
   // A strip's point: x across it, y up it, z its blade's seed (-1: a blade).
   @location(8) strip: vec3<f32>,
+  // A card's point (cover_blades_vertex.wgsl GrassVertex.uv).
+  @location(9) uv: vec3<f32>,
 };
 
 // What the prepass takes of a blade: its lit draw needs no motion, and
@@ -50,6 +52,7 @@ struct GrassPrepassIn {
   @location(3) cur_clip: vec4<f32>,
   @location(4) prev_clip: vec4<f32>,
   @location(5) strip: vec3<f32>,
+  @location(6) uv: vec3<f32>,
 };
 
 // The colour of a blade at `t`: dark roots to bright tips, brighter or
@@ -59,7 +62,7 @@ struct GrassPrepassIn {
 fn grass_color(b: GrassBlade, t: f32) -> vec3<f32> {
   let v = grass.variation.x;
   let shade = mix(1.0 - 0.35 * v, 1.0 + 0.25 * v, b.clump) * (1.0 + v * (0.2 * b.seed - 0.1));
-  var c = mix(grass.kinds[b.kind * 2u].rgb, grass.kinds[b.kind * 2u + 1u].rgb, pow(t, 0.7)) * shade;
+  var c = mix(grass.base_color.rgb, grass.tip_color.rgb, pow(t, 0.7)) * shade;
   let world = b.root.xz + grass.wind.time.zw;
   // Patches: the noise, turned so its lattice does not run along the world's axes.
   let at = world / max(grass.variation.z, 0.1);
@@ -105,18 +108,18 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   // patch variation so mid-range grass keeps its blade contrast and matches
   // the synced cover-field floor past its draw distance.
   o.far = smoothstep(0.45, 0.92, distance(r.blade.root, grass.eye.xyz) / max(grass.variation.w, 1e-3));
-  let kind = r.blade.kind * 2u;
   let world_xz = r.blade.root.xz + grass.wind.time.zw;
   let patch_at = world_xz / 7.2;
   let patch_uv = vec2<f32>(patch_at.x * 0.83 - patch_at.y * 0.56, patch_at.x * 0.56 + patch_at.y * 0.83);
   let patch_tone = mix(0.88, 1.12, grad_noise2(patch_uv, 0x3b7u) * 0.5 + 0.5);
-  let average = mix(grass.kinds[kind].rgb, grass.kinds[kind + 1u].rgb, 0.6) * patch_tone;
+  let average = mix(grass.base_color.rgb, grass.tip_color.rgb, 0.6) * patch_tone;
   o.mean = vec2<f32>(0.85, 0.8);
   o.color = mix(grass_color(r.blade, v.t), average, 0.55 * o.far) * grass_gust_sheen(grass.wind, world_xz, GRASS_GUST_SHEEN);
   o.shading = vec3<f32>(grass_occlusion(max(v.world.y - r.blade.root.y, 0.0)), grass_sheen(v.t), v.t);
   o.above = max(v.world.y - r.blade.root.y, 0.0);
   o.local = v.world - r.blade.root;
   o.strip = grass_strip_at(r, v.t);
+  o.uv = v.uv;
   return o;
 }
 
@@ -132,6 +135,7 @@ fn vs_prepass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) 
   o.cur_clip = grass.view_proj * vec4<f32>(v.world, 1.0);
   // Where the blade stood last frame: its last bend and flutter.
   o.strip = grass_strip_at(r, v.t);
+  o.uv = v.uv;
   let p = grass_vertex(r, grass_eye(true));
   o.prev_clip = grass.prev_view_proj * vec4<f32>(p.world, 1.0);
   return o;
@@ -177,17 +181,26 @@ fn grass_canopy(above: f32, l: vec3<f32>) -> f32 {
 fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   let strip_du = max(fwidthFine(in.strip.x), 1e-4);
   let strip_dt = max(fwidthFine(in.strip.y), 1e-4);
-  let a2c = grass.kinds[1].w > 0.5;
+  let a2c = grass.style.w > 0.5;
   // The prepass's cut (fs_prepass) and, past it, what the fragment still
-  // covers of its pixel. What the prepass kept is drawn whole: its depth
-  // is laid, and a sample left undrawn there is a hole to the background.
-  // Alpha to coverage only adds the rim past the cut.
+  // covers of its pixel: a card's texture under half over one pixel's
+  // change of it, a far strip's blades.
+  var tex_rgb = vec3<f32>(1.0);
   var cut = false;
   var cov = 1.0;
-  if (in.strip.z >= 0.0) {
+  if (grass.style.z > 0.5) {
+    let tex = grass_card(in.uv);
+    tex_rgb = tex.rgb;
+    cut = tex.a < 0.5;
+    cov = clamp((tex.a - 0.5) / max(fwidthFine(tex.a), 1e-4) + 0.5, 0.0, 1.0);
+  } else if (in.strip.z >= 0.0) {
     cut = grass_strip_cut(in.strip.x, in.strip.y, in.strip.z);
     cov = grass_strip_coverage(in.strip.x, in.strip.y, in.strip.z, strip_du, strip_dt);
   }
+  // The one cut (wgsl_rules.rs: a fragment stage discards once). What the
+  // prepass kept is drawn whole: its depth is laid, and a sample left
+  // undrawn there is a hole to the background. Alpha to coverage only adds
+  // the rim past the cut.
   if (cut && (!a2c || cov <= 0.0)) { discard; }
   let out_a = select(1.0, cov, cut);
   let p = in.world;
@@ -209,7 +222,7 @@ fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
   let resolved = clamp(grass.shape.y / max(depth * grass.forward.w, 1e-6), 0.0, 1.0);
   let sheen = in.shading.y * (0.35 + 0.65 * resolved);
   var s: Surface;
-  s.albedo = in.color;
+  s.albedo = in.color * tex_rgb;
   s.metallic = 0.0;
   let base_rough = clamp(grass.dry_color.w * (1.0 - 0.45 * sheen), 0.08, 1.0);
   s.roughness = mix(0.82, base_rough, sqrt(resolved));
@@ -288,7 +301,9 @@ struct GrassPrepass {
 
 @fragment
 fn fs_prepass(in: GrassPrepassIn, @builtin(front_facing) front: bool) -> GrassPrepass {
-  if (in.strip.z >= 0.0 && grass_strip_cut(in.strip.x, in.strip.y, in.strip.z)) { discard; }
+  var cut = in.strip.z >= 0.0 && grass_strip_cut(in.strip.x, in.strip.y, in.strip.z);
+  if (grass.style.z > 0.5) { cut = grass_card(in.uv).a < 0.5; }
+  if (cut) { discard; }
   let n = normalize(in.normal) * select(-1.0, 1.0, front);
   let cur = in.cur_clip.xy / in.cur_clip.w;
   let prev = in.prev_clip.xy / max(in.prev_clip.w, 1e-6);

@@ -13,6 +13,7 @@
 struct GrassCaster {
   @builtin(position) clip: vec4<f32>,
   @location(0) strip: vec3<f32>,
+  @location(1) uv: vec3<f32>,
 };
 
 @vertex
@@ -26,10 +27,12 @@ fn vs_shadow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -
   e.previous = false;
   let r = grass_ref(vi, ii);
   let v = grass_vertex(r, e);
-  return GrassCaster(shadow_pass.view_proj * vec4<f32>(v.world, 1.0), grass_strip_at(r, v.t));
+  return GrassCaster(shadow_pass.view_proj * vec4<f32>(v.world, 1.0), grass_strip_at(r, v.t), v.uv);
 }
 
 @fragment
 fn fs_shadow(in: GrassCaster) {
-  if (in.strip.z >= 0.0 && grass_strip_cut(in.strip.x, in.strip.y, in.strip.z)) { discard; }
+  var cut = in.strip.z >= 0.0 && grass_strip_cut(in.strip.x, in.strip.y, in.strip.z);
+  if (grass.style.z > 0.5) { cut = grass_card(in.uv).a < 0.5; }
+  if (cut) { discard; }
 }

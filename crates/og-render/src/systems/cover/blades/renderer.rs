@@ -96,20 +96,24 @@ pub(crate) fn args_source() -> String {
     .concat()
 }
 
-/// The three levels' strips, one index list after another, each with
-/// vertex indices local to its level (row r: 2r and 2r + 1; the tip 2
-/// rows; the farthest level a quad, its top row 2 and 3).
+/// Uncrossed (indices 0..42) and crossed (indices 42..126) 7-row quad strips:
+/// a prefix of `6 * r` (uncrossed) or `12 * r` (crossed) indices draws a strip
+/// of `r` rows (1..=7). Plane 1 uses local vertices offset by 32
+/// (`cover_blades_common.wgsl` `GRASS_PLANE_STRIDE`).
 pub(super) fn lod_indices() -> Vec<u32> {
-    let mut out = Vec::new();
-    for rows in &LOD_ROWS[..2] {
-        for r in 0..rows - 1 {
-            let (l, rt) = (2 * r, 2 * r + 1);
-            out.extend_from_slice(&[l, rt, l + 2, rt, rt + 2, l + 2]);
-        }
-        out.extend_from_slice(&[2 * (rows - 1), 2 * (rows - 1) + 1, 2 * rows]);
+    const PLANE_STRIDE: u32 = 32;
+    let max_rows = LOD_ROWS[0];
+    let mut out = Vec::with_capacity((max_rows * 18) as usize);
+    for r in 0..max_rows {
+        let (l, rt) = (2 * r, 2 * r + 1);
+        out.extend_from_slice(&[l, rt, l + 2, rt, rt + 2, l + 2]);
     }
-    // The farthest level's strip: one quad.
-    out.extend_from_slice(&[0, 1, 2, 1, 3, 2]);
+    for r in 0..max_rows {
+        let (l, rt) = (2 * r, 2 * r + 1);
+        out.extend_from_slice(&[l, rt, l + 2, rt, rt + 2, l + 2]);
+        let (l2, rt2) = (PLANE_STRIDE + l, PLANE_STRIDE + rt);
+        out.extend_from_slice(&[l2, rt2, l2 + 2, rt2, rt2 + 2, l2 + 2]);
+    }
     out
 }
 
@@ -178,9 +182,8 @@ impl GrassRenderer {
             entries: &[
                 entry(0, cs, map),
                 entry(1, cs, map),
-                entry(2, cs, map),
                 entry(
-                    3,
+                    2,
                     cs,
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 ),
@@ -216,6 +219,7 @@ impl GrassRenderer {
             ..Default::default()
         });
         let vs = wgpu::ShaderStages::VERTEX;
+        let fs = wgpu::ShaderStages::FRAGMENT;
         let pool_read = if p.vertex_storage {
             entry(1, vs, buffer(ro))
         } else {
@@ -234,6 +238,12 @@ impl GrassRenderer {
                 entry(2, vs, buffer(uniform)),
                 entry(3, vs, lean),
                 entry(4, vs, lean),
+                entry(5, fs, map),
+                entry(
+                    6,
+                    fs,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
             ],
         });
         let pl = |label, layouts: &[&wgpu::BindGroupLayout]| {

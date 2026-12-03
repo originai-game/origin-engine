@@ -130,46 +130,26 @@ pub struct Grass {
     pub seed: u32,
     /// Seconds trampled blades take to stand again (`trample.rs`).
     pub recovery: f32,
-    /// Up to three more kinds of blade among the field's own (its height,
-    /// width, curve and colours are the first): each clump grows one.
-    pub types: [Option<GrassType>; 3],
-    /// Where `types` grow (red, green and blue the shares of the first,
-    /// second and third; the rest the field's own kind), over the
-    /// terrain's extent as its control map; `None`: by their shares.
-    pub type_map: Option<crate::TextureHandle>,
-    /// Multiply the density and the height (their red channels), laid
-    /// out as `type_map`.
+    /// Share of root width kept at the tip, 0..1 (0: pointed). A textured
+    /// blade is its whole card whatever this says.
+    pub tip_width: f32,
+    /// Each blade is two, crossed at a right angle.
+    pub crossed: bool,
+    /// The card each blade is cut from: its colour over the blade's own,
+    /// its alpha the blade's outline, `variants` tiles of equal width side
+    /// by side (`None`: a plain blade).
+    pub texture: Option<crate::TextureHandle>,
+    /// Tiles in `texture`, 1..16.
+    pub variants: u32,
+    /// A clump's blades share one tile; else each blade has its own.
+    pub variant_by_clump: bool,
+    /// Multiply the density and the height (their red channels), laid out
+    /// over the terrain's extent as its control map.
     pub density_map: Option<crate::TextureHandle>,
     pub height_map: Option<crate::TextureHandle>,
     /// How far above the scene's water (`RenderScene::water`) the ground must
     /// stand for a blade to grow (m); 0: anywhere.
     pub avoid_water: f32,
-}
-
-/// Another kind of blade in a [`Grass`] field: its shape and colours.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct GrassType {
-    pub height: f32,
-    pub width: f32,
-    pub curve: f32,
-    pub base_color: Vec3,
-    pub tip_color: Vec3,
-    /// Clumps of this kind per clump of the field's own, without a type map.
-    pub share: f32,
-}
-
-impl Default for GrassType {
-    fn default() -> Self {
-        let g = Grass::default();
-        GrassType {
-            height: g.height,
-            width: g.width,
-            curve: g.curve,
-            base_color: g.base_color,
-            tip_color: g.tip_color,
-            share: 1.0,
-        }
-    }
 }
 
 impl Default for Grass {
@@ -199,8 +179,11 @@ impl Default for Grass {
             seasonal: true,
             seed: 1,
             recovery: 4.0,
-            types: [None; 3],
-            type_map: None,
+            tip_width: 0.0,
+            crossed: false,
+            texture: None,
+            variants: 1,
+            variant_by_clump: false,
             density_map: None,
             height_map: None,
             avoid_water: 0.0,
@@ -218,23 +201,31 @@ pub struct GrassDraw {
 }
 
 impl Grass {
-    /// The field's kinds of blade, its own first: (height, width, share).
-    fn kinds(&self) -> [Option<(f32, f32, f32)>; 4] {
-        let mut out = [Some((self.height, self.width, 1.0)), None, None, None];
-        for (k, t) in self.types.iter().enumerate() {
-            out[k + 1] = t.map(|t| (t.height.max(0.0), t.width.max(0.0), t.share.max(0.0)));
-        }
-        out
-    }
-
-    /// The tallest blade of any kind (m).
+    /// The tallest blade (m).
     pub fn tallest(&self) -> f32 {
-        self.kinds().iter().flatten().fold(0.0, |a, k| a.max(k.0))
+        self.height.max(0.0)
     }
 
-    /// The widest root of any kind (m).
+    /// The widest root (m).
     pub fn widest(&self) -> f32 {
-        self.kinds().iter().flatten().fold(0.0, |a, k| a.max(k.1))
+        self.width.max(0.0)
+    }
+
+    /// A blade's area over a pointed blade's as wide at its root: its
+    /// taper (cover_blades_vertex.wgsl `grass_vertex`: its width falls to
+    /// `tip_width` by t^1.4 up it), and a crossed pair shows about 1.4 of
+    /// one blade from any side. A textured blade's outline is its
+    /// texture's, which is not known here: it is taken to hide what a
+    /// pointed blade as wide does. What the field's canopy and its cover of
+    /// the ground scale by.
+    pub(crate) fn area(&self) -> f32 {
+        let tip = if self.texture.is_some() {
+            0.0
+        } else {
+            self.tip_width.clamp(0.0, 1.0)
+        };
+        let pointed = 1.0 - 1.0 / 2.4;
+        (1.0 - (1.0 - tip) / 2.4) / pointed * if self.crossed { 1.4 } else { 1.0 }
     }
 
     pub(crate) fn usable(&self) -> bool {
@@ -390,8 +381,8 @@ pub(crate) struct GrassView<'a> {
 pub(crate) struct GrassRenderer {
     fill_layout: wgpu::BindGroupLayout,
     args_layout: wgpu::BindGroupLayout,
-    /// The fill's group 2: a field's type, density and height maps and
-    /// their sampler; `white` stands in for a map a field lacks.
+    /// The fill's group 2: a field's density and height maps and their
+    /// sampler; `white` stands in for a map a field lacks.
     maps_layout: wgpu::BindGroupLayout,
     white: wgpu::TextureView,
     map_sampler: wgpu::Sampler,

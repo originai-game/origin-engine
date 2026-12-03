@@ -10,7 +10,7 @@ const GRASS_BUCKETS: u32 = 64u;
 
 // blades.rs ArgsGpu.
 struct GrassArgs {
-  counts: vec4<u32>,  // x: draws, z: rows of LOD 0, w: LOD 1's and 2's (8 bits each)
+  counts: vec4<u32>,  // x: draws, y: 1 crossed, z: rows of LOD 0, w: LOD 1's and 2's (8 bits each)
 };
 
 @group(0) @binding(0) var<uniform> args_in: GrassArgs;
@@ -31,14 +31,13 @@ fn args(@builtin(global_invocation_id) id: vec3<u32>) {
   var blades = 0u;
   for (var b = 0u; b < buckets; b++) { blades += tally[table + b]; }
   var rows = array<u32, 3>(args_in.counts.z, args_in.counts.w & 0xffu, (args_in.counts.w >> 8u) & 0xffu);
-  // Each level's strip in the index buffer (blades.rs lod_indices: 7, 3
-  // and 1 rows); a strip's first 3 (2r - 1) indices are a strip of r rows.
-  var first = array<u32, 3>(0u, 39u, 54u);
-  let first_index = first[d.z];
-  // The farthest level's strip is a quad (6 indices).
-  draws_out[i * 5u] = select(3u * (2u * rows[d.z] - 1u), 6u, d.z == 2u);
+  let crossed = args_in.counts.y != 0u;
+  let r = rows[d.z];
+  // Uncrossed: 7-row quad strip at index 0 (6 indices per row).
+  // Crossed: 7-row crossed pair at index 42 (12 indices per row).
+  draws_out[i * 5u] = select(6u, 12u, crossed) * r;
   draws_out[i * 5u + 1u] = blades;
-  draws_out[i * 5u + 2u] = first_index;
+  draws_out[i * 5u + 2u] = select(0u, 42u, crossed);
   draws_out[i * 5u + 3u] = (i * 4u + d.z) * GRASS_LOD_STRIDE;
   draws_out[i * 5u + 4u] = 0u;
 }

@@ -231,11 +231,28 @@ pub struct CoverBlades {
     #[og::unit(s)]
     #[og::tunable]
     pub recovery: f32,
-    /// Up to three more kinds of blade among its own: entities carrying an og.CoverBladeKind (the field's own blades are its first kind). Each clump grows one kind, by `typeMap` or else the kinds' `share`; 0s and entities without one are skipped.
-    pub types: List<Entity, 3>,
-    /// Where each of `types` grows, over the terrain's extent (laid out as the control map; loaded linear): red, green and blue the share of the first, second and third of `types` at each point, the rest the field's own kind. 0: every kind everywhere, by its share.
-    pub typeMap: Texture,
-    /// Multiplies the blades' height over the terrain's extent (its red channel, laid out as typeMap; loaded linear): short grass by a path, tall in the hollows. 0: none.
+    /// How much of a blade's root width stays at its tip: 0 pointed grass, 0.4 a broad leaf or reed, 1 a strip as wide all the way up. A blade with a `texture` is its whole card, whatever this says.
+    #[og::default(0)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub tipWidth: f32,
+    /// Grows each blade as two crossed at a right angle, so broad leaves and textured tufts keep their volume from every side. Twice the triangles.
+    #[og::default(false)]
+    pub crossed: bool,
+    /// The picture each blade is a card of, its root along the bottom edge: its colour multiplies the blade's own (`baseColor` to `tipColor`; keep both white to show it as painted) and its alpha cuts the blade out. `variants` pictures stand side by side in it, each as wide as the others. 0: none, a plain blade.
+    pub texture: Texture,
+    /// How many pictures `texture` holds side by side; each blade grows as one of them.
+    #[og::default(1)]
+    #[og::min(1)]
+    #[og::max(16)]
+    #[og::tunable]
+    pub variants: u32,
+    /// Which of the `variants` a blade grows as: false each blade its own, true every blade of a clump the same.
+    #[og::default(false)]
+    pub variantByClump: bool,
+    /// Multiplies the blades' height over the terrain's extent (its red channel, laid out as the control map; loaded linear): short grass by a path, tall in the hollows. 0: none.
     pub heightMap: Texture,
 }
 
@@ -276,44 +293,6 @@ pub struct CoverModel {
     #[og::max(2)]
     #[og::tunable]
     pub sway: f32,
-}
-
-/// Another kind of blade for og.CoverBlades fields that list this entity in their `types`: its shape and colours replace the field's for the clumps that grow it, the rest (density, wind, lighting, dryness) is the field's.
-#[og::component]
-pub struct CoverBladeKind {
-    /// The tallest blade of this kind.
-    #[og::default(0.45)]
-    #[og::min(0)]
-    #[og::max(4)]
-    #[og::unit(m)]
-    #[og::tunable]
-    pub height: f32,
-    /// A blade's width at its root.
-    #[og::default(0.012)]
-    #[og::min(0)]
-    #[og::max(0.5)]
-    #[og::unit(m)]
-    #[og::tunable]
-    pub width: f32,
-    /// How far its blades droop along their length: 0 straight, 1 arching over.
-    #[og::default(0.5)]
-    #[og::min(0)]
-    #[og::max(1)]
-    #[og::unit(ratio)]
-    #[og::tunable]
-    pub curve: f32,
-    /// The roots' colour (linear).
-    #[og::default(0.04, 0.085, 0.024)]
-    pub baseColor: Color,
-    /// The tips' colour (linear): a flower's petals.
-    #[og::default(0.235, 0.39, 0.11)]
-    pub tipColor: Color,
-    /// How many clumps grow this kind for each one of the field's own, where no typeMap says.
-    #[og::default(1)]
-    #[og::min(0)]
-    #[og::max(100)]
-    #[og::tunable]
-    pub share: f32,
 }
 
 /// Presses what covers the ground where the entity stands: a vertical capsule from its position up `height`, reaching `radius` on the ground. Blades bend away and flatten, standing again over their field's `recovery` after it passes (a trail behind a walker); copies of a mesh or model part the same way; snow and sand lying on a terrain (og.Weather) keep a track that fills in over four minutes. What a pusher floats above is not touched. Visual only, where the renderer can (RenderCapabilities.compute; elsewhere nothing): the simulation reads none of it. The 32 nearest the camera press.

@@ -146,22 +146,27 @@ impl GrassRenderer {
             ];
             let low = range.0 - 1.0;
             let span = range.1 - range.0 + 2.0;
+            let variants = g.variants.clamp(1, 16);
             let mut fill = FillGpu {
                 counts: [0; 4],
                 field: base,
                 chunk: [layout.chunk, g.layers as f32, seed_bits(g.seed), g.widest()],
-                shape: [g.tallest(), g.height_variation.clamp(0.0, 1.0), 0.0, 0.0],
+                shape: [
+                    g.tallest(),
+                    g.height_variation.clamp(0.0, 1.0),
+                    variants as f32,
+                    f32::from(u8::from(g.variant_by_clump)),
+                ],
                 clump: [
                     g.clump_size.max(0.05) / along,
                     g.tufts.clamp(0.0, 1.0),
                     low,
                     span,
                 ],
-                kinds: kinds_gen(&g),
                 maps: [
-                    f32::from(u8::from(g.type_map.is_some())),
                     f32::from(u8::from(g.density_map.is_some())),
                     f32::from(u8::from(g.height_map.is_some())),
+                    0.0,
                     0.0,
                 ],
             };
@@ -201,7 +206,6 @@ impl GrassRenderer {
                 &job_bytes,
                 bytemuck::bytes_of(&t.transform.to_cols_array()),
                 &(di as u64).to_le_bytes(),
-                &handle(g.type_map).to_le_bytes(),
                 &handle(g.density_map).to_le_bytes(),
                 &handle(g.height_map).to_le_bytes(),
             ]);
@@ -213,18 +217,14 @@ impl GrassRenderer {
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
-                        resource: wgpu::BindingResource::TextureView(view_of(g.type_map)),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
                         resource: wgpu::BindingResource::TextureView(view_of(g.density_map)),
                     },
                     wgpu::BindGroupEntry {
-                        binding: 2,
+                        binding: 1,
                         resource: wgpu::BindingResource::TextureView(view_of(g.height_map)),
                     },
                     wgpu::BindGroupEntry {
-                        binding: 3,
+                        binding: 2,
                         resource: wgpu::BindingResource::Sampler(&self.map_sampler),
                     },
                 ],
@@ -239,12 +239,16 @@ impl GrassRenderer {
                 snow_weight(scene)
             };
             let a2c = f32::from(u8::from(self.samples > 1));
+            let resolved_tex = g.texture.and_then(textures);
+            let has_texture = resolved_tex.is_some();
+            let blade_tex = resolved_tex.unwrap_or(&self.white).clone();
             let cache = self.field_cache(
                 device,
                 slot,
                 pages,
                 FILL_SLICES.min(pages * PAGE / SLICE + 64),
                 job_bytes.len() as u64,
+                &blade_tex,
             );
             if cache.key != key {
                 cache.flush();
@@ -429,7 +433,12 @@ impl GrassRenderer {
                     lod.mid_range,
                     lod.fade_start,
                 ],
-                limits: [lod.widest, MIN_WIDTH_PX, TURN_TO_EYE, snow],
+                limits: [
+                    lod.widest,
+                    MIN_WIDTH_PX,
+                    if g.crossed { 0.0 } else { TURN_TO_EYE },
+                    snow,
+                ],
                 motion: [
                     g.sway.max(0.0),
                     g.stiffness.clamp(0.0, 1.0),
@@ -463,15 +472,21 @@ impl GrassRenderer {
                     g.clump_lean,
                     f32::from(u8::from(g.seasonal)),
                 ],
-                kinds: {
-                    let mut kinds = kinds_draw(&g);
-                    kinds[1][3] = a2c;
-                    kinds
-                },
+                style: [
+                    g.tip_width.clamp(0.0, 1.0),
+                    variants as f32,
+                    f32::from(u8::from(has_texture)),
+                    a2c,
+                ],
                 wind,
             };
             let args = ArgsGpu {
-                counts: [records.len() as u32, 0, rows[0], rows[1] | (rows[2] << 8)],
+                counts: [
+                    records.len() as u32,
+                    u32::from(g.crossed),
+                    rows[0],
+                    rows[1] | (rows[2] << 8),
+                ],
             };
             let w = |b: &wgpu::Buffer, bytes: &[u8]| {
                 if !bytes.is_empty() {

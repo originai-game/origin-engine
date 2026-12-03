@@ -41,10 +41,7 @@ struct GrassUniform {
   variation: vec4<f32>,   // x: colour variation, y: dryness, z: patch size (m), w: the field's distance (m)
   rows: vec4<u32>,      // xyz: rows of each level of detail, w: the sun's cascades the field casts into
   canopy: vec4<f32>,    // x: the canopy's extinction (per metre), y: its top (m): cover_blades.wgsl grass_canopy, z: clump lean, w: 1 seasonal
-  // Per kind of blade, the field's own first (blades.rs Grass::kinds):
-  // [2k] rgb its roots' colour, w its curve; [2k + 1] rgb its tips'
-  // ([1].w: 1 when MSAA alpha-to-coverage is enabled on lit strips).
-  kinds: array<vec4<f32>, 8>,
+  style: vec4<f32>,     // x: tip_width (0..1), y: variants (1..16), z: 1 has texture, w: 1 MSAA alpha-to-coverage
   wind: WindField,
 };
 
@@ -60,6 +57,27 @@ fn grass_blade_word(i: u32) -> vec4<u32> { return textureLoad(grass_blades, data
 // (trample.rs).
 @group(1) @binding(3) var grass_wind_tex: texture_2d<f32>;
 @group(1) @binding(4) var grass_trample_tex: texture_2d<f32>;
+// The field's texture (Grass.texture; white without): its cards' colour
+// and, in its alpha, their outline, `style.y` tiles side by side.
+@group(1) @binding(5) var grass_blade_tex: texture_2d<f32>;
+@group(1) @binding(6) var grass_blade_sampler: sampler;
+
+// A card's texel at `uv` (GrassVertex.uv), for the fragment stages: its
+// tile read at the level the card is drawn at, half that level's texel
+// inside the tile's sides and no coarser than a texel a tile, so no
+// level's filter reads the tile beside it (as impostor_common.wgsl
+// `imp_atlas_at` keeps a frame's).
+fn grass_card(uv: vec3<f32>) -> vec4<f32> {
+  let tiles = max(grass.style.y, 1.0);
+  let tile = vec2<f32>(textureDimensions(grass_blade_tex, 0)) / vec2<f32>(tiles, 1.0);
+  let dx = dpdx(uv.xy * tile);
+  let dy = dpdy(uv.xy * tile);
+  let widest = max(log2(max(tile.x, 1.0)), 0.0);
+  let level = clamp(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-12)), 0.0, widest);
+  let half = min(0.5 * exp2(ceil(level)) / tile.x, 0.5);
+  let u = (round(uv.z) + clamp(uv.x, half, 1.0 - half)) / tiles;
+  return textureSampleLevel(grass_blade_tex, grass_blade_sampler, vec2<f32>(u, uv.y), level);
+}
 
 // The distance table: 1 to the start of LOD 1, lod_density.x where LOD 2
 // starts, lod_density.y where the fade starts, 0 at the radius. blades.rs
@@ -145,9 +163,10 @@ fn grass_ref(vertex_index: u32, instance_index: u32) -> GrassRef {
   }
   var lod = 0u;
   if (!ortho) { lod = grass_lod(d, grass_random(b, 0x10du)); }
-  // The farthest level draws strips, each standing for GRASS_STRIP_BLADES
-  // blades side by side (grass_strip_cut): a share of them as wide.
-  let strip = select(1.0, GRASS_STRIP_BLADES, lod == 2u);
+  // The farthest level draws strips for untextured grass, each standing for
+  // GRASS_STRIP_BLADES blades side by side (grass_strip_cut). Textured blades
+  // keep single-card aspect ratio at LOD 2 instead of stretching 4x wide.
+  let strip = select(1.0, GRASS_STRIP_BLADES, lod == 2u && grass.style.z <= 0.5);
   keep /= strip;
   // Over the last fade the survivors also shorten, so the field's edge
   // sinks into the ground's colour rather than ending on a line.
@@ -195,6 +214,9 @@ struct GrassEye {
 struct GrassVertex {
   world: vec3<f32>,
   normal: vec3<f32>,
+  // A card's point: x across it, y down it from its tip, z its tile of
+  // the field's texture (`grass_card`).
+  uv: vec3<f32>,
   t: f32,   // 0 at the root, 1 at the tip
 };
 
@@ -204,49 +226,56 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let height = r.height;
   let root_width = r.width;
   let rows = grass.rows[r.lod];
-  // A strip (the farthest level) is a quad: no tip, no taper.
-  let strip = r.lod == 2u;
-  let is_tip = r.local >= 2u * rows && !strip;
-  let row = select(r.local / 2u, rows, is_tip);
+  let plane = r.local / GRASS_PLANE_STRIDE;
+  let local = r.local % GRASS_PLANE_STRIDE;
+  let has_tex = grass.style.z > 0.5;
+  // An untextured LOD 2 strip is a multi-blade quad: full width, cut in fs.
+  let strip = r.lod == 2u && !has_tex;
+  let row = local / 2u;
   let t = f32(row) / f32(rows);
-  let side = select(f32(r.local % 2u) - 0.5, 0.0, is_tip);
+  let side = f32(local % 2u) - 0.5;
 
-  // The blade's flat side faces its facing; turned edge-on to the eye it
-  // turns part of the way towards it, so a field seen side-on does not
-  // thin out to lines.
+  // The blade's flat side faces its facing (plane 1 rotated 90 degrees for
+  // crossed placements); an uncrossed blade seen edge-on turns part of the
+  // way towards the eye so it does not thin out to a line.
   var to_eye = select(eye.position.xz - b.root.xz, eye.toward.xz, eye.orthographic);
   to_eye = select(vec2<f32>(0.0, 1.0), normalize(to_eye), dot(to_eye, to_eye) > 1e-8);
   let yaw = b.facing * 2.0 * PI;
-  var face = vec2<f32>(sin(yaw), cos(yaw));
+  let face0 = vec2<f32>(sin(yaw), cos(yaw));
+  var face = select(face0, vec2<f32>(-face0.y, face0.x), plane == 1u);
   let facing_eye = dot(face, to_eye);
   let edge_on = 1.0 - abs(facing_eye);
   face = normalize(mix(face, to_eye * select(-1.0, 1.0, facing_eye >= 0.0), edge_on * grass.limits.z));
   let across = vec3<f32>(face.y, 0.0, -face.x);
+  let flutter_dir = select(across, vec3<f32>(face0.y, 0.0, -face0.x), plane == 1u);
 
   // Tall blades droop the most, each its own amount. Lying snow bows
   // them further, each its own way, tall and short alike (blades.rs
   // snow_weight).
-  let own_droop = grass.kinds[b.kind * 2u].w * grass_random(b, 0x7c2u) * (0.5 + 0.5 * height / max(grass.shape.x, 1e-3));
+  let own_droop = grass.shape.z * grass_random(b, 0x7c2u) * (0.5 + 0.5 * height / max(grass.shape.x, 1e-3));
   let droop = mix(own_droop, max(own_droop, 0.55 + 0.45 * grass_random(b, 0x5a1u)), grass.limits.w);
   let bend = select(r.bend, r.previous_bend, eye.previous);
   let curve = grass_curve(height, bend, droop);
   var point = grass_curve_point(curve, t);
   let tangent = normalize(grass_curve_tangent(curve, t) + vec3<f32>(0.0, 1e-5, 0.0));
   if (r.lod == 0u) {
-    point += across * grass_flutter(grass.wind, grass.shape.w, b.seed, t, height, eye.previous);
+    point += flutter_dir * grass_flutter(grass.wind, grass.shape.w, b.seed, t, height, eye.previous);
   }
 
   // A blade narrower on screen than the narrowest width widens, keeping
-  // its taper: thinner ones shimmer.
+  // its taper: thinner ones shimmer. Textured cards and untextured LOD 2
+  // multi-blade strips keep full width so alpha silhouettes are not clipped.
   let per_pixel = (eye.view_proj * vec4<f32>(b.root, 1.0)).w * eye.pixel;
   let widen = max(1.0, grass.limits.y * per_pixel / max(root_width, 1e-6));
-  let width = root_width * widen * select(1.0 - pow(t, 1.4), 1.0, strip);
+  let taper = select(mix(1.0, grass.style.x, pow(t, 1.4)), 1.0, strip || has_tex);
+  let width = root_width * widen * taper;
   // Rounded normals: each edge's normal tilts out by about 30 degrees, so
-  // the flat strip shades as a curved leaf.
+  // the flat strip shades as a curved leaf (fading with taper at pointed tips).
   let normal = normalize(cross(across, tangent));
   var out: GrassVertex;
   out.t = t;
-  out.normal = normalize(normal + across * side * 2.0 * 0.577);
+  out.uv = vec3<f32>(side + 0.5, 1.0 - t, f32(b.variant));
+  out.normal = normalize(normal + across * side * 2.0 * 0.577 * taper);
   // A blade the draw leaves out collapses to its root: no area, no fragment.
   out.world = select(b.root, b.root + point + across * side * width, r.shown);
   return out;
@@ -268,10 +297,10 @@ fn grass_occlusion(above: f32) -> f32 {
 }
 
 // Strip coordinates shared by the colour, prepass and caster. Nearer
-// levels draw individual blades, with no strip to cut.
+// levels and textured blades draw individual cards, with no strip to cut.
 fn grass_strip_at(r: GrassRef, t: f32) -> vec3<f32> {
-  if (r.lod != 2u) { return vec3<f32>(0.0, 0.0, -1.0); }
-  return vec3<f32>(f32(r.local % 2u), t, r.blade.seed);
+  if (r.lod != 2u || grass.style.z > 0.5) { return vec3<f32>(0.0, 0.0, -1.0); }
+  return vec3<f32>(f32((r.local % GRASS_PLANE_STRIDE) % 2u), t, r.blade.seed);
 }
 
 // Analytic anti-aliased coverage (0..1) of a far strip's GRASS_STRIP_BLADES
@@ -282,7 +311,7 @@ fn grass_strip_coverage(u: f32, t: f32, seed: f32, du: f32, dt: f32) -> f32 {
   let h = pcg(u32(seed * 255.0) * 7u + u32(i));
   let top = 0.55 + 0.45 * hash_to_unit(h);
   let centre = (i + 0.3 + 0.4 * hash_to_unit(pcg(h))) / n;
-  let half = 0.5 / n * (1.0 - pow(clamp(t / top, 0.0, 1.0), 1.4));
+  let half = 0.5 / n * mix(1.0, grass.style.x, pow(clamp(t / top, 0.0, 1.0), 1.4));
   let edge_u = clamp((half - abs(u - centre)) / max(du, 1e-4) + 0.5, 0.0, 1.0);
   let edge_t = clamp((top - t) / max(dt, 1e-4) + 0.5, 0.0, 1.0);
   return edge_u * edge_t;
@@ -297,6 +326,6 @@ fn grass_strip_cut(u: f32, t: f32, seed: f32) -> bool {
   let h = pcg(u32(seed * 255.0) * 7u + u32(i));
   let top = 0.55 + 0.45 * hash_to_unit(h);
   let centre = (i + 0.3 + 0.4 * hash_to_unit(pcg(h))) / n;
-  let half = 0.5 / n * (1.0 - pow(clamp(t / top, 0.0, 1.0), 1.4));
+  let half = 0.5 / n * mix(1.0, grass.style.x, pow(clamp(t / top, 0.0, 1.0), 1.4));
   return t >= top || abs(u - centre) > half;
 }

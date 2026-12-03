@@ -4,11 +4,11 @@ use super::*;
 
 /// A field's canopy as the shaders hold it (cover_blades.wgsl `grass_canopy`):
 /// its extinction per metre of a ray
-/// (blades per square metre times their width times [`CANOPY_BLOCKING`])
-/// and its top, the field's mean blade height.
+/// (blades per square metre times their width times [`Grass::area`] times
+/// [`CANOPY_BLOCKING`]) and its top, the field's mean blade height.
 pub(crate) fn canopy(g: &Grass) -> [f32; 2] {
     [
-        g.density.max(0.0) * g.width.max(0.0) * CANOPY_BLOCKING,
+        g.density.max(0.0) * g.width.max(0.0) * g.area() * CANOPY_BLOCKING,
         g.height * (1.0 - 0.5 * g.height_variation.clamp(0.0, 1.0)),
     ]
 }
@@ -27,7 +27,6 @@ pub(super) struct FillGpu {
     pub(super) chunk: [f32; 4],
     pub(super) shape: [f32; 4],
     pub(super) clump: [f32; 4],
-    pub(super) kinds: [[f32; 4]; 4],
     pub(super) maps: [f32; 4],
 }
 
@@ -54,7 +53,7 @@ pub(super) struct DrawGpu {
     pub(super) variation: [f32; 4],
     pub(super) rows: [u32; 4],
     pub(super) canopy: [f32; 4],
-    pub(super) kinds: [[f32; 4]; 8],
+    pub(super) style: [f32; 4],
     pub(super) wind: WindFieldGpu,
 }
 
@@ -63,43 +62,6 @@ pub(super) struct DrawGpu {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct ArgsGpu {
     pub(super) counts: [u32; 4],
-}
-
-/// A field's kinds as `GrassFill.kinds` holds them: height, width, where
-/// its share ends (summed in order over the kinds the field has) and
-/// whether it has it.
-pub(super) fn kinds_gen(g: &Grass) -> [[f32; 4]; 4] {
-    let kinds = g.kinds();
-    let total: f32 = kinds.iter().flatten().map(|k| k.2).sum();
-    let mut run = 0.0;
-    std::array::from_fn(|i| match kinds[i] {
-        Some((h, w, share)) => {
-            run += share;
-            let end = if total > 0.0 { run / total } else { 1.0 };
-            [h, w, if i == 3 { 1.0 } else { end }, 1.0]
-        }
-        None => [0.0, 0.0, if total > 0.0 { run / total } else { 1.0 }, 0.0],
-    })
-}
-
-/// A field's kinds as `GrassUniform.kinds` holds them: roots' colour and
-/// curve, then tips' colour, the field's own first.
-pub(super) fn kinds_draw(g: &Grass) -> [[f32; 4]; 8] {
-    let own = GrassType {
-        height: g.height,
-        width: g.width,
-        curve: g.curve,
-        base_color: g.base_color,
-        tip_color: g.tip_color,
-        share: 1.0,
-    };
-    let mut out = [[0.0; 4]; 8];
-    for (k, t) in std::iter::once(Some(own)).chain(g.types).enumerate() {
-        let t = t.unwrap_or(own);
-        out[2 * k] = t.base_color.extend(t.curve.clamp(0.0, 1.0)).to_array();
-        out[2 * k + 1] = t.tip_color.extend(0.0).to_array();
-    }
-    out
 }
 
 /// A field's look as `GrassUniform` holds it: `base_color`, `tip_color`,
