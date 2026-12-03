@@ -2,6 +2,7 @@ import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from 
 import { Badge } from "../controls/badge";
 import { Button } from "../controls/button";
 import { TextField } from "../controls/field";
+import { KeybindCapture } from "../controls/keybind-capture";
 import { Panel } from "../controls/panel";
 import { Tab, Tabs } from "../controls/tabs";
 import { EmptyState } from "../components/base/empty-state";
@@ -76,37 +77,22 @@ export function ControlsScreen(props: ControlsScreenProps) {
     const value = () => (device === "key" ? b.key : b.pad) ?? "";
     const listening = () => props.listening === `${b.id}:${device}`;
     return (
-      <View class="flex-row items-center gap-x-1 min-w-action w-3xl @max-reflow/controls-body:w-auto">
-        <Button
-          class={listening() ? "@Layout.fill min-h-control-sm px-3 py-1 shadow-glow-sm whitespace-nowrap" : "@Layout.fill min-h-control-sm py-0.5 px-2"}
-          size="sm"
-          variant={listening() ? "primary" : "ghost"}
+      <View class="flex-row items-center min-w-action w-5xl @max-reflow/controls-body:w-auto">
+        <KeybindCapture
+          action={b.id}
+          slot={device === "key" ? 0 : 1}
+          accept={device === "key" ? "keyboardMouse" : "gamepad"}
+          label={t("screen.controls.rebind", {
+            action: b.label,
+            device: device === "key" ? t("screen.controls.keyboard") : t("screen.controls.gamepad"),
+          })}
+          keyLabel={value() || undefined}
           disabled={b.locked === true}
-          label={t("screen.controls.rebind", { action: b.label, device: device === "key" ? t("screen.controls.keyboard") : t("screen.controls.gamepad") })}
-          onPress={(e) => props.onRebind?.(e, b.id, device)}
-        >
-          <Show
-            when={!listening()}
-            fallback={
-              <Text class="text-xs leading-none font-bold whitespace-nowrap">
-                {t("screen.controls.listening")}
-              </Text>
-            }
-          >
-            <Show when={value()} fallback={<Text class="text-xs leading-none text-fg-subtle whitespace-nowrap">{t("screen.controls.unbound")}</Text>}>
-              <Text
-                class={`@Layout.content ${packClass("InputGlyph", "key")} min-w-control-sm px-2.5 py-1.5 text-xs leading-tight font-bold text-center whitespace-nowrap ${device === "pad" ? "rounded-capsule" : ""}`}
-              >
-                {value()}
-              </Text>
-            </Show>
-          </Show>
-        </Button>
-        <Show when={props.onClear && value() && !b.locked}>
-          <Button size="sm" variant="ghost" label={t("screen.controls.clear", { action: b.label })} onPress={(e) => props.onClear?.(e, b.id, device)}>
-            <Icon class="size-icon-xs text-fg-muted" name="close" />
-          </Button>
-        </Show>
+          allowUnbind={Boolean(props.onClear) && Boolean(value()) && !b.locked}
+          previewState={listening() ? "listening" : undefined}
+          onRebind={(_control, _conflicts, e) => props.onRebind?.(e!, b.id, device)}
+          onUnbind={(e) => props.onClear?.(e!, b.id, device)}
+        />
       </View>
     );
   };
@@ -114,7 +100,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
     <ScreenStage
       stageClass="@container/controls-stage"
       screen="controls"
-      glass
+      veil="full"
       class={props.class}
       mainClass="@container/controls-body @Layout.fill gap-y-4"
       onAction={{ back: (e) => props.onBack?.(e), details: (e) => props.onReset?.(e) }}
@@ -125,43 +111,43 @@ export function ControlsScreen(props: ControlsScreenProps) {
           backLabel={t("screen.common.back")}
           divider
           actions={props.onReset ? () => (
-            <Button size="sm" variant="ghost" onPress={(e) => props.onReset?.(e)}>
+            <Button size="sm" variant="neutral" onPress={(e) => props.onReset?.(e)}>
               <Text>{t("screen.controls.reset")}</Text>
             </Button>
           ) : undefined}
         />
       )}
     >
-      <View class="@Layout.content flex-row flex-wrap items-center gap-x-4 gap-y-2">
-        <Tabs
-          scrollable
-          variant="pills"
-          value={props.category || ALL_TAB}
-          onValueChange={(v, d) => props.onCategory?.(d.event!, v === ALL_TAB ? "" : v)}
-        >
-          <Tab value={ALL_TAB}><Text>{t("screen.controls.all")}</Text></Tab>
-          <For each={categories()}>
-            {(c) => <Tab value={c()}><Text>{c()}</Text></Tab>}
-          </For>
-        </Tabs>
-        <View class="@Layout.viewport" />
-        <Show when={props.onSearch}>
-          <TextField
-            class="w-6xl @max-reflow/controls-body:w-full"
-            type="search"
-            label={t("screen.controls.search")}
-            placeholder={t("screen.controls.searchHint")}
-            value={props.search ?? ""}
-            onValueChange={(v, d) => props.onSearch?.(d.event!, v)}
-          />
-        </Show>
-      </View>
-      <Panel variant="tight" class="@Layout.fill min-h-0" bodyClass="gap-y-2">
+      <Panel variant="tight" class="@Layout.fill min-h-0" bodyClass="gap-y-3">
+        <View class="@Layout.content flex-row flex-wrap items-end gap-x-4 gap-y-2">
+          <Tabs
+            scrollable
+            variant="pills"
+            value={props.category || ALL_TAB}
+            onValueChange={(v, d) => props.onCategory?.(d.event!, v === ALL_TAB ? "" : v)}
+          >
+            <Tab value={ALL_TAB}><Text>{t("screen.controls.all")}</Text></Tab>
+            <For each={categories()}>
+              {(c) => <Tab value={c()}><Text>{c()}</Text></Tab>}
+            </For>
+          </Tabs>
+          <View class="@Layout.viewport" />
+          <Show when={props.onSearch}>
+            <TextField
+              class="w-6xl @max-reflow/controls-body:w-full"
+              type="search"
+              label={t("screen.controls.search")}
+              placeholder={t("screen.controls.searchHint")}
+              value={props.search ?? ""}
+              onValueChange={(v, d) => props.onSearch?.(d.event!, v)}
+            />
+          </Show>
+        </View>
         <View class="@Layout.content flex-row items-center gap-x-4 px-3 pb-1.5 border-b border-border-muted text-xs font-semibold uppercase tracking-label text-fg-muted">
           <Text class="@Layout.fill">{t("screen.controls.action")}</Text>
-          <Text class="w-3xl @max-reflow/controls-body:w-xxl">{t("screen.controls.keyboard")}</Text>
+          <Text class="w-5xl @max-reflow/controls-body:w-xxl">{t("screen.controls.keyboard")}</Text>
           <Show when={!props.hidePad}>
-            <Text class="w-3xl @max-reflow/controls-body:w-xxl">{t("screen.controls.gamepad")}</Text>
+            <Text class="w-5xl @max-reflow/controls-body:w-xxl">{t("screen.controls.gamepad")}</Text>
           </Show>
         </View>
         <Scroll class="@Layout.fill mask-scroll-y p-1 -m-1">

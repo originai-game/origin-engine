@@ -65,7 +65,7 @@ export function GameOverScreen(props: GameOverScreenProps) {
         />
       )}
     >
-      <View class="flex-col items-center gap-lg max-w-full transition duration-pulse ease-out starting:opacity-0 starting:scale-lift phone-landscape:@Layout.fill">
+      <View class="flex-col items-center gap-lg max-w-full transition duration-90 ease-out starting:opacity-0 starting:scale-95 phone-landscape:@Layout.fill">
         <View class="flex-col items-center gap-sm max-w-full">
           <View class="w-5xl max-w-full h-line bg-linear-to-r from-transparent via-stage-danger to-transparent opacity-80" />
           <Text
@@ -93,7 +93,7 @@ export function GameOverScreen(props: GameOverScreenProps) {
         </Show>
       </View>
 
-      <View class="flex-col items-stretch gap-md w-pane-sm max-w-full @max-reflow/game-over-body:w-4/5 transition duration-pulse delay-spring ease-out starting:opacity-0 starting:translate-y-lg">
+      <View class="flex-col items-stretch gap-md w-pane-sm max-w-full @max-reflow/game-over-body:w-4/5 transition duration-90 ease-out starting:opacity-0 starting:translate-y-xs">
         <Show when={props.offer}>
           <View class={`flex-col items-stretch gap-sm p-md border border-danger-border ${packClass("Plate", "frame", "tight")}`}>
             <View class="flex-row items-center justify-center gap-md">

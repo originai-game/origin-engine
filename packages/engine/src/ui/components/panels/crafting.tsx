@@ -1,4 +1,4 @@
-import { For, Icon, Scroll, Show, Text, View, createMemo, createSignal, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, View, apiEvent, createMemo, createSignal, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
 import { Badge } from "../../controls/badge";
 import { Button } from "../../controls/button";
 import { Switch } from "../../controls/switch";
@@ -99,6 +99,7 @@ export interface RpgCraftingProps {
  * icon-backed ingredient cards, `- / qty / + / Max` batch controls, and Craft CTA.
  */
 export function RpgCrafting(props: RpgCraftingProps) {
+  const world = useWorld();
   const localTab = createSignal("all");
   const localCraftableOnly = createSignal(false);
 
@@ -154,14 +155,17 @@ export function RpgCrafting(props: RpgCraftingProps) {
         </View>
 
         <Show when={(props.recipes ?? []).length > 0}>
-          <View class="flex-row items-center gap-sm">
+          <View class="flex-row items-center gap-xs">
+            <Text class="text-xs font-semibold uppercase tracking-kicker text-fg-muted whitespace-nowrap">
+              {t("rpg.craft.craftableOnly")}
+            </Text>
             <Switch
               checked={craftableOnly()}
               label={t("rpg.craft.craftableOnly")}
               disabled={(props.loading ?? false) || (props.busy ?? false)}
               onCheckedChange={(checked, d) => {
                 localCraftableOnly.set(checked);
-                if (d.event) props.onToggleCraftableOnly?.(d.event, checked);
+                props.onToggleCraftableOnly?.(d.event ?? apiEvent(world, "select"), checked);
               }}
             />
           </View>
@@ -176,7 +180,7 @@ export function RpgCrafting(props: RpgCraftingProps) {
             value={activeTab()}
             onValueChange={(v, d) => {
               localTab.set(v);
-              if (d.event) props.onChoosetab?.(d.event, v);
+              props.onChoosetab?.(d.event ?? apiEvent(world, "select"), v);
             }}
           >
             <For each={resolvedTabs()} key={(c) => c.id}>
@@ -285,25 +289,26 @@ export function RpgCrafting(props: RpgCraftingProps) {
                   data-tier-mythic={tier() === "mythic"}
                 >
                   <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="gap-md">
-                    <View class={`items-center justify-center h-art relative overflow-hidden ${packClass("Well", "frame")} ${packClass("Tile", "rarity", tier())}`}>
-                      <View class={`absolute inset-0 ${packClass("RpgCrafting", "hero-glow")}`} />
-                      <Icon class="relative size-icon-art" name={recipe().icon} />
-                    </View>
-
-                    <View class="gap-xs">
-                      <View class="flex-row flex-wrap items-center justify-between gap-xs">
-                        <Text class={packClass("RpgCrafting", "hero-name")}>{recipe().name}</Text>
-                        <Show when={recipe().held}>
-                          <Badge tone="neutral" variant="soft" class={packClass("RpgCrafting", "held")}>
-                            {recipe().held}
-                          </Badge>
+                    <View class={`flex-row items-center gap-md p-md rounded-card ${packClass("Well", "frame")} ${packClass("Tile", "rarity", tier())}`}>
+                      <View class={`relative size-xxl @Layout.content items-center justify-center overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
+                        <View class={`absolute inset-0 ${packClass("RpgCrafting", "hero-glow")}`} />
+                        <Icon class="relative size-icon-xxl" name={recipe().icon} />
+                      </View>
+                      <View class="@Layout.fill min-w-0 gap-xs">
+                        <View class="flex-row flex-wrap items-center justify-between gap-xs">
+                          <Text class={`${packClass("RpgCrafting", "hero-name")} truncate`}>{recipe().name}</Text>
+                          <Show when={recipe().held}>
+                            <Badge tone="neutral" variant="soft" class={packClass("RpgCrafting", "held")}>
+                              {recipe().held}
+                            </Badge>
+                          </Show>
+                        </View>
+                        <Show when={recipe().description}>
+                          <Text class={`${packClass("RpgCrafting", "description")} line-clamp-2`}>
+                            {recipe().description}
+                          </Text>
                         </Show>
                       </View>
-                      <Show when={recipe().description}>
-                        <Text class={packClass("RpgCrafting", "description")}>
-                          {recipe().description}
-                        </Text>
-                      </Show>
                     </View>
 
                     <Show when={(recipe().stats ?? []).length > 0}>
@@ -311,13 +316,13 @@ export function RpgCrafting(props: RpgCraftingProps) {
                         <Text class={`${packClass("RpgCrafting", "section")} whitespace-nowrap`}>
                           {t("rpg.craft.stats")}
                         </Text>
-                        <View class={`@Layout.grid grid-cols-2 gap-sm p-sm ${packClass("Well", "frame")} rounded-card`}>
+                        <View class={`@Layout.grid grid-cols-2 gap-x-md gap-y-xs p-sm ${packClass("Well", "frame")} rounded-card`}>
                           <For each={recipe().stats ?? []}>
                             {(s) => (
-                              <View class="flex-row items-baseline justify-between gap-xs">
+                              <View class="flex-row items-baseline justify-between gap-sm px-sm py-xs rounded-control bg-surface/60 border border-border-muted/60 min-w-0">
                                 <Text class="text-xs text-fg-muted truncate">{s().label}</Text>
                                 <Text
-                                  class={`text-sm font-bold tabular-nums whitespace-nowrap ${
+                                  class={`text-sm font-bold tabular-nums whitespace-nowrap shrink-0 ${
                                     s().tone === "gold"
                                       ? "text-gold"
                                       : s().tone === "success"
@@ -394,10 +399,10 @@ export function RpgCrafting(props: RpgCraftingProps) {
                           <Text>{t("rpg.economy.minus")}</Text>
                         </Button>
                         <View
-                          class={`@Layout.grid items-center justify-items-center min-w-control min-h-control px-sm ${packClass("RpgCrafting", "stepper")}`}
+                          class={`flex-row items-center justify-center min-w-control min-h-control px-sm ${packClass("RpgCrafting", "stepper")}`}
                           label={t("rpg.economy.quantity", { quantity: props.quantity ?? 1 })}
                         >
-                          <Text class={packClass("RpgCrafting", "stepper-value")}>
+                          <Text class={`${packClass("RpgCrafting", "stepper-value")} leading-none`}>
                             {formatNumber(props.quantity ?? 1)}
                           </Text>
                         </View>

@@ -13,6 +13,8 @@ const SIZE: Record<SpinnerSize, string> = {
 export interface SpinnerProps {
   /** Named density-scaled size: `xs`, `sm`, `md` (default) or `lg`. */
   size?: SpinnerSize | undefined;
+  /** Surface context: `"default"` uses theme accent on surfaces; `"stage"` uses stage-safe bright ring over dark veils. */
+  tone?: "default" | "stage" | undefined;
   /** What a screen reader calls it; empty defaults to Loading. */
   name?: string | undefined;
   class?: string | undefined;
@@ -31,7 +33,9 @@ export function Spinner(props: SpinnerProps) {
       busy={true}
       label={props.name || t("component.spinner.name")}
     >
-      <View class={`size-full ${packClass("Spinner", "arc")} ${packClass("Spinner", "ring", size())}`} />
+      <View
+        class={`size-full ${packClass("Spinner", "arc")} ${packClass("Spinner", "ring", size())} ${props.tone === "stage" ? "border-stage-border border-t-stage-fg" : ""}`}
+      />
     </View>
   );
 }

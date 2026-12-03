@@ -4,14 +4,17 @@ export default file.strings({
   "direction": "ltr",
   "entries": {
     "rpg.inventory.compare": "Compare equipped",
+    "rpg.inventory.drop": "Drop",
     "rpg.inventory.emptyInspect": "Select an item to inspect its stats and actions.",
+    "rpg.inventory.equip": "Equip",
     "rpg.inventory.equippedWith": "Comparing against {name}",
     "rpg.inventory.loadout": "Equipped loadout",
     "rpg.inventory.sort": "Sort",
     "rpg.inventory.sortName": "Name",
     "rpg.inventory.sortRarity": "Rarity",
     "rpg.inventory.sortRecent": "Recent",
-    "rpg.inventory.title": "Inventory"
+    "rpg.inventory.title": "Inventory",
+    "rpg.inventory.unequip": "Unequip"
   },
   "fonts": [],
   "locale": "en"

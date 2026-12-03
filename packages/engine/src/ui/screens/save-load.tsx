@@ -190,8 +190,34 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
             <Show when={props.preview}>
               <View>{props.preview?.()}</View>
             </Show>
-            <Show when={props.mode === "save"}>
-              <View class="flex-row flex-wrap justify-end mt-auto pt-3 gap-2 @max-md:pt-0">
+            <Show
+              when={props.mode === "save"}
+              fallback={
+                <Show when={selectedFull() && (props.onLoad || props.onDelete)}>
+                  <View class="flex-row flex-wrap justify-end mt-auto pt-3 gap-2 border-t border-border-muted @max-md:pt-2">
+                    <Show when={props.onDelete}>
+                      <Button variant="danger" size="sm" class="@Layout.action.intrinsic" onPress={(e) => props.onDelete?.(e, props.selected)}>
+                        <Icon class="size-icon-xs" name="close" />
+                        <Text>{t("screen.save-load.delete")}</Text>
+                      </Button>
+                    </Show>
+                    <Show when={props.onLoad}>
+                      <Button variant="primary" size="sm" class="@Layout.action.intrinsic min-w-action" onPress={(e) => props.onLoad?.(e, props.selected)}>
+                        <Icon class="size-icon-xs" name="play" />
+                        <Text>{t("screen.save-load.load")}</Text>
+                      </Button>
+                    </Show>
+                  </View>
+                </Show>
+              }
+            >
+              <View class="flex-row flex-wrap justify-end mt-auto pt-3 gap-2 border-t border-border-muted @max-md:pt-2">
+                <Show when={selectedFull() && props.onDelete}>
+                  <Button variant="danger" size="sm" class="@Layout.action.intrinsic" onPress={(e) => props.onDelete?.(e, props.selected)}>
+                    <Icon class="size-icon-xs" name="close" />
+                    <Text>{t("screen.save-load.delete")}</Text>
+                  </Button>
+                </Show>
                 <Show when={props.onNewSlot}>
                   <Button class="@Layout.action.intrinsic w-action" onPress={(e) => props.onNewSlot?.(e)}>
                     <Text>{t("screen.save-load.new")}</Text>

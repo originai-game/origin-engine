@@ -1,4 +1,4 @@
-import { For, Icon, Scroll, Show, Text, View, createSignal, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, View, createEffect, createSignal, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Badge, type BadgeTone } from "../../controls/badge";
 import { Button } from "../../controls/button";
 import { EmptyState } from "../base/empty-state";
@@ -71,18 +71,122 @@ export function Reveal(props: RevealProps) {
   const revealedIds = createSignal<Record<string, boolean>>({});
   const state = () => props.state ?? "sealed";
 
+  // Reset per-item reveal state whenever returning to sealed or switching reward payloads.
+  createEffect(() => {
+    const curState = state();
+    const list = props.rewards;
+    if (curState === "sealed" || list !== undefined) {
+      revealedIds.set({});
+    }
+  });
+
   const isAllRevealed = () => {
+    if (state() !== "revealed") return false;
     const list = props.rewards ?? [];
-    if (state() === "revealed") return true;
-    return list.length > 0 && list.every((r) => revealedIds()[r.id]);
+    if (list.length === 0) return true;
+    return true;
   };
 
   const handleRevealAll = (e: UiEvent) => {
-    const next: Record<string, boolean> = {};
-    for (const r of props.rewards ?? []) next[r.id] = true;
-    revealedIds.set(next);
+    if (state() === "revealed") {
+      const next: Record<string, boolean> = {};
+      for (const r of props.rewards ?? []) next[r.id] = true;
+      revealedIds.set(next);
+    }
     props.onSkip?.(e);
   };
+
+  const renderRewardGrid = () => (
+    <View
+      class="my-auto flex-row flex-wrap justify-center items-stretch w-full p-md gap-xl @max-reflow/reveal-body:@Layout.grid @max-reflow/reveal-body:grid-cols-2 @max-reflow/reveal-body:gap-md"
+      label={props.title || t("meta.reveal.title")}
+    >
+      <Show
+        when={(props.rewards ?? []).length}
+        fallback={
+          <View class="@Layout.fill">
+            <EmptyState title={t("meta.reveal.empty")} icon="bag" />
+          </View>
+        }
+      >
+        <For each={props.rewards ?? []}>
+          {(reward) => {
+            const tier = () => rarityOf(reward().rarity);
+            const tierText = () => rarityLabel(tier());
+            const highRarity = () => tier() === "epic" || tier() === "legendary" || tier() === "mythic";
+            const cardBody = () => (
+              <Button
+                variant="ghost"
+                class={`group/reward relative w-full h-full p-0 hover:-translate-y-xxs transition duration-control ${packClass("Reveal", "reward")}`}
+                disabled={props.disabled ?? false}
+                label={t("meta.reveal.reward", { name: reward().name, rarity: tierText() })}
+                onPress={(e) => props.onInspect?.(e, reward().id)}
+                data-tier-uncommon={tier() === "uncommon"}
+                data-tier-rare={tier() === "rare"}
+                data-tier-epic={tier() === "epic"}
+                data-tier-legendary={tier() === "legendary"}
+                data-tier-mythic={tier() === "mythic"}
+              >
+                <View
+                  class={`relative w-full h-full flex-col items-center text-center p-md gap-sm rounded-card bg-stage-surface border border-stage-border shadow-lg ${packClass("Tile", "rarity", tier())}`}
+                >
+                  <View class="relative justify-center items-center w-art max-w-full aspect-square rounded-control bg-stage-raised/85 overflow-hidden @max-reflow/reveal-body:w-xl">
+                    <Icon class="size-icon-display text-stage-fg" name={reward().icon} />
+                  </View>
+
+                  <View class="w-full items-center gap-xs">
+                    <View class="flex-row flex-wrap items-center justify-center gap-xs max-w-full">
+                      <Badge tone={rarityBadgeTone(tier())} variant="solid" class="px-sm">
+                        <Text class="text-2xs font-bold tracking-wide uppercase whitespace-nowrap">
+                          {tierText()}
+                        </Text>
+                      </Badge>
+                      <Show when={reward().amount}>
+                        <Badge
+                          tone="neutral"
+                          variant="soft"
+                          class={`tabular-nums ${packClass("Reveal", "reward-amount")}`}
+                        >
+                          <Text class="text-2xs font-bold tabular-nums whitespace-nowrap">{reward().amount}</Text>
+                        </Badge>
+                      </Show>
+                    </View>
+                    <Text class="text-sm font-semibold text-stage-fg max-w-full line-clamp-2 text-center leading-snug">
+                      {reward().name}
+                    </Text>
+                  </View>
+
+                  <Show when={reward().fresh}>
+                    <Badge
+                      tone="gold"
+                      variant="solid"
+                      class="absolute top-xs end-xs shadow-sm pointer-events-none"
+                    >
+                      <Text class="text-2xs font-bold uppercase tracking-wide whitespace-nowrap">
+                        {t("meta.new")}
+                      </Text>
+                    </Badge>
+                  </Show>
+                </View>
+              </Button>
+            );
+            return (
+              <View class="w-5xl max-w-full @max-reflow/reveal-body:w-full">
+                <Show
+                  when={highRarity()}
+                  fallback={cardBody()}
+                >
+                  <Flourish kind="reveal" rarity={tier()} shots={[{ id: reward().id }]} class="w-full h-full">
+                    {cardBody()}
+                  </Flourish>
+                </Show>
+              </View>
+            );
+          }}
+        </For>
+      </Show>
+    </View>
+  );
 
   return (
     <View
@@ -127,86 +231,18 @@ export function Reveal(props: RevealProps) {
                   </View>
                 }
               >
-                <Scroll class="relative @Layout.fill mask-scroll-y" contentClass="min-h-full justify-center gap-md" sound="reward">
-                  <View
-                    class={`my-auto flex-row flex-wrap justify-center items-stretch w-full p-md gap-lg @max-reflow/reveal-body:@Layout.grid @max-reflow/reveal-body:grid-cols-2 ${packClass("List", "cascade")}`}
-                    label={props.title || t("meta.reveal.title")}
-                  >
-                    <Show
-                      when={(props.rewards ?? []).length}
-                      fallback={
-                        <View class="@Layout.fill">
-                          <EmptyState title={t("meta.reveal.empty")} icon="bag" />
-                        </View>
-                      }
-                    >
-                      <For each={props.rewards ?? []}>
-                        {(reward) => {
-                          const tier = () => rarityOf(reward().rarity);
-                          const tierText = () => rarityLabel(tier());
-                          return (
-                            <View class={`w-card @max-reflow/reveal-body:w-full ${packClass("List", "item")}`}>
-                              <Flourish kind="reveal" rarity={tier()} shots={[{ id: reward().id }]} class="w-full">
-                                <Button
-                                  variant="ghost"
-                                  class={`group/reward relative w-full p-0 hover:-translate-y-xxs transition duration-control ${packClass("Reveal", "reward")}`}
-                                  disabled={props.disabled ?? false}
-                                  label={t("meta.reveal.reward", { name: reward().name, rarity: tierText() })}
-                                  onPress={(e) => props.onInspect?.(e, reward().id)}
-                                  data-tier-uncommon={tier() === "uncommon"}
-                                  data-tier-rare={tier() === "rare"}
-                                  data-tier-epic={tier() === "epic"}
-                                  data-tier-legendary={tier() === "legendary"}
-                                  data-tier-mythic={tier() === "mythic"}
-                                >
-                                  <View
-                                    class={`relative w-full flex-col items-center text-center p-sm gap-sm rounded-card bg-stage-surface border border-stage-border shadow-lg ${packClass("Tile", "rarity", tier())}`}
-                                  >
-                                    <Show when={reward().fresh}>
-                                      <Badge
-                                        tone="gold"
-                                        variant="solid"
-                                        class="absolute -top-xs -end-xs shadow-md pointer-events-none"
-                                      >
-                                        <Text class="text-2xs font-bold uppercase tracking-kicker whitespace-nowrap">
-                                          {t("meta.new")}
-                                        </Text>
-                                      </Badge>
-                                    </Show>
-
-                                    <View class="relative justify-center items-center w-art max-w-full aspect-square rounded-control bg-stage-raised/80 overflow-hidden @max-reflow/reveal-body:w-xl">
-                                      <Icon class="size-7/10 text-stage-fg" name={reward().icon} />
-                                      <Show when={reward().amount}>
-                                        <Badge
-                                          tone="neutral"
-                                          variant="solid"
-                                          class={`absolute end-xs bottom-xs ${packClass("Reveal", "reward-amount")}`}
-                                        >
-                                          {reward().amount}
-                                        </Badge>
-                                      </Show>
-                                    </View>
-
-                                    <View class="w-full items-center gap-xs px-xxs">
-                                      <Badge tone={rarityBadgeTone(tier())} variant="solid">
-                                        <Text class="text-2xs font-bold tracking-kicker uppercase whitespace-nowrap">
-                                          {tierText()}
-                                        </Text>
-                                      </Badge>
-                                      <Text class="text-sm font-semibold text-stage-fg max-w-full line-clamp-2 text-center">
-                                        {reward().name}
-                                      </Text>
-                                    </View>
-                                  </View>
-                                </Button>
-                              </Flourish>
-                            </View>
-                          );
-                        }}
-                      </For>
-                    </Show>
-                  </View>
-                </Scroll>
+                <Show
+                  when={(props.rewards ?? []).length > 6}
+                  fallback={
+                    <View class="relative @Layout.fill justify-center items-center w-full overflow-visible" sound="reward">
+                      {renderRewardGrid()}
+                    </View>
+                  }
+                >
+                  <Scroll class="relative @Layout.fill mask-scroll-y" contentClass="min-h-full justify-center gap-md" sound="reward">
+                    {renderRewardGrid()}
+                  </Scroll>
+                </Show>
               </Show>
             }
           >
@@ -238,9 +274,9 @@ export function Reveal(props: RevealProps) {
             when={state() === "sealed"}
             fallback={
               <Show
-                when={state() === "revealing" && (props.canSkip ?? true) && !isAllRevealed()}
+                when={state() === "revealing" && (props.canSkip ?? true)}
                 fallback={
-                  <Show when={state() === "revealed" || isAllRevealed()}>
+                  <Show when={isAllRevealed()}>
                     <Button
                       variant="primary"
                       size="lg"

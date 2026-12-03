@@ -1,9 +1,9 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Image, Scroll, Show, Text, View, createMemo, createSignal, formatNumber, packClass, t, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, View, createMemo, createSignal, formatNumber, packClass, t, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Badge } from "../../controls/badge";
 import { Button } from "../../controls/button";
-import { IconButton } from "../../controls/icon-button";
 import { Progress } from "../../controls/progress";
+import { Viewport3D } from "../../controls/viewport-3d";
 import { AdaptiveSplit } from "../../layout/adaptive-split";
 import { GameTile } from "../base/game-tile";
 import "./character-sheet.en.strings.ts";
@@ -14,6 +14,8 @@ export interface PaperdollSlot {
   label: string;
   /** Column placement flanking the character stage: `"left"` or `"right"`. */
   side: "left" | "right";
+  /** Optional silhouette atlas icon displayed faintly when the slot is empty. */
+  emptyIcon?: string;
   /** Currently equipped item; omitted or undefined renders an empty recessed slot. */
   item?: {
     id: string;
@@ -89,14 +91,35 @@ function statToneClass(tone: CharacterStat["tone"]): string {
   return "text-fg";
 }
 
+function statBarFillClass(tone: CharacterStat["tone"]): string {
+  if (tone === "gold") return "bg-gold";
+  if (tone === "accent") return "bg-accent";
+  if (tone === "success") return "bg-success";
+  if (tone === "danger") return "bg-danger";
+  return "bg-fg-muted";
+}
+
+function defaultSlotIcon(slotId: string): string {
+  const id = slotId.toLowerCase();
+  if (id.includes("weapon") || id.includes("sword")) return "sword";
+  if (id.includes("shield") || id.includes("offhand")) return "shield";
+  if (id.includes("helm") || id.includes("head")) return "crown";
+  if (id.includes("armor") || id.includes("chest")) return "armor";
+  if (id.includes("glove") || id.includes("hand")) return "attack";
+  if (id.includes("boot") || id.includes("feet")) return "speed";
+  if (id.includes("ring")) return "gem";
+  if (id.includes("amulet") || id.includes("neck")) return "sparkles";
+  return "star";
+}
+
 /**
  * Commercial RPG Character Sheet: equipment paperdoll slots flanking a
- * dramatic character portrait / 3D turntable stage, paired with a live combat
- * attribute summary, set bonuses, and selected slot quick-actions.
+ * live `Viewport3D` character turntable stage with warm lit pedestal backdrop,
+ * paired with a live combat attribute summary, set bonuses, and selected slot
+ * quick-actions.
  */
 export function CharacterSheet(props: CharacterSheetProps) {
   const localSlot = createSignal(props.selectedSlot ?? props.slots.find((s) => s.item)?.id ?? props.slots[0]?.id ?? "");
-  const yawAngle = createSignal(0);
 
   const activeSlotId = () => props.selectedSlot ?? localSlot();
   const leftSlots = createMemo(() => props.slots.filter((s) => s.side === "left"));
@@ -113,7 +136,7 @@ export function CharacterSheet(props: CharacterSheetProps) {
       <View class="flex-row flex-wrap items-center justify-between gap-md border-b border-border-muted pb-sm px-xs">
         <View class="flex-row items-center gap-md">
           <View class="size-control-lg rounded-card bg-accent text-accent-fg items-center justify-center shadow-glow-sm">
-            <Text class="font-display text-lg font-bold tabular-nums">{formatNumber(props.level)}</Text>
+            <Icon class="size-icon-lg" name={props.crestIcon || "shield"} />
           </View>
           <View class="flex-col gap-0">
             <View class="flex-row flex-wrap items-baseline gap-sm">
@@ -171,6 +194,7 @@ export function CharacterSheet(props: CharacterSheetProps) {
                   <GameTile
                     size="md"
                     empty={!slot().item}
+                    emptyIcon={slot().emptyIcon ?? defaultSlotIcon(slot().id)}
                     icon={slot().item?.icon}
                     image={slot().item?.texture}
                     name={slot().item?.name || slot().label}
@@ -187,71 +211,41 @@ export function CharacterSheet(props: CharacterSheetProps) {
               </For>
             </View>
 
-            <View
-              class="relative @Layout.fill min-h-5xl rounded-panel overflow-hidden bg-stage border border-stage-border flex-col items-center justify-between p-md"
-              label={t("rpg.sheet.turntable")}
+            <Show
+              when={props.viewport}
+              fallback={
+                <Viewport3D
+                  class="@Layout.fill w-full min-h-5xl bg-linear-to-b from-stage-raised via-stage-surface to-stage-raised inset-ring-hairline inset-ring-border shadow-sunk"
+                  texture={props.portrait ?? 0}
+                  placeholderIcon={props.crestIcon || "shield"}
+                  label={t("rpg.sheet.turntable")}
+                  vignette={false}
+                  onOrbit={(st, ev) => {
+                    if (ev && st.deltaYaw !== 0) {
+                      props.onRotate?.(ev, st.deltaYaw < 0 ? "left" : "right");
+                    }
+                  }}
+                  overlay={() => (
+                    <View class="size-full flex-col justify-between items-center pointer-events-none">
+                      <View class="absolute inset-0 bg-radial from-gold/22 via-accent/10 via-45% to-transparent pointer-events-none" />
+                      <View class="relative w-full flex-row items-center justify-between gap-xs">
+                        <Badge tone="gold" variant="solid">
+                          <Icon class="size-icon-xxs" name="shield" />
+                          <Text class="tabular-nums whitespace-nowrap">
+                            {`${props.slots.filter((s) => Boolean(s.item)).length} / ${props.slots.length}`}
+                          </Text>
+                        </Badge>
+                      </View>
+                      <View class="relative w-4xl h-xs rounded-capsule bg-radial from-gold/40 via-accent/20 to-transparent mb-xl" />
+                    </View>
+                  )}
+                />
+              }
             >
-              <View class="absolute inset-0 bg-radial from-stage-raised/80 via-stage/40 to-stage pointer-events-none" />
-              <View class="relative w-full flex-row items-center justify-between gap-xs">
-                <Badge tone="neutral" variant="soft">
-                  <Text class="text-2xs uppercase tracking-kicker whitespace-nowrap">
-                    {props.subtitle || t("rpg.sheet.title")}
-                  </Text>
-                </Badge>
-                <Show when={yawAngle() !== 0}>
-                  <Text class="text-2xs font-bold tabular-nums text-stage-muted">
-                    {`${yawAngle()}°`}
-                  </Text>
-                </Show>
+              <View class="relative @Layout.fill min-h-5xl rounded-panel overflow-hidden border border-border">
+                {props.viewport?.()}
               </View>
-
-              <View class="relative @Layout.fill w-full items-center justify-center py-md">
-                <Show
-                  when={props.viewport}
-                  fallback={
-                    <Show
-                      when={(props.portrait ?? 0) !== 0}
-                      fallback={
-                        <View class="flex-col items-center justify-center gap-md">
-                          <View class="size-4xl rounded-capsule bg-stage-surface border border-gold/50 shadow-glow items-center justify-center">
-                            <Icon class="size-icon-display text-gold" name={props.crestIcon || "shield"} />
-                          </View>
-                          <View class="w-3xl h-dot rounded-capsule bg-gold/25" />
-                        </View>
-                      }
-                    >
-                      <Image class="size-full max-h-5xl object-contain" src={props.portrait} />
-                    </Show>
-                  }
-                >
-                  {props.viewport?.()}
-                </Show>
-              </View>
-
-              <View class="relative flex-row items-center justify-center gap-md w-full">
-                <IconButton
-                  variant="outline"
-                  size="sm"
-                  icon="chevronLeft"
-                  label={t("rpg.sheet.rotateLeft")}
-                  onPress={(e) => {
-                    yawAngle.set((yawAngle() - 45 + 360) % 360);
-                    props.onRotate?.(e, "left");
-                  }}
-                />
-                <View class="w-xl h-line bg-stage-border" />
-                <IconButton
-                  variant="outline"
-                  size="sm"
-                  icon="chevronRight"
-                  label={t("rpg.sheet.rotateRight")}
-                  onPress={(e) => {
-                    yawAngle.set((yawAngle() + 45) % 360);
-                    props.onRotate?.(e, "right");
-                  }}
-                />
-              </View>
-            </View>
+            </Show>
 
             <View class="flex-col justify-between gap-sm @Layout.content">
               <For each={rightSlots()} key={(slot) => slot.id}>
@@ -259,6 +253,7 @@ export function CharacterSheet(props: CharacterSheetProps) {
                   <GameTile
                     size="md"
                     empty={!slot().item}
+                    emptyIcon={slot().emptyIcon ?? defaultSlotIcon(slot().id)}
                     icon={slot().item?.icon}
                     image={slot().item?.texture}
                     name={slot().item?.name || slot().label}
@@ -286,7 +281,7 @@ export function CharacterSheet(props: CharacterSheetProps) {
                 <View class="flex-col gap-sm">
                   <For each={props.stats} key={(s) => s.id}>
                     {(s) => (
-                      <View class="flex-col gap-xxs">
+                      <View class="flex-col gap-xs">
                         <View class="flex-row items-center justify-between gap-sm">
                           <View class="flex-row items-center gap-xs @Layout.text">
                             <Show when={s().icon}>
@@ -306,7 +301,19 @@ export function CharacterSheet(props: CharacterSheetProps) {
                           </View>
                         </View>
                         <Show when={s().bar !== undefined}>
-                          <Progress size="sm" value={s().bar ?? 0} label={s().label} />
+                          <View
+                            class="relative w-full h-meter rounded-capsule bg-surface-sunk border border-border overflow-hidden"
+                            role="meter"
+                            label={s().label}
+                            valueMin={0}
+                            valueMax={100}
+                            valueNow={Math.max(0, Math.min(100, s().bar ?? 0))}
+                          >
+                            <View
+                              class={`h-full rounded-capsule ${statBarFillClass(s().tone)}`}
+                              style={{ width: `${Math.max(0, Math.min(100, s().bar ?? 0))}%` }}
+                            />
+                          </View>
                         </Show>
                       </View>
                     )}

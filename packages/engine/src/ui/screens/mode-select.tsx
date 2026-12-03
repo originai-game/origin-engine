@@ -133,7 +133,7 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
                       {mode().line}
                     </Text>
                     <Show when={mode().locked && mode().reason !== ""}>
-                      <Badge tone="warn" variant="solid" class="self-start mt-1 max-w-full">
+                      <Badge tone="warn" variant="solid" class="self-start mt-1 max-w-full gap-1.5">
                         <Icon class="size-icon-xxs shrink-0" name="lock" />
                         <Text class="truncate">{mode().reason}</Text>
                       </Badge>

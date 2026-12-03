@@ -74,10 +74,10 @@ export function CreditsScreen(props: CreditsScreenProps) {
             {(s) => (
             <View class="w-full max-w-pane-md items-center text-center gap-y-5">
               <View class="items-center gap-y-2">
-                <Text class={`${packClass("Screen", "note")} text-lg font-bold uppercase tracking-kicker text-accent-ink`}>
+                <Text class={`${packClass("Screen", "note")} text-lg font-bold uppercase tracking-kicker text-stage-fg`}>
                   {s().title}
                 </Text>
-                <View class="w-lg h-line rounded-capsule bg-accent/50" />
+                <View class="w-lg h-line rounded-capsule bg-accent/60" />
               </View>
               <For each={s().names}>
                 {(n) => (

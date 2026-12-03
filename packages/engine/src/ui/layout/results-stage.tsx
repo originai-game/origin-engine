@@ -107,8 +107,8 @@ export function ResultsStage(props: ResultsStageProps) {
       name="Panel"
       class={`group/results-stage @container/results-stage @Layout.content flex-col w-full max-h-full gap-lg p-panel @max-reflow/results-stage:p-md text-fg ${packClass("Panel", "frame")} ${props.attrs?.class ?? ""} ${props.class ?? ""}`}
     >
-      <Scroll class="w-full max-h-full mask-scroll-y" contentClass="gap-lg pe-xs pb-xs">
-        <View class="@Layout.content flex-row flex-wrap items-center justify-between gap-lg transition duration-base ease-out starting:opacity-0 starting:-translate-y-sm">
+      <Scroll class="w-full max-h-full mask-scroll-y" contentClass="gap-lg pt-sm px-xs pb-xs">
+        <View class="@Layout.content flex-row flex-wrap items-center justify-between gap-lg transition duration-90 ease-out starting:opacity-0 starting:-translate-y-xs">
           <View class="@Layout.fill min-w-0 gap-sm">
             <Text
               role="heading"
@@ -146,7 +146,7 @@ export function ResultsStage(props: ResultsStageProps) {
 
         <Show when={props.progression} keyed>
           {(progression) => (
-            <View class="@Layout.content flex-row items-center gap-md p-sm rounded-card bg-well/60 border border-border-muted transition duration-base delay-fast ease-out starting:opacity-0 starting:translate-y-xs">
+            <View class="@Layout.content flex-row items-center gap-md p-sm rounded-card bg-well/60 border border-border-muted transition duration-90 ease-out starting:opacity-0 starting:translate-y-xs">
               <View
                 class={`@Layout.content min-w-control-lg min-h-control-lg px-sm rounded-card bg-accent text-accent-fg items-center justify-center shadow-glow-sm`}
                 label={progression().label}
@@ -192,14 +192,14 @@ export function ResultsStage(props: ResultsStageProps) {
           fallback={<View class="@Layout.content">{props.detail?.()}</View>}
         >
           <Show when={props.metrics?.length}>
-            <View class={`@Layout.grid @Layout.content ${metricCols()} gap-md ${packClass("List", "cascade")}`}>
+            <View class={`@Layout.grid @Layout.content ${metricCols()} gap-md`}>
               <For each={props.metrics ?? []} key={(metric) => metric.id}>
                 {(metric) => (
                   <View
                     {...(metric().attrs ?? {})}
                     role="group"
                     label={metric().label}
-                    class={`@Layout.text gap-sm ${packClass("Results", "metric")} ${packClass("List", "item")} ${metric().attrs?.class ?? ""}`}
+                    class={`@Layout.text gap-sm transition duration-90 ease-out starting:opacity-0 ${packClass("Results", "metric")} ${metric().attrs?.class ?? ""}`}
                   >
                     <View class="flex-row flex-wrap items-center justify-between gap-sm">
                       <Text class="@Layout.text text-xs font-semibold tracking-label uppercase text-fg-muted">
@@ -306,12 +306,12 @@ export function ResultsStage(props: ResultsStageProps) {
           <Show when={props.rewards?.length}>
             <View class="@Layout.content gap-sm pb-xs">
               <Text class="text-xs font-semibold tracking-label uppercase text-fg-muted">{props.rewardsLabel}</Text>
-              <View class={`flex-row flex-wrap gap-md ${packClass("List", "cascade")}`}>
+              <View class="flex-row flex-wrap gap-md">
                 <For each={props.rewards ?? []} key={(reward) => reward.id}>
                   {(reward) => {
                     const tier = () => rarityOf(reward().rarity);
                     return (
-                      <View class={`@Layout.text w-card max-w-full items-center gap-xs pb-xs ${packClass("List", "item")} ${packClass("Reward", "pop")}`}>
+                      <View class={`@Layout.text w-card max-w-full items-center gap-xs pb-xs transition duration-90 ease-out starting:opacity-0 ${packClass("Reward", "pop")}`}>
                         <View class={`relative size-art max-w-full overflow-hidden items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
                           <Art class="absolute inset-0 object-cover" kind="itemIcon" src={reward().texture} />
                           <Show when={!reward().texture && reward().icon}>
@@ -338,7 +338,7 @@ export function ResultsStage(props: ResultsStageProps) {
 
       <View
         name="Footer"
-        class={`@Layout.content flex-row flex-wrap justify-end gap-sm pt-sm border-t border-border-muted transition duration-base delay-base ease-out starting:opacity-0 starting:translate-y-sm ${props.actions.length <= 2 ? "@max-reflow/results-stage:flex-nowrap" : ""} ${packClass("Results", "actions")}`}
+        class={`@Layout.content flex-row flex-wrap justify-end gap-sm pt-sm border-t border-border-muted transition duration-90 ease-out starting:opacity-0 starting:translate-y-xs ${props.actions.length <= 2 ? "@max-reflow/results-stage:flex-nowrap" : ""} ${packClass("Results", "actions")}`}
       >
         <For each={props.actions} key={(action) => action.id}>
           {(action) => (

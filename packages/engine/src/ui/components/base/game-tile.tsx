@@ -77,6 +77,8 @@ export interface GameTileProps {
   loading?: boolean | undefined;
   /** Empty recessed slot well (no `+` icon). */
   empty?: boolean | undefined;
+  /** Optional faint silhouette atlas icon shown inside an empty recessed slot (e.g. paperdoll slot hint). */
+  emptyIcon?: string | undefined;
   /** Value description for screen readers. */
   valueText?: string | undefined;
   /** Press handler; when omitted, renders as a non-interactive tile. */
@@ -118,7 +120,16 @@ export function GameTile(props: GameTileProps): UiChild {
         <Show when={!loading()} fallback={<Spinner size="sm" name={props.label ?? props.name} />}>
           <Show
             when={!empty()}
-            fallback={<View class="size-full rounded-control bg-well/60 border border-border-muted/60 shadow-sunk" />}
+            fallback={
+              <View class="size-full rounded-control bg-well/80 border border-border inset-ring-hairline inset-ring-border-muted shadow-sunk items-center justify-center">
+                <Show when={props.emptyIcon}>
+                  <Icon
+                    name={props.emptyIcon!}
+                    class={`${ICON_SIZE[size()]} text-fg-subtle opacity-25 pointer-events-none`}
+                  />
+                </Show>
+              </View>
+            }
           >
             <Show
               when={(props.image ?? 0) !== 0}
@@ -164,7 +175,7 @@ export function GameTile(props: GameTileProps): UiChild {
       </View>
 
       <Show when={(props.hotkey || props.action) && !loading()}>
-        <View class={`absolute top-xxs start-xxs pointer-events-none ${packClass("Tile", "badge")}`}>
+        <View class={`absolute top-xs start-xs pointer-events-none ${packClass("Tile", "badge")}`}>
           <Text
             class={`${packClass("GameTile", "hotkey")} whitespace-nowrap`}
             glyph={props.hotkey ? undefined : props.action}
@@ -175,13 +186,13 @@ export function GameTile(props: GameTileProps): UiChild {
       </Show>
 
       <Show when={(props.maxCharges ?? 0) > 1 && !empty() && !locked() && !loading()}>
-        <View class={`absolute top-xxs end-xxs pointer-events-none ${packClass("Tile", "badge")}`}>
+        <View class={`absolute top-xs end-xs pointer-events-none ${packClass("Tile", "badge")}`}>
           <Text class={`${packClass("GameTile", "charges")} whitespace-nowrap`}>{formatNumber(props.charges ?? 0)}</Text>
         </View>
       </Show>
 
       <Show when={props.equipped && (props.maxCharges ?? 0) <= 1 && !empty() && !loading()}>
-        <View class="absolute top-xxs end-xxs pointer-events-none flex items-center justify-center min-w-icon-sm h-icon-sm px-xxs rounded-control bg-gold text-gold-fg shadow-sm">
+        <View class="absolute top-xs end-xs pointer-events-none flex items-center justify-center min-w-icon-sm h-icon-sm px-xxs rounded-control bg-gold text-gold-fg shadow-sm">
           <Text class="text-2xs font-bold leading-none whitespace-nowrap">
             {props.equippedMark ?? "E"}
           </Text>
@@ -189,13 +200,13 @@ export function GameTile(props: GameTileProps): UiChild {
       </Show>
 
       <Show when={props.cost && !cooling() && !empty() && !locked() && !loading()}>
-        <View class={`absolute bottom-xxs start-xxs pointer-events-none ${packClass("Tile", "badge")} ${packClass("GameTile", "cost-ink", props.unaffordable ? "unaffordable" : undefined)}`}>
+        <View class={`absolute bottom-xs start-xs pointer-events-none ${packClass("Tile", "badge")} ${packClass("GameTile", "cost-ink", props.unaffordable ? "unaffordable" : undefined)}`}>
           <Text class={`${packClass("GameTile", "cost")} whitespace-nowrap`}>{props.cost}</Text>
         </View>
       </Show>
 
       <Show when={(props.count ?? 0) > 1 && !empty() && !loading()}>
-        <View class={`absolute bottom-xxs end-xxs pointer-events-none ${packClass("Tile", "badge")}`}>
+        <View class={`absolute bottom-xs end-xs pointer-events-none ${packClass("Tile", "badge")}`}>
           <Text class={`${packClass("GameTile", "count")} whitespace-nowrap`}>{formatNumber(props.count ?? 0)}</Text>
         </View>
       </Show>

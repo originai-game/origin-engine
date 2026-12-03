@@ -66,7 +66,7 @@ export function Shop(props: ShopProps) {
 
   return (
     <View
-      class={`@container/shop-body @Layout.fill gap-sm ${packClass("Shop", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
+      class={`@container/shop-body @Layout.fill w-full gap-sm ${packClass("Shop", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title !== "" ? props.title : t("general.shop.name")}
       busy={props.loading}
     >
@@ -145,9 +145,9 @@ export function Shop(props: ShopProps) {
                   </View>
                 }
               >
-                <Scroll class="w-full @Layout.fill mask-scroll-y" contentClass="gap-sm">
+                <Scroll class="w-full @Layout.fill mask-scroll-y" contentClass="gap-sm pb-sm">
                   <View
-                    class={`@Layout.grid grid-cols-fill-tile w-full p-xs gap-sm ${packClass("List", "cascade")}`}
+                    class="@Layout.grid grid-cols-4 @max-lg/shop-body:grid-cols-3 @max-md/shop-body:grid-cols-2 @max-xs/shop-body:grid-cols-1 auto-rows-auto items-stretch content-start w-full p-xs gap-md"
                     role="grid"
                     label={props.title !== "" ? props.title : t("general.shop.name")}
                   >
@@ -171,7 +171,7 @@ export function Shop(props: ShopProps) {
 
                         return (
                           <View
-                            class={`group/offer relative flex-col w-full h-full data-featured:col-span-2 @max-reflow/shop-body:data-featured:col-span-1 ${packClass("Shop", "offer")} focus-visible:@Focus.ring ${packClass("Shop", "offer-hover", buyable() ? "buyable" : undefined)} ${packClass("Plate", "frame", "tight")} ${packClass("List", "item")}`}
+                            class={`group/offer relative flex-col w-full data-featured:col-span-2 @max-xs/shop-body:data-featured:col-span-1 ${packClass("Shop", "offer")} focus-visible:@Focus.ring ${packClass("Shop", "offer-hover", buyable() ? "buyable" : undefined)} ${packClass("Plate", "frame", "tight")}`}
                             role="gridcell"
                             tabIndex={0}
                             selected={isSelected()}
@@ -200,17 +200,17 @@ export function Shop(props: ShopProps) {
                             <Show
                               when={o().featured}
                               fallback={
-                                <View class="flex-col @Layout.fill w-full gap-sm">
+                                <View class="flex-col justify-between w-full gap-sm">
                                   <Flourish kind="purchase" shots={(props.purchases ?? []).filter((b) => b.offer === o().id)} class="w-full">
                                     <View
-                                      class={`relative justify-center items-center w-full h-art ${packClass("Shop", "offer-art")} overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}
+                                      class={`relative justify-center items-center w-full h-xxl ${packClass("Shop", "offer-art")} overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}
                                     >
                                       <View class={`absolute ${packClass("Shop", "offer-glow")} inset-0`} />
                                       <Show
                                         when={o().image}
                                         fallback={
                                           <Icon
-                                            class={`size-icon-art @max-reflow/shop-body:size-icon-xl ${packClass("Shop", "offer-picture", buyable() ? undefined : "refused")}`}
+                                            class={`size-icon-xxl @max-reflow/shop-body:size-icon-xl ${packClass("Shop", "offer-picture", buyable() ? undefined : "refused")}`}
                                             name={o().icon}
                                           />
                                         }
@@ -232,7 +232,7 @@ export function Shop(props: ShopProps) {
                                     </Badge>
                                   </Show>
                                   <View class="w-full gap-xxs">
-                                    <Text class={`${packClass("Shop", "offer-name")} text-start line-clamp-2`}>
+                                    <Text class={`${packClass("Shop", "offer-name")} text-start line-clamp-1`}>
                                       {o().name}
                                     </Text>
                                     <Show when={o().detail}>
@@ -242,7 +242,7 @@ export function Shop(props: ShopProps) {
                                     </Show>
                                   </View>
                                   <View
-                                    class={`flex-row flex-wrap items-center justify-between w-full mt-auto pt-sm ${packClass("Shop", "price-row")} gap-xs`}
+                                    class={`flex-row flex-wrap items-center justify-between w-full mt-auto pt-xs ${packClass("Shop", "price-row")} gap-xs`}
                                     label={t("general.shop.price")}
                                   >
                                     <View class="flex-row flex-wrap items-center gap-x-sm gap-y-xxs">
@@ -269,30 +269,46 @@ export function Shop(props: ShopProps) {
                                         )}
                                       </For>
                                     </View>
-                                    <Show when={o().soldOut}>
-                                      <Badge tone="neutral" variant="soft" class="@Layout.content whitespace-nowrap">
-                                        <Text class="whitespace-nowrap">{t("general.shop.soldOut")}</Text>
-                                      </Badge>
-                                    </Show>
-                                    <Show when={o().owned && !o().soldOut}>
-                                      <Badge tone="success" variant="solid" class="@Layout.content whitespace-nowrap">
-                                        <Icon class="size-icon-xxs" name="check" />
-                                        <Text class="whitespace-nowrap">{t("general.shop.owned")}</Text>
-                                      </Badge>
-                                    </Show>
-                                    <Show when={!o().affordable && !o().soldOut && !o().owned}>
-                                      <Badge tone="danger" variant="solid" class="@Layout.content whitespace-nowrap">
-                                        <Text class="whitespace-nowrap">{t("general.shop.short")}</Text>
-                                      </Badge>
+                                    <Show
+                                      when={buyable()}
+                                      fallback={
+                                        <>
+                                          <Show when={o().soldOut}>
+                                            <Badge tone="neutral" variant="soft" class="@Layout.content whitespace-nowrap">
+                                              <Text class="whitespace-nowrap">{t("general.shop.soldOut")}</Text>
+                                            </Badge>
+                                          </Show>
+                                          <Show when={o().owned && !o().soldOut}>
+                                            <Badge tone="success" variant="solid" class="@Layout.content whitespace-nowrap">
+                                              <Icon class="size-icon-xxs" name="check" />
+                                              <Text class="whitespace-nowrap">{t("general.shop.owned")}</Text>
+                                            </Badge>
+                                          </Show>
+                                          <Show when={!o().affordable && !o().soldOut && !o().owned}>
+                                            <Badge tone="danger" variant="solid" class="@Layout.content whitespace-nowrap">
+                                              <Text class="whitespace-nowrap">{t("general.shop.short")}</Text>
+                                            </Badge>
+                                          </Show>
+                                        </>
+                                      }
+                                    >
+                                      <Button
+                                        variant="primary"
+                                        size="sm"
+                                        class="px-sm"
+                                        onPress={(e) => props.onBuy?.(e, o().id)}
+                                      >
+                                        <Text class="whitespace-nowrap font-bold">{t("general.shop.buy")}</Text>
+                                      </Button>
                                     </Show>
                                   </View>
                                 </View>
                               }
                             >
-                              <View class="flex-row @max-reflow/shop-body:flex-col @Layout.fill w-full gap-md p-xs items-stretch">
-                                <Flourish kind="purchase" shots={(props.purchases ?? []).filter((b) => b.offer === o().id)} class="w-3xl @max-reflow/shop-body:w-full @Layout.content">
+                              <View class="flex-row @max-md/shop-body:flex-col w-full gap-md p-xs items-stretch">
+                                <Flourish kind="purchase" shots={(props.purchases ?? []).filter((b) => b.offer === o().id)} class="w-3xl @max-md/shop-body:w-full @Layout.content">
                                   <View
-                                    class={`relative justify-center items-center w-3xl min-h-3xl @max-reflow/shop-body:w-full @max-reflow/shop-body:h-art ${packClass("Shop", "offer-art")} overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}
+                                    class={`relative justify-center items-center w-3xl h-3xl @max-md/shop-body:w-full @max-md/shop-body:h-xxl ${packClass("Shop", "offer-art")} overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}
                                   >
                                     <View class={`absolute ${packClass("Shop", "offer-glow")} inset-0`} />
                                     <Show
@@ -490,14 +506,14 @@ export const fixtures: Record<string, Partial<ShopProps>> = {
     ],
     tab: "b",
     offers: [
-      { id: "o1", name: "An Extraordinarily Long Offer Name That Must Wrap", icon: "potion", detail: "x10 with a long detail line", badge: "Limited time", featured: false, soldOut: false, owned: false, affordable: true, rarity: "rare", badgeTone: "" },
-      { id: "o2", name: "Potion", icon: "potion", detail: "x1", badge: "", featured: false, soldOut: false, owned: false, affordable: false, rarity: "common", badgeTone: "" },
-      { id: "o3", name: "Elixir", icon: "drop", detail: "x5", badge: "", featured: false, soldOut: false, owned: false, affordable: true, rarity: "uncommon", badgeTone: "" },
-      { id: "o4", name: "Bomb", icon: "bomb", detail: "x3", badge: "", featured: false, soldOut: true, owned: false, affordable: true, rarity: "epic", badgeTone: "" },
-      { id: "o5", name: "Apple", icon: "apple", detail: "x20", badge: "", featured: false, soldOut: false, owned: false, affordable: true, rarity: "rare", badgeTone: "" },
-      { id: "o6", name: "Leaf", icon: "leaf", detail: "x8", badge: "", featured: false, soldOut: false, owned: false, affordable: true, rarity: "common", badgeTone: "" },
-      { id: "o7", name: "Bolt", icon: "bolt", detail: "x2", badge: "", featured: false, soldOut: false, owned: false, affordable: true, rarity: "uncommon", badgeTone: "" },
-      { id: "o8", name: "Shield", icon: "shield", detail: "x1", badge: "", featured: false, soldOut: false, owned: false, affordable: true, rarity: "epic", badgeTone: "" },
+      { id: "o1", name: "An Extraordinarily Long Offer Name That Must Wrap", icon: "potion", detail: "×10 with a long detail line", badge: "Limited time", featured: false, soldOut: false, owned: false, affordable: true, rarity: "rare", badgeTone: "" },
+      { id: "o2", name: "Potion", icon: "potion", detail: "×1", badge: "", featured: false, soldOut: false, owned: false, affordable: false, rarity: "common", badgeTone: "" },
+      { id: "o3", name: "Elixir", icon: "drop", detail: "×5", badge: "", featured: false, soldOut: false, owned: false, affordable: true, rarity: "uncommon", badgeTone: "" },
+      { id: "o4", name: "Bomb", icon: "bomb", detail: "×3", badge: "", featured: false, soldOut: true, owned: false, affordable: true, rarity: "epic", badgeTone: "" },
+      { id: "o5", name: "Apple", icon: "apple", detail: "×20", badge: "", featured: false, soldOut: false, owned: false, affordable: true, rarity: "rare", badgeTone: "" },
+      { id: "o6", name: "Leaf", icon: "leaf", detail: "×8", badge: "", featured: false, soldOut: false, owned: false, affordable: true, rarity: "common", badgeTone: "" },
+      { id: "o7", name: "Bolt", icon: "bolt", detail: "×2", badge: "", featured: false, soldOut: false, owned: false, affordable: true, rarity: "uncommon", badgeTone: "" },
+      { id: "o8", name: "Shield", icon: "shield", detail: "×1", badge: "", featured: false, soldOut: false, owned: false, affordable: true, rarity: "epic", badgeTone: "" },
     ],
     prices: [
       { id: "p1a", offer: "o1", icon: "coin", label: "Gold", amount: "123,456,789", was: "200,000,000", short: false },

@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Scroll, Show, Text, View, createVirtualizer, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, View, apiEvent, createVirtualizer, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
 import { ListWindow } from "../../controls/list";
 import { Tab, Tabs } from "../../controls/tabs";
 import { EmptyState } from "../base/empty-state";
@@ -64,6 +64,7 @@ export interface RpgBackpackProps {
  * `BROKEN` banners, and a weight meter footer.
  */
 export function RpgBackpack(props: RpgBackpackProps) {
+  const world = useWorld();
   const virtual = createVirtualizer({
     count: () => props.items.length,
     size: 64,
@@ -71,12 +72,13 @@ export function RpgBackpack(props: RpgBackpackProps) {
     datasetKey: () => props.tab,
   });
 
-  // Pad to a multiple of 12 (divisible by 6, 4, and 3 columns) so there are never jagged partial rows.
+  // Pad to a clean 3×6 grid (18 slots) on compact bags so rows fit cleanly without bottom half-clipping,
+  // and multiples of 6 above 18 so every row stays complete.
   const emptyPadCount = () => {
     const n = props.items.length;
     if (n === 0) return 0;
-    const minSlots = 24;
-    const target = n < minSlots ? minSlots : Math.ceil(n / 12) * 12;
+    const minSlots = 18;
+    const target = n <= minSlots ? minSlots : Math.ceil(n / 6) * 6;
     return Math.max(0, target - n);
   };
 
@@ -108,7 +110,7 @@ export function RpgBackpack(props: RpgBackpackProps) {
         <View class="flex-row items-center w-full gap-xs" onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
           <Text glyph="tabPrev" class={keyCap} />
           <View class="@Layout.fill">
-            <Tabs scrollable label={t("rpg.backpack.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event!, v)}>
+            <Tabs scrollable label={t("rpg.backpack.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event ?? apiEvent(world, "select"), v)}>
               <For each={props.tabs} key={(c) => c.id}>
                 {(c) => (
                   <Tab class="@Layout.content px-sm gap-xs" value={c().id}>

@@ -55,13 +55,12 @@ export function TitleScreen(props: TitleScreenProps) {
           <View class="absolute inset-0 bg-linear-to-b from-stage/55 via-transparent via-30% to-transparent pointer-events-none" />
           <View class="absolute inset-0 bg-linear-to-t from-stage via-scrim via-25% to-transparent to-65% pointer-events-none" />
           <View class="absolute inset-0 bg-radial from-stage/70 via-scrim/45 via-45% to-transparent to-85% pointer-events-none" />
-          <View class="absolute inset-0 pointer-events-none bg-stage opacity-0 transition-opacity duration-ping ease-out starting:opacity-100" />
         </>
       )}
       mainClass="@container/title-body @Layout.fill @Layout.grid grid-cols-1 grid-rows-[1fr_auto_1fr_auto] justify-items-center w-full"
       footerClass="max-w-full w-full"
       footer={() => (
-        <View class="flex-row justify-between items-end w-full self-stretch gap-x-xl transition-opacity duration-bounce delay-breathe ease-out starting:opacity-0 @max-md/title-stage:flex-col @max-md/title-stage:items-center @max-md/title-stage:gap-y-xs">
+        <View class="flex-row justify-between items-end w-full self-stretch gap-x-xl transition-opacity duration-90 ease-out starting:opacity-0 @max-md/title-stage:flex-col @max-md/title-stage:items-center @max-md/title-stage:gap-y-xs">
           <Show when={props.legal !== ""} fallback={<View />}>
             <Text class="@max-md/title-stage:text-center text-caption text-stage-muted text-shadow-lift">
               {props.legal}
@@ -77,7 +76,7 @@ export function TitleScreen(props: TitleScreenProps) {
         </View>
       )}
     >
-      <View class="row-[2] flex-col items-center gap-md max-w-full transition duration-pulse delay-spring ease-out starting:opacity-0 starting:translate-y-xl">
+      <View class="row-[2] flex-col items-center gap-md max-w-full transition duration-90 ease-out starting:opacity-0 starting:translate-y-sm">
         <Show when={props.emblem !== undefined}>
           <Show
             when={typeof props.emblem === "string"}
@@ -100,7 +99,7 @@ export function TitleScreen(props: TitleScreenProps) {
           }
         >
           <View class="flex-col items-center gap-sm max-w-full">
-            <Text class={`max-w-full text-center ${packClass("Title", "wordmark")} text-stage-fg text-shadow-lift text-display-4xl @max-md/title-body:text-display-xl phone-landscape:text-display-lg`}>
+            <Text class={`max-w-full text-center text-stage-fg text-shadow-lift ${packClass("Title", "wordmark")} text-display-4xl @max-md/title-body:text-display-xl phone-landscape:text-display-lg`}>
               {props.name}
             </Text>
             <View class="w-4xl h-line bg-linear-to-r from-transparent via-gold to-transparent opacity-80" />
@@ -115,7 +114,7 @@ export function TitleScreen(props: TitleScreenProps) {
       </View>
 
       <Show when={props.onStart}>
-        <View class="row-[4] mb-lg transition duration-bounce delay-breathe ease-out starting:opacity-0 starting:translate-y-md">
+        <View class="row-[4] mb-lg transition duration-90 ease-out starting:opacity-0 starting:translate-y-xs">
           <View class={`animate-pulse flex-row items-center gap-sm px-xl py-sm rounded-capsule ${packClass("Screen", "prompt")} bg-none bg-stage-surface/90 border border-stage-border text-stage-fg shadow-lg`}>
             <InputGlyph class="pointer-coarse:hidden" action="confirm" />
             <Text class="pointer-coarse:hidden text-stage-fg font-semibold tracking-wide">

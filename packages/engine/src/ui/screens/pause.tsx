@@ -110,13 +110,13 @@ export function PauseScreen(props: PauseScreenProps) {
       veil="full"
       class={props.class}
       onAction={{ back: (e) => props.onResume?.(e) }}
-      mainClass="@container/pause-body justify-center gap-xl transition duration-base ease-out starting:opacity-0 starting:-translate-x-xl phone-landscape:gap-sm"
+      mainClass="@container/pause-body justify-center gap-xl transition duration-90 ease-out starting:opacity-0 starting:-translate-x-sm phone-landscape:gap-sm"
       asideClass="items-end justify-center p-md @max-md/pause-stage:hidden"
       aside={() =>
         props.side ? (
           props.side()
         ) : (
-          <View class="flex-col w-pane-md max-w-full gap-md transition duration-base delay-fast ease-out starting:opacity-0 starting:translate-x-lg">
+          <View class="flex-col w-pane-md max-w-full gap-md transition duration-90 ease-out starting:opacity-0 starting:translate-x-sm">
             <Show when={hasObjectiveContent()}>
               <View class={`flex-col gap-md p-lg ${packClass("Panel", "frame")}`}>
                 <View class="flex-row items-center justify-between gap-sm border-b border-border-muted pb-sm">
@@ -217,7 +217,7 @@ export function PauseScreen(props: PauseScreenProps) {
           </Show>
         </View>
       </Show>
-      <MenuList wrap label={t("screen.pause.title")} class="w-full phone-landscape:@Layout.grid phone-landscape:grid-cols-2 phone-landscape:gap-x-md phone-landscape:gap-y-xs">
+      <MenuList wrap label={t("screen.pause.title")} class="w-full stagger-0/0 phone-landscape:@Layout.grid phone-landscape:grid-cols-2 phone-landscape:gap-x-md phone-landscape:gap-y-xs">
         <For each={pauseRows(props)} key={(r) => r.key}>
           {(r) => (
             <>

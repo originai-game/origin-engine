@@ -165,10 +165,10 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
           </View>
         }
       >
-        <View class="@Layout.grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-md px-md py-1 text-xs font-bold uppercase tracking-label text-fg-muted border-b border-border-muted">
-          <Text class="min-w-lg text-center @max-reflow/leaderboard-body:min-w-md">{t("screen.leaderboard.colRank")}</Text>
-          <Text>{t("screen.leaderboard.colPlayer")}</Text>
-          <Text class="text-end">{t("screen.leaderboard.colScore")}</Text>
+        <View class="@Layout.grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-md px-md py-1 text-xs font-bold uppercase tracking-label text-stage-muted border-b border-stage-border">
+          <Text class="min-w-lg text-center text-stage-muted @max-reflow/leaderboard-body:min-w-md">{t("screen.leaderboard.colRank")}</Text>
+          <Text class="text-stage-muted">{t("screen.leaderboard.colPlayer")}</Text>
+          <Text class="text-end text-stage-muted">{t("screen.leaderboard.colScore")}</Text>
         </View>
         <Scroll class="w-full mask-scroll-y" onScroll={virtual.onScroll}>
           <View class={`gap-1 ${packClass("List", "cascade")}`} focusGroup="stop" onLayout={virtual.offset("list")}>
@@ -190,11 +190,11 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
                   <View class="flex-col gap-1" onLayout={measure}>
                     <Show when={showDemoteCut()}>
                       <View class="flex-row items-center gap-2 py-0.5 px-2" role="separator">
-                        <View class="@Layout.fill h-line bg-danger/50" />
-                        <Text class="text-2xs font-bold uppercase tracking-label text-danger whitespace-nowrap">
+                        <View class="@Layout.fill h-line bg-danger/60" />
+                        <Text class="px-2 py-0.5 rounded-capsule bg-danger-surface text-2xs font-bold uppercase tracking-label text-danger-ink whitespace-nowrap">
                           {t("screen.leaderboard.demoteZone")}
                         </Text>
-                        <View class="@Layout.fill h-line bg-danger/50" />
+                        <View class="@Layout.fill h-line bg-danger/60" />
                       </View>
                     </Show>
                     <Button
@@ -231,11 +231,11 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
                     </Button>
                     <Show when={showPromoteCut()}>
                       <View class="flex-row items-center gap-2 py-0.5 px-2" role="separator">
-                        <View class="@Layout.fill h-line bg-success/50" />
-                        <Text class="text-2xs font-bold uppercase tracking-label text-success whitespace-nowrap">
+                        <View class="@Layout.fill h-line bg-success/60" />
+                        <Text class="px-2 py-0.5 rounded-capsule bg-success-surface text-2xs font-bold uppercase tracking-label text-success-ink whitespace-nowrap">
                           {t("screen.leaderboard.promoteZone")}
                         </Text>
-                        <View class="@Layout.fill h-line bg-success/50" />
+                        <View class="@Layout.fill h-line bg-success/60" />
                       </View>
                     </Show>
                   </View>

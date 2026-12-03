@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Show, Text, View, createMemo, createSignal, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Show, Text, View, apiEvent, createMemo, createSignal, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
 import { Badge } from "../../controls/badge";
 import { Tab, Tabs } from "../../controls/tabs";
 import { AdaptiveSplit } from "../../layout/adaptive-split";
@@ -55,6 +55,7 @@ export interface QuestJournalProps {
  * start side with the full `RpgQuestDetail` stage on the end side.
  */
 export function QuestJournal(props: QuestJournalProps) {
+  const world = useWorld();
   const localFilter = createSignal(props.filter ?? "all");
   const localSelected = createSignal(props.selected ?? props.quests[0]?.id ?? "");
 
@@ -113,7 +114,7 @@ export function QuestJournal(props: QuestJournalProps) {
           value={activeFilter()}
           onValueChange={(v, d) => {
             localFilter.set(v);
-            if (d.event) props.onFilter?.(d.event, v);
+            props.onFilter?.(d.event ?? apiEvent(world, "select"), v);
           }}
         >
           <Tab class="@Layout.content px-sm" value="all">

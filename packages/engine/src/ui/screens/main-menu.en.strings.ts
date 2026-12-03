@@ -7,7 +7,7 @@ export default file.strings({
     "screen.main-menu.continue": "Continue",
     "screen.main-menu.credits": "Credits",
     "screen.main-menu.modes": "Modes",
-    "screen.main-menu.newGame": "New game",
+    "screen.main-menu.newGame": "New Game",
     "screen.main-menu.newsEyebrow": "News",
     "screen.main-menu.quit": "Quit",
     "screen.main-menu.settings": "Settings",

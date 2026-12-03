@@ -55,8 +55,8 @@ export function LoadingScreen(props: LoadingScreenProps) {
       }}
     >
       <View class="flex-row items-end gap-10 @max-reflow/loading-body:flex-col @max-reflow/loading-body:items-stretch @max-reflow/loading-body:gap-lg">
-        <View class="flex-col gap-xs @Layout.fill transition duration-base ease-out starting:opacity-0 starting:translate-y-sm @max-reflow/loading-body:@Layout.pane">
-          <Text class={`${packClass("Screen", "note")} text-xs uppercase tracking-kicker font-bold text-fg-muted`}>
+        <View class="flex-col gap-xs @Layout.fill transition duration-90 ease-out starting:opacity-0 starting:translate-y-sm @max-reflow/loading-body:@Layout.pane">
+          <Text class={`${packClass("Screen", "note")} text-xs uppercase tracking-kicker font-bold text-stage-muted`}>
             {t("screen.loading.entering")}
           </Text>
           <Text class={`${packClass("Screen", "heading")} @max-reflow/loading-body:text-display-md`}>
@@ -64,7 +64,7 @@ export function LoadingScreen(props: LoadingScreenProps) {
           </Text>
         </View>
         <View
-          class={`flex-col gap-sm w-pane-lg max-w-full transition duration-base ease-out starting:opacity-0 starting:translate-y-sm @max-reflow/loading-body:w-full ${packClass("Plate", "frame")}`}
+          class={`flex-col gap-sm w-pane-lg max-w-full transition duration-90 ease-out starting:opacity-0 starting:translate-y-sm @max-reflow/loading-body:w-full ${packClass("Plate", "frame")}`}
           onPress={props.onNextTip ? (e) => props.onNextTip?.(e) : undefined}
         >
           <View class="flex-row items-center gap-md">
@@ -93,7 +93,7 @@ export function LoadingScreen(props: LoadingScreenProps) {
 
       <View class="flex-row items-center gap-panel">
         <Show when={!props.ready}>
-          <Spinner size="md" name={t("screen.loading.busy")} />
+          <Spinner size="md" tone="stage" name={t("screen.loading.busy")} />
         </Show>
         <Progress class="@Layout.viewport" value={percent()} label={props.place} />
         <Show when={!props.ready && props.status}>

@@ -46,14 +46,14 @@ function PassRewardTile(p: {
     <Show
       when={r()}
       fallback={
-        <View class="w-card min-h-3xl items-center justify-center p-sm rounded-card bg-well/40 border border-border-muted/60">
+        <View class="w-card h-4xl items-center justify-center p-sm rounded-card bg-well/40 border border-border-muted/60">
           <Text class="text-xs text-fg-subtle text-center">{t("meta.pass.noReward")}</Text>
         </View>
       }
     >
       {(item) => (
         <View
-          class={`@Layout.content relative w-card min-h-3xl items-center text-center p-sm gap-xs transition duration-control ${packClass("Plate", "frame", "tight")} ${packClass("List", "item")} ${p.selected ? "ring-regular ring-focus bg-surface-raised" : "hover:bg-surface-hover"}`}
+          class={`@Layout.content relative w-card h-4xl items-center text-center p-sm gap-xs transition duration-control ${packClass("Plate", "frame", "tight")} ${p.selected ? "ring-regular ring-focus bg-surface-raised" : "hover:bg-surface-hover"}`}
           role="button"
           tabIndex={0}
           selected={p.selected}
@@ -333,82 +333,85 @@ export function PassTrack(props: PassTrackProps) {
                       </View>
                     </View>
 
-                    <View class="@Layout.fill flex-row @max-reflow/pass-track-body:flex-col w-full gap-md items-stretch">
-                      <View class="@Layout.fill @Layout.viewport flex-row items-stretch gap-sm" role="group" label={t("meta.pass.rewards")}>
-                        <View class="w-action @Layout.content flex-col justify-between py-xs gap-sm @max-reflow/pass-track-body:hidden">
-                          <View class={`@Layout.fill justify-center ps-sm ${packClass("PassTrack", "premium")} gap-xxs`}>
-                            <Text>{t("meta.pass.premium")}</Text>
+                    <View class="@Layout.fill flex-row @max-reflow/pass-track-body:flex-col w-full gap-md items-start">
+                      <View class="@Layout.fill @Layout.viewport flex-row items-start gap-sm min-w-0" role="group" label={t("meta.pass.rewards")}>
+                        <View class="self-start w-action @Layout.content flex-col py-xs gap-sm @max-reflow/pass-track-body:hidden">
+                          <View class={`h-4xl justify-center ps-sm ${packClass("PassTrack", "premium")} gap-xxs`}>
+                            <Text class="text-xs font-bold uppercase tracking-kicker">{t("meta.pass.premium")}</Text>
                             <Show when={!(props.premiumUnlocked ?? false)}>
-                              <Text class={packClass("PassTrack", "locked")}>{t("meta.locked")}</Text>
+                              <Text class={`${packClass("PassTrack", "locked")} text-2xs uppercase tracking-label`}>{t("meta.locked")}</Text>
                             </Show>
                           </View>
                           <View class="h-control items-center justify-center">
-                            <Text class="text-xs font-semibold uppercase tracking-kicker text-fg-subtle">
+                            <Text class="text-xs font-bold uppercase tracking-kicker text-fg-subtle">
                               {t("meta.pass.tier", { tier: "" }).trim()}
                             </Text>
                           </View>
-                          <View class={`@Layout.fill justify-center ps-sm ${packClass("PassTrack", "free")} gap-xxs`}>
-                            <Text>{t("meta.pass.free")}</Text>
+                          <View class={`h-4xl justify-center ps-sm ${packClass("PassTrack", "free")} gap-xxs`}>
+                            <Text class="text-xs font-bold uppercase tracking-kicker">{t("meta.pass.free")}</Text>
                           </View>
                         </View>
 
-                        <Scroll
-                          class="@Layout.fill @Layout.viewport mask-scroll-x"
-                          contentClass={`flex-row items-stretch pe-lg ps-xxs py-xs gap-0 ${packClass("List", "cascade")}`}
-                          label={t("meta.pass.rewards")}
-                        >
-                          <For each={tierColumns()} key={(col) => col.tier}>
-                            {(col, idx) => (
-                              <View class="@Layout.content flex-col items-center gap-sm">
-                                <View class="px-xs">
-                                  <PassRewardTile
-                                    reward={col().premium}
-                                    premiumLane={true}
-                                    unlocked={props.premiumUnlocked ?? false}
-                                    selected={!!col().premium && inspectedReward()?.id === col().premium?.id}
-                                    disabled={props.disabled ?? false}
-                                    onSelect={(id) => selectedId.set(id)}
-                                    {...(props.onClaim ? { onClaim: props.onClaim } : {})}
-                                  />
-                                </View>
-
-                                <View class="relative flex-row items-center justify-center w-full h-control">
-                                  <View
-                                    class={`@Layout.fill h-meter-thin ${idx() === 0 ? "opacity-0" : col().reached ? "bg-gold" : "bg-track"}`}
-                                  />
-                                  <View
-                                    class={`@Layout.content min-w-control-sm h-control-sm px-sm rounded-capsule items-center justify-center border ${
-                                      col().current
-                                        ? "bg-gold text-gold-fg border-gold shadow-glow-sm"
-                                        : col().reached
-                                          ? "bg-accent text-accent-fg border-accent"
-                                          : "bg-well text-fg-muted border-border"
-                                    }`}
-                                  >
-                                    <Text class="text-xs font-bold tabular-nums whitespace-nowrap">
-                                      {col().tier}
-                                    </Text>
+                        <View class="relative @Layout.fill @Layout.viewport min-w-0">
+                          <Scroll
+                            class="w-full mask-scroll-x"
+                            contentClass="flex-row items-start pe-xl ps-xxs py-xs gap-0"
+                            label={t("meta.pass.rewards")}
+                          >
+                            <For each={tierColumns()} key={(col) => col.tier}>
+                              {(col, idx) => (
+                                <View class="@Layout.content flex-col items-center gap-sm">
+                                  <View class="px-xs">
+                                    <PassRewardTile
+                                      reward={col().premium}
+                                      premiumLane={true}
+                                      unlocked={props.premiumUnlocked ?? false}
+                                      selected={!!col().premium && inspectedReward()?.id === col().premium?.id}
+                                      disabled={props.disabled ?? false}
+                                      onSelect={(id) => selectedId.set(id)}
+                                      {...(props.onClaim ? { onClaim: props.onClaim } : {})}
+                                    />
                                   </View>
-                                  <View
-                                    class={`@Layout.fill h-meter-thin ${idx() === tierColumns().length - 1 ? "opacity-0" : col().reached && !col().current ? "bg-gold" : "bg-track"}`}
-                                  />
-                                </View>
 
-                                <View class="px-xs">
-                                  <PassRewardTile
-                                    reward={col().free}
-                                    premiumLane={false}
-                                    unlocked={true}
-                                    selected={!!col().free && inspectedReward()?.id === col().free?.id}
-                                    disabled={props.disabled ?? false}
-                                    onSelect={(id) => selectedId.set(id)}
-                                    {...(props.onClaim ? { onClaim: props.onClaim } : {})}
-                                  />
+                                  <View class="relative flex-row items-center justify-center w-full h-control">
+                                    <View
+                                      class={`@Layout.fill h-meter-thin ${idx() === 0 ? "opacity-0" : col().reached ? "bg-gold" : "bg-track"}`}
+                                    />
+                                    <View
+                                      class={`@Layout.content min-w-control-sm h-control-sm px-sm rounded-capsule items-center justify-center border ${
+                                        col().current
+                                          ? "bg-gold text-gold-fg border-gold shadow-glow-sm"
+                                          : col().reached
+                                            ? "bg-accent text-accent-fg border-accent"
+                                            : "bg-well text-fg-muted border-border"
+                                      }`}
+                                    >
+                                      <Text class="text-xs font-bold tabular-nums whitespace-nowrap">
+                                        {col().tier}
+                                      </Text>
+                                    </View>
+                                    <View
+                                      class={`@Layout.fill h-meter-thin ${idx() === tierColumns().length - 1 ? "opacity-0" : col().reached && !col().current ? "bg-gold" : "bg-track"}`}
+                                    />
+                                  </View>
+
+                                  <View class="px-xs">
+                                    <PassRewardTile
+                                      reward={col().free}
+                                      premiumLane={false}
+                                      unlocked={true}
+                                      selected={!!col().free && inspectedReward()?.id === col().free?.id}
+                                      disabled={props.disabled ?? false}
+                                      onSelect={(id) => selectedId.set(id)}
+                                      {...(props.onClaim ? { onClaim: props.onClaim } : {})}
+                                    />
+                                  </View>
                                 </View>
-                              </View>
-                            )}
-                          </For>
-                        </Scroll>
+                              )}
+                            </For>
+                          </Scroll>
+                          <View class="absolute inset-y-0 end-0 w-lg bg-linear-to-r from-transparent to-surface pointer-events-none" />
+                        </View>
                       </View>
 
                       <Show when={inspectedReward()}>

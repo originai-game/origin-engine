@@ -67,7 +67,7 @@ export function ScreenHeader(props: ScreenHeaderProps): UiChild {
         </Show>
         <View class="flex-col @Layout.viewport min-w-0 gap-xxs">
           <Show when={props.eyebrow}>
-            <Text class="text-xs font-bold uppercase tracking-label text-fg-muted truncate">
+            <Text class="text-xs font-bold uppercase tracking-label text-stage-muted truncate">
               {props.eyebrow}
             </Text>
           </Show>
@@ -79,7 +79,7 @@ export function ScreenHeader(props: ScreenHeaderProps): UiChild {
             {props.title}
           </Text>
           <Show when={props.subtitle}>
-            <Text class="text-sm leading-snug text-fg-muted truncate">{props.subtitle}</Text>
+            <Text class="text-sm leading-snug text-stage-muted truncate">{props.subtitle}</Text>
           </Show>
         </View>
         <Show when={props.actions !== undefined}>

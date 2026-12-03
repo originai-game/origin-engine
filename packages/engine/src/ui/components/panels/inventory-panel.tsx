@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Show, Text, View, createMemo, createSignal, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Show, Text, View, apiEvent, createMemo, createSignal, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
 import { Badge } from "../../controls/badge";
 import { Button } from "../../controls/button";
 import { SegmentedControl } from "../../controls/segmented-control";
@@ -72,6 +72,8 @@ export interface InventoryPanelProps {
   gold?: string;
   onChoose?: (e: UiEvent, key?: string) => void;
   onChoosetab?: (e: UiEvent, key?: string) => void;
+  onTabPrev?: (e: UiEvent, key?: string) => void;
+  onTabNext?: (e: UiEvent, key?: string) => void;
   onSort?: (e: UiEvent, sort: InventorySortKey) => void;
   onToggleCompare?: (e: UiEvent, compare: boolean) => void;
   onEquip?: (e: UiEvent, key?: string) => void;
@@ -85,6 +87,7 @@ export interface InventoryPanelProps {
  * and a live `RpgItemCard` detail & stat-comparison inspector on the end side.
  */
 export function InventoryPanel(props: InventoryPanelProps) {
+  const world = useWorld();
   const localTab = createSignal(props.tab ?? props.tabs[0]?.id ?? "all");
   const localSelected = createSignal(props.selected ?? props.items[0]?.id ?? "");
   const localSort = createSignal<InventorySortKey>(props.sort ?? "rarity");
@@ -167,18 +170,23 @@ export function InventoryPanel(props: InventoryPanelProps) {
               onValueChange={(v, d) => {
                 const next = v as InventorySortKey;
                 localSort.set(next);
-                if (d.event) props.onSort?.(d.event, next);
+                props.onSort?.(d.event ?? apiEvent(world, "select"), next);
               }}
             />
           </View>
-          <Switch
-            checked={compareOn()}
-            label={t("rpg.inventory.compare")}
-            onCheckedChange={(checked, d) => {
-              localCompare.set(checked);
-              if (d.event) props.onToggleCompare?.(d.event, checked);
-            }}
-          />
+          <View class="flex-row items-center gap-xs">
+            <Text class="text-xs font-semibold uppercase tracking-kicker text-fg-muted whitespace-nowrap">
+              {t("rpg.inventory.compare")}
+            </Text>
+            <Switch
+              checked={compareOn()}
+              label={t("rpg.inventory.compare")}
+              onCheckedChange={(checked, d) => {
+                localCompare.set(checked);
+                props.onToggleCompare?.(d.event ?? apiEvent(world, "select"), checked);
+              }}
+            />
+          </View>
         </View>
       </View>
 
@@ -206,6 +214,26 @@ export function InventoryPanel(props: InventoryPanelProps) {
             onChoosetab={(e, key) => {
               if (key) localTab.set(key);
               props.onChoosetab?.(e, key);
+            }}
+            onTabPrev={(e, key) => {
+              if (props.onTabPrev) {
+                props.onTabPrev(e, key);
+              } else if (props.tabs.length > 0) {
+                const idx = props.tabs.findIndex((tb) => tb.id === activeTab());
+                const prev = props.tabs[(idx - 1 + props.tabs.length) % props.tabs.length]!;
+                localTab.set(prev.id);
+                props.onChoosetab?.(e, prev.id);
+              }
+            }}
+            onTabNext={(e, key) => {
+              if (props.onTabNext) {
+                props.onTabNext(e, key);
+              } else if (props.tabs.length > 0) {
+                const idx = props.tabs.findIndex((tb) => tb.id === activeTab());
+                const next = props.tabs[(idx + 1) % props.tabs.length]!;
+                localTab.set(next.id);
+                props.onChoosetab?.(e, next.id);
+              }
             }}
             {...(props.onMove ? { onMove: props.onMove } : {})}
           />
@@ -258,8 +286,8 @@ export function InventoryPanel(props: InventoryPanelProps) {
                     lead={lead()}
                     stats={stats()}
                     lore={card()?.lore ?? ""}
-                    primary={card()?.primary ?? (item().equipped ? "Unequip" : "Equip")}
-                    secondary={card()?.secondary ?? (item().locked ? "" : "Drop")}
+                    primary={card()?.primary ?? (item().equipped ? t("rpg.inventory.unequip") : t("rpg.inventory.equip"))}
+                    secondary={card()?.secondary ?? (item().locked ? "" : t("rpg.inventory.drop"))}
                     canPrimary={card()?.canPrimary ?? !item().broken}
                     canSecondary={card()?.canSecondary ?? !item().locked}
                     {...(card()?.reason !== undefined ? { reason: card()!.reason } : {})}

@@ -87,7 +87,7 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
       veil="side"
       class={props.class}
       stageClass="@container/main-menu-stage"
-      mainClass="@container/main-menu-body justify-center gap-xl phone-landscape:justify-start phone-landscape:gap-sm transition duration-pulse ease-out starting:opacity-0 starting:-translate-x-xl phone-portrait:starting:translate-x-0 phone-portrait:starting:translate-y-xl"
+      mainClass="@container/main-menu-body justify-center-safe gap-md phone-landscape:justify-start phone-landscape:gap-sm transition duration-90 ease-out starting:opacity-0 starting:-translate-x-sm phone-portrait:starting:translate-x-0 phone-portrait:starting:translate-y-sm"
       header={
         props.player
           ? () => (
@@ -213,26 +213,26 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
         }
       >
         <Text
-          class={`self-start max-w-full ${packClass("Title", "wordmark")} @max-md/main-menu-body:self-center @max-md/main-menu-body:text-center @max-md/main-menu-body:text-display-xl phone-landscape:text-display-lg`}
+          class={`self-start max-w-full ${packClass("Title", "wordmark")} text-display-2xl leading-tight @max-md/main-menu-body:self-center @max-md/main-menu-body:text-center @max-md/main-menu-body:text-display-xl phone-landscape:text-display-lg`}
         >
           {props.name}
         </Text>
       </Show>
 
-      <View class="flex-col w-pane-md max-w-full gap-sm">
+      <View class="flex-col w-pane-md max-w-full gap-xs">
         <Show when={heroIsContinue()}>
           <Button
             variant="primary"
-            size="lg"
-            class="w-full justify-between px-lg py-md shadow-lg"
+            size="md"
+            class="w-full justify-between px-md py-sm shadow-lg"
             name="Continue"
             autofocus
             onPress={(e) => props.onContinue?.(e)}
           >
-            <View class="flex-row items-center gap-md @Layout.fill">
-              <Icon class="size-icon-lg @Layout.content" name="play" />
+            <View class="flex-row items-center gap-sm @Layout.fill">
+              <Icon class="size-icon @Layout.content" name="play" />
               <View class="flex-col items-start text-start gap-0 @Layout.text">
-                <Text class="font-display text-lg font-bold tracking-wide leading-tight">
+                <Text class={`${packClass("MenuList", "label")} text-lg text-accent-fill-fg text-shadow-none leading-tight`}>
                   {t("screen.main-menu.continue")}
                 </Text>
                 <Show when={props.saveLine}>
@@ -249,15 +249,15 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
         <Show when={heroIsNewGame()}>
           <Button
             variant="primary"
-            size="lg"
-            class="w-full justify-between px-lg py-md shadow-lg"
+            size="md"
+            class="w-full justify-between px-md py-sm shadow-lg"
             name="NewGame"
             autofocus
             onPress={(e) => props.onNewGame?.(e)}
           >
-            <View class="flex-row items-center gap-md">
-              <Icon class="size-icon-lg @Layout.content" name="play" />
-              <Text class="font-display text-lg font-bold tracking-wide">
+            <View class="flex-row items-center gap-sm">
+              <Icon class="size-icon @Layout.content" name="play" />
+              <Text class={`${packClass("MenuList", "label")} text-lg text-accent-fill-fg text-shadow-none leading-tight`}>
                 {t("screen.main-menu.newGame")}
               </Text>
             </View>
@@ -265,7 +265,7 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
           </Button>
         </Show>
 
-        <MenuList label={t("screen.main-menu.title")} class="w-full">
+        <MenuList label={t("screen.main-menu.title")} class="w-full stagger-0/0">
           <Show when={props.onNewGame && !heroIsNewGame()}>
             <MenuEntry id="newGame" label={t("screen.main-menu.newGame")} onPress={(e) => props.onNewGame?.(e)} />
           </Show>
@@ -276,7 +276,7 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
             <MenuEntry id="settings" label={t("screen.main-menu.settings")} onPress={(e) => props.onSettings?.(e)} />
           </Show>
           <Show when={(props.onNewGame || props.onModes || props.onSettings) && (props.onCredits || props.onQuit)}>
-            <View class="mt-sm phone-landscape:mt-xs" />
+            <View class="mt-xs" />
           </Show>
           <Show when={props.onCredits}>
             <MenuEntry id="credits" label={t("screen.main-menu.credits")} onPress={(e) => props.onCredits?.(e)} minor />
@@ -310,6 +310,7 @@ export const fixtures: Record<string, Partial<MainMenuScreenProps>> = {
     player: {
       name: "Kaelen",
       level: "Lv. 24",
+      icon: "crown",
       currencies: [
         { id: "gold", icon: "coin", amount: "12,450", label: "Gold" },
         { id: "gems", icon: "gem", amount: "840", label: "Gems" },
