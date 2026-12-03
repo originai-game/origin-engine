@@ -97,7 +97,7 @@ pub(super) fn items(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "flex-col overflow-hidden {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-rim {lm} text-fg shadow-float border-hairline border-gradient-[linear-gradient(135deg,var(--color-gold-hi),var(--color-gold)/45,var(--color-gold)/70)]"
             ),
             (FrameKind::Edge, _) => format!(
-                "flex-col overflow-hidden {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-rim {lm} text-fg shadow-float inset-ring-hairline inset-ring-border"
+                "flex-col overflow-hidden {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-brushed surface-rim {lm} text-fg shadow-float inset-ring-hairline inset-ring-border"
             ),
             _ => format!(
                 "flex-col overflow-hidden {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border"
@@ -167,13 +167,18 @@ pub(super) fn items(look: &Look, set: &mut impl FnMut(&str, String)) {
     );
     set(
         "Radial.slice.active",
-        "corner-round rounded-full bg-accent text-accent-fg inset-ring-regular inset-ring-lit shadow-glow shadow-accent/60".into(),
+        if look.is_pixel {
+            "corner-round rounded-full bg-accent text-accent-fg border-regular border-border-strong"
+                .into()
+        } else {
+            "corner-round rounded-full bg-accent text-accent-fg inset-ring-regular inset-ring-lit shadow-glow shadow-accent/60".into()
+        },
     );
     set(
         "Radial.center",
         match (look.frame, look.material) {
             (FrameKind::Line, _) => {
-                "corner-round rounded-full bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg shadow-float inset-ring-hairline inset-ring-accent/75".into()
+                "corner-round rounded-full bg-linear-to-b from-plate-hi to-plate-lo surface-rim text-fg shadow-float inset-ring-hairline inset-ring-accent/75".into()
             }
             (_, MaterialKind::Wood) => {
                 "corner-round rounded-full bg-linear-to-b from-surface-raised to-surface surface-wood surface-bevel text-fg border-hairline border-gold/55 shadow-float".into()
@@ -188,7 +193,7 @@ pub(super) fn items(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "corner-round rounded-full bg-linear-to-b from-surface-raised to-layer-2 surface-lip surface-rim text-fg inset-ring-regular inset-ring-border shadow-float".into()
             }
             _ => {
-                "corner-round rounded-full bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border".into()
+                "corner-round rounded-full bg-linear-to-b from-plate-hi to-plate-lo surface-rim text-fg shadow-float inset-ring-hairline inset-ring-border".into()
             }
         },
     );

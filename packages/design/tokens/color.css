@@ -56,17 +56,22 @@
   --color-danger-fg: #1c0306;
   --color-success: #4ade80;
   --color-success-hi: #22c55e;
-  --color-success-lo: #15803d;
+  --color-success-lo: #1ca64e;
+  --color-success-fill-fg: #031f0c;
   --color-success-surface: rgb(34 197 94 / 0.18);
   --color-success-border: rgb(74 222 128 / 0.40);
   --color-success-fg: #031f0c;
   --color-warn: #ffb340;
   --color-warn-hi: #f59e0b;
   --color-warn-lo: #c26d06;
+  --color-warn-fill-fg: #1c0f00;
   --color-warn-surface: rgb(245 158 11 / 0.18);
   --color-warn-border: rgb(255 179 64 / 0.42);
   --color-warn-fg: #1c0f00;
   --color-info: #5cc8ff;
+  --color-info-hi: #38bdf8;
+  --color-info-lo: #199de0;
+  --color-info-fill-fg: #031724;
   --color-info-surface: rgb(56 189 248 / 0.18);
   --color-info-border: rgb(92 200 255 / 0.42);
   --color-info-fg: #031724;
@@ -96,8 +101,15 @@
   --color-gold: #f0c45e;
   --color-gold-fg: #1d1302;
   --color-gold-hi: #fbe3a6;
+  --color-gold-fill: #f5b82e;
+  --color-gold-fill-fg: #1d1302;
   --color-gold-surface: rgb(255 209 92 / 0.18);
   --color-gold-border: rgb(255 209 92 / 0.42);
+  --color-legendary-fill: #f59e0b;
+  --color-legendary-fill-fg: #1c0f00;
+  --color-boss-hi: #e11d38;
+  --color-boss-lo: #9f1239;
+  --color-boss-fill-fg: #ffffff;
   --color-silver: #cbd5e1;
   --color-silver-fg: #0f172a;
   --color-silver-hi: #f1f5f9;
@@ -152,7 +164,7 @@
   --color-icon-outline: #181c36;
   --color-icon-shadow: #00000059;
   --color-icon-shade: #0000003d;
-  --color-icon-gloss: #ffffff8c;
+  --color-icon-gloss: #ffffff45;
   --color-icon-mark: #ffffff;
   /* Emitted light effects (never contrast-desaturated) */
   --color-fx-gold: #ffcf5a;

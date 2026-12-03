@@ -7,6 +7,7 @@
 mod buttons;
 mod chrome;
 mod controls;
+mod gameplay;
 mod heading;
 mod hud;
 mod items;
@@ -48,6 +49,7 @@ fn compile_variants(recipe: SurfaceRecipe, out: &mut Map<String, Value>) {
     heading::heading(&look, &mut set);
     pattern::pattern(&look, &mut set);
     hud::hud(&look, &mut set);
+    gameplay::gameplay(&look, &mut set);
 }
 
 /// Compiles a resolved theme recipe into a native pack layer with one
@@ -258,6 +260,7 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
             selection: selection_kind,
             heading: heading_kind,
             pattern: pattern_kind,
+            dark,
             has_glow,
             is_pixel,
             is_stepped,

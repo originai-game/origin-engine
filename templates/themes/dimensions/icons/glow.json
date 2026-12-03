@@ -1,10 +1,10 @@
 {
-  "about": "Lit: an accent rim and a light gloss, no drop.",
+  "about": "Sleek luminous: dark-ground precision edge with subtle specular sheen.",
   "set": "@styles/shared/icons/game.ts",
   "colors": {
-    "icon-outline": "accent",
-    "icon-shadow": "#00000000",
-    "icon-gloss": "#ffffffb3",
-    "icon-shade": "#00000020"
+    "icon-outline": "bg",
+    "icon-shadow": "#00000045",
+    "icon-gloss": "#ffffff40",
+    "icon-shade": "#00000030"
   }
 }

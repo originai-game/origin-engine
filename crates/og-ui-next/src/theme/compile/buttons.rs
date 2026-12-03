@@ -15,7 +15,7 @@ pub(super) fn buttons(look: &Look, set: &mut impl FnMut(&str, String)) {
     let (btn_base, btn_primary, btn_danger, btn_warning) = match (look.frame, look.material) {
         (FrameKind::Edge, _) => (
             format!(
-                "{c} {btn_radius} {label_type} text-fg bg-linear-to-b from-raised-hi to-raised-lo surface-rim shadow-raise inset-ring-hairline inset-ring-border-strong {step_t} hover:from-raised-hover-hi hover:to-raised-hover-lo hover:inset-ring-accent hover:text-accent-ink active:bg-none active:bg-raised-pressed active:shadow-held aria-pressed:bg-none aria-pressed:bg-accent-surface aria-pressed:inset-ring-regular aria-pressed:inset-ring-accent selected:bg-none selected:bg-accent-surface selected:inset-ring-regular selected:inset-ring-accent disabled:text-fg-subtle disabled:bg-none disabled:bg-fill disabled:shadow-none aria-busy:cursor-wait"
+                "{c} {btn_radius} {label_type} text-fg bg-linear-to-b from-raised-hi to-raised-lo surface-brushed surface-rim shadow-raise inset-ring-hairline inset-ring-border-strong {step_t} hover:from-raised-hover-hi hover:to-raised-hover-lo hover:inset-ring-accent hover:text-accent-ink active:bg-none active:bg-raised-pressed active:shadow-held aria-pressed:bg-none aria-pressed:bg-accent-surface aria-pressed:inset-ring-regular aria-pressed:inset-ring-accent selected:bg-none selected:bg-accent-surface selected:inset-ring-regular selected:inset-ring-accent disabled:text-fg-subtle disabled:bg-none disabled:bg-fill disabled:shadow-none aria-busy:cursor-wait"
             ),
             format!(
                 "{c} {btn_radius} {label_type} text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:-translate-y-px hover:shadow-glow-sm hover:shadow-accent-hi/50 active:brightness-95 active:translate-y-0 active:shadow-held"
@@ -24,7 +24,7 @@ pub(super) fn buttons(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "{c} {btn_radius} {label_type} text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:-translate-y-px hover:shadow-glow-sm hover:shadow-danger/45 active:brightness-95 active:translate-y-0 active:shadow-held"
             ),
             format!(
-                "{c} {btn_radius} {label_type} text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 active:brightness-95"
+                "{c} {btn_radius} {label_type} text-warn-fill-fg bg-linear-to-b from-warn-hi to-warn-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 active:brightness-95"
             ),
         ),
         (FrameKind::Line, _) => (
@@ -38,7 +38,7 @@ pub(super) fn buttons(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "{c} {btn_radius} {label_type} text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-rim shadow-glow-sm shadow-danger/50 inset-ring-regular inset-ring-lit hover:brightness-110 hover:-translate-y-px active:brightness-95 active:translate-y-0"
             ),
             format!(
-                "{c} {btn_radius} {label_type} text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-rim inset-ring-regular inset-ring-lit hover:brightness-110 active:brightness-95"
+                "{c} {btn_radius} {label_type} text-warn-fill-fg bg-linear-to-b from-warn-hi to-warn-lo surface-rim inset-ring-regular inset-ring-lit hover:brightness-110 active:brightness-95"
             ),
         ),
         (FrameKind::Lipped, MaterialKind::Plastic) => (
@@ -52,7 +52,7 @@ pub(super) fn buttons(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "{c} {btn_radius} {label_type} text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-lip surface-rim shadow-raise inset-ring-regular inset-ring-lit hover:brightness-110 hover:scale-105 active:scale-press"
             ),
             format!(
-                "{c} {btn_radius} {label_type} text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-lip surface-rim shadow-raise inset-ring-regular inset-ring-lit hover:brightness-110 hover:scale-105 active:scale-press"
+                "{c} {btn_radius} {label_type} text-warn-fill-fg bg-linear-to-b from-warn-hi to-warn-lo surface-lip surface-rim shadow-raise inset-ring-regular inset-ring-lit hover:brightness-110 hover:scale-105 active:scale-press"
             ),
         ),
         (FrameKind::Lipped, _) => (
@@ -66,7 +66,7 @@ pub(super) fn buttons(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "{c} {btn_radius} {label_type} text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-lip border-thick border-border-strong inset-ring-hairline inset-ring-lit shadow-raise hover:brightness-110 hover:scale-105 active:translate-y-0.5 active:shadow-none"
             ),
             format!(
-                "{c} {btn_radius} {label_type} text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-lip border-thick border-border-strong inset-ring-hairline inset-ring-lit shadow-raise hover:brightness-110 hover:scale-105 active:translate-y-0.5 active:shadow-none"
+                "{c} {btn_radius} {label_type} text-warn-fill-fg bg-linear-to-b from-warn-hi to-warn-lo surface-lip border-thick border-border-strong inset-ring-hairline inset-ring-lit shadow-raise hover:brightness-110 hover:scale-105 active:translate-y-0.5 active:shadow-none"
             ),
         ),
         (_, MaterialKind::Wood) => (
@@ -80,7 +80,7 @@ pub(super) fn buttons(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "{c} {btn_radius} {label_type} text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-bevel surface-rim border-hairline border-danger-border shadow-raise hover:brightness-110 active:brightness-95"
             ),
             format!(
-                "{c} {btn_radius} {label_type} text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-bevel surface-rim border-hairline border-gold shadow-raise hover:brightness-110 active:brightness-95"
+                "{c} {btn_radius} {label_type} text-warn-fill-fg bg-linear-to-b from-warn-hi to-warn-lo surface-bevel surface-rim border-hairline border-gold shadow-raise hover:brightness-110 active:brightness-95"
             ),
         ),
         (_, MaterialKind::Pixel) => (
@@ -94,7 +94,7 @@ pub(super) fn buttons(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "{c} {btn_radius} {label_type} text-danger-fill-fg bg-danger-hi surface-bevel border-regular border-border-strong shadow-raise hover:brightness-110 active:translate-y-0.5 active:shadow-none"
             ),
             format!(
-                "{c} {btn_radius} {label_type} text-warn-fg bg-warn-hi surface-bevel border-regular border-border-strong shadow-raise hover:brightness-110 active:translate-y-0.5 active:shadow-none"
+                "{c} {btn_radius} {label_type} text-warn-fill-fg bg-warn-hi surface-bevel border-regular border-border-strong shadow-raise hover:brightness-110 active:translate-y-0.5 active:shadow-none"
             ),
         ),
         (FrameKind::Gilt, _) => (
@@ -108,7 +108,7 @@ pub(super) fn buttons(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "{c} {btn_radius} {label_type} text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:-translate-y-px hover:shadow-glow-sm hover:shadow-danger/45 active:brightness-95 active:translate-y-0 active:shadow-held"
             ),
             format!(
-                "{c} {btn_radius} {label_type} text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 active:brightness-95"
+                "{c} {btn_radius} {label_type} text-warn-fill-fg bg-linear-to-b from-warn-hi to-warn-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 active:brightness-95"
             ),
         ),
         _ => (
@@ -122,7 +122,7 @@ pub(super) fn buttons(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "{c} {btn_radius} {label_type} text-danger-fill-fg bg-linear-to-b from-danger-hi to-danger-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 hover:-translate-y-px hover:shadow-glow-sm hover:shadow-danger/40 active:brightness-95 active:translate-y-0 active:shadow-held"
             ),
             format!(
-                "{c} {btn_radius} {label_type} text-warn-fg bg-linear-to-b from-warn-hi to-warn-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 active:brightness-95"
+                "{c} {btn_radius} {label_type} text-warn-fill-fg bg-linear-to-b from-warn-hi to-warn-lo surface-rim shadow-raise inset-ring-hairline inset-ring-lit hover:brightness-110 active:brightness-95"
             ),
         ),
     };

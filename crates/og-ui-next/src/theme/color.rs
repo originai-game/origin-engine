@@ -603,8 +603,8 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
         put("material-control-hover", n_alpha(0.48, 0.5, 0.09));
         put("scrim", n_alpha(0.14, 0.6, 0.42));
         put("scrim-heavy", n_alpha(0.14, 0.6, 0.62));
-        // On a light palette the words are dark: their shade is a light frost.
-        put("veil", n_alpha(0.97, 0.30, 0.74));
+        // Theatrical dark scrim over live scenes and key art (never milky white fog).
+        put("veil", n_alpha(0.12, 0.65, 0.56));
         put("rim", n_at(0.80, 0.68));
         put("rim-soft", n_at(0.88, 0.58));
         put("rim-strong", n_at(0.56, 0.70));
@@ -795,6 +795,20 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
                         h: seed.h,
                     }),
                 )
+            } else if (45.0..=110.0).contains(&seed.h) {
+                // Keep golden/amber warning fills luminous on light themes (never muddy brown!).
+                (
+                    hex(Lch {
+                        l: 0.78,
+                        c: sc.max(0.17),
+                        h: seed.h,
+                    }),
+                    hex(Lch {
+                        l: 0.68,
+                        c: sc.max(0.17),
+                        h: seed.h,
+                    }),
+                )
             } else {
                 (
                     hex(Lch {
@@ -862,6 +876,24 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
     emit_metal("gold", 0.48, 0.85, 0.14, 82.0);
     emit_metal("silver", 0.45, 0.86, 0.018, 252.0);
     emit_metal("bronze", 0.46, 0.76, 0.11, 52.0);
+
+    // Vivid fill roles for bars, badges and boss health (kept luminous in both
+    // dark and light themes so gold/legendary/boss fills never turn muddy brown).
+    let gold_fill = "#f5b82e".to_owned();
+    let gold_fill_lch = lch(&gold_fill).unwrap();
+    let gold_fill_fg = solve_on_fill(&gold_fill, &surface, gold_fill_lch, 4.55);
+    put("gold-fill", gold_fill);
+    put("gold-fill-fg", gold_fill_fg);
+
+    let legendary_fill = "#f59e0b".to_owned();
+    let legendary_fill_lch = lch(&legendary_fill).unwrap();
+    let legendary_fill_fg = solve_on_fill(&legendary_fill, &surface, legendary_fill_lch, 4.55);
+    put("legendary-fill", legendary_fill);
+    put("legendary-fill-fg", legendary_fill_fg);
+
+    put("boss-hi", "#e11d38".into());
+    put("boss-lo", "#9f1239".into());
+    put("boss-fill-fg", "#ffffff".into());
 
     // 6. Rarity & game resource roles.
     let xp_lch = Lch {
@@ -1025,7 +1057,7 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
         ("icon-outline", "#181c36"),
         ("icon-shadow", "#00000059"),
         ("icon-shade", "#0000003d"),
-        ("icon-gloss", "#ffffff8c"),
+        ("icon-gloss", "#ffffff45"),
         ("icon-mark", "#ffffff"),
         ("fx-gold", "#ffcf5a"),
         ("fx-spark", "#fff2c4"),

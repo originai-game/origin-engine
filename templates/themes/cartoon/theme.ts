@@ -63,12 +63,19 @@ export default file.theme({
         "fg-subtle": "#5d496e",
         "accent": "#a83c00",
         "accent-fg": "#ffffff",
-        "accent-hi": "#b53d00",
-        "accent-lo": "#8f2e00",
-        "accent-fill-fg": "#ffffff",
+        "accent-hi": "#ff881a",
+        "accent-lo": "#eb6600",
+        "accent-fill-fg": "#1e122b",
         "accent-ink": "#184ea6",
         "gold": "#6c4100",
-        "gold-fg": "#ffffff"
+        "gold-fg": "#ffffff",
+        "gold-fill": "#ffc72c",
+        "gold-fill-fg": "#1e122b",
+        "legendary-fill": "#ffa812",
+        "legendary-fill-fg": "#1e122b",
+        "boss-hi": "#e11d38",
+        "boss-lo": "#a8132a",
+        "boss-fill-fg": "#ffffff"
       }
     }
   }

@@ -454,7 +454,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "DailyRewards.day",
         "a day of the daily rewards",
-        "bg-well group-data-milestone/cell:bg-epic group-data-milestone/cell:text-epic-fg group-data-state-today/cell:bg-gold group-data-state-today/cell:text-gold-fg",
+        "bg-well group-data-milestone/cell:bg-epic group-data-milestone/cell:text-epic-fg group-data-state-today/cell:bg-gold-fill group-data-state-today/cell:text-gold-fill-fg",
     ),
     (
         "DailyRewards.day-label",
@@ -494,7 +494,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "DailyRewards.status",
         "a status line in the daily rewards",
-        "tracking-label uppercase font-bold text-caption text-fg-subtle bg-well group-data-state-claimed/cell:bg-success group-data-state-claimed/cell:text-success-fg group-data-state-missed/cell:bg-danger group-data-state-missed/cell:text-danger-fg group-data-state-today/cell:bg-gold group-data-state-today/cell:text-gold-fg",
+        "tracking-label uppercase font-bold text-caption text-fg-subtle bg-well group-data-state-claimed/cell:bg-success group-data-state-claimed/cell:text-success-fg group-data-state-missed/cell:bg-danger group-data-state-missed/cell:text-danger-fg group-data-state-today/cell:bg-gold-fill group-data-state-today/cell:text-gold-fill-fg",
     ),
     (
         "DailyRewards.title",

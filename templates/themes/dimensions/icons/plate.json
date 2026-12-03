@@ -1,10 +1,10 @@
 {
-  "about": "Embossed: a light rim, a soft shade, no gloss.",
+  "about": "Tactical machined plate: crisp dark-steel rim and subtle bevel shade, zero cartoon sticker halo.",
   "set": "@styles/shared/icons/game.ts",
   "colors": {
-    "icon-outline": "#ffffffcc",
-    "icon-shadow": "#00000040",
-    "icon-gloss": "#ffffff00",
-    "icon-shade": "#0000004d"
+    "icon-outline": "#0c1118cc",
+    "icon-shadow": "#00000038",
+    "icon-gloss": "#ffffff28",
+    "icon-shade": "#00000052"
   }
 }

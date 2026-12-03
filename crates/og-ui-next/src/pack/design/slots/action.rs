@@ -785,7 +785,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "HudSlot.ring-fill",
         "a slot's charge ring",
-        "nine-ring bg-gold",
+        "nine-ring bg-gold-fill",
     ),
     (
         "HudSlot.face",
@@ -845,7 +845,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "HudSlot.key.ultimate",
         "an ultimate's key cap ground and ink",
-        "text-gold-fg bg-linear-to-b from-gold-hi to-gold",
+        "text-gold-fill-fg bg-linear-to-b from-gold-fill to-legendary-fill",
     ),
     (
         "HudSlot.key.plain",

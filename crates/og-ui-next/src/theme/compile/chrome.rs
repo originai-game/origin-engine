@@ -16,7 +16,7 @@ pub(super) fn chrome(look: &Look, set: &mut impl FnMut(&str, String)) {
     // The hint bar and the input glyph keycap.
     let hint_bar = match (look.frame, look.material) {
         (FrameKind::Edge, _) => format!(
-            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-control bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim surface-ticks inset-ring-hairline inset-ring-border shadow-plate text-xs font-semibold uppercase tracking-label text-fg"
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-control bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim surface-brushed surface-ticks inset-ring-hairline inset-ring-border shadow-plate text-xs font-semibold uppercase tracking-label text-fg"
         ),
         (FrameKind::Line, _) => format!(
             "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-control bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim inset-ring-hairline inset-ring-accent/75 shadow-plate text-xs font-bold uppercase tracking-label text-fg"
@@ -85,7 +85,7 @@ pub(super) fn chrome(look: &Look, set: &mut impl FnMut(&str, String)) {
             "{c} px-2 py-0.5 rounded-control bg-key-lo surface-bevel text-key-fg border-regular border-border-strong shadow-key font-display font-bold"
         ),
         (FrameKind::Lipped, MaterialKind::Flat) => format!(
-            "{c} px-2 py-0.5 rounded-control bg-gold text-gold-fg border-regular border-border-strong shadow-key font-display font-bold"
+            "{c} px-2 py-0.5 rounded-control bg-gold-fill text-gold-fill-fg border-regular border-border-strong shadow-key font-display font-bold"
         ),
         (FrameKind::Lipped, MaterialKind::Plastic) => format!(
             "{c} px-2 py-0.5 rounded-capsule bg-linear-to-b from-surface-raised to-layer-3 surface-lip text-fg inset-ring-hairline inset-ring-border-strong shadow-key font-display font-bold"
@@ -99,15 +99,21 @@ pub(super) fn chrome(look: &Look, set: &mut impl FnMut(&str, String)) {
     };
     set("InputGlyph.key", keycap);
 
-    // The screen veil (blurred, except on pixel themes) and the prompt.
+    // Screen veils & vignette always use dark theatrical stage/scrim tokens
+    // so light themes (`candy`, `cartoon`, `pixel`) never paint milky white fog.
     set(
-        "Screen.veil.full",
-        if look.is_pixel {
-            "bg-veil".into()
-        } else {
-            "bg-veil backdrop-blur-thin".into()
-        },
+        "Screen.vignette",
+        "bg-radial from-transparent via-transparent via-55% to-stage/82".into(),
     );
+    set(
+        "Screen.veil.side",
+        "bg-linear-to-r from-stage/85 via-scrim to-transparent portrait:bg-linear-to-t phone:bg-linear-to-t".into(),
+    );
+    set(
+        "Screen.veil.foot",
+        "bg-linear-to-t from-stage/85 via-scrim via-40% to-transparent".into(),
+    );
+    set("Screen.veil.full", "bg-scrim".into());
     set(
         "Screen.prompt",
         format!(

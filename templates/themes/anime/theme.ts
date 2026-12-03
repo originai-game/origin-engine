@@ -8,7 +8,7 @@ import { file, ref } from '@origingame/engine/author';
 export default file.theme({
   "about": "Anime RPG, dark-gold sanctum: indigo-ink velvet glass with GPU chamfered cuts, champagne-bronze gradient hairlines and filigree studs, a gold-white metal wordmark and a slanted gold ribbon.",
   "color": { "source": "#e5be6a", "accent": "#d8a84e", "neutral": "#1b1c28", "danger": "#d9364a", "variant": "tonal", "tone": "dark" },
-  "material": "glass", "shape": "cut", "frame": "gilt", "type": "anime", "motion": "standard", "ornament": { "panel": "filigree", "plate": "filigree" }, "effects": "glow", "sound": "glass", "icons": "glow", "density": "comfortable",
+  "material": "glass", "shape": "cut", "frame": "gilt", "type": "anime", "motion": "standard", "ornament": { "panel": "filigree" }, "effects": "glow", "sound": "glass", "icons": "glow", "density": "comfortable",
   "selection": "ribbon", "pattern": "speed-lines", "heading": "slant", "layout": "rail",
   "pack": {
     "images": { "celebrate-crest": { "src": ref('@styles/shared/fx/anime/reward-crest.svg'), "slice": 0 } },

@@ -234,23 +234,24 @@ impl PatternKind {
     }
 }
 
-/// The GPU marks (`surface-brackets`, `surface-filigree`) a recipe's
-/// ornament picks draw on a surface: `brackets` and the filigree family
-/// (`filigree`, `runes`) map to marks; the others draw none.
+/// The GPU marks (`surface-brackets`, `surface-filigree`, `surface-ticks`) a
+/// recipe's ornament picks draw on a surface. Filigree/runes are restricted to
+/// top-level `panel` frames so small nested cards never get spammed with dots.
 pub(super) fn ornament_marks(recipe: &Map<String, Value>, slot: &str) -> &'static str {
     match recipe
         .get("ornament")
         .and_then(|o| o.get(slot))
         .and_then(Value::as_str)
     {
-        Some("brackets") => "surface-brackets",
-        Some("filigree" | "runes") => "surface-filigree",
+        Some("brackets" | "notch") => "surface-brackets",
+        Some("filigree" | "runes") if slot == "panel" => "surface-filigree",
+        Some("bar" | "tab" | "studs") if slot != "slot" => "surface-ticks",
         _ => "",
     }
 }
 
 /// One value per surface dimension, with the recipe facts (ornament marks,
-/// effects, motion) the slots read.
+/// tone, effects, motion) the slots read.
 pub(super) struct SurfaceRecipe {
     /// Marks on panels and dialogs, on plates (HUD readouts, cards), and on slots.
     pub(super) panel_marks: &'static str,
@@ -262,6 +263,7 @@ pub(super) struct SurfaceRecipe {
     pub(super) selection: SelectionKind,
     pub(super) heading: HeadingKind,
     pub(super) pattern: PatternKind,
+    pub(super) dark: bool,
     pub(super) has_glow: bool,
     pub(super) is_pixel: bool,
     pub(super) is_stepped: bool,

@@ -21,13 +21,13 @@ pub(super) fn hud(look: &Look, set: &mut impl FnMut(&str, String)) {
     let (ground_tactical, ground_ribbon, ground_emblem) = match (look.frame, look.material) {
         (FrameKind::Edge, _) => (
             format!(
-                "{c} rounded-card {fade} from-plate-hi via-plate-lo to-hud-edge backdrop-blur-thin backdrop-saturate-150 surface-rim surface-brackets shadow-plate"
+                "{c} rounded-card {fade} from-plate-hi via-plate-lo to-hud-edge backdrop-blur-thin backdrop-saturate-150 surface-rim surface-brushed surface-brackets shadow-plate"
             ),
             format!(
-                "{c} rounded-control bg-linear-to-r from-hud-edge via-plate-hi to-hud-edge surface-brackets surface-ticks shadow-plate"
+                "{c} rounded-control bg-linear-to-r from-hud-edge via-plate-hi to-hud-edge surface-brushed surface-brackets surface-ticks shadow-plate"
             ),
             format!(
-                "{c} rounded-card {fade} from-plate-hi via-plate-hi/85 to-hud-edge backdrop-blur-thin surface-rim surface-brackets shadow-plate"
+                "{c} rounded-card {fade} from-plate-hi via-plate-hi/85 to-hud-edge backdrop-blur-thin surface-rim surface-brushed surface-brackets shadow-plate"
             ),
         ),
         (FrameKind::Line, _) => (
@@ -74,7 +74,8 @@ pub(super) fn hud(look: &Look, set: &mut impl FnMut(&str, String)) {
     set(
         "Hud.ground.minimal",
         match (look.frame, look.material) {
-            (_, MaterialKind::Pixel) => format!("{c} rounded-card bg-well/70"),
+            // No opaque beige slab behind Boss Bar or frameless HUD readouts in pixel mode.
+            (_, MaterialKind::Pixel) => "bg-transparent".into(),
             (FrameKind::Lipped, _) => {
                 "bg-radial from-surface-raised/90 via-surface-raised/70 to-transparent to-90%"
                     .into()
@@ -84,8 +85,11 @@ pub(super) fn hud(look: &Look, set: &mut impl FnMut(&str, String)) {
     );
     set(
         "Hud.accent.glow",
-        match look.frame {
-            FrameKind::Line => "inset-0 -skew-x-12 bg-none bg-transparent inset-ring-hairline inset-ring-current shadow-glow shadow-current/45".into(),
+        match (look.frame, look.material) {
+            (_, MaterialKind::Pixel) => {
+                format!("inset-0 {c} rounded-card bg-none bg-transparent inset-ring-regular inset-ring-current")
+            }
+            (FrameKind::Line, _) => "inset-0 -skew-x-12 bg-none bg-transparent inset-ring-hairline inset-ring-current shadow-glow shadow-current/45".into(),
             _ => format!(
                 "inset-0 {c} rounded-card bg-none bg-transparent inset-ring-hairline inset-ring-current shadow-glow shadow-current/45"
             ),

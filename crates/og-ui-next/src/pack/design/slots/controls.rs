@@ -379,8 +379,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Plate.frame",
-        "a plate over the scene or inside a panel (the second frosted glass layer), including the room inside its art",
-        "px-plate-x py-plate-y rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg shadow-plate inset-ring-hairline inset-ring-border",
+        "a plate over the scene or inside a panel (the second translucent glass layer), including the room inside its art",
+        "px-plate-x py-plate-y rounded-card bg-linear-to-b from-plate-hi to-plate-lo surface-rim text-fg shadow-plate inset-ring-hairline inset-ring-border",
     ),
     (
         "Plate.frame.tight",
@@ -553,7 +553,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Chip.frame.gold",
         "a gold highlight/best chip with guaranteed paired ink",
-        "nine-none bg-gold text-gold-fg inset-ring-0",
+        "nine-none bg-gold-fill text-gold-fill-fg inset-ring-0",
     ),
     (
         "Chip.frame.silver",
@@ -648,7 +648,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Badge.frame.gold",
         "a gold badge (1st place, best, premium)",
-        "nine-none bg-gold surface-rim text-gold-fg inset-ring-0",
+        "nine-none bg-gold-fill surface-rim text-gold-fill-fg inset-ring-0",
     ),
     (
         "Badge.frame.silver",
@@ -668,7 +668,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Badge.frame.legendary",
         "a legendary rarity badge",
-        "nine-none bg-legendary surface-rim text-legendary-fg inset-ring-0",
+        "nine-none bg-legendary-fill surface-rim text-legendary-fill-fg inset-ring-0",
     ),
     (
         "Badge.frame.mythic",
@@ -683,12 +683,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Badge.frame.soft",
         "soft translucent tinted badge modifier",
-        "nine-none bg-layer-2/85 text-fg inset-ring-hairline inset-ring-border",
+        "nine-none bg-none bg-layer-2/85 text-fg inset-ring-hairline inset-ring-border",
     ),
     (
         "Badge.frame.outline",
         "transparent outlined badge modifier",
-        "nine-none bg-transparent text-fg inset-ring-hairline inset-ring-border-strong",
+        "nine-none bg-none bg-transparent text-fg inset-ring-hairline inset-ring-border-strong",
     ),
     (
         "Badge.dot",

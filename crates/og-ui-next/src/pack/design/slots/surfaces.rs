@@ -199,7 +199,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Panel.frame.plate",
         "a nested secondary glass plate panel",
-        "p-panel-tight rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg shadow-plate inset-ring-hairline inset-ring-border",
+        "p-panel-tight rounded-card bg-linear-to-b from-plate-hi to-plate-lo surface-rim text-fg shadow-plate inset-ring-hairline inset-ring-border",
     ),
     (
         "Panel.header",
@@ -239,7 +239,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Screen.veil.full",
         "the atmospheric translucent shade over the whole picture (a pause menu or modal screen over the running game)",
-        "bg-veil backdrop-blur-thin",
+        "bg-scrim",
     ),
     (
         "Screen.mood",
@@ -299,17 +299,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Screen.vignette",
         "the darkened edges over a backdrop or key art, so words at the edges hold",
-        "bg-radial from-transparent via-transparent via-55% to-bg",
+        "bg-radial from-transparent via-transparent via-55% to-stage/82",
     ),
     (
         "Screen.veil.side",
         "the shade behind a menu set down the leading third of the screen (a main menu over its key art); in portrait it rises from the foot",
-        "bg-linear-to-r from-bg via-veil to-transparent portrait:bg-linear-to-t phone:bg-linear-to-t",
+        "bg-linear-to-r from-stage/85 via-scrim to-transparent portrait:bg-linear-to-t phone:bg-linear-to-t",
     ),
     (
         "Screen.veil.foot",
         "the shade under words set along the screen's foot (a loading screen's place and tip)",
-        "bg-linear-to-t from-bg via-veil via-40% to-transparent",
+        "bg-linear-to-t from-stage/85 via-scrim via-40% to-transparent",
     ),
     (
         "Screen.figure",

@@ -11,6 +11,7 @@ pub(super) struct Look {
     pub(super) selection: SelectionKind,
     pub(super) heading: HeadingKind,
     pub(super) pattern: PatternKind,
+    pub(super) dark: bool,
     pub(super) has_glow: bool,
     pub(super) is_pixel: bool,
     pub(super) is_stepped: bool,
@@ -83,6 +84,9 @@ impl Look {
         };
 
         // The surface fills, borders and GPU material shading, by frame and material.
+        // Backdrop blur is reserved strictly for top-level overlays (`panel_surface`,
+        // `Dialog.frame`, `Sheet.frame`, `Hud.ground.*`) — NEVER nested `plate_surface`
+        // cards — so multi-card screens stay cleanly inside the GPU filter budget.
         let (panel_surface, plate_surface, well_surface, tile_surface) = match (r.frame, r.material)
         {
             // Line: translucent glass, scanlines and an accent-to-focus gradient rim.
@@ -91,7 +95,7 @@ impl Look {
                     "{cp} rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim surface-scanlines text-fg shadow-panel border-regular border-gradient-[linear-gradient(135deg,var(--color-accent),var(--color-focus)/85)]"
                 ),
                 format!(
-                    "{c} rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg shadow-plate inset-ring-hairline inset-ring-accent/75"
+                    "{c} rounded-card bg-linear-to-b from-plate-hi to-plate-lo surface-rim text-fg shadow-plate inset-ring-hairline inset-ring-accent/75"
                 ),
                 format!(
                     "{c} rounded-card bg-well text-fg shadow-sunk inset-ring-hairline inset-ring-accent/55"
@@ -100,13 +104,13 @@ impl Look {
                     "{c} rounded-card bg-tile text-fg shadow-sunk inset-ring-hairline inset-ring-accent/55 {step_t} hover:inset-ring-accent hover:shadow-glow-sm active:bg-tile-pressed selected:inset-ring-regular selected:inset-ring-accent selected:shadow-glow"
                 ),
             ),
-            // Edge: smoked low-tint glass, a hairline edge and GPU corner brackets.
+            // Edge: smoked low-tint steel glass, brushed metal sheen and GPU corner brackets.
             (FrameKind::Edge, _) => (
                 format!(
-                    "{cp} rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim surface-grain {pm} text-fg shadow-panel inset-ring-hairline inset-ring-border"
+                    "{cp} rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim surface-brushed surface-grain {pm} text-fg shadow-panel inset-ring-hairline inset-ring-border"
                 ),
                 format!(
-                    "{c} rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin backdrop-saturate-150 surface-rim {lm} text-fg shadow-plate inset-ring-hairline inset-ring-border"
+                    "{c} rounded-card bg-linear-to-b from-plate-hi to-plate-lo surface-rim surface-brushed {lm} text-fg shadow-plate inset-ring-hairline inset-ring-border"
                 ),
                 format!(
                     "{c} rounded-card bg-well text-fg shadow-sunk inset-ring-hairline inset-ring-border-muted"
@@ -173,16 +177,76 @@ impl Look {
                     "{c} rounded-card bg-well surface-bevel text-fg border-regular border-border shadow-sunk"
                 ),
                 format!(
-                    "{c} rounded-card bg-tile surface-bevel text-fg shadow-sunk inset-ring-regular inset-ring-border-strong {step_t} hover:inset-ring-accent active:bg-tile-pressed selected:inset-ring-regular selected:inset-ring-gold"
+                    "{c} rounded-card bg-tile surface-bevel text-fg shadow-sunk inset-ring-regular inset-ring-border-strong {step_t} hover:inset-ring-accent active:bg-tile-pressed selected:inset-ring-regular selected:inset-ring-gold-fill"
                 ),
             ),
-            // Gilt: velvet glass, a gold gradient hairline and GPU filigree.
+            // Metal: brushed alloy plates with carved bevels and specular top rim.
+            (_, MaterialKind::Metal) => (
+                format!(
+                    "{cp} rounded-panel bg-linear-to-b from-surface-raised to-surface surface-brushed surface-bevel surface-rim {pm} text-fg shadow-panel inset-ring-regular inset-ring-border-strong"
+                ),
+                format!(
+                    "{c} rounded-card bg-linear-to-b from-surface-raised to-layer-2 surface-brushed surface-rim {lm} text-fg shadow-plate inset-ring-hairline inset-ring-border-strong"
+                ),
+                format!(
+                    "{c} rounded-card bg-well surface-brushed text-fg shadow-sunk inset-ring-hairline inset-ring-border"
+                ),
+                format!(
+                    "{c} rounded-card bg-tile surface-brushed surface-bevel {sm} text-fg shadow-sunk inset-ring-hairline inset-ring-border-strong {step_t} hover:inset-ring-accent hover:brightness-110 active:bg-tile-pressed selected:inset-ring-regular selected:inset-ring-accent"
+                ),
+            ),
+            // Stone: chiseled mineral grain with deep carved bevels.
+            (_, MaterialKind::Stone) => (
+                format!(
+                    "{cp} rounded-panel bg-linear-to-b from-surface-raised to-surface surface-grain surface-bevel {pm} text-fg shadow-panel border-regular border-border-strong"
+                ),
+                format!(
+                    "{c} rounded-card bg-linear-to-b from-surface-raised to-layer-2 surface-grain surface-bevel {lm} text-fg shadow-plate border-hairline border-border-strong"
+                ),
+                format!(
+                    "{c} rounded-card bg-well surface-grain text-fg shadow-sunk inset-ring-hairline inset-ring-border"
+                ),
+                format!(
+                    "{c} rounded-card bg-tile surface-grain surface-bevel text-fg shadow-sunk inset-ring-hairline inset-ring-border-strong {step_t} hover:inset-ring-accent active:bg-tile-pressed selected:inset-ring-regular selected:inset-ring-accent"
+                ),
+            ),
+            // Paper & Cloth: tactile woven/parchment grain without glass blur.
+            (_, MaterialKind::Paper | MaterialKind::Cloth) => (
+                format!(
+                    "{cp} rounded-panel bg-linear-to-b from-surface-raised to-surface surface-grain {pm} text-fg shadow-panel border-hairline border-border-strong"
+                ),
+                format!(
+                    "{c} rounded-card bg-surface-raised surface-grain {lm} text-fg shadow-plate border-hairline border-border"
+                ),
+                format!(
+                    "{c} rounded-card bg-well surface-grain text-fg shadow-sunk inset-ring-hairline inset-ring-border-muted"
+                ),
+                format!(
+                    "{c} rounded-card bg-tile surface-grain text-fg shadow-sunk inset-ring-hairline inset-ring-border {step_t} hover:inset-ring-accent active:bg-tile-pressed selected:inset-ring-regular selected:inset-ring-accent"
+                ),
+            ),
+            // Ink & Matte: crisp opaque editorial/cel surfaces without frosted blur.
+            (_, MaterialKind::Ink | MaterialKind::Matte) => (
+                format!(
+                    "{cp} rounded-panel bg-surface {pm} text-fg shadow-panel border-regular border-border-strong"
+                ),
+                format!(
+                    "{c} rounded-card bg-surface-raised {lm} text-fg shadow-plate border-hairline border-border"
+                ),
+                format!(
+                    "{c} rounded-card bg-well text-fg shadow-sunk inset-ring-hairline inset-ring-border-muted"
+                ),
+                format!(
+                    "{c} rounded-card bg-tile text-fg shadow-sunk inset-ring-hairline inset-ring-border {step_t} hover:inset-ring-accent active:bg-tile-pressed selected:inset-ring-regular selected:inset-ring-accent"
+                ),
+            ),
+            // Gilt: velvet glass, a gold gradient hairline and top-level GPU filigree.
             (FrameKind::Gilt, _) => (
                 format!(
                     "{cp} rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim {pm} text-fg shadow-panel border-hairline border-gradient-[linear-gradient(135deg,var(--color-gold-hi),var(--color-gold)/70,var(--color-gold)/20,var(--color-gold)/75)]"
                 ),
                 format!(
-                    "{c} rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim {lm} text-fg shadow-plate inset-ring-hairline inset-ring-gold/35"
+                    "{c} rounded-card bg-linear-to-b from-plate-hi to-plate-lo surface-rim {lm} text-fg shadow-plate inset-ring-hairline inset-ring-gold/35"
                 ),
                 format!(
                     "{c} rounded-card bg-well text-fg shadow-sunk inset-ring-hairline inset-ring-gold/20"
@@ -197,7 +261,7 @@ impl Look {
                     "{cp} rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim surface-grain {pm} text-fg shadow-panel inset-ring-hairline inset-ring-border"
                 ),
                 format!(
-                    "{c} rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim {lm} text-fg shadow-plate inset-ring-hairline inset-ring-border"
+                    "{c} rounded-card bg-linear-to-b from-plate-hi to-plate-lo surface-rim {lm} text-fg shadow-plate inset-ring-hairline inset-ring-border"
                 ),
                 format!(
                     "{c} rounded-card bg-well text-fg shadow-sunk inset-ring-hairline inset-ring-border-muted"
@@ -214,6 +278,7 @@ impl Look {
             selection: r.selection,
             heading: r.heading,
             pattern: r.pattern,
+            dark: r.dark,
             has_glow: r.has_glow,
             is_pixel: r.is_pixel,
             is_stepped: r.is_stepped,

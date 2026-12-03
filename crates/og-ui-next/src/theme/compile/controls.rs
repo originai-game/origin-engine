@@ -372,29 +372,56 @@ pub(super) fn controls(look: &Look, set: &mut impl FnMut(&str, String)) {
     set(
         "Bar.frame",
         match (look.frame, look.material) {
+            // Straight comic / toy / wood / pixel bars (NO cyberpunk -skew-x-12!).
             (FrameKind::Lipped, MaterialKind::Flat) => {
                 format!(
-                    "h-meter overflow-hidden {c} {chip_radius} bg-track shadow-plate border-regular border-border-strong"
+                    "h-meter overflow-hidden {c} {chip_radius} bg-stage/82 shadow-plate border-regular border-border-strong"
+                )
+            }
+            (FrameKind::Lipped, MaterialKind::Plastic) => {
+                format!(
+                    "h-meter overflow-hidden {c} {chip_radius} bg-stage/78 shadow-sunk inset-ring-regular inset-ring-border-strong"
+                )
+            }
+            (_, MaterialKind::Wood) => {
+                format!(
+                    "h-meter overflow-hidden {c} rounded-control bg-well surface-bevel shadow-sunk border-hairline border-gold/60"
                 )
             }
             (_, MaterialKind::Pixel) => {
                 format!(
-                    "h-meter overflow-hidden {c} {chip_radius} bg-track shadow-plate border-regular border-border-strong"
+                    "h-meter overflow-hidden {c} {chip_radius} bg-stage/85 shadow-plate border-regular border-border-strong"
                 )
             }
-            (FrameKind::Edge, _) => format!(
-                "h-meter overflow-hidden {c} rounded-control bg-linear-to-b from-shade-deep to-transparent to-60% bg-track shadow-plate ring ring-border/70"
-            ),
-            (FrameKind::Lipped, _) => format!(
-                "h-meter overflow-hidden {c} {chip_radius} bg-track shadow-plate ring ring-border"
-            ),
+            // Slanted kinetic bars reserved for tactical / anime / neon / default.
+            (FrameKind::Edge, _) => {
+                "h-meter overflow-hidden -skew-x-12 bg-linear-to-b from-shade-deep to-transparent to-60% bg-track surface-ticks shadow-plate ring ring-border-strong/75".into()
+            }
+            (FrameKind::Gilt, _) => {
+                "h-meter overflow-hidden -skew-x-12 bg-linear-to-b from-shade-deep to-transparent to-60% bg-track shadow-plate ring ring-gold/55".into()
+            }
+            (FrameKind::Line, _) => {
+                "h-meter overflow-hidden -skew-x-12 bg-linear-to-b from-shade-deep to-transparent to-60% bg-track shadow-plate ring ring-accent/70 shadow-glow-sm shadow-accent/25".into()
+            }
+            (FrameKind::Lipped, _) => {
+                format!(
+                    "h-meter overflow-hidden {c} {chip_radius} bg-stage/80 shadow-plate ring ring-border"
+                )
+            }
             _ => "h-meter overflow-hidden -skew-x-12 bg-linear-to-b from-shade-deep to-transparent to-60% bg-track shadow-plate ring ring-border/70".into(),
         },
     );
     if look.is_pixel {
         set(
             "Bar.value",
-            "text-2xs font-bold leading-none tabular-nums text-fg bg-well px-1 py-0 rounded-control".into(),
+            "text-2xs font-display font-bold leading-none tabular-nums text-fg bg-surface/95 border-hairline border-border-strong px-1 py-0 rounded-control".into(),
+        );
+    } else if !look.dark {
+        // Crisp light text with dark shadow over dark bar wells & vivid fills
+        // (eliminates blurry 8-direction white halo sticker artifacts on candy/cartoon).
+        set(
+            "Bar.value",
+            "font-display text-caption font-black leading-none tabular-nums text-stage-fg text-shadow-lift text-shadow-stage px-1.5".into(),
         );
     }
 }

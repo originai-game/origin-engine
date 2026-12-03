@@ -352,7 +352,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "one rank of an ability under it, unlearnt",
         "w-2 h-1 rounded-capsule bg-track",
     ),
-    ("Ability.pip.on", "a rank learnt", "bg-gold"),
+    ("Ability.pip.on", "a rank learnt", "bg-gold-fill"),
     (
         "Ability.chip.cost",
         "an ability's cost at its foot while it is ready",
@@ -392,7 +392,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Bar.tone.stamina",
         "a stamina bar's fill",
-        "bg-gold shadow-gold",
+        "bg-gold-fill shadow-gold",
     ),
     (
         "Bar.tone.shield",
@@ -406,8 +406,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Bar.tone.boss",
-        "a boss's health",
-        "bg-linear-to-r from-legendary to-legendary shadow-late",
+        "a boss's health: commanding crimson distinct from the amber stagger bar",
+        "bg-linear-to-r from-boss-hi to-boss-lo shadow-glow-sm shadow-critical",
     ),
     (
         "Bar.tone.low",
@@ -422,7 +422,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Bar.ghost",
         "what was just lost, behind the fill",
-        "bg-gold",
+        "bg-gold-fill",
     ),
     (
         "Bar.tick",

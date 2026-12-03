@@ -24,6 +24,14 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "from-danger/45 via-danger/15 border-danger shadow-danger/40".into(),
             );
             set(
+                "MenuList.cursor",
+                "relative shrink-0 w-1.5 h-4 -skew-x-12 bg-linear-to-b from-fg via-gold-hi to-gold shadow-glow-sm shadow-gold/80".into(),
+            );
+            set(
+                "MenuList.cursor.danger",
+                "from-fg via-danger to-danger-lo shadow-danger/80".into(),
+            );
+            set(
                 "MenuList.label",
                 "text-start font-display italic font-bold text-menu @sm/menu:text-menu-wide leading-tight tracking-wide text-shadow-lift text-shadow-bg".into(),
             );
@@ -48,7 +56,10 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
             set("Settings.label", "text-start font-display italic font-bold text-lg leading-tight tracking-wide text-shadow-lift text-shadow-bg".into());
         }
         SelectionKind::Sticker => {
-            set("MenuList.frame", "flex-col gap-2".into());
+            set(
+                "MenuList.frame",
+                format!("flex-col gap-2 p-3 {panel_surface}"),
+            );
             set(
                 "MenuList.indicator",
                 format!(
@@ -59,7 +70,15 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "MenuList.indicator.danger",
                 "bg-danger-surface inset-ring-danger".into(),
             );
-            set("MenuList.cursor", "hidden".into());
+            set(
+                "MenuList.cursor",
+                if look.material == MaterialKind::Flat {
+                    "relative shrink-0 size-3 rounded-capsule bg-accent-hi border-regular border-border-strong shadow-key".into()
+                } else {
+                    "relative shrink-0 size-3 rounded-capsule bg-accent-hi inset-ring-hairline inset-ring-lit shadow-raise".into()
+                },
+            );
+            set("MenuList.cursor.danger", "bg-danger-hi".into());
             set("MenuList.chevron", "hidden".into());
             set(
                 "MenuList.label",
@@ -106,17 +125,43 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "MenuList.frame",
                 format!("flex-col gap-1 p-3 {panel_surface}"),
             );
-            set(
-                "MenuList.indicator",
-                format!(
-                    "absolute inset-0 {c} rounded-control bg-linear-to-r from-gold/25 via-gold/10 to-transparent border-s-4 border-gold pointer-events-none"
-                ),
-            );
-            set(
-                "MenuList.indicator.danger",
-                "from-danger/28 via-danger/10 border-danger".into(),
-            );
-            set("MenuList.cursor", "hidden".into());
+            if look.is_pixel {
+                // Pure stepped pixel indicator & pointing arrow (zero smooth gradient or blur).
+                set(
+                    "MenuList.indicator",
+                    format!(
+                        "absolute inset-0 {c} rounded-control bg-accent-surface border-s-4 border-accent pointer-events-none"
+                    ),
+                );
+                set(
+                    "MenuList.indicator.danger",
+                    "bg-danger-surface border-danger".into(),
+                );
+                set(
+                    "MenuList.cursor",
+                    "relative shrink-0 size-2.5 rotate-45 border-r-thick border-t-thick border-accent pixelated".into(),
+                );
+                set("MenuList.cursor.danger", "border-danger".into());
+            } else {
+                set(
+                    "MenuList.indicator",
+                    format!(
+                        "absolute inset-0 {c} rounded-control bg-linear-to-r from-gold/25 via-gold/10 to-transparent border-s-4 border-gold pointer-events-none"
+                    ),
+                );
+                set(
+                    "MenuList.indicator.danger",
+                    "from-danger/28 via-danger/10 border-danger".into(),
+                );
+                set(
+                    "MenuList.cursor",
+                    "relative shrink-0 size-2.5 rotate-45 bg-linear-to-br from-gold-hi to-gold ring-hairline ring-gold-hi/80 shadow-glow-sm shadow-gold/70".into(),
+                );
+                set(
+                    "MenuList.cursor.danger",
+                    "from-danger to-danger-lo ring-danger shadow-danger/70".into(),
+                );
+            }
             set(
                 "MenuList.label",
                 "text-start font-display font-bold text-menu @sm/menu:text-menu-wide leading-tight"
@@ -144,9 +189,15 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
             );
             set(
                 "Row.frame.selected",
-                format!(
-                    "{c} rounded-control bg-gold-surface text-fg inset-ring-regular inset-ring-gold"
-                ),
+                if look.is_pixel {
+                    format!(
+                        "{c} rounded-control bg-accent-surface text-fg border-regular border-accent"
+                    )
+                } else {
+                    format!(
+                        "{c} rounded-control bg-gold-surface text-fg inset-ring-regular inset-ring-gold"
+                    )
+                },
             );
             set(
                 "Settings.row",
@@ -170,7 +221,11 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "MenuList.indicator.danger",
                 "from-danger/25 border-danger shadow-danger/45".into(),
             );
-            set("MenuList.cursor", "hidden".into());
+            set(
+                "MenuList.cursor",
+                "relative shrink-0 size-2 rotate-45 bg-accent shadow-glow-sm shadow-accent".into(),
+            );
+            set("MenuList.cursor.danger", "bg-danger shadow-danger".into());
             set(
                 "MenuList.label",
                 "text-start font-display font-bold uppercase tracking-label text-menu @sm/menu:text-menu-wide leading-tight".into(),
@@ -217,7 +272,11 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "MenuList.indicator.danger",
                 "from-danger/28 via-danger/8 border-danger shadow-danger/30".into(),
             );
-            set("MenuList.cursor", "hidden".into());
+            set(
+                "MenuList.cursor",
+                "relative shrink-0 size-2.5 rotate-45 border-r-regular border-t-regular border-accent-hi".into(),
+            );
+            set("MenuList.cursor.danger", "border-danger".into());
             set(
                 "MenuList.label",
                 "text-start font-display font-bold uppercase tracking-label text-menu @sm/menu:text-menu-wide leading-tight".into(),
