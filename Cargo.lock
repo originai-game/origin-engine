@@ -3332,7 +3332,7 @@ dependencies = [
 
 [[package]]
 name = "og-ai"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "bincode",
  "og-ai",
@@ -3345,7 +3345,7 @@ dependencies = [
 
 [[package]]
 name = "og-anim"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "bincode",
  "bytemuck",
@@ -3366,7 +3366,7 @@ dependencies = [
 
 [[package]]
 name = "og-api"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "glam 0.34.1",
  "og-anim",
@@ -3383,7 +3383,7 @@ dependencies = [
 
 [[package]]
 name = "og-audio"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "cpal",
  "og-core",
@@ -3394,7 +3394,7 @@ dependencies = [
 
 [[package]]
 name = "og-bake"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "cc",
  "glam 0.34.1",
@@ -3404,21 +3404,21 @@ dependencies = [
 
 [[package]]
 name = "og-blob"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "bytemuck",
 ]
 
 [[package]]
 name = "og-build-id"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "og-core",
 ]
 
 [[package]]
 name = "og-bundle"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "basis-universal",
  "bincode",
@@ -3439,7 +3439,7 @@ dependencies = [
 
 [[package]]
 name = "og-cli"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "glam 0.34.1",
  "gltf",
@@ -3480,7 +3480,7 @@ dependencies = [
 
 [[package]]
 name = "og-cook"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "basis-universal",
  "blake3",
@@ -3552,7 +3552,7 @@ dependencies = [
 
 [[package]]
 name = "og-core"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam 0.34.1",
@@ -3567,7 +3567,7 @@ dependencies = [
 
 [[package]]
 name = "og-core-derive"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3577,7 +3577,7 @@ dependencies = [
 
 [[package]]
 name = "og-cover"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "bytemuck",
  "pollster",
@@ -3586,7 +3586,7 @@ dependencies = [
 
 [[package]]
 name = "og-css"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "color",
  "og-core",
@@ -3595,7 +3595,7 @@ dependencies = [
 
 [[package]]
 name = "og-draw"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam 0.34.1",
@@ -3606,7 +3606,7 @@ dependencies = [
 
 [[package]]
 name = "og-ecs"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam 0.34.1",
@@ -3616,14 +3616,14 @@ dependencies = [
 
 [[package]]
 name = "og-env"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "og-core",
 ]
 
 [[package]]
 name = "og-generation"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "og-api",
  "og-core",
@@ -3635,7 +3635,7 @@ dependencies = [
 
 [[package]]
 name = "og-gpu"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "bytemuck",
  "js-sys",
@@ -3647,7 +3647,7 @@ dependencies = [
 
 [[package]]
 name = "og-host-c"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "arboard",
  "gilrs-core",
@@ -3668,7 +3668,7 @@ dependencies = [
 
 [[package]]
 name = "og-host-node"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "napi",
  "napi-build",
@@ -3691,7 +3691,7 @@ dependencies = [
 
 [[package]]
 name = "og-host-web"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "js-sys",
  "log",
@@ -3713,7 +3713,7 @@ dependencies = [
 
 [[package]]
 name = "og-i18n"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "fixed_decimal",
  "icu_casemap",
@@ -3731,7 +3731,7 @@ dependencies = [
 
 [[package]]
 name = "og-idl"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "og-core",
  "proc-macro2",
@@ -3741,7 +3741,7 @@ dependencies = [
 
 [[package]]
 name = "og-input"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "og-core",
  "og-ecs",
@@ -3750,7 +3750,7 @@ dependencies = [
 
 [[package]]
 name = "og-jsx-wasm"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "nsh-jsx",
  "og-api",
@@ -3759,7 +3759,7 @@ dependencies = [
 
 [[package]]
 name = "og-lanes"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "rayon",
  "wasm-bindgen",
@@ -3768,7 +3768,7 @@ dependencies = [
 
 [[package]]
 name = "og-net"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "og-core",
  "ring",
@@ -3781,7 +3781,7 @@ dependencies = [
 
 [[package]]
 name = "og-physics"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "bincode",
  "glam 0.34.1",
@@ -3797,7 +3797,7 @@ dependencies = [
 
 [[package]]
 name = "og-physics-data"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "bincode",
  "glam 0.34.1",
@@ -3808,14 +3808,14 @@ dependencies = [
 
 [[package]]
 name = "og-play"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "og-core",
 ]
 
 [[package]]
 name = "og-probe"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "miniz_oxide 0.8.9",
  "og-api",
@@ -3828,11 +3828,11 @@ dependencies = [
 
 [[package]]
 name = "og-records"
-version = "0.9.0"
+version = "0.1.0"
 
 [[package]]
 name = "og-render"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "ash",
  "bytemuck",
@@ -3871,7 +3871,7 @@ dependencies = [
 
 [[package]]
 name = "og-render-data"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam 0.34.1",
@@ -3885,14 +3885,14 @@ dependencies = [
 
 [[package]]
 name = "og-repro-rustc"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "og-core",
 ]
 
 [[package]]
 name = "og-rive"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "og-core",
  "og-css",
@@ -3906,7 +3906,7 @@ dependencies = [
 
 [[package]]
 name = "og-runtime"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "bincode",
  "glam 0.34.1",
@@ -3952,7 +3952,7 @@ dependencies = [
 
 [[package]]
 name = "og-shape"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "glam 0.34.1",
  "gltf",
@@ -3968,7 +3968,7 @@ dependencies = [
 
 [[package]]
 name = "og-shape-formats"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "image-webp",
  "miniz_oxide 0.9.1",
@@ -3979,7 +3979,7 @@ dependencies = [
 
 [[package]]
 name = "og-shared"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "futures-util",
  "og-core",
@@ -4000,7 +4000,7 @@ dependencies = [
 
 [[package]]
 name = "og-story"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "bincode",
  "og-core",
@@ -4012,7 +4012,7 @@ dependencies = [
 
 [[package]]
 name = "og-tests"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "glam 0.34.1",
  "image",
@@ -4042,7 +4042,7 @@ dependencies = [
 
 [[package]]
 name = "og-tests-web"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "js-sys",
  "og-render",
@@ -4055,7 +4055,7 @@ dependencies = [
 
 [[package]]
 name = "og-text"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "fdsm",
  "font-rs",
@@ -4077,7 +4077,7 @@ dependencies = [
 
 [[package]]
 name = "og-tilemap"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "glam 0.34.1",
  "og-core",
@@ -4085,7 +4085,7 @@ dependencies = [
 
 [[package]]
 name = "og-timeline"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "og-core",
  "serde_json",
@@ -4093,7 +4093,7 @@ dependencies = [
 
 [[package]]
 name = "og-tween"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "og-core",
  "og-ecs",
@@ -4102,7 +4102,7 @@ dependencies = [
 
 [[package]]
 name = "og-ui-model"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "og-core",
  "og-css",
@@ -4110,7 +4110,7 @@ dependencies = [
 
 [[package]]
 name = "og-ui-next"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "accesskit",
  "bincode",
@@ -4137,7 +4137,7 @@ dependencies = [
 
 [[package]]
 name = "og-ui-paint"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "bytemuck",
  "og-core",
@@ -4149,7 +4149,7 @@ dependencies = [
 
 [[package]]
 name = "og-ui-preview"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "log",
  "og-api",
@@ -4169,7 +4169,7 @@ dependencies = [
 
 [[package]]
 name = "og-video"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "libc",
  "rav1d",
@@ -4177,14 +4177,14 @@ dependencies = [
 
 [[package]]
 name = "og-video-wasm"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "og-video",
 ]
 
 [[package]]
 name = "og-worldgen"
-version = "0.9.0"
+version = "0.1.0"
 dependencies = [
  "og-core",
  "og-cover",
