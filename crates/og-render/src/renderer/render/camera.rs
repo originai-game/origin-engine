@@ -91,11 +91,7 @@ impl Renderer {
         // (water::Underwater), which is the caustics' light, so none in a
         // renderer made without them (RenderDesc::without) or under a
         // surface without them.
-        // Both the froxel composite and the raymarch read linear scene depth.
-        // Keep closed-form fog on devices that cannot draw the prepass.
-        let volume = scene.frame.quality.volumetric_fog
-            && !cam.orthographic
-            && self.runs(FramePass::Prepass);
+        let volume = scene.frame.quality.volumetric_fog && !cam.orthographic;
         let mut underwater = under.map(|i| water::Underwater::of(&scene_water[i]));
         let volumetric_fog = match &mut underwater {
             Some(water) => {

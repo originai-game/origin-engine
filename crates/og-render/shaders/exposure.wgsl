@@ -90,11 +90,13 @@ fn fs_adapt(in: VsOut) -> @location(0) vec4<f32> {
   if (adapt.speed.w < 0.5) { ev = adapted(goal, textureLoad(previous, vec2<i32>(0), 0).r); }
   var show = shown(ev, avg);
   if (adapt.speed.w < 0.5) {
-    // Neural gain suppresses glare immediately but recovers over a
-    // fraction of a second: a dip between strokes stays a dip.
+    // The suppressed gain can double in 0.16 s, not recover a fixed
+    // fraction of its distance in stops. The latter opens several stops
+    // between strokes precisely when the initial flash was strongest.
     let before = textureLoad(previous, vec2<i32>(0), 0);
     let excess = max(avg - adapting_log(exp2(ev)), 0.0);
-    show = min(show, ev - min(excess, (before.r - before.b) * exp(-adapt.speed.x / 0.16)));
+    let held = max(before.r - before.b - adapt.speed.x / 0.16, 0.0);
+    show = min(show, ev - min(excess, held));
   }
   return vec4<f32>(ev, show - pre, show, stored.y);
 }

@@ -86,10 +86,17 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
     // Without a prepass the water's view depth under it is read from the
     // main pass's depth (systems/water/under_depth.rs).
     let water_reads_depth = cfg.water_bodies && !cx.has(FramePass::WaterPrepass);
+    if cfg.fog_depth {
+        g.transient(
+            "fog-depth",
+            desc(w, h, crate::water::UNDER_DEPTH_FORMAT, 1, ATTACH_BIND),
+        );
+    }
     let mut depth_usage = if ((cfg.taa || smaa_t2x) && !msaa)
         || cfg.oit == Some(true)
         || cfg.transmission
         || water_reads_depth
+        || cfg.fog_depth
         || (cx.auto && !cx.prepass)
     {
         ATTACH_BIND

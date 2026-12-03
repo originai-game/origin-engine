@@ -159,7 +159,10 @@ impl SkyCapture {
                         fragment: Some(wgpu::FragmentState {
                             module: &module,
                             entry_point: Some("fs_sky_look"),
-                            compilation_options: Default::default(),
+                            compilation_options: wgpu::PipelineCompilationOptions {
+                                constants: &[("LIVE_SKY_CAPTURE", 1.0)],
+                                ..Default::default()
+                            },
                             targets: &[Some(wgpu::ColorTargetState {
                                 format: HDR_FORMAT,
                                 blend: None,

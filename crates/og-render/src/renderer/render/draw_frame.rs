@@ -1157,6 +1157,7 @@ impl Renderer {
         self.prepare_graph(PrepareGraphInputs {
             scene,
             effects: &effects,
+            fog_depth: volumetric_fog.is_some() && !passes.contains(&FramePass::Prepass),
             passes,
             taa,
             lightmap_size,

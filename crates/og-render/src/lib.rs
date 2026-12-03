@@ -549,6 +549,8 @@ pub struct Renderer {
     /// trilinear, clamped, never anisotropic.
     trilinear_sampler: wgpu::Sampler,
     frame_layout: wgpu::BindGroupLayout,
+    /// Resolves the main pass's depth for fog and water without MRT.
+    view_depth: std::sync::OnceLock<water::UnderDepth>,
     /// The sky's resources: its layout, cloud noise, parameters, aurora map, its two pipelines (the sky cube's and the procedural look's) and the live sky's capture.
     sky: renderer::SkyState,
     material_layout: wgpu::BindGroupLayout,

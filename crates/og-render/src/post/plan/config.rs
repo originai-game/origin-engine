@@ -47,6 +47,8 @@ pub(crate) struct GraphConfig {
     /// and the distortion's copy too): without a depth prepass it writes
     /// the view depth under them (`under-depth`) itself.
     pub water_bodies: bool,
+    /// Resolve main depth for volumetric fog on a frame without MRT.
+    pub fog_depth: bool,
     /// The main pass copies the opaque scene for transmissive materials
     /// (into the renderer's own mip-chained target, not a graph target).
     pub transmission: bool,

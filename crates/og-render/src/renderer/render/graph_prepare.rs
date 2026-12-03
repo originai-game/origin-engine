@@ -8,6 +8,7 @@ use super::*;
 pub(super) struct PrepareGraphInputs<'a> {
     pub scene: &'a RenderScene,
     pub effects: &'a FrameEffects,
+    pub fog_depth: bool,
     pub passes: Vec<FramePass>,
     pub taa: bool,
     pub lightmap_size: (u32, u32),
@@ -34,6 +35,7 @@ impl Renderer {
         PrepareGraphInputs {
             scene,
             effects,
+            fog_depth,
             passes,
             taa,
             lightmap_size,
@@ -109,6 +111,7 @@ impl Renderer {
                     bent,
                     water: !scene_water.is_empty() || fluids_3d || distortion,
                     water_bodies: !scene_water.is_empty(),
+                    fog_depth,
                     transmission,
                     motion_tile: effects.motion_blur.map_or(1, |m| {
                         (m.max_pixels * 0.5)

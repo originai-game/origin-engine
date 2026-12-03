@@ -154,6 +154,7 @@ fn sky_air_under(d: vec3<f32>) -> f32 {
   let rise = max(cloud_low_base() - cloud_viewer(), 0.0);
   return 1.0 - exp(-rise / (max(d.y, 1e-4) * 50000.0));
 }
+override LIVE_SKY_CAPTURE: bool = false;
 // The light on the physical sky's ground (sky_scatter.wgsl physical_sky_lit `ground`) where unit `d` meets it `t` km
 // out, as the world's own ground takes it, times what the land there does to its albedo (`sky_land`): the drawn sky's
 // light from overhead, clouds and all (sky_sh.wgsl, the image-based light's harmonics; in the sky's units before its
@@ -164,7 +165,12 @@ fn sky_air_under(d: vec3<f32>) -> f32 {
 // repeat them. The sun's share is over the air's (sky_air_light), by which the sun and the moon passed in are dimmed.
 // (With the sun alone, the land below the horizon was a flat wall of one colour, lit as no ground under a sky is.)
 fn sky_ground_light(air: f32, d: vec3<f32>, t: f32) -> vec4<f32> {
-  let sky = sky_irradiance(vec3<f32>(0.0, 1.0, 0.0));
+  let up = vec3<f32>(0.0, 1.0, 0.0);
+  var sky = sky_irradiance(up);
+  // The atlas being replaced is not an input to its own illumination.
+  // At capture time use the current sky over the cloud deck and its
+  // transmittance; the main view then has the new, measured harmonics.
+  if (LIVE_SKY_CAPTURE) { sky = frame.clouds[CLOUD_CLEAR].rgb * air; }
   let land = sky_land(d, t);
   if (!clouds_on()) { return vec4<f32>(sky, 1.0) * land; }
   let c = frame.clouds;

@@ -66,7 +66,7 @@ pub(crate) use quality::WaterQuality;
 pub(crate) use reflection::{asks_planar, mirrored_camera, oblique, planar_auto};
 pub(crate) use shore::{SHORES, shore_wet_mask, shores};
 pub(crate) use two_d::water_2d_strips;
-pub(crate) use under_depth::FORMAT as UNDER_DEPTH_FORMAT;
+pub(crate) use under_depth::{FORMAT as UNDER_DEPTH_FORMAT, UnderDepth};
 pub(crate) use underwater::{DIFFUSE_SHARE, Underwater, underwater, waterline};
 
 /// The lit features the scene's water asks for (`pipeline_features.rs`):

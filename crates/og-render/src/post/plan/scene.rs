@@ -193,6 +193,9 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 reads.extend(["clouds", "clouds.depth"]);
             }
             let mut writes = vec!["hdr", "depth"];
+            if cfg.fog_depth {
+                writes.push("fog-depth");
+            }
             if msaa {
                 writes.push("hdr-msaa");
             }

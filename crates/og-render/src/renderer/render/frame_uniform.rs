@@ -366,7 +366,17 @@ impl Renderer {
             scene.frame.quality.sky_capture_sliced,
             match scene.lighting.background() {
                 Background::Procedural => {
-                    crate::sky_clear::stored_scale(&scene.lighting.environment.sky)
+                    let clear = crate::sky_clear::stored_scale(&scene.lighting.environment.sky);
+                    // The LUT contains only clear air. The capture also
+                    // contains cloud emission: a night LUT's scale can
+                    // saturate half floats even for a modest cloud flash.
+                    match scene.atmosphere.clouds {
+                        Some(c) if c.flash.w > 0.0 => {
+                            let fours = (0.5 * (32768.0 / c.flash.w).log2()).floor();
+                            clear.min((2.0 * fours.clamp(-14.0, 14.0)).exp2())
+                        }
+                        _ => clear,
+                    }
                 }
                 _ => 1.0,
             },

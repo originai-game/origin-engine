@@ -827,6 +827,7 @@ impl Renderer {
             ),
             trilinear_sampler,
             frame_layout,
+            view_depth: Default::default(),
             sky: SkyState::new(
                 sky_layout,
                 (sky_pipeline, sky_look_pipeline),

@@ -101,10 +101,14 @@ fn store_estimate(at: u32, s: Estimate) {
 fn estimate(y_in: vec3<f32>, s_in: Estimate, short_blend: f32) -> Estimate {
   var s = s_in;
   var y = y_in;
+  // Keep the noise floor in the probe's light units. A fixed variance
+  // of 1e-5 dwarfs a moonlit scene and freezes the old bright mean.
+  let level = max(max(luma(s.short_mean), 0.01 * luma(y)), 1e-15);
+  let floor_var = vec3<f32>(1e-5 * level * level);
   // Fireflies held down.
   {
-    let dev = sqrt(max(vec3<f32>(1e-5), s.variance));
-    let high = 0.1 + s.short_mean + dev * 8.0;
+    let dev = sqrt(max(floor_var, s.variance));
+    let high = 0.1 * level + s.short_mean + dev * 8.0;
     y -= max(vec3<f32>(0.0), y - high);
   }
   let delta = y - s.short_mean;
@@ -113,11 +117,11 @@ fn estimate(y_in: vec3<f32>, s_in: Estimate, short_blend: f32) -> Estimate {
   // A longer window than the short mean's, so the variance is not biased
   // down as the short mean settles.
   s.variance = mix(s.variance, delta * delta2, short_blend * 0.5);
-  let dev = sqrt(max(vec3<f32>(1e-5), s.variance));
+  let dev = sqrt(max(floor_var, s.variance));
   let short_diff = s.mean - s.short_mean;
-  let relative = luma(abs(short_diff) / max(vec3<f32>(1e-5), dev));
+  let relative = luma(abs(short_diff) / dev);
   s.inconsistency = mix(s.inconsistency, relative, 0.08);
-  let reduction = clamp(luma(0.5 * s.short_mean / max(vec3<f32>(1e-5), dev)), 1.0 / 32.0, 1.0);
+  let reduction = clamp(luma(0.5 * s.short_mean / dev), 1.0 / 32.0, 1.0);
   var catch_up = clamp(smoothstep(0.0, 1.0, relative * max(0.02, s.inconsistency - 0.2)), 1.0 / 256.0, 1.0);
   catch_up *= s.vbbr;
   s.vbbr = mix(s.vbbr, reduction, 0.1);
@@ -250,11 +254,28 @@ fn cs_blend(@builtin(local_invocation_index) t: u32, @builtin(workgroup_id) grou
   reloc_nearest[t] = local_nearest;
 
   // Radiance: the estimator, then the harmonics.
+  let word = gp.misc.z + (flat * TEXELS + t) * WORDS;
+  var s: Estimate;
+  var y = vec3<f32>(0.0);
   if (t < TEXELS) {
-    let word = gp.misc.z + (flat * TEXELS + t) * WORDS;
-    var s = load_estimate(word);
-    let y = select(s.mean, light / max(light_weight, 1e-6), light_weight > 1e-4);
-    if (restart) {
+    s = load_estimate(word);
+    y = select(s.mean, light / max(light_weight, 1e-6), light_weight > 1e-4);
+    let now = luma(y);
+    let old = luma(s.mean);
+    cache[t].x = select(0.0, 1.0, now > 4.0 * old + 1e-15) - select(0.0, 1.0, old > 4.0 * now + 1e-15);
+  }
+  workgroupBarrier();
+  if (t == 0u) {
+    // One bright direction may be a firefly. A common change across
+    // the sphere is new illumination; yesterday's noise envelope is no
+    // bound on this update. Distance and relocation history stay valid.
+    var votes = 0.0;
+    for (var i = 0u; i < TEXELS; i++) { votes += cache[i].x; }
+    cache[0].x = votes;
+  }
+  workgroupBarrier();
+  if (t < TEXELS) {
+    if (restart || abs(cache[0].x) >= 0.75 * f32(TEXELS)) {
       s.mean = y;
       s.short_mean = y;
       s.variance = vec3<f32>(0.0);

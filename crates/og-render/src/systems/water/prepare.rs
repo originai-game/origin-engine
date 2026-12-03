@@ -99,8 +99,6 @@ pub(crate) struct WaterRenderer {
     pub(super) foam_view: Option<wgpu::TextureView>,
     /// The foam field's steps taken this frame (`FrameStats::foam_steps`).
     pub(crate) foam_steps: u32,
-    /// The view depth under the surfaces in a frame without a prepass.
-    pub(crate) under_depth: super::under_depth::UnderDepth,
 }
 
 impl WaterRenderer {
@@ -136,7 +134,6 @@ impl WaterRenderer {
             prepared: Vec::new(),
             foam_view: None,
             foam_steps: 0,
-            under_depth: super::under_depth::UnderDepth::new(device, frame_layout),
         }
     }
 

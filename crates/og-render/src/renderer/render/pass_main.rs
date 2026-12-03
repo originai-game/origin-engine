@@ -119,6 +119,19 @@ impl Renderer {
         let distort = particle_frame.distortion;
         let vol_froxel_early = volumetric_fog.is_some() && self.volumetric.froxel_info().is_some();
         let vol_raymarch_late = volumetric_fog.is_some() && !vol_froxel_early;
+        let fog_depth = self.graph.try_view("fog-depth");
+        let resolve_depth = |encoder: &mut crate::Encoder, target: &wgpu::TextureView| {
+            self.view_depth
+                .get_or_init(|| water::UnderDepth::new(&self.device, &self.frame_layout))
+                .encode(
+                    &self.device,
+                    encoder,
+                    frame_bind_group,
+                    self.graph.view("depth"),
+                    self.samples,
+                    target,
+                );
+        };
         // Each part of the pass stores what a later part loads again: the
         // part before the water's copy, volumetric apply, OIT, or distortion
         // (`keep`). The parts after the opaque surfaces carry the reactive
@@ -153,7 +166,7 @@ impl Renderer {
                 (
                     self.graph.view("hdr-msaa"),
                     Some(hdr),
-                    if keep {
+                    if keep || fog_depth.is_some() {
                         wgpu::StoreOp::Store
                     } else {
                         wgpu::StoreOp::Discard
@@ -195,6 +208,7 @@ impl Renderer {
                             // TAA and T2x reproject through the depth.
                             store: if taa
                                 || keep
+                                || fog_depth.is_some()
                                 || (!self.graph.order().contains(&FramePass::Prepass)
                                     && self.graph.order().contains(&FramePass::Meter))
                             {
@@ -608,17 +622,9 @@ impl Renderer {
             // from the depth drawn so far (systems/water/under_depth.rs).
             if !water_draws.is_empty()
                 && !self.graph.order().contains(&FramePass::WaterPrepass)
-                && let (Some(target), Some(w)) =
-                    (self.graph.try_view("under-depth"), self.world.water.get())
+                && let Some(target) = self.graph.try_view("under-depth")
             {
-                w.under_depth.encode(
-                    &self.device,
-                    encoder,
-                    frame_bind_group,
-                    self.graph.view("depth"),
-                    self.samples,
-                    target,
-                );
+                resolve_depth(encoder, target);
                 stats.draw_calls += 1;
             }
             if let Some((view, chain)) = transmission_view {
@@ -683,13 +689,26 @@ impl Renderer {
         // Main pass (no MSAA HDR/depth spill) so particles, effect meshes and
         // ribbons sample the 3D froxel volume at their own true world depth
         // and 2D sprites are never fogged by 3D scene depth.
+        // Without MRT there is no linear-depth prepass. Resolve the live
+        // depth where the fog composites (including water drawn so far),
+        // never sample it while it is the writable attachment.
+        macro_rules! volume_depth {
+            ($marked:expr) => {{
+                if let Some(depth) = fog_depth {
+                    drop(pass);
+                    resolve_depth(encoder, depth);
+                    stats.draw_calls += 1;
+                    pass = begin(encoder, false, true, "main (fog)", $marked);
+                    depth
+                } else {
+                    self.graph.view("lindepth")
+                }
+            }};
+        }
         if vol_froxel_early {
-            self.volumetric.draw_apply(
-                &self.device,
-                &mut pass,
-                frame_bind_group,
-                self.graph.view("lindepth"),
-            );
+            let depth = volume_depth!(false);
+            self.volumetric
+                .draw_apply(&self.device, &mut pass, frame_bind_group, depth);
             stats.draw_calls += 1;
             pass.set_bind_group(0, frame_bind_group, &[]);
             pass.set_bind_group(2, fx_group, &[]);
@@ -1017,12 +1036,9 @@ impl Renderer {
         // apply directly inside the open Main pass before 2D sprites so 2D
         // sprites and text are never fogged and no MSAA HDR spill occurs.
         if vol_raymarch_late {
-            self.volumetric.draw_apply(
-                &self.device,
-                &mut pass,
-                frame_bind_group,
-                self.graph.view("lindepth"),
-            );
+            let depth = volume_depth!(marked);
+            self.volumetric
+                .draw_apply(&self.device, &mut pass, frame_bind_group, depth);
             stats.draw_calls += 1;
             pass.set_bind_group(0, frame_bind_group, &[]);
             pass.set_bind_group(2, fx_group, &[]);

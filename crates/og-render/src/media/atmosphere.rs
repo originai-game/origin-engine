@@ -227,6 +227,11 @@ impl AtmosphereGpu {
             }
             // After the clear sky's rows, whose w it shares (clouds.rs `gpu`).
             a.clouds[crate::clouds::CLEAR_SKY_ROW][3] = altitude;
+        } else if let Some(p) = sky {
+            // The capture's lower hemisphere also takes the current zenith
+            // irradiance when there is no cloud block to populate it.
+            a.clouds[crate::clouds::CLEAR_SKY_ROW][..3]
+                .copy_from_slice(&crate::sky_clear::clear_sky_light_cached(p).0[0].to_array());
         }
         if sky.is_some()
             && let Some(au) = aurora
