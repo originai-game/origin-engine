@@ -158,6 +158,8 @@ adds a note, `fix: summary` a repair. A breaking change is
 instead.` footer. Optional footers: `Simulation: changed`,
 `Engine-Find: ["og.old"]`, `Engine-Codemod: {"kind":"rename","to":"og.new"}`
 (the last two only on breaking commits). Other types are omitted; a malformed
-breaking note fails `bump` with its commit ID. Bump needs complete Git history.
+breaking note fails `bump` with its commit ID. A landed commit is corrected,
+never rewritten: `scripts/changelog-amendments.json` maps its full SHA to the
+footer lines it lacked. Bump needs complete Git history.
 `bun scripts/changelog.ts notes [<version>]` renders Markdown (no version:
 pending notes).

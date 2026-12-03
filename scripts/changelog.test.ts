@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHANGELOG, type Changelog, readLog } from "./changelog.ts";
+import { AMENDMENTS, CHANGELOG, type Changelog, readLog } from "./changelog.ts";
 
 test("release collects commits once, preserves old notes, and refuses incomplete breaking notes/history", () => {
   const root = mkdtempSync(join(tmpdir(), "og-changelog-"));
@@ -110,6 +110,12 @@ test("release collects commits once, preserves old notes, and refuses incomplete
       expect(result.stderr).toContain(git("rev-parse", "HEAD"));
       expect(readFileSync(join(root, CHANGELOG), "utf8")).toBe(released);
     }
+    // A landed commit missing its fix is corrected by SHA, not rewritten.
+    git("-c", "commit.gpgsign=false", "commit", "--amend", "--allow-empty", "-m", invalid[0]!);
+    writeFileSync(join(root, AMENDMENTS), JSON.stringify({ [git("rev-parse", "HEAD")]: ["BREAKING CHANGE: Write og.good instead."] }));
+    expect(bump("--next").stdout.trim()).toBe("0.3.0");
+    expect(notes().stdout).toContain("**og.bad.** missing write-this-instead *Fix:* Write og.good instead.");
+    rmSync(join(root, AMENDMENTS));
     const shallow = join(root, "shallow");
     git("clone", "--depth=1", `file://${root}`, shallow);
     const result = spawnSync(process.execPath, [join(shallow, "scripts/release-bump.ts"), "--next"], { cwd: shallow, encoding: "utf8" });

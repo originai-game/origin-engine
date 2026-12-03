@@ -25,15 +25,20 @@
 // including side-branch commits newly reachable since the boundary. Merge
 // subjects are usually ignored; an explicit conventional note is included.
 //
+// A landed commit whose notes are malformed is corrected, never rewritten:
+// scripts/changelog-amendments.json maps its full SHA to footer lines read
+// as though they ended its message.
+//
 //   bun scripts/changelog.ts notes [<version>]
 // No version: preserved unreleased notes plus commits; named: published JSON.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const ROOT = join(import.meta.dir, "..");
 export const CHANGELOG = "packages/engine/changelog.json";
+export const AMENDMENTS = "scripts/changelog-amendments.json";
 
 export interface Breaking {
   member: string;
@@ -82,9 +87,13 @@ export function collect(root = ROOT): Entry {
   if (!boundary) throw new Error(`no committed ${CHANGELOG} release boundary`);
   const preserved = readLog(root).unreleased;
   const entry: Entry = { ...preserved, breaking: [...preserved.breaking], added: [...preserved.added], fixed: [...preserved.fixed] };
+  const amendments: Record<string, string[]> = existsSync(join(root, AMENDMENTS))
+    ? JSON.parse(readFileSync(join(root, AMENDMENTS), "utf8"))
+    : {};
   const commits = git(root, "log", "--reverse", "--topo-order", "--format=%H", `${boundary}..HEAD`);
   for (const sha of commits.split("\n").filter(Boolean)) {
-    const message = git(root, "show", "-s", "--format=%B", sha);
+    const footers = amendments[sha];
+    const message = git(root, "show", "-s", "--format=%B", sha) + (footers ? `\n\n${footers.join("\n")}` : "");
     try {
       appendCommit(entry, message);
     } catch (error) {
