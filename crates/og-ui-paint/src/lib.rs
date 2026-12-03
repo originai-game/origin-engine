@@ -31,7 +31,10 @@
 //! ([`PaintRenderer::record_groups`]). A backdrop group ends the pass it is
 //! drawn in where it stands: what is under it (the target as drawn so
 //! far, or its group's layer) is captured, blurred and colour-filtered,
-//! and its composite draws that under the element. Every layer and
+//! and its composite draws that under the element; a capture over an
+//! opaque box of the paint keeps across frames while what is drawn over
+//! that box up to it stays as it was ([`PaintRenderer::capture_keys`]).
+//! Every layer and
 //! filter pass is in the encoded values the paint blends in, as CSS
 //! filters them.
 
@@ -192,6 +195,53 @@ struct Fx {
     /// each was drawn from ([`PaintRenderer::print`]).
     kept: Vec<bool>,
     prints: Vec<u64>,
+    /// Each main-list backdrop lead's capture as last made, and whether it
+    /// still shows what is under it this frame ([`Fx::kept`]'s rule for a
+    /// backdrop: [`PaintRenderer::capture_keys`]).
+    captures: Vec<Option<KeptCapture>>,
+    capture_kept: Vec<bool>,
+}
+
+/// A backdrop's filtered capture kept between frames: what it was made
+/// from ([`PaintRenderer::capture_keys`]), what it read (see
+/// [`under_tag`]), its target and the binding of its composite.
+struct KeptCapture {
+    key: u64,
+    under: u64,
+    images: Vec<u64>,
+    view: wgpu::TextureView,
+    bind: wgpu::BindGroup,
+}
+
+/// What a backdrop's capture is made from ([`PaintRenderer::capture_keys`]):
+/// the quads, tables and filter, hashed; the groups drawn under it, whose
+/// results it reads; and the textures of the images under it, which may
+/// change with no change in the paint.
+struct CaptureKey {
+    key: u64,
+    groups: Vec<usize>,
+    images: Vec<TextureHandle>,
+}
+
+impl CaptureKey {
+    /// Its images' revisions now ([`GroupCx::texture_revision`]); `None`
+    /// when one is drawn on the GPU.
+    fn images(&self, cx: &GroupCx<'_>) -> Option<Vec<u64>> {
+        self.images
+            .iter()
+            .map(|&t| (cx.texture_revision)(t))
+            .collect()
+    }
+}
+
+/// What a capture reads from, for its kept result: which target, and
+/// its size.
+fn under_tag(under: &Under<'_>) -> u64 {
+    match *under {
+        Under::Target(_, (w, h)) => 1 | u64::from(w) << 2 | u64::from(h) << 33,
+        Under::Layer(over) => 2 | u64::from(over) << 2,
+        Under::None => 0,
+    }
 }
 
 /// What the main draw's backdrops read: the target itself (its view,
@@ -215,6 +265,9 @@ pub struct GroupCx<'a> {
     pub sampler: &'a wgpu::Sampler,
     pub materials: &'a [og_render_data::ui::UiMaterialShader],
     pub time: f32,
+    /// How many times a texture was replaced; `None` for one drawn on the
+    /// GPU (a render target, a video), which changes every frame.
+    pub texture_revision: &'a dyn Fn(TextureHandle) -> Option<u64>,
 }
 
 /// A page of the glyph atlas on the GPU.
@@ -391,6 +444,11 @@ pub struct PaintRenderer {
     blank: wgpu::TextureView,
     /// Device px a CSS px, as last uploaded.
     scale: f32,
+    /// Each main-list backdrop's batch lead, and for a lead whose capture
+    /// can be kept ([`Self::capture_keys`]) what it captures, hashed, and
+    /// the groups drawn under it whose results it reads.
+    lead_of: Vec<Option<usize>>,
+    capture_keys: Vec<Option<CaptureKey>>,
     fx: RefCell<Fx>,
 }
 
@@ -457,6 +515,52 @@ fn buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
             mapped_at_creation: false,
         },
     )
+}
+
+/// Whether `q` paints every pixel of `area` (x0, y0, x1, y1, CSS px)
+/// opaque: a solid box, or a gradient's whose stops are all opaque,
+/// untransformed, cut by nothing but its clip, at full opacity and normal
+/// blend (its corners left out, whatever their shape).
+fn covers(paint: &Paint, q: &og_draw::paint::PaintQuad, area: [f32; 4]) -> bool {
+    let fade = paint.alphas.get(q.alpha as usize).copied().unwrap_or(1.0);
+    let plain = q.xf == 0
+        || paint
+            .transforms
+            .get(q.xf as usize)
+            .is_some_and(|t| *t == og_draw::paint::IDENTITY);
+    let filled = match q.kind {
+        k if k == PaintKind::Solid as u32 => true,
+        k if k == PaintKind::Gradient as u32 => {
+            paint.gradients.get(q.a as usize).is_some_and(|g| {
+                let stops = g.first as usize..(g.first + g.count) as usize;
+                g.count > 0
+                    && paint
+                        .stops
+                        .get(stops)
+                        .is_some_and(|s| s.iter().all(|s| s.color[3] >= 1.0))
+            })
+        }
+        _ => false,
+    };
+    if !(filled
+        && plain
+        && q.color[3] >= 1.0
+        && fade >= 1.0
+        && q.mask == 0
+        && q.filter == 0
+        && q.round == 0
+        && q.blend == 0
+        && q.wipe[0] == 0.0)
+    {
+        return false;
+    }
+    let corner = q.radius.iter().fold(0.0f32, |a, &r| a.max(r));
+    let [x, y, w, h] = q.rect;
+    let [cx0, cy0, cx1, cy1] = q.clip;
+    (x + corner).max(cx0) <= area[0]
+        && (y + corner).max(cy0) <= area[1]
+        && (x + w - corner).min(cx1) >= area[2]
+        && (y + h - corner).min(cy1) >= area[3]
 }
 
 /// Group `g`'s rectangle in device px at `scale` (x0, y0, width, height),
@@ -833,6 +937,8 @@ impl PaintRenderer {
             layer_pipelines,
             layers: Vec::new(),
             layer_of: Vec::new(),
+            lead_of: Vec::new(),
+            capture_keys: Vec::new(),
             main: Vec::new(),
             order: Vec::new(),
             at: Vec::new(),
@@ -852,6 +958,8 @@ impl PaintRenderer {
                 binds: Vec::new(),
                 kept: Vec::new(),
                 prints: Vec::new(),
+                captures: Vec::new(),
+                capture_kept: Vec::new(),
             }),
         }
     }
@@ -926,6 +1034,7 @@ impl PaintRenderer {
             && paint.same_quads_as == self.quads_of;
         self.uploaded = Some(now);
         if same_quads && self.retable(device, queue, paint) {
+            (self.lead_of, self.capture_keys) = self.capture_keys(paint);
             return;
         }
         self.quads_of = (paint.serial != 0).then(|| paint.same_quads_as.unwrap_or(paint.serial));
@@ -971,6 +1080,7 @@ impl PaintRenderer {
             .collect();
         fx.kept = kept;
         fx.prints = prints;
+        (self.lead_of, self.capture_keys) = self.capture_keys(paint);
     }
 
     /// What filter group `k`'s drawn result is made from, hashed: its
@@ -994,6 +1104,125 @@ impl PaintRenderer {
         bytemuck::cast_slice::<[f32; 4], u8>(&self.stop_rows).hash(&mut h);
         bytemuck::cast_slice::<[f32; 8], u8>(&self.transform_rows).hash(&mut h);
         h.finish()
+    }
+
+    /// Each main-list backdrop's batch lead ([`Step::Backdrops`]), and
+    /// for each lead whose capture can be kept between frames what it is
+    /// made from, hashed, with the groups drawn under it whose results it
+    /// reads ([`PaintRenderer::record_groups`] keeps it while they keep).
+    ///
+    /// A capture reads the target as drawn so far: the frame under the UI
+    /// (the scene, drawn anew every frame, and the overlay's runs) and the
+    /// main list's quads before it. Only the quads are known here, so a
+    /// capture is kept only where an opaque quad covers all it reads (its
+    /// rect, which holds its blur's reach, on the screen): it is then made
+    /// from that quad and the main list's quads after it up to its own
+    /// (a hoisted capture reads the same: hoisting passes no quad over its
+    /// rect), and the textures those draw. Over the scene showing through,
+    /// nothing is kept, nor over a programmable blend (it reads what is
+    /// under it too).
+    fn capture_keys(&self, paint: &Paint) -> (Vec<Option<usize>>, Vec<Option<CaptureKey>>) {
+        use std::hash::{Hash, Hasher};
+        let n = self.layers.len();
+        let mut lead_of = vec![None; n];
+        let mut keys: Vec<Option<CaptureKey>> = (0..n).map(|_| None).collect();
+        for step in &self.main {
+            if let Step::Backdrops(groups) = step {
+                for batch in groups {
+                    for &m in batch {
+                        lead_of[m] = Some(batch[0]);
+                    }
+                }
+            }
+        }
+        if lead_of.iter().all(Option::is_none) {
+            return (lead_of, keys);
+        }
+        // The main list in drawing order, a group's composite standing for
+        // what it holds, and where each group's composite is in it.
+        let mut order = Vec::new();
+        let mut at_of = vec![None; n];
+        let mut i = 0;
+        while i < paint.quads.len() {
+            let q = &paint.quads[i];
+            let mut next = i + 1;
+            if q.kind == PaintKind::Group as u32 {
+                if let Some(k) = self.layer_of.get(q.a as usize).copied().flatten() {
+                    at_of[k] = Some(order.len());
+                }
+                if let Some(g) = paint.groups.get(q.a as usize) {
+                    next = (g.end as usize).max(next);
+                }
+            }
+            order.push(i);
+            i = next;
+        }
+        for k in 0..n {
+            let Some(end) = at_of[k].filter(|_| lead_of[k] == Some(k)) else {
+                continue;
+            };
+            let l = &self.layers[k];
+            // What it reads, CSS px, with a margin for the pyramid's taps.
+            let margin = (2 * l.unit.max(2)) as f32;
+            let [x, y, w, h] = l.rect.map(|v| v as f32);
+            let reads = [
+                ((x - margin) / self.scale).max(0.0),
+                ((y - margin) / self.scale).max(0.0),
+                ((x + w + margin) / self.scale).min(paint.width),
+                ((y + h + margin) / self.scale).min(paint.height),
+            ];
+            if !(reads[0] < reads[2] && reads[1] < reads[3]) {
+                continue;
+            }
+            let Some(from) = (0..end)
+                .rev()
+                .find(|&j| covers(paint, &paint.quads[order[j]], reads))
+            else {
+                continue;
+            };
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            l.rect.hash(&mut h);
+            (l.level, l.unit, self.scale.to_bits()).hash(&mut h);
+            (paint.width.to_bits(), paint.height.to_bits(), self.icons).hash(&mut h);
+            format!("{:?}{:?}", l.filter, l.filter_over).hash(&mut h);
+            let (mut groups, mut images) = (Vec::new(), Vec::new());
+            let mut known = true;
+            for &qi in &order[from..end] {
+                let q = &paint.quads[qi];
+                if q.kind == PaintKind::Group as u32
+                    && let Some(j) = self.layer_of.get(q.a as usize).copied().flatten()
+                {
+                    if self.layers[j].prog_blend.is_some() {
+                        known = false;
+                        break;
+                    }
+                    groups.push(j);
+                }
+                let span = self.at[qi] as usize..self.at[qi + 1] as usize;
+                for bind in self.binds[span.clone()].iter().flatten() {
+                    if let PaintBind::Texture(t) = *bind
+                        && !images.contains(&t)
+                    {
+                        images.push(t);
+                    }
+                }
+                bytemuck::cast_slice::<PaintGpu, u8>(&self.gpu[span.clone()]).hash(&mut h);
+                format!("{:?}", &self.binds[span.clone()]).hash(&mut h);
+                self.blends[span].hash(&mut h);
+            }
+            if !known {
+                continue;
+            }
+            bytemuck::cast_slice::<[f32; 4], u8>(&self.gradient_rows).hash(&mut h);
+            bytemuck::cast_slice::<[f32; 4], u8>(&self.stop_rows).hash(&mut h);
+            bytemuck::cast_slice::<[f32; 8], u8>(&self.transform_rows).hash(&mut h);
+            keys[k] = Some(CaptureKey {
+                key: h.finish(),
+                groups,
+                images,
+            });
+        }
+        (lead_of, keys)
     }
 
     /// Writes what `paint`'s quads read beside them: its gradients, colour
@@ -2054,11 +2283,50 @@ impl PaintRenderer {
             let keep = fx.kept[k] && still && inner_kept && fx.results[k].is_some();
             fx.kept[k] = keep;
         }
+        // A backdrop lead's capture keeps while it is made from what the
+        // last one was and every group under it keeps, earlier ones first.
+        fx.captures.resize_with(n, || None);
+        fx.capture_kept.clear();
+        fx.capture_kept.resize(n, false);
+        let mut leads: Vec<usize> = (0..n)
+            .filter(|&k| self.capture_keys.get(k).is_some_and(Option::is_some))
+            .collect();
+        leads.sort_by_key(|&k| self.layers[k].quad_inst);
+        for k in leads {
+            let Some(key) = &self.capture_keys[k] else {
+                continue;
+            };
+            let keeps = fx.captures[k]
+                .as_ref()
+                .is_some_and(|c| c.key == key.key && key.images(cx).is_some_and(|i| i == c.images))
+                && key.groups.iter().all(|&j| match self.layers[j].backdrop {
+                    true => self
+                        .lead_of
+                        .get(j)
+                        .copied()
+                        .flatten()
+                        .is_some_and(|lead| fx.capture_kept[lead]),
+                    false => fx.kept[j],
+                });
+            fx.capture_kept[k] = keeps;
+        }
         for k in 0..n {
-            if !fx.kept[k] || self.layers[k].backdrop {
+            if self.layers[k].backdrop
+                && fx.capture_kept[k]
+                && let Some(c) = &fx.captures[k]
+            {
+                let (view, bind) = (c.view.clone(), c.bind.clone());
+                fx.filters.hold(&view);
+                fx.kept[k] = false;
+                fx.views[k] = Some(view);
+                fx.results[k] = Some(bind);
+            } else if !fx.kept[k] || self.layers[k].backdrop {
                 fx.kept[k] = false;
                 fx.results[k] = None;
                 fx.views[k] = None;
+                if self.layers[k].backdrop {
+                    fx.captures[k] = None;
+                }
             } else if let Some(view) = fx.views[k].clone() {
                 fx.filters.hold(&view);
             }
@@ -2192,9 +2460,36 @@ impl PaintRenderer {
                     draws += self.draw_runs(&mut pass, fx, pipelines, runs.clone(), cx.group1);
                 }
                 Step::Backdrops(groups) => {
+                    let tag = under_tag(under);
                     for batch in groups {
                         if let Some(&lead) = batch.first() {
-                            draws += self.capture(fx, encoder, cx, lead, under, origin);
+                            let kept = fx.capture_kept.get(lead) == Some(&true)
+                                && fx
+                                    .captures
+                                    .get(lead)
+                                    .and_then(Option::as_ref)
+                                    .is_some_and(|c| c.under == tag);
+                            if !kept {
+                                fx.results[lead] = None;
+                                fx.views[lead] = None;
+                                draws += self.capture(fx, encoder, cx, lead, under, origin);
+                                let key = self.capture_keys.get(lead).and_then(|c| c.as_ref());
+                                let images = key.and_then(|k| k.images(cx));
+                                if let Some(c) = fx.captures.get_mut(lead) {
+                                    *c = match (key, images, &fx.views[lead], &fx.results[lead]) {
+                                        (Some(key), Some(images), Some(view), Some(bind)) => {
+                                            Some(KeptCapture {
+                                                key: key.key,
+                                                under: tag,
+                                                images,
+                                                view: view.clone(),
+                                                bind: bind.clone(),
+                                            })
+                                        }
+                                        _ => None,
+                                    };
+                                }
+                            }
                             if let Some(shared) = fx.results[lead].clone() {
                                 for &m in &batch[1..] {
                                     fx.results[m] = Some(shared.clone());

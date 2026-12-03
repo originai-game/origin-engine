@@ -385,6 +385,7 @@ fn draw(c: &mut Canvas, preview: &Preview) -> Result<(), String> {
         sampler: &c.sampler,
         materials: &[],
         time: paint.time,
+        texture_revision: &|_| None,
     };
     let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
     if c.paint.drawn() && !paint.is_empty() {

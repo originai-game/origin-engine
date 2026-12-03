@@ -319,6 +319,12 @@ impl Pass for OverlayPass {
             sampler: &r.sprite.sprite_sampler,
             materials: &plan.scene.ui.ui_materials,
             time: plan.scene.ui.paint.time,
+            // The texels the GPU holds: a stand-in's or a replaced
+            // texture's until its upload (assets.rs's budget).
+            texture_revision: &|t| match plan.scene.texture_drawn_on_gpu(t) {
+                true => None,
+                false => r.cache.texture_revisions.get(t.index()).copied(),
+            },
         };
         // The groups' layers and their filters, before anything reads them.
         if paint {

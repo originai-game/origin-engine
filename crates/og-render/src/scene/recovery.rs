@@ -142,6 +142,12 @@ impl Texture {
             .map_err(Clone::clone)
     }
 
+    /// Whether the GPU draws its texels (a render target or a stream),
+    /// without loading a released source back.
+    pub fn drawn_on_gpu(&self) -> bool {
+        matches!(self.source.get(), Some(Ok(TextureSource::Target(_))))
+    }
+
     pub fn cpu_source(&self) -> Option<&TextureSource> {
         self.cpu_read.store(true, Ordering::Relaxed);
         self.source().ok()

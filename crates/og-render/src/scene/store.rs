@@ -388,6 +388,15 @@ impl RenderScene {
         self.texture_revisions.get(index).copied().unwrap_or(0)
     }
 
+    /// Whether the GPU draws `handle`'s texels (a render target or a
+    /// stream, every frame) rather than only replacing them changes them;
+    /// a foreign handle too.
+    pub fn texture_drawn_on_gpu(&self, handle: TextureHandle) -> bool {
+        self.textures
+            .get(handle.index())
+            .is_none_or(|t| t.drawn_on_gpu())
+    }
+
     /// How many times the terrain at `index` was replaced or edited.
     pub fn terrain_revision(&self, index: usize) -> u64 {
         self.terrain_revisions.get(index).copied().unwrap_or(0)
