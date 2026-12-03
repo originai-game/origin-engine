@@ -28,8 +28,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Achievements.card.ready",
-        "a medal card whose reward waits: a gold rim and breathing glow",
-        "inset-ring-regular inset-ring-gold shadow-glow-md shadow-gold/45 animate-breathe",
+        "a medal card whose reward waits: a gold rim and glow",
+        "inset-ring-regular inset-ring-gold shadow-glow-md shadow-gold/45",
     ),
     (
         "Achievements.card.locked",
@@ -371,7 +371,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "DailyRewards.today-glow",
         "the radial light behind today's reward",
-        "bg-radial from-gold/35 via-gold/10 to-transparent to-75% animate-breathe",
+        "bg-radial from-gold/35 via-gold/10 to-transparent to-75%",
     ),
     (
         "DailyRewards.day",
@@ -841,8 +841,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ("PassTrack.tile-state", "a reward tile by state", ""),
     (
         "PassTrack.tile-state.ready",
-        "a reward ready to claim: lit and breathing",
-        "inset-ring-thick inset-ring-gold shadow-glow-md shadow-gold/50 animate-breathe",
+        "a reward ready to claim: lit with a gold rim",
+        "inset-ring-thick inset-ring-gold shadow-glow-md shadow-gold/50",
     ),
     (
         "PassTrack.tile-state.claimed",
@@ -1060,7 +1060,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Reveal.glow",
         "the radial light behind the prize, by its rarity",
-        "rounded-full bg-radial from-gold/45 via-gold/12 to-transparent to-70% animate-breathe",
+        "rounded-full bg-radial from-gold/45 via-gold/12 to-transparent to-70%",
     ),
     (
         "Reveal.glow.common",
