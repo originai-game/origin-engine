@@ -17,14 +17,21 @@ use og_core::rng::Rng;
 /// How far a leaf's normal bends to its crown's dome.
 pub(super) const DOME: f64 = 0.55;
 
-/// Where one leaf's geometry lies in the leaves mesh: its vertices and its
-/// triangles' indices.
+/// Where one leaf's or flower's geometry lies in the leaves mesh: its vertices
+/// and its triangles' indices.
 #[derive(Clone, Debug)]
 pub(super) struct Span {
     pub vertices: std::ops::Range<u32>,
     pub indices: std::ops::Range<usize>,
-    /// The leaf's colour, before the crown's shade.
+    /// The piece's colour, before the crown's shade.
     pub color: [f32; 3],
+}
+
+/// Spans in the full leaves mesh for every leaf and flower.
+#[derive(Clone, Debug, Default)]
+pub(super) struct FoliageSpans {
+    pub leaves: Vec<Span>,
+    pub flowers: Vec<Span>,
 }
 
 /// What a leaf piece is drawn with: the leaf's own orientation and the
@@ -36,13 +43,13 @@ struct Frame {
 }
 
 /// Every leaf and flower of `sk` at full detail into `out`; answers each
-/// leaf's span (flowers have none).
-pub(super) fn grow_leaves(out: &mut PlantMesh, p: &Plant, sk: &Skeleton) -> Vec<Span> {
+/// leaf's and flower's span.
+pub(super) fn grow_leaves(out: &mut PlantMesh, p: &Plant, sk: &Skeleton) -> FoliageSpans {
     let rng = Rng::new(p.seed);
     let mut colour = rng.fork("plant colour");
     let mut rolling = rng.fork("plant leaf roll");
     let env = sk.envelope.as_ref();
-    let mut spans = Vec::new();
+    let mut spans = FoliageSpans::default();
     if let Some(lv) = &p.leaves {
         for leaf in &sk.leaves {
             let u = colour.next_f64() as f32;
@@ -78,7 +85,7 @@ pub(super) fn grow_leaves(out: &mut PlantMesh, p: &Plant, sk: &Skeleton) -> Vec<
                 }
             }
             out.leaf_count += 1;
-            spans.push(Span {
+            spans.leaves.push(Span {
                 vertices: v0..out.leaves.positions.len() as u32,
                 indices: i0..out.leaves.indices.len(),
                 color: c,
@@ -94,31 +101,36 @@ pub(super) fn grow_leaves(out: &mut PlantMesh, p: &Plant, sk: &Skeleton) -> Vec<
                 std::array::from_fn(|k| fl.color[k] + (fl.color2[k] - fl.color[k]) * u);
             let wind = wind_of(flower.sway, flower.origin, 0.6);
             let f = frame(None, flower, flower.q);
+            let (v0, i0) = (out.leaves.positions.len() as u32, out.leaves.indices.len());
             if let Some(mesh) = &p.flower_mesh {
                 let scale = [flower.size * fl.width, flower.size, flower.size * fl.width];
                 custom_piece(out, mesh, &f, scale, c, wind);
-                out.flower_count += 1;
-                continue;
+            } else {
+                let offset = double::TAU * colour.next_f64();
+                for k in 0..petals {
+                    let round = offset + double::TAU * f64::from(k) / f64::from(petals);
+                    let petal = Frame {
+                        q: flower.q * turn(DVec3::Y, round) * turn(DVec3::X, lift),
+                        ..f
+                    };
+                    blade(
+                        out,
+                        &petal,
+                        flower.size,
+                        flower.size * fl.width,
+                        PETAL,
+                        c,
+                        wind,
+                    );
+                }
+                centre(out, &f, flower.size, fl.center_color, wind);
             }
-            let offset = double::TAU * colour.next_f64();
-            for k in 0..petals {
-                let round = offset + double::TAU * f64::from(k) / f64::from(petals);
-                let petal = Frame {
-                    q: flower.q * turn(DVec3::Y, round) * turn(DVec3::X, lift),
-                    ..f
-                };
-                blade(
-                    out,
-                    &petal,
-                    flower.size,
-                    flower.size * fl.width,
-                    PETAL,
-                    c,
-                    wind,
-                );
-            }
-            centre(out, &f, flower.size, fl.center_color, wind);
             out.flower_count += 1;
+            spans.flowers.push(Span {
+                vertices: v0..out.leaves.positions.len() as u32,
+                indices: i0..out.leaves.indices.len(),
+                color: c,
+            });
         }
     }
     spans

@@ -142,7 +142,7 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
         Canopy::Leaves => full.take_leaves(grown.clone()),
         Canopy::Masses => {
             let count = (sk.leaves.len() / 300).clamp(3, 20);
-            full.take_leaves(masses::masses(&sk, &spans, &grown.leaves, count, 40));
+            full.take_leaves(masses::masses(&sk, &spans.leaves, &grown.leaves, count, 40));
         }
     }
     let (levels, atlas) = levels::chain(p, &sk, &full, &grown.leaves, &spans);

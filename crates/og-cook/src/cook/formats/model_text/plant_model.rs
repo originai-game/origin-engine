@@ -96,7 +96,7 @@ pub(super) fn cook(
         Some(match named(&look.leaf)? {
             Some(m) => m,
             None => {
-                let mut own = serde_json::json!({"name":format!("{name} leaves"), "pbrMetallicRoughness":{"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":0.0,"roughnessFactor":0.6},"doubleSided":true});
+                let mut own = serde_json::json!({"name":format!("{name} leaves"), "pbrMetallicRoughness":{"baseColorFactor":[1.0,1.0,1.0,1.0],"metallicFactor":0.0,"roughnessFactor":0.82},"doubleSided":true});
                 if look.translucency > 0.0 {
                     own["extensions"] = serde_json::json!({ DIFFUSE_TRANSMISSION: {"diffuseTransmissionFactor":look.translucency} });
                 }
