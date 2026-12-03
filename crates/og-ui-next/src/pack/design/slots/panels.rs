@@ -2,52 +2,6 @@
 
 pub const SLOTS: &[(&str, &str, &str)] = &[
     (
-        "Breadcrumbs.current",
-        "the current crumb",
-        "text-fg text-reading font-bold leading-snug tracking-normal normal-case border-b-regular border-accent",
-    ),
-    (
-        "Breadcrumbs.icon",
-        "the breadcrumb trail's icons",
-        "text-fg-muted",
-    ),
-    (
-        "Breadcrumbs.link",
-        "a crumb that links back",
-        "font-semibold text-reading leading-snug text-fg-muted hover:text-fg focus-visible:text-fg",
-    ),
-    (
-        "Breadcrumbs.separator",
-        "the separator between crumbs",
-        "text-fg-subtle",
-    ),
-    (
-        "Calendar.day",
-        "a day button's ink outside the month",
-        "data-outside:text-fg-muted",
-    ),
-    ("Calendar.day-number", "a day's number", "tabular-nums"),
-    (
-        "Calendar.header",
-        "the calendar's header strip and its rule",
-        "border-b border-border-muted",
-    ),
-    (
-        "Calendar.marker",
-        "the mark on a marked day",
-        "rotate-45 bg-gold shadow-glow-sm shadow-gold",
-    ),
-    (
-        "Calendar.title",
-        "the calendar's title",
-        "font-display text-base font-bold leading-tight text-fg",
-    ),
-    (
-        "Calendar.weekday",
-        "a weekday heading",
-        "tracking-label uppercase text-fg-muted text-xs font-semibold",
-    ),
-    (
         "Carousel.body",
         "the carousel's body text",
         "text-caption text-fg-muted",
@@ -81,75 +35,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Carousel.title",
         "the carousel's title",
         "font-display text-base font-bold leading-tight text-fg",
-    ),
-    (
-        "Chart.bar",
-        "a bar, by tone",
-        "-skew-x-6 bg-linear-to-b from-accent-hi to-accent-lo data-tone-danger:from-danger data-tone-danger:to-danger data-tone-success:from-success data-tone-success:to-success data-tone-warn:from-warn data-tone-warn:to-warn data-tone-info:from-info data-tone-info:to-info data-tone-gold:from-gold-hi data-tone-gold:to-gold",
-    ),
-    ("Chart.gridline", "a value gridline", "bg-border-muted"),
-    (
-        "Chart.label",
-        "a bar's label",
-        "text-caption font-semibold text-fg-muted",
-    ),
-    ("Chart.line", "the plotted line", "stroke-3 stroke-gold"),
-    (
-        "Chart.plot",
-        "the plot area's axis line",
-        "border-s border-border",
-    ),
-    (
-        "Chart.subtitle",
-        "the chart's subtitle",
-        "text-caption font-bold tracking-label uppercase text-accent-ink",
-    ),
-    (
-        "Chart.tick",
-        "a value-axis tick label",
-        "text-caption tabular-nums text-fg-muted",
-    ),
-    (
-        "Chart.title",
-        "the chart's title",
-        "font-display text-base font-bold text-fg",
-    ),
-    ("DataRows.busy", "the loading message", "text-fg-muted"),
-    ("DataRows.cell-detail", "a cell's detail", "text-fg-muted"),
-    (
-        "DataRows.cell-label",
-        "a cell's column label on narrow screens",
-        "text-xs text-fg-muted",
-    ),
-    (
-        "DataRows.cell-text",
-        "a cell's text, bolder for numbers",
-        "data-numeric:tabular-nums data-numeric:font-bold",
-    ),
-    (
-        "DataRows.head",
-        "the header row",
-        "border-b border-border-muted text-xs font-semibold text-fg-muted",
-    ),
-    (
-        "DataRows.indicator",
-        "the selected row's leading bar in the data rows",
-        "bg-accent",
-    ),
-    (
-        "DataRows.rule",
-        "a dividing rule in the data rows",
-        "border-b border-border-muted",
-    ),
-    (
-        "DataRows.shimmer",
-        "the moving shimmer over a placeholder of the data rows",
-        "bg-linear-to-r from-transparent via-border to-transparent animate-shimmer",
-    ),
-    (
-        "DataRows.skeleton",
-        "a loading placeholder bar",
-        "bg-bg-subtle rounded-capsule",
     ),
     (
         "Menu.back-label",
@@ -891,7 +776,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "a struck-through former price in the trade window",
         "line-through text-fg-muted font-semibold tabular-nums",
     ),
-    ("SplitView.pane", "a pane's corners", "rounded-control"),
     (
         "TooltipCard.body",
         "the tooltip card's body text",
@@ -984,25 +868,5 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "TooltipCard.wash",
         "the rarity wash behind the header",
         "bg-linear-to-b from-current to-transparent opacity-veil",
-    ),
-    (
-        "Tree.chevron",
-        "a chevron in the tree",
-        "transition duration-control",
-    ),
-    (
-        "Tree.guide",
-        "the indent guide of a nested row",
-        "bg-border",
-    ),
-    (
-        "Tree.label",
-        "a node's label, bolder when selected",
-        "group-data-selected/row:font-semibold",
-    ),
-    (
-        "Tree.row",
-        "a row of the tree: ink, hover and motion",
-        "text-fg-muted hover:bg-surface-hover focus:bg-surface-hover data-selected:text-fg data-selected:bg-surface-hover data-selected:inset-shadow-bar data-selected:inset-shadow-accent",
     ),
 ];

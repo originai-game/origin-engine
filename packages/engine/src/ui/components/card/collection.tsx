@@ -41,8 +41,7 @@ export interface CardCollectionProps {
  * card the game will not add never reports add: it stays in reach, so it
  * can be focused and read, reports inspect from a tap too, and says why
  * in the game's words, with a lock when it is not owned and a cross when
- * it is. The core DataGrid is a table of text rows, so the cards are a
- * grid of their own.
+ * it is.
  */
 export function CardCollection(props: CardCollectionProps) {
   return (

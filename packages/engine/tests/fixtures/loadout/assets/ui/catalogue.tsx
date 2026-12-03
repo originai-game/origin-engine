@@ -1,6 +1,6 @@
 import { og } from "@origingame/engine";
 import { createSignal, For, Match, Show, Switch, Text, View, type UiChild, type UiEvent, type ViewportValue } from "@origingame/engine/ui";
-import { ActionButton, AmmoCounter, Button, CardCollection, DataGrid, FlowChartScreen, HoldButton, HudEditorScreen, IconButton, IdlePurchases, MinimapView, NodeGraph, PuzzleLevelPath, QtePrompt, RpgCharacter, RpgQuestLog, RpgWorldMap, SplitView, StrategyMinimap, Table, TextArea, TextField, TouchControls } from "@origingame/engine/ui/components";
+import { ActionButton, AmmoCounter, Button, CardCollection, FlowChartScreen, HoldButton, HudEditorScreen, IconButton, IdlePurchases, MinimapView, NodeGraph, PuzzleLevelPath, QtePrompt, RpgCharacter, RpgQuestLog, RpgWorldMap, StrategyMinimap, TextArea, TextField, TouchControls } from "@origingame/engine/ui/components";
 import type { HudRegion } from "@origingame/engine/ui/components";
 
 /** Test data: the box semantic-ui.test.ts reads back exactly through onLayout (`layout:11,17,123,47`). */
@@ -17,9 +17,6 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
   const mapInput = createSignal<"all" | "ping" | "none">("all");
   const camera = createSignal({ x: 0.34, y: 0.38 });
   const pings = createSignal<{ id: string; x: number; y: number; label: string }[]>([]);
-  const splitRatio = createSignal(0.35);
-  const splitColumn = createSignal(false);
-  const splitEnabled = createSignal(true);
   const viewport = createSignal({ x: 0, y: 0, zoom: 1 });
   const viewportEnabled = createSignal(true);
   const touchDisabled = createSignal(false);
@@ -144,14 +141,6 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
             </Switch>
             <Button onPress={() => viewportEnabled.set(!viewportEnabled())}><Text>Toggle viewport</Text></Button>
           </Match>
-          <Match when={page() === "split"}>
-            <SplitView id="inventory-split" label="Inventory split" ratio={splitRatio()} column={splitColumn()}
-              onResize={splitEnabled() ? (_e, value) => { splitRatio.set(value); intent.set(`resize:${value}`); } : undefined}
-              start={() => <View class="size-full p-4" role="group" label="Start pane"><Text>Inventory</Text></View>}
-              end={() => <View class="size-full p-4" role="group" label="End pane"><Text>Equipment</Text></View>} />
-            <Button onPress={() => splitColumn.set(!splitColumn())}><Text>Rotate split</Text></Button>
-            <Button onPress={() => splitEnabled.set(!splitEnabled())}><Text>Toggle resize</Text></Button>
-          </Match>
           <Match when={page() === "holds"}>
             <Button hold={0.6} label="Hold checkpoint" onPress={() => confirm("button")}><Text>Hold checkpoint</Text></Button>
             <HoldButton label="Delete save" duration={0.6} disabled={holdDisabled()} onConfirm={() => confirm("delete")} />
@@ -190,16 +179,6 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
           <Match when={page() === "shop"}>
             <IdlePurchases title="Upgrades" amount={amount()} amounts={[{ id: "1", label: "Buy one" }, { id: "10", label: "Buy ten" }]}
               onChooseamount={(_e, id) => amount.set(id ?? "")} />
-          </Match>
-          <Match when={page() === "grid"}>
-            <DataGrid label="Scores" columns={[{ id: "name", label: "Player", numeric: false }, { id: "score", label: "Score", numeric: true }]}
-              rows={[{ id: "nyx", cells: [{ id: "name", text: "Nyx", numeric: false }, { id: "score", text: "37", numeric: true }] }, { id: "sol", cells: [{ id: "name", text: "Sol", numeric: false }, { id: "score", text: "81", numeric: true }] }]}
-              tracks="2fr 1fr" selected="sol" error="" empty="" hint="" onChoose={(_e, id) => intent.set(`row:${id}`)} />
-          </Match>
-          <Match when={page() === "table"}>
-            <Table label="Standings" columns={[{ id: "team", label: "Team" }, { id: "wins", label: "Wins" }, { id: "points", label: "Points" }]}
-              cells={[{ id: "ravens.team", row: "ravens", text: "Ravens" }, { id: "ravens.wins", row: "ravens", text: "9" }, { id: "ravens.points", row: "ravens", text: "27" }]}
-              onChoose={(_e, id) => intent.set(`cell:${id}`)} />
           </Match>
         </Switch>
       </View>

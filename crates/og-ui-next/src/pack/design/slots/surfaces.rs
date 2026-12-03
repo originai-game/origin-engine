@@ -217,21 +217,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@max-md:nine-none @max-md:border-0 @max-md:p-0 @max-md:bg-none @max-md:bg-transparent @max-md:shadow-none @max-md:inset-ring-0 data-blank:nine-none data-blank:border-0 data-blank:p-0 data-blank:bg-none data-blank:bg-transparent data-blank:shadow-none data-blank:inset-ring-0",
     ),
     (
-        "SplitView.divider",
-        "the divider's own opaque well, paired with SplitView.grip; independent of the surrounding panel artwork",
-        "bg-surface text-fg hover:bg-surface-hover",
-    ),
-    (
-        "SplitView.grip",
-        "the grip's contrasting ink on SplitView.divider, dimmed but retained while read-only",
-        "rounded-capsule bg-fg data-dim:opacity-70",
-    ),
-    (
-        "Viewport.frame",
-        "a graph or map viewport's focus rim outside the content edge, where map imagery cannot cover it",
-        "focus-visible:ring-regular focus-visible:ring-focus",
-    ),
-    (
         "Screen.veil",
         "the shade over the game or the key art behind a full-screen built-in's words, under each of its variants (full, side, foot): what every shade shares; a fill here lies under the side and foot gradients too",
         "",
@@ -505,5 +490,10 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Screen.body",
         "Measured arrangement row/column between ScreenStage header and footer",
         "",
+    ),
+    (
+        "Viewport.frame",
+        "a graph or map viewport's focus rim outside the content edge, where map imagery cannot cover it",
+        "focus-visible:ring-regular focus-visible:ring-focus",
     ),
 ];

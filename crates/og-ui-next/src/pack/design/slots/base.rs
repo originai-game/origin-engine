@@ -272,31 +272,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "data-selected:ring-regular data-selected:ring-accent data-active:ring-regular data-active:ring-accent data-empty:bg-well data-empty:shadow-sunk data-empty:inset-ring-hairline data-empty:inset-ring-border-muted data-empty:text-fg-subtle data-locked:opacity-75 disabled:opacity-60",
     ),
     (
-        "KeyValues.delta",
-        "a change against what is equipped, in the key-value list",
-        "tabular-nums text-fg-muted data-up:text-success data-down:text-danger",
-    ),
-    (
-        "KeyValues.key",
-        "a shortcut's key in the key-value list",
-        "tracking-xs text-fg-muted",
-    ),
-    (
-        "KeyValues.root",
-        "the key-value list's own ink and states, over its frame",
-        "text-fg disabled:text-fg-subtle",
-    ),
-    (
-        "KeyValues.row",
-        "a row of the key-value list: ink, hover and motion",
-        "text-fg transition duration-control border-b border-border rounded-control hover:bg-surface-hover",
-    ),
-    (
-        "KeyValues.value",
-        "a figure in the key-value list",
-        "tabular-nums text-fg font-semibold",
-    ),
-    (
         "ListItem.check",
         "a check mark in the list item",
         "text-accent-ink animate-pop",
@@ -335,32 +310,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "ListItem.value",
         "a figure in the list item",
         "font-semibold tabular-nums text-fg group-disabled/listitem:text-fg-subtle",
-    ),
-    (
-        "Pagination.gap",
-        "the well of the ellipsis between page numbers",
-        "rounded-control",
-    ),
-    (
-        "Pagination.gap-label",
-        "the ellipsis between page numbers",
-        "font-bold text-fg",
-    ),
-    ("Pagination.page", "a page button's type", "font-bold"),
-    (
-        "Pagination.page-number",
-        "a page button's number",
-        "tabular-nums",
-    ),
-    (
-        "Pagination.root",
-        "the pagination's own ink and states, over its frame",
-        "text-fg disabled:text-fg-subtle",
-    ),
-    (
-        "Pagination.step",
-        "a previous or next step button of the pagination",
-        "rounded-control",
     ),
     (
         "Pips.disabled",
@@ -403,21 +352,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "bg-accent text-accent-fg font-bold text-caption data-tone-success:bg-success data-tone-success:text-success-fg data-tone-warn:bg-warn data-tone-warn:text-warn-fg data-tone-danger:bg-danger data-tone-danger:text-danger-fg data-tone-info:bg-info data-tone-info:text-info-fg data-play-stamp:animate-stamp transition duration-base ease-out starting:opacity-0 starting:translate-y-sm",
     ),
     (
-        "SkeletonGroup.block",
-        "a loading block",
-        "bg-bg-subtle rounded-control group-data-avatar/skeletongroup:rounded-capsule group-data-row/skeletongroup:rounded-capsule",
-    ),
-    (
-        "SkeletonGroup.line",
-        "a placeholder line",
-        "bg-bg-subtle rounded-capsule",
-    ),
-    (
-        "SkeletonGroup.shimmer",
-        "the moving shimmer over a placeholder of the loading skeleton",
-        "bg-linear-to-r from-transparent via-border to-transparent animate-shimmer",
-    ),
-    (
         "Spinner.arc",
         "the spinning arc",
         "rounded-capsule border-regular border-border border-t-accent animate-spin",
@@ -447,55 +381,5 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "StarRating.star.lit",
         "a star of the star rating while lit",
         "text-gold scale-105",
-    ),
-    (
-        "Steps.detail",
-        "a detail line in the steps",
-        "text-caption text-fg-muted",
-    ),
-    (
-        "Steps.empty",
-        "the steps's empty message",
-        "text-caption text-fg-muted",
-    ),
-    (
-        "Steps.label",
-        "a label in the steps",
-        "font-semibold text-lg text-fg group-disabled/row:text-fg-subtle group-data-state-upcoming/step:text-fg-muted",
-    ),
-    (
-        "Steps.marker",
-        "a step's numbered mark, by state and tone",
-        "bg-accent text-accent-fg rounded-capsule group-data-state-upcoming/step:border-border group-data-state-upcoming/step:bg-tile group-data-state-upcoming/step:text-fg-muted group-data-state-upcoming/step:border data-tone-success:bg-success data-tone-success:text-success-fg data-tone-danger:bg-danger data-tone-danger:text-danger-fg data-tone-primary:bg-accent data-tone-primary:text-accent-fg data-play-pop:animate-pop",
-    ),
-    (
-        "Steps.root",
-        "the steps's own ink and states, over its frame",
-        "text-fg disabled:text-fg-subtle",
-    ),
-    (
-        "Steps.status",
-        "a status line in the steps",
-        "text-caption text-fg-muted data-tone-success:text-success data-tone-danger:text-danger data-tone-primary:text-accent-ink",
-    ),
-    (
-        "Steps.step",
-        "a step's row: ink and motion",
-        "text-fg transition duration-control rounded-control disabled:text-fg-subtle",
-    ),
-    (
-        "Steps.title",
-        "the steps's title",
-        "font-display text-base font-bold leading-snug text-fg",
-    ),
-    (
-        "Steps.track",
-        "the track between steps",
-        "bg-rim-soft rounded-capsule",
-    ),
-    (
-        "Steps.track-fill",
-        "the done part of the track between steps",
-        "bg-success text-success",
     ),
 ];

@@ -213,25 +213,6 @@ pub(super) fn controls(look: &Look, set: &mut impl FnMut(&str, String)) {
         ),
     );
     set(
-        "Collapsible.chevron",
-        format!(
-            "size-4 text-fg-muted {} group-aria-expanded/collapsible:rotate-180",
-            if look.is_stepped {
-                "transition-transform duration-0"
-            } else {
-                "transition-transform duration-200 ease-out"
-            }
-        ),
-    );
-    set(
-        "Collapsible.panel",
-        if look.is_stepped {
-            "flex-col gap-2 px-3 pb-3 text-fg-muted".into()
-        } else {
-            "flex-col gap-2 px-3 pb-3 text-fg-muted transition ease-out duration-200 starting:opacity-0 starting:-translate-y-1 exit:opacity-0 exit:duration-instant".into()
-        },
-    );
-    set(
         "Slider.track",
         format!("relative grow h-1.5 {chip_radius} bg-track shadow-sunk disabled:opacity-50"),
     );

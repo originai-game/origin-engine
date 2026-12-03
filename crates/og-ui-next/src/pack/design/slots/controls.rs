@@ -288,26 +288,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "flex-row items-center gap-2 min-h-control px-3 rounded-control text-fg hover:bg-hover focus:bg-hover active:bg-pressed selected:bg-layer-3 selected:text-fg selected:font-semibold disabled:text-fg-subtle",
     ),
     (
-        "Collapsible.trigger",
-        "what a collapsible's or accordion item's header presses",
-        "flex-row items-center justify-between gap-2 min-h-control px-3 rounded-control text-fg font-semibold hover:bg-hover active:bg-pressed disabled:text-fg-subtle disabled:opacity-50",
-    ),
-    (
-        "Collapsible.chevron",
-        "the chevron that turns as it opens",
-        "size-4 text-fg-muted transition-transform duration-200 group-aria-expanded/collapsible:rotate-180",
-    ),
-    (
-        "Collapsible.panel",
-        "what a collapsible shows while open",
-        "flex-col gap-2 px-3 pb-3 text-fg-muted transition ease-out duration-200 starting:opacity-0 starting:-translate-y-1 exit:opacity-0 exit:duration-instant",
-    ),
-    (
-        "Accordion.item",
-        "a section of an accordion",
-        "flex-col border-b border-border-muted",
-    ),
-    (
         "Title.wordmark",
         "a game's name set in type where it has no logo (a title or main menu's wordmark): the pack's display face, size and treatment",
         "font-display text-display-3xl leading-tight font-bold tracking-tight text-fg bg-linear-to-b from-fg via-fg to-fg-muted bg-clip-text text-shadow-soft text-shadow-bg",
@@ -748,15 +728,5 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Head.frame",
         "a table or list's head row",
         "rounded-control bg-surface text-fg-muted",
-    ),
-    (
-        "DataRows.row",
-        "DataRows.row",
-        "@Layout.grid gap-md items-start @max-md/data-rows:grid-cols-[minmax(0,1fr)_auto] @max-md/data-rows:gap-sm",
-    ),
-    (
-        "DataRows.item",
-        "DataRows.item",
-        "p-md justify-start hover:bg-surface-hover",
     ),
 ];
