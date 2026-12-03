@@ -154,8 +154,14 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
   // fringe is short grass (og-cover copy.wgsl `cover_edge_scale`).
   var scaled = k.x * cover_edge_scale(0u, chance.y);
   if (fill.maps.z > 0.5) { scaled *= textureSampleLevel(grass_height_map, grass_map_sampler, uv, 0.0).r; }
-  // Blades of a clump share most of their height.
-  let tall = scaled * (1.0 - fill.shape.y * mix(hash_to_unit(pcg(seed ^ 0x68u)), clump.y, 0.6));
+  // Blades of a clump share most of their height; continuous multi-scale
+  // meadow height waves break up uniformity without leaving bare Voronoi rings.
+  let wave = 0.6 * wind_noise(rel / 6.5 + vec2<f32>(17.0, 31.0))
+    + 0.4 * wind_noise(rel / 2.2 + vec2<f32>(53.0, 11.0));
+  let swale = mix(0.76, 1.18, wave);
+  let rim = clamp(length(clump.zw) / max(fill.clump.x * 0.5, 1e-4), 0.0, 1.0);
+  let tuft_arch = mix(1.0, 1.08 - 0.22 * rim * rim, clamp(fill.clump.y, 0.0, 1.0));
+  let tall = scaled * swale * tuft_arch * (1.0 - fill.shape.y * mix(hash_to_unit(pcg(seed ^ 0x68u)), clump.y, 0.5));
   if (tall < 0.01) { return none; }
 
   var b: GrassBlade;
