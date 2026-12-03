@@ -171,7 +171,7 @@ export function IdleGenerators(props: IdleGeneratorsProps) {
                     <Button
                       variant={canBuy() ? "primary" : "neutral"}
                       size="sm"
-                      class="@Layout.content min-w-xxl py-1 px-2"
+                      class="@Layout.content min-w-xxl py-1 px-2 disabled:opacity-100 disabled:bg-none disabled:bg-surface-raised disabled:text-fg-muted"
                       disabled={!canBuy()}
                       label={g().cost ? t("idle.generators.buyFor", { name: g().name, cost: g().cost }) : t("idle.generators.buyNamed", { name: g().name })}
                       onPress={(e) => (props.onBuy ?? props.onChoose)?.(e, g().id)}

@@ -23,11 +23,11 @@ export interface RpgEnemyInfoProps {
 }
 
 function effectToneClass(tone: string): string {
-  if (tone === "harm") return "bg-danger-surface border-danger-border text-stage-danger";
-  if (tone === "boon") return "bg-success-surface border-success-border text-fx-uncommon";
-  if (tone === "weak") return "bg-gold-surface border-gold-border text-fx-gold";
-  if (tone === "strong") return "bg-info-surface border-info-border text-fx-rare";
-  return "bg-stage-surface border-stage-border text-stage-fg";
+  if (tone === "harm") return "bg-surface border-danger-border text-danger";
+  if (tone === "boon") return "bg-surface border-success-border text-success";
+  if (tone === "weak") return "bg-surface border-gold-border text-warn";
+  if (tone === "strong") return "bg-surface border-info-border text-info";
+  return "bg-surface border-border text-fg";
 }
 
 /**

@@ -1,6 +1,7 @@
-import { Icon, Show, Text, View, formatDuration, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { View, formatDuration, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import "./ability-slot.en.strings.ts";
 import { Button } from "../../controls/button";
+import { SlotFaceContent } from "./slot-base";
 
 export interface CooldownProps {
   class?: string;
@@ -19,8 +20,8 @@ export interface CooldownProps {
 /**
  * A scene cell a game lays in a strip: its icon, the share still to run
  * swept dark over it and the seconds over that, nudging when it comes
- * ready. It draws the Ability component's pack slots, so it takes the
- * theme's size, shape, art and sweep.
+ * ready. Shares SlotFaceContent so icon dimming and the centered cooldown
+ * badge stay consistent across every slot component.
  */
 export function Cooldown(props: CooldownProps) {
   const cooling = () => props.remaining > 0;
@@ -33,19 +34,18 @@ export function Cooldown(props: CooldownProps) {
       disabled={cooling()}
       data-ready={!cooling()}
     >
-      <View class={`absolute items-center justify-center ${packClass("Ability", "face")}`}>
-        <Icon class={`${packClass("Ability", "icon")} ${cooling() ? "opacity-soft" : ""}`} name={props.icon} />
-        <Show when={cooling()}>
-          <View class={`absolute inset-0 opacity-sweep pointer-events-none ${packClass("Ability", "sweep")}`} wipe={Math.min(Math.max((props.total ?? 1) > 0 ? props.remaining / (props.total ?? 1) : 1, 0), 1)} wipeCcw />
-        </Show>
+      <View class={`absolute items-center justify-center overflow-hidden ${packClass("Ability", "face")}`}>
+        <SlotFaceContent
+          glyph={props.icon}
+          iconClass={packClass("Ability", "icon")}
+          cooling={cooling()}
+          cooldownFraction={(props.total ?? 1) > 0 ? props.remaining / (props.total ?? 1) : 1}
+          cooldownText={cooling() ? (props.remaining < 10 ? formatNumber(props.remaining, { decimals: 1 }) : formatDuration(props.remaining)) : undefined}
+          sweepClass={packClass("Ability", "sweep")}
+          cooldownTextClass={packClass("Ability", "count")}
+          showCost={false}
+        />
       </View>
-      <Show when={cooling()}>
-        <View class="absolute inset-0 items-center justify-center pointer-events-none">
-          <Text class={`whitespace-nowrap text-shadow-soft font-bold tabular-nums ${packClass("Ability", "count")}`}>
-            {props.remaining < 10 ? formatNumber(props.remaining, { decimals: 1 }) : formatDuration(props.remaining)}
-          </Text>
-        </View>
-      </Show>
     </Button>
   );
 }

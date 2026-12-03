@@ -1,9 +1,25 @@
-import type { Texture } from "@origingame/engine";
-import { For, Icon, Scroll, Show, Text, type UiEvent, View, t, packClass } from "@origingame/engine/ui";
+import type { Texture, UiRect } from "@origingame/engine";
+import { For, Icon, Scroll, Show, Text, createSignal, type UiEvent, View, t, packClass } from "@origingame/engine/ui";
+import { TargetingArrow, type TargetingArrowTone } from "../../controls/targeting-arrow";
 import { HudPlate } from "../hud/hud-plate";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import { CardFace } from "./face";
 import "./card.en.strings.ts";
+
+export interface CardHandTargeting {
+  /** Card id currently aiming (defaults to `selected`). */
+  cardId?: string | undefined;
+  /** Optional origin `[x, y]` in `CardHand` CSS px. */
+  from?: readonly [number, number] | undefined;
+  /** Target point `[x, y]` in `CardHand` CSS px. */
+  to: readonly [number, number];
+  /** Target lock-on emphasis. */
+  locked?: boolean | undefined;
+  /** Semantic arrow tone (defaults from card type). */
+  tone?: TargetingArrowTone | undefined;
+  /** Optional floating target readout pill near the arrowhead. */
+  label?: string | undefined;
+}
 
 export interface CardHandProps {
   class?: string;
@@ -15,6 +31,8 @@ export interface CardHandProps {
   fan: number;
   /** What a screen reader calls the hand; empty is Hand. */
   label: string;
+  /** Optional game-controlled targeting arrow state (also shown live while dragging a playable card). */
+  targeting?: CardHandTargeting | undefined;
   /** The play event, with the row's key where it comes from a row. */
   onPlay?: (e: UiEvent, key?: string) => void;
   /** The select event, with the row's key where it comes from a row. */
@@ -25,6 +43,13 @@ export interface CardHandProps {
   onDragMove?: (e: UiEvent, key?: string) => void;
   /** Optional drag-to-play end callback (fires when dropped or cancelled). */
   onDragEnd?: (e: UiEvent, key?: string) => void;
+}
+
+function cardTone(type: string | undefined): TargetingArrowTone {
+  if (type === "attack") return "danger";
+  if (type === "power") return "gold";
+  if (type === "skill") return "accent";
+  return "accent";
 }
 
 /** Overlap class for non-first cards so large hands compress cleanly inside the viewport instead of clipping off-screen. */
@@ -39,16 +64,61 @@ function overlapClass(count: number): string {
  * The player's hand: Slay-the-Spire / Balatro parabolic fan with arc drop
  * (`at * at`), dynamic overlap compression on large hands, crisp raised
  * selection with an integrated top quick-play crest (no dangling web Play
- * button below the hand), and native drag/swipe-to-play hooks.
+ * button below the hand), and native drag/swipe-to-play with a curved
+ * `TargetingArrow`.
  */
 export function CardHand(props: CardHandProps) {
   const slot = useDockedHudSlot();
   const count = () => props.cards.length;
+  const rootRect = createSignal<UiRect | null>(null);
+  const dragCardId = createSignal<string | null>(null);
+  const dragFrom = createSignal<readonly [number, number] | null>(null);
+  const dragTo = createSignal<readonly [number, number] | null>(null);
+
+  const toLocal = (e: UiEvent): readonly [number, number] => {
+    const r = rootRect();
+    return r ? [e.x - r.x, e.y - r.y] : [e.x, e.y];
+  };
+
+  const activeArrow = () => {
+    if (props.targeting) {
+      const cardId = props.targeting.cardId ?? props.selected;
+      const card = props.cards.find((c) => c.id === cardId);
+      const r = rootRect();
+      const from: readonly [number, number] =
+        props.targeting.from ??
+        (r ? [r.width * 0.5, Math.max(r.height - 64, 48)] : [160, 168]);
+      return {
+        from,
+        to: props.targeting.to,
+        locked: props.targeting.locked,
+        tone: props.targeting.tone ?? cardTone(card?.type),
+        label: props.targeting.label,
+      };
+    }
+    const id = dragCardId();
+    const from = dragFrom();
+    const to = dragTo();
+    if (!id || !from || !to) return null;
+    const card = props.cards.find((c) => c.id === id);
+    if (!card || !card.playable) return null;
+    return {
+      from,
+      to,
+      locked: false,
+      tone: cardTone(card.type),
+      label: card.name,
+    };
+  };
+
   return (
     <View
-      class={`@container/hand-body group/hand @Layout.fill w-full max-w-full ${packClass("CardHand", "frame")} justify-center p-0 gap-0 ${props.class ?? ""}`}
+      class={`relative @container/hand-body group/hand @Layout.fill w-full max-w-full ${packClass("CardHand", "frame")} justify-center p-0 gap-0 ${props.class ?? ""}`}
       label={props.label || t("card.hand.name")}
       data-compact={slot?.().compact}
+      onLayout={(e) => {
+        if (e.bounds) rootRect.set(e.bounds);
+      }}
     >
       <Show
         when={count()}
@@ -112,11 +182,27 @@ export function CardHand(props: CardHandProps) {
                       if (c().playable && e.key === "up") props.onPlay?.(e, c().id);
                     }}
                     onDragStart={(e) => {
+                      if (c().playable) {
+                        const pt = toLocal(e);
+                        dragCardId.set(c().id);
+                        dragFrom.set(pt);
+                        dragTo.set(pt);
+                      }
                       props.onSelect?.(e, c().id);
                       props.onDragStart?.(e, c().id);
                     }}
-                    onDragMove={(e) => props.onDragMove?.(e, c().id)}
+                    onDragMove={(e) => {
+                      if (dragCardId() === c().id) {
+                        dragTo.set(toLocal(e));
+                      }
+                      props.onDragMove?.(e, c().id);
+                    }}
                     onDragEnd={(e) => {
+                      if (dragCardId() === c().id) {
+                        dragCardId.set(null);
+                        dragFrom.set(null);
+                        dragTo.set(null);
+                      }
                       props.onDragEnd?.(e, c().id);
                       if (c().playable && e.value !== "") props.onPlay?.(e, c().id);
                     }}
@@ -156,12 +242,23 @@ export function CardHand(props: CardHandProps) {
           </For>
         </Scroll>
       </Show>
+      <Show when={activeArrow() !== null}>
+        <TargetingArrow
+          class="absolute inset-0 z-40"
+          from={activeArrow()!.from}
+          to={activeArrow()!.to}
+          tone={activeArrow()!.tone}
+          locked={activeArrow()!.locked}
+          label={activeArrow()!.label}
+        />
+      </Show>
     </View>
   );
 }
 
 export const fixtures: Record<string, Partial<CardHandProps>> = {
   default: {"label":"","selected":"strike","fan":6,"cards":[{"id":"strike","name":"Ember Strike","cost":"1","icon":"fire","art":0,"type":"attack","typeLabel":"Attack","rarity":"common","text":"Deal 6 damage. Apply 1 Burn.","playable":true,"at":-1},{"id":"guard","name":"Iron Guard","cost":"1","icon":"shield","art":0,"type":"skill","typeLabel":"Skill","rarity":"common","text":"Gain 5 Block.","playable":true,"at":-0.33},{"id":"surge","name":"Arcane Surge","cost":"3","icon":"bolt","art":0,"type":"power","typeLabel":"Power","rarity":"rare","text":"Draw 2 cards each turn.","playable":false,"reason":"No energy","at":0.33},{"id":"wound","name":"Wound","cost":"","icon":"skull","art":0,"type":"status","typeLabel":"Status","rarity":"common","text":"Unplayable.","playable":false,"at":1}]},
+  targeting: {"label":"","selected":"strike","fan":6,"targeting":{"cardId":"strike","from":[168,148],"to":[420,36],"locked":true,"tone":"danger","label":"6 DMG"},"cards":[{"id":"strike","name":"Ember Strike","cost":"1","icon":"fire","art":0,"type":"attack","typeLabel":"Attack","rarity":"common","text":"Deal 6 damage. Apply 1 Burn.","playable":true,"at":-1},{"id":"guard","name":"Iron Guard","cost":"1","icon":"shield","art":0,"type":"skill","typeLabel":"Skill","rarity":"common","text":"Gain 5 Block.","playable":true,"at":-0.33},{"id":"surge","name":"Arcane Surge","cost":"3","icon":"bolt","art":0,"type":"power","typeLabel":"Power","rarity":"rare","text":"Draw 2 cards each turn.","playable":false,"reason":"No energy","at":0.33},{"id":"wound","name":"Wound","cost":"","icon":"skull","art":0,"type":"status","typeLabel":"Status","rarity":"common","text":"Unplayable.","playable":false,"at":1}]},
   empty: {"label":"","selected":"","fan":6,"cards":[]},
   single: {"label":"","selected":"","fan":0,"cards":[{"id":"strike","name":"Ember Strike","cost":"1","icon":"fire","art":0,"type":"attack","typeLabel":"Attack","rarity":"common","text":"Deal 6 damage.","playable":true,"at":0}]},
   disabled: {"label":"","selected":"surge","fan":0,"cards":[{"id":"strike","name":"Ember Strike","cost":"1","icon":"fire","art":0,"type":"attack","typeLabel":"Attack","rarity":"common","text":"Deal 6 damage.","playable":false,"at":-1},{"id":"surge","name":"Arcane Surge","cost":"3","icon":"bolt","art":0,"type":"power","typeLabel":"Power","rarity":"rare","text":"Draw 2 cards each turn.","playable":false,"at":1}]},

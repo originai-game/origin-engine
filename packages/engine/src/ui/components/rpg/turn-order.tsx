@@ -73,7 +73,7 @@ export function RpgTurnOrder(props: RpgTurnOrderProps) {
                     <Show
                       when={u().portrait !== 0}
                       fallback={
-                        <View class={`size-full flex items-center justify-center ${u().side === "enemy" ? "bg-danger-surface text-foe-ink" : u().side === "ally" ? "bg-accent-surface text-ally-ink" : "bg-stage-surface text-stage-fg"}`}>
+                        <View class={`size-full rounded-full flex items-center justify-center ${u().acting ? "bg-transparent text-accent-fg" : u().side === "enemy" ? "bg-surface text-foe-ink" : u().side === "ally" ? "bg-surface text-ally-ink" : "bg-surface text-fg"}`}>
                           <Icon class="size-icon-lg" name={fallbackIcon(u().side, u().icon)} />
                         </View>
                       }

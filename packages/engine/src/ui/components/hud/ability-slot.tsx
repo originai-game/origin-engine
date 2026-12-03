@@ -1,7 +1,8 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Image, Show, Text, View, formatDuration, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Show, Text, View, formatDuration, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import "./ability-slot.en.strings.ts";
 import { Button } from "../../controls/button";
+import { SlotFaceContent } from "./slot-base";
 
 export interface AbilitySlotProps {
   class?: string;
@@ -82,79 +83,36 @@ export function AbilitySlot(props: AbilitySlotProps) {
           </View>
         </Show>
         <View class={`absolute items-center justify-center overflow-hidden ${packClass("Ability", "face")} ${ult() ? packClass("Ability", "face", "ultimate") : ""}`}>
-          <Show
-            when={(props.image ?? 0) > 0 && !props.locked}
-            fallback={
-              <Icon
-                class={`${packClass("Ability", "icon")} ${off() || props.unaffordable || props.outOfRange ? `opacity-dim ${packClass("Ability", "icon", "disabled")}` : cooling() ? "opacity-soft" : ""}`}
-                name={props.locked ? "lock" : props.icon}
-              />
-            }
-          >
-            <Image
-              class={`absolute inset-0 size-full object-cover ${off() || props.unaffordable || props.outOfRange ? "opacity-dim" : cooling() ? "opacity-soft" : ""}`}
-              src={props.image ?? 0}
-            />
-          </Show>
-          <Show when={props.unaffordable || props.outOfRange}>
-            <View class={`absolute inset-0 pointer-events-none bg-danger-surface border-hairline border-danger-border ${packClass("Ability", "tint")}`} />
-          </Show>
-          <Show when={cooling()}>
-            <View
-              class={`absolute inset-0 opacity-sweep pointer-events-none ${packClass("Ability", "sweep")} ${ult() ? packClass("Ability", "sweep", "ultimate") : ""}`}
-              wipe={Math.min(Math.max((props.cooldownMax ?? 1) > 0 ? props.cooldown / (props.cooldownMax ?? 1) : 1, 0), 1)}
-              wipeCcw
-            />
-          </Show>
-          <Show when={props.disabled && !props.locked}>
-            <View class="absolute inset-0 items-center justify-center pointer-events-none">
-              <View class={`@Layout.content ${packClass("Ability", "slash")}`} />
-            </View>
-          </Show>
-          {/* Charge pips tucked cleanly inside the slot's top-end corner */}
-          <Show when={props.maxCharges > 1 && !props.locked}>
-            <View class="absolute top-xxs end-xxs flex-row items-center gap-0.5 px-1 py-0.5 rounded-control bg-stage/90 pointer-events-none">
-              <Show
-                when={props.maxCharges <= 4}
-                fallback={
-                  <Text class={`text-2xs font-bold tabular-nums leading-flat whitespace-nowrap ${packClass("Ability", "chip", "charges")} text-stage-fg`}>
-                    {formatNumber(props.charges)}
-                  </Text>
-                }
-              >
-                <For each={Array.from({ length: props.maxCharges }, (_, i) => i)} key={(i) => i}>
-                  {(i) => <View class={`size-dot-xs rounded-full ${i() < props.charges ? "bg-fx-gold" : "bg-stage-border"}`} />}
-                </For>
-              </Show>
-            </View>
-          </Show>
+          <SlotFaceContent
+            image={props.locked ? 0 : (props.image ?? 0)}
+            glyph={props.locked ? "lock" : props.icon}
+            iconClass={`${packClass("Ability", "icon")} ${off() || props.unaffordable || props.outOfRange ? packClass("Ability", "icon", "disabled") : ""}`}
+            cooling={cooling()}
+            cooldownFraction={(props.cooldownMax ?? 1) > 0 ? props.cooldown / (props.cooldownMax ?? 1) : 1}
+            cooldownText={cooling() ? (props.cooldown < 10 ? formatNumber(props.cooldown, { decimals: 1 }) : formatDuration(props.cooldown)) : undefined}
+            sweepClass={`${packClass("Ability", "sweep")} ${ult() ? packClass("Ability", "sweep", "ultimate") : ""}`}
+            cooldownTextClass={packClass("Ability", "count")}
+            dimmed={off() || props.unaffordable || props.outOfRange}
+            dangerWash={props.unaffordable || props.outOfRange}
+            dangerWashClass={packClass("Ability", "tint")}
+            slash={props.disabled && !props.locked}
+            slashClass={packClass("Ability", "slash")}
+            cost={props.cost}
+            unaffordable={props.unaffordable}
+            showCost={(Boolean(props.cost) || props.unaffordable === true) && !cooling() && !props.locked && !ult()}
+            costChipClass={props.unaffordable ? packClass("Ability", "chip", "short") : packClass("Ability", "chip", "cost")}
+            charges={props.charges}
+            chargesMax={!props.locked && props.maxCharges > 1 ? props.maxCharges : 0}
+            countText={props.count > 0 ? formatNumber(props.count) : undefined}
+            countClass={packClass("Ability", "chip", "count")}
+          />
         </View>
-        <Show when={cooling()}>
-          <View class="absolute inset-0 items-center justify-center pointer-events-none">
-            <Text class={`whitespace-nowrap text-shadow-soft font-bold tabular-nums ${packClass("Ability", "count")}`}>
-              {props.cooldown < 10 ? formatNumber(props.cooldown, { decimals: 1 }) : formatDuration(props.cooldown)}
-            </Text>
-          </View>
-        </Show>
         <Show when={ult() && !cooling() && !off()}>
           <View class="absolute inset-x-0 -bottom-sm flex-row justify-center pointer-events-none">
             <Show when={!full()} fallback={<Text class={`whitespace-nowrap ${packClass("Ability", "chip", "ready")}`}>{t("component.ability-slot.ready")}</Text>}>
               <Text class={`whitespace-nowrap ${packClass("Ability", "chip", "ult")}`}>{`${formatNumber(charge() * 100, { decimals: 0 })}%`}</Text>
             </Show>
           </View>
-        </Show>
-        <Show when={(props.cost || props.unaffordable) && !cooling() && !props.locked && !ult()}>
-          <View class={`absolute bottom-xxs start-xxs flex-row items-center gap-0.5 px-1 rounded-control pointer-events-none ${props.unaffordable ? `${packClass("Ability", "chip", "short")} bg-danger-hi text-danger-fill-fg` : `${packClass("Ability", "chip", "cost")} bg-stage/90 text-stage-fg`}`}>
-            <Show when={props.unaffordable && !props.cost}>
-              <Icon class="size-icon-xxs" name="drop" />
-            </Show>
-            <Show when={props.cost}>
-              <Text class="text-2xs font-bold tabular-nums leading-flat whitespace-nowrap">{props.cost}</Text>
-            </Show>
-          </View>
-        </Show>
-        <Show when={props.count > 0}>
-          <Text class={`absolute end-xxs bottom-xxs px-1 rounded-control bg-stage text-stage-fg text-2xs font-bold tabular-nums leading-flat pointer-events-none ${packClass("Ability", "chip", "count")}`}>{formatNumber(props.count)}</Text>
         </Show>
       </Button>
       <Show when={props.maxLevel > 0}>

@@ -1,6 +1,7 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { For, Icon, Image, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
+import { For, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
+import { SlotFaceContent } from "../hud/slot-base";
 import "./shooter.en.strings.ts";
 
 export interface AbilitySlotData {
@@ -73,29 +74,22 @@ export function ShooterAbilities(props: ShooterAbilitiesProps) {
                     <View class={`absolute inset-0 ${packClass("Ability", "ring", "fill")}`} wipe={charge()} />
                   </View>
                 </Show>
-                <View class={`absolute ${packClass("Ability", "face")} ${ult() ? packClass("Ability", "face", "ultimate") : ""}`}>
-                  <Show when={s().icon} fallback={
-                    <View class="size-full flex-row items-center justify-center">
-                      <Show when={s().glyph}>
-                        <Icon class={`size-1/2 ${packClass("ShooterAbilities", "icon")}`} name={s().glyph} />
-                      </Show>
-                    </View>
-                  }>
-                    <Image class="size-full" src={s().icon ?? 0} />
-                  </Show>
-                  <Show when={cooling()}>
-                    <View
-                      class={`absolute inset-0 opacity-sweep pointer-events-none ${packClass("Ability", "sweep")} ${ult() ? packClass("Ability", "sweep", "ultimate") : ""}`}
-                      wipe={Math.min(s().cooldown ?? 0, 1)}
-                      wipeCcw
-                    />
-                  </Show>
+                <View class={`absolute overflow-hidden ${packClass("Ability", "face")} ${ult() ? packClass("Ability", "face", "ultimate") : ""}`}>
+                  <SlotFaceContent
+                    image={s().icon ?? 0}
+                    glyph={s().glyph}
+                    iconClass={`size-1/2 ${packClass("ShooterAbilities", "icon")}`}
+                    cooling={cooling()}
+                    cooldownFraction={s().cooldown ?? 0}
+                    cooldownText={s().time}
+                    sweepClass={`${packClass("Ability", "sweep")} ${ult() ? packClass("Ability", "sweep", "ultimate") : ""}`}
+                    cooldownTextClass={packClass("Ability", "count")}
+                    dimmed={s().disabled}
+                    showCost={false}
+                    countText={(s().count ?? 0) > 0 ? t("shooter.abilities.count", { count: formatNumber(s().count ?? 0) }) : undefined}
+                    countClass={packClass("Ability", "chip", "charges")}
+                  />
                 </View>
-                <Show when={cooling() && (s().time ?? "") != ""}>
-                  <View class="absolute inset-0 flex-row items-center justify-center pointer-events-none">
-                    <Text class={`whitespace-nowrap text-shadow-soft font-bold tabular-nums ${packClass("Ability", "count")}`}>{s().time}</Text>
-                  </View>
-                </Show>
                 <Show when={ult() && !cooling()}>
                   <View class="absolute inset-x-0 -bottom-sm flex-row justify-center pointer-events-none">
                     <Show when={charge() < 1} fallback={
@@ -106,11 +100,6 @@ export function ShooterAbilities(props: ShooterAbilitiesProps) {
                       </Text>
                     </Show>
                   </View>
-                </Show>
-                <Show when={(s().count ?? 0) > 0}>
-                  <Text class={`absolute -top-xs -end-xs max-w-ability whitespace-nowrap truncate ${packClass("Ability", "chip", "charges")}`}>
-                    {t("shooter.abilities.count", { count: formatNumber(s().count ?? 0) })}
-                  </Text>
                 </Show>
               </View>
               <Show when={(s().key ?? "") != ""}>

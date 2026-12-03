@@ -81,13 +81,14 @@ export function ArenaRoster(props: ArenaRosterProps) {
         <EmptyState icon="person" title={t("arena.roster.empty")} />
       }>
         <Scroll class={packClass("ArenaRoster", "list")}>
-          <View class={`@Layout.grid grid-cols-fill-card gap-1.5 p-0.5 pb-4 group-data-compact/roster:grid-cols-fill-card group-data-compact/roster:gap-1 ${packClass("List", "cascade")}`} role="listbox" label={t("arena.roster.characters")}>
+          <View class="@Layout.grid grid-cols-fill-card gap-1.5 p-0.5 pb-4 group-data-compact/roster:grid-cols-fill-card group-data-compact/roster:gap-1" role="listbox" label={t("arena.roster.characters")}>
             <For each={characters()} key={(c) => c.id}>
               {(c) => {
                 const isDisabled = () => Boolean(c().locked || (c().takenBy ?? "") != "");
+                const slotPlayers = () => (players() ?? []).filter((p) => p.at == c().id);
                 return (
                 <View
-                  class={`flex-col gap-y-1 p-1.5 ${packClass("ArenaRoster", "card")} ${c().id == props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")} ${isDisabled() ? packClass("ArenaRoster", "card", "disabled") : packClass("ArenaRoster", "card", "open")}`}
+                  class={`flex-col gap-y-1 p-1.5 min-w-0 overflow-hidden ${packClass("ArenaRoster", "card")} ${c().id == props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${isDisabled() ? packClass("ArenaRoster", "card", "disabled") : packClass("ArenaRoster", "card", "open")}`}
                   role="option"
                   label={c().name}
                   description={c().locked ? t("arena.roster.locked") : ((c().takenBy ?? "") != "" ? t("arena.roster.taken", { name: c().takenBy }) : (c().roleLabel ?? ""))}
@@ -95,6 +96,25 @@ export function ArenaRoster(props: ArenaRosterProps) {
                   disabled={isDisabled()}
                   onPress={(e) => props.onChoose?.(e, c().id)}
                 >
+                  <Show when={slotPlayers().length > 0}>
+                    <View class="flex-row flex-wrap items-center justify-center gap-0.5 w-full">
+                      <For each={slotPlayers()} key={(p) => p.id}>
+                        {(p) => (
+                          <Badge
+                            tone={p().ready ? "success" : "neutral"}
+                            variant="solid"
+                            class="gap-x-0.5"
+                            label={p().ready ? t("arena.roster.slotReady", { slot: p().slot ?? 0 }) : t("arena.roster.slotName", { slot: p().slot ?? 0 })}
+                          >
+                            <Text class={packClass("ArenaRoster", "slot")}>{t("arena.roster.slot", { slot: p().slot ?? 0 })}</Text>
+                            <Show when={p().ready}>
+                              <Icon class="size-icon-xs" name="check" />
+                            </Show>
+                          </Badge>
+                        )}
+                      </For>
+                    </View>
+                  </Show>
                   <View class="relative w-full h-control-sm overflow-hidden group-data-compact/roster:h-sm">
                     <Show when={(c().portrait ?? 0) != 0} fallback={
                       <View class="size-full flex-row items-center justify-center">
@@ -103,30 +123,13 @@ export function ArenaRoster(props: ArenaRosterProps) {
                     }>
                       <Image class={`size-full object-cover ${isDisabled() ? packClass("ArenaRoster", "image", "disabled") : ""}`} src={c().portrait ?? 0} />
                     </Show>
-                    <Show when={(players() ?? []).some((p) => p.at == c().id)}>
-                      <View class="absolute start-xs end-xs top-xs flex-row flex-wrap gap-x-0.5 gap-y-0.5">
-                        <For each={(players() ?? []).filter((p) => p.at == c().id)} key={(p) => p.id}>
-                          {(p) => (
-                            <Badge
-                              tone={p().ready ? "success" : "neutral"}
-                              variant="solid"
-                              class="gap-x-0.5"
-                              label={p().ready ? t("arena.roster.slotReady", { slot: p().slot ?? 0 }) : t("arena.roster.slotName", { slot: p().slot ?? 0 })}
-                            >
-                              <Text class={packClass("ArenaRoster", "slot")}>{t("arena.roster.slot", { slot: p().slot ?? 0 })}</Text>
-                              <Show when={p().ready}>
-                                <Icon class="size-icon-xs" name="check" />
-                              </Show>
-                            </Badge>
-                          )}
-                        </For>
-                      </View>
-                    </Show>
                   </View>
-                  <Text class={`px-1 text-center ${packClass("ArenaRoster", "name")}`}>{c().name}</Text>
+                  <Text class={`w-full min-w-0 max-w-full px-1 text-center whitespace-nowrap truncate ${packClass("ArenaRoster", "name")}`}>{c().name}</Text>
                   <Show when={isDisabled()}>
-                    <Badge tone="neutral" variant="soft" class="self-center max-w-full">
-                      {c().locked ? t("arena.roster.locked") : t("arena.roster.taken", { name: c().takenBy })}
+                    <Badge tone="neutral" variant="soft" class="self-center max-w-full overflow-hidden">
+                      <Text class="min-w-0 max-w-full whitespace-nowrap truncate">
+                        {c().locked ? t("arena.roster.locked") : t("arena.roster.taken", { name: c().takenBy })}
+                      </Text>
                     </Badge>
                   </Show>
                 </View>
@@ -138,8 +141,8 @@ export function ArenaRoster(props: ArenaRosterProps) {
         <Show when={(props.selected ?? "") != "" && chosen()}>
           <View class={`@Layout.content flex-row flex-wrap items-center gap-x-2 gap-y-0.5 py-2 px-3 ${packClass("Well", "frame")} group-data-compact/roster:gap-y-1 group-data-compact/roster:py-1`} role="status">
             <Badge tone="accent" variant="solid">{t("arena.roster.chosen")}</Badge>
-            <Text class={`@Layout.text ${packClass("ArenaRoster", "chosen")}`}>{chosen()?.name}</Text>
-            <Text class={`@Layout.text max-w-full ${packClass("ArenaRoster", "role")}`}>{chosen()?.roleLabel}</Text>
+            <Text class={`@Layout.text min-w-0 max-w-full whitespace-nowrap truncate ${packClass("ArenaRoster", "chosen")}`}>{chosen()?.name}</Text>
+            <Text class={`@Layout.text min-w-0 max-w-full whitespace-nowrap truncate ${packClass("ArenaRoster", "role")}`}>{chosen()?.roleLabel}</Text>
           </View>
         </Show>
       </Show>

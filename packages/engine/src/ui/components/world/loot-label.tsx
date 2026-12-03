@@ -61,17 +61,24 @@ function defaultLootIcon(rarity: string): string {
 }
 
 function pillarOuterClass(rarity: string): string {
-  if (rarity === "mythic") return "w-lg h-3xl bg-gradient-to-b from-fx-mythic/55 via-fx-mythic/20 to-transparent";
-  if (rarity === "legendary") return "w-lg h-3xl bg-gradient-to-b from-fx-legendary/55 via-fx-legendary/20 to-transparent";
-  if (rarity === "epic") return "w-md h-xxl bg-gradient-to-b from-fx-epic/45 via-fx-epic/15 to-transparent";
-  return "w-sm h-xl bg-gradient-to-b from-fx-rare/35 via-fx-rare/10 to-transparent";
+  if (rarity === "mythic") return "w-sm h-3xl bg-gradient-to-t from-fx-mythic/55 via-fx-mythic/18 to-transparent";
+  if (rarity === "legendary") return "w-sm h-3xl bg-gradient-to-t from-fx-legendary/55 via-fx-legendary/18 to-transparent";
+  if (rarity === "epic") return "w-xs h-xxl bg-gradient-to-t from-fx-epic/45 via-fx-epic/15 to-transparent";
+  return "w-2 h-xl bg-gradient-to-t from-fx-rare/40 via-fx-rare/12 to-transparent";
 }
 
 function pillarCoreClass(rarity: string): string {
-  if (rarity === "mythic") return "bg-gradient-to-b from-fx-spark via-fx-mythic to-transparent";
-  if (rarity === "legendary") return "bg-gradient-to-b from-fx-spark via-fx-legendary to-transparent";
-  if (rarity === "epic") return "bg-gradient-to-b from-fx-spark via-fx-epic to-transparent";
-  return "bg-gradient-to-b from-fx-spark via-fx-rare to-transparent";
+  if (rarity === "mythic") return "bg-gradient-to-t from-fx-spark via-fx-mythic/85 to-transparent";
+  if (rarity === "legendary") return "bg-gradient-to-t from-fx-spark via-fx-legendary/85 to-transparent";
+  if (rarity === "epic") return "bg-gradient-to-t from-fx-spark via-fx-epic/80 to-transparent";
+  return "bg-gradient-to-t from-fx-spark via-fx-rare/75 to-transparent";
+}
+
+function groundRingClass(rarity: string): string {
+  if (rarity === "mythic") return "w-xl h-xs border-fx-mythic/80 bg-fx-mythic/25 shadow-glow-sm shadow-mythic";
+  if (rarity === "legendary") return "w-xl h-xs border-fx-legendary/80 bg-fx-legendary/25 shadow-glow-sm shadow-gold";
+  if (rarity === "epic") return "w-lg h-dot-lg border-fx-epic/75 bg-fx-epic/20 shadow-glow-sm shadow-xp";
+  return "w-md h-dot border-fx-rare/70 bg-fx-rare/18";
 }
 
 function crestDotClass(rarity: string): string {
@@ -146,15 +153,15 @@ export function LootLabel(props: LootLabelProps) {
           </Show>
         </Show>
       </Button>
-      {/* Lush vertical glowing light pillar + collar diamond + ground flare */}
+      {/* Tapered vertical light pillar radiating upward from a glowing ground ring */}
       <Show when={hasPillar()}>
         <View class="relative flex-col items-center pointer-events-none">
-          <View class={`-mt-xxs size-dot rotate-45 ${crestDotClass(rarity())}`} />
-          <View class={`relative flex-col items-center justify-end ${pillarOuterClass(rarity())} rounded-b-capsule ${packClass("LootLabel", "beam")}`}>
-            <View class={`w-indicator h-full ${pillarCoreClass(rarity())} rounded-capsule`} />
-            <Show when={isHighTier()}>
-              <View class={`absolute bottom-0 w-lg h-dot-xs rounded-full opacity-soft ${crestDotClass(rarity())}`} />
-            </Show>
+          <View class={`-mt-xxs size-dot-xs rotate-45 ${crestDotClass(rarity())}`} />
+          <View class={`relative flex-col items-center justify-end ${packClass("LootLabel", "beam")} bg-none bg-transparent shadow-none opacity-100 ${pillarOuterClass(rarity())}`}>
+            <View class={`w-line-thick h-full ${pillarCoreClass(rarity())}`} />
+          </View>
+          <View class={`relative -mt-xxs flex items-center justify-center rounded-full border-hairline ${groundRingClass(rarity())}`}>
+            <View class="w-1/2 h-dot-xs rounded-full bg-fx-spark/90" />
           </View>
         </View>
       </Show>

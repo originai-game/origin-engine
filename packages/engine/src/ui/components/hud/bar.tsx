@@ -83,7 +83,7 @@ export function HudBar(props: HudBarProps) {
       <Show when={shieldShare() > 0}>
         <View
           class={`absolute top-0 h-full border-y-regular border-ally ${packClass("Bar", "shield")}`}
-          style={{ left: `${shieldStart() * 100}%`, width: `${shieldShare() * 100}%` }}
+          style={{ start: `${shieldStart() * 100}%`, width: `${shieldShare() * 100}%` }}
         />
       </Show>
       <For each={Array.from({ length: Math.max(Math.ceil(cells()) - 1, 0) }, (_, i) => i)}>

@@ -63,26 +63,12 @@ export function QtePrompt(props: QtePromptProps) {
       data-state-success={state() === "success"}
       data-state-failed={state() === "failure" || state() === "expired"}
     >
-      <Text class={`px-3 py-0.5 rounded-capsule bg-stage/80 text-center text-shadow-soft font-bold tracking-md max-w-full ${packClass("QtePrompt", "label")} text-stage-fg`}>
+      <Text class={`px-3 py-0.5 rounded-capsule bg-surface/95 border-hairline border-border shadow-plate text-center font-bold tracking-md max-w-full ${packClass("QtePrompt", "label")}`}>
         {promptLabel()}
       </Text>
       {/* Collapsing radial timing ring centered directly on the interactive keycap */}
-      <View
-        class={`relative flex items-center justify-center size-ultimate rounded-full bg-stage/85 border-regular ${ringBorder()} ${active() ? "cursor-pointer" : "opacity-muted"} focus-visible:@Focus.ring`}
-        role="button"
-        tabIndex={active() ? 0 : undefined}
-        label={promptLabel()}
-        disabled={!active()}
-        hold={hold() ? Math.max(props.holdMs ?? 600, 1) / 1000 : undefined}
-        onHold={hold() ? (e: UiEvent) => holdFill.set(e.value === "0" ? 0 : Math.min(Number(e.value), 1)) : undefined}
-        onPress={(e) => {
-          if (!active()) return;
-          holdFill.set(0);
-          props.onRespond?.(e);
-        }}
-        onAction={action() !== "" && !hold() ? { [action()]: (e) => { if (active()) props.onRespond?.(e); } } : undefined}
-      >
-        {/* Contracting timing halo reflecting remaining window */}
+      <View class="relative flex items-center justify-center size-ultimate">
+        {/* Contracting timing halo & analytic radial-wipe border ring (siblings of button so progressbar stays exposed in semantic tree) */}
         <Show when={active()}>
           <View
             class="absolute inset-0 rounded-full pointer-events-none border-thick border-fx-gold/75"
@@ -93,36 +79,54 @@ export function QtePrompt(props: QtePromptProps) {
             valueNow={remaining() * 100}
             style={{ transform: `scale(${1 + remaining() * 0.42})`, opacity: 0.35 + (1 - remaining()) * 0.65 }}
           />
-          <View class={`absolute inset-0 rounded-full pointer-events-none ${packClass("Qte", "key-track")}`} />
+        </Show>
+        <View
+          class={`relative flex items-center justify-center size-full rounded-full bg-surface/95 border-regular ${ringBorder()} ${active() ? "cursor-pointer" : "opacity-muted"} focus-visible:@Focus.ring`}
+          role="button"
+          tabIndex={active() ? 0 : undefined}
+          label={promptLabel()}
+          disabled={!active()}
+          hold={hold() ? Math.max(props.holdMs ?? 600, 1) / 1000 : undefined}
+          onHold={hold() ? (e: UiEvent) => holdFill.set(e.value === "0" ? 0 : Math.min(Number(e.value), 1)) : undefined}
+          onPress={(e) => {
+            if (!active()) return;
+            holdFill.set(0);
+            props.onRespond?.(e);
+          }}
+          onAction={action() !== "" && !hold() ? { [action()]: (e) => { if (active()) props.onRespond?.(e); } } : undefined}
+        >
+          {/* Hold fill arc */}
+          <Show when={hold() && holdFill() > 0}>
+            <View
+              class="absolute inset-xs rounded-full pointer-events-none bg-accent/45"
+              wipe={holdFill()}
+            />
+          </Show>
+          {/* Tactile center keycap */}
+          <View class={`relative flex items-center justify-center min-w-lg h-lg px-2.5 rounded-card shadow-key ${packClass("Qte", "key")} ${packClass("Qte", "key", keyVariant())}`}>
+            <Show
+              when={(props.keyLabel ?? "") !== ""}
+              fallback={
+                <Show when={action() !== ""} fallback={<Text class={`text-center font-bold whitespace-nowrap ${packClass("QtePrompt", "key")}`}>{t("hud.qte-prompt.press")}</Text>}>
+                  <Text class={`${packClass("QtePrompt", "key-glyph")} whitespace-nowrap`} glyph={action()} />
+                </Show>
+              }
+            >
+              <Text class={`text-center font-bold whitespace-nowrap ${packClass("QtePrompt", "key")}`}>{props.keyLabel}</Text>
+            </Show>
+          </View>
+        </View>
+        <Show when={active()}>
+          <View class={`absolute inset-0 pointer-events-none ${packClass("Qte", "key-track")} nine-none bg-transparent rounded-full border-thick border-border/35`} />
           <View
-            class={`absolute inset-0 rounded-full pointer-events-none ${packClass("Qte", "key-fill")}`}
+            class={`absolute inset-0 pointer-events-none ${packClass("Qte", "key-fill")} nine-none bg-transparent rounded-full border-thick ${props.urgent ? "border-foe" : "border-hud-accent"}`}
             wipe={remaining()}
           />
         </Show>
-        {/* Hold fill arc */}
-        <Show when={hold() && holdFill() > 0}>
-          <View
-            class="absolute inset-xs rounded-full pointer-events-none bg-accent/45"
-            wipe={holdFill()}
-          />
-        </Show>
-        {/* Tactile center keycap */}
-        <View class={`relative flex items-center justify-center min-w-lg h-lg px-2.5 rounded-card ${packClass("Qte", "key")} ${packClass("Qte", "key", keyVariant())} bg-stage-surface border-regular border-stage-border shadow-key`}>
-          <Show
-            when={(props.keyLabel ?? "") !== ""}
-            fallback={
-              <Show when={action() !== ""} fallback={<Text class={`text-center font-bold whitespace-nowrap ${packClass("QtePrompt", "key")} text-stage-fg`}>{t("hud.qte-prompt.press")}</Text>}>
-                <Text class={`${packClass("QtePrompt", "key-glyph")} text-stage-fg whitespace-nowrap`} glyph={action()} />
-              </Show>
-            }
-          >
-            <Text class={`text-center font-bold whitespace-nowrap text-shadow-lift ${packClass("QtePrompt", "key")} text-stage-fg`}>{props.keyLabel}</Text>
-          </Show>
-        </View>
       </View>
       {/* Mode cue pill (HOLD / MASH) or resolved verdict */}
       <Show when={active() && (hold() || mash())}>
-        <Text class={`px-2 py-0.5 rounded-capsule bg-stage/85 text-xs font-bold uppercase tracking-label text-shadow-lift ${packClass("QtePrompt", "mode")} text-fx-gold`}>
+        <Text class={`px-2.5 py-0.5 rounded-capsule bg-surface/95 border-hairline border-border shadow-plate text-xs font-bold uppercase tracking-label text-accent-ink ${packClass("QtePrompt", "mode")}`}>
           {hold() ? t("hud.qte-prompt.hold") : t("hud.qte-prompt.mash")}
         </Text>
       </Show>
@@ -130,7 +134,7 @@ export function QtePrompt(props: QtePromptProps) {
         <Progress size="sm" class="w-4xl max-w-full" value={Math.min(Math.max(props.progress ?? 0, 0), 1) * 100} label={t("hud.qte-prompt.progress")} />
       </Show>
       <Show when={state() !== "active" || props.disabled}>
-        <Text class={`px-2.5 py-0.5 rounded-capsule bg-stage/85 text-center font-bold uppercase tracking-label text-shadow-lift ${packClass("QtePrompt", "result")} ${stateInk()} text-stage-fg`} role="status">
+        <Text class={`px-2.5 py-0.5 rounded-capsule bg-surface/95 border-hairline border-border shadow-plate text-center font-bold uppercase tracking-label text-fg ${packClass("QtePrompt", "result")} ${stateInk()}`} role="status">
           {state() === "success" ? t("hud.qte-prompt.success") : state() === "failure" ? t("hud.qte-prompt.failure") : state() === "expired" ? t("hud.qte-prompt.expired") : state() === "waiting" ? t("hud.qte-prompt.waiting") : t("hud.qte-prompt.disabled")}
         </Text>
       </Show>

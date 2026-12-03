@@ -66,21 +66,31 @@ export interface BossBarProps {
   loading?: boolean;
 }
 
-function weaknessToneClass(w: BossBarWeakness): string {
+function weaknessFrameClass(w: BossBarWeakness): string {
   const key = (w.tone || w.glyph || w.id).toLowerCase();
-  if (key.includes("fire") || key.includes("flame") || key.includes("burn")) return "bg-danger-surface border-danger-border text-foe-ink";
-  if (key.includes("frost") || key.includes("ice") || key.includes("drop") || key.includes("water")) return "bg-info-surface border-info-border text-info";
-  if (key.includes("bolt") || key.includes("shock") || key.includes("lightning") || key.includes("light") || key.includes("holy") || key.includes("star")) return "bg-gold-surface border-gold-border text-gold-hi";
-  if (key.includes("poison") || key.includes("leaf") || key.includes("nature") || key.includes("wind")) return "bg-success-surface border-success-border text-success";
-  if (key.includes("skull") || key.includes("dark") || key.includes("curse")) return "bg-stage-surface border-stage-border text-epic-hi";
-  return "bg-accent-surface border-accent-border text-accent-ink";
+  if (key.includes("fire") || key.includes("flame") || key.includes("burn")) return "border-danger-border";
+  if (key.includes("frost") || key.includes("ice") || key.includes("drop") || key.includes("water")) return "border-info-border";
+  if (key.includes("bolt") || key.includes("shock") || key.includes("lightning") || key.includes("light") || key.includes("holy") || key.includes("star")) return "border-gold-border";
+  if (key.includes("poison") || key.includes("leaf") || key.includes("nature") || key.includes("wind")) return "border-success-border";
+  if (key.includes("skull") || key.includes("dark") || key.includes("curse")) return "border-epic";
+  return "border-accent-border";
+}
+
+function weaknessIconClass(w: BossBarWeakness): string {
+  const key = (w.tone || w.glyph || w.id).toLowerCase();
+  if (key.includes("fire") || key.includes("flame") || key.includes("burn")) return "text-danger";
+  if (key.includes("frost") || key.includes("ice") || key.includes("drop") || key.includes("water")) return "text-info";
+  if (key.includes("bolt") || key.includes("shock") || key.includes("lightning") || key.includes("light") || key.includes("holy") || key.includes("star")) return "text-gold";
+  if (key.includes("poison") || key.includes("leaf") || key.includes("nature") || key.includes("wind")) return "text-success";
+  if (key.includes("skull") || key.includes("dark") || key.includes("curse")) return "text-epic";
+  return "text-accent-ink";
 }
 
 /**
  * A commanding frameless boss bar across the top of the screen: outlined
- * display typography over a soft radial gradient scrim, a distinct crimson
- * health bar with warm damage-drain ghost and phase boundary diamonds, an
- * amber segmented stagger gauge, larger colour-coded weakness crests, and an
+ * display typography over a focused header scrim, a theme-native crimson
+ * health bar with warm damage-drain ghost and phase boundary diamonds, a
+ * segmented stagger gauge, opaque colour-coded weakness crests, and an
  * optional debuff row. Read only.
  */
 export function BossBar(props: BossBarProps) {
@@ -114,25 +124,24 @@ export function BossBar(props: BossBarProps) {
       label={(props.name ?? "") !== "" ? props.name : t("hud.boss-bar.name")}
       busy={props.loading}
     >
-      {/* Subtle frameless dark stage scrim so outlined boss typography stays high-contrast over bright skies in all themes. */}
-      <View class="absolute inset-0 pointer-events-none bg-gradient-to-b from-stage/85 via-stage/60 to-transparent rounded-panel" />
-      <View class="relative flex-col items-center w-full gap-y-0.5">
-        <View class="flex-row items-center justify-center w-full @Layout.text gap-x-2">
+      {/* Focused header scrim keeps outlined boss typography >= 4.5:1 over bright skies without putting a dark slab behind theme-native bars and badges. */}
+      <View class="relative flex-col items-center max-w-full px-3.5 py-1 rounded-capsule bg-stage/80 gap-y-0.5">
+        <View class="flex-row items-center justify-center max-w-full @Layout.text gap-x-2">
           <View class="flex-row items-center @Layout.content gap-x-1">
             <View class={`@Layout.content size-dot rotate-45 bg-foe ${packClass("BossBar", "mark")}`} />
             <HudLabel class="text-shadow-lift text-stage-muted">{t("hud.boss-bar.tag")}</HudLabel>
           </View>
-          <Text class={`@Layout.text text-shadow-soft ${packClass("BossBar", "name")} whitespace-nowrap truncate ${packClass("Hud", "text")} ${packClass("BossBar", "name-small")} text-stage-fg`}>
+          <Text class={`@Layout.text whitespace-nowrap truncate text-stage-fg text-shadow-soft ${packClass("BossBar", "name")} ${packClass("BossBar", "name-small")}`}>
             {(props.name ?? "") !== "" ? props.name : t("hud.boss-bar.name")}
           </Text>
           <Show when={phaseLabel() !== ""}>
-            <Badge tone="danger" variant="soft" class="@Layout.content">
+            <Badge tone="danger" variant="solid" class="@Layout.content">
               {phaseLabel()}
             </Badge>
           </Show>
         </View>
         <Show when={(props.epithet ?? "") !== ""}>
-          <Text class={`max-w-full text-center text-shadow-lift ${packClass("BossBar", "epithet")} whitespace-nowrap truncate ${packClass("Hud", "text")} ${packClass("BossBar", "epithet-ink")} text-stage-muted @max-sm/boss:hidden group-data-compact/boss:hidden`}>
+          <Text class={`max-w-full text-center whitespace-nowrap truncate text-stage-muted text-shadow-lift ${packClass("BossBar", "epithet")} @max-sm/boss:hidden group-data-compact/boss:hidden`}>
             {props.epithet}
           </Text>
         </Show>
@@ -140,7 +149,7 @@ export function BossBar(props: BossBarProps) {
       <Show when={props.loading} fallback={
         <>
           <View
-            class={`group/health relative w-full h-meter-thick rounded-control bg-stage/90 border-hairline border-stage-border overflow-hidden shadow-raise ${packClass("Bar", "frame")} ${packClass("Bar", "frame", "thick")} ${critical() ? packClass("Bar", "frame", "low") : ""}`}
+            class={`group/health relative w-full h-meter-thick rounded-control bg-track border-hairline border-border overflow-hidden shadow-raise ${packClass("Bar", "frame")} ${packClass("Bar", "frame", "thick")} ${critical() ? packClass("Bar", "frame", "low") : ""}`}
             role="meter"
             label={t("hud.boss-bar.health")}
             valueMin={0}
@@ -149,13 +158,12 @@ export function BossBar(props: BossBarProps) {
             valueText={phaseLabel() ? `${t("hud.boss-bar.value", { value: shown(), max: max() > 0 ? max() : 0 })} · ${phaseLabel()}` : t("hud.boss-bar.value", { value: shown(), max: max() > 0 ? max() : 0 })}
           >
             <Show when={!(props.defeated ?? false)}>
-              <View class={`absolute left-0 top-0 h-full bg-gold-hi/75 ${packClass("Bar", "ghost")} ${packClass("Bar", "trail")}`} data-ghost style={{ width: `${ghost() * 100}%` }} />
+              <View class={`absolute start-0 top-0 h-full bg-gold-hi/75 ${packClass("Bar", "ghost")} ${packClass("Bar", "trail")}`} data-ghost style={{ width: `${ghost() * 100}%` }} />
             </Show>
             <View
-              class={`absolute left-0 top-0 h-full ${invulnerable() ? `bg-silver/60 ${packClass("Bar", "tone", "invulnerable")}` : "bg-gradient-to-r from-danger-lo via-danger-hi to-foe"} ${packClass("Bar", "fill")}`}
+              class={`absolute start-0 top-0 h-full bg-boss-hi ${invulnerable() ? packClass("Bar", "tone", "invulnerable") : packClass("Bar", "tone", "boss")} ${packClass("Bar", "fill")}`}
               style={{ width: `${share() * 100}%` }}
             />
-            <View class="absolute inset-x-0 top-0 h-line bg-lit pointer-events-none" />
             <For each={(props.phases ?? []).slice(1)} key={(p) => p.id}>
               {(p, i) => {
                 const pos = () => phaseAt(p(), i(), (props.phases ?? []).length);
@@ -163,7 +171,7 @@ export function BossBar(props: BossBarProps) {
                   <View
                     class={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 size-dot-lg ${packClass("BossBar", "phase")} @max-sm/boss:size-dot group-data-compact/boss:size-dot ${packClass("Boss", "phase")}`}
                     data-passed={p().complete === true || (max() > 0 && (props.value ?? 0) / max() <= pos())}
-                    style={{ left: `${pos() * 100}%` }}
+                    style={{ start: `${pos() * 100}%` }}
                   />
                 );
               }}
@@ -172,9 +180,9 @@ export function BossBar(props: BossBarProps) {
           <View class="relative flex-row items-center justify-between w-full @Layout.text gap-x-3">
             <Show when={(props.stagger ?? -1) >= 0}>
               <View class="@Layout.fill flex-row items-center gap-x-1.5 max-w-1/2">
-                <HudLabel class="@Layout.content text-shadow-lift text-stage-muted">{t("hud.boss-bar.stagger")}</HudLabel>
+                <HudLabel class="@Layout.content px-1.5 py-0.5 rounded-control bg-surface-raised border-hairline border-border text-fg text-shadow-none">{t("hud.boss-bar.stagger")}</HudLabel>
                 <View
-                  class={`relative @Layout.fill min-w-control h-meter rounded-control bg-stage/90 border-hairline border-stage-border overflow-hidden ${packClass("Bar", "frame")}`}
+                  class={`relative @Layout.fill min-w-control h-meter rounded-control bg-track border-hairline border-border overflow-hidden ${packClass("Bar", "frame")}`}
                   role="meter"
                   label={t("hud.boss-bar.stagger")}
                   valueMin={0}
@@ -182,25 +190,25 @@ export function BossBar(props: BossBarProps) {
                   valueNow={(props.stagger ?? 0) >= 1 ? 100 : (props.stagger ?? 0) * 100}
                 >
                   <View
-                    class="absolute left-0 top-0 h-full bg-gradient-to-r from-warn-lo via-warn-hi to-gold"
+                    class={`absolute start-0 top-0 h-full bg-gold-fill ${packClass("Bar", "tone", "stamina")} ${packClass("Bar", "fill")}`}
                     style={{ width: `${Math.min(Math.max(props.stagger ?? 0, 0), 1) * 100}%` }}
                   />
                   <For each={Array.from({ length: Math.max(staggerCells() - 1, 0) }, (_, n) => n)}>
-                    {(n) => <View class={`absolute top-0 bottom-0 -translate-x-full ${packClass("Bar", "tick")}`} style={{ left: `${((n() + 1) / staggerCells()) * 100}%` }} />}
+                    {(n) => <View class={`absolute top-0 bottom-0 -translate-x-full ${packClass("Bar", "tick")}`} style={{ start: `${((n() + 1) / staggerCells()) * 100}%` }} />}
                   </For>
                 </View>
               </View>
             </Show>
             <View class="flex-row items-center ms-auto @Layout.text gap-x-1.5">
               <Show when={(props.defeated ?? false) || invulnerable()}>
-                <Text class={`@Layout.content whitespace-nowrap text-shadow-lift ${packClass("Boss", "status")} bg-none bg-stage/85 text-stage-fg px-1.5 py-0.5 rounded-control`} role="status">
+                <Text class={`@Layout.content whitespace-nowrap px-1.5 py-0.5 rounded-control ${packClass("Boss", "status")}`} role="status">
                   {(props.defeated ?? false) ? t("hud.boss-bar.defeated") : t("hud.boss-bar.invulnerable")}
                 </Text>
               </Show>
               <For each={props.weaknesses ?? []} key={(w) => w.id}>
                 {(w) => (
                   <View
-                    class={`relative @Layout.content size-icon-lg p-0.5 rounded-control border-hairline shadow-raise flex-row items-center justify-center ${weaknessToneClass(w())} ${packClass("BossBar", "icon-frame")} @max-sm/boss:size-icon group-data-compact/boss:size-icon`}
+                    class={`relative @Layout.content size-icon-lg p-0.5 rounded-control bg-surface-raised border-hairline shadow-raise flex-row items-center justify-center ${weaknessFrameClass(w())} ${packClass("BossBar", "icon-frame")} @max-sm/boss:size-icon group-data-compact/boss:size-icon`}
                     role="image"
                     label={t("hud.boss-bar.weak", { name: w().name ?? "" })}
                   >
@@ -208,7 +216,7 @@ export function BossBar(props: BossBarProps) {
                       when={w().icon}
                       fallback={
                         <Show when={w().glyph}>
-                          <Icon class={`size-icon-sm ${packClass("BossBar", "icon")}`} name={w().glyph} />
+                          <Icon class={`size-icon-sm ${packClass("BossBar", "icon")} ${weaknessIconClass(w())}`} name={w().glyph} />
                         </Show>
                       }
                     >
@@ -217,7 +225,7 @@ export function BossBar(props: BossBarProps) {
                   </View>
                 )}
               </For>
-              <Text class={`@Layout.content whitespace-nowrap text-shadow-lift font-bold tabular-nums ${packClass("Boss", "figure")} bg-none bg-stage/85 text-stage-fg px-1.5 py-0.5 rounded-control`}>
+              <Text class={`@Layout.content whitespace-nowrap font-bold tabular-nums px-1.5 py-0.5 rounded-control ${packClass("Boss", "figure")}`}>
                 {`${formatNumber(share() * 100, { decimals: 0 })}%`}
               </Text>
             </View>
@@ -226,15 +234,15 @@ export function BossBar(props: BossBarProps) {
             <View class="relative flex-row flex-wrap items-center justify-start w-full gap-1.5" role="list">
               <For each={props.debuffs ?? []} key={(d) => d.id}>
                 {(d) => (
-                  <View class="flex-row items-center gap-1 px-1.5 py-0.5 rounded-control bg-stage/90 border-hairline border-danger-border" role="listitem" label={d().name ?? d().id}>
+                  <View class="flex-row items-center gap-1 px-1.5 py-0.5 rounded-control bg-surface-raised border-hairline border-danger-border shadow-raise" role="listitem" label={d().name ?? d().id}>
                     <View class="relative flex items-center justify-center size-icon-sm">
-                      <Icon class="size-icon-xs text-stage-danger" name={d().icon} />
+                      <Icon class="size-icon-xs text-danger" name={d().icon} />
                     </View>
                     <Show when={(d().stacks ?? 0) > 1}>
-                      <Text class="text-2xs font-bold tabular-nums text-fx-gold leading-flat">{`×${formatNumber(d().stacks ?? 0)}`}</Text>
+                      <Text class="text-2xs font-bold tabular-nums text-fg leading-flat">{`×${formatNumber(d().stacks ?? 0)}`}</Text>
                     </Show>
                     <Show when={(d().remaining ?? 0) > 0}>
-                      <Text class="text-2xs font-semibold tabular-nums text-stage-fg leading-flat">
+                      <Text class="text-2xs font-semibold tabular-nums text-fg leading-flat">
                         {(d().remaining ?? 0) < 10 ? `${formatNumber(d().remaining ?? 0, { decimals: 1 })}s` : formatDuration(d().remaining ?? 0)}
                       </Text>
                     </Show>
@@ -245,9 +253,9 @@ export function BossBar(props: BossBarProps) {
           </Show>
         </>
       }>
-        <View class="relative flex-row items-center gap-x-1">
+        <View class="relative flex-row items-center gap-x-1.5 px-3 py-1 rounded-capsule bg-surface-raised border-hairline border-border shadow-plate">
           <Spinner size="sm" name={t("hud.boss-bar.loading")} />
-          <Text class={`whitespace-nowrap text-shadow-lift ${packClass("Hud", "label")} text-stage-fg`} role="status">
+          <Text class={`whitespace-nowrap ${packClass("Hud", "label")} text-fg text-shadow-none`} role="status">
             {t("hud.boss-bar.loading")}
           </Text>
         </View>

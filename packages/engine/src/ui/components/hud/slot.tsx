@@ -1,5 +1,6 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Image, Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { SlotFaceContent } from "./slot-base";
 import "./slot.en.strings.ts";
 
 export interface HudSlotProps {
@@ -99,88 +100,31 @@ export function HudSlot(props: HudSlotProps) {
           class={`absolute inset-xxs ${packClass("HudSlot", "face")} data-ultimate:inset-xs overflow-hidden ${ultimate() ? packClass("Slot", "face", "ultimate") : packClass("Slot", "face")} ${ready() ? packClass("Slot", "face", "ready") : ""}`}
           data-ultimate={ultimate()}
         >
-          <Show when={(props.icon ?? 0) > 0} fallback={
-            <View class={`absolute inset-0 flex-col items-center justify-center ${packClass("Slot", "glyph")}`}>
-              <Show when={(props.glyph ?? "") !== ""}>
-                <Icon
-                  class={`${ultimate() ? "size-3/5" : "size-1/2"} ${packClass("HudSlot", "icon")} ${unaffordable() || props.disabled ? "opacity-dim" : cooling() ? "opacity-soft" : ""}`}
-                  name={props.glyph}
-                />
-              </Show>
-            </View>
-          }>
-            <Image
-              class={`absolute inset-0 size-full object-cover ${unaffordable() || props.disabled ? "opacity-dim" : cooling() ? "opacity-soft" : ""}`}
-              src={props.icon ?? 0}
-            />
-          </Show>
-          {/* Subtle danger wash when unaffordable (keeps icon silhouette clean & readable) */}
-          <Show when={unaffordable()}>
-            <View class={`absolute inset-0 bg-danger-surface border-hairline border-danger-border pointer-events-none ${packClass("HudSlot", "dim")}`} />
-          </Show>
-          {/* Translucent cooldown sweep so the underlying icon remains clearly recognizable */}
-          <Show when={cooling() && cooldown() > 0}>
-            <View class={`absolute inset-0 opacity-sweep pointer-events-none ${packClass("HudSlot", "sweep")}`} wipe={Math.min(cooldown(), 1)} wipeCcw />
-          </Show>
-          <Show when={cooling() && (props.time ?? "") !== ""}>
-            <View class="absolute inset-0 flex-row items-center justify-center pointer-events-none">
-              <Text class={`${timeSize()} text-shadow-soft font-bold tabular-nums ${packClass("HudSlot", "time")} whitespace-nowrap ${packClass("Hud", "text")}`}>{props.time}</Text>
-            </View>
-          </Show>
-          <Show when={ultimate() && charge() < 1 && cooldown() <= 0}>
-            <View class="absolute inset-x-0 bottom-xxs flex-row items-center justify-center pointer-events-none">
-              <Text class={`px-1 rounded-control bg-stage/90 text-shadow-lift text-2xs font-bold tabular-nums ${packClass("HudSlot", "charge")} text-stage-fg whitespace-nowrap ${packClass("Hud", "text")}`}>{`${formatNumber(charge() * 100, { decimals: 0 })}%`}</Text>
-            </View>
-          </Show>
-          {/* Crisp cost / shortage badge in bottom-start corner (replaces icon-covering "NO MANA" text stamp) */}
-          <Show when={(props.cost ?? "") !== "" || (unaffordable() && cooldown() <= 0)}>
-            <View
-              class={`absolute start-xxs bottom-xxs flex-row items-center gap-0.5 px-1 rounded-control pointer-events-none ${unaffordable() ? "bg-danger-hi text-danger-fill-fg border-hairline border-danger-border" : "bg-stage/90 text-stage-fg"}`}
-            >
-              <Show when={unaffordable() && (props.cost ?? "") === ""}>
-                <Icon class="size-icon-xxs" name="drop" />
-              </Show>
-              <Show when={(props.cost ?? "") !== ""}>
-                <Text class="text-2xs font-bold tabular-nums leading-flat whitespace-nowrap">
-                  {props.cost}
-                </Text>
-              </Show>
-            </View>
-          </Show>
-          {/* Charge pips / counter tucked cleanly inside the top-end corner */}
-          <Show when={chargesMax() > 0}>
-            <View
-              class="absolute top-xxs end-xxs flex-row items-center gap-0.5 px-1 py-0.5 rounded-control bg-stage/90 pointer-events-none"
-              role="meter"
-              label={t("hud.slot.charges")}
-              valueMin={0}
-              valueMax={chargesMax()}
-              valueNow={charges() <= 0 ? 0 : charges()}
-            >
-              <Show
-                when={chargesMax() <= 4}
-                fallback={
-                  <Text class="text-2xs font-bold tabular-nums leading-flat text-fx-gold whitespace-nowrap">
-                    {formatNumber(charges())}
-                  </Text>
-                }
-              >
-                <For each={Array.from({ length: chargesMax() }, (_, i) => i)} key={(i) => i}>
-                  {(i) => (
-                    <View class={`size-dot-xs rounded-full ${i() < charges() ? "bg-fx-gold" : "bg-stage-border"}`} />
-                  )}
-                </For>
-              </Show>
-            </View>
-          </Show>
+          <SlotFaceContent
+            image={props.icon ?? 0}
+            glyph={props.glyph}
+            iconClass={`${ultimate() ? "size-3/5" : "size-1/2"} ${packClass("HudSlot", "icon")}`}
+            glyphWrapperClass={packClass("Slot", "glyph")}
+            cooling={cooling() && (cooldown() > 0 || (props.time ?? "") !== "")}
+            cooldownFraction={cooldown()}
+            cooldownText={props.time}
+            sweepClass={packClass("HudSlot", "sweep")}
+            cooldownTextClass={`${timeSize()} ${packClass("HudSlot", "time")}`}
+            dimmed={unaffordable() || props.disabled}
+            dangerWash={unaffordable()}
+            dangerWashClass={packClass("HudSlot", "dim")}
+            cost={props.cost}
+            unaffordable={unaffordable()}
+            showCost={(props.cost ?? "") !== "" || (unaffordable() && cooldown() <= 0)}
+            charges={charges()}
+            chargesMax={chargesMax()}
+            chargesLabel={t("hud.slot.charges")}
+            countText={(props.count ?? 0) > 0 ? t("hud.slot.count", { count: formatNumber(props.count ?? 0) }) : undefined}
+            countClass={packClass("HudSlot", "count")}
+            innerChargeText={ultimate() && charge() < 1 && cooldown() <= 0 ? `${formatNumber(charge() * 100, { decimals: 0 })}%` : undefined}
+            innerChargeClass={packClass("HudSlot", "charge")}
+          />
         </View>
-        <Show when={(props.count ?? 0) > 0}>
-          <View class="absolute end-xxs bottom-xxs max-w-full pointer-events-none">
-            <Text class={`max-w-full px-1 rounded-control bg-stage text-stage-fg text-2xs font-bold tabular-nums leading-flat ${packClass("HudSlot", "count")} whitespace-nowrap overflow-hidden`}>
-              {t("hud.slot.count", { count: formatNumber(props.count ?? 0) })}
-            </Text>
-          </View>
-        </Show>
       </View>
       <Show when={(props.key ?? "") !== ""}>
         <Text
