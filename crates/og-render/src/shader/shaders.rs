@@ -121,7 +121,18 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
     add("gi probes trace", crate::gi_probes::trace_source());
     add("gi probes blend", crate::gi_probes::blend_source());
     // Auto exposure's incident meter (post/incident.rs).
-    add("incident meter", crate::post::incident::source());
+    add(
+        "incident meter",
+        crate::post::incident::source(false, false),
+    );
+    add(
+        "incident meter depth",
+        crate::post::incident::source(true, false),
+    );
+    add(
+        "incident meter msaa",
+        crate::post::incident::source(true, true),
+    );
     add("pre-exposure", crate::post::pre_exposure::source());
     add("ssr", crate::ssr::source());
     add("ribbon", crate::ribbon_source());

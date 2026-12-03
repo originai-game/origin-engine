@@ -1,21 +1,24 @@
-//! The incident meter (exposure_incident.wgsl): the light arriving at the
-//! eye, metered each frame of auto exposure before the frame's passes, through
-//! the frame group (the sun through its cascades and the clouds, the
-//! irradiance field, the sky), into a 1×1 texel that the adaptation
-//! (exposure.wgsl `fs_adapt`) mixes with the frame's own metered luminance
-//! by [`crate::ExposureMeter::incident`]. A meter of the luminance alone
-//! takes a white world under little light for a grey one under more; one
-//! of the light alone keeps the snow white and the coal black.
+//! The incident meter samples visible surfaces after the depth prepass,
+//! before any HDR colour is written. It measures white diffuse radiance
+//! under the same local lights, sun, sky and GI as the lit pass, without
+//! confusing a surface's albedo with its illumination.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 
 /// The meter's module: the frame group's text, the sun's shadow and the
 /// meter (`crate::shaders` validates it).
-pub(crate) fn source() -> String {
+pub(crate) fn source(hardware: bool, msaa: bool) -> String {
+    let depth = if msaa {
+        "@group(1) @binding(0) var meter_depth: texture_multisampled_2d<f32>; fn meter_z(p: vec2<i32>) -> f32 { return textureLoad(meter_depth, p, 0).r; }"
+    } else {
+        "@group(1) @binding(0) var meter_depth: texture_2d<f32>; fn meter_z(p: vec2<i32>) -> f32 { return textureLoad(meter_depth, p, 0).r; }"
+    };
     format!(
-        "{}{}{}",
+        "{}{}{}{}{depth} const HARDWARE_DEPTH: bool = {hardware};\n{}",
         crate::FRAME_WGSL,
-        crate::SHADOW_SUN_WGSL,
+        og_render_data::clusters::wgsl(),
+        og_render_data::shader_source::LIGHTING_WGSL,
+        og_render_data::shader_source::AREA_WGSL,
         wgsl!("exposure_incident.wgsl")
     )
 }
@@ -33,7 +36,9 @@ pub(crate) fn weight(scene: &crate::RenderScene) -> f32 {
 /// renderer's frame layout).
 pub(crate) struct IncidentMeter {
     pub view: wgpu::TextureView,
-    pipeline: OnceCell<wgpu::RenderPipeline>,
+    pipelines: [OnceCell<wgpu::RenderPipeline>; 3],
+    surfaces: [wgpu::BindGroupLayout; 2],
+    groups: [RefCell<crate::gpu::bind_cache::SingleBindCache<[wgpu::TextureView; 2]>>; 3],
 }
 
 impl IncidentMeter {
@@ -41,8 +46,8 @@ impl IncidentMeter {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("incident light"),
             size: wgpu::Extent3d {
-                width: 1,
-                height: 1,
+                width: 8,
+                height: 5,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -55,30 +60,47 @@ impl IncidentMeter {
         });
         IncidentMeter {
             view: texture.create_view(&Default::default()),
-            pipeline: OnceCell::new(),
+            pipelines: Default::default(),
+            surfaces: [false, true].map(|msaa| {
+                device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("incident surfaces"),
+                    entries: &[0, 1].map(|i| {
+                        let mut ty = super::float_texture(false);
+                        if let wgpu::BindingType::Texture { multisampled, .. } = &mut ty {
+                            *multisampled = msaa && i == 0;
+                        }
+                        super::layout_entry(i, ty)
+                    }),
+                })
+            }),
+            groups: Default::default(),
         }
     }
 
-    /// Meters the light at the eye through `frame_group` (laid out as
-    /// `frame_layout`).
+    /// Meters the prepass surfaces under the lit pass's lights and shadows.
     pub fn encode(
         &self,
         device: &wgpu::Device,
         frame_layout: &wgpu::BindGroupLayout,
         encoder: &mut crate::Encoder,
         frame_group: &wgpu::BindGroup,
+        surfaces: [&wgpu::TextureView; 2],
+        hardware: bool,
     ) {
-        let pipeline = self.pipeline.get_or_init(|| {
+        let msaa = surfaces[0].texture().sample_count() > 1;
+        let layout = &self.surfaces[usize::from(msaa)];
+        let kind = usize::from(hardware) + usize::from(msaa);
+        let pipeline = self.pipelines[kind].get_or_init(|| {
             let module = crate::gpu::shader_module(
                 device,
                 wgpu::ShaderModuleDescriptor {
                     label: Some("incident meter"),
-                    source: wgpu::ShaderSource::Wgsl(source().into()),
+                    source: wgpu::ShaderSource::Wgsl(source(hardware, msaa).into()),
                 },
             );
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("incident meter"),
-                bind_group_layouts: &[Some(frame_layout)],
+                bind_group_layouts: &[Some(frame_layout), Some(layout)],
                 immediate_size: 0,
             });
             crate::traffic::create_render_pipeline(
@@ -124,6 +146,18 @@ impl IncidentMeter {
         });
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, frame_group, &[]);
+        let mut groups = self.groups[kind].borrow_mut();
+        let group = groups.get_or_insert_with(surfaces.map(Clone::clone), || {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("incident surfaces"),
+                layout,
+                entries: &[0, 1].map(|binding| wgpu::BindGroupEntry {
+                    binding,
+                    resource: wgpu::BindingResource::TextureView(surfaces[binding as usize]),
+                }),
+            })
+        });
+        pass.set_bind_group(1, group, &[]);
         pass.draw(0..3, 0..1);
     }
 }

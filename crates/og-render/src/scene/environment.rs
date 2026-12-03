@@ -180,9 +180,9 @@ impl Default for Projection {
 pub enum Exposure {
     /// A fixed exposure: the image is multiplied by `2^ev` (0 leaves it as lit).
     Manual { ev: f32 },
-    /// Metered from the frame being drawn and the light at the eye: the
-    /// mean luminance ([`PostEffects::exposure_meter`], mostly the
-    /// light at the eye on a world of middle grey) is brought to the key
+    /// Metered from the frame and the light on its visible surfaces: the
+    /// mean luminance ([`PostEffects::exposure_meter`], mostly what a
+    /// middle-grey surface would reflect there) is brought to the key
     /// that suits the light the eye adapts to (fullscreen.wgsl
     /// `metered_key`: 0.15 in daylight, overcast and lit interiors alike,
     /// falling under 30 cd/m² to 0.045 by a candle's light and darker, so
@@ -751,15 +751,10 @@ pub struct ExposureMeter {
     /// edges' midpoints and the corners not at all), falling with the
     /// square of the distance from the middle.
     pub centre: f32,
-    /// How much of the metered luminance (in log2) is the light arriving at
-    /// the eye (post/incident.rs: the sun through its shadows, the
-    /// irradiance field and the sky, as a world of middle grey would show
-    /// it) rather than the frame's own, 0 to 1. The light alone keeps a
-    /// white world white and a dark one dark: a snowfield under an
-    /// overcast sky is a bright white, not a grey; the frame's own share
-    /// follows what the eye's light does not hold (a lamp-lit room at
-    /// night), and takes over where the frame is far brighter than that
-    /// light could make it (exposure.wgsl `incident_share`). 0.7.
+    /// The share (0 to 1) of log luminance metered on visible middle-grey
+    /// surfaces under their local illumination, or at the eye when no
+    /// surfaces are sampled. The frame meter takes over where emitters
+    /// outshine a white scene and its background. Default 0.7.
     pub incident: f32,
 }
 

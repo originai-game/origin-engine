@@ -950,7 +950,7 @@ pub struct RenderSettings {
     #[og::unit(ratio)]
     #[og::tunable]
     pub autoExposureCentre: f32,
-    /// How much of what auto exposure meters is the light arriving at the camera rather than the frame's own luminance, 0 to 1: the sun through its shadows and the clouds', the light the scene bounces and the sky's, as a world of middle grey (18 %) would show it, the way an incident light meter reads the light and not the subject. The light alone keeps a white world white and a dark one dark (a snowfield under an overcast sky is a bright white, not a grey; coal stays black; a stormy night stays night), the frame's own share follows what the light at the camera does not hold (a lamp-lit room). Where the frame is far brighter than the light at the camera could make a white world and its sky (lamps and emissive strips seen from the dark), the frame's own luminance is metered alone. The default, 0.7, meters mostly by the light; 0 meters the frame alone.
+    /// How much auto exposure meters the light on visible surfaces rather than their rendered colours, 0 to 1. It samples a middle-grey (18%) surface under the sun, local lights, their shadows, the sky and bounced light; without visible surface samples it meters at the camera. This keeps bright snow from being exposed as grey. Emitters brighter than a white surface and the background could explain give more weight to the rendered frame. The default is 0.7; 0 meters the frame alone.
     #[og::default(0.7)]
     #[og::min(0)]
     #[og::max(1)]

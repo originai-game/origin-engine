@@ -11,8 +11,8 @@
 // only in part. A speed of 0 reaches the target at once in that direction.
 // The metered luminance is the frame's own (metered off the HDR target,
 // which holds the frame in its pre-exposure: taken out here) mixed in log2
-// with the incident meter's (exposure_incident.wgsl, the light at the eye
-// on a world of middle grey) by the incident share (`incident_share`).
+// with the incident meter's (visible surfaces of middle grey under their
+// local illumination) by the incident share (`incident_share`).
 //
 // It writes two exposures: r the adapted one, which the next frame adapts
 // from and is stored by; b the one the frame is shown with, and g what is
@@ -33,20 +33,12 @@ struct Adapt {
 @group(0) @binding(3) var incident: texture_2d<f32>;
 @group(0) @binding(4) var pre_exposure: texture_2d<f32>;
 
-// The brightest a world shows under the light at the eye, as a
+// The brightest a surface shows under the incident light, as a
 // reflectance: a white of 1 (fresh snow is 0.9).
 const BRIGHTEST_WORLD: f32 = 1.0;
 
-// How much of the meter is the incident meter's, the frame's own mean
-// `own` against the incident meter's `seen` (log2 luminance: x a world of
-// 18 % under the light at the eye, y the brightest of the sky within the
-// view by that light, exposure_incident.wgsl). The light at the eye does not hold
-// everything that lights a view: a lamp or a spot lighting what the
-// camera looks at from where it does not reach the camera, emissive strips
-// in a dark gallery, a lit street seen from the dark. Then the frame is
-// brighter than both a white world under that light and the sky in view
-// could make it, so the frame's own meter tells the light better: the
-// incident share fades out over the stop past the brighter of the two.
+// Give the frame meter precedence for emitters and highlights brighter
+// than a white diffuse scene could explain, even counting the background.
 fn incident_share(own: f32, seen: vec2<f32>) -> f32 {
   let past = own - max(seen.x + log2(BRIGHTEST_WORLD / 0.18), seen.y);
   return clamp(adapt.incident.x, 0.0, 1.0) * (1.0 - clamp(past, 0.0, 1.0));
@@ -91,11 +83,18 @@ fn fs_adapt(in: VsOut) -> @location(0) vec4<f32> {
   let stored = textureLoad(pre_exposure, vec2<i32>(0), 0);
   let pre = stored.w;
   let own = metered_log(textureLoad(metered, vec2<i32>(0), 0)) - pre;
-  let seen = textureLoad(incident, vec2<i32>(0), 0).rg;
+  let seen = incident_log(incident);
   let avg = mix(own, seen.x, incident_share(own, seen));
   let goal = metered_ev(avg, adapt.meter.x, adapt.meter.y, adapt.meter.z);
   var ev = goal;
   if (adapt.speed.w < 0.5) { ev = adapted(goal, textureLoad(previous, vec2<i32>(0), 0).r); }
-  let show = shown(ev, avg);
+  var show = shown(ev, avg);
+  if (adapt.speed.w < 0.5) {
+    // Neural gain suppresses glare immediately but recovers over a
+    // fraction of a second: a dip between strokes stays a dip.
+    let before = textureLoad(previous, vec2<i32>(0), 0);
+    let excess = max(avg - adapting_log(exp2(ev)), 0.0);
+    show = min(show, ev - min(excess, (before.r - before.b) * exp(-adapt.speed.x / 0.16)));
+  }
   return vec4<f32>(ev, show - pre, show, stored.y);
 }

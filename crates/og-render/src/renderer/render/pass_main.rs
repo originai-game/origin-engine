@@ -193,7 +193,11 @@ impl Renderer {
                                 wgpu::LoadOp::Load
                             },
                             // TAA and T2x reproject through the depth.
-                            store: if taa || keep {
+                            store: if taa
+                                || keep
+                                || (!self.graph.order().contains(&FramePass::Prepass)
+                                    && self.graph.order().contains(&FramePass::Meter))
+                            {
                                 wgpu::StoreOp::Store
                             } else {
                                 wgpu::StoreOp::Discard

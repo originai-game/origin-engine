@@ -1,79 +1,83 @@
-// The incident meter (post/incident.rs), after the frame group (frame.wgsl,
-// the field's sampling, the sky's harmonics) and shadow_sun.wgsl: the light
-// arriving at the eye, as an incident light meter's dome reads it, for auto
-// exposure to meter by along with the frame's own luminance (exposure.wgsl
-// `fs_adapt`). One fragment into a 1×1 target before the main pass, each
-// frame of auto exposure.
-//
-// The planar irradiance at the eye averaged over the six axes: the sun's
-// (through the cascades and the clouds' shadow, as a lit surface takes it)
-// and the light around it (the irradiance field, past it the sky; the
-// probes' light holds the local lights' bounce and the sky occluded by
-// what stands around the eye). Written as the log2 of the luminance a world
-// of middle grey (18 %) would show under it, the unit of the frame's meter,
-// so a white world under a grey sky stays white and a dark one dark.
-
-struct IncidentOut {
-  @builtin(position) position: vec4<f32>,
-};
+// Grey-card luminance on a grid of visible surfaces, before materials
+// colour the light. Background rays contribute only to the upper bound
+// for the frame meter: the sky is a source, not a reflecting surface.
+@group(1) @binding(1) var meter_normal: texture_2d<f32>;
 
 @vertex
-fn vs_incident(@builtin(vertex_index) i: u32) -> IncidentOut {
-  let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-  var o: IncidentOut;
-  o.position = vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0);
-  return o;
+fn vs_incident(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+  return fullscreen_clip(i);
 }
 
-// The reflectance of the world the meter takes the light to fall on.
-const INCIDENT_GREY: f32 = 0.18;
-
-// The planar irradiance at `p` on a surface facing unit `n`, the sun's
-// lit by `sun` (its light times its visibility at p).
-fn incident_on(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
-  let around = ambient_light_from(n, gi_gather(p, n, n, true, -1.0)) * PI;
-  return sun * max(dot(n, l), 0.0) + around;
-}
-
-// How wide a lobe the sky in view is read in (a roughness: reflect.wgsl
-// `prefilter_lod`): about a sixth of a view's width.
-const VIEW_LOBE: f32 = 0.25;
-
-// The brightest the eye's place sees within the view, by the light that
-// reaches it: the sky along a 5x3 grid of the view's rays, as much of it
-// as the irradiance field leaves there (gi_probes.wgsl `gi_reflected_sky`:
-// the sky in the open, the dim underside under a roof), as luminance.
-fn sky_in_view(p: vec3<f32>) -> f32 {
-  var most = 0.0;
-  for (var j = -1; j <= 1; j++) {
-    for (var i = -2; i <= 2; i++) {
-      let d = pixel_ray(vec2<f32>(f32(i) * 0.4, f32(j) * 0.6));
-      let sky = atlas_read(d, 0u, prefilter_lod(VIEW_LOBE)) * frame.params.x;
-      most = max(most, dot(gi_reflected_sky(sky, 1.0, d, gi_gather(p, d, d, true, -1.0)), LUMA));
+fn white_radiance(p: vec3<f32>, n: vec3<f32>, frag: vec2<f32>) -> f32 {
+  let l = normalize(frame.light_dir.xyz);
+  let cosine = max(dot(n, l), 0.0);
+  var c = ambient_light_from(n, gi_gather(p, n, n, true, -1.0));
+  c += sun_radiance_at(p) * (cosine / PI * cascade_shadow_lookup(p, n, cosine, false));
+  let lights = frame_lights(frag, p);
+  for (var k = 0u; k < lights.y; k++) {
+    let light = frame_light(lights, k);
+    if (light.color_kind.w < -0.5) {
+      var s: Surface;
+      s.albedo = vec3<f32>(1.0);
+      s.roughness = 1.0;
+      c += area_shade(light, s, p, n, n, toward_eye(p)).diffuse * rect_shadow(light, p, n);
+    } else {
+      let r = local_reach(light, 0.0, p, n);
+      if (r.lit) { c += r.radiance * (dot(n, r.l) / PI * local_shadow_lookup(light, p, n, false)); }
     }
   }
-  return most;
+  return dot(c, LUMA);
 }
 
-// r: the log2 luminance of a grey world under the light at the eye. g: the
-// log2 of the brightest luminance the sky shows within the view
-// (`sky_in_view`). A sky is brighter than the white ground under it
-// wherever its light comes from low or from little of it (a twilight's
-// glow over land it hardly lights, an aurora's curtains): a frame no
-// brighter than its sky holds no light the incident meter does not see
-// (exposure.wgsl `incident_share`).
 @fragment
-fn fs_incident(in: IncidentOut) -> @location(0) vec4<f32> {
-  let p = frame.view_pos.xyz;
-  let l = normalize(frame.light_dir.xyz);
-  let sun = sun_radiance_at(p) * cascade_shadow_lookup(p, l, 1.0, false);
-  var e = vec3<f32>(0.0);
-  e += incident_on(p, vec3<f32>(1.0, 0.0, 0.0), l, sun);
-  e += incident_on(p, vec3<f32>(-1.0, 0.0, 0.0), l, sun);
-  e += incident_on(p, vec3<f32>(0.0, 1.0, 0.0), l, sun);
-  e += incident_on(p, vec3<f32>(0.0, -1.0, 0.0), l, sun);
-  e += incident_on(p, vec3<f32>(0.0, 0.0, 1.0), l, sun);
-  e += incident_on(p, vec3<f32>(0.0, 0.0, -1.0), l, sun);
-  let y = dot(e / 6.0, LUMA) * INCIDENT_GREY / PI;
-  return vec4<f32>(log2(max(y, 1e-12)), log2(max(sky_in_view(p), 1e-12)), 0.0, 1.0);
+fn fs_incident(@builtin(position) frag: vec4<f32>) -> @location(0) vec2<f32> {
+  let size = textureDimensions(meter_depth);
+  let eye = frame.view_pos.xyz;
+  let uv = frag.xy / vec2<f32>(8.0, 5.0);
+  let ndc = uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0);
+  let ray = pixel_ray(ndc);
+  let px = vec2<i32>(uv * vec2<f32>(size));
+  let d = meter_z(px);
+  if (select(is_sky_depth(d), d <= 0.0, HARDWARE_DEPTH)) {
+    // Negative marks a miss. Only the first texel needs to supply the
+    // dome fallback: the reader uses it iff every surface sample misses.
+    let sky = dot(atlas_read(ray, 0u, prefilter_lod(0.25)), LUMA) * frame.params.x;
+    if (any(frag.xy >= vec2<f32>(1.0))) { return vec2<f32>(-1.0, sky); }
+    let sun = normalize(frame.light_dir.xyz);
+    let up = vec3<f32>(0.0, 1.0, 0.0);
+    let gi = gi_gather(eye, up, up, true, -1.0);
+    let dome = dot(0.5 * (ambient_light_from(up, gi) + ambient_light_from(-up, gi))
+      + sun_radiance_at(eye) * (0.25 / PI * cascade_shadow_lookup(eye, sun, 1.0, false)), LUMA);
+    return vec2<f32>(-max(dome, 1e-12), sky);
+  }
+  if (HARDWARE_DEPTH) {
+    let p = meter_world(px, size, d);
+    // Take each tangent on the closer depth layer, not across a silhouette.
+    let dx = meter_tangent(px, size, d, p, vec2<i32>(1, 0));
+    let dy = meter_tangent(px, size, d, p, vec2<i32>(0, 1));
+    let normal = cross(dy, dx);
+    let n = select(-ray, normalize(normal), dot(normal, normal) > 1e-16);
+    return vec2<f32>(max(white_radiance(p, select(-n, n, dot(n, ray) < 0.0), vec2<f32>(px)), 0.0));
+  }
+  let near = frame.inv_view_proj * vec4<f32>(ndc, 1.0, 1.0);
+  let start = near.xyz / near.w;
+  let p = start + ray * ((d - dot(start - eye, frame.view_forward.xyz)) / dot(ray, frame.view_forward.xyz));
+  let white = white_radiance(p, oct_decode(textureLoad(meter_normal, px, 0).xy), vec2<f32>(px));
+  return vec2<f32>(max(white, 0.0));
+}
+
+fn meter_world(px: vec2<i32>, size: vec2<u32>, z: f32) -> vec3<f32> {
+  let uv = (vec2<f32>(px) + 0.5) / vec2<f32>(size);
+  let h = frame.inv_view_proj * vec4<f32>(uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), z, 1.0);
+  return h.xyz / h.w;
+}
+
+fn meter_tangent(px: vec2<i32>, size: vec2<u32>, d: f32, p: vec3<f32>, axis: vec2<i32>) -> vec3<f32> {
+  let hi = vec2<i32>(size) - 1;
+  let a = clamp(px - axis, vec2<i32>(0), hi);
+  let b = clamp(px + axis, vec2<i32>(0), hi);
+  let za = meter_z(a);
+  let zb = meter_z(b);
+  if (za > 0.0 && (zb == 0.0 || abs(za - d) < abs(zb - d))) { return p - meter_world(a, size, za); }
+  return meter_world(b, size, select(d, zb, zb > 0.0)) - p;
 }

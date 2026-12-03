@@ -117,8 +117,8 @@ const LUMINANCE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 /// that whole): full precision, so a step of a fraction of a stop per tick
 /// is not lost to rounding.
 const EXPOSURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
-/// The incident meter's texel (two log2 luminances: a grey world's under
-/// the light at the eye, and the brightest of the sky in view).
+/// An incident sample's linear white diffuse luminance (negative on
+/// background rays) and that ray's white or background luminance.
 const INCIDENT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg32Float;
 /// Adapted exposures kept for [`PostPasses::save_exposure`] (a ring: the
 /// probe keeps 16 snapshots, a sweep one more).
@@ -189,7 +189,7 @@ pub(crate) struct ExposureState {
     /// too (after a restore): what the next frame is stored by (`pre`),
     /// whether or not it adapts from it.
     drawn: Option<(usize, bool)>,
-    /// The light at the eye, metered before the frame's passes.
+    /// The incident light sampled before the frame's HDR passes.
     pub incident: incident::IncidentMeter,
     /// The frame's pre-exposure.
     pub pre: pre_exposure::PreExposure,

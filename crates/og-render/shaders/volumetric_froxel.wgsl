@@ -171,9 +171,11 @@ fn froxel_blend(sample: vec4<f32>, weight: f32, prev: vec4<f32>, history: textur
   let inv_c = 1.0 / max(count, 1.0);
   let mean = m1 * inv_c;
   let sigma = sqrt(max(m2 * inv_c - mean * mean, vec4<f32>(0.0)));
-  let pad = vec4<f32>(0.015) + sigma * 1.75;
-  let lo = max(vec4<f32>(0.0), min(nb_min, mean - pad));
-  let hi = max(nb_max, mean + pad);
+  // Absolute radiance spans moonless nights and day. A fixed positive
+  // padding lets a vanished light survive throughout a dark fog bank.
+  let pad = sigma * 1.75;
+  let lo = max(nb_min, mean - pad);
+  let hi = min(nb_max, mean + pad);
   let hist = clamp(textureSampleLevel(history, froxel_hist_sampler, prev.xyz, 0.0), lo, hi);
   return mix(sample, hist, weight);
 }

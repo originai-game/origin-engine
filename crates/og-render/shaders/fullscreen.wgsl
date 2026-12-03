@@ -110,6 +110,29 @@ fn metered_log(t: vec4<f32>) -> f32 {
   return t.r / max(t.g, 1e-6);
 }
 
+// The parallel incident samples (exposure_incident.wgsl): an 18% card
+// over the surfaces alone and a white frame including its background.
+fn incident_log(grid: texture_2d<f32>) -> vec2<f32> {
+  let size = vec2<i32>(textureDimensions(grid));
+  var white = 0.0;
+  var upper = 0.0;
+  var hits = 0.0;
+  for (var y = 0; y < size.y; y++) {
+    for (var x = 0; x < size.x; x++) {
+      let t = textureLoad(grid, vec2<i32>(x, y), 0).rg;
+      // Average grey cards in amplitude rather than power: a small pool
+      // of lamplight should not expose an entire unlit courtyard as if
+      // the lamp lit it uniformly. A dark sample still has finite weight.
+      white += sqrt(max(t.x, 0.0));
+      hits += f32(t.x >= 0.0);
+      upper += t.y;
+    }
+  }
+  let amplitude = white / max(hits, 1.0);
+  let mean = select(-textureLoad(grid, vec2<i32>(0), 0).r, amplitude * amplitude, hits > 0.0);
+  return log2(max(vec2<f32>(0.18 * mean, upper / f32(size.x * size.y)), vec2<f32>(1e-12)));
+}
+
 // The log2 of the luminance the eye is adapted to under the exposure
 // multiplier `e`: the key over the exposure, the key taken at that
 // estimate and once more (it changes slowly with the light: each step

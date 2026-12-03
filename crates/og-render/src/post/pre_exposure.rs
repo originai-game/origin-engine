@@ -52,7 +52,7 @@ pub(crate) struct PreExposure {
     uniform: wgpu::Buffer,
     layout: wgpu::BindGroupLayout,
     /// By the frame's slot: the adapted exposure the frame before left
-    /// (the other slot's) and the incident meter's texel.
+    /// (the other slot's) and the incident meter's grid.
     groups: [wgpu::BindGroup; 2],
     pipeline: OnceCell<wgpu::RenderPipeline>,
     /// The manual EV of the frame before, when it was drawn with one.
@@ -61,7 +61,7 @@ pub(crate) struct PreExposure {
 
 impl PreExposure {
     /// `adapted`: the adapted exposure's two textures (frame `n` writes
-    /// `n % 2`); `incident`: the incident meter's texel.
+    /// `n % 2`); `incident`: the incident meter's grid.
     pub fn new(
         device: &wgpu::Device,
         adapted: &[wgpu::TextureView; 2],

@@ -90,6 +90,7 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
         || cfg.oit == Some(true)
         || cfg.transmission
         || water_reads_depth
+        || (cx.auto && !cx.prepass)
     {
         ATTACH_BIND
     } else {

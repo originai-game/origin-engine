@@ -38,7 +38,7 @@ fn fs_pre_exposure(in: VsOut) -> @location(0) vec4<f32> {
   var ev = pre.mode.y;
   var inverse_before = pre.mode.w;
   if (pre.mode.x > 0.5) {
-    let seen = metered_ev(textureLoad(incident, vec2<i32>(0), 0).r, pre.meter.x, pre.meter.y, pre.meter.z);
+    let seen = metered_ev(incident_log(incident).x, pre.meter.x, pre.meter.y, pre.meter.z);
     ev = seen - FIRST_ROOM;
     if (pre.mode.z > 0.5) {
       let before = textureLoad(adapted, vec2<i32>(0), 0);
