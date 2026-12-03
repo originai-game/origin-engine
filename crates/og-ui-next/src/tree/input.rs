@@ -121,6 +121,14 @@ pub(super) struct Per {
     /// What its last `scroll` event said of its viewport and content
     /// (`onScroll` reports again when they change, not only its offset).
     pub reported: [f32; 4],
+    /// Per axis (x, y), the scroller's box and the paint count when its
+    /// `data-overflow-*` last went off, and the box it is held on at:
+    /// an axis whose gutter flips its own overflow (the gutter makes the
+    /// content fit, its absence makes it run over) keeps the gutter while
+    /// that box holds, as CSS keeps a scroll bar whose removal would
+    /// bring it back, instead of laying out again every frame.
+    pub overflow_off: [Option<([f32; 2], u64)>; 2],
+    pub overflow_held: [Option<[f32; 2]>; 2],
     /// `pinned`: in a scroller, it keeps its place while the content
     /// scrolls, and the scroller's extent leaves it out (a scroll bar).
     pub pinned: bool,

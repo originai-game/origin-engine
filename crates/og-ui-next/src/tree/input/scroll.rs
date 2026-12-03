@@ -4,6 +4,10 @@
 
 use super::*;
 
+/// How many frames after its `data-overflow-*` went off a scroller's axis
+/// coming back on counts as its gutter flipping its own overflow.
+const OVERFLOW_FLIP_PAINTS: u64 = 4;
+
 impl Tree {
     /// Sticky offsets do not change layout or scroll extents. The parent
     /// limits travel, even inside nested non-scrolling containers.
@@ -280,8 +284,34 @@ impl Tree {
                 let target_y = pending[1].unwrap_or(cur_y);
                 self.scroll_to_clamped(e, true, target_x, min_off[0], max_off[0]);
                 self.scroll_to_clamped(e, false, target_y, min_off[1], max_off[1]);
-                self.mark(e, "overflow-x", (max_off[0] - min_off[0]) > 0.5);
-                self.mark(e, "overflow-y", (max_off[1] - min_off[1]) > 0.5);
+                let b = self.arena.box_of(self.els[e as usize].node);
+                let size = [b.w, b.h];
+                for (k, name) in [(0, "overflow-x"), (1, "overflow-y")] {
+                    let over = (max_off[k] - min_off[k]) > 0.5;
+                    let was = self.els[e as usize]
+                        .attrs
+                        .binary_search_by(|a| (**a).cmp(name))
+                        .is_ok();
+                    let paints = self.paints;
+                    let p = &mut self.input.per[e as usize];
+                    if p.overflow_held[k].is_some_and(|s| s != size) {
+                        p.overflow_held[k] = None;
+                    }
+                    if was && !over && p.overflow_held[k].is_none() {
+                        p.overflow_off[k] = Some((size, paints));
+                    }
+                    // Off and back on within a few frames at the same box:
+                    // the gutter flips its own overflow.
+                    if !was
+                        && over
+                        && p.overflow_off[k]
+                            .is_some_and(|(s, at)| s == size && paints <= at + OVERFLOW_FLIP_PAINTS)
+                    {
+                        p.overflow_held[k] = Some(size);
+                    }
+                    let on = over || p.overflow_held[k].is_some();
+                    self.mark(e, name, on);
+                }
             }
         }
         self.note_resized();
