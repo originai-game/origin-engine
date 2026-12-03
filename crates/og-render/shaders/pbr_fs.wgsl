@@ -550,16 +550,6 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   var around = surface_ambient(s, at, n);
   let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));
   around.specular *= specular_horizon_occlusion(r_base, geo_n);
-  // A leaf lets the light around it through from behind, as it does the
-  // sun's (foliage_bsdf.wgsl foliage_transmission): the light arriving on its back
-  // face, the probe GI's gather evaluated along it (its harmonics are
-  // linear in the direction) so a leaf indoors lets through the room's
-  // light, not the open sky's, tinted by its colour.
-  if (material.coat.z > 0.0) {
-    let back = -n;
-    let behind = ambient_irradiance(ambient_light_from(back, around.gi), back);
-    around.diffuse += behind * s.albedo * s.translucency;
-  }
   around = crown_ambient(around, s, n_dot_v, in.crown.x);
   if (EFFECTS && OG_TOON && material.toon.x > 0.5 && frame.toon.y < 1.0) {
     // Toon ambient (frame.toon.y 0): one flat colour, the light from above

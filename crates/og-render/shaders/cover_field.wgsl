@@ -29,7 +29,7 @@ struct CoverSample {
   canopy_height: f32,
   moisture: f32,
   dryness: f32,
-  understory: f32,
+  root_sky: f32,
   canopy_reach: f32,
   crown_aspect: f32,
   copies: f32,
@@ -37,7 +37,7 @@ struct CoverSample {
 };
 
 // A texel's values, premultiplied: the ground and canopy, the aux
-// channels (canopy height × canopy, moisture, dryness, understory) and
+// channels (canopy height × canopy, moisture, dryness, blade cover × root sky) and
 // the far channels (the canopy's reach code and crowns' aspect / 8 ×
 // canopy, the copies' share × ground, their reach code × that).
 struct CoverTexel {
@@ -118,7 +118,7 @@ fn cover_at(xz: vec2<f32>) -> CoverSample {
   s.canopy_height = t.aux.x / max(t.canopy.a, 1e-4);
   s.moisture = t.aux.y;
   s.dryness = t.aux.z;
-  s.understory = t.aux.w;
+  s.root_sky = t.aux.w;
   s.canopy_reach = cover_reach(t.far.x / max(t.canopy.a, 1e-4));
   s.crown_aspect = 8.0 * t.far.y / max(t.canopy.a, 1e-4);
   s.copies = t.far.z / max(t.ground.a, 1e-4);

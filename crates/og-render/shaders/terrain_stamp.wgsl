@@ -178,6 +178,7 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
   cover.albedo = mix(look.albedo, cover.albedo, lush);
   cover.light = mix(vec2<f32>(1.0), cover.light, lush);
   cover.through *= lush;
+  cover.blades *= lush;
   // Its own faces see the sky the height field leaves them (`stamp_sky`;
   // within the band the ground's horizon map, terrain_shade).
   let open = mix(stamp_sky(g.local), 1.0, g.ground);

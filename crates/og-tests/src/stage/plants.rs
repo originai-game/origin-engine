@@ -10,7 +10,7 @@ use glam::Mat4;
 use og_cook::runtime::Bundle;
 use og_render::{
     Impostor, MaterialHandle, MeshHandle, RenderScene, ScatterDraw, StandardMaterial,
-    TerrainScatter, TextureSource,
+    TerrainScatter,
 };
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -74,15 +74,14 @@ pub fn plant(scene: &mut RenderScene, bundle: &Bundle, name: &str) -> Result<Pla
     let texture = |t: &str| {
         bundle
             .load_texture(t)
-            .and_then(|t| t.to_texture_data())
+            .and_then(|t| t.to_texture_source(None))
             .map_err(|e| format!("{t}: {e}"))
     };
-    let textures: Vec<_> = model
+    let sources: Vec<_> = model
         .textures
         .iter()
         .map(|t| texture(&t.id))
         .collect::<Result<_, _>>()?;
-    let sources: Vec<_> = textures.into_iter().map(TextureSource::Rgba).collect();
     let (added, meshes) = model.add_to_shared(scene, &sources, None);
     let parts = added.parts;
     let level_materials = parts
@@ -117,10 +116,10 @@ pub fn plant(scene: &mut RenderScene, bundle: &Bundle, name: &str) -> Result<Pla
     // The card, as og-runtime makes it (assets.rs `insert_model`).
     let impostor = match &model.impostor {
         Some(i) => {
-            let albedo = scene.add_texture(texture(&i.albedo)?);
-            let normal = scene.add_texture(texture(&i.normal)?);
+            let albedo = scene.add_texture_source(texture(&i.albedo)?);
+            let normal = scene.add_texture_source(texture(&i.normal)?);
             let atlas = match &i.material {
-                Some(m) => Some(scene.add_texture(texture(m)?)),
+                Some(m) => Some(scene.add_texture_source(texture(m)?)),
                 None => None,
             };
             let material = scene.add_standard_material(StandardMaterial {

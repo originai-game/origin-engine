@@ -6,7 +6,7 @@ use super::*;
 /// its extinction per metre of a ray
 /// (blades per square metre times their width times [`CANOPY_BLOCKING`])
 /// and its top, the field's mean blade height.
-pub(super) fn canopy(g: &Grass) -> [f32; 2] {
+pub(crate) fn canopy(g: &Grass) -> [f32; 2] {
     [
         g.density.max(0.0) * g.width.max(0.0) * CANOPY_BLOCKING,
         g.height * (1.0 - 0.5 * g.height_variation.clamp(0.0, 1.0)),

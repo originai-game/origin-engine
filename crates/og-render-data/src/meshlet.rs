@@ -323,24 +323,28 @@ impl MeshFoliage {
         }
     }
 
+    /// The shared part of the meshlet and scatter foliage uniforms.
+    pub fn crown_rows(&self) -> [[f32; 4]; 5] {
+        let c = self.canopy_center;
+        let s = &self.season;
+        [
+            c.extend(self.top).to_array(),
+            [
+                self.leaves as u32 as f32,
+                s.season.clamp(0.0, 1.0),
+                s.shift,
+                self.crown_reach.packed(),
+            ],
+            Vec3::from(s.autumn_color).extend(0.0).to_array(),
+            Vec3::from(s.autumn_color2).extend(0.0).to_array(),
+            self.crown.extend(self.extinction).to_array(),
+        ]
+    }
+
     /// Its rows in the vertex pool: the header, then two rows a vertex.
     pub fn pool_rows(&self) -> Vec<[f32; 4]> {
-        let c = self.canopy_center;
         let mut rows = Vec::with_capacity(FOLIAGE_HEADER_ROWS as usize + self.vertices.len() * 2);
-        rows.push([c.x, c.y, c.z, self.top]);
-        let s = &self.season;
-        rows.push([
-            self.leaves as u32 as f32,
-            s.season.clamp(0.0, 1.0),
-            s.shift,
-            self.crown_reach.packed(),
-        ]);
-        let [r, g, b] = s.autumn_color;
-        rows.push([r, g, b, 0.0]);
-        let [r, g, b] = s.autumn_color2;
-        rows.push([r, g, b, 0.0]);
-        let k = self.crown;
-        rows.push([k.x, k.y, k.z, self.extinction]);
+        rows.extend(self.crown_rows());
         let scale = |l: usize| self.level_scales.get(l).copied().unwrap_or(1.0);
         rows.push(std::array::from_fn(scale));
         rows.push(std::array::from_fn(|l| scale(l + 4)));

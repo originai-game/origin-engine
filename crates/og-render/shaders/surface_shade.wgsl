@@ -149,10 +149,20 @@ fn multi_scatter_ibl(f0: vec3<f32>, lut: vec2<f32>) -> vec3<f32> {
 // sky.
 fn surface_ambient(s: Surface, at: ShadeAt, facet: vec3<f32>) -> Ambient {
   let g = surface_gather(at, facet, facet, s.roughness);
+  return surface_ambient_from(s, at, facet, g);
+}
+
+fn surface_ambient_from(s: Surface, at: ShadeAt, facet: vec3<f32>, g: Gathered) -> Ambient {
   var o: Ambient;
   let k_spec = multi_scatter_ibl(s.f0, g.lut);
   o.kd = max(vec3<f32>(1.0) - k_spec, vec3<f32>(0.0)) * (1.0 - s.metallic);
   o.diffuse = g.irradiance * s.albedo;
+  // Thin leaves gather irradiance on both sides, whether a placed
+  // model, a scatter copy, a card, or a blade. Reuse the SH gather.
+  if (s.translucency > 0.0) {
+    let back = -at.n;
+    o.diffuse += ambient_irradiance(ambient_light_from(back, g.gi), back) * s.albedo * s.translucency;
+  }
   o.specular = g.prefiltered * k_spec;
   // Apply Lagarde specular occlusion from screen AO while preserving
   // linear AO for diffuse irradiance in surface_sum.
@@ -195,8 +205,12 @@ fn crown_ambient(a: Ambient, s: Surface, n_dot_v: f32, crown: f32) -> Ambient {
   if (crown <= 0.0) { return a; }
   let seen = 1.0 - clamp(crown, 0.0, 1.0);
   var o = a;
-  o.diffuse *= crown_passed(crown, crown_forward(s));
-  o.specular *= specular_occlusion(n_dot_v, seen, s.roughness);
+  // The screen's horizon includes this very crown, not an independent
+  // second crown. Take the darker estimate for diffuse and specular.
+  let screen = a.occlusion.ambient;
+  o.diffuse *= min(vec3<f32>(1.0), crown_passed(crown, crown_forward(s)) / max(screen, 1e-4));
+  let sky = specular_occlusion(n_dot_v, screen, s.roughness);
+  o.specular *= min(1.0, specular_occlusion(n_dot_v, seen, s.roughness) / max(sky, 1e-4));
   return o;
 }
 

@@ -73,6 +73,7 @@ mod uniforms;
 
 pub use plan::*;
 pub(crate) use renderer::*;
+pub(crate) use uniforms::canopy;
 use uniforms::*;
 
 /// The share of its height a blade keeps at the very edge of its field's
@@ -86,7 +87,7 @@ pub struct Grass {
     /// The terrain layers whose weight places the blades, a bit each (0:
     /// every layer): where they lead the others.
     pub layers: u32,
-    /// How wide the layers' edge is, in the blades' spacing: the field
+    /// How wide the layers' edge is, in clump spacings: the field
     /// frays into tufts and its blades shorten across it.
     pub edge: f32,
     /// Blades per square metre where the layers' weight is 1, near the
@@ -246,7 +247,7 @@ impl Grass {
         let mut rule = crate::systems::cover::field_inputs::rule_of(
             self.layers,
             self.edge,
-            self.density.max(1e-3).sqrt().recip(),
+            self.clump_size.max(self.density.max(1e-3).sqrt().recip()),
             (0.0, 0.0),
             self.seed,
         );

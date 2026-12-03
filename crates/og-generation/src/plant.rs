@@ -3,7 +3,6 @@
 //! (`Plant::check`) a `file.model` plant cooks with.
 
 use og_api::wire;
-use og_core::glam::DVec3;
 use og_shape::generators::plant::{
     self, Bark, BarkPattern, Branch, Canopy, CrownShape, Flowers, Growth, Kind, LEVELS, LeafKind,
     LeafShape, Leaves, Level, Plant, PlantLook, PlantMesh,
@@ -246,10 +245,6 @@ fn colour(c: [f32; 3]) -> wire::Color {
     }
 }
 
-fn vec3(v: DVec3) -> og_core::glam::Vec3 {
-    v.as_vec3()
-}
-
 pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, String> {
     let d: wire::PlantDesc = wire::decode(desc, "desc")?;
     let (spec, look) = described(d)?;
@@ -265,6 +260,48 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
         None => tufts.then(|| image(plant::TUFT_TEXELS, plant::tuft_texture())),
     };
     let full = &grown.full;
+    let crown = grown.crown.map(|stats| {
+        use og_core::glam::Vec3;
+        let centre = og_render_data::meshlet::canopy_center(
+            full.leaf_wind
+                .iter()
+                .map(|w| (true, Vec3::from_slice(&w[4..7]))),
+        );
+        // The full level reads only its own tile of a cluster atlas. A
+        // tuft's tile is the needle mask, not the whole atlas's alpha.
+        let covered = if tufts {
+            let rgba = plant::tuft_texture();
+            rgba.as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[3] >= 128)
+                .count() as f32
+                / (rgba.len() / 4) as f32
+        } else {
+            1.0
+        };
+        let leaves = full
+            .leaves
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|t| {
+                (
+                    t.map(|i| Vec3::from(full.leaves.positions[i as usize])),
+                    covered,
+                )
+            })
+            .collect::<Vec<_>>();
+        let fit = og_render_data::crown::Crown::of(centre, &leaves);
+        wire::PlantCrown {
+            centre,
+            half_extent: fit.half_extents,
+            reach: fit.reach.0.to_vec(),
+            extinction: fit.extinction,
+            albedo: colour(stats.albedo),
+        }
+    });
     Ok(wire::PlantMeshResult {
         wood: flatten_plant_part(&full.wood, &full.wood_wind),
         leaves: leaves_of(full),
@@ -276,12 +313,7 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
             bark_normal: image(plant::BARK_TEXELS, bark_normal),
             leaves,
         },
-        crown: grown.crown.map(|c| wire::PlantCrown {
-            centre: vec3(c.centre),
-            half_extent: vec3(c.half_extent),
-            albedo: colour(c.albedo),
-            leaf_area: c.leaf_area as f32,
-        }),
+        crown,
         branches: full.branches as u32,
         leaf_count: full.leaf_count as u32,
         flower_count: full.flower_count as u32,

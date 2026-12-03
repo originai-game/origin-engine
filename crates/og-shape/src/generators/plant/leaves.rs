@@ -7,7 +7,6 @@
 use super::crown::Envelope;
 use super::desc::{LeafShape, Plant};
 use super::grow::{Leaf, Skeleton, turn};
-use super::wood::shade_at;
 use super::{PlantMesh, wind_of};
 use crate::generators::Mesh;
 
@@ -34,7 +33,6 @@ struct Frame {
     origin: DVec3,
     q: DQuat,
     dome: Option<DVec3>,
-    shade: f32,
 }
 
 /// Every leaf and flower of `sk` at full detail into `out`; answers each
@@ -131,7 +129,6 @@ fn frame(env: Option<&Envelope>, leaf: &Leaf, q: DQuat) -> Frame {
         origin: leaf.origin,
         q,
         dome: env.map(|e| e.outward(leaf.origin)),
-        shade: shade_at(env, leaf.origin) as f32,
     }
 }
 
@@ -175,9 +172,8 @@ fn piece(
         m.positions.push((f.origin + f.q * *p).as_vec3().to_array());
         m.normals.push(n.as_vec3().to_array());
         m.uvs.push(*uv);
-        let s = shade * f.shade;
         m.colors
-            .push([color[0] * s, color[1] * s, color[2] * s, 1.0]);
+            .push([color[0] * shade, color[1] * shade, color[2] * shade, 1.0]);
         out.leaf_wind.push(wind);
     }
     m.indices.extend(tris.iter().map(|i| first + i));

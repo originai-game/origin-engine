@@ -359,13 +359,17 @@ impl CookedTexture {
                 .map_or(supplied, |c| c.levels.max(supplied))
         };
         if target == TextureFormat::Rgba8 {
-            // Preserve all cooked mip levels when a Basis texture falls back to
-            // RGBA8 (e.g. non-multiple-of-4 dimensions or ASTC/BC-less fallback)
-            // so normal renormalization and alpha-cutout mips are not destroyed.
-            if self.meta.codec != codec::RGBA8
-                && (self.meta.levels > 1 || total_mip_levels(self.meta.levels) > self.meta.levels)
-            {
-                let mut levels = self.transcode_levels(TextureFormat::Rgba8).map_err(bad)?;
+            // Both native RGBA8 and a Basis fallback must keep the cook's
+            // renormalized normals and coverage-preserving cutout mips.
+            if self.meta.levels > 1 || total_mip_levels(self.meta.levels) > self.meta.levels {
+                let mut levels = if self.meta.codec == codec::RGBA8 {
+                    (0..self.meta.levels as usize)
+                        .map(|i| ktx2::decode_rgba8(&self.ktx2, i).map(|(_, _, bytes)| bytes))
+                        .collect::<Result<_, _>>()
+                } else {
+                    self.transcode_levels(TextureFormat::Rgba8)
+                }
+                .map_err(bad)?;
                 if self.normal_xyra() {
                     for mip in &mut levels {
                         decode_normal_xyra(mip);

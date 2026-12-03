@@ -5,10 +5,8 @@
 //! their tips, one flat colour a face: the volume of the crown with none
 //! of its leaves.
 
-use super::crown::Envelope;
 use super::grow::Skeleton;
 use super::leaves::Span;
-use super::wood::shade_at;
 use super::{LeafKind, PlantMesh, wind_of};
 use crate::generators::Mesh;
 use crate::generators::hull::convex_hull;
@@ -57,7 +55,6 @@ pub(super) fn masses(
     if anchors.is_empty() {
         return out;
     }
-    let env = sk.envelope.as_ref();
     // Seeds: farthest points from the highest leaf, then a few rounds of
     // Lloyd's iteration.
     let top = (0..anchors.len())
@@ -111,14 +108,7 @@ pub(super) fn masses(
         let color = color.map(|c| c / mine.len() as f64);
         let leaf = &sk.leaves[mine[0]];
         let wind = wind_of(leaf.sway, centre, 0.0);
-        face(
-            &mut out,
-            &solid.positions,
-            &solid.triangles,
-            color,
-            wind,
-            env,
-        );
+        face(&mut out, &solid.positions, &solid.triangles, color, wind);
         out.leaf_count += mine.len();
     }
     out
@@ -131,7 +121,6 @@ fn face(
     triangles: &[[u32; 3]],
     color: [f64; 3],
     wind: [f32; 8],
-    env: Option<&Envelope>,
 ) {
     let m = &mut out.leaves;
     for t in triangles {
@@ -139,16 +128,11 @@ fn face(
         let n = (b - a).cross(c - a).normalize_or(DVec3::Y);
         let first = m.positions.len() as u32;
         for p in [a, b, c] {
-            let s = shade_at(env, p);
             m.positions.push(p.as_vec3().to_array());
             m.normals.push(n.as_vec3().to_array());
             m.uvs.push([0.0, 0.0]);
-            m.colors.push([
-                (color[0] * s) as f32,
-                (color[1] * s) as f32,
-                (color[2] * s) as f32,
-                1.0,
-            ]);
+            m.colors
+                .push([color[0] as f32, color[1] as f32, color[2] as f32, 1.0]);
             out.leaf_wind.push(wind);
         }
         m.indices.extend([first, first + 1, first + 2]);

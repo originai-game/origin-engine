@@ -82,13 +82,6 @@ fn grass_sheen(t: f32) -> f32 {
   return grass.tip_color.w * smoothstep(0.4, 0.8, t);
 }
 
-// Where vertex `t` up a blade lies on its strip (GrassOut.strip; a blade
-// of the nearer levels: z -1).
-fn grass_strip_at(r: GrassRef, t: f32) -> vec3<f32> {
-  if (r.lod != 2u) { return vec3<f32>(0.0, 0.0, -1.0); }
-  return vec3<f32>(f32(r.local % 2u), t, r.blade.seed);
-}
-
 fn grass_eye(previous: bool) -> GrassEye {
   var e: GrassEye;
   e.position = grass.eye.xyz;
@@ -227,7 +220,7 @@ fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
   let n_dot_l = max(dot(n, l), 0.0);
   // The sun reaching the blade, the clouds' shadow always in it.
   var shadow = 1.0;
-  if (frame.light_dir.w > 0.5 && n_dot_l > 0.0) {
+  if (n_dot_l > 0.0) {
     // The field's own canopy over the blade; a far blade under the
     // field's mean, as the ground it stands on.
     let canopy = mix(grass_canopy(in.above, l), in.mean.x, in.far);
@@ -265,6 +258,7 @@ fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
   // blades light as the ground (`far`), under the sky alike.
   let at = ShadeAt(p, n0, n0, v, in.clip.xy, false, true, true);
   let under = n_dot_l * shadow * select(1.0, grass.base_color.w, backlit);
+  s.translucency = grass.base_color.w * (1.0 - in.far);
   let lit = surface_shade(s, at, own, under, decaled.emissive, 1.0, mix(in.shading.x, in.mean.y, in.far));
   if (view > 3u) { return vec4<f32>(shaded_debug(lit, s.albedo, view), 1.0); }
   return vec4<f32>(apply_fog(shaded_color(lit), p), 1.0);

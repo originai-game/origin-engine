@@ -266,6 +266,13 @@ fn grass_occlusion(above: f32) -> f32 {
   return 1.0 / (d * d);
 }
 
+// Strip coordinates shared by the colour, prepass and caster. Nearer
+// levels draw individual blades, with no strip to cut.
+fn grass_strip_at(r: GrassRef, t: f32) -> vec3<f32> {
+  if (r.lod != 2u) { return vec3<f32>(0.0, 0.0, -1.0); }
+  return vec3<f32>(f32(r.local % 2u), t, r.blade.seed);
+}
+
 // Whether point (`u` across, 0..1; `t` up, 0..1) of a strip whose blade
 // draws `rand` from (grass_random) falls outside its GRASS_STRIP_BLADES
 // blades: each tapering to its own height at its own place across.
@@ -278,4 +285,3 @@ fn grass_strip_cut(u: f32, t: f32, seed: f32) -> bool {
   let half = 0.5 / n * (1.0 - pow(clamp(t / top, 0.0, 1.0), 1.4));
   return t >= top || abs(u - centre) > half;
 }
-

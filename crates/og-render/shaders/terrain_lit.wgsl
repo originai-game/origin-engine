@@ -134,7 +134,7 @@ fn fs(in: TerrainOut) -> @location(0) vec4<f32> {
 // the height field leaves it before the horizon map (1 for the ground,
 // `stamp_sky` for a stamp's own faces).
 fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, cover: TerrainCover, normal: vec3<f32>, roughness: f32, n_geo: vec3<f32>, n_shadow: vec3<f32>, height: f32, open: f32) -> vec4<f32> {
-  var n = normalize(normal);
+  var n = normalize(normal - vec3<f32>(cover.crown_slope.x, 0.0, cover.crown_slope.y) * max(normal.y, 0.0));
   var s: Surface;
   s.albedo = cover.albedo;
   s.metallic = 0.0;
@@ -219,7 +219,11 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
   // screen's occlusion: what stands on the ground darkens it round its foot.
   let at = ShadeAt(p, n, n_shadow, v, clip, true, true, true);
   let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow);
-  var around = surface_ambient(s, at, n);
+  var gathered = surface_gather(at, n, n, s.roughness);
+  // Screen horizons treat each blade as a solid wall. Where the field
+  // covers the soil, use the same porous layer as the blades' roots.
+  gathered.occlusion.ambient = gathered.occlusion.ambient * (1.0 - cover.blades.x) + cover.blades.y;
+  var around = surface_ambient_from(s, at, n, gathered);
   let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));
   around.specular *= specular_horizon_occlusion(r_base, n_geo);
   // The height field's occlusion darkens the sky's light alone: where the

@@ -30,6 +30,8 @@ pub(crate) struct FieldCover {
     /// its growth hides where it grows (0..1).
     pub color: Vec3,
     pub fill: f32,
+    /// Diffuse sky visibility at the foot of this blade canopy.
+    pub root_sky: f32,
     /// Its cured colour and dryness (blades).
     pub dry: Vec3,
     pub dryness: f32,
@@ -108,11 +110,13 @@ pub(crate) fn covers_of(
         // The blades from afar: their tips over their roots, the ground
         // between them hidden as they thicken.
         let cover = g.density.max(0.0) * g.width.max(0.0) * g.height.max(0.0);
+        let [extinction, height] = super::blades::canopy(g);
         out.push(FieldCover {
             reach: Reach::Blades,
             rule: g.rule(),
             color: g.base_color.lerp(g.tip_color, 0.6),
             fill: 1.0 - (-2.0 * cover).exp(),
+            root_sky: (1.0 + 0.6 * extinction * height).powi(-2),
             dry: g.dry_color,
             dryness: g.dryness.clamp(0.0, 1.0),
             season: f32::from(u8::from(g.seasonal)),
@@ -134,7 +138,24 @@ pub(crate) fn covers_of(
             .filter(|&(_, &slot)| slot == p)
             .map(|(d, _)| d)
             .collect();
-        if let Some(c) = cover_of(scene, &s, &parts, focal, &budget, looks) {
+        if let Some(mut c) = cover_of(scene, &s, &parts, focal, &budget, looks) {
+            if c.reach == Reach::Canopy {
+                let ctx = crate::scatter::ScatterContext::of(
+                    &placing,
+                    p,
+                    scene.world.terrains[t].layers.len(),
+                );
+                let rules = ctx
+                    .before
+                    .iter()
+                    .chain([&s])
+                    .map(|v| v.rule())
+                    .collect::<Vec<_>>();
+                // A canopy has no cured colour. Its dry row describes
+                // the placement job's chunk and the ground it reads.
+                c.dry.x = s.cell() * super::place::CHUNK_CELLS as f32;
+                c.dry.y = (og_cover::grid::reach(&rules) + 1) as f32 / UNITS as f32;
+            }
             out.push(c);
         }
     }
@@ -160,6 +181,7 @@ fn cover_of(
         rule: s.rule(),
         color: Vec3::ZERO,
         fill: 0.0,
+        root_sky: 1.0,
         dry: Vec3::ZERO,
         dryness: 0.0,
         season: 0.0,
@@ -181,7 +203,7 @@ fn cover_of(
         let (radius, depth, opacity) = if f.crown.min_element() > 0.0 {
             let r = (f.crown.x * f.crown.z).sqrt();
             let tau = f.extinction.max(0.0) * f.crown.y * 4.0 / 3.0;
-            (r, f.crown.y, 1.0 - (-tau).exp())
+            (r, f.crown.y, tau / (1.0 + tau))
         } else {
             (look.half.max_element(), look.top * 0.5, 1.0)
         };
@@ -248,7 +270,7 @@ impl FieldCover {
                 reach_code(self.handoff),
                 self.aspect,
                 map.map_or(-1.0, |m| m as f32),
-                0.0,
+                self.root_sky,
             ],
         }
     }

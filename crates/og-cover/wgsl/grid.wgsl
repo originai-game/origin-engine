@@ -50,13 +50,14 @@ fn cover_make_dart(k: u32, slot: u32) -> vec4<u32> {
   let rule = cover_job.rules[k];
   let cell = cover_cell_of(rule, slot);
   let size = rule.radius.w;
-  let h = cover_mix(cover_cell_hash(rule.ident.z, cell.x, cell.y), cover_step.y);
+  let seed = cover_cell_hash(rule.ident.z, cell.x, cell.y);
+  let h = cover_mix(seed, cover_step.y);
   let x = cell.x * i32(size) + i32(cover_mul_shr(cover_draw16(h, 1u), size, 16u));
   let z = cell.y * i32(size) + i32(cover_mul_shr(cover_draw16(h, 2u), size, 16u));
   let area = cover_job.area;
   if (x < area.x || z < area.y || x >= area.z || z >= area.w) { return none; }
-  let ch = cover_chance(k, x, z, cover_cell_hash(rule.ident.z, cell.x, cell.y));
-  if (cover_draw16(h, 3u) >= ch.x) { return none; }
+  let ch = cover_chance(k, x, z, seed);
+  if (cover_draw16(seed, 3u) >= ch.x) { return none; }
   for (var e = 0u; e < k; e++) {
     let d = max(rule.rules.x, cover_job.rules[e].rules.x);
     if (d > 0u && cover_near(e, x, z, d, d, 0u)) { return none; }

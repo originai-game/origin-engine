@@ -126,9 +126,9 @@ pub use gi_probes::GlobalIllumination;
 use gpu::mips;
 use media::sky_capture;
 use mesh::lines;
-pub use og_render_data::geometry;
 use og_render_data::hooks;
 pub use og_render_data::meshlet;
+pub use og_render_data::{crown, geometry};
 pub use oit::{
     DEFAULT_TRANSPARENCY_LAYERS, MAX_TRANSPARENCY_LAYERS, Transparency, TransparencyCounts,
     weighted_order_bound, weighted_order_codes,

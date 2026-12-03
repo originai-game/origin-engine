@@ -228,7 +228,8 @@ fn dart(
     let ci = grid.first[0] + (slot as u32 % grid.size[0]) as i32;
     let cj = grid.first[1] + (slot as u32 / grid.size[0]) as i32;
     let seed = rule_seed(rule);
-    let h = mix(cell_hash(seed, ci, cj), round);
+    let cell = cell_hash(seed, ci, cj);
+    let h = mix(cell, round);
     let x = ci
         .wrapping_mul(grid.cell as i32)
         .wrapping_add(mul_shr(draw16(h, 1), grid.cell, 16) as i32);
@@ -242,16 +243,10 @@ fn dart(
     if rule.exclude.iter().any(|e| e.holds(x, z)) {
         return none;
     }
-    let [keep, edge] = chance(
-        rule,
-        prep,
-        cx.ground,
-        cx.rasters,
-        x,
-        z,
-        cell_hash(seed, ci, cj),
-    );
-    if draw16(h, 3) >= keep {
+    let [keep, edge] = chance(rule, prep, cx.ground, cx.rasters, x, z, cell);
+    // Rounds retry the position, not the cell's density draw. Retrying
+    // both fills in a sparse fringe as if its density were nearly one.
+    if draw16(cell, 3) >= keep {
         return none;
     }
     for (ei, eg, ecells) in cx.done {

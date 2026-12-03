@@ -1,10 +1,8 @@
 //! A limb's wood as a tube: its rings, a collar where it leaves its parent
 //! (its foot sunk into the parent and flared, so the joint reads as grown
 //! rather than pushed in), the trunk's root flare, bark coordinates that
-//! keep the bark's texels square on every limb, and an occlusion term in
-//! the vertex colour for the crown's shade.
+//! keep the bark's texels square on every limb.
 
-use super::crown::Envelope;
 use super::grow::Limb;
 use super::{PlantMesh, wind_of};
 
@@ -15,9 +13,6 @@ use og_core::math::double;
 /// as many whole times as this fits round it.
 pub const BARK_TILE: f64 = 0.45;
 
-/// The darkest the crown's heart makes its wood and leaves.
-pub(super) const SHADE_FLOOR: f64 = 0.55;
-
 /// One limb's rings, every `stride`th section (its ends always), at
 /// `detail` of its sides, as a tube: uv u round it, v along it, both in
 /// bark tiles of the same size.
@@ -27,7 +22,6 @@ pub(super) fn wood(
     parent_end: Option<DVec3>,
     stride: usize,
     detail: f64,
-    env: Option<&Envelope>,
 ) {
     let segments = ((f64::from(limb.segments) * detail).round() as usize).max(3);
     let last = limb.sections.len() - 1;
@@ -75,7 +69,6 @@ pub(super) fn wood(
         if k > 0 {
             v += origin.distance(rings[k - 1].0) / tile;
         }
-        let shade = shade_at(env, origin) as f32;
         for j in 0..=segments {
             let (sin, cos) = double::sin_cos(double::TAU * (j % segments) as f64 / segments as f64);
             let n = q * DVec3::new(cos, 0.0, sin);
@@ -83,7 +76,7 @@ pub(super) fn wood(
             m.normals.push(n.as_vec3().to_array());
             m.uvs
                 .push([(j as f64 / segments as f64 * wraps) as f32, v as f32]);
-            m.colors.push([shade, shade, shade, 1.0]);
+            m.colors.push([1.0; 4]);
             out.wood_wind.push(wind);
         }
     }
@@ -95,11 +88,4 @@ pub(super) fn wood(
             m.indices.extend([a, c, b, b, c, d]);
         }
     }
-}
-
-/// The crown's shade at `p` (1 outside it, [`SHADE_FLOOR`] at its heart).
-pub(super) fn shade_at(env: Option<&Envelope>, p: DVec3) -> f64 {
-    env.map_or(1.0, |e| {
-        SHADE_FLOOR + (1.0 - SHADE_FLOOR) * e.depth(p).clamp(0.0, 1.0)
-    })
 }

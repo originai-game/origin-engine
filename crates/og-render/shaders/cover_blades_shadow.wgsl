@@ -10,8 +10,13 @@
 // Mikelenas: the full notice is in cover_blades_common.wgsl and
 // third_party/bevy-grass/LICENSE.
 
+struct GrassCaster {
+  @builtin(position) clip: vec4<f32>,
+  @location(0) strip: vec3<f32>,
+};
+
 @vertex
-fn vs_shadow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> @builtin(position) vec4<f32> {
+fn vs_shadow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> GrassCaster {
   var e: GrassEye;
   e.position = grass.eye.xyz;
   e.toward = -grass.forward.xyz;
@@ -19,7 +24,12 @@ fn vs_shadow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -
   e.view_proj = grass.view_proj;
   e.pixel = grass.forward.w;
   e.previous = false;
-  let v = grass_vertex(grass_ref(vi, ii), e);
-  return shadow_pass.view_proj * vec4<f32>(v.world, 1.0);
+  let r = grass_ref(vi, ii);
+  let v = grass_vertex(r, e);
+  return GrassCaster(shadow_pass.view_proj * vec4<f32>(v.world, 1.0), grass_strip_at(r, v.t));
 }
 
+@fragment
+fn fs_shadow(in: GrassCaster) {
+  if (in.strip.z >= 0.0 && grass_strip_cut(in.strip.x, in.strip.y, in.strip.z)) { discard; }
+}

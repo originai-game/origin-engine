@@ -97,16 +97,15 @@ impl PlantMesh {
 
 /// What the crown is, for whatever stands in for it from afar (a cover's
 /// mean colour, a far canopy): its box about its centre, where its foot
-/// and top are, the mean colour of its leaves and their one-sided area.
+/// and top are, and the mean colour of its leaves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CrownStats {
     pub centre: DVec3,
     pub half_extent: DVec3,
     pub base: f64,
     pub top: f64,
-    /// Linear, shade included.
+    /// Linear, without baked crown shading.
     pub albedo: [f32; 3],
-    pub leaf_area: f64,
 }
 
 /// A grown plant: its full level, its coarser ones (finest first), the
@@ -167,16 +166,12 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
     );
     let crown = sk.envelope.map(|env| {
         let [lo, hi] = env.bounds();
-        let (mut sum, mut n, mut area) = ([0.0f64; 3], 0usize, 0.0f64);
+        let (mut sum, mut n) = ([0.0f64; 3], 0usize);
         for c in &grown.leaves.colors {
             for k in 0..3 {
                 sum[k] += f64::from(c[k]);
             }
             n += 1;
-        }
-        let at = |i: u32| DVec3::from(grown.leaves.positions[i as usize].map(f64::from));
-        for t in grown.leaves.indices.as_chunks::<3>().0 {
-            area += 0.5 * (at(t[1]) - at(t[0])).cross(at(t[2]) - at(t[0])).length();
         }
         CrownStats {
             centre: 0.5 * (lo + hi),
@@ -184,7 +179,6 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
             base: lo.y,
             top: hi.y,
             albedo: sum.map(|s| (s / n.max(1) as f64) as f32),
-            leaf_area: area,
         }
     });
     Ok(PlantModel {

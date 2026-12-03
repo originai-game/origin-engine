@@ -453,7 +453,7 @@ fn card_leaves_gpu(
         let Some(f) = scene.mesh_foliage(mesh).filter(|f| f.season.season > 0.0) else {
             continue;
         };
-        let rows = f.pool_rows();
+        let rows = f.crown_rows();
         let vertices = scene.mesh(mesh).map_or(&[][..], |m| &m.vertices[..]);
         let mean = vertices
             .iter()
@@ -479,7 +479,7 @@ fn card_crown_gpu(
     parts
         .into_iter()
         .filter_map(|(mesh, _)| scene.mesh_foliage(mesh))
-        .map(|f| f.pool_rows())
+        .map(|f| f.crown_rows())
         .find(|rows| rows[4][3] > 0.0)
         .map_or([[0.0; 4]; 2], |rows| {
             let [x, y, z, _] = rows[0];
@@ -489,9 +489,7 @@ fn card_crown_gpu(
 
 /// [`ScatterGpu::foliage`] of a mesh's foliage.
 fn foliage_gpu(f: Option<&crate::meshlet::MeshFoliage>) -> [[f32; 4]; 5] {
-    let Some(f) = f else { return [[0.0; 4]; 5] };
-    let rows = f.pool_rows();
-    [rows[0], rows[1], rows[2], rows[3], rows[4]]
+    f.map_or([[0.0; 4]; 5], |f| f.crown_rows())
 }
 
 /// [`ScatterGpu::impostor_trim`] for `t`.

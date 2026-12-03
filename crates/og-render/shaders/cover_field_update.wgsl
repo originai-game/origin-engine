@@ -110,6 +110,10 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
   cover_lod = u32(update.ground.x);
   let s = (local + size * 0.5) / update.ground.zw;
   let first = resident_from(cover_lod, s);
+  // Copies can only be placed on resident level-zero terrain. Where it
+  // is absent the field is the canopy already, even within the nominal
+  // draw radius. Keep the coarser terrain's growth rules and colours.
+  let fine = tile_ref(0u, s).fade;
   let maps = terrain_maps_from(first, s, vec2<f32>(0.0), vec2<f32>(0.0), false);
   let units = vec2<i32>(floor((local + size * 0.5) * 256.0));
   // The texel's own draw: where in the edge's spread it reads.
@@ -131,6 +135,7 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
   var copies = 0.0;
   var copies_reach = 0.0;
   var dry_sum = 0.0;
+  var root_sky = 0.0;
   var dry_weight = 0.0;
   for (var i = 0u; i < update.rows.w; i++) {
     let c = field_covers.covers[i];
@@ -148,6 +153,7 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
       col = mix(col, c.dry.rgb * vec3<f32>(0.72, 0.62, 0.52), s.brown);
       let open = share * (1.0 - ground.a);
       ground = vec4<f32>(ground.rgb + col * open, ground.a + open);
+      root_sky += open * c.far.w;
       cured += mix(c.dry.rgb, c.dry.rgb * vec3<f32>(0.72, 0.62, 0.52), s.brown) * open;
     } else if (c.shape.x < 1.5) {
       // Canopy: its leaves turn and fall with the year; bare crowns
@@ -160,7 +166,18 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
       let a = share * bare * (1.0 - canopy.a);
       canopy = vec4<f32>(canopy.rgb + col * a, canopy.a + a);
       tall += c.shape.z * a;
-      canopy_reach += c.far.x * a;
+      // Placement needs the whole chunk, including the halo of its
+      // competing covers, not just the ground under this field texel.
+      var resident = fine;
+      if (resident > 0.0 && any(terrain.pyramid[0].yz > vec2<f32>(1.0))) {
+        let cell = update.ground.zw;
+        let start = floor((local + size * 0.5) / c.dry.x) * c.dry.x;
+        let lo = (start - c.dry.y) / cell - 1.0;
+        let hi = (min(start + c.dry.x, size) + c.dry.y) / cell + 1.0;
+        resident = min(resident, min(tile_ref(0u, lo).fade, tile_ref(0u, hi).fade));
+        resident = min(resident, min(tile_ref(0u, vec2<f32>(lo.x, hi.y)).fade, tile_ref(0u, vec2<f32>(hi.x, lo.y)).fade));
+      }
+      canopy_reach += c.far.x * a * resident;
       aspect += min(c.far.y / 8.0, 1.0) * a;
     } else {
       // Copies on the ground (tufts, flowers, shrubs, stones): their
@@ -184,5 +201,5 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
   let per_canopy = 1.0 / max(canopy.a, 1e-6);
   let far = vec4<f32>(canopy_reach * per_canopy, aspect * per_canopy,
     copies / max(ground.a, 1e-6), copies_reach / max(copies, 1e-6));
-  field_write(id.xy, level, ground, canopy, vec4<f32>(tall, moisture, dryness, canopy.a), far);
+  field_write(id.xy, level, ground, canopy, vec4<f32>(tall, moisture, dryness, root_sky), far);
 }

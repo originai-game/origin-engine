@@ -74,8 +74,8 @@ fn meshlet_model_dir(model: mat4x4<f32>, d: vec3<f32>) -> vec3<f32> {
 // "Approximate ambient occlusion for trees" (I3D 2006): the crown is an
 // ellipsoid of randomly placed leaves, `h0` the region's first row (its
 // centre) and `h4` its fifth (half-extents, extinction), and light
-// reaches `p` along a direction through the leaves' transmittance,
-// exp(-extinction x the path inside the crown), whether it comes from the
+// reaches `p` through gaps and clumps: mean Beer transmittance for an
+// exponential distribution of leaf columns, 1/(1 + mean depth), from the
 // sky or the ground: seven directions of the hemisphere about `axis`,
 // cosine-weighted, and the sun's own. The ellipsoid a point lies in is
 // the crown's drawn in to its surface the point's way (`outline`:
@@ -100,9 +100,9 @@ fn meshlet_crown(p: vec3<f32>, axis: vec3<f32>, sun: vec3<f32>, h0: vec4<f32>, h
       d = z * 0.643 + (x * cos(a) + y * sin(a)) * 0.766;
       w = 0.125;
     }
-    seen += w * exp(-h4.w * meshlet_crown_path(q, d, h));
+    seen += w / (1.0 + h4.w * meshlet_crown_path(q, d, h));
   }
-  return vec2<f32>(1.0 - seen, 1.0 - exp(-h4.w * meshlet_crown_path(q, sun, h)));
+  return vec2<f32>(1.0 - seen, 1.0 - 1.0 / (1.0 + h4.w * meshlet_crown_path(q, sun, h)));
 }
 
 // `meshlet_crown`'s axis for a vertex of normal `n` (the mesh's own

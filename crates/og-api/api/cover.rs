@@ -10,7 +10,7 @@ pub struct GroundCover {
     /// The terrain layers it grows on, a bit each (1 the first layer, 2 the second, 5 the first and third). It grows by their presence: their summed weight's lead over the strongest other layer's, 0 from 0.45 behind to 1 from 0.25 ahead, so none grows where a trace of its layers underlies another. 0: every layer, `densityMap` and the other rules alone say where.
     #[og::default(1)]
     pub layers: u32,
-    /// How wide a layer's edge is, in the copies' spacing: the cover thins out and shrinks across it, at least two control-map texels wide. 0: as hard as the layer's weights.
+    /// How wide a layer's edge is, in the copies' spacing (clump spacing for grass): the cover thins out and shrinks across it, at least two control-map texels wide. 0: as hard as the layer's weights.
     #[og::default(3)]
     #[og::min(0)]
     #[og::max(16)]

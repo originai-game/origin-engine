@@ -39,14 +39,7 @@ pub(super) fn wood_of(
         let parent_end = limb
             .parent
             .map(|(p, _)| sk.limbs[p].sections.last().expect("a section").origin);
-        wood(
-            &mut out,
-            limb,
-            parent_end,
-            stride,
-            detail,
-            sk.envelope.as_ref(),
-        );
+        wood(&mut out, limb, parent_end, stride, detail);
     }
     out.branches = sk.limbs.iter().filter(|l| keep(l.level)).count();
     out

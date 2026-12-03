@@ -84,16 +84,8 @@ pub struct GeometryFoliageDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub top: f32,
-    /// The crown's centre (PlantMeshResult.crown.centre): what its leaves' shade and the sky they hide from each other are reckoned about.
-    pub crownCentre: Vector3,
-    /// The crown's half size along each axis (PlantMeshResult.crown.halfExtent); zero for no crown.
-    #[og::unit(m)]
-    pub crownHalfExtent: Vector3,
-    /// The crown's leaves' one-sided area (PlantMeshResult.crown.leafArea).
-    #[og::min(0)]
-    pub leafArea: f32,
-    /// The crown's leaves' mean linear colour (PlantMeshResult.crown.albedo): what stands in for it from afar.
-    pub albedo: Color,
+    /// PlantMeshResult.crown, shared by the wood, leaves and every coarser level. Null for a plant without a crown.
+    pub crown: Option<PlantCrown>,
     /// How its leaves follow the year (PlantMeshResult.leafSeason).
     pub season: LeafSeason,
 }

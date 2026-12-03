@@ -412,7 +412,7 @@ impl GrassRenderer {
                 &shadow_layout,
                 &shadow_module,
                 "vs_shadow",
-                None,
+                Some("fs_shadow"),
                 Some(crate::caster_depth()),
                 unclipped,
                 &[],

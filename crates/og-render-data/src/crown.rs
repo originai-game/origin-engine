@@ -197,7 +197,9 @@ impl Density {
         let step = 0.5 * self.cell.min_element();
         // Twice the box's diagonal: past it no ray is still to enter.
         let steps = (2.0 * Self::SIDE as f32 * self.cell.length() / step) as usize;
-        let crossed = (0..steps).filter_map(|k| self.index(p + d * ((k as f32 + 0.5) * step)));
+        // Every sample starts on a leaf inside the box. After leaving
+        // this convex volume, the rest of the ray crosses no more cells.
+        let crossed = (0..steps).map_while(|k| self.index(p + d * ((k as f32 + 0.5) * step)));
         (-step * crossed.map(|i| self.cells[i]).sum::<f32>()).exp()
     }
 }
@@ -228,7 +230,10 @@ impl Sample {
     /// light).
     fn missed(&self, extinction: f32) -> f32 {
         let off = self.rays.iter().map(|(path, open, w)| {
-            let e = (-0.5 * extinction * path).exp() - open;
+            // A crown's unresolved rays cross different amounts of leaf:
+            // average Beer transmittance over exponentially distributed
+            // column densities, the same clumped medium the GPU shades.
+            let e = (1.0 + extinction * path).sqrt().recip() - open;
             w * e * e
         });
         self.weight * off.sum::<f32>()

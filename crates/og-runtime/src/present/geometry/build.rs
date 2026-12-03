@@ -102,10 +102,7 @@ pub fn og_render_set_geometry_foliage(
 }
 
 /// og-render's foliage for a geometry of `vertices` vertices from `d`
-/// (og.render.setGeometryFoliage): its crown an ellipsoid of the given half
-/// size, its leaves' extinction half their one-sided area per unit of its
-/// volume (a cooked model's is fitted to its leaves: og-bundle
-/// `CookedModel::mesh_foliage`).
+/// (og.render.setGeometryFoliage), with the full plant's fitted crown.
 fn foliage_of(
     d: wire::GeometryFoliageDesc,
     vertices: usize,
@@ -119,8 +116,7 @@ fn foliage_of(
         }
     }
     let row = |a: &[f32], i: usize| [a[4 * i], a[4 * i + 1], a[4 * i + 2], a[4 * i + 3]];
-    let crown = d.crown_half_extent.max(glam::Vec3::ZERO);
-    let volume = 4.0 / 3.0 * std::f32::consts::PI * crown.x * crown.y * crown.z;
+    let crown = d.crown.as_ref();
     let colour = |c: &wire::Color| [c.r, c.g, c.b];
     let f = og_render::meshlet::MeshFoliage {
         vertices: (0..vertices)
@@ -130,7 +126,7 @@ fn foliage_of(
             })
             .collect(),
         top: d.top,
-        canopy_center: d.crown_centre,
+        canopy_center: crown.map_or(glam::Vec3::ZERO, |c| c.centre),
         leaves: d.leaves,
         season: og_render::foliage::LeafSeason {
             season: d.season.season,
@@ -138,18 +134,18 @@ fn foliage_of(
             autumn_color2: colour(&d.season.autumn_color2),
             shift: d.season.season_shift,
         },
-        crown: if volume > 0.0 {
-            crown
-        } else {
-            glam::Vec3::ZERO
+        crown: crown.map_or(glam::Vec3::ZERO, |c| c.half_extent),
+        extinction: crown.map_or(0.0, |c| c.extinction),
+        crown_reach: match crown {
+            None => Default::default(),
+            Some(c) => og_render::crown::CrownReach(
+                c.reach
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| "crown.reach needs six radii")?,
+            ),
         },
-        extinction: if volume > 0.0 {
-            0.5 * d.leaf_area / volume
-        } else {
-            0.0
-        },
-        crown_reach: Default::default(),
-        albedo: glam::Vec3::new(d.albedo.r, d.albedo.g, d.albedo.b),
+        albedo: crown.map_or(glam::Vec3::ZERO, |c| colour(&c.albedo).into()),
         level_scales: Vec::new(),
     };
     f.validate(vertices)?;

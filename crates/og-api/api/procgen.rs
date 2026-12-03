@@ -3838,7 +3838,7 @@ pub struct PlantImage {
 
 /// The textures a plant's materials read; og.load.imagePixels makes each a Texture (bark and leaves of kind color, barkNormal of kind linear).
 pub struct PlantTextures {
-    /// The bark's colour (sRGB, opaque), for the wood's map; the wood's vertex colours are the crown's shade over it.
+    /// The bark's colour (sRGB, opaque), for the wood's map.
     pub bark: PlantImage,
     /// The bark's tangent-space normal map (linear), for the wood's normalMap.
     pub barkNormal: PlantImage,
@@ -3846,16 +3846,18 @@ pub struct PlantTextures {
     pub leaves: Option<PlantImage>,
 }
 
-/// What a crown is, for whatever stands in for it from afar: its box, its leaves' mean colour and their one-sided area.
+/// The fitted crown shared by a plant's meshes and levels, in the plant's space.
 pub struct PlantCrown {
     /// The box's centre, in the plant's metres.
     pub centre: Vector3,
     /// The box's half size along each axis.
     pub halfExtent: Vector3,
-    /// Linear mean colour of its leaves, shade included.
+    /// Linear mean colour of its leaves before lighting.
     pub albedo: Color,
-    /// Its leaves' one-sided area (m²).
-    pub leafArea: f32,
+    /// Typical leaf reach as a fraction of the box ellipsoid's radius, in six bands from straight down to straight up.
+    pub reach: Float32Array,
+    /// Extinction of light passing through the crown, per metre.
+    pub extinction: f32,
 }
 
 /// Generated procedural plant meshes and statistics.
