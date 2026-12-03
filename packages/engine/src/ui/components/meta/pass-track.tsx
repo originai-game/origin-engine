@@ -248,10 +248,10 @@ export function PassTrack(props: PassTrackProps) {
                     <Text>{t("meta.pass.free")}</Text>
                   </View>
                 </View>
-                <Scroll class="@Layout.fill min-w-0 mask-scroll-x" contentClass={`flex-row items-start py-xs pe-xl gap-0 ${packClass("List", "cascade")}`} label={t("meta.pass.rewards")}>
+                <Scroll class="@Layout.fill min-w-0 mask-scroll-x" contentClass="flex-row items-start py-xs pe-xl gap-0" label={t("meta.pass.rewards")}>
                   <For each={columns()} key={(c) => c.tier}>
                     {(col, idx) => (
-                      <View class={`@Layout.content flex-col items-center gap-sm px-xs ${packClass("List", "item")}`}>
+                      <View class="@Layout.content flex-col items-center gap-sm px-xs">
                         <View class={`p-xxs ${packClass("PassTrack", "lane", "premium")}`}>
                           <RewardTile reward={col().premium} unlocked={props.premiumUnlocked ?? false} selected={!!col().premium && inspected()?.id === col().premium?.id} disabled={props.disabled ?? false} onSelect={(id) => selectedId.set(id)} onClaim={props.onClaim} />
                         </View>

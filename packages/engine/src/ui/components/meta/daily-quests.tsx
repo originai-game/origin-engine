@@ -31,7 +31,7 @@ export interface DailyQuestsProps {
 export function DailyQuests(props: DailyQuestsProps) {
   const title = () => (props.title !== "" ? props.title : t("general.quests.name"));
   return (
-    <View class={`@container/daily-quests-body @Layout.fill w-full max-w-pane-lg gap-md ${packClass("DailyQuests", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={title()} busy={props.loading}>
+    <View class={`@container/daily-quests-body @Layout.content w-full max-w-pane-lg max-h-full gap-md ${packClass("DailyQuests", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={title()} busy={props.loading}>
       <View class={`flex-row flex-wrap items-center w-full gap-md pb-sm ${packClass("DailyQuests", "header")}`}>
         <Icon class="size-icon-xxl" name="quest" />
         <Text class={`@Layout.viewport ${packClass("DailyQuests", "title")}`}>{title()}</Text>
@@ -42,9 +42,9 @@ export function DailyQuests(props: DailyQuestsProps) {
           </View>
         </Show>
       </View>
-      <Show when={!props.loading} fallback={<View class="@Layout.fill items-center justify-center" role="status"><Spinner size="lg" name={t("general.quests.loading")} /></View>}>
-        <Show when={props.quests.length} fallback={<View class="@Layout.fill items-center justify-center"><EmptyState icon="quest" title={t("general.quests.empty")} /></View>}>
-          <Scroll class="@Layout.fill mask-scroll-y" contentClass={`gap-sm p-xs ${packClass("List", "cascade")}`} label={title()}>
+      <Show when={!props.loading} fallback={<View class="@Layout.fill min-h-5xl items-center justify-center" role="status"><Spinner size="lg" name={t("general.quests.loading")} /></View>}>
+        <Show when={props.quests.length} fallback={<View class="@Layout.fill min-h-5xl items-center justify-center"><EmptyState icon="quest" title={t("general.quests.empty")} /></View>}>
+          <Scroll class="@Layout.viewport mask-scroll-y" contentClass={`gap-sm p-xs ${packClass("List", "cascade")}`} label={title()}>
             <For each={props.quests} key={(q) => q.id}>
               {(q) => {
                 const done = () => q().state === "done";
@@ -72,6 +72,13 @@ export function DailyQuests(props: DailyQuestsProps) {
                       <View class={`relative w-art h-xl items-center justify-center gap-0 ${packClass("Tile", "frame")} ${done() ? packClass("Tile", "rarity", "legendary") : ""} ${packClass("DailyQuests", "reward", claimed() ? "claimed" : undefined)}`} label={t("general.quests.reward", { reward: q().reward })}>
                         <Icon class="size-icon-xxl" name={q().rewardIcon} />
                         <Text class={packClass("DailyQuests", "reward-amount")}>{q().reward}</Text>
+                        <Show when={claimed()}>
+                          <View class="absolute inset-0 items-center justify-center pointer-events-none">
+                            <View class={`px-sm py-xxs ${packClass("DailyQuests", "claimed")}`} cue="stamp" cueKey={`${q().id}-claimed`}>
+                              <Text class="whitespace-nowrap">{t("general.quests.claimed")}</Text>
+                            </View>
+                          </View>
+                        </Show>
                       </View>
                       <Show when={done()}>
                         <Flourish kind="highlight">
@@ -81,13 +88,6 @@ export function DailyQuests(props: DailyQuestsProps) {
                         </Flourish>
                       </Show>
                     </View>
-                    <Show when={claimed()}>
-                      <View class="absolute inset-y-0 end-3xl items-center justify-center pointer-events-none">
-                        <View class={`px-md py-xs ${packClass("DailyQuests", "claimed")}`} cue="stamp" cueKey={`${q().id}-claimed`}>
-                          <Text class="whitespace-nowrap">{t("general.quests.claimed")}</Text>
-                        </View>
-                      </View>
-                    </Show>
                   </View>
                 );
               }}

@@ -74,7 +74,7 @@ export function StrategyMinimap(props: StrategyMinimapProps) {
         id={props.id}
         onNavigate={props.onNavigate}
         onPing={props.onPing}
-        class={`@container/strategy-map @Layout.content w-minimap data-compact:w-minimap-compact max-w-full ${packClass("Plate", "frame", "flush")} ${props.class ?? ""}`}
+        class={`@container/strategy-map @Layout.content w-minimap data-compact:w-minimap-compact max-w-full ${packClass("Plate", "frame", "flush")} ${packClass("StrategyMinimap", "bezel")} ${props.class ?? ""}`}
         data-compact={slot().compact}
         label={t("strategy.minimap.name")}
         valueText={t("strategy.minimap.view", { x: clamp01(props.viewX), y: clamp01(props.viewY), width: clamp01(props.viewWidth), height: clamp01(props.viewHeight) })}

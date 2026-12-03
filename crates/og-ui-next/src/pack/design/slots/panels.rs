@@ -3,13 +3,23 @@
 pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Carousel.stage",
-        "the ground behind a page without a picture",
-        "bg-well surface-grain",
+        "the ground behind a page without a picture: a dusk gradient with grain",
+        "bg-linear-to-b from-plate-hi via-well to-well surface-grain",
+    ),
+    (
+        "Carousel.side-title",
+        "a neighbouring page's title under its picture",
+        "font-display text-lg font-bold leading-tight text-fg-muted",
+    ),
+    (
+        "Carousel.crest",
+        "the hex crest a page without a picture shows: a gold bevelled medallion",
+        "bg-linear-to-b from-gold-hi to-gold surface-bevel text-gold-fg shadow-glow shadow-gold/40",
     ),
     (
         "Carousel.side",
-        "a neighbouring page set back beside the current one: solid, darkened",
-        "bg-plate-lo brightness-75 inset-ring-hairline inset-ring-border shadow-plate",
+        "a neighbouring page set back beside the current one: the page's bevelled plate, rimmed but unlit, a step darker",
+        "bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg-muted shadow-panel inset-ring-regular inset-ring-border-strong brightness-75",
     ),
     (
         "Carousel.body",
@@ -23,8 +33,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Carousel.glow",
-        "the glow behind a page's stand-in icon",
-        "bg-radial from-accent/35 to-transparent to-70%",
+        "the light behind a page's stand-in crest: a warm halo rising from the floor",
+        "bg-radial from-gold/30 via-accent/12 to-transparent to-75%",
     ),
     (
         "Carousel.image",
@@ -38,8 +48,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Carousel.placeholder",
-        "the stand-in icon when a page has no picture",
-        "text-accent",
+        "the stand-in icon on a page's crest when it has no picture",
+        "text-gold-fg",
     ),
     (
         "Carousel.title",
@@ -100,7 +110,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "NodeGraph.label",
         "a node's label",
-        "text-sm font-bold leading-tight group-data-locked/node:text-fg-muted group-data-selected/node:text-gold",
+        "text-base font-bold leading-tight group-data-locked/node:text-fg-muted group-data-selected/node:text-gold",
     ),
     (
         "NodeGraph.link",
@@ -124,8 +134,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "NodeGraph.viewport",
-        "the graph's pannable ground: a dark grained board with a radial light",
-        "rounded-panel bg-well surface-grain inset-ring-hairline inset-ring-border",
+        "the graph's pannable ground: a dark grained board with a radial light at its heart",
+        "rounded-panel bg-radial from-plate-hi via-well to-well surface-grain inset-ring-hairline inset-ring-border shadow-sunk",
     ),
     (
         "QuestJournal.crest",
@@ -162,11 +172,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "RpgBackpack.header",
         "the backpack's header strip and its rule",
         "border-b border-border-muted",
-    ),
-    (
-        "RpgBackpack.key-cap",
-        "the key cap of a binding hint in the backpack",
-        "leading-none",
     ),
     (
         "RpgBackpack.kicker",
@@ -718,7 +723,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "SkillTree.label",
         "a skill's name under its medallion, on a plate so it reads over the stage",
-        "text-sm font-bold leading-tight text-fg text-shadow-bg px-xs group-data-locked/node:text-fg-muted group-data-selected/node:text-gold",
+        "text-sm font-bold leading-tight text-fg text-shadow-bg px-sm py-xxs rounded-control bg-well/85 inset-ring-hairline inset-ring-border group-data-locked/node:text-fg-muted group-data-selected/node:text-gold group-data-selected/node:inset-ring-gold/60",
     ),
     (
         "SkillTree.link",

@@ -347,8 +347,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Prompt.verb",
-        "a prompt's verb",
-        "text-reading font-bold tracking-wide @sm/prompt:text-base group-data-world/prompt:uppercase group-data-pressed/prompt:text-hud-accent-ink",
+        "a prompt's verb: the headline of the prompt, large display type",
+        "font-display text-xl leading-tight font-bold tracking-sm @sm/prompt:text-2xl group-data-world/prompt:uppercase group-data-pressed/prompt:text-hud-accent-ink",
     ),
     (
         "Prompt.reason",

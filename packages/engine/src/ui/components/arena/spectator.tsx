@@ -130,7 +130,7 @@ export function ArenaSpectator(props: ArenaSpectatorProps) {
       <Show when={props.loading} fallback={
         <Show when={targets().length} fallback={<Text class={packClass("ArenaSpectator", "note")} role="status">{t("spectator.empty")}</Text>}>
           <Scroll class={`w-full ${packClass("ArenaSpectator", "strip")}`} contentClass="@Layout.content p-0.5">
-            <Toolbar class="flex-row flex-nowrap gap-2 p-0 bg-none bg-transparent shadow-none inset-ring-0" label={t("spectator.targets")}>
+            <Toolbar class="flex-row flex-nowrap items-stretch gap-2 p-0 bg-none bg-transparent shadow-none inset-ring-0 border-0" label={t("spectator.targets")}>
               <For each={targets()} key={(p) => p.id}>
                 {(p) => (
                   <Button variant="ghost"

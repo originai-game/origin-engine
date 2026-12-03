@@ -320,8 +320,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "DailyQuests.claimed",
-        "the claimed stamp over a quest",
-        "font-display text-lg font-bold uppercase tracking-md bg-success text-success-fg shadow-plate ring-thick ring-success/40 -rotate-8 corner-cut animate-stamp",
+        "the claimed stamp over a quest's reward",
+        "font-display text-sm font-bold uppercase tracking-md bg-success text-success-fg shadow-plate ring-regular ring-success/40 -rotate-8 corner-cut animate-stamp",
     ),
     (
         "DailyRewards.root",
@@ -1274,11 +1274,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Shop.wallet-amount",
         "a wallet currency's amount",
         "font-display text-2xl font-bold tabular-nums text-fg",
-    ),
-    (
-        "Shop.key-cap",
-        "the key cap of a tab binding hint",
-        "leading-none",
     ),
     (
         "Shop.offer",

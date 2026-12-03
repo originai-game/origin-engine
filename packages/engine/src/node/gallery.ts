@@ -217,7 +217,7 @@ function page(world: World, n: number): void {
     shown.set(mount(world, () => (
       <View class="absolute inset-0">
         {/* A fixture that points at an element by its name (a tutorial step's target) gets one to point at: the game's button it would light; a fixture named \`…Missing\` gets none (a target not on screen). */}
-        {(() => { const target = ({ ...fixtures.default, ...fixtures[fixture] } as { target?: unknown }).target; return typeof target === "string" && target !== "" && !fixture.endsWith("Missing") ? <View name={target} class="absolute left-1/4 top-1/5 size-xxl rounded-full border-2 border-rim-strong bg-surface shadow-float" /> : null; })()}
+        {(() => { const target = ({ ...fixtures.default, ...fixtures[fixture] } as { target?: unknown }).target; return typeof target === "string" && target !== "" && !fixture.endsWith("Missing") ? <View name={target} class="absolute left-1/4 top-1/5 size-xxl rounded-full border-2 border-accent bg-accent/15 shadow-glow-sm shadow-accent" /> : null; })()}
         {place === "screen" ? (
           <View class="absolute inset-0 p-6 grid grid-cols-1 grid-rows-1">{Component(withArt(world, { ...fixtures.default, ...fixtures[fixture] }, art))}</View>
         ) : (

@@ -7,6 +7,7 @@ export default file.strings({
     "rpg.card.equip": "装备",
     "rpg.card.use": "使用",
     "rpg.character.attributes": "属性",
+    "rpg.character.empty": "空",
     "rpg.character.unequip": "卸下",
     "rpg.combo.bonus": "伤害 ×{value}",
     "rpg.combo.hits": "{count} 连击",

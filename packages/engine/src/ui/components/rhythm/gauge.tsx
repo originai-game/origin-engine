@@ -1,4 +1,4 @@
-import { For, Show, Text, View, t, packClass } from "@origingame/engine/ui";
+import { For, Icon, Show, Text, View, formatNumber, t, packClass } from "@origingame/engine/ui";
 import "./rhythm.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 
@@ -21,44 +21,51 @@ export interface RhythmGaugeProps {
 }
 
 /**
- * A tall gauge at a screen edge, cut into ten cells and leaning toward the
- * play field: the run's life (green; danger red with a pulsing rim under
- * the game's mark, Danger and Failed in words) or its fever charge (pink;
- * Ready and the key that spends it). Its height is the space the page
- * gives it. The game owns the value and every verdict; read only.
+ * A tall gauge at a screen edge: its fill in figures on a cap at the top,
+ * a bevelled housing cut into ten cells with a glowing line riding the
+ * fill's edge, and an octagon emblem with the gauge's name at its foot:
+ * the run's life (green; danger red with a glowing rim, Danger pulsing and
+ * Failed in words) or its fever charge (pink; Ready and the key that spends
+ * it). Its height is the space the page gives it. The game owns the value
+ * and every verdict; read only.
  */
 export function RhythmGauge(props: RhythmGaugeProps) {
   const slot = useDockedHudSlot();
   const full = () => (props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value);
+  const fever = () => (props.kind ?? "life") === "fever";
   return (
     <View
-      class={`@container/gauge-body @Layout.pane group/gauge flex-col items-center gap-1 h-full ${packClass("RhythmGauge", "frame")} ${props.class ?? ""}`}
+      class={`@Layout.pane group/gauge flex-col items-center gap-2 h-full ${packClass("RhythmGauge", "frame")} ${props.class ?? ""}`}
       data-compact={slot?.().compact}
-      data-kind-fever={(props.kind ?? "life") === "fever"}
+      data-kind-fever={fever()}
       data-side-end={(props.side ?? "start") === "end"}
       data-danger={props.danger}
       data-ready={props.ready}
     >
-      <View
-        class={`relative @Layout.fill w-sm @max-reflow/gauge-body:w-xs group-data-compact/gauge:w-xs overflow-hidden ${packClass("RhythmGauge", "body")}`}
-        role="meter"
-        label={(props.kind ?? "life") === "fever" ? t("rhythm.gauge.fever") : t("rhythm.gauge.life")}
-        valueMin={0}
-        valueMax={100}
-        valueNow={full() * 100}
-        data-danger={props.danger}
-        data-ready={props.ready}
-      >
+      <Text class={`whitespace-nowrap px-2 ${packClass("RhythmGauge", "value")}`}>{`${formatNumber(full() * 100, { decimals: 0 })}%`}</Text>
+      <View class={`relative @Layout.fill w-lg group-data-compact/gauge:w-md p-1 ${packClass("RhythmGauge", "housing")}`} data-danger={props.danger} data-ready={props.ready}>
         <View
-          class={`absolute bottom-0 left-0 w-full ${packClass("RhythmGauge", "fill")}`}
-          style={{ height: `${full() * 100}%` }}
-        />
-        <For each={Array.from({ length: 9 }, (_, i) => i)}>
-          {(i) => <View class={`absolute left-0 right-0 h-indicator -translate-y-1/2 ${packClass("RhythmGauge", "cell")}`} style={{ top: `${(i() + 1) * 10}%` }} />}
-        </For>
+          class={`relative size-full overflow-hidden ${packClass("RhythmGauge", "body")}`}
+          role="meter"
+          label={fever() ? t("rhythm.gauge.fever") : t("rhythm.gauge.life")}
+          valueMin={0}
+          valueMax={100}
+          valueNow={full() * 100}
+        >
+          <View class={`absolute bottom-0 inset-x-0 ${packClass("RhythmGauge", "fill")}`} style={{ height: `${full() * 100}%` }} />
+          <For each={Array.from({ length: 9 }, (_, i) => i)}>
+            {(i) => <View class={`absolute inset-x-0 h-indicator -translate-y-1/2 ${packClass("RhythmGauge", "cell")}`} style={{ top: `${(i() + 1) * 10}%` }} />}
+          </For>
+          <Show when={full() > 0 && full() < 1}>
+            <View class={`absolute inset-x-0 h-indicator translate-y-1/2 ${packClass("RhythmGauge", "edge")}`} style={{ bottom: `${full() * 100}%` }} />
+          </Show>
+        </View>
+      </View>
+      <View class={`size-xl group-data-compact/gauge:size-lg flex-row items-center justify-center ${packClass("RhythmGauge", "emblem")}`}>
+        <Icon class="size-icon-xl group-data-compact/gauge:size-icon-lg" name={fever() ? "bolt" : "heart"} />
       </View>
       <Text class={`whitespace-nowrap ${packClass("Hud", "label")} ${packClass("RhythmGauge", "label")}`}>
-        {(props.kind ?? "life") === "fever" ? t("rhythm.gauge.fever") : t("rhythm.gauge.life")}
+        {fever() ? t("rhythm.gauge.fever") : t("rhythm.gauge.life")}
       </Text>
       <Show when={props.failed} fallback={
         <Show when={props.danger}>
@@ -78,7 +85,7 @@ export function RhythmGauge(props: RhythmGaugeProps) {
       </Show>
       <Show when={props.key !== ""}>
         <Text
-          class={`max-w-full px-1 text-center ${packClass("RhythmGauge", "key")}`}
+          class={`max-w-pane-xs px-2 py-0.5 text-center ${packClass("RhythmGauge", "key")}`}
           data-ready={props.ready}
         >
           {props.key}

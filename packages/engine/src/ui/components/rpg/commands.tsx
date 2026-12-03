@@ -30,7 +30,7 @@ export function RpgCommands(props: RpgCommandsProps) {
         <For each={props.commands ?? []} key={(c) => c.id}>
           {(c) => (
           <Button
-            class={`flex-row items-center justify-center gap-1 group/cmd flex h-xxl min-w-xxl @Layout.text p-0 ${packClass("RpgCommands", "command")}`}
+            class={`flex-row items-center justify-center gap-1 group/cmd flex h-xxl min-w-art @Layout.text px-3 py-0 ${packClass("RpgCommands", "command")}`}
             variant={c().id === props.selected ? "primary" : undefined}
             label={c().label}
             selected={c().id === props.selected}

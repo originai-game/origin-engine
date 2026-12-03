@@ -58,7 +58,7 @@ export function ShooterEffects(props: ShooterEffectsProps) {
               </Show>
             </View>
             <Show when={e().label}>
-              <Text class={`max-w-full ${packClass("ShooterEffects", "label")} whitespace-nowrap truncate ${packClass("Chip", "frame")}`}>
+              <Text class={`max-w-full whitespace-nowrap truncate ${packClass("Chip", "frame")} ${packClass("ShooterEffects", "label")}`}>
                 {e().label}
               </Text>
             </Show>

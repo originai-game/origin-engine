@@ -45,7 +45,6 @@ export default file.strings({
     "rhythm.plate.byline": "{artist} · {bpm} BPM",
     "rhythm.plate.chart": "{chart} {rating, number}",
     "rhythm.plate.name": "Now playing: {title}",
-    "rhythm.progress.length": "/ {length}",
     "rhythm.progress.time": "{elapsed} of {length}",
     "rhythm.results.accuracy": "Accuracy",
     "rhythm.results.allPerfect": "All perfect",

@@ -289,7 +289,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Title.halo",
         "the soft light behind a title screen's wordmark",
-        "rounded-capsule bg-radial from-gold/25 via-gold/8 to-transparent",
+        "bg-radial from-gold/20 via-gold/6 via-35% to-transparent to-65%",
     ),
     (
         "Title.prompt-halo",

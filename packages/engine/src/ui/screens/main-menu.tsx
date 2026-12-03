@@ -212,56 +212,62 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
           />
         }
       >
-        <Text
-          class={`self-start max-w-full ${packClass("Title", "wordmark")} text-display-2xl leading-tight @max-md/main-menu-body:self-center @max-md/main-menu-body:text-center @max-md/main-menu-body:text-display-xl phone-landscape:text-display-lg`}
-        >
-          {props.name}
-        </Text>
+        <View class="self-start flex-col gap-sm max-w-full @max-md/main-menu-body:self-center @max-md/main-menu-body:items-center">
+          <Text
+            class={`max-w-full ${packClass("Title", "wordmark")} text-display-3xl leading-none @max-md/main-menu-body:text-center @max-md/main-menu-body:text-display-xl phone-landscape:text-display-lg`}
+          >
+            {props.name}
+          </Text>
+          <View class="flex-row items-center gap-sm phone-landscape:hidden">
+            <View class="size-xs rotate-45 bg-gold shadow-glow-sm shadow-gold" />
+            <View class="w-5xl max-w-full h-line bg-linear-to-r from-gold to-transparent" />
+          </View>
+        </View>
       </Show>
 
-      <View class="flex-col w-pane-md max-w-full gap-xs">
+      <View class="flex-col w-pane-md max-w-full gap-sm">
         <Show when={heroIsContinue()}>
           <Button
             variant="primary"
-            size="md"
-            class="w-full justify-between px-md py-sm shadow-lg"
+            size="lg"
+            class="w-full justify-between px-lg py-md shadow-lg"
             name="Continue"
             autofocus
             onPress={(e) => props.onContinue?.(e)}
           >
             <View class="flex-row items-center gap-sm @Layout.fill">
-              <Icon class="size-icon @Layout.content" name="play" />
+              <Icon class="size-icon-xl @Layout.content" name="play" />
               <View class="flex-col items-start text-start gap-0 @Layout.text">
-                <Text class={`${packClass("MenuList", "label")} text-lg text-accent-fill-fg text-shadow-none leading-tight`}>
+                <Text class={`${packClass("MenuList", "label")} text-2xl text-accent-fill-fg text-shadow-none leading-tight`}>
                   {t("screen.main-menu.continue")}
                 </Text>
                 <Show when={props.saveLine}>
-                  <Text class="text-xs opacity-90 truncate">
+                  <Text class="text-sm font-semibold opacity-90 truncate">
                     {props.saveLine}
                   </Text>
                 </Show>
               </View>
             </View>
-            <InputGlyph class="pointer-coarse:hidden" action="confirm" size="sm" />
+            <InputGlyph class="pointer-coarse:hidden" action="confirm" size="md" />
           </Button>
         </Show>
 
         <Show when={heroIsNewGame()}>
           <Button
             variant="primary"
-            size="md"
-            class="w-full justify-between px-md py-sm shadow-lg"
+            size="lg"
+            class="w-full justify-between px-lg py-md shadow-lg"
             name="NewGame"
             autofocus
             onPress={(e) => props.onNewGame?.(e)}
           >
             <View class="flex-row items-center gap-sm">
-              <Icon class="size-icon @Layout.content" name="play" />
-              <Text class={`${packClass("MenuList", "label")} text-lg text-accent-fill-fg text-shadow-none leading-tight`}>
+              <Icon class="size-icon-xl @Layout.content" name="play" />
+              <Text class={`${packClass("MenuList", "label")} text-2xl text-accent-fill-fg text-shadow-none leading-tight`}>
                 {t("screen.main-menu.newGame")}
               </Text>
             </View>
-            <InputGlyph class="pointer-coarse:hidden" action="confirm" size="sm" />
+            <InputGlyph class="pointer-coarse:hidden" action="confirm" size="md" />
           </Button>
         </Show>
 

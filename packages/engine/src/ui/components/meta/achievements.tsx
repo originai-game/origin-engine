@@ -43,7 +43,7 @@ const TIERS = new Set(["common", "rare", "epic", "legendary"]);
 export function Achievements(props: AchievementsProps) {
   const title = () => (props.title !== "" ? props.title : t("general.achievements.name"));
   return (
-    <View class={`@container/achievements-body @Layout.fill w-full gap-md ${packClass("Achievements", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={title()}>
+    <View class={`@container/achievements-body @Layout.content w-full max-h-full gap-md ${packClass("Achievements", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={title()}>
       <View class={`flex-row flex-wrap items-center w-full gap-lg pb-sm ${packClass("Achievements", "header")}`}>
         <Text class={`@Layout.fill ${packClass("Achievements", "title")}`}>{title()}</Text>
         <Show when={props.summary}>
@@ -59,9 +59,9 @@ export function Achievements(props: AchievementsProps) {
       </View>
       <Show
         when={props.achievements.length}
-        fallback={<View class="@Layout.fill justify-center items-center w-full"><EmptyState icon="trophy" title={t("general.achievements.empty")} /></View>}
+        fallback={<View class="@Layout.fill min-h-5xl justify-center items-center w-full"><EmptyState icon="trophy" title={t("general.achievements.empty")} /></View>}
       >
-        <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="p-xs pb-lg">
+        <Scroll class="@Layout.viewport w-full mask-scroll-y" contentClass="p-xs pb-lg">
           <View class={`@Layout.grid grid-cols-4 @max-lg/achievements-body:grid-cols-3 @max-md/achievements-body:grid-cols-2 @max-xs/achievements-body:grid-cols-1 w-full gap-md ${packClass("List", "cascade")}`} role="list" label={title()}>
             <For each={props.achievements} key={(a) => a.id}>
               {(a) => {

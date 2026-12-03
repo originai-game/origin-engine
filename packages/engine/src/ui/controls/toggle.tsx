@@ -97,7 +97,6 @@ export const fixtures: Record<string, Partial<ToggleGroupProps>> = {
     label: "Show on map",
     children: () => [
       <Toggle class="@Layout.action.intrinsic" pressed onPressedChange={change}><Text>Quests</Text></Toggle>,
-      <Toggle class="@Layout.action.intrinsic" pressed onPressedChange={change}><Text>Shops</Text></Toggle>,
       <Toggle class="@Layout.action.intrinsic" onPressedChange={change}><Text>Loot</Text></Toggle>,
       <Toggle class="@Layout.action.intrinsic" disabled onPressedChange={change}><Text>Boss</Text></Toggle>,
     ],

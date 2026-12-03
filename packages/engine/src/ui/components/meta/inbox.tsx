@@ -76,14 +76,14 @@ export function Inbox(props: InboxProps) {
       }>
         <Show when={!props.error} fallback={<View class="@Layout.fill items-center justify-center"><ErrorState body={props.error ?? ""} onRetry={(e) => props.onRetry?.(e)} /></View>}>
           <Show when={messages().length} fallback={<View class="@Layout.fill items-center justify-center"><EmptyState title={t("meta.inbox.empty")} icon="mail" /></View>}>
-            <View class="@Layout.fill @Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-md min-h-0 @max-reflow/inbox-body:grid-cols-1">
+            <View class="@Layout.fill @Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] grid-rows-1 gap-md min-h-0 @max-reflow/inbox-body:grid-cols-1 @max-reflow/inbox-body:grid-rows-[auto_minmax(0,1fr)]">
               <Scroll class="@Layout.viewport mask-scroll-y" contentClass={`gap-sm p-xs ${packClass("List", "cascade")}`} label={t("meta.inbox.messages")}>
                 <For each={messages()} key={(m) => m.id}>
                   {(m) => (
                     <View class={packClass("List", "item")}>
                       <Button
                         variant="ghost"
-                        class={`relative w-full p-0 text-start ${packClass("Inbox", "letter")} ${packClass("Inbox", "letter", m().id === props.selected ? "selected" : m().unread ? "unread" : undefined)}`}
+                        class={`relative w-full p-0 flex-col items-stretch text-start ${packClass("Inbox", "letter")} ${packClass("Inbox", "letter", m().id === props.selected ? "selected" : m().unread ? "unread" : undefined)}`}
                         pressed={m().id === props.selected}
                         disabled={props.busy ?? false}
                         label={`${m().subject}, ${m().sender}, ${m().unread ? t("meta.inbox.unread") : t("meta.inbox.read")}`}

@@ -13,16 +13,18 @@ export interface RhythmSongProgressProps {
 }
 
 /**
- * The song's progress as a thin lit line along the screen's top edge, and
- * the time played over the length riding under its played end. The game
- * keeps time; read only.
+ * The song's progress as a lit bar across the screen's top: the time
+ * played in large figures at its start, a thick ticked track lit to the
+ * playhead with a glowing diamond riding it, and the song's length at its
+ * end, inset from the screen's edge as the HUD is. The game keeps time;
+ * read only.
  */
 export function RhythmSongProgress(props: RhythmSongProgressProps) {
   const slot = useDockedHudSlot();
   const full = () => (props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value);
   return (
     <View
-      class={`@container/song-progress-body @Layout.content flex-col w-full max-w-full data-compact:gap-0.5 ${props.class ?? ""}`}
+      class={`group/song-progress @Layout.content flex-row items-center w-full max-w-full gap-4 px-6 data-compact:gap-2 data-compact:px-3 ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="progressbar"
       label={t("rhythm.hud.progress")}
@@ -31,34 +33,17 @@ export function RhythmSongProgress(props: RhythmSongProgressProps) {
       valueNow={full() * 100}
       valueText={props.elapsed !== "" ? t("rhythm.progress.time", { elapsed: props.elapsed, length: props.length }) : `${formatNumber(full() * 100, { decimals: 0 })}%`}
     >
-      <View class={`relative w-full h-meter-thin ${packClass("RhythmSongProgress", "track")}`}>
-        <View class={`absolute left-0 top-0 h-full ${packClass("RhythmSongProgress", "fill")}`} style={{ width: `${full() * 100}%` }} />
-        <View class={`absolute top-1/2 size-dot-lg -translate-x-1/2 -translate-y-1/2 ${packClass("RhythmSongProgress", "head")}`} style={{ left: `${full() * 100}%` }} />
-      </View>
       <Show when={props.elapsed !== ""}>
-        <Show when={full() < 0.9} fallback={
-          <View class={`flex-row w-full px-3 mt-1 justify-end`}>
-            <View class={`@Layout.text max-w-full flex-row items-baseline gap-0.5 @max-reflow/song-progress-body:flex-wrap @max-reflow/song-progress-body:justify-end`}>
-              <Text class={`${packClass("RhythmSongProgress", "elapsed")} whitespace-nowrap ${packClass("Hud", "text")}`}>{props.elapsed}</Text>
-              <Show when={props.length !== ""}>
-                <Text class={`${packClass("RhythmSongProgress", "total")} whitespace-nowrap ${packClass("Hud", "text")}`}>
-                  {t("rhythm.progress.length", { length: props.length })}
-                </Text>
-              </Show>
-            </View>
-          </View>
-        }>
-          <View class={`flex-row w-full px-3 mt-1`}>
-            <View class={`@Layout.text max-w-full flex-row items-baseline gap-0.5 @max-reflow/song-progress-body:flex-wrap`} style={{ marginLeft: `${full() * 100}%` }}>
-              <Text class={`${packClass("RhythmSongProgress", "elapsed")} whitespace-nowrap ${packClass("Hud", "text")}`}>{props.elapsed}</Text>
-              <Show when={props.length !== ""}>
-                <Text class={`${packClass("RhythmSongProgress", "total")} whitespace-nowrap ${packClass("Hud", "text")}`}>
-                  {t("rhythm.progress.length", { length: props.length })}
-                </Text>
-              </Show>
-            </View>
-          </View>
-        </Show>
+        <Text class={`@Layout.content whitespace-nowrap ${packClass("RhythmSongProgress", "elapsed")}`}>{props.elapsed}</Text>
+      </Show>
+      <View class={`relative @Layout.fill h-meter-lg group-data-compact/song-progress:h-meter ${packClass("RhythmSongProgress", "track")}`}>
+        <View class={`absolute start-0 inset-y-0 ${packClass("RhythmSongProgress", "fill")}`} style={{ width: `${full() * 100}%` }} />
+        <View class="absolute top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ left: `${full() * 100}%` }}>
+          <View class={`size-sm group-data-compact/song-progress:size-xs ${packClass("RhythmSongProgress", "head")}`} />
+        </View>
+      </View>
+      <Show when={props.elapsed !== "" && props.length !== ""}>
+        <Text class={`@Layout.content whitespace-nowrap ${packClass("RhythmSongProgress", "total")}`}>{props.length}</Text>
       </Show>
     </View>
   );

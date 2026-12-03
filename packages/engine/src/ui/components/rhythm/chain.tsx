@@ -22,11 +22,11 @@ export interface RhythmChainProps {
 export function RhythmChain(props: RhythmChainProps) {
   const slot = useDockedHudSlot();
   return (
-    <View class={`group/chain @container/chain-body @Layout.content w-full max-w-pane-sm flex-row flex-wrap items-center gap-2 data-compact:gap-1 ${props.class ?? ""}`} role="group" label={t("rhythm.chain.name", { multiplier: props.multiplier })} data-compact={slot?.().compact}>
+    <View class={`group/chain @container/chain-body @Layout.content w-full max-w-pane-md flex-row flex-wrap items-center gap-3 data-compact:gap-1 ${props.class ?? ""}`} role="group" label={t("rhythm.chain.name", { multiplier: props.multiplier })} data-compact={slot?.().compact}>
       <Show when={props.multiplier !== ""}>
         <Show when={`${props.multiplier}·${props.hit}`} keyed>
           {() => (
-          <HudPlate variant="ribbon" accent="start" compact class={`items-baseline gap-x-1.5 ${packClass("RhythmChain", "plate")}`}>
+          <HudPlate variant="ribbon" accent="start" class={`items-baseline gap-x-2 ${packClass("RhythmChain", "plate")}`}>
             <HudLabel>{t("rhythm.chain.label")}</HudLabel>
             <HudCounter class={`pe-0.5 ${packClass("RhythmChain", "count")}`}>
               {props.multiplier}
@@ -44,7 +44,7 @@ export function RhythmChain(props: RhythmChainProps) {
             valueNow={props.step < 0 ? 0 : props.step > (props.steps ?? 8) ? (props.steps ?? 8) : props.step}
           >
             <For each={Array.from({ length: props.steps ?? 8 }, (_, i) => i)}>
-              {(i) => <View class={`w-sm h-meter-thick group-data-compact/chain:h-meter-lg ${i() < props.step ? packClass("RhythmChain", "fill") : packClass("RhythmChain", "track")}`} />}
+              {(i) => <View class={`w-md h-meter-thick group-data-compact/chain:w-sm group-data-compact/chain:h-meter-lg ${i() < props.step ? packClass("RhythmChain", "fill") : packClass("RhythmChain", "track")}`} />}
             </For>
           </View>
         </Show>

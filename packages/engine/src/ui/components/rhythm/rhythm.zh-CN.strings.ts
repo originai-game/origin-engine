@@ -45,7 +45,6 @@ export default file.strings({
     "rhythm.plate.byline": "{artist} · {bpm} BPM",
     "rhythm.plate.chart": "{chart} {rating, number}",
     "rhythm.plate.name": "正在播放：{title}",
-    "rhythm.progress.length": "/ {length}",
     "rhythm.progress.time": "{elapsed}/{length}",
     "rhythm.results.accuracy": "准确率",
     "rhythm.results.allPerfect": "全完美",

@@ -1,5 +1,6 @@
 import { Portal, Scroll, Show, Text, createChange, createPopup, definePrimitive, type ChangeDetails, type Placement, type UiChild } from "@origingame/engine/ui";
 import { Button } from "./button";
+import { Checkbox } from "./checkbox";
 import { popupBounds } from "./popup-bounds";
 
 export interface PopoverOptions {
@@ -108,6 +109,11 @@ export const fixtures: Record<string, Partial<PopoverProps>> = {
     label: "Filter",
     onOpenChange: change,
     trigger: () => <Button variant="outline" size="sm"><Text>Filter</Text></Button>,
-    children: () => [<Text class="font-semibold">Show</Text>, <Text class="text-fg-muted text-sm">Owned heroes only</Text>],
+    children: () => [
+      <Text class="font-display text-lg font-bold uppercase tracking-md">Show heroes</Text>,
+      <Checkbox checked onCheckedChange={change}><Text>Owned only</Text></Checkbox>,
+      <Checkbox onCheckedChange={change}><Text>Event rewards</Text></Checkbox>,
+      <Checkbox indeterminate onCheckedChange={change}><Text>Max level (2 of 5)</Text></Checkbox>,
+    ],
   },
 };

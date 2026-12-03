@@ -51,7 +51,7 @@ export function Avatar(props: AvatarProps) {
           : t("base.avatar.offline"));
   return (
     <View
-      class={`@Layout.content items-center gap-xs ${BOX[size()]} ${packClass("Avatar", "root")} ${props.class ?? ""}`}
+      class={`@Layout.content items-center gap-sm ${BOX[size()]} ${packClass("Avatar", "root")} ${props.class ?? ""}`}
       data-frame={props.frame || undefined}
       data-status={props.status || undefined}
       label={props.name || t("base.avatar.unnamed")}
@@ -80,7 +80,7 @@ export function Avatar(props: AvatarProps) {
         </Show>
         <Show when={(props.level ?? 0) > 0}>
           <View
-            class={`absolute -bottom-xs start-1/2 -translate-x-1/2 rtl:translate-x-1/2 min-w-2/5 aspect-square items-center justify-center ${packClass("Avatar", "level")}`}
+            class={`absolute bottom-0 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 translate-y-1/3 min-w-2/5 aspect-square items-center justify-center ${packClass("Avatar", "level")}`}
             label={t("base.avatar.level", { level: props.level ?? 0 })}
           >
             <Text class="whitespace-nowrap">{formatNumber(props.level ?? 0)}</Text>

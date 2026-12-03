@@ -3,6 +3,11 @@
 pub const SLOTS: &[(&str, &str, &str)] = &[
     ("StrategyAlerts.frame", "the alert list's ink", "text-fg"),
     (
+        "StrategyMinimap.bezel",
+        "the rim round the minimap, outside the map so its bounds stay the map's",
+        "rounded-card overflow-hidden ring-thick ring-border-strong shadow-panel",
+    ),
+    (
         "StrategyAlerts.item",
         "an alert; data-faded as it ages out",
         "transition duration-base data-faded:opacity-soft",

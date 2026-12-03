@@ -165,7 +165,7 @@ export function RacingGarage(props: RacingGarageProps) {
           </Show>
           <View class={`@Layout.content w-pane-sm max-w-full flex-col gap-3 min-h-0 @max-reflow/garage-body:w-full ${packClass("RacingGarage", "spec")}`}>
             <Text class={packClass("RacingGarage", "section")}>{t("racing.garage.stats")}</Text>
-            <View class="flex-col gap-2" role="list" label={t("racing.garage.stats")}>
+            <View class="flex-col gap-3" role="list" label={t("racing.garage.stats")}>
               <For each={stats()} key={(s) => s.id}>
                 {(s) => {
                   const next = () => s().next ?? s().value;
@@ -173,18 +173,18 @@ export function RacingGarage(props: RacingGarageProps) {
                   const low = () => Math.min(s().value, next());
                   const high = () => Math.max(s().value, next());
                   return (
-                    <View class="flex-col gap-1 w-full" role="listitem" label={s().label} description={[s().text, s().deltaText ?? ""].filter((x) => x !== "").join(" ")}>
-                      <View class="flex-row items-baseline gap-2 w-full">
-                        <Text class={`@Layout.fill truncate ${packClass("RacingGarage", "stat-label")}`}>{s().label}</Text>
-                        <Text class={`${packClass("RacingGarage", "stat-value")} ${packClass("Count", "roll")}`}>{s().text}</Text>
-                        <Show when={(s().deltaText ?? "") !== "" && next() !== s().value}>
-                          <Text class={packClass("RacingGarage", "delta", up() ? "up" : "down")} cue="pop" cueKey={s().deltaText}>{s().deltaText}</Text>
-                        </Show>
-                      </View>
-                      <View class={`relative w-full h-meter-thick overflow-hidden ${packClass("RacingGarage", "track")}`} aria-hidden="true">
+                    <View class="flex-row items-center gap-3 w-full" role="listitem" label={s().label} description={[s().text, s().deltaText ?? ""].filter((x) => x !== "").join(" ")}>
+                      <Text class={`@Layout.content w-3xl truncate ${packClass("RacingGarage", "stat-label")}`}>{s().label}</Text>
+                      <View class={`@Layout.fill relative h-meter-thick overflow-hidden ${packClass("RacingGarage", "track")}`} aria-hidden="true">
                         <View class={`absolute inset-y-0 start-0 transition-[width] duration-base ${packClass("RacingGarage", "fill")}`} style={{ width: pct(low(), s().max) }} />
                         <Show when={next() !== s().value}>
                           <View class={`absolute inset-y-0 transition-[width] duration-base ${packClass("RacingGarage", "gain", up() ? "up" : "down")}`} style={{ left: pct(low(), s().max), width: pct(high() - low(), s().max) }} />
+                        </Show>
+                      </View>
+                      <View class="@Layout.content w-xxl flex-row items-baseline justify-end gap-1.5">
+                        <Text class={`${packClass("RacingGarage", "stat-value")} ${packClass("Count", "roll")}`}>{s().text}</Text>
+                        <Show when={(s().deltaText ?? "") !== "" && next() !== s().value}>
+                          <Text class={packClass("RacingGarage", "delta", up() ? "up" : "down")} cue="pop" cueKey={s().deltaText}>{s().deltaText}</Text>
                         </Show>
                       </View>
                     </View>

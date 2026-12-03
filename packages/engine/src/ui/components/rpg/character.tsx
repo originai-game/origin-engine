@@ -2,6 +2,7 @@ import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, packClass, Show, Text, View, t, type UiEvent } from "@origingame/engine/ui";
 import { GameTile } from "../base/game-tile";
 import "./rpg.en.strings.ts";
+import "../panels/economy.en.strings.ts";
 
 export interface RpgCharacterSlot {
   id: string;
@@ -39,6 +40,8 @@ export interface RpgCharacterProps {
   onUnequip?: (e: UiEvent, id: string) => void;
 }
 
+const RARITY_NAMES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);
+
 function EquipmentColumn(props: {
   side: "start" | "end";
   slots: ReadonlyArray<RpgCharacterSlot>;
@@ -49,20 +52,32 @@ function EquipmentColumn(props: {
 }) {
   const columnSlots = () => props.slots.filter((s) => s.side === props.side);
   return (
-    <View class="relative flex-col justify-center self-stretch gap-y-5" role="group">
+    <View class={`relative @Layout.fill flex-col justify-center ${props.side === "start" ? "items-end" : "items-start"} self-stretch gap-y-4 min-w-0`} role="group">
       <For each={columnSlots()} key={(s) => s.id}>
         {(s) => (
           <View
+            class={`group/slot flex-row ${props.side === "start" ? "" : "flex-row-reverse"} items-center gap-3 max-w-full`}
+            data-empty={!s().icon}
+            data-selected={s().id === props.selected}
             onAction={props.onUnequip ? { details: (e) => props.onUnequip?.(e, s().id) } : undefined}
             agentActions={props.onUnequip ? "unequip" : undefined}
             onAgent={props.onUnequip ? (e) => { if (e.key === "unequip") props.onUnequip?.(e, s().id); } : undefined}
           >
+            <View class={`flex-col ${props.side === "start" ? "items-end" : "items-start"} @Layout.text gap-0.5 @max-reflow/character-body:hidden group-data-narrow/sheet:hidden`}>
+              <Text class={`max-w-full whitespace-nowrap overflow-hidden text-ellipsis ${packClass("RpgCharacter", "slot-label")}`}>{s().label}</Text>
+              <Show when={!s().icon || RARITY_NAMES.has(s().rarity)}>
+                <Text class={`max-w-full whitespace-nowrap ${packClass("RpgCharacter", "slot-rarity")}`} data-rarity={s().icon ? s().rarity : "none"}>
+                  {s().icon ? t(`rpg.craft.rarity.${s().rarity}`) : t("rpg.character.empty")}
+                </Text>
+              </Show>
+            </View>
             <GameTile
               size={props.dense ? "md" : "lg"}
               icon={s().icon || "plus"}
               label={s().label}
               rarity={s().icon ? s().rarity : undefined}
               empty={!s().icon}
+              emptyIcon="plus"
               selected={s().id === props.selected}
               onPress={(e) => props.onChoose?.(e, s().id)}
             />
@@ -115,7 +130,7 @@ export function RpgCharacter(props: RpgCharacterProps) {
           </Text>
         </View>
       </Show>
-      <View class={`relative flex-row items-stretch justify-between w-full @Layout.fill min-h-0 gap-4 p-4 ${packClass("RpgCharacter", "equipment")} overflow-hidden ${packClass("Well", "frame")}`}>
+      <View class={`relative flex-row items-stretch justify-center w-full @Layout.fill min-h-0 gap-6 p-4 ${packClass("RpgCharacter", "equipment")} overflow-hidden ${packClass("Well", "frame")}`}>
         <View class={`absolute inset-0 ${packClass("RpgCharacter", "glow")} pointer-events-none`} />
         <EquipmentColumn
           side="start"
@@ -125,17 +140,17 @@ export function RpgCharacter(props: RpgCharacterProps) {
           onChoose={props.onChoose}
           onUnequip={props.onUnequip}
         />
-        <View class={`relative @Layout.fill items-center justify-center ${packClass("RpgCharacter", "stage")} overflow-hidden`}>
-          <View class={`absolute inset-x-1/4 bottom-0 h-1/4 ${packClass("RpgCharacter", "pedestal")} pointer-events-none`} />
+        <View class={`relative w-2/5 min-w-4xl self-stretch flex-col items-center justify-end ${packClass("RpgCharacter", "stage")} overflow-hidden`}>
+          <View class={`absolute inset-x-0 bottom-0 h-1/3 ${packClass("RpgCharacter", "pedestal")} pointer-events-none`} />
           <Show
             when={props.figure !== 0}
             fallback={
-              <View class="size-full items-center justify-center gap-1">
-                <Icon class={`size-6xl @max-reflow/character-body:size-4xl ${packClass("RpgCharacter", "figure-icon")}`} name="person" />
+              <View class="relative size-full items-center justify-end pb-6">
+                <Icon class={`size-7xl group-data-dense/sheet:size-5xl @max-reflow/character-body:size-4xl ${packClass("RpgCharacter", "figure-icon")}`} name="person" />
               </View>
             }
           >
-            <Image class="size-full object-contain" src={props.figure} label="" />
+            <Image class="relative size-full object-contain" src={props.figure} label="" />
           </Show>
         </View>
         <EquipmentColumn
@@ -158,7 +173,7 @@ export function RpgCharacter(props: RpgCharacterProps) {
               <View class={`flex-row items-center gap-2.5 px-3 py-2 ${packClass("RpgCharacter", "attribute")}`} role="listitem" label={`${a().label} ${a().value}`}>
                 <Icon class={`${packClass("RpgCharacter", "attribute-icon")} size-icon-xxl @Layout.content group-data-dense/sheet:size-icon-lg`} name={a().icon} />
                 <View class="flex-col @Layout.text">
-                  <Text class={`whitespace-nowrap ${packClass("RpgCharacter", "attribute-value")}`} cue="pop" cueKey={a().value}>{a().value}</Text>
+                  <Text class={`whitespace-nowrap ${packClass("RpgCharacter", "attribute-value")}`} cue="beat" cueKey={a().value}>{a().value}</Text>
                   <Text class={`max-w-full ${packClass("RpgCharacter", "attribute-label")}`}>{a().label}</Text>
                 </View>
               </View>

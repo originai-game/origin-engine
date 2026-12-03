@@ -39,15 +39,26 @@ export function Carousel(props: CarouselProps) {
     <Show when={p.image} fallback={
       <View class={`relative size-full overflow-hidden items-center justify-center ${packClass("Carousel", "stage")}`}>
         <View class={`absolute inset-0 ${packClass("Carousel", "glow")} pointer-events-none`} />
-        <Icon class={`relative ${big ? "size-icon-display" : "size-icon-art"} ${packClass("Carousel", "placeholder")}`} name="star" />
+        <View class={`relative ${big ? "size-3xl" : "size-xxl"} clip-hex items-center justify-center ${packClass("Carousel", "crest")}`}>
+          <Icon class={`${big ? "size-icon-display" : "size-icon-art"} ${packClass("Carousel", "placeholder")}`} name="star" />
+        </View>
       </View>
     }>
       <Image class={`object-cover size-full ${packClass("Carousel", "image")}`} src={p.image} />
     </Show>
   );
   const side = (i: () => number) => (
-    <View class={`w-4xl h-5xl @Layout.content overflow-hidden corner-cut @max-lg/carousel-body:hidden ${packClass("Carousel", "side")}`}>
-      <Show when={page(i())}>{(p) => art(p(), false)}</Show>
+    <View class={`w-4xl h-5xl @Layout.content flex-col overflow-hidden corner-cut @max-lg/carousel-body:hidden ${packClass("Carousel", "side")}`}>
+      <Show when={page(i())}>
+        {(p) => (
+          <>
+            <View class="@Layout.fill w-full">{art(p(), false)}</View>
+            <Show when={p().title}>
+              <Text class={`px-md py-sm truncate ${packClass("Carousel", "side-title")}`}>{p().title}</Text>
+            </Show>
+          </>
+        )}
+      </Show>
     </View>
   );
   return (

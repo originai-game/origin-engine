@@ -2,6 +2,7 @@ import { Portal, Scroll, Show, Text, View, packClass, type UiChild, type UiEvent
 import { Button } from "./button";
 import { ModalPrimitive } from "./dialog";
 import { IconButton } from "./icon-button";
+import { Toggle } from "./toggle";
 
 export type SheetSide = "bottom" | "start" | "end";
 
@@ -141,9 +142,9 @@ export const fixtures: Record<string, Partial<SheetProps>> = {
     description: "Choose how items are ordered in your backpack.",
     onClose: press,
     children: () => [
-      <Button variant="ghost" class="justify-start" onPress={press}><Text>Rarity</Text></Button>,
-      <Button variant="ghost" class="justify-start" onPress={press}><Text>Power</Text></Button>,
-      <Button variant="ghost" class="justify-start" onPress={press}><Text>Newest</Text></Button>,
+      <Toggle class="justify-start" pressed onPressedChange={press}><Text>Rarity</Text></Toggle>,
+      <Toggle class="justify-start" onPressedChange={press}><Text>Power</Text></Toggle>,
+      <Toggle class="justify-start" onPressedChange={press}><Text>Newest</Text></Toggle>,
     ],
     footer: () => <Button variant="primary" onPress={press}><Text>Done</Text></Button>,
   },

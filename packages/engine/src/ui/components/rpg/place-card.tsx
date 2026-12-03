@@ -62,7 +62,7 @@ export function RpgPlaceCard(props: RpgPlaceCardProps) {
       {/* Body */}
       <View class="flex-col w-full gap-2 px-5 pt-3 pb-4">
         <View class="flex-row items-center w-full gap-2">
-          <Text role="heading" level={3} class={`@Layout.fill whitespace-nowrap overflow-hidden text-ellipsis ${packClass("RpgPlaceCard", "name")}`}>
+          <Text role="heading" level={3} class={`@Layout.fill min-w-0 line-clamp-2 ${packClass("RpgPlaceCard", "name")}`}>
             {props.name}
           </Text>
           <Show when={props.level}>

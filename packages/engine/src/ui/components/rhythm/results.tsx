@@ -60,7 +60,7 @@ export function RhythmResults(props: RhythmResultsProps) {
       {/* Grade */}
       <View class="flex-col items-center justify-center gap-4 w-2/5 @max-reflow/rhythm-results:w-full @Layout.content">
         <Show when={props.grade !== ""}>
-          <View class={`relative size-7xl @max-reflow/rhythm-results:size-4xl flex-row items-center justify-center ${packClass("RhythmResults", "grade-ring")}`} role="img" label={t("rhythm.results.gradeName", { grade: props.grade })}>
+          <View class={`relative size-6xl @max-reflow/rhythm-results:size-4xl flex-row items-center justify-center ${packClass("RhythmResults", "grade-ring")}`} role="img" label={t("rhythm.results.gradeName", { grade: props.grade })}>
             <Text class={`whitespace-nowrap ${packClass("RhythmResults", "grade")}`} cue="stamp" cueKey={props.grade}>{props.grade}</Text>
           </View>
         </Show>

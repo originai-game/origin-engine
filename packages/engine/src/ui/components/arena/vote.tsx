@@ -82,7 +82,7 @@ export function ArenaVote(props: ArenaVoteProps) {
       </View>
       <Show when={props.loading} fallback={
         <Show when={options().length} fallback={<EmptyState icon="map" title={t("vote.empty")} />}>
-          <Toolbar class={`@Layout.grid grid-cols-3 gap-4 w-full p-0 bg-none bg-transparent shadow-none inset-ring-0 @max-reflow/vote-body:grid-cols-1 ${packClass("List", "cascade")}`} label={t("vote.options")}>
+          <Toolbar class={`@Layout.grid grid-cols-3 gap-4 w-full items-stretch p-0 bg-none bg-transparent shadow-none inset-ring-0 border-0 @max-reflow/vote-body:grid-cols-1 ${packClass("List", "cascade")}`} label={t("vote.options")}>
             <For each={options()} key={(o) => o.id}>
               {(o) => {
                 const mine = () => props.selected == o().id;

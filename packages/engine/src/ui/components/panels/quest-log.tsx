@@ -111,7 +111,7 @@ export function RpgQuestLog(props: RpgQuestLogProps) {
                                   data-tracked={q().tracked}
                                   data-done={g().done}
                                 >
-                                  <Icon class="size-icon" name={q().icon!} />
+                                  <Icon class="size-icon-xl" name={q().icon!} />
                                 </View>
                               </Show>
                               <View class="@Layout.fill flex-col gap-xs min-w-0">

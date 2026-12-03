@@ -130,7 +130,7 @@ export function Reveal(props: RevealProps) {
                 </Show>
               </View>
               <View class={`relative w-full items-center gap-xxs px-sm py-sm ${packClass("Reveal", "card-foot")}`}>
-                <Text class={`max-w-full line-clamp-2 text-center ${packClass("Reveal", "reward-name")}`}>{reward().name}</Text>
+                <Text class={`max-w-full line-clamp-3 text-center ${packClass("Reveal", "reward-name")}`}>{reward().name}</Text>
                 <Text class={`${packClass("Reveal", "reward-tier", tier())}`}>{rarityLabel(tier())}</Text>
               </View>
               <Show when={reward().fresh}>
@@ -224,7 +224,7 @@ export function Reveal(props: RevealProps) {
 
         <View class="relative flex-row flex-wrap items-center justify-center w-full gap-md pt-xs">
           <Show when={state() === "sealed"}>
-            <Button variant="primary" size="lg" class="min-w-action px-xl" disabled={props.disabled ?? false} label={t("meta.reveal.open")} onPress={(e) => props.onOpen?.(e)}>
+            <Button variant="primary" size="lg" class="min-w-6xl px-xl" disabled={props.disabled ?? false} label={t("meta.reveal.open")} onPress={(e) => props.onOpen?.(e)}>
               <Text class="whitespace-nowrap">{t("meta.reveal.open")}</Text>
             </Button>
           </Show>
@@ -234,7 +234,7 @@ export function Reveal(props: RevealProps) {
             </Button>
           </Show>
           <Show when={complete()}>
-            <Button variant="primary" size="lg" class="min-w-action px-xl" disabled={props.disabled ?? false} label={props.continueLabel || t("meta.continue")} onPress={(e) => props.onContinue?.(e)}>
+            <Button variant="primary" size="lg" class="min-w-6xl px-xl" disabled={props.disabled ?? false} label={props.continueLabel || t("meta.continue")} onPress={(e) => props.onContinue?.(e)}>
               <Text class="whitespace-nowrap">{props.continueLabel || t("meta.continue")}</Text>
             </Button>
           </Show>

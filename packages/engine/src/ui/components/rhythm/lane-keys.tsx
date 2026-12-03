@@ -21,7 +21,7 @@ export function RhythmLaneKeys(props: RhythmLaneKeysProps) {
       <For each={props.lanes ?? []} key={(l) => l.id}>
         {(l) => (
           <View class="group/lane relative @Layout.fill flex-col items-center justify-end" role="listitem" data-held={l().held}>
-            <View class={`absolute inset-x-1/10 bottom-full h-3xl pointer-events-none ${packClass("RhythmLaneKeys", "beam")}`} />
+            <View class={`absolute inset-x-1/4 bottom-full h-4xl pointer-events-none ${packClass("RhythmLaneKeys", "beam")}`} />
             <View
               role="text"
               label={l().held ? t("rhythm.lanes.held", { key: l().key }) : l().key}

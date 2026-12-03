@@ -1,13 +1,11 @@
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Scroll, Show, Text, View, apiEvent, createVirtualizer, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
+import { InputGlyph } from "../../controls/input-glyph";
 import { ListWindow } from "../../controls/list";
 import { Tab, Tabs } from "../../controls/tabs";
 import { EmptyState } from "../base/empty-state";
 import { GameTile } from "../base/game-tile";
 import "./backpack.en.strings.ts";
-
-/** A binding's key cap: hidden on touch, where no key is pressed. */
-const keyCap = `@Layout.content pointer-coarse:hidden size-glyph ${packClass("RpgBackpack", "key-cap")}`;
 
 export interface RpgBackpackItem {
   id: string;
@@ -108,7 +106,9 @@ export function RpgBackpack(props: RpgBackpackProps) {
 
       <Show when={props.tabs.length}>
         <View class="flex-row items-center w-full gap-xs" onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
-          <Text glyph="tabPrev" class={keyCap} />
+          <View role="button" label={t("control.tabs.previous")} class={`@Layout.content pointer-coarse:hidden ${packClass("Tab", "bumper")}`} onPress={(e) => props.onTabPrev?.(e)}>
+            <InputGlyph action="tabPrev" size="lg" />
+          </View>
           <View class="@Layout.fill">
             <Tabs scrollable bumpers={false} label={t("rpg.backpack.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event ?? apiEvent(world, "select"), v)}>
               <For each={props.tabs} key={(c) => c.id}>
@@ -123,7 +123,9 @@ export function RpgBackpack(props: RpgBackpackProps) {
               </For>
             </Tabs>
           </View>
-          <Text glyph="tabNext" class={keyCap} />
+          <View role="button" label={t("control.tabs.next")} class={`@Layout.content pointer-coarse:hidden ${packClass("Tab", "bumper")}`} onPress={(e) => props.onTabNext?.(e)}>
+            <InputGlyph action="tabNext" size="lg" />
+          </View>
         </View>
       </Show>
 

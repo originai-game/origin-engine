@@ -161,8 +161,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "RacingGarage.image.locked",
-        "a locked car's picture",
-        "grayscale opacity-dim",
+        "a locked car's picture, greyed",
+        "grayscale brightness-70",
     ),
     (
         "RacingGarage.keycap",
@@ -269,8 +269,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "RacingGarage.tab.locked",
-        "a locked car's tile",
-        "opacity-muted",
+        "a locked car's tile: solid but greyed and darkened",
+        "grayscale brightness-70",
     ),
     (
         "RacingGarage.tab.shown",
@@ -310,7 +310,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RacingLapHud.gained",
         "places gained or lost",
-        "text-xs font-bold uppercase text-hud-accent-ink group-data-trend-down/gained:text-foe-ink",
+        "text-sm font-bold uppercase text-hud-accent-ink group-data-trend-down/gained:text-foe-ink",
     ),
     (
         "RacingLapHud.lap",
@@ -356,7 +356,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RacingLapHud.trend",
         "the arrow of places gained or lost",
-        "-rotate-45 border-l-regular border-b-regular border-hud-accent group-data-trend-down/gained:rotate-45 group-data-trend-down/gained:border-t-regular group-data-trend-down/gained:border-r-regular group-data-trend-down/gained:border-l-0 group-data-trend-down/gained:border-b-0 group-data-trend-down/gained:border-foe",
+        "rotate-45 border-l-regular border-t-regular border-hud-accent group-data-trend-down/gained:border-b-regular group-data-trend-down/gained:border-r-regular group-data-trend-down/gained:border-l-0 group-data-trend-down/gained:border-t-0 group-data-trend-down/gained:border-foe",
     ),
     (
         "RacingPedals.brake",
@@ -513,8 +513,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "RacingResults.strip.out",
-        "a retired or disqualified driver's strip",
-        "opacity-dim",
+        "a retired or disqualified driver's strip: solid but greyed and darkened",
+        "grayscale brightness-70",
     ),
     (
         "RacingResults.strip.player",
@@ -564,8 +564,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ("RacingStandings.root", "the standings' ink", "text-fg"),
     (
         "RacingStandings.row",
-        "a racer's row; data-retired: is retired",
-        "rounded-control data-retired:opacity-muted",
+        "a racer's row; data-retired: is retired (greyed and darkened)",
+        "rounded-control data-retired:grayscale data-retired:brightness-70",
     ),
     (
         "RacingStandings.row.player",

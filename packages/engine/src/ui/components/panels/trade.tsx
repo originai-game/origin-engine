@@ -218,6 +218,7 @@ const mira: TradeSide = {
 export const fixtures: Record<string, Partial<RpgTradeProps>> = {
   default: {
     title: "Trade",
+    slots: 12,
     you: {
       name: "Aren",
       subtitle: "Level 28 · Vanguard",

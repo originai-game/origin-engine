@@ -153,7 +153,7 @@ export function Loadout(props: LoadoutProps) {
                           onPress={(e) => props.onSelect?.(e, s().id)}
                           data-locked={s().locked === true}
                         >
-                          <View class={`relative w-full aspect-2/1 flex-row items-center justify-center overflow-hidden ${packClass("Loadout", "art", rarity(s().rarity))}`}>
+                          <View class={`relative w-full aspect-5/2 flex-row items-center justify-center overflow-hidden ${packClass("Loadout", "art", rarity(s().rarity))}`}>
                             <Art slot={s()} iconClass={`size-icon-display ${packClass("Loadout", "icon")}`} />
                             <Show when={s().equipped}>
                               <Text class={`absolute top-xs start-xs ${packClass("Loadout", "equipped")}`}>{t("shooter.loadout.equipped")}</Text>
@@ -204,18 +204,18 @@ export function Loadout(props: LoadoutProps) {
                         const low = () => Math.min(st().value, other());
                         const high = () => Math.max(st().value, other());
                         return (
-                          <View class="flex-col gap-y-1 w-full" role="listitem" label={st().label} description={[st().display ?? String(st().value), st().deltaText ?? ""].filter((x) => x !== "").join(" ")}>
-                            <View class="flex-row items-baseline gap-2 w-full">
-                              <Text class={`@Layout.fill truncate ${packClass("Loadout", "stat-label")}`}>{st().label}</Text>
-                              <Text class={packClass("Loadout", "stat-value")}>{st().display ?? String(st().value)}</Text>
-                              <Show when={(st().deltaText ?? "") !== "" && other() !== st().value}>
-                                <Text class={packClass("Loadout", "delta", up() ? "up" : "down")} cue="pop" cueKey={`${w().id}:${st().deltaText}`}>{st().deltaText}</Text>
-                              </Show>
-                            </View>
-                            <View class={`relative w-full h-meter-lg overflow-hidden ${packClass("Loadout", "track")}`} aria-hidden="true">
+                          <View class="flex-row items-center gap-3 w-full" role="listitem" label={st().label} description={[st().display ?? String(st().value), st().deltaText ?? ""].filter((x) => x !== "").join(" ")}>
+                            <Text class={`@Layout.content w-3xl truncate ${packClass("Loadout", "stat-label")}`}>{st().label}</Text>
+                            <View class={`@Layout.fill relative h-meter-lg overflow-hidden ${packClass("Loadout", "track")}`} aria-hidden="true">
                               <View class={`absolute inset-y-0 start-0 transition-[width] duration-base ${packClass("Loadout", "fill")}`} style={{ width: pct(low(), max()) }} />
                               <Show when={other() !== st().value}>
                                 <View class={`absolute inset-y-0 transition-[width] duration-base ${packClass("Loadout", "gain", up() ? "up" : "down")}`} style={{ left: pct(low(), max()), width: pct(high() - low(), max()) }} />
+                              </Show>
+                            </View>
+                            <View class="@Layout.content w-xxl flex-row items-baseline justify-end gap-1.5">
+                              <Text class={packClass("Loadout", "stat-value")}>{st().display ?? String(st().value)}</Text>
+                              <Show when={(st().deltaText ?? "") !== "" && other() !== st().value}>
+                                <Text class={packClass("Loadout", "delta", up() ? "up" : "down")} cue="pop" cueKey={`${w().id}:${st().deltaText}`}>{st().deltaText}</Text>
                               </Show>
                             </View>
                           </View>

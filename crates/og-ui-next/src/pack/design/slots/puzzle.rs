@@ -9,7 +9,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "PuzzleBoosters.socket",
         "a booster's round socket; lifted and ringed when armed",
-        "bg-radial from-surface-raised to-plate-lo surface-bevel shadow-plate inset-ring-regular inset-ring-border-strong rounded-full transition duration-control group-hover/booster:scale-lift group-data-armed/booster:shadow-glow-lg group-data-armed/booster:shadow-hud-accent group-data-armed/booster:inset-ring-thick group-data-armed/booster:inset-ring-hud-accent group-data-armed/booster:-translate-y-xs group-data-armed/booster:animate-pulse group-data-not-available/booster:grayscale group-data-not-available/booster:opacity-soft",
+        "bg-radial from-surface-raised to-plate-lo surface-bevel shadow-plate inset-ring-regular inset-ring-border-strong rounded-full transition duration-control group-hover/booster:scale-lift group-data-armed/booster:shadow-glow-lg group-data-armed/booster:shadow-hud-accent group-data-armed/booster:inset-ring-thick group-data-armed/booster:inset-ring-hud-accent group-data-armed/booster:-translate-y-xs group-data-armed/booster:animate-breathe group-data-not-available/booster:grayscale",
     ),
     (
         "PuzzleBoosters.art",
@@ -145,7 +145,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "PuzzleLevelPath.node",
         "a level's disc by its state (data-state-current:, data-state-locked:, data-state-open:, data-selected:)",
-        "text-fg bg-linear-to-b from-plate-hi to-plate-lo shadow-float inset-ring-regular inset-ring-border-strong transition duration-control rounded-capsule data-state-current:text-hud-accent-fg data-state-current:from-hud-accent-hi data-state-current:to-hud-accent data-state-current:shadow-glow-lg data-state-current:ring-beacon data-state-current:ring-entry-grain data-state-current:inset-ring-thick data-state-current:inset-ring-knob data-state-current:animate-pulse data-state-locked:grayscale data-state-locked:text-fg-muted data-state-locked:from-layer-2 data-state-locked:to-layer-1 data-state-locked:shadow-plate data-state-locked:inset-ring-regular data-state-locked:inset-ring-border data-state-open:shadow-float data-state-open:inset-ring-thick data-state-open:inset-ring-hud-accent hover:shadow-float hover:inset-ring-regular hover:inset-ring-border-strong data-selected:inset-shadow-lit data-selected:ring-marker data-selected:ring-knob data-selected:inset-ring-regular data-selected:inset-ring-border-strong focus-visible:ring-marker focus-visible:ring-rim-strong focus-visible:inset-ring-regular focus-visible:inset-ring-border-strong",
+        "text-fg bg-linear-to-b from-layer-2 to-layer-1 surface-bevel shadow-float inset-ring-regular inset-ring-border-strong transition duration-control rounded-capsule data-state-current:text-hud-accent-fg data-state-current:from-hud-accent-hi data-state-current:to-hud-accent data-state-current:shadow-glow-lg data-state-current:ring-beacon data-state-current:ring-entry-grain data-state-current:inset-ring-thick data-state-current:inset-ring-knob data-state-current:animate-breathe data-state-locked:grayscale data-state-locked:text-fg-muted data-state-locked:from-layer-2 data-state-locked:to-layer-1 data-state-locked:shadow-plate data-state-locked:inset-ring-regular data-state-locked:inset-ring-border data-state-open:shadow-float data-state-open:inset-ring-thick data-state-open:inset-ring-hud-accent hover:shadow-float hover:inset-ring-regular hover:inset-ring-border-strong data-selected:inset-shadow-lit data-selected:ring-marker data-selected:ring-knob data-selected:inset-ring-regular data-selected:inset-ring-border-strong focus-visible:ring-marker focus-visible:ring-rim-strong focus-visible:inset-ring-regular focus-visible:inset-ring-border-strong",
     ),
     (
         "PuzzleLevelPath.number",
@@ -175,7 +175,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "PuzzleLevelPath.play",
         "the Play plate under the level to play",
-        "font-display font-bold uppercase text-2xl text-gold-fg bg-linear-to-b from-gold-hi to-gold rounded-capsule shadow-glow shadow-gold/60 animate-pulse",
+        "font-display font-bold uppercase text-2xl text-gold-fg bg-linear-to-b from-gold-hi to-gold rounded-capsule shadow-glow shadow-gold/60 animate-breathe",
     ),
     (
         "PuzzleSummary.root",

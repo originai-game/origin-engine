@@ -2,14 +2,12 @@ import { For, Icon, Image, Scroll, Show, Text, View, createSignal, formatNumber,
 import type { Texture } from "@origingame/engine";
 import { Badge } from "../../controls/badge";
 import { Button } from "../../controls/button";
+import { InputGlyph } from "../../controls/input-glyph";
 import { Tab, Tabs } from "../../controls/tabs";
 import { EmptyState } from "../base/empty-state";
 import { Spinner } from "../base/spinner";
 import { Flourish } from "../hud/flourish";
 import "./general.en.strings.ts";
-
-/** A binding's key cap: hidden on touch, where no key is pressed. */
-const keyCap = `@Layout.content pointer-coarse:hidden size-glyph ${packClass("Shop", "key-cap")}`;
 
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);
 
@@ -113,8 +111,10 @@ export function Shop(props: ShopProps) {
       </View>
 
       <Show when={props.tabs.length}>
-        <View class="flex-row items-center w-full gap-xs" onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
-          <Text glyph="tabPrev" class={keyCap} />
+        <View class="flex-row items-center w-full gap-sm" onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
+          <View role="button" label={t("control.tabs.previous")} class={`@Layout.content ${packClass("Tab", "bumper")}`} onPress={(e) => props.onTabPrev?.(e)}>
+            <InputGlyph action="tabPrev" size="lg" />
+          </View>
           <View class="@Layout.fill">
             <Tabs scrollable bumpers={false} label={t("general.shop.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event!, v)}>
               <For each={props.tabs} key={(c) => c.id}>
@@ -129,7 +129,9 @@ export function Shop(props: ShopProps) {
               </For>
             </Tabs>
           </View>
-          <Text glyph="tabNext" class={keyCap} />
+          <View role="button" label={t("control.tabs.next")} class={`@Layout.content ${packClass("Tab", "bumper")}`} onPress={(e) => props.onTabNext?.(e)}>
+            <InputGlyph action="tabNext" size="lg" />
+          </View>
         </View>
       </Show>
 
@@ -173,7 +175,7 @@ export function Shop(props: ShopProps) {
 
                         return (
                           <View
-                            class={`${packClass("List", "item")} group/offer relative flex-col w-full data-featured:col-span-2 @max-xs/shop-body:data-featured:col-span-1 ${packClass("Shop", "offer")} focus-visible:@Focus.ring ${packClass("Shop", "offer-hover", buyable() ? "buyable" : undefined)} ${packClass("Plate", "frame", "tight")}`}
+                            class={`${packClass("List", "item")} group/offer relative flex-col w-full min-w-0 data-featured:col-span-2 @max-xs/shop-body:data-featured:col-span-1 ${packClass("Shop", "offer")} focus-visible:@Focus.ring ${packClass("Shop", "offer-hover", buyable() ? "buyable" : undefined)} ${packClass("Plate", "frame", "tight")}`}
                             role="gridcell"
                             tabIndex={0}
                             selected={isSelected()}
@@ -306,17 +308,17 @@ export function Shop(props: ShopProps) {
                                 </View>
                               }
                             >
-                              <View class="flex-row @max-md/shop-body:flex-col w-full gap-md p-xs items-stretch">
-                                <Flourish kind="purchase" shots={(props.purchases ?? []).filter((b) => b.offer === o().id)} class="w-3xl @max-md/shop-body:w-full @Layout.content">
+                              <View class="@Layout.fill flex-row @max-md/shop-body:flex-col w-full gap-lg p-xs items-stretch">
+                                <Flourish kind="purchase" shots={(props.purchases ?? []).filter((b) => b.offer === o().id)} class="w-2/5 @max-md/shop-body:w-full @Layout.content">
                                   <View
-                                    class={`relative justify-center items-center w-3xl h-3xl @max-md/shop-body:w-full @max-md/shop-body:h-4xl ${packClass("Shop", "offer-art")} overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}
+                                    class={`relative @Layout.fill justify-center items-center w-full min-h-3xl @max-md/shop-body:h-4xl ${packClass("Shop", "offer-art")} overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}
                                   >
                                     <View class={`absolute ${packClass("Shop", "offer-glow")} inset-0`} />
                                     <Show
                                       when={o().image}
                                       fallback={
                                         <Icon
-                                          class={`size-xxl ${packClass("Shop", "offer-picture", buyable() ? undefined : "refused")}`}
+                                          class={`size-4xl @max-md/shop-body:size-xxl ${packClass("Shop", "offer-picture", buyable() ? undefined : "refused")}`}
                                           name={o().icon}
                                         />
                                       }
@@ -329,7 +331,7 @@ export function Shop(props: ShopProps) {
                                   </View>
                                 </Flourish>
 
-                                <View class="@Layout.fill flex-col justify-between gap-sm py-xxs">
+                                <View class="@Layout.fill min-w-0 flex-col justify-between gap-sm py-xs">
                                   <View class="gap-xs">
                                     <View class="flex-row flex-wrap items-center gap-xs">
                                       <Badge tone="accent" variant="solid">

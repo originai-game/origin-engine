@@ -98,6 +98,7 @@ export function CombatHud(props: CombatHudProps) {
       </HudDock>
       <HudDock slot="ammo">
         <AmmoCounter
+          class="w-pane-sm"
           weapon={props.weapon ?? ""}
           mode={props.mode ?? "auto"}
           magazine={props.magazine ?? 0}

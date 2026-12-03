@@ -16,8 +16,10 @@ export interface FlowPictureProps {
   mix?: number | undefined;
   /** How the footage fits the surface (`"cover"` crops to fill; `"contain"` letterboxes/pillarboxes cleanly). Default `"cover"`. */
   fit?: "cover" | "contain" | undefined;
-  /** Given, a Skip button at the top corner calls it: a cutscene the player has seen (og.flow.skip, or the game's own). */
+  /** Given, a Skip button with the `back` glyph on the lower bar calls it: a cutscene the player has seen (og.flow.skip, or the game's own). */
   onSkip?: ((e: UiEvent) => void) | undefined;
+  /** Cinematic bars over the top and bottom of the picture while it plays (a cutscene's framing). */
+  letterbox?: boolean | undefined;
 }
 
 /**
@@ -68,10 +70,14 @@ export function FlowPicture(props: FlowPictureProps) {
           style={{ opacity: props.previous ? (props.mix ?? 1) : 1 }}
         />
       </Show>
+      <Show when={props.letterbox}>
+        <View class={`absolute inset-x-0 top-0 h-1/10 pointer-events-none transition-transform duration-slow ease-out starting:-translate-y-full ${packClass("Flow", "letterbox")}`} />
+        <View class={`absolute inset-x-0 bottom-0 h-1/10 pointer-events-none transition-transform duration-slow ease-out starting:translate-y-full ${packClass("Flow", "letterbox")}`} />
+      </Show>
       <Show when={props.onSkip}>
-        <View class="absolute top-0 start-0 pt-hud ps-hud pointer-events-none">
-          <Button class="mt-md ms-md pointer-events-auto" onPress={(e) => props.onSkip?.(e)}>
-            <Text class="text-sm font-semibold ">{t("screen.flow-screen.skip")}</Text>
+        <View class="absolute bottom-0 end-0 pb-hud pe-hud pointer-events-none">
+          <Button class="mb-md me-md pointer-events-auto" variant="neutral" action="back" onPress={(e) => props.onSkip?.(e)}>
+            <Text>{t("screen.flow-screen.skip")}</Text>
           </Button>
         </View>
       </Show>
@@ -197,7 +203,8 @@ export function FlowScreen(props: FlowScreenProps) {
 }
 
 export const fixtures: Record<string, Partial<FlowPictureProps>> = {
-  default: { picture: 0, previous: 0, mix: 1 },
+  default: { picture: 0, previous: 0, mix: 1, letterbox: true, onSkip: () => {} },
+  bare: { picture: 0, previous: 0, mix: 1 },
   contain: { picture: 0, previous: 0, mix: 1, fit: "contain" },
   skip: { picture: 0, onSkip: () => {} },
 };

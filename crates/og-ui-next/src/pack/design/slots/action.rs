@@ -211,7 +211,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RpgCombatLog.line",
         "a feed line: how it slides in and fades out",
-        "rounded-control transition duration-base ease-out starting:opacity-0 starting:-translate-x-4 exit:opacity-0",
+        "rounded-control transition duration-base ease-out starting:-translate-x-4 exit:opacity-0",
     ),
     (
         "Combo.label",
@@ -267,15 +267,19 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ("HudEffect.root", "an effect's ink", "text-fg"),
     (
         "HudEffect.frame",
-        "an effect's frame by help or harm",
-        "rounded-control bg-boon group-data-harmful/effect:bg-foe",
+        "an effect's frame by help or harm: a thick lit edge on a dark rim",
+        "rounded-control bg-linear-to-b from-sheen to-transparent to-50% bg-boon ring ring-shade-deep shadow-float group-data-harmful/effect:bg-foe",
     ),
     (
         "HudEffect.ground",
-        "the ground behind an effect's icon",
-        "rounded-control bg-raised-lo",
+        "the ground behind an effect's icon: a bevelled well",
+        "rounded-control bg-linear-to-b from-raised-lo to-surface inset-ring-hairline inset-ring-border-strong",
     ),
-    ("HudEffect.icon", "an effect's icon glyph", "text-fg"),
+    (
+        "HudEffect.icon",
+        "an effect's icon glyph",
+        "text-fg text-shadow-tag",
+    ),
     ("HudEffect.image", "an effect's picture", "rounded-control"),
     (
         "HudEffect.timer",
@@ -284,8 +288,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "HudEffect.label",
-        "an effect's time or stack label",
-        "text-base font-bold tabular-nums text-shadow-tag group-data-harmful/effect:text-foe-ink",
+        "an effect's time or stack label: display figures under the tile",
+        "font-display text-xl leading-none font-bold tabular-nums normal-case tracking-normal text-shadow-tag group-data-harmful/effect:text-foe-ink",
     ),
     (
         "Flourish.flight",
@@ -379,6 +383,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "rounded-full inset-ring-regular inset-ring-current animate-ping pointer-events-none",
     ),
     (
+        "HoldButton.hint",
+        "the line under a hold button saying what holding does: large display type, outlined so it reads over any scene",
+        "font-display text-xl font-bold leading-tight text-fg text-stroke-3 text-stroke-shade-deep text-shadow-tag",
+    ),
+    (
         "HudTimer.root",
         "the timer; data-paused: is paused",
         "data-paused:opacity-muted",
@@ -397,6 +406,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "HudTimer.time",
         "the timer's figure: warning and critical inks, beating in its last seconds",
         "text-display-md data-warn:text-warn data-critical:text-danger data-paused:animate-pulse",
+    ),
+    (
+        "HudTimer.label",
+        "the timer's caption (Round 2), as large as a couch reads it",
+        "text-xl text-fg",
     ),
     ("Killfeed.root", "the killfeed's ink", "text-fg"),
     (
@@ -458,7 +472,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "HudLootEntry.label",
         "a loot entry's rarity word",
-        "text-sm font-bold uppercase",
+        "text-base font-bold uppercase",
     ),
     (
         "HudLootEntry.quantity",
@@ -530,7 +544,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "OverlayBar.name",
         "the shown overlay's name over its legend",
-        "font-display text-xl font-bold text-fg text-shadow-lift",
+        "font-display text-2xl font-bold text-fg text-shadow-lift",
     ),
     ("OverlayBar.track", "an overlay's bar", "rounded-control"),
     (
@@ -566,7 +580,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "OverlayBar.option-name",
         "an overlay option's name",
-        "text-base font-semibold text-fg text-shadow-lift",
+        "text-lg font-semibold text-fg text-shadow-lift",
     ),
     (
         "PerfReadout.status.degraded",
@@ -585,39 +599,39 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "PerfReadout.status",
-        "the connection's word",
-        "text-sm font-bold text-shadow-tag",
-    ),
-    (
-        "PerfReadout.label",
-        "a figure's name (FPS, Ping)",
-        "text-base text-fg-muted text-shadow-tag",
+        "the connection's word beside its lit dot",
+        "font-display text-lg leading-none font-bold uppercase tracking-sm text-shadow-tag",
     ),
     (
         "PerfReadout.value",
-        "a figure",
-        "font-display text-2xl leading-none font-bold tabular-nums text-fg text-shadow-tag",
+        "a figure: large display figures",
+        "font-display text-4xl leading-none font-black tabular-nums text-fg text-shadow-tag",
+    ),
+    (
+        "PerfReadout.dot",
+        "the connection's lit dot, in its status ink",
+        "size-3 rounded-full bg-current shadow-glow-sm shadow-current",
     ),
     (
         "PickupFeed.item",
-        "a pickup line's entrance",
-        "transition duration-base ease-out starting:opacity-0 starting:translate-x-lg",
+        "a pickup line's entrance: it slides in from the side (a transform only, no subtree fade, so a busy feed adds no offscreen layers)",
+        "transition-transform duration-base ease-out starting:translate-x-lg",
     ),
     ("PickupFeed.icon", "a pickup's icon glyph", "text-fg"),
     (
         "PickupFeed.name",
         "a pickup's name",
-        "text-lg font-bold text-fg",
+        "text-xl font-bold text-fg",
     ),
     (
         "PickupFeed.detail",
         "a pickup's detail",
-        "text-sm text-fg-muted",
+        "text-base text-fg-muted",
     ),
     (
         "PickupFeed.quantity",
         "a pickup's amount, large; data-down: is a loss",
-        "font-display text-2xl font-black italic tabular-nums text-success data-down:text-danger",
+        "font-display text-3xl font-black italic tabular-nums text-success data-down:text-danger",
     ),
     (
         "PickupFeed.note",

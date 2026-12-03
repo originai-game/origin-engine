@@ -414,7 +414,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "a bar's width: its column's, up to a readable strip (a pane's), never across the whole screen",
         "w-full max-w-pane-sm",
     ),
-    ("Ring.box", "a progress ring's side", "size-14"),
+    ("Ring.box", "a progress ring's side", "size-20"),
     (
         "Ring.track",
         "the ground a progress ring fills round",
@@ -441,8 +441,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Ring.label",
-        "the percent or words in a ring",
-        "text-caption font-bold tabular-nums text-fg bg-raised-pressed px-1 rounded-capsule",
+        "the percent or words in a ring: display figures",
+        "font-display text-lg leading-none font-bold tabular-nums text-fg text-shadow-tag",
     ),
     ("Orb.box", "a resource orb's side", "size-28"),
     (
@@ -481,7 +481,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "the orb's name under it, on its own ground so it reads over the scene",
         "text-xs font-semibold tracking-label uppercase text-fg bg-raised-pressed px-2 rounded-capsule",
     ),
-    ("Radial.box", "a radial meter's side", "size-12"),
+    ("Radial.box", "a radial meter's side", "size-16"),
     (
         "Radial.track",
         "a radial meter wheel's track",
@@ -594,8 +594,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Hit.vignette.critical",
-        "the edges glowing red and pulsing while the game says the player is critical",
-        "bg-radial from-transparent from-45% to-critical/60 animate-pulse",
+        "the edges held red while the game says the player is critical: a still glow, no pulse, so it costs nothing per frame over the whole screen",
+        "bg-radial from-transparent from-40% via-danger/20 via-70% to-danger/75",
     ),
     (
         "Combo.plate",
@@ -615,7 +615,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Feed.row",
         "a row of a killfeed over the scene, on the pack's plate (Plate.frame): its gap, its tighter corner and how it comes and goes",
-        "gap-x-1.5 rounded-control transition duration-base ease-out starting:opacity-0 starting:translate-x-4 exit:opacity-0",
+        "gap-x-1.5 rounded-control transition duration-base ease-out starting:translate-x-4 exit:opacity-0",
     ),
     (
         "Feed.row.self",

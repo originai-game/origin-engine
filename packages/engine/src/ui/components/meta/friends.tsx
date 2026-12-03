@@ -50,7 +50,7 @@ export function Friends(props: FriendsProps) {
   const presenceWords = (s: string) =>
     s === "ingame" ? t("general.friends.ingame") : s === "online" ? t("general.friends.online") : s === "away" ? t("general.friends.away") : t("general.friends.offline");
   return (
-    <View class={`@container/friends-body @Layout.fill w-full gap-md ${packClass("Friends", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={title()}>
+    <View class={`@container/friends-body @Layout.content w-full max-h-full gap-md ${packClass("Friends", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={title()}>
       <View class={`flex-row flex-wrap items-center w-full gap-md pb-sm ${packClass("Friends", "header")}`}>
         <Text class={packClass("Friends", "title")}>{title()}</Text>
         <Show when={props.online}>
@@ -65,7 +65,7 @@ export function Friends(props: FriendsProps) {
           <Text>{t("general.friends.add")}</Text>
         </Button>
       </View>
-      <Scroll class="@Layout.fill mask-scroll-y" contentClass="gap-lg p-xs">
+      <Scroll class="@Layout.viewport mask-scroll-y" contentClass="gap-lg p-xs">
         <Show when={props.requests.length}>
           <View class="w-full gap-sm" label={t("general.friends.requests")}>
             <Text class={packClass("Friends", "section")}>{t("general.friends.requests")}</Text>

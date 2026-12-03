@@ -66,7 +66,7 @@ export function PuzzleLevelPath(props: PuzzleLevelPathProps) {
                   <Show when={l().chapter === c().id}>
                     <View class="group/lane w-full px-18" data-starred={l().state === 'done'} data-worded={l().state === 'current' || l().state === 'open' || l().id === props.selected}>
                       {/* The lane's inline padding is half a stop and each stop is a zero-width column, so x places a disc's centre across the row the roads run in. */}
-                      <View class="relative flex-row items-center w-full pt-xs pb-3xl gap-0 group-data-worded/lane:pb-4xl">
+                      <View class="relative flex-row items-center w-full pt-xs pb-xl gap-0 group-data-worded/lane:pb-3xl">
                         <Show when={i() > 0 && (props.levels ?? [])[i() - 1]['chapter'] === l().chapter}>
                           <View class="absolute inset-y-0" style={{ left: `${100 * Math.min((props.levels ?? [])[i() - 1]['x'], l().x)}%`, width: `${100 * Math.abs((props.levels ?? [])[i() - 1]['x'] - l().x)}%` }}>
                             {/* The road along the lane's top edge, with a round joint at each end where it meets the vertical roads. */}
@@ -76,14 +76,14 @@ export function PuzzleLevelPath(props: PuzzleLevelPathProps) {
                           </View>
                         </Show>
                         <View class="@Layout.fill" style={{ flexGrow: String(String(l().x)) }} />
-                        <View class="relative @Layout.content w-0 h-3xl @max-reflow/level-path-body:h-xxl">
+                        <View class="relative @Layout.content w-0 h-xxl group-data-worded/lane:h-3xl">
                           <Show when={i() > 0 && (props.levels ?? [])[i() - 1]['chapter'] === l().chapter}>
                             <View class={`absolute left-0 -translate-x-1/2 -top-xs bottom-1/2 w-meter-thick ${packClass("PuzzleLevelPath", "road")}`} data-lit={l().state === 'done' || l().state === 'current'} />
                           </Show>
                           <Show when={i() + 1 < (props.levels ?? []).length && (props.levels ?? [])[i() + 1]['chapter'] === l().chapter}>
-                            <View class={`absolute left-0 -translate-x-1/2 top-1/2 -bottom-3xl group-data-worded/lane:-bottom-4xl w-meter-thick ${packClass("PuzzleLevelPath", "road")}`} data-lit={(props.levels ?? [])[i() + 1]['state'] === 'done' || (props.levels ?? [])[i() + 1]['state'] === 'current'} />
+                            <View class={`absolute left-0 -translate-x-1/2 top-1/2 -bottom-xl group-data-worded/lane:-bottom-3xl w-meter-thick ${packClass("PuzzleLevelPath", "road")}`} data-lit={(props.levels ?? [])[i() + 1]['state'] === 'done' || (props.levels ?? [])[i() + 1]['state'] === 'current'} />
                           </Show>
-                          <View class="absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2">
+                          <View class="absolute z-1 left-0 top-1/2 -translate-x-1/2 -translate-y-1/2">
                             <View class={`flex-row items-center justify-center gap-1 group/node min-h-control min-w-control p-0 size-xxl @max-reflow/level-path-body:size-xl data-state-current:size-3xl @max-reflow/level-path-body:data-state-current:size-xxl ${packClass("PuzzleLevelPath", "node")}`} role="option" selected={l().id === props.selected} disabled={l().state === 'locked'} label={l().state === 'locked' ? t("puzzle.path.levelLocked", { number: l().number }) : l().state === 'done' ? t("puzzle.path.levelDone", { number: l().number, stars: l().stars, max: l().maxStars }) : l().state === 'current' ? t("puzzle.path.levelCurrent", { number: l().number }) : t("puzzle.path.levelOpen", { number: l().number })} onPress={(e) => props.onChoose?.(e, l().id)} onAction={{ details: (e) => props.onDetails?.(e, l().id) }} data-state-current={(l().state) === 'current'} data-state-locked={(l().state) === 'locked'} data-state-open={(l().state) === 'open'} data-selected={l().id === props.selected}
                               current={l().state === "current"}
                               agentActions={props.onDetails && l().state !== "locked" ? "details" : undefined}

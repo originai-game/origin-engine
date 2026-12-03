@@ -45,12 +45,12 @@ export function HudTimer(props: HudTimerProps) {
       <HudPlate variant="ribbon" accent={warn() || critical() ? "start" : "none"} tone={critical() ? "danger" : "warn"} class="items-center gap-x-2">
         <Show when={props.label}>
           <>
-            <HudLabel>{props.label}</HudLabel>
+            <HudLabel class={packClass("HudTimer", "label")}>{props.label}</HudLabel>
             <HudDivider />
           </>
         </Show>
         <Show when={(props.countdown ?? false) && (props.total ?? 0) > 0}>
-          <View class="group/hudtimer relative @Layout.content size-icon-xl" data-warn={warn()} data-critical={critical()}>
+          <View class="group/hudtimer relative @Layout.content size-icon-xxl" data-warn={warn()} data-critical={critical()}>
             <View class={`absolute inset-0 ${packClass("HudTimer", "ring-track")}`} />
             <View
               class={`absolute inset-0 ${packClass("HudTimer", "ring-fill")}`}

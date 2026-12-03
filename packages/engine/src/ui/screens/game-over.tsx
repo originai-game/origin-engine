@@ -162,7 +162,7 @@ export function GameOverScreen(props: GameOverScreenProps) {
             </Button>
           </Show>
           <Show when={props.onQuit}>
-            <Button class="@Layout.fill" variant="ghost" size="md" onPress={(e) => props.onQuit?.(e)}>
+            <Button class="@Layout.fill" size="md" leadingIcon="home" onPress={(e) => props.onQuit?.(e)}>
               <Text>{t("screen.game-over.quit")}</Text>
             </Button>
           </Show>

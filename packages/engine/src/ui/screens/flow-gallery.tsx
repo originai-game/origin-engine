@@ -5,6 +5,7 @@ import { Art } from "../controls/art";
 import { Button } from "../controls/button";
 import { ScreenHeader } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
+import { FlowCardArt } from "./flow-chapters";
 import "./flow-gallery.en.strings.ts";
 
 export interface FlowGalleryScreenProps {
@@ -46,15 +47,14 @@ export function FlowGalleryScreen(props: FlowGalleryScreenProps) {
         <Show when={props.endings.length} fallback={<EmptyState icon="crown" title={t("screen.flow-gallery.title")} />}>
           <View class={`@Layout.grid grid-cols-3 @max-lg/flow-gallery-body:grid-cols-2 @max-md/flow-gallery-body:grid-cols-2 items-start gap-lg @max-md/flow-gallery-body:gap-md ${packClass("List", "cascade")}`} focusGroup="stop">
             <For each={props.endings} key={(c) => c.id}>
-              {(c) => (
+              {(c, i) => (
               <Button variant="ghost" class={`group/card flex-col items-stretch text-start p-0 gap-0 overflow-hidden corner-cut ${packClass("Flow", "card")} ${packClass("List", "item")}`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} data-selected={c().id === props.selected}>
                 <View class={`relative w-full aspect-16/9 overflow-hidden ${packClass("Flow", "card-art")}`}>
                   <Show when={c().locked} fallback={
                       <Show when={c().thumb} fallback={
-                        <View class="absolute inset-0 items-center justify-center">
-                          <View class="absolute inset-0 bg-radial from-gold/20 to-transparent to-75% pointer-events-none" />
-                          <Icon class="relative size-icon-display text-gold" name="crown" />
-                        </View>
+                        <FlowCardArt index={i()}>
+                          <Icon class="size-icon-art" name="crown" />
+                        </FlowCardArt>
                       }>
                         <Art class="absolute object-cover inset-0 size-full" kind="keyArt" src={c().thumb} />
                       </Show>

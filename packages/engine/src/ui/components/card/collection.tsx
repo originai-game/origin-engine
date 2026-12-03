@@ -98,13 +98,13 @@ export function CardCollection(props: CardCollectionProps) {
       </Show>
       <Show when={props.cards.length} fallback={<View class="@Layout.fill items-center justify-center"><EmptyState icon="cards" title={props.empty || t("card.collection.empty")} /></View>}>
         <Scroll class="@Layout.fill mask-scroll-y" contentClass="p-xs">
-          <View class={`flex-row flex-wrap items-start w-full gap-lg @max-xs/collection-body:justify-center ${packClass("List", "cascade")}`} role="grid" label={label()}>
+          <View class={"flex-row flex-wrap items-start w-full gap-lg @max-xs/collection-body:justify-center"} role="grid" label={label()}>
             <For each={props.cards} key={(c) => c.id}>
               {(c) => {
                 const chosen = () => c().id === props.selected;
                 const why = () => c().reason || (c().locked ? t("card.collection.locked") : t("card.collection.refused"));
                 return (
-                  <View class={`w-5xl max-w-full items-center gap-sm ${packClass("List", "item")}`}>
+                  <View class="w-5xl max-w-full items-center gap-sm">
                     <View
                       class={`relative w-full aspect-7/10 p-0 ${packClass("CardCollection", "card", chosen() ? "selected" : c().locked ? "locked" : undefined)}`}
                       role="gridcell"

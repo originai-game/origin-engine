@@ -178,7 +178,7 @@ export function RacingResults(props: RacingResultsProps) {
               <View class={`flex-row flex-wrap gap-2 ${packClass("List", "cascade")}`} role="list" label={t("racing.results.rewards")}>
                 <For each={props.rewards ?? []} key={(w) => w.id}>
                   {(w) => (
-                    <View class={`@Layout.content w-4xl flex-col items-center gap-y-1 p-2 ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", RARITIES.has(w().rarity ?? "") ? w().rarity : "common")} ${packClass("List", "item")}`} role="listitem" label={w().name} sound="reward">
+                    <View class={`@Layout.fill min-w-3xl flex-col items-center gap-y-1 p-2 ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", RARITIES.has(w().rarity ?? "") ? w().rarity : "common")} ${packClass("List", "item")}`} role="listitem" label={w().name} sound="reward">
                       <Icon class={`size-icon-xxl ${packClass("RacingResults", "reward-icon")}`} name={w().icon || "coin"} />
                       <Counter value={w().amount} from={0} prefix={w().prefix ?? ""} duration={900} class={packClass("RacingResults", "reward-amount")} />
                       <Text class={`w-full text-center truncate ${packClass("RacingResults", "reward-name")}`}>{w().name}</Text>

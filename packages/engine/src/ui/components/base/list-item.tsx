@@ -45,7 +45,7 @@ export function ListItem(props: ListItemProps) {
     <View class={`@container/listitem @Layout.content w-full max-w-full ${props.class ?? ""}`} busy={props.loading || undefined}>
       <Button
         variant="ghost"
-        class={`group/listitem relative w-full min-h-xl p-0 text-start ${packClass("ListItem", "row")} ${packClass("ListItem", "row", props.selected ? "selected" : undefined)}`}
+        class={`group/listitem relative w-full min-h-xl p-0 flex-col items-stretch text-start ${packClass("ListItem", "row")} ${packClass("ListItem", "row", props.selected ? "selected" : undefined)}`}
         label={props.title}
         description={props.subtitle}
         pressed={props.selected ?? false}

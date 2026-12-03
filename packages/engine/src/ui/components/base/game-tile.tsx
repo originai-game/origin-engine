@@ -14,10 +14,10 @@ const BOX_SIZE: Record<GameTileSize, string> = {
 };
 
 const ICON_SIZE: Record<GameTileSize, string> = {
-  sm: "size-icon-lg",
-  md: "size-icon-xl",
-  lg: "size-icon-art",
-  fit: "size-icon-xl",
+  sm: "size-icon-xl",
+  md: "size-icon-art",
+  lg: "size-icon-display",
+  fit: "size-icon-art",
 };
 
 const RARITIES = new Set<string>(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);

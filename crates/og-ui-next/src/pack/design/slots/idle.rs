@@ -19,7 +19,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "IdleGenerators.card",
         "a generator's card: lit when selected, greyed when locked",
-        "rounded-card corner-cut bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-hairline inset-ring-border transition duration-control hover:inset-ring-rim-strong hover:-translate-y-xxs data-selected:inset-ring-regular data-selected:inset-ring-hud-accent data-selected:shadow-glow data-selected:shadow-hud-accent/40 data-locked:grayscale data-locked:opacity-soft",
+        "rounded-card corner-cut bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-hairline inset-ring-border transition duration-control hover:inset-ring-rim-strong hover:-translate-y-xxs data-selected:inset-ring-regular data-selected:inset-ring-hud-accent data-selected:shadow-glow data-selected:shadow-hud-accent/40 data-locked:grayscale",
     ),
     (
         "IdleGenerators.tile",
@@ -184,9 +184,14 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "font-display text-6xl leading-tight font-bold uppercase text-fg text-shadow-lift @max-reflow/prestige-body:text-4xl",
     ),
     (
+        "IdlePrestige.halo",
+        "the soft light behind the emblem",
+        "bg-radial from-epic/50 via-epic/15 to-transparent to-70%",
+    ),
+    (
         "IdlePrestige.emblem",
-        "the currency's huge glowing emblem; breathes when a reset is ready",
-        "clip-octagon bg-radial from-epic-hi via-epic to-plate-lo surface-bevel shadow-glow-lg shadow-epic group-data-met/frame:animate-breathe",
+        "the currency's huge emblem; breathes when a reset is ready",
+        "clip-octagon bg-radial from-epic-hi via-epic to-plate-lo surface-bevel group-data-met/frame:animate-breathe",
     ),
     (
         "IdlePrestige.icon",
@@ -288,7 +293,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "IdlePurchases.card",
         "an upgrade's card: lit when affordable, gold-rimmed when maxed, greyed when locked",
-        "rounded-card corner-cut bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-hairline inset-ring-border transition duration-control hover:inset-ring-rim-strong data-affordable:inset-ring-regular data-affordable:inset-ring-gold-border/70 data-maxed:inset-ring-regular data-maxed:inset-ring-gold data-locked:grayscale data-locked:opacity-soft",
+        "rounded-card corner-cut bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-hairline inset-ring-border transition duration-control hover:inset-ring-rim-strong data-affordable:inset-ring-regular data-affordable:inset-ring-gold-border/70 data-maxed:inset-ring-regular data-maxed:inset-ring-gold data-locked:grayscale",
     ),
     (
         "IdlePurchases.tile",

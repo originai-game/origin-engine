@@ -46,7 +46,7 @@ export function HudLootEntry(props: HudLootEntryProps) {
     >
       <HudPlate variant="ribbon" class="items-center gap-x-2 ps-0 overflow-hidden max-w-full">
         <View class={`@Layout.content self-stretch w-indicator ${packClass("HudLootEntry", "rarity")}`} data-uncommon={rarity() === "uncommon"} data-rare={rarity() === "rare"} data-epic={rarity() === "epic"} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"} />
-        <View class={`relative @Layout.content my-1 size-lg group-data-compact/loot:size-icon-xl ${packClass("HudLootEntry", "icon-frame")} overflow-hidden`}>
+        <View class={`relative @Layout.content my-1 size-xl group-data-compact/loot:size-lg ${packClass("HudLootEntry", "icon-frame")} overflow-hidden`}>
           <Show when={props.icon} fallback={
             <Show when={props.glyph}>
               <Icon class={`absolute inset-0 size-full ${packClass("HudLootEntry", "icon")}`} name={props.glyph} />

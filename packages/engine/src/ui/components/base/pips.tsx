@@ -75,7 +75,7 @@ export function Pips(props: PipsProps) {
                 <For each={units()}>
                   {(item) => (
                     <View
-                      class={packClass("Pips", "pip")}
+                      class={`relative ${packClass("Pips", "pip")} size-md`}
                       role="meter"
                       label={item().label || props.label || t("base.pips.resource")}
                       valueMin={0}
@@ -85,7 +85,7 @@ export function Pips(props: PipsProps) {
                       cue={item().value > 0 ? "beat" : "shake"}
                       cueKey={`${item().value}`}
                     >
-                      <Icon class="absolute inset-0 size-full" name={props.icon ?? "heart"} />
+                      <Icon class="absolute inset-0 size-full grayscale opacity-muted" name={props.icon ?? "heart"} />
                       <View
                         class={`absolute inset-y-0 start-0 overflow-hidden ${FILL[props.tone ?? ""] ?? packClass("Pips", "fill")}`}
                         style={{ width: `${Math.min(Math.max(item().value, 0), 1) * 100}%` }}

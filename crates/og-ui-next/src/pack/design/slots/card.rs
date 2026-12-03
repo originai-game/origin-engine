@@ -301,7 +301,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "CardPiles.top",
         "a pile's top card; an empty pile is only an outline",
-        "rounded-control bg-layer-2 inset-ring-regular inset-ring-border group-data-empty/stack:bg-none group-data-empty/stack:bg-transparent group-data-empty/stack:inset-ring-regular group-data-empty/stack:inset-ring-border",
+        "rounded-control bg-linear-to-b from-plate-hi to-plate-lo surface-bevel shadow-plate inset-ring-regular inset-ring-border-strong group-data-empty/stack:bg-none group-data-empty/stack:bg-transparent group-data-empty/stack:shadow-none group-data-empty/stack:inset-ring-regular group-data-empty/stack:inset-ring-border",
     ),
     ("CardPiles.icon", "a pile's glyph", "text-fg-muted"),
     (

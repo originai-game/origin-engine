@@ -31,7 +31,7 @@ export function IdleResources(props: IdleResourcesProps) {
             {t("idle.resources.empty")}
           </Text>
       }>
-        <View class="flex-row flex-wrap items-center w-full p-0 gap-1">
+        <View class="flex-row flex-wrap items-stretch w-full p-0 gap-1">
           <For each={props.currencies}>
             {(c) => (
             <View class={`flex-row items-center ${packClass("IdleResources", "item")} max-w-full @max-reflow/resources-body:@Layout.fill`} data-loading={props.loading === true} label={props.loading ? t("idle.resources.loading", { name: c().name }) : t("idle.resources.row", { name: c().name, amount: c().value ? c().value : formatCompact(c().amount) })} data-full={c().full} data-trend-down={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'down') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "down")} data-trend-up={((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === 'up') || ((c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "up")} data-trend-flat={(c().perSecond < 0 ? 'down' : c().perSecond > 0 ? 'up' : 'flat') === "flat"}>

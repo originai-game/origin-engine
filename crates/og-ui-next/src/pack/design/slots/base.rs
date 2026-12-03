@@ -211,8 +211,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "EmptyState.root",
-        "the empty state's own ink and entrance",
-        "text-fg disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-sm",
+        "the empty state's own ink, bevelled plate and entrance",
+        "text-fg bg-linear-to-b from-plate-hi/90 to-plate-lo/90 surface-bevel shadow-plate disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-sm",
     ),
     (
         "EmptyState.glow",
@@ -242,8 +242,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "ErrorState.root",
-        "the error state's own ink and entrance",
-        "text-fg disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-sm",
+        "the error state's own ink, bevelled plate and entrance",
+        "text-fg bg-linear-to-b from-plate-hi/90 to-plate-lo/90 surface-bevel shadow-plate disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-sm",
     ),
     (
         "ErrorState.glow",
@@ -364,7 +364,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "GameTile.hotkey",
         "the hotkey glyph",
-        "tabular-nums leading-none",
+        "font-display text-sm font-bold tabular-nums leading-none",
     ),
     (
         "GameTile.charges",
@@ -390,7 +390,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "GameTile.count",
         "a stack count",
-        "tabular-nums leading-none",
+        "font-display text-sm font-bold tabular-nums leading-none",
     ),
     (
         "GameTile.reticle",

@@ -54,14 +54,14 @@ export interface ArenaRosterProps {
   onChoose?: (e: UiEvent, id: string) => void;
 }
 
-function Face(props: { c: () => RosterCharacter | undefined; class: string; iconClass: string }) {
+function Face(props: { c: () => RosterCharacter | undefined; imageClass: string; iconClass: string }) {
   return (
     <Show when={(props.c()?.portrait ?? 0) != 0} fallback={
-      <View class={`size-full flex-row items-center justify-center ${props.class}`}>
+      <View class="size-full flex-row items-center justify-center">
         <Icon class={props.iconClass} name={props.c()?.icon || "person"} />
       </View>
     }>
-      <Image class={`size-full object-cover ${props.class}`} src={props.c()?.portrait ?? 0} />
+      <Image class={`size-full object-cover ${props.imageClass}`} src={props.c()?.portrait ?? 0} />
     </Show>
   );
 }
@@ -87,7 +87,7 @@ export function ArenaRoster(props: ArenaRosterProps) {
           <Show when={chosen() && props.compact !== true}>
             <View class={`@Layout.content w-6xl flex-col gap-y-2 @max-reflow/roster-body:hidden ${packClass("ArenaRoster", "showcase")}`} role="status" label={t("arena.roster.chosen")}>
               <View class={`relative w-full aspect-7/10 overflow-hidden ${packClass("ArenaRoster", "showcase-art")}`} cue="pop" cueKey={props.selected}>
-                <Face c={chosen} class="" iconClass={`size-icon-display ${packClass("ArenaRoster", "showcase-icon")}`} />
+                <Face c={chosen} imageClass="" iconClass={`size-icon-display ${packClass("ArenaRoster", "showcase-icon")}`} />
               </View>
               <Text class={`w-full text-center ${packClass("ArenaRoster", "chosen")}`}>{chosen()?.name}</Text>
               <Show when={(chosen()?.roleLabel ?? "") != ""}>
@@ -104,7 +104,7 @@ export function ArenaRoster(props: ArenaRosterProps) {
                   const why = () => c().locked ? t("arena.roster.locked") : (c().takenBy ?? "") != "" ? t("arena.roster.taken", { name: c().takenBy }) : "";
                   return (
                     <View
-                      class={`group/tile relative flex-col min-w-0 overflow-hidden ${packClass("ArenaRoster", "card")} ${off() ? packClass("ArenaRoster", "card", "disabled") : packClass("ArenaRoster", "card", "open")} ${packClass("List", "item")}`}
+                      class={`group/tile relative flex-col min-w-0 overflow-hidden ${packClass("ArenaRoster", "card")} ${off() ? packClass("ArenaRoster", "card", "disabled") : packClass("ArenaRoster", "card", "open")}`}
                       role="option"
                       label={c().name}
                       description={why() || (c().roleLabel ?? "")}
@@ -113,7 +113,7 @@ export function ArenaRoster(props: ArenaRosterProps) {
                       onPress={(e) => props.onChoose?.(e, c().id)}
                     >
                       <View class="relative w-full aspect-square overflow-hidden">
-                        <Face c={c} class={off() ? packClass("ArenaRoster", "image", "disabled") : ""} iconClass={`size-icon-display group-data-compact/roster:size-icon-art ${off() ? packClass("ArenaRoster", "icon", "disabled") : packClass("ArenaRoster", "icon", "open")}`} />
+                        <Face c={c} imageClass={off() ? packClass("ArenaRoster", "image", "disabled") : ""} iconClass={`size-icon-display group-data-compact/roster:size-icon-art ${off() ? packClass("ArenaRoster", "icon", "disabled") : packClass("ArenaRoster", "icon", "open")}`} />
                         <Show when={off()}>
                           <View class={`absolute inset-0 flex-col items-center justify-center gap-y-1 px-1 ${packClass("ArenaRoster", "veil")}`}>
                             <Icon class="size-icon-lg" name={c().locked ? "lock" : "person"} />
@@ -152,7 +152,7 @@ export function ArenaRoster(props: ArenaRosterProps) {
                 const on = () => characters().find((c) => c.id == p().at);
                 return (
                   <ArenaPlayerCard
-                    class={`w-6xl max-w-full ${packClass("List", "item")}`}
+                    class={`w-7xl max-w-full ${packClass("List", "item")}`}
                     name={(p().name ?? "") != "" ? p().name : t("arena.roster.slotName", { slot: p().slot ?? 0 })}
                     portrait={on()?.portrait ?? 0}
                     icon={on()?.icon ?? "person"}

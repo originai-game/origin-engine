@@ -48,7 +48,7 @@ export function DailyRewards(props: DailyRewardsProps) {
           const big = () => today() && props.compact !== true;
           return (
             <View
-              class={`group/cell relative flex-col items-center text-center overflow-hidden ${big() ? "col-span-2 row-span-2" : ""} ${d().milestone && !big() ? "col-span-2" : ""} ${packClass("DailyRewards", "cell")} ${packClass("DailyRewards", "cell", today() ? "today" : d().milestone ? "milestone" : d().state === "upcoming" ? undefined : d().state)} ${packClass("List", "item")}`}
+              class={`group/cell relative flex-col items-center text-center overflow-hidden ${big() ? "col-span-2 row-span-2" : ""} ${packClass("DailyRewards", "cell")} ${packClass("DailyRewards", "cell", today() ? "today" : d().milestone ? "milestone" : d().state === "upcoming" ? undefined : d().state)} ${packClass("List", "item")}`}
               role="listitem"
               current={today()}
               label={t("general.rewards.day", { day: d().label, reward: d().amount, state: stateText() })}

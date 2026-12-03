@@ -77,16 +77,16 @@ export function News(props: NewsProps) {
           <Show when={entries()[0]} fallback={<View class="@Layout.fill items-center justify-center"><EmptyState title={t("meta.news.empty")} icon="megaphone" /></View>}>
             {(hero) => (
               <View class="@Layout.fill flex-row @max-md/news-body:flex-col w-full min-h-0 gap-lg">
-                <Scroll class="@Layout.fill min-w-0 mask-scroll-y" contentClass="gap-lg p-xs">
+                <Scroll class="@Layout.fill min-w-0 mask-scroll-y" contentClass="gap-lg p-xs min-h-full">
                   <Button
                     variant="ghost"
-                    class={`relative w-full p-0 overflow-hidden ${packClass("News", "hero")}`}
+                    class={`relative @Layout.fill w-full p-0 flex-col items-stretch overflow-hidden ${packClass("News", "hero")}`}
                     expanded={hero().id === props.selected}
                     disabled={props.disabled ?? false}
                     label={hero().title}
                     onPress={(e) => props.onChoose?.(e, hero().id)}
                   >
-                    <View class="relative w-full h-pane-sm @max-md/news-body:h-7xl justify-end normal-case tracking-normal">
+                    <View class="relative @Layout.fill w-full min-h-pane-sm @max-md/news-body:min-h-7xl justify-end normal-case tracking-normal">
                       <View class={`absolute inset-0 ${packClass("News", "hero-light")}`} />
                       <View class="absolute inset-y-0 end-0 w-1/2 items-center justify-center @max-md/news-body:w-full">{picture(hero(), "size-5xl @max-md/news-body:size-3xl")}</View>
                       <View class={`absolute inset-0 ${packClass("News", "hero-shade")}`} />
@@ -116,24 +116,24 @@ export function News(props: NewsProps) {
                   </Show>
                 </Scroll>
                 <Show when={entries().length > 1}>
-                  <Scroll class="@Layout.content w-pane-sm @max-md/news-body:w-full @max-md/news-body:h-6xl mask-scroll-y" contentClass={`gap-md p-xs ${packClass("List", "cascade")}`} role="list" label={title()}>
+                  <Scroll class="@Layout.content w-pane-sm @max-md/news-body:w-full @max-md/news-body:h-6xl mask-scroll-y" contentClass={`gap-md p-xs min-h-full ${packClass("List", "cascade")}`} role="list" label={title()}>
                     <For each={entries().slice(1)} key={(e) => e.id}>
                       {(e) => (
-                        <View class={`@Layout.content w-full ${packClass("List", "item")}`} role="listitem">
+                        <View class={`@Layout.fill min-h-3xl w-full ${packClass("List", "item")}`} role="listitem">
                           <Button
                             variant="ghost"
-                            class={`relative w-full p-0 overflow-hidden ${packClass("News", "card")} ${packClass("News", "card", e().id === props.selected ? "selected" : undefined)}`}
+                            class={`relative @Layout.fill w-full p-0 flex-col items-stretch overflow-hidden ${packClass("News", "card")} ${packClass("News", "card", e().id === props.selected ? "selected" : undefined)}`}
                             expanded={e().id === props.selected}
                             disabled={props.disabled ?? false}
                             label={e().unread ? `${e().title}, ${t("meta.news.unread")}` : e().title}
                             onPress={(ev) => props.onChoose?.(ev, e().id)}
                           >
-                            <View class="flex-row items-stretch w-full normal-case tracking-normal">
+                            <View class="@Layout.fill flex-row items-stretch w-full normal-case tracking-normal">
                               <View class={`@Layout.content relative w-3xl items-center justify-center overflow-hidden ${packClass("News", "card-art")}`}>
-                                {picture(e(), "size-xl")}
+                                {picture(e(), "size-xxl")}
                                 <Show when={e().unread}><View class={`absolute top-sm end-sm size-dot-lg ${packClass("News", "unread")}`} /></Show>
                               </View>
-                              <View class="@Layout.fill min-w-0 items-start gap-xxs p-md">
+                              <View class="@Layout.fill min-w-0 items-start justify-center gap-xs p-md">
                                 <View class="flex-row items-center gap-sm">
                                   <View class={`ps-sm pe-md py-xxs ${packClass("News", "kind")}`}><Text class="whitespace-nowrap">{e().kind}</Text></View>
                                   <Text class={packClass("News", "date")}>{e().date}</Text>

@@ -9,7 +9,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RhythmChain.count",
         "the chain multiplier",
-        "text-display-md italic text-hud-accent-ink",
+        "text-display-xl leading-flat italic text-hud-accent-ink text-shadow-lift",
     ),
     (
         "RhythmChain.meter",
@@ -38,8 +38,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "RhythmDifficulty.item",
-        "a difficulty card: its hover and motion",
-        "transition duration-control hover:bg-surface-hover",
+        "a difficulty card: a bevelled plate, gold-rimmed when selected, greyed when locked",
+        "rounded-card bg-linear-to-b from-plate-hi to-plate-lo surface-bevel shadow-plate inset-ring-hairline inset-ring-border transition duration-control hover:inset-ring-rim-strong data-selected:inset-ring-regular data-selected:inset-ring-gold data-selected:shadow-glow data-selected:shadow-gold/40 data-locked:grayscale",
     ),
     (
         "RhythmDifficulty.stripe",
@@ -83,39 +83,59 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     ("RhythmGauge.frame", "the gauge's ink", "text-fg"),
     (
+        "RhythmGauge.value",
+        "the fill in figures on the cap over the gauge",
+        "px-2 py-0.5 rounded-control bg-stage/80 inset-ring-hairline inset-ring-stage-border font-display text-xl leading-tight font-bold tabular-nums text-stage-fg text-shadow-lift group-data-danger/gauge:text-danger group-data-ready/gauge:text-fever-ink",
+    ),
+    (
+        "RhythmGauge.housing",
+        "the bevelled housing round the gauge; data-danger rims it red, data-ready lights it",
+        "rounded-control bg-linear-to-b from-plate-hi to-plate-lo surface-bevel shadow-plate inset-ring-regular inset-ring-border-strong data-danger:inset-ring-foe data-danger:shadow-glow data-danger:shadow-foe data-ready:inset-ring-fever data-ready:shadow-glow-lg data-ready:shadow-fever",
+    ),
+    (
         "RhythmGauge.body",
-        "the gauge's leaning body; data-danger pulses its rim, data-ready glows",
-        "-skew-y-12 group-data-side-end/gauge:skew-y-12 bg-linear-to-b from-well to-shade-deep shadow-plate ring ring-rim data-danger:shadow-glow data-danger:shadow-foe data-danger:ring data-danger:ring-foe data-danger:animate-pulse data-ready:shadow-glow-lg data-ready:inset-ring-hairline data-ready:inset-ring-border",
+        "the gauge's well",
+        "rounded-block bg-linear-to-b from-well to-shade-deep shadow-sunk",
     ),
     (
         "RhythmGauge.fill",
-        "the gauge's fill: life green, fever pink, danger red",
+        "the gauge's fill: green life, pink fever, red in danger",
         "bg-linear-to-t from-boon to-boon-ink shadow-glow-sm shadow-boon group-data-kind-fever/gauge:from-fever group-data-kind-fever/gauge:to-fever-ink group-data-kind-fever/gauge:shadow-fever group-data-danger/gauge:from-critical group-data-danger/gauge:to-danger-hi group-data-danger/gauge:shadow-critical",
     ),
     (
         "RhythmGauge.cell",
-        "a line cutting the gauge into cells",
+        "a cut between the gauge's ten cells",
         "bg-shade-deep",
     ),
     (
+        "RhythmGauge.edge",
+        "the glowing line riding the fill's edge",
+        "bg-fg shadow-glow shadow-boon group-data-kind-fever/gauge:shadow-fever group-data-danger/gauge:shadow-critical",
+    ),
+    (
+        "RhythmGauge.emblem",
+        "the octagon emblem at the gauge's foot",
+        "clip-octagon bg-linear-to-b from-boon to-plate-lo surface-bevel text-fg shadow-plate group-data-kind-fever/gauge:from-fever group-data-danger/gauge:from-critical",
+    ),
+    (
         "RhythmGauge.label",
-        "the gauge's name under it, tinted for fever",
+        "the gauge's name",
         "group-data-kind-fever/gauge:text-fever-ink",
     ),
     (
         "RhythmGauge.danger",
-        "the Danger and Failed words under the gauge",
-        "text-xs font-bold tracking-label uppercase text-danger",
+        "Danger or Failed under the gauge; pulsing",
+        "text-sm font-bold tracking-label uppercase text-danger animate-pulse",
     ),
     (
         "RhythmGauge.ready",
-        "the Ready word under a full fever gauge",
-        "text-xs font-bold tracking-label uppercase text-fever-ink",
+        "Ready under a full fever gauge",
+        "text-sm font-bold tracking-label uppercase text-fever-ink",
     ),
     (
         "RhythmGauge.key",
-        "the key cap that spends the charge; data-ready lights it",
-        "text-xs font-bold bg-linear-to-b from-key-hi to-key-lo text-key-fg rounded-control shadow-key data-ready:bg-linear-to-b data-ready:from-hud-accent-hi data-ready:to-hud-accent data-ready:text-hud-accent-fg data-ready:shadow-glow-lg data-ready:inset-shadow-lip",
+        "the key cap that spends the charge",
+        "text-sm font-bold bg-linear-to-b from-key-hi to-key-lo text-key-fg rounded-control shadow-key data-ready:bg-linear-to-b data-ready:from-hud-accent-hi data-ready:to-hud-accent data-ready:text-hud-accent-fg data-ready:shadow-glow-lg data-ready:inset-shadow-lip",
     ),
     (
         "RhythmJudgement.combo",
@@ -170,7 +190,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RhythmLaneKeys.beam",
         "the lit beam rising from a held key",
-        "bg-linear-to-t from-hud-accent/50 to-transparent opacity-0 transition duration-fast group-data-held/lane:opacity-100",
+        "bg-linear-to-t from-hud-accent/60 via-hud-accent/15 to-transparent opacity-0 transition duration-fast group-data-held/lane:opacity-100",
     ),
     (
         "RhythmScoreHud.score",
@@ -216,27 +236,27 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RhythmSongProgress.track",
         "the progress bar's track",
-        "bg-track shadow-plate",
+        "rounded-capsule bg-track surface-ticks shadow-plate inset-ring-hairline inset-ring-rim",
     ),
     (
         "RhythmSongProgress.fill",
         "the progress bar's lit fill",
-        "bg-linear-to-r from-hud-accent/40 to-hud-accent shadow-glow shadow-hud-accent",
+        "rounded-capsule bg-linear-to-r from-hud-accent/50 to-hud-accent-hi shadow-glow shadow-hud-accent",
     ),
     (
         "RhythmSongProgress.head",
-        "the glowing dot at the playhead",
-        "rounded-full bg-fg shadow-glow-sm shadow-hud-accent",
+        "the glowing diamond at the playhead",
+        "rotate-45 rounded-control bg-fg inset-ring-regular inset-ring-hud-accent shadow-glow shadow-hud-accent",
     ),
     (
         "RhythmSongProgress.elapsed",
         "the time played",
-        "text-caption font-bold tabular-nums text-fg",
+        "font-display text-2xl leading-flat font-bold tabular-nums text-stage-fg text-shadow-lift group-data-compact/song-progress:text-lg",
     ),
     (
         "RhythmSongProgress.total",
         "the song's length",
-        "text-caption font-bold tabular-nums text-fg-muted",
+        "font-display text-xl leading-flat font-bold tabular-nums text-stage-fg/70 text-shadow-lift group-data-compact/song-progress:text-base",
     ),
     (
         "RhythmSongSelect.title",
@@ -365,33 +385,38 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "RhythmTiming.verdict",
-        "the verdict line, coloured by grade (data-judgement-*)",
-        "text-fg text-shadow-tag data-judgement-perfect:text-gold data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted",
+        "a judgement's tile, lit in its colour",
+        "rounded-control bg-linear-to-b from-plate-hi/80 to-plate-lo/80 inset-ring-hairline inset-ring-border border-t-regular border-current text-fg data-judgement-perfect:text-gold data-judgement-great:text-hud-accent-ink data-judgement-good:text-boon-ink data-judgement-bad:text-warn data-judgement-miss:text-fg-muted",
     ),
     (
         "RhythmTiming.word",
-        "the verdict word",
-        "text-base group-data-compact/timing:text-caption font-bold",
+        "a judgement's word on its tile",
+        "text-xs font-bold uppercase tracking-wide",
     ),
     (
         "RhythmTiming.offset",
-        "the timing offset in milliseconds",
-        "text-base group-data-compact/timing:text-caption font-bold tabular-nums",
+        "how many of a judgement, big on its tile",
+        "font-display text-2xl leading-flat font-bold tabular-nums text-shadow-lift group-data-compact/timing:text-lg",
+    ),
+    (
+        "RhythmTiming.side",
+        "Early and Late at the scale's ends",
+        "text-xs font-bold uppercase tracking-wide text-fg-muted",
     ),
     (
         "RhythmTiming.track",
-        "the timing bar: early to late",
-        "bg-linear-to-r from-info/25 via-track to-warn/25 ring ring-rim",
+        "the early to late scale",
+        "rounded-capsule bg-linear-to-r from-info/35 via-track to-warn/35 shadow-sunk inset-ring-hairline inset-ring-rim",
     ),
     (
         "RhythmTiming.center",
-        "the on-beat mark at the bar's centre",
-        "bg-sheen",
+        "the notch on the beat",
+        "rounded-capsule bg-gold shadow-glow-sm shadow-gold",
     ),
     (
         "RhythmTiming.marker",
-        "the mark of the last hit, coloured by grade",
-        "bg-gold data-judgement-great:bg-hud-accent data-judgement-good:bg-boon data-judgement-bad:bg-warn data-judgement-miss:bg-fg-muted",
+        "a hit's tick on the scale, in its judgement's colour",
+        "rounded-capsule bg-gold shadow-glow-sm shadow-current data-judgement-great:bg-hud-accent data-judgement-good:bg-boon data-judgement-bad:bg-warn data-judgement-miss:bg-fg-muted",
     ),
     (
         "RhythmResults.frame",

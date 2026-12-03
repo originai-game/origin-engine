@@ -71,16 +71,17 @@ export interface ArenaDraftProps {
 
 const KEYCAP = `@Layout.content pointer-coarse:hidden ${packClass("ArenaDraft", "keycap")}`;
 
-function Face(props: { portrait: Texture | 0; icon: string; iconClass: string; imageClass?: string }) {
+function Face(props: { portrait: Texture | 0; icon: string; iconClass: string; imageClass?: string; stampKey?: string }) {
+  // The stamp plays on the leaf: a faded subtree would cost a layer.
   return (
     <Show when={props.portrait != 0} fallback={
       <View class="size-full flex-row items-center justify-center">
         <Show when={props.icon != ""}>
-          <Icon class={props.iconClass} name={props.icon} />
+          <Icon class={props.iconClass} name={props.icon} cue={props.stampKey === undefined ? undefined : "stamp"} cueKey={props.stampKey} />
         </Show>
       </View>
     }>
-      <Image class={`size-full object-cover ${props.imageClass ?? ""}`} src={props.portrait} />
+      <Image class={`size-full object-cover ${props.imageClass ?? ""}`} src={props.portrait} cue={props.stampKey === undefined ? undefined : "stamp"} cueKey={props.stampKey} />
     </Show>
   );
 }
@@ -104,8 +105,8 @@ function Team(props: { team: "a" | "b"; name: string; active: boolean; slots: Re
                 description={s().player}
                 current={s().active === true}
               >
-                <View class={`@Layout.content size-xl overflow-hidden ${packClass("ArenaDraft", "pick-portrait", props.team)}`} cue="stamp" cueKey={s().name}>
-                  <Face portrait={s().portrait ?? 0} icon={filled() ? (s().icon ?? "") : ""} iconClass={`size-icon-xl ${packClass("ArenaDraft", "portrait-icon", "open")}`} />
+                <View class={`@Layout.content size-xl overflow-hidden ${packClass("ArenaDraft", "pick-portrait", props.team)}`}>
+                  <Face portrait={s().portrait ?? 0} icon={filled() ? (s().icon ?? "") : ""} iconClass={`size-icon-xl ${packClass("ArenaDraft", "portrait-icon", "open")}`} stampKey={s().name ?? ""} />
                 </View>
                 <View class={`@Layout.fill flex-col min-w-0 ${end ? "items-end" : "items-start"}`}>
                   <Text class={`@Layout.text max-w-full truncate ${packClass("ArenaDraft", "pick-name")} ${filled() ? packClass("ArenaDraft", "pick-name", "chosen") : packClass("ArenaDraft", "pick-name", "open")}`}>
@@ -130,13 +131,11 @@ function Team(props: { team: "a" | "b"; name: string; active: boolean; slots: Re
                 label={(s().name ?? "") != "" ? s().name : s().active ? t("arena.draft.banning") : t("arena.draft.open")}
                 description={(s().name ?? "") != "" ? t("arena.draft.banned") : ""}
                 current={s().active === true}
-                cue="stamp"
-                cueKey={s().name}
               >
                 <Face portrait={s().portrait ?? 0} icon={s().icon ?? ""} iconClass={`size-icon-lg ${packClass("ArenaDraft", "portrait-icon", "banned")}`} imageClass={packClass("ArenaDraft", "portrait-image", "banned")} />
                 <Show when={(s().name ?? "") != ""}>
                   <View class={`absolute inset-0 flex-row items-center justify-center ${packClass("ArenaDraft", "ban-veil")}`}>
-                    <Icon class={`size-icon-lg ${packClass("ArenaDraft", "ban-mark")}`} name="close" />
+                    <Icon class={`size-icon-lg ${packClass("ArenaDraft", "ban-mark")}`} name="close" cue="stamp" cueKey={s().name} />
                   </View>
                 </Show>
               </View>
@@ -197,7 +196,7 @@ export function ArenaDraft(props: ArenaDraftProps) {
                     const state = () => h().state == "banned" || h().state == "picked" || h().state == "locked" ? h().state! : "open";
                     return (
                       <View
-                        class={`relative flex-col overflow-hidden ${packClass("ArenaDraft", "hero")} ${packClass("ArenaDraft", "hero", state())} ${packClass("List", "item")}`}
+                        class={`relative flex-col overflow-hidden ${packClass("ArenaDraft", "hero")} ${packClass("ArenaDraft", "hero", state())}`}
                         role="option"
                         label={h().name}
                         description={state() == "banned" ? t("arena.draft.banned") : state() == "picked" ? t("arena.draft.pickedBy") : state() == "locked" ? t("arena.roster.locked") : ""}
@@ -205,8 +204,11 @@ export function ArenaDraft(props: ArenaDraftProps) {
                         disabled={state() != "open" || props.phase == "done"}
                         onPress={(e) => props.onChoose?.(e, h().id)}
                       >
-                        <View class="relative w-full aspect-square overflow-hidden">
-                          <Face portrait={h().portrait ?? 0} icon={h().icon || "person"} iconClass={`size-icon-art ${packClass("ArenaDraft", "hero-icon")}`} />
+                        <View class="relative w-full aspect-4/3 overflow-hidden">
+                          <Face portrait={h().portrait ?? 0} icon={h().icon || "person"} iconClass={`size-icon-art ${packClass("ArenaDraft", "hero-icon", state() == "open" ? "open" : "taken")}`} />
+                          <Show when={state() == "picked"}>
+                            <View class={`absolute inset-0 ${packClass("ArenaDraft", "hero-veil")}`} />
+                          </Show>
                           <Show when={state() == "banned"}>
                             <View class={`absolute inset-0 flex-row items-center justify-center ${packClass("ArenaDraft", "hero-ban")}`}>
                               <Icon class={`size-icon-xl ${packClass("ArenaDraft", "ban-mark")}`} name="close" />
@@ -218,7 +220,7 @@ export function ArenaDraft(props: ArenaDraftProps) {
                             </View>
                           </Show>
                         </View>
-                        <Text class={`w-full px-1 py-0.5 text-center truncate ${packClass("ArenaDraft", "hero-name")}`}>{h().name}</Text>
+                        <Text class={`w-full px-1 py-0.5 text-center truncate ${packClass("ArenaDraft", "hero-name")} ${state() == "open" ? "" : packClass("ArenaDraft", "hero-name", "taken")}`}>{h().name}</Text>
                       </View>
                     );
                   }}

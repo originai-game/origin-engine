@@ -48,7 +48,7 @@ export function RpgStats(props: RpgStatsProps) {
             </Show>
             <View class={`absolute inset-x-0 bottom-0 h-1/3 pointer-events-none ${packClass("RpgStats", "portrait-shade")}`} />
             <Show when={props.points}>
-              <View class={`absolute bottom-sm flex-row items-center gap-1.5 ${packClass("RpgStats", "points")}`} role="status" cue="pop" cueKey={props.points}>
+              <View class={`absolute bottom-sm flex-row items-center gap-1.5 ${packClass("RpgStats", "points")}`} role="status" cue="beat" cueKey={props.points}>
                 <Icon class="size-icon-lg" name="plus" />
                 <Text class="whitespace-nowrap">{props.points}</Text>
               </View>
@@ -64,14 +64,14 @@ export function RpgStats(props: RpgStatsProps) {
         {/* Attributes and derived stats */}
         <View class="flex-col @Layout.fill gap-4">
           <Show when={(props.attributes ?? []).length}>
-            <View class={`@Layout.grid grid-cols-6 @max-reflow/stats-body:grid-cols-3 gap-3 w-full @Layout.content ${packClass("List", "cascade")}`} role="list">
+            <View class={`@Layout.grid grid-cols-6 @max-reflow/stats-body:grid-cols-3 gap-3 w-full @Layout.content`} role="list">
               <For each={props.attributes ?? []} key={(a) => a.id}>
                 {(a) => (
-                  <View class={`group/attr flex-col items-center gap-1 py-2 px-2 ${packClass("RpgStats", "attribute")} ${packClass("List", "item")}`} role="listitem" label={`${a().label} ${a().value}`} data-down={a().tone === "down"}>
+                  <View class={`group/attr flex-col items-center gap-0.5 py-1.5 px-2 ${packClass("RpgStats", "attribute")}`} role="listitem" label={`${a().label} ${a().value}`} data-down={a().tone === "down"}>
                     <View class={`relative size-xl flex-row items-center justify-center ${packClass("RpgStats", "medallion")}`}>
                       <Icon class={`size-icon-xl ${packClass("RpgStats", "medallion-icon")}`} name={a().icon} />
                     </View>
-                    <Text class={`whitespace-nowrap ${packClass("RpgStats", "attribute-value")} ${packClass("Count", "roll")}`} cue="pop" cueKey={a().value}>{a().value}</Text>
+                    <Text class={`whitespace-nowrap ${packClass("RpgStats", "attribute-value")} ${packClass("Count", "roll")}`} cue="beat" cueKey={a().value}>{a().value}</Text>
                     <Text class={`max-w-full text-center ${packClass("RpgStats", "attribute-label")}`}>{a().label}</Text>
                     <Show when={a().bonus}>
                       <Text class={`whitespace-nowrap ${packClass("RpgStats", "attribute-bonus")}`}>{a().bonus}</Text>
@@ -85,15 +85,15 @@ export function RpgStats(props: RpgStatsProps) {
             <View class="@Layout.grid grid-cols-2 @max-reflow/stats-body:grid-cols-1 gap-3 w-full">
               <For each={props.groups ?? []} key={(g) => g.id}>
                 {(g) => (
-                  <View class={`flex-col gap-2 ${packClass("RpgStats", "group")}`} role="group" label={g().label}>
+                  <View class={`flex-col gap-1.5 ${packClass("RpgStats", "group")}`} role="group" label={g().label}>
                     <Text class={packClass("RpgStats", "group-title")} role="heading" level={3}>{g().label}</Text>
                     <View class="@Layout.grid grid-cols-2 gap-2 w-full" role="list">
                       <For each={(props.rows ?? []).filter((r) => r.group === g().id)} key={(r) => r.id}>
                         {(r) => (
-                          <View class={`group/stat flex-row items-center gap-2.5 px-2.5 py-2 ${packClass("RpgStats", "stat")}`} role="listitem" label={`${r().label} ${r().value}`} data-up={r().tone === "up"} data-down={r().tone === "down"}>
+                          <View class={`group/stat flex-row items-center gap-2.5 px-2.5 py-1.5 ${packClass("RpgStats", "stat")}`} role="listitem" label={`${r().label} ${r().value}`} data-up={r().tone === "up"} data-down={r().tone === "down"}>
                             <Icon class={`size-icon-xl @Layout.content ${packClass("RpgStats", "stat-icon")}`} name={r().icon} />
                             <View class="flex-col @Layout.text">
-                              <Text class={`whitespace-nowrap ${packClass("RpgStats", "stat-value")}`} cue="pop" cueKey={r().value}>{r().value}</Text>
+                              <Text class={`whitespace-nowrap ${packClass("RpgStats", "stat-value")}`} cue="beat" cueKey={r().value}>{r().value}</Text>
                               <Text class={`max-w-full ${packClass("RpgStats", "stat-label")}`}>{r().label}</Text>
                             </View>
                           </View>

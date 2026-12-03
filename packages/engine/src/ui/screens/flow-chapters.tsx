@@ -46,15 +46,14 @@ export function FlowChaptersScreen(props: FlowChaptersScreenProps) {
         <Show when={props.chapters.length} fallback={<EmptyState icon="map" title={t("screen.flow-chapters.title")} />}>
           <View class={`@Layout.grid grid-cols-3 @max-lg/flow-chapters-body:grid-cols-2 @max-md/flow-chapters-body:grid-cols-2 items-start gap-lg @max-md/flow-chapters-body:gap-md ${packClass("List", "cascade")}`} focusGroup="stop">
             <For each={props.chapters} key={(c) => c.id}>
-              {(c) => (
+              {(c, i) => (
               <Button variant="ghost" class={`group/card flex-col items-stretch text-start p-0 gap-0 overflow-hidden corner-cut ${packClass("Flow", "card")} ${packClass("List", "item")}`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} data-selected={c().id === props.selected}>
                 <View class={`relative w-full aspect-16/9 overflow-hidden ${packClass("Flow", "card-art")}`}>
                   <Show when={c().locked} fallback={
                       <Show when={c().thumb} fallback={
-                        <View class="absolute inset-0 items-center justify-center">
-                          <View class="absolute inset-0 bg-radial from-accent/20 to-transparent to-75% pointer-events-none" />
-                          <Icon class="relative size-icon-display text-accent" name="map" />
-                        </View>
+                        <FlowCardArt index={i()}>
+                          <Text class="font-display text-display-md font-bold leading-none tabular-nums">{i() + 1}</Text>
+                        </FlowCardArt>
                       }>
                         <Art class="absolute object-cover inset-0 size-full" kind="saveThumb" src={c().thumb} />
                       </Show>
@@ -77,6 +76,23 @@ export function FlowChaptersScreen(props: FlowChaptersScreenProps) {
         </Show>
       </Scroll>
     </ScreenStage>
+  );
+}
+
+const SKIES = ["dawn", "dusk", "night", "ember"] as const;
+
+/**
+ * A chapter or ending card's stand-in picture where the game has no poster:
+ * a painted sky in one of four tones by its place in the list, a low sun, a
+ * horizon band and a gold hex crest carrying the card's mark.
+ */
+export function FlowCardArt(props: { index: number; children?: JSX.Element }) {
+  return (
+    <View class={`absolute inset-0 items-center justify-center overflow-hidden ${packClass("Flow", "card-sky", SKIES[props.index % SKIES.length])}`}>
+      <View class={`absolute start-1/2 top-1/4 size-3xl -translate-x-1/2 pointer-events-none ${packClass("Flow", "card-sun")}`} />
+      <View class={`absolute inset-x-0 bottom-0 h-2/5 pointer-events-none ${packClass("Flow", "card-horizon")}`} />
+      <View class={`relative size-xxl clip-hex items-center justify-center ${packClass("Flow", "card-crest")}`}>{props.children}</View>
+    </View>
   );
 }
 

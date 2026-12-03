@@ -47,8 +47,8 @@ function StepPill(props: { index: number; label: string; active: boolean; done: 
       data-on={props.active}
       data-done={props.done}
     >
-      <View class="@Layout.grid items-center justify-items-center inset-ring-hairline inset-ring-border text-lg size-lg clip-hex transition duration-control bg-well group-data-on/step:bg-accent group-data-on/step:text-accent-fg group-data-on/step:shadow-glow-sm group-data-done/step:bg-success group-data-done/step:text-success-fg">
-        <Show when={!props.done} fallback={<Icon class="size-icon-xs" name="check" />}>
+      <View class="items-center justify-center inset-ring-hairline inset-ring-border text-lg size-lg clip-hex transition duration-control bg-well group-data-on/step:bg-accent group-data-on/step:text-accent-fg group-data-on/step:shadow-glow-sm group-data-done/step:bg-success group-data-done/step:text-success-fg">
+        <Show when={!props.done} fallback={<Icon class="size-icon-sm" name="check" />}>
           <Text class="tabular-nums font-bold whitespace-nowrap">{props.index}</Text>
         </Show>
       </View>

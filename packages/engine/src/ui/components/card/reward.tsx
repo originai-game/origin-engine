@@ -46,12 +46,12 @@ export function CardReward(props: CardRewardProps) {
           {props.title}
         </Text>
       </View>
-      <Scroll class="w-full mask-scroll-x">
-        <View class={`flex-row items-center w-full justify-center p-2 gap-3 @max-reflow/reward-body:w-auto @max-reflow/reward-body:justify-start @max-reflow/reward-body:pr-12 ${packClass("List", "cascade")}`} role="listbox" label={t("card.reward.choices")}>
+      <Scroll class="w-full mask-scroll-x" contentClass="min-h-full justify-center">
+        <View class={`flex-row items-center w-full justify-center p-2 gap-6 @max-reflow/reward-body:w-auto @max-reflow/reward-body:justify-start @max-reflow/reward-body:pr-12 ${packClass("List", "cascade")}`} role="listbox" label={t("card.reward.choices")}>
           <Show when={(props.choices)?.length ?? 0} fallback={<EmptyState icon="crown" title={t("card.reward.empty")} />}><For each={props.choices}>
             {(c) => (
             <Show when={c().relic} fallback={
-                <View class={`flex-row items-stretch gap-1 w-4xl min-w-xxl aspect-7/10 justify-stretch p-0 @max-reflow/reward-body:@Layout.content ${packClass("Reward", "pop")}`} role="option" disabled={!c().enabled} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onPick?.(e, c().id)}>
+                <View class={`flex-row items-stretch gap-1 w-6xl min-w-xxl aspect-7/10 justify-stretch p-0 @max-reflow/reward-body:@Layout.content ${packClass("Reward", "pop")}`} role="option" disabled={!c().enabled} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onPick?.(e, c().id)}>
                   <View class="@Layout.viewport w-full">
                     <View class="@Layout.viewport w-full">
                       <CardFace name={c().name} cost={c().cost} icon={c().icon} art={c().art} type={c().type} typeLabel={c().typeLabel} rarity={c().rarity} text={c().text} dim={!c().enabled} />
@@ -67,7 +67,7 @@ export function CardReward(props: CardRewardProps) {
                   </View>
                 </View>
             }>
-              <View class={`flex-row items-stretch gap-1 group/relic w-4xl min-w-xxl aspect-7/10 justify-stretch p-0 @max-reflow/reward-body:@Layout.content ${packClass("Reward", "pop")}`} role="option" disabled={!c().enabled} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onPick?.(e, c().id)}>
+              <View class={`flex-row items-stretch gap-1 group/relic w-6xl min-w-xxl aspect-7/10 justify-stretch p-0 @max-reflow/reward-body:@Layout.content ${packClass("Reward", "pop")}`} role="option" disabled={!c().enabled} selected={c().id === props.selected} label={c().name} description={c().text} onPress={(e) => props.onPick?.(e, c().id)}>
                 <View class="@Layout.viewport w-full">
                   <View class={`@Layout.viewport w-full items-center justify-center text-center gap-1 overflow-hidden ${packClass("Plate", "frame", "tight")}`}>
                     <View class={`flex-row items-center w-21/50 aspect-square justify-center ${packClass("CardReward", "relic-art")} gap-0`}>

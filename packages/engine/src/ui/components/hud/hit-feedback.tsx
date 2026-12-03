@@ -5,7 +5,7 @@ export interface HitFeedbackProps {
   class?: string;
   /** The latest hit's id: each new id flashes the screen's edges once. Empty is none. */
   flash?: string;
-  /** The player is critical, as the game decides: the edges pulse until it clears. Default false. */
+  /** The player is critical, as the game decides: the edges glow red until it clears. Default false. */
   critical?: boolean;
   /** Recent hits, each drawn as an arc toward where it came from (DamageDirection). The game removes a hit when its mark should go. */
   hits?: ReadonlyArray<DamageDirectionHit>;
@@ -13,7 +13,7 @@ export interface HitFeedbackProps {
 
 /**
  * What a hit feels like on the HUD, opt in: the screen's edges flash as a
- * hit lands, pulse while the game says the player is critical, and an arc
+ * hit lands, glow red while the game says the player is critical, and an arc
  * points to where each recent hit came from. Every look and timing is the
  * theme's (Hit.vignette, Hit.vignette.critical, Hit.ring, Hit.arc and the
  * duration-hit and duration-arc tokens). It decides nothing: the game

@@ -277,7 +277,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                     data-dragging={isDragging()}
                     data-hidden={r().hidden === true}
                     data-zone={r().zone}
-                    class="absolute min-w-xxl min-h-control px-3 py-2 flex-col items-center justify-center gap-0.5 rounded-card bg-glass backdrop-blur-regular shadow-plate inset-ring-hairline inset-ring-border transition duration-fast hover:bg-surface-hover focus-visible:inset-ring-regular focus-visible:inset-ring-accent data-selected:inset-ring-regular data-selected:inset-ring-accent data-selected:bg-surface-hover data-selected:shadow-glow data-selected:shadow-accent/50 data-dragging:scale-lift data-hidden:border data-hidden:border-dashed data-hidden:border-border-strong"
+                    class="absolute min-w-xxl min-h-control px-3 py-2 flex-col items-center justify-center gap-0.5 rounded-card bg-linear-to-b from-plate-hi/90 to-plate-lo/90 surface-bevel shadow-plate inset-ring-hairline inset-ring-border-strong transition duration-fast hover:bg-surface-hover focus-visible:inset-ring-regular focus-visible:inset-ring-accent data-selected:inset-ring-regular data-selected:inset-ring-accent data-selected:bg-surface-hover data-selected:shadow-glow data-selected:shadow-accent/50 data-dragging:scale-lift data-hidden:border data-hidden:border-dashed data-hidden:border-border-strong"
                     style={hudRegionStyle(r(), { keepOpacityWhenHidden: true })}
                     onPointerDown={(e) => startDrag(e, r())}
                     onPress={(e) => select(e, r().id)}
@@ -410,18 +410,21 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
   );
 }
 
+/** The fixtures' handler: a row is drawn only where the game passes one. */
+const press = () => {};
+
+const layout: ReadonlyArray<HudRegion> = [
+  { id: "vitals", label: "Vitals", zone: "bottom-start", offsetX: 0, offsetY: 0, scale: 1, opacity: 1, hidden: false },
+  { id: "minimap", label: "Minimap", zone: "top-end", offsetX: 0, offsetY: 0, scale: 1, opacity: 0.95, hidden: false },
+  { id: "objectives", label: "Objectives", zone: "top-start", offsetX: 0, offsetY: 0, scale: 0.95, opacity: 0.9, hidden: false },
+  { id: "abilities", label: "Ability Bar", zone: "bottom-center", offsetX: 0, offsetY: -96, scale: 1.05, opacity: 1, hidden: false },
+  { id: "ammo", label: "Ammo", zone: "bottom-end", offsetX: 0, offsetY: 0, scale: 1, opacity: 1, hidden: false },
+  { id: "compass", label: "Compass", zone: "top-center", offsetX: 0, offsetY: 0, scale: 0.9, opacity: 0.8, hidden: true },
+];
+
 export const fixtures: Record<string, Partial<HudEditorScreenProps>> = {
-  default: {"showHint":true},
-  regions: {
-    "showHint": true,
-    "selected": "vitals",
-    "regions": [
-      {"id":"vitals","label":"Vitals","zone":"bottom-start","offsetX":0,"offsetY":0,"scale":1,"opacity":1,"hidden":false},
-      {"id":"minimap","label":"Minimap","zone":"top-end","offsetX":0,"offsetY":0,"scale":1,"opacity":0.95,"hidden":false},
-      {"id":"objectives","label":"Objectives","zone":"top-start","offsetX":0,"offsetY":0,"scale":0.95,"opacity":0.9,"hidden":false},
-      {"id":"abilities","label":"Ability Bar","zone":"bottom-center","offsetX":0,"offsetY":0,"scale":1.05,"opacity":1,"hidden":false},
-    ],
-  },
+  default: { showHint: true, selected: "abilities", regions: layout, onReset: press, onDone: press },
+  hint: { showHint: true },
 };
 
 /** The input actions it answers, with the label a hint shows for each. */

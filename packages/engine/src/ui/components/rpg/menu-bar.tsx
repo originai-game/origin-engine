@@ -38,7 +38,7 @@ export function RpgMenuBar(props: RpgMenuBarProps) {
       <Tabs variant="underline" bumpers={false} scrollable={false} class="@Layout.fill flex-row items-stretch justify-center gap-2" label={t("rpg.menu.name")} value={props.tab} onValueChange={(value, details) => { if (details.event) props.onChoose?.(details.event, value); }}>
         <For each={props.tabs ?? []} key={(c) => c.id}>
           {(c) => (
-            <Tab class={`group/tab relative @Layout.fill max-w-4xl min-h-xxl px-4 ${packClass("RpgMenuBar", "tab")}`} value={c().id} label={c().label} data-selected={c().id === props.tab}>
+            <Tab class={`group/tab relative @Layout.fill min-w-0 min-h-xxl px-3 ${packClass("RpgMenuBar", "tab")}`} value={c().id} label={c().label} data-selected={c().id === props.tab}>
               <View class="flex-col items-center justify-center gap-1 w-full">
                 <Icon class={`size-icon-xxl ${packClass("RpgMenuBar", "icon")}`} name={c().icon} />
                 <Text class={`whitespace-nowrap overflow-hidden text-ellipsis max-w-full @max-reflow/menu-bar-body:hidden ${packClass("RpgMenuBar", "label")}`}>{c().label}</Text>

@@ -51,7 +51,7 @@ export function ShopConfirm(props: ShopConfirmProps) {
   return (
     <View class={`@container/shop-confirm-body @Layout.pane w-full max-w-pane-md max-h-full gap-md ${packClass("ShopConfirm", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== "" ? props.title : t("general.confirm.name")} busy={props.busy} onAction={{ back: (e) => props.onCancel?.(e) }}>
       <Text class={`text-center ${packClass("ShopConfirm", "title")}`}>{props.title !== "" ? props.title : t("general.confirm.name")}</Text>
-      <Scroll class="w-full mask-scroll-y" contentClass="gap-md items-center">
+      <Scroll class="@Layout.viewport w-full mask-scroll-y" scrollbar={false} contentClass="gap-md items-center">
         <View class="relative items-center justify-center size-5xl @max-reflow/shop-confirm-body:size-4xl">
           <View class={`absolute -inset-lg ${packClass("ShopConfirm", "glow", tier())}`} />
           <View class={`relative size-full items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())} ${packClass("ShopConfirm", "art")}`}>

@@ -39,7 +39,7 @@ export function RhythmDifficulty(props: RhythmDifficultyProps) {
             <For each={props.levels ?? []} key={(l) => l.id}>
               {(l) => (
                 <View
-                  class={`group/difficulty relative overflow-hidden @Layout.viewport w-tile max-w-full min-h-xl flex-col items-stretch justify-start pt-3.25 @max-reflow/difficulty-body:pt-1.75 px-4.5 @max-reflow/difficulty-body:px-2.5 pb-sm ${packClass("RhythmDifficulty", "item")} data-selected:-translate-y-xs @max-reflow/difficulty-body:data-selected:translate-y-0 ${l().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
+                  class={`group/difficulty relative overflow-hidden @Layout.viewport w-tile max-w-full min-h-xl flex-col items-stretch justify-start pt-3.25 @max-reflow/difficulty-body:pt-1.75 px-4.5 @max-reflow/difficulty-body:px-2.5 pb-sm ${packClass("RhythmDifficulty", "item")} data-selected:-translate-y-xs @max-reflow/difficulty-body:data-selected:translate-y-0 ${packClass("List", "item")}`}
                   role="option"
                   label={t("rhythm.difficulty.ratingName", { label: l().label, rating: l().rating })}
                   selected={l().id === props.selected}
@@ -51,8 +51,9 @@ export function RhythmDifficulty(props: RhythmDifficultyProps) {
                   data-tier-master={l().tier === "master"}
                   data-tier-special={l().tier === "special"}
                   data-selected={l().id === props.selected}
+                  data-locked={l().locked}
                 >
-                  <View class={`absolute left-0 right-0 top-0 h-meter-thin ${packClass("RhythmDifficulty", "stripe")}`} />
+                  <View class={`absolute left-0 right-0 top-0 h-meter ${packClass("RhythmDifficulty", "stripe")}`} />
                   <View class={`flex-col items-start @Layout.viewport gap-0.5 @max-reflow/difficulty-body:flex-row @max-reflow/difficulty-body:flex-wrap @max-reflow/difficulty-body:items-center @max-reflow/difficulty-body:gap-x-1`}>
                     <View class={`flex-row items-center flex-wrap gap-y-0.5 gap-x-1 max-w-full @Layout.text @max-reflow/difficulty-body:@Layout.fill @max-reflow/difficulty-body:@Layout.break`}>
                       <Text class={`@Layout.text max-w-full whitespace-nowrap text-ellipsis overflow-hidden ${packClass("RhythmDifficulty", "tier", l().locked ? "locked" : "open")}`}>

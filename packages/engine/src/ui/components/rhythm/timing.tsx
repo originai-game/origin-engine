@@ -12,8 +12,9 @@ export interface RhythmTimingProps {
 }
 
 /**
- * How the run is being judged, at a corner of the field: the tally so far,
- * each judgement in its colour, and under it the timing scale from Early
+ * How the run is being judged, at a corner of the field: the tally so far
+ * as a tile per judgement, its count big in its colour, and under it the
+ * timing scale from Early
  * to Late with the beat at its centre and the latest hits as ticks, the
  * newest brightest. The game judges and counts; read only.
  */
@@ -21,42 +22,43 @@ export function RhythmTiming(props: RhythmTimingProps) {
   const slot = useDockedHudSlot();
   return (
     <View
-      class={`@container/timing-body group/timing @Layout.content flex-col w-full max-w-pane-xs ${props.class ?? ""}`}
+      class={`group/timing @Layout.content flex-col w-full max-w-pane-sm ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="group"
       label={t("rhythm.timing.name")}
     >
-      <HudPlate variant="tactical" class="w-full gap-y-1.5">
+      <HudPlate variant="tactical" class="w-full gap-y-3">
       <Show when={(props.counts ?? []).length}>
-        <View role="list" label={t("rhythm.results.counts")} class={`flex-col gap-0`}>
+        <View role="list" label={t("rhythm.results.counts")} class="flex-row items-stretch w-full gap-1.5">
           <For each={props.counts ?? []} key={(c) => c.id}>
             {(c) => (
               <View
                 role="listitem"
-                label={c().label}
-                class={`flex-row items-baseline gap-4 ${packClass("RhythmTiming", "verdict")}`}
+                label={`${c().label} ${formatNumber(c().count)}`}
+                class={`@Layout.fill min-w-0 flex-col items-center gap-0.5 px-1 py-1.5 ${packClass("RhythmTiming", "verdict")}`}
                 data-judgement-perfect={c().judgement === "perfect"}
                 data-judgement-great={c().judgement === "great"}
                 data-judgement-good={c().judgement === "good"}
                 data-judgement-bad={c().judgement === "bad"}
                 data-judgement-miss={c().judgement === "miss"}
               >
-                <Text class={`@Layout.fill ${packClass("RhythmTiming", "word")} whitespace-nowrap text-ellipsis overflow-hidden`}>{c().label}</Text>
-                <Text class={`${packClass("RhythmTiming", "offset")} whitespace-nowrap`}>{formatNumber(c().count)}</Text>
+                <Text class={`whitespace-nowrap ${packClass("RhythmTiming", "offset")}`} cue="beat" cueKey={c().count}>{formatNumber(c().count)}</Text>
+                <Text class={`max-w-full whitespace-nowrap text-ellipsis overflow-hidden ${packClass("RhythmTiming", "word")}`}>{c().label}</Text>
               </View>
             )}
           </For>
         </View>
       </Show>
-      <View class={`flex-col gap-0.5`}>
+      <View class="flex-col gap-1">
         <HudLabel>{t("rhythm.timing.label")}</HudLabel>
-        <View class={`flex flex-row flex-wrap justify-between items-center gap-y-0.5 gap-x-1`}>
-          <View class={`relative h-meter @Layout.fill @Layout.break ${packClass("RhythmTiming", "track")}`}>
-            <View class={`absolute left-1/2 -translate-x-1/2 top-0 -mt-1 w-line-thick h-meter-lg ${packClass("RhythmTiming", "center")}`} />
+        <View class="flex-row items-center w-full gap-2">
+          <Text class={`whitespace-nowrap ${packClass("RhythmTiming", "side")}`}>{t("rhythm.judge.early")}</Text>
+          <View class={`relative h-meter-lg group-data-compact/timing:h-meter @Layout.fill ${packClass("RhythmTiming", "track")}`}>
+            <View class={`absolute start-1/2 -translate-x-1/2 -top-xxs -bottom-xxs w-line-thick ${packClass("RhythmTiming", "center")}`} />
             <For each={props.hits ?? []} key={(h) => h.id}>
               {(h) => (
                 <View
-                  class={`absolute top-0 -translate-x-1/2 w-indicator h-meter-lg -mt-0.75 ${packClass("RhythmTiming", "marker")}`}
+                  class={`absolute -top-xxs -bottom-xxs -translate-x-1/2 w-line-thick ${packClass("RhythmTiming", "marker")}`}
                   style={{
                     left: `${(h().offset <= -1 ? 0 : h().offset >= 1 ? 1 : (h().offset + 1) / 2) * 100}%`,
                     opacity: 1 - (h().age <= 0 ? 0 : h().age >= 1 ? 1 : h().age) * 0.8,
@@ -70,8 +72,7 @@ export function RhythmTiming(props: RhythmTimingProps) {
               )}
             </For>
           </View>
-          <HudLabel>{t("rhythm.judge.early")}</HudLabel>
-          <HudLabel>{t("rhythm.judge.late")}</HudLabel>
+          <Text class={`whitespace-nowrap ${packClass("RhythmTiming", "side")}`}>{t("rhythm.judge.late")}</Text>
         </View>
       </View>
       </HudPlate>

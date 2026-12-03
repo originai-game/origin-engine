@@ -84,7 +84,7 @@ export function HoldButton(props: HoldButtonProps) {
         </View>
       </Button>
       <Show when={props.hint}>
-        <Text class="text-center whitespace-nowrap text-base font-semibold text-fg text-shadow-tag">{props.hint}</Text>
+        <Text class={`text-center whitespace-nowrap ${packClass("HoldButton", "hint")}`}>{props.hint}</Text>
       </Show>
     </View>
   );

@@ -192,7 +192,7 @@ export function FlowChoices(props: FlowChoicesProps) {
                     {(c) => (
                       <Button
                         variant={c().chosen ? "primary" : "neutral"}
-                        class={`@Layout.viewport flex-col w-action min-h-control-lg items-center justify-center gap-1 py-2 px-3 pointer-events-auto transition-transform duration-control active:scale-press @max-md/flow-choices:@Layout.pane ${c().isDefault ? "ring-regular ring-gold" : ""}`}
+                        class={`@Layout.viewport flex-col w-action min-h-control-lg items-center justify-center gap-1 py-2 px-3 pointer-events-auto transition-transform duration-control active:scale-press disabled:opacity-100 disabled:grayscale disabled:brightness-75 @max-md/flow-choices:@Layout.pane ${c().isDefault ? "ring-regular ring-gold" : ""}`}
                         current={c().chosen}
                         disabled={!c().enabled || now().locked}
                         onPress={(e) => {

@@ -7,6 +7,7 @@ export default file.strings({
     "rpg.card.equip": "Equip",
     "rpg.card.use": "Use",
     "rpg.character.attributes": "Attributes",
+    "rpg.character.empty": "Empty",
     "rpg.character.unequip": "Unequip",
     "rpg.combo.bonus": "Damage ×{value}",
     "rpg.combo.hits": "{count} hits",

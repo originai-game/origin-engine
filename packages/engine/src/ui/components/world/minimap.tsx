@@ -28,10 +28,10 @@ export interface MinimapProps {
   class?: string;
 }
 
-/** A texture region (or grid) and region-relative markers, with an optional zone label. */
+/** A texture region (or grid) and region-relative markers in a bezelled rim, with an optional zone label. */
 export function Minimap(props: MinimapProps) {
   return <MapRenderer
-    label={props.label ?? ""} texture={props.texture} grid={7} caption={props.label}
+    label={props.label ?? ""} texture={props.texture} grid={7} caption={props.label} bezel
     region={{ x: props.u0 ?? 0, y: props.v0 ?? 0,
       width: Math.max((props.u1 ?? 1) - (props.u0 ?? 0), 0.0001),
       height: Math.max((props.v1 ?? 1) - (props.v0 ?? 0), 0.0001) }}

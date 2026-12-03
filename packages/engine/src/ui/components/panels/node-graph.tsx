@@ -93,7 +93,7 @@ export function NodeGraph(props: NodeGraphProps) {
           <For each={props.nodes} key={(n) => n.id}>
             {(n) => (
               <View
-                class="group/node absolute items-center w-min min-w-slot max-w-action px-1 pb-2 gap-y-1"
+                class="group/node absolute items-center w-min min-w-art max-w-action px-1 pb-2 gap-y-1"
                 style={{ left: `${fit().x.project(n().x) - (sizes().get(n().id)?.width ?? 0) / 2}px`, top: `${fit().y.project(n().y) - body() / 2}px` }}
                 onLayout={(e) => measure(n().id, e)}
                 data-locked={n().state === "locked"}
@@ -108,9 +108,9 @@ export function NodeGraph(props: NodeGraphProps) {
                 data-square={n().shape === "square"}
                 data-hex={n().shape === "hex"}
               >
-                <View class="size-slot @max-reflow/node-graph-body:size-icon-art @Layout.content items-center justify-center" onLayout={(e) => { if (e.bounds) body.set(e.bounds.height); }}>
+                <View class="size-art @max-reflow/node-graph-body:size-icon-art @Layout.content items-center justify-center" onLayout={(e) => { if (e.bounds) body.set(e.bounds.height); }}>
                   <Button variant="ghost"
-                    class={`relative size-icon-art p-0 @max-reflow/node-graph-body:size-control @Layout.content items-center justify-center ${packClass("NodeGraph", "node")}`}
+                    class={`relative size-slot p-0 @max-reflow/node-graph-body:size-control @Layout.content items-center justify-center ${packClass("NodeGraph", "node")}`}
                     label={n().label}
                     valueText={n().state}
                     selected={n().id === props.selected}
@@ -120,7 +120,7 @@ export function NodeGraph(props: NodeGraphProps) {
                       <View class={`absolute inset-0 ${packClass("NodeGraph", "hex-fill")}`} />
                       <Line class={`absolute inset-0 size-full ${packClass("NodeGraph", "hex-edge")}`} points={[50, 2, 92, 26, 92, 74, 50, 98, 8, 74, 8, 26]} closed viewBox={[100, 100]} />
                     </Show>
-                    <Icon class={`size-icon-lg @max-reflow/node-graph-body:size-icon ${packClass("NodeGraph", "node-icon", n().team ? undefined : "locked")}`} name={n().icon} />
+                    <Icon class={`size-icon-xl @max-reflow/node-graph-body:size-icon ${packClass("NodeGraph", "node-icon", n().team ? undefined : "locked")}`} name={n().icon} />
                   </Button>
                 </View>
                 <Text class={`self-stretch text-center ${packClass("NodeGraph", "label")} break-words ${packClass("NodeGraph", "caption")}`}>
@@ -166,7 +166,7 @@ function fitAxis(boxes: readonly { at: number; before: number; after: number }[]
 }
 
 export const fixtures: Record<string, Partial<NodeGraphProps>> = {
-  default: {"view":[0,0,360,240],"zoom":1,"panX":0,"panY":0,"selected":"cleave","name":"","links":[{"id":"a","points":[40,120,70,118,100,108,130,86,155,68,180,60],"active":true},{"id":"b","points":[40,120,70,122,100,132,130,154,155,172,180,180],"active":false},{"id":"c","points":[180,60,320,120],"active":false}],"nodes":[{"id":"root","x":40,"y":120,"label":"Strength","icon":"sword","state":"done","shape":"circle","team":""},{"id":"cleave","x":180,"y":60,"label":"Cleave","icon":"bolt","state":"available","shape":"hex","team":""},{"id":"guard","x":180,"y":180,"label":"Guard","icon":"shield","state":"active","shape":"square","team":"ally"},{"id":"rage","x":320,"y":120,"label":"Rage","icon":"fire","state":"locked","shape":"diamond","team":"enemy"}]},
+  default: {"view":[0,0,600,320],"zoom":1,"panX":0,"panY":0,"selected":"sunder","name":"","links":[{"id":"a","points":[40,180,105,180,105,80,170,80],"active":true},{"id":"b","points":[40,180,105,180,105,280,170,280],"active":true},{"id":"c","points":[170,80,235,80,235,30,300,30],"active":false},{"id":"d","points":[170,80,235,80,235,140,300,140],"active":false},{"id":"e","points":[170,280,235,280,235,280,300,280],"active":true},{"id":"f","points":[300,30,365,30,365,80,430,80],"active":false},{"id":"g","points":[300,140,365,140,365,80,430,80],"active":false},{"id":"h","points":[300,280,365,280,365,280,430,280],"active":false},{"id":"i","points":[430,80,495,80,495,180,560,180],"active":false},{"id":"j","points":[430,280,495,280,495,180,560,180],"active":false}],"nodes":[{"id":"root","x":40,"y":180,"label":"Strength","icon":"sword","state":"done","shape":"circle","team":""},{"id":"cleave","x":170,"y":80,"label":"Cleave","icon":"bolt","state":"done","shape":"hex","team":""},{"id":"guard","x":170,"y":280,"label":"Guard","icon":"shield","state":"active","shape":"square","team":"ally"},{"id":"whirl","x":300,"y":30,"label":"Whirlwind","icon":"fire","state":"available","shape":"hex","team":""},{"id":"sunder","x":300,"y":140,"label":"Sunder","icon":"sword","state":"available","shape":"circle","team":""},{"id":"bulwark","x":300,"y":280,"label":"Bulwark","icon":"shield","state":"current","shape":"square","team":"ally"},{"id":"rage","x":430,"y":80,"label":"Berserk","icon":"fire","state":"locked","shape":"diamond","team":"enemy"},{"id":"aegis","x":430,"y":280,"label":"Aegis","icon":"crown","state":"locked","shape":"circle","team":""},{"id":"ascend","x":560,"y":180,"label":"Ascendant","icon":"star","state":"locked","shape":"hex","team":""}]},
   zoomed: {"view":[0,0,360,240],"zoom":1.6,"panX":-120,"panY":40,"selected":"","name":"","links":[{"id":"a","points":[40,120,180,60],"active":true},{"id":"c","points":[180,60,320,120],"active":false}],"nodes":[{"id":"root","x":40,"y":120,"label":"Strength","icon":"sword","state":"current","shape":"circle","team":""},{"id":"cleave","x":180,"y":60,"label":"Cleave","icon":"bolt","state":"available","shape":"circle","team":""},{"id":"rage","x":320,"y":120,"label":"Rage","icon":"fire","state":"locked","shape":"circle","team":""}]},
 };
 

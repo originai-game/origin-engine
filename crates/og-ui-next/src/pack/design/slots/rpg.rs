@@ -49,7 +49,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RpgCharacter.pedestal",
         "the lit floor the figure stands on",
-        "rounded-full bg-radial from-hud-accent/45 via-hud-accent/10 to-transparent",
+        "bg-radial from-hud-accent/40 via-hud-accent/10 to-transparent to-70%",
+    ),
+    (
+        "RpgCharacter.slot-label",
+        "an equipment slot's name beside its tile",
+        "font-display text-xl leading-tight font-bold uppercase text-fg group-data-empty/slot:text-fg-muted group-data-selected/slot:text-gold",
+    ),
+    (
+        "RpgCharacter.slot-rarity",
+        "the rarity of what a slot holds, or Empty",
+        "text-sm font-semibold uppercase tracking-wide text-fg-muted data-rarity-uncommon:text-uncommon data-rarity-rare:text-rare data-rarity-epic:text-epic data-rarity-legendary:text-gold data-rarity-mythic:text-mythic",
     ),
     (
         "RpgCharacter.figure-icon",
@@ -313,7 +323,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RpgMenuBar.label",
         "a tab's word",
-        "font-display text-lg tracking-wide leading-tight font-bold uppercase",
+        "font-display text-lg leading-tight font-bold uppercase",
     ),
     (
         "RpgMenuBar.alert",
@@ -592,7 +602,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RpgStats.attribute-value",
         "an attribute's big figure",
-        "font-display text-5xl leading-flat font-bold tabular-nums text-fg text-shadow-lift @max-reflow/stats-body:text-4xl",
+        "font-display text-4xl leading-flat font-bold tabular-nums text-fg text-shadow-lift @max-reflow/stats-body:text-3xl",
     ),
     (
         "RpgStats.attribute-label",
@@ -607,12 +617,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "RpgStats.group",
         "a derived-stat section's board",
-        "p-3 rounded-card bg-well/60 inset-ring-hairline inset-ring-well-rim",
+        "px-3 py-2.5 rounded-card bg-well/60 inset-ring-hairline inset-ring-well-rim",
     ),
     (
         "RpgStats.group-title",
         "a derived-stat section's title",
-        "font-display text-xl font-bold uppercase text-fg pb-1 border-b border-border-muted",
+        "font-display text-lg leading-tight font-bold uppercase text-fg pb-1 border-b border-border-muted",
     ),
     (
         "RpgStats.stat",

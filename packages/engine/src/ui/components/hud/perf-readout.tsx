@@ -1,5 +1,6 @@
 import { Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./perf-readout.en.strings.ts";
+import { HudDivider, HudLabel, HudPlate } from "./hud-plate";
 
 export interface PerfReadoutProps {
   class?: string;
@@ -16,39 +17,41 @@ export interface PerfReadoutProps {
 }
 
 /**
- * A HUD plate of how the game runs: the connection state in its tone's
- * colour, then four metrics — frames, frame time, ping and packet loss —
- * each its caption over its figure, Unavailable where the game has no
+ * A HUD plate of how the game runs: a lit dot and the connection state in
+ * its tone's colour, the plate's edge lit to match, then four metrics —
+ * frames, frame time, ping and packet loss — each its caption over its
+ * large figure, split by hairlines, Unavailable where the game has no
  * reading. The game supplies every value and threshold; the document
  * samples no clocks or network. Read only.
  */
 export function PerfReadout(props: PerfReadoutProps) {
   const status = () => props.status ?? "offline";
   const state = () => status() === "degraded" ? packClass("PerfReadout", "status", "degraded") : status() === "online" ? packClass("PerfReadout", "status", "online") : packClass("PerfReadout", "status", "offline");
-  return (
-    <View class={`flex-col max-w-full gap-y-1 ${packClass("Plate", "frame")} ${packClass("Plate", "frame", "tight")} ${props.class ?? ""}`} role="group" label={t("hud.perf-readout.name")}>
-      <Text class={`${packClass("PerfReadout", "status")} ${state()}`} role="status">
-        {status() === "online" ? t("hud.perf-readout.online") : status() === "connecting" ? t("hud.perf-readout.connecting") : status() === "degraded" ? t("hud.perf-readout.degraded") : t("hud.perf-readout.offline")}
-      </Text>
-      <View class="flex-row flex-wrap gap-x-3 gap-y-2">
-        <View class="flex-col gap-y-0.5">
-          <Text class={packClass("PerfReadout", "label")}>{t("hud.perf-readout.fps")}</Text>
-          <Text class={packClass("PerfReadout", "value")}>{(props.fps ?? -1) >= 0 ? formatNumber(props.fps ?? 0) : t("hud.perf-readout.unknown")}</Text>
-        </View>
-        <View class="flex-col gap-y-0.5">
-          <Text class={packClass("PerfReadout", "label")}>{t("hud.perf-readout.frame")}</Text>
-          <Text class={packClass("PerfReadout", "value")}>{(props.frameMs ?? -1) >= 0 ? t("hud.perf-readout.ms", { value: props.frameMs ?? 0 }) : t("hud.perf-readout.unknown")}</Text>
-        </View>
-        <View class="flex-col gap-y-0.5">
-          <Text class={packClass("PerfReadout", "label")}>{t("hud.perf-readout.ping")}</Text>
-          <Text class={packClass("PerfReadout", "value")}>{(props.ping ?? -1) >= 0 ? t("hud.perf-readout.ms", { value: props.ping ?? 0 }) : t("hud.perf-readout.unknown")}</Text>
-        </View>
-        <View class="flex-col gap-y-0.5">
-          <Text class={packClass("PerfReadout", "label")}>{t("hud.perf-readout.loss")}</Text>
-          <Text class={packClass("PerfReadout", "value")}>{(props.loss ?? -1) >= 0 ? `${formatNumber(Math.min(props.loss ?? 0, 1) * 100, { decimals: 0 })}%` : t("hud.perf-readout.unknown")}</Text>
-        </View>
-      </View>
+  const tone = () => status() === "online" ? "ally" : status() === "degraded" ? "warn" : status() === "connecting" ? "accent" : "danger";
+  const cell = (label: string, value: () => string) => (
+    <View class="@Layout.content flex-col gap-y-0.5">
+      <HudLabel>{label}</HudLabel>
+      <Text class={`whitespace-nowrap ${packClass("PerfReadout", "value")}`}>{value()}</Text>
     </View>
+  );
+  return (
+    <HudPlate variant="tactical" accent="start" tone={tone()} class={`max-w-full gap-y-2 ${props.class ?? ""}`} role="group" label={t("hud.perf-readout.name")}>
+      <View class="flex-row items-center gap-x-2">
+        <View class={`${packClass("PerfReadout", "dot")} ${state()}`} />
+        <Text class={`${packClass("PerfReadout", "status")} ${state()}`} role="status">
+          {status() === "online" ? t("hud.perf-readout.online") : status() === "connecting" ? t("hud.perf-readout.connecting") : status() === "degraded" ? t("hud.perf-readout.degraded") : t("hud.perf-readout.offline")}
+        </Text>
+      </View>
+      <View class="flex-row flex-wrap items-stretch gap-x-4 gap-y-2">
+        {cell(t("hud.perf-readout.fps"), () => (props.fps ?? -1) >= 0 ? formatNumber(props.fps ?? 0) : t("hud.perf-readout.unknown"))}
+        <HudDivider />
+        {cell(t("hud.perf-readout.frame"), () => (props.frameMs ?? -1) >= 0 ? t("hud.perf-readout.ms", { value: props.frameMs ?? 0 }) : t("hud.perf-readout.unknown"))}
+        <HudDivider />
+        {cell(t("hud.perf-readout.ping"), () => (props.ping ?? -1) >= 0 ? t("hud.perf-readout.ms", { value: props.ping ?? 0 }) : t("hud.perf-readout.unknown"))}
+        <HudDivider />
+        {cell(t("hud.perf-readout.loss"), () => (props.loss ?? -1) >= 0 ? `${formatNumber(Math.min(props.loss ?? 0, 1) * 100, { decimals: 0 })}%` : t("hud.perf-readout.unknown"))}
+      </View>
+    </HudPlate>
   );
 }
 

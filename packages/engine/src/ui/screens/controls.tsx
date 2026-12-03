@@ -43,7 +43,7 @@ export interface ControlsScreenProps {
   hidePad?: boolean | undefined;
   /** A cell was pressed: the game listens for the next input and writes the binding back. */
   onRebind?: ((e: UiEvent, id: string, device: ControlsDevice) => void) | undefined;
-  /** Clear a binding (the cell's clear button). */
+  /** Clear a binding (the clear button on the cell being rebound). */
   onClear?: ((e: UiEvent, id: string, device: ControlsDevice) => void) | undefined;
   onCategory?: ((e: UiEvent, category: string) => void) | undefined;
   onSearch?: ((e: UiEvent, text: string) => void) | undefined;
@@ -89,7 +89,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
           })}
           keyLabel={value() || undefined}
           disabled={b.locked === true}
-          allowUnbind={Boolean(props.onClear) && Boolean(value()) && !b.locked}
+          allowUnbind={Boolean(props.onClear) && Boolean(value()) && !b.locked && listening()}
           previewState={listening() ? "listening" : undefined}
           onRebind={(_control, _conflicts, e) => props.onRebind?.(e!, b.id, device)}
           onUnbind={(e) => props.onClear?.(e!, b.id, device)}
@@ -101,6 +101,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
     <ScreenStage
       stageClass="@container/controls-stage"
       screen="controls"
+      measure="xl"
       veil="full"
       class={props.class}
       mainClass="@container/controls-body @Layout.fill gap-y-4"

@@ -236,7 +236,10 @@ export function CharacterSheet(props: CharacterSheetProps) {
                           </Text>
                         </Badge>
                       </View>
-                      <View class="relative w-4xl h-xs rounded-capsule bg-radial from-gold/40 via-accent/20 to-transparent mb-xl" />
+                      <View class="relative w-5xl h-lg mb-xl items-center justify-center">
+                        <View class="absolute inset-0 rounded-full bg-radial from-gold/45 via-gold/15 to-transparent" />
+                        <View class="w-4xl h-md rounded-full inset-ring-regular inset-ring-gold/50 shadow-glow-sm shadow-gold/30" />
+                      </View>
                     </View>
                   )}
                 />

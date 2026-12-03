@@ -34,7 +34,7 @@ export function RacingCar(props: RacingCarProps) {
           <For each={props.tyres ?? []} key={(y) => y.id}>
             {(y) => (
               <Text
-                class={`@Layout.text ${packClass("RacingCar", "tyre")} whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`}
+                class={`@Layout.text whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")} ${packClass("RacingCar", "tyre")}`}
                 role="listitem"
                 data-good={y().state === "good"}
                 data-worn={y().state === "worn"}

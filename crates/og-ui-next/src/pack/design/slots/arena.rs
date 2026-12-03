@@ -53,35 +53,54 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "ArenaDraft.hero",
-        "a champion in the pool: lifts under the pointer, ringed when hovered to choose",
-        "rounded-card bg-tile shadow-sunk inset-ring-hairline inset-ring-border transition duration-control hover:-translate-y-px hover:inset-ring-rim-strong hover:brightness-105 selected:ring-thick selected:ring-gold selected:shadow-glow-md selected:shadow-gold/60",
+        "a champion in the pool: deals in rising (no fade, so the grid costs no layers), lifts under the pointer, ringed when hovered to choose",
+        "rounded-card bg-tile shadow-sunk inset-ring-hairline inset-ring-border transition duration-control starting:translate-y-sm starting:scale-95 hover:-translate-y-px hover:inset-ring-rim-strong hover:brightness-105 selected:ring-thick selected:ring-gold selected:shadow-glow-md selected:shadow-gold/60",
     ),
     (
         "ArenaDraft.hero-ban",
-        "the red wash and cross over a banned champion",
-        "bg-danger/20 inset-ring-regular inset-ring-danger/60",
+        "the red-washed shade and cross over a banned champion",
+        "bg-linear-to-b from-danger/40 to-scrim inset-ring-regular inset-ring-danger/60",
     ),
-    ("ArenaDraft.hero-icon", "a pool champion's glyph", "text-fg"),
+    (
+        "ArenaDraft.hero-icon.open",
+        "a pool champion's glyph",
+        "text-fg",
+    ),
+    (
+        "ArenaDraft.hero-icon.taken",
+        "a banned or picked champion's glyph, greyed",
+        "text-fg-subtle",
+    ),
     (
         "ArenaDraft.hero-name",
         "a pool champion's name",
         "text-sm leading-tight font-bold text-fg bg-linear-to-b from-plate-hi to-plate-lo",
     ),
     (
+        "ArenaDraft.hero-name.taken",
+        "a banned or picked champion's name, greyed",
+        "text-fg-subtle",
+    ),
+    (
+        "ArenaDraft.hero-veil",
+        "the shade over a picked champion",
+        "bg-scrim",
+    ),
+    (
         "ArenaDraft.hero.banned",
-        "a banned champion",
-        "hover:translate-y-0 grayscale opacity-muted",
+        "a banned champion: stays put (its shade and cross mark it)",
+        "hover:translate-y-0 hover:brightness-100",
     ),
     (
         "ArenaDraft.hero.locked",
         "a champion the player does not own",
-        "hover:translate-y-0",
+        "hover:translate-y-0 hover:brightness-100",
     ),
     ("ArenaDraft.hero.open", "a champion that can be chosen", ""),
     (
         "ArenaDraft.hero.picked",
-        "a champion already picked",
-        "hover:translate-y-0 opacity-dim",
+        "a champion already picked: stays put under its shade",
+        "hover:translate-y-0 hover:brightness-100",
     ),
     (
         "ArenaDraft.keycap",
@@ -167,8 +186,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ("ArenaDraft.portrait-icon.open", "a pick's glyph", "text-fg"),
     (
         "ArenaDraft.portrait-image.banned",
-        "a banned picture",
-        "grayscale opacity-dim",
+        "a banned picture, greyed under its veil",
+        "grayscale",
     ),
     ("ArenaDraft.root", "the draft's ink", "text-fg"),
     (
@@ -421,8 +440,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "ArenaRoster.card",
-        "a champion tile: a portrait on a plate that lifts and lights under the pointer and when chosen",
-        "rounded-card bg-tile shadow-sunk inset-ring-hairline inset-ring-border transition duration-control hover:-translate-y-px hover:inset-ring-rim-strong hover:brightness-105 selected:ring-thick selected:ring-accent selected:shadow-glow-md selected:shadow-accent/60",
+        "a champion tile: a portrait on a plate that deals in rising (no fade, so the grid costs no layers), lifts and lights under the pointer and when chosen",
+        "rounded-card bg-tile shadow-sunk inset-ring-hairline inset-ring-border transition duration-control starting:translate-y-sm starting:scale-95 hover:-translate-y-px hover:inset-ring-rim-strong hover:brightness-105 selected:ring-thick selected:ring-accent selected:shadow-glow-md selected:shadow-accent/60",
     ),
     (
         "ArenaRoster.card.disabled",
@@ -448,8 +467,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ("ArenaRoster.icon.open", "a tile's glyph", "text-fg"),
     (
         "ArenaRoster.image.disabled",
-        "a locked or taken tile's picture",
-        "grayscale opacity-dim",
+        "a locked or taken tile's picture, greyed under its veil",
+        "grayscale",
     ),
     (
         "ArenaRoster.list",
@@ -661,8 +680,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "ArenaScoreboard.row.out",
-        "a disconnected player's strip",
-        "opacity-dim",
+        "a disconnected player's strip: solid but greyed and darkened",
+        "grayscale brightness-70",
     ),
     (
         "ArenaScoreboard.score",
@@ -708,7 +727,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "ArenaSpectator.chip",
         "a player chip to jump to",
-        "rounded-control bg-glass-lo/80 text-fg inset-ring-hairline inset-ring-border transition duration-control hover:brightness-110 disabled:opacity-dim",
+        "rounded-control bg-glass-lo/80 text-fg inset-ring-hairline inset-ring-border transition duration-control hover:brightness-110 disabled:grayscale disabled:brightness-70 disabled:hover:brightness-70",
     ),
     (
         "ArenaSpectator.chip-detail",
@@ -993,8 +1012,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "ArenaVote.option.refused",
-        "a card that cannot be chosen: solid but greyed",
-        "grayscale",
+        "a card that cannot be chosen: solid but greyed and darkened",
+        "grayscale brightness-70",
     ),
     (
         "ArenaVote.option.winner",

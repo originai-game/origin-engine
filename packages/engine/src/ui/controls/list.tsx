@@ -119,10 +119,10 @@ export const fixtures: Record<string, Partial<ListProps<(typeof ROWS)[number]>>>
     label: "Ranking",
     class: "w-pane-xs h-pane-sm",
     children: (r, i) => (
-      <View class={`flex-row items-center gap-4 h-full px-4 ${packClass("Row", "frame", r().you ? "selected" : undefined)}`}>
-        <Text class={`w-xl font-display text-2xl font-bold tabular-nums ${i() < 3 ? "text-gold" : "text-fg-muted"}`}>{`#${i() + 1}`}</Text>
+      <View class={`flex-row items-center gap-3 h-full px-4 ${packClass("Row", "frame", r().you ? "selected" : undefined)}`}>
+        <Text class={`min-w-lg font-display text-2xl font-bold tabular-nums ${i() < 3 ? "text-gold" : "text-fg-muted"}`}>{`#${i() + 1}`}</Text>
         <Text class="@Layout.viewport truncate text-lg font-semibold">{r().name}</Text>
-        <Text class="font-display text-xl font-bold tabular-nums">{formatNumber(r().score)}</Text>
+        <Text class="font-display text-lg font-bold tabular-nums">{formatNumber(r().score)}</Text>
       </View>
     ),
   },

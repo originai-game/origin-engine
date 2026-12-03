@@ -256,7 +256,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "ShooterDamage.amount-hit",
         "a hit's damage by kind; smaller at small size",
-        "data-headshot:bg-linear-to-b data-headshot:from-gold-hi data-headshot:to-gold data-headshot:bg-clip-text data-kill:bg-linear-to-b data-kill:from-gold-hi data-kill:to-gold data-kill:bg-clip-text data-headshot:text-gold data-kill:text-gold data-shield:text-ally-ink group-data-compact/dock-shooter-damage:text-display-sm",
+        "data-headshot:text-gold-hi data-kill:text-gold-hi data-shield:text-ally-ink group-data-compact/dock-shooter-damage:text-display-sm",
     ),
     (
         "ShooterDamage.hit",
@@ -398,8 +398,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "ShooterSquad.health-fill",
-        "a mate's health fill",
-        "bg-health",
+        "a mate's health fill, lit from the top",
+        "bg-linear-to-b from-success to-health",
     ),
     (
         "ShooterSquad.health-track",

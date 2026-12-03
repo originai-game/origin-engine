@@ -52,7 +52,7 @@ export function RpgConversationBacklog(props: RpgConversationBacklogProps) {
           <Text>{t("rpg.talk.historyLoading")}</Text>
         </View>
       </Show>
-      <Scroll class="@Layout.fill mask-scroll-y" contentClass={`gap-sm ${packClass("List", "cascade")}`} role="log" label={t("rpg.talk.history")}>
+      <Scroll class="@Layout.fill mask-scroll-y" contentClass={`w-full gap-sm ${packClass("List", "cascade")}`} role="log" label={t("rpg.talk.history")}>
         <Show when={(props.hasOlder ?? false)}>
           <Button size="md" variant="ghost" leadingIcon="chevronDown" class="self-center" disabled={(props.loading ?? false)} onPress={(e) => props.onOlder?.(e)}>
             <Text>{t("rpg.talk.older")}</Text>

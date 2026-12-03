@@ -62,8 +62,11 @@ export function IdlePrestige(props: IdlePrestigeProps) {
               <Text class={`max-w-full text-center ${packClass("IdlePrestige", "caption")}`}>{t("idle.prestige.held", { currency: props.currency })}</Text>
               <Text class={`max-w-full text-center whitespace-nowrap overflow-hidden text-ellipsis ${packClass("IdlePrestige", "held")}`}>{props.held}</Text>
             </View>
-            <View class={`relative size-4xl @max-reflow/prestige-body:size-3xl @Layout.content flex-row items-center justify-center ${packClass("IdlePrestige", "emblem")}`}>
-              <Icon class={`size-art @max-reflow/prestige-body:size-xl ${packClass("IdlePrestige", "icon")}`} name={props.icon} />
+            <View class="relative size-4xl @max-reflow/prestige-body:size-3xl @Layout.content">
+              <View class={`absolute -inset-md rounded-full pointer-events-none ${packClass("IdlePrestige", "halo")}`} />
+              <View class={`relative size-full flex-row items-center justify-center ${packClass("IdlePrestige", "emblem")}`}>
+                <Icon class={`size-art @max-reflow/prestige-body:size-xl ${packClass("IdlePrestige", "icon")}`} name={props.icon} />
+              </View>
             </View>
             <View class="flex-col items-center @Layout.fill gap-0 @max-reflow/prestige-body:order-3">
               <Text class={`max-w-full text-center ${packClass("IdlePrestige", "caption")}`}>{t("idle.prestige.gain")}</Text>

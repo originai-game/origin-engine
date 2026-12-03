@@ -148,7 +148,7 @@ export function ResultsStage(props: ResultsStageProps) {
 
         <Show when={props.progression} keyed>
           {(progression) => (
-            <View class={`@Layout.content flex-row items-center gap-md p-md animate-[rise_400ms_700ms] ${packClass("ResultsStage", "progression")}`}>
+            <View class={`@Layout.content flex-row items-center gap-md p-md animate-[rise_400ms_500ms] ${packClass("ResultsStage", "progression")}`}>
               <View
                 class={`@Layout.content min-w-control-lg min-h-control-lg px-sm rounded-card bg-accent text-accent-fg items-center justify-center shadow-glow-sm`}
                 label={progression().label}
