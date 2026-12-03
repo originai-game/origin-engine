@@ -95,8 +95,8 @@ struct VertexOut {
   @location(10) season: vec4<f32>,
   // What its tree's crown hides (foliage_canopy.wgsl `meshlet_crown`; 0:
   // none, every surface but a tree's): x of the light around it, y of the
-  // sun.
-  @location(11) crown: vec2<f32>,
+  // sun, z the world-space distance along the sun to exit the crown.
+  @location(11) crown: vec3<f32>,
   // 1 for a surface that moves (a skinned instance, a garment), whose
   // weather is a dusting (weather_surface.wgsl WEATHER_MOVES).
   @location(12) @interpolate(flat, either) moves: u32,

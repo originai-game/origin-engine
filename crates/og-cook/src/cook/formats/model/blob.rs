@@ -777,7 +777,7 @@ pub fn cook(
             center_y: center.y,
             center_z: center.z,
             radius,
-            error: 2.0 * radius / b.frame as f32,
+            error: 4.0 * radius / b.frame as f32,
             below: u32::from(b.below),
             trim_w0: trim.widths[0],
             trim_w1: trim.widths[1],

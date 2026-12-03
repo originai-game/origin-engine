@@ -127,7 +127,9 @@ fn vs_meshlet(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) 
     let f = meshlet_rows(p.region, p.index);
     let axis = meshlet_crown_axis(p.v.normal, f[2], f[0], meshlet_foliage[p.region]);
     let sun = meshlet_model_dir(p.model, frame.light_dir.xyz);
-    o.crown = meshlet_crown(p.rest, axis, sun, f[0], meshlet_foliage[p.region + 3u], meshlet_foliage[p.region].w);
+    let c = meshlet_crown(p.rest, axis, sun, f[0], meshlet_foliage[p.region + 3u], meshlet_foliage[p.region].w);
+    let scale = max(length(p.model[0].xyz), max(length(p.model[1].xyz), length(p.model[2].xyz)));
+    o.crown = vec3<f32>(c.xy, c.z * scale);
   }
   return o;
 }
@@ -307,7 +309,7 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
   var daff_x = vec2<f32>(0.0);
   var daff_y = vec2<f32>(0.0);
   var season = vec4<f32>(0.0);
-  var crown = vec2<f32>(0.0);
+  var crown = vec3<f32>(0.0);
   let sun = meshlet_model_dir(model, frame.light_dir.xyz);
 
   for (var j = 0u; j < 3u; j++) {
@@ -372,7 +374,8 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
   r.v.affine = vec3<f32>(affine, 1.0);
   r.v.look = look;
   r.v.season = season;
-  r.v.crown = crown;
+  let crown_scale = max(length(model[0].xyz), max(length(model[1].xyz), length(model[2].xyz)));
+  r.v.crown = vec3<f32>(crown.xy, crown.z * crown_scale);
   r.v.moves = 0u;
 
   analytic_uv = vec4<f32>(duv_x, duv_y);

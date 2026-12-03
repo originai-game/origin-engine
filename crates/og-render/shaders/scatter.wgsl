@@ -30,9 +30,9 @@ struct ScatterOut {
   @location(6) prev_clip: vec4<f32>,
   @location(7) local: vec3<f32>,
   // A seasonal leaf's autumn colour (foliage_season.wgsl `season_leaf_color`; 0
-  // without foliage) and what its crown hides (`meshlet_crown`).
+  // without foliage) and what its crown hides (`meshlet_crown`: sky, sun, exit distance).
   @location(9) season: vec4<f32>,
-  @location(10) crown: vec2<f32>,
+  @location(10) crown: vec3<f32>,
   // The share of the dither its level keeps (scatter_cut).
   @location(11) @interpolate(flat, either) keep: vec2<f32>,
 };
@@ -96,7 +96,8 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
     o.season = meshlet_leaf_color(scatter.foliage[2], scatter.foliage[3], leaf);
     let axis = meshlet_crown_axis(v.normal, f.leaf, scatter.foliage[0], scatter.foliage[1]);
     let sun = meshlet_model_dir(model, frame.light_dir.xyz);
-    o.crown = meshlet_crown(rest, axis, sun, scatter.foliage[0], scatter.foliage[4], scatter.foliage[1].w);
+    let c = meshlet_crown(rest, axis, sun, scatter.foliage[0], scatter.foliage[4], scatter.foliage[1].w);
+    o.crown = vec3<f32>(c.xy, c.z * scale);
   }
   var h: Hook;
   h.world = world.xyz;
@@ -133,6 +134,33 @@ fn scatter_cavity(uv: vec2<f32>) -> f32 {
   return 0.2 + 0.6 * textureSampleBias(ao_tex, material_sampler, material_uv(UV_AO, uv), texture_lod_bias()).r;
 }
 
+// Perturbs `n_geo` by the material's normal map via a screen-space cotangent
+// frame so scattered tree bark and rocks keep their relief without a tangent stream.
+fn scatter_normal_map(n_geo: vec3<f32>, uv: vec2<f32>, dpx: vec3<f32>, dpy: vec3<f32>, dux: vec2<f32>, duy: vec2<f32>) -> vec3<f32> {
+  if (material.flags.x <= 0.5) { return n_geo; }
+  let normal_uv = material_uv(UV_NORMAL, uv);
+  let m = material.uv[UV_NORMAL * 2u];
+  let g_x = vec2<f32>(m.x * dux.x + m.y * dux.y, m.z * dux.x + m.w * dux.y);
+  let g_y = vec2<f32>(m.x * duy.x + m.y * duy.y, m.z * duy.x + m.w * duy.y);
+  let sample = textureSampleGrad(normal_tex, material_sampler, normal_uv, g_x, g_y);
+  var map = sample.xyz * 2.0 - 1.0;
+  if (material.flags.x > 2.5) {
+    let xy = sample.xw * 2.0 - 1.0;
+    map = vec3<f32>(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+  } else if (material.flags.x > 1.5) {
+    map.z = sqrt(max(1.0 - dot(map.xy, map.xy), 0.0));
+  }
+  map = vec3<f32>(map.xy * material.mr.zw, map.z);
+  let dp2perp = cross(dpy, n_geo);
+  let dp1perp = cross(n_geo, dpx);
+  let t = dp2perp * g_x.x + dp1perp * g_y.x;
+  let b = dp2perp * g_x.y + dp1perp * g_y.y;
+  let max2 = max(dot(t, t), dot(b, b));
+  if (max2 <= 1e-12) { return n_geo; }
+  let invmax = inverseSqrt(max2);
+  return normalize(mat3x3<f32>(t * invmax, b * invmax, n_geo) * map);
+}
+
 @fragment
 fn fs(in: ScatterOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   let h = scatter_hook(in, front);
@@ -146,6 +174,8 @@ fn fs(in: ScatterOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
   let dpy = dpdyFine(in.world);
   let dlx = dpdxFine(in.local);
   let dly = dpdyFine(in.local);
+  let dux = dpdxFine(in.uv);
+  let duy = dpdyFine(in.uv);
   // Alpha to coverage (mode 16, an alpha-tested material, as pbr_fs.wgsl): alpha past the cut-off over one pixel's change
   // of it is the share of the MSAA samples covered (three.js' alphaToCoverage on grass and foliage cards).
   let a2c = (mode & 16u) != 0u && material.emissive.w >= 0.0;
@@ -154,7 +184,7 @@ fn fs(in: ScatterOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
   if ((material.emissive.w >= 0.0 && select(base.a < material.emissive.w, coverage <= 0.0, a2c)) || scatter_cut(in.fade, in.keep, in.clip.xy, frame.drawn.w)) {
     discard;
   }
-  return scatter_lit(in, h, base, select(1.0, coverage, a2c), dpx, dpy, dlx, dly);
+  return scatter_lit(in, h, base, select(1.0, coverage, a2c), dpx, dpy, dlx, dly, dux, duy);
 }
 
 // The lit pass over the prepass's own depth, tested for equality
@@ -170,12 +200,12 @@ fn fs_equal(in: ScatterOut, @builtin(front_facing) front: bool) -> @location(0) 
     base_sample = textureSampleBias(base_color_tex, material_sampler, material_uv(UV_MAP, in.uv), texture_lod_bias());
   }
   let base = surface_color(h, shader_params(), season_mix(material.base_color * in.color, in.season) * base_sample);
-  return scatter_lit(in, h, base, 1.0, dpdxFine(in.world), dpdyFine(in.world), dpdxFine(in.local), dpdyFine(in.local));
+  return scatter_lit(in, h, base, 1.0, dpdxFine(in.world), dpdyFine(in.world), dpdxFine(in.local), dpdyFine(in.local), dpdxFine(in.uv), dpdyFine(in.uv));
 }
 
-// A kept fragment's colour with alpha `out_a`; `dpx`..`dly` its world and
-// local positions' derivatives, taken where control flow was uniform.
-fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f32>, dpy: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>) -> vec4<f32> {
+// A kept fragment's colour with alpha `out_a`; `dpx`..`duy` its world,
+// local and uv derivatives, taken where control flow was uniform.
+fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f32>, dpy: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>, dux: vec2<f32>, duy: vec2<f32>) -> vec4<f32> {
   let mode = u32(material.flags.w);
   if (frame.light_color.w > 1.5 && frame.light_color.w < 2.5) {
     let ao = textureSampleLevel(ssao_tex, fx_sampler, in.clip.xy * fx.screen.zw, 0, 0.0).r;
@@ -214,6 +244,7 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
   let v = toward_eye(in.world);
   n *= material_face(h.front);
   let n_geo = n;
+  n = scatter_normal_map(n_geo, in.uv, dpx, dpy, dux, duy);
   n = normalize(surface_normal(h, params, n));
   // The decals over the copy, then the rain, snow and dust on it, as on a
   // mesh (decals.wgsl, weather_surface.wgsl; pbr_fs.wgsl).
@@ -253,7 +284,11 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
     sun = style_sun(s, n, v, l, shadow, band_aa);
     sun.direct += styled_wrap(made, l, shadow);
   }
-  sun.direct += crown_passed_sun(s, map_shadow, in.crown.y);
+  var crown_outside = map_shadow;
+  if (s.translucency > 0.0 && in.crown.y > 0.02 && map_shadow < 0.99 && frame.light_dir.w > 0.5) {
+    crown_outside = cascade_shadow_lookup(in.world + l * (in.crown.z + 0.6), l, 1.0, false);
+  }
+  sun.direct += crown_passed_sun(s, crown_outside, in.crown.y, v, l);
   // What the material's AO map keeps of the light around the copy.
   var ao = 1.0;
   if (material.flags.y >= 0.0) {

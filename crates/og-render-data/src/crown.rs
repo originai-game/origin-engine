@@ -46,9 +46,10 @@ impl CrownReach {
     }
 
     /// The reach of the leaves at `points` about `centre`, in the
-    /// ellipsoid of `half_extents`: each band's the median of the points
-    /// nearest its direction, a band without any as its nearest neighbour
-    /// with some. The ellipsoid itself without points.
+    /// ellipsoid of `half_extents`: each band's 85th percentile of the points
+    /// nearest its direction (so the outer crown silhouette bounds the volume
+    /// instead of shrinking halfway into the canopy and inflating extinction),
+    /// a band without any as its nearest neighbour with some.
     pub fn of(centre: Vec3, half_extents: Vec3, points: impl Iterator<Item = Vec3>) -> CrownReach {
         let mut bands: [Vec<f32>; CROWN_BANDS] = Default::default();
         for p in points {
@@ -60,8 +61,8 @@ impl CrownReach {
         }
         let reach = bands.map(|mut radii| {
             (!radii.is_empty()).then(|| {
-                let middle = radii.len() / 2;
-                *radii.select_nth_unstable_by(middle, f32::total_cmp).1
+                let nth = (radii.len() * 85 / 100).min(radii.len() - 1);
+                *radii.select_nth_unstable_by(nth, f32::total_cmp).1
             })
         });
         let nearest = |k: usize| {

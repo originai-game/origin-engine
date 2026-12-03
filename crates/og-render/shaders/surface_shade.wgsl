@@ -186,13 +186,14 @@ fn surface_ambient_from(s: Surface, at: ShadeAt, facet: vec3<f32>, g: Gathered) 
   return o;
 }
 
-// What a crown's leaves pass on, forwards, of the light they take: half
-// their single scattering (their colour reflected and let through), and
-// none for a surface that is not a translucent leaf (its neighbours'
-// colour is not its own).
+// What a crown's leaves pass on, forwards, of the light they take: effective
+// canopy multiple-scattering recollision (brighter than raw single-leaf albedo
+// because clumped shoots scatter through gaps and across multiple leaf faces),
+// and none for an opaque surface.
 fn crown_forward(s: Surface) -> vec3<f32> {
   if (s.translucency <= 0.0) { return vec3<f32>(0.0); }
-  return 0.5 * min(s.albedo * (1.0 + s.translucency), vec3<f32>(1.0));
+  let w = clamp(s.albedo * (1.0 + s.translucency), vec3<f32>(0.0), vec3<f32>(1.0));
+  return 0.25 + 0.55 * sqrt(w);
 }
 
 // What reaches a point behind `hidden` of a beam through a crown whose
@@ -209,10 +210,9 @@ fn crown_passed(hidden: f32, forward: vec3<f32>) -> vec3<f32> {
 // `crown` of the sky (foliage_canopy.wgsl `meshlet_crown`, Hegeman et al.
 // 2006): the diffuse light is what comes through the gaps and what the
 // leaves pass on (`crown_passed`), in their colour, darker and greener
-// each leaf deeper; its reflection of the sky is occluded as Lagarde and
-// de Rousiers derive it from that visibility ("Moving Frostbite to PBR",
-// 2014), so a leaf deep in the crown keeps its hue instead of mirroring
-// the sky.
+// each leaf deeper; opaque trunks and branches keep a canopy indirect floor
+// instead of crushing to pitch black. Its reflection of the sky is occluded
+// as Lagarde and de Rousiers derive it from that visibility.
 fn crown_ambient(a: Ambient, s: Surface, n_dot_v: f32, crown: f32) -> Ambient {
   if (crown <= 0.0) { return a; }
   let seen = 1.0 - clamp(crown, 0.0, 1.0);
@@ -220,7 +220,8 @@ fn crown_ambient(a: Ambient, s: Surface, n_dot_v: f32, crown: f32) -> Ambient {
   // The screen's horizon includes this very crown, not an independent
   // second crown. Take the darker estimate for diffuse and specular.
   let screen = a.occlusion.ambient;
-  o.diffuse *= min(vec3<f32>(1.0), crown_passed(crown, crown_forward(s)) / max(screen, 1e-4));
+  let passed = select(vec3<f32>(max(seen, 0.25)), crown_passed(crown, crown_forward(s)), s.translucency > 0.0);
+  o.diffuse *= min(vec3<f32>(1.0), passed / max(screen, 1e-4));
   let sky = specular_occlusion(n_dot_v, screen, s.roughness);
   o.specular *= min(1.0, specular_occlusion(n_dot_v, seen, s.roughness) / max(sky, 1e-4));
   return o;
@@ -240,17 +241,17 @@ fn crown_sun(shadow: f32, crown: f32) -> f32 {
 // The sun a leaf's crown took from it (`crown`, as `crown_sun`'s) is not
 // all lost: its leaves pass some on (`crown_passed`; Boulanger, Pattanaik
 // and Bouatouch, "Rendering trees with indirect lighting in real time",
-// EGSR 2009), in their colour, less the deeper the leaf, so a leaf in its
-// crown's shade keeps its hue and the crown its depth. Only of the sun
-// that reaches the crown: where the map (`map_shadow`) is darker than the
-// crown alone, something else took the rest. Zero for a surface that is
-// not a translucent leaf.
-fn crown_passed_sun(s: Surface, map_shadow: f32, crown: f32) -> vec3<f32> {
-  if (s.translucency <= 0.0 || crown <= 0.0 || frame.light_dir.w <= 0.5) { return vec3<f32>(0.0); }
-  let through = 1.0 - crown;
-  let reach = clamp(map_shadow / max(through, 1e-3), 0.0, 1.0);
-  let passed = crown_passed(crown, crown_forward(s)) - vec3<f32>(through);
-  return frame.light_color.rgb * reach * max(passed, vec3<f32>(0.0)) * s.albedo * (1.0 - s.metallic) / PI;
+// EGSR 2009), in their colour, less the deeper the leaf, driven by
+// `outside_shadow` (the sun reaching the outside of this tree's crown, so
+// the tree's own outer leaves in the cascade shadow map never zero out
+// interior scattering, while hills, buildings and neighbouring trees still
+// shadow it). Zero for a surface that is not a translucent leaf.
+fn crown_passed_sun(s: Surface, outside_shadow: f32, crown: f32, v: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
+  if (s.translucency <= 0.0 || crown <= 0.0 || outside_shadow <= 0.0 || frame.light_dir.w <= 0.5) { return vec3<f32>(0.0); }
+  let through = 1.0 - clamp(crown, 0.0, 0.99);
+  let passed = max(crown_passed(crown, crown_forward(s)) - vec3<f32>(through), vec3<f32>(0.0));
+  let lobe = mix(0.45, 1.35, foliage_lobe(v, l));
+  return frame.light_color.rgb * outside_shadow * passed * lobe * s.translucency * s.albedo * (1.0 - s.metallic) / PI;
 }
 
 // A seasonal leaf's colour: its own (`own`, the material's base colour
