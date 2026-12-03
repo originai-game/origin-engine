@@ -193,12 +193,17 @@ impl Tree {
                     field: one_line,
                     // A field's text stays in lines: its caret runs along them.
                     vertical: eff.text.vertical && field.is_none(),
+                    fit_min: if eff.text.fit_min > 0.0 && field.is_none() {
+                        (eff.text.fit_min * k).min(eff.size * k)
+                    } else {
+                        0.0
+                    },
                 },
             );
         }
         let el = &self.els[e as usize];
-        // An icon's or an image's size is its inline box's.
-        let changed = el.eff != eff || matches!(el.kind, Kind::Icon | Kind::Image);
+        // An icon's, image's, or inline box's size is its inline box's.
+        let changed = el.eff != eff || matches!(el.kind, Kind::Icon | Kind::Image | Kind::Box);
         self.els[e as usize].eff = eff;
         // A member's style is its paragraph's span.
         if in_para && changed {

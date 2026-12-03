@@ -182,10 +182,19 @@ pub(super) struct Per {
     /// `haptic`: preset override played with non-hover interactions and cues
     /// (empty: pack/default; `"none"`: silence).
     pub haptic: Box<str>,
-    /// `draggable`: its data (non-empty: a drag source), and `dropTarget`:
-    /// its id (non-empty: a drop target).
+    /// `cue`: one-shot motion cue name (`shake`, `flash`, `recoil`, `beat`,
+    /// `nudge`, `stamp`, `pop`).
+    pub motion_cue: Box<str>,
+    /// `cueKey`: key/counter that re-triggers `motion_cue` on change.
+    pub motion_cue_key: Box<str>,
+    /// `edgeRotate`: optional radian offset added to the enclosing edge-clamped
+    /// anchor's continuous offscreen bearing angle at paint time (`None`: off).
+    pub edge_rotate: Option<f32>,
+    /// `draggable`: its data (non-empty: a drag source), `dropTarget`:
+    /// its id (non-empty: a drop target), `dropAccept`: accepted drag patterns.
     pub drag: Box<str>,
     pub drop: Box<str>,
+    pub drop_accept: Box<str>,
     /// `name`: what `anchor` and `spotlight` find it by (empty: none).
     pub name: Box<str>,
     /// `agentActions`: the actions an agent may call on it, by spaces

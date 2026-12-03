@@ -40,8 +40,10 @@ pub enum Keyframes {
     Breathe,
     /// Ours: damped horizontal shake (hit reaction, denied input, low-ammo).
     Shake,
-    /// Ours: brief opacity flash that decays to 0 and stays out (damage / hit flash).
+    /// Ours: brief opacity flash that decays to 0 and stays out (damage / hit flash overlay).
     Flash,
+    /// Ours: one-shot hit-flash cue that brightens fill/border/ink toward white and recovers.
+    CueFlash,
     /// Ours: brief kickback and springy recovery (shot / strike feedback).
     Recoil,
 }
@@ -62,6 +64,33 @@ pub struct Loop {
     /// Theme-driven peak amplitude (`scale-*` for Breathe/Float/Beat,
     /// `opacity-flash` for Flash); 0 uses the keyframe's default.
     pub peak: f32,
+}
+
+impl Loop {
+    /// One-shot juice cue preset for the `cue` host prop (`shake`, `flash`,
+    /// `recoil`, `beat`, `nudge`, `stamp`, `pop`).
+    pub fn cue(name: &str) -> Option<Loop> {
+        let ease_out = [0.16, 1.0, 0.3, 1.0];
+        let ease_snap = [0.22, 1.0, 0.36, 1.0];
+        let (keyframes, duration, ease) = match name {
+            "shake" => (Keyframes::Shake, 0.28, ease_snap),
+            "flash" => (Keyframes::CueFlash, 0.18, ease_out),
+            "recoil" => (Keyframes::Recoil, 0.20, ease_snap),
+            "beat" => (Keyframes::Beat, 0.22, ease_snap),
+            "nudge" => (Keyframes::Nudge, 0.26, [0.25, 0.1, 0.25, 1.0]),
+            "stamp" => (Keyframes::Stamp, 0.24, ease_out),
+            "pop" => (Keyframes::Pop, 0.22, ease_out),
+            _ => return None,
+        };
+        Some(Loop {
+            keyframes,
+            duration,
+            delay: 0.0,
+            ease,
+            iterations: Some(1),
+            peak: 0.0,
+        })
+    }
 }
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
@@ -178,6 +207,25 @@ pub(super) fn pose(
             let peak = if lp.peak > 0.0 { lp.peak } else { 0.6 };
             *o *= lerp(peak, 0.0, ez(p));
         }
+        K::CueFlash => {
+            let f = (1.0 - ez(p)).clamp(0.0, 1.0);
+            let boost = f * 0.72;
+            let flash_rgb = |c: &mut Rgba| {
+                if c[3] > 0.0 {
+                    c[0] = lerp(c[0], 1.0, boost);
+                    c[1] = lerp(c[1], 1.0, boost);
+                    c[2] = lerp(c[2], 1.0, boost);
+                }
+            };
+            flash_rgb(&mut s.fill);
+            flash_rgb(&mut s.border_color);
+            flash_rgb(&mut s.border_side);
+            for col in &mut s.border_colors {
+                flash_rgb(col);
+            }
+            flash_rgb(&mut s.ink);
+            scale = 1.0 + 0.03 * f;
+        }
         K::Recoil => {
             if p < 0.25 {
                 let q = ez(p / 0.25);
@@ -210,6 +258,7 @@ pub(super) fn pose(
                 | K::Float
                 | K::Rise
                 | K::Flash
+                | K::CueFlash
         );
         (playing && opacity_only, opacity_only)
     }

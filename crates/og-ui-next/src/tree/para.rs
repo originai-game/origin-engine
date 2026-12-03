@@ -51,19 +51,60 @@ pub(super) struct SelectPress {
     down: bool,
 }
 
-/// Whether `kind` can be in a paragraph's line.
-fn inline(kind: Kind) -> bool {
-    matches!(kind, Kind::Label | Kind::Text | Kind::Icon | Kind::Image)
+/// Horizontal length margins `[left, right]` from a box's layout style, in CSS px.
+fn inline_margin_x(layout: &rune_taffy::CompactStyle) -> [f32; 2] {
+    let s = taffy::Style::from(layout);
+    let len = |v: taffy::LengthPercentageAuto| -> f32 {
+        let raw = v.into_raw();
+        if raw.tag() == taffy::CompactLength::LENGTH_TAG {
+            raw.value().max(0.0)
+        } else {
+            0.0
+        }
+    };
+    [len(s.margin.left), len(s.margin.right)]
 }
 
 impl Tree {
+    /// Whether element `e` can be laid out inline inside a `<Text>` paragraph:
+    /// text runs, nested `<Text>` spans, icons, images, and non-scrolling /
+    /// non-fixed / non-anchored / non-input `<View>` boxes.
+    fn is_inline_el(&self, e: u32) -> bool {
+        let el = &self.els[e as usize];
+        match el.kind {
+            Kind::Label | Kind::Text | Kind::Icon | Kind::Image => true,
+            Kind::Box => {
+                !el.scroller
+                    && !el.record.fixed
+                    && el.anchor.is_none()
+                    && !self.input.per(e).is_some_and(|p| p.input)
+            }
+        }
+    }
+
     /// The paragraph `e` is in or is: its outermost `<Text>` through a
     /// chain of texts, runs, icons and images; `NONE` outside one.
+    /// An inline `Kind::Box` belongs to its enclosing `<Text>` paragraph,
+    /// while establishing an independent formatting context for its own
+    /// descendants (so a `<Text>` inside an inline `<View>` is its own
+    /// paragraph, never a span of the outer `<Text>`).
     pub(super) fn para_root(&self, e: u32) -> u32 {
-        let (mut root, mut c) = (NONE, e);
+        if e == NONE {
+            return NONE;
+        }
+        let mut c = match self.els[e as usize].kind {
+            Kind::Box => {
+                if !self.is_inline_el(e) {
+                    return NONE;
+                }
+                self.els[e as usize].parent
+            }
+            Kind::Label | Kind::Text | Kind::Icon | Kind::Image => e,
+        };
+        let mut root = NONE;
         while c != NONE {
             let el = &self.els[c as usize];
-            if !inline(el.kind) {
+            if !matches!(el.kind, Kind::Label | Kind::Text | Kind::Icon | Kind::Image) {
                 break;
             }
             if el.kind == Kind::Text {
@@ -209,8 +250,20 @@ impl Tree {
                     el.text.push_str(&ruby);
                 }
             }
+            let has_inline_box = para
+                .members
+                .iter()
+                .any(|&m| self.els[m as usize].kind == Kind::Box);
+            if has_inline_box {
+                if !self.para_box_roots.contains(&root) {
+                    self.para_box_roots.push(root);
+                }
+            } else {
+                self.para_box_roots.retain(|&r| r != root);
+            }
             self.els[root as usize].para = Some(Box::new(para));
         } else {
+            self.para_box_roots.retain(|&r| r != root);
             for &m in &para.members {
                 if self.els[m as usize].inline != NONE {
                     self.els[m as usize].inline = NONE;
@@ -247,7 +300,7 @@ impl Tree {
             if el.dead || el.hidden > 0 || el.record.hidden {
                 continue;
             }
-            if !inline(el.kind) {
+            if !self.is_inline_el(e) {
                 if *blocked == NONE {
                     *blocked = e;
                 }
@@ -325,14 +378,72 @@ impl Tree {
         }
     }
 
-    /// An icon's or an image's size in a line: its own width and height
-    /// when its classes give them in px, else an em square.
+    /// An icon's, image's, or inline `<View>` box's size in a line:
+    /// - For `Kind::Box`, uses explicit CSS width/height when given, otherwise
+    ///   its Taffy-measured box `(b.w, b.h)` (falling back to 1 em before the
+    ///   first layout pass, then refined immediately by `sync_para_boxes`),
+    ///   plus horizontal margins `ml + mr`.
+    /// - For `Kind::Icon` / `Kind::Image`, uses explicit px dimensions else an
+    ///   em square.
     fn inline_size(&self, el: &El) -> [f32; 2] {
         let s = taffy::Style::from(&el.record.layout);
         let em = el.eff.size * self.text_scale;
+        if el.kind == Kind::Box {
+            let b = self.arena.box_of(el.node);
+            let w = s
+                .size
+                .width
+                .into_option()
+                .unwrap_or(if b.w > 0.0 { b.w } else { em });
+            let h = s
+                .size
+                .height
+                .into_option()
+                .unwrap_or(if b.h > 0.0 { b.h } else { em });
+            let [ml, mr] = inline_margin_x(&el.record.layout);
+            return [w + ml + mr, h];
+        }
         let w = s.size.width.into_option();
         let h = s.size.height.into_option();
         [w.or(h).unwrap_or(em), h.or(w).unwrap_or(em)]
+    }
+
+    /// Checks paragraphs containing inline `Kind::Box` children after Taffy
+    /// layout; touches any paragraph whose inline box dimensions diverged from
+    /// what Parley laid out so it recomposes in the same frame.
+    pub(super) fn sync_para_boxes(&mut self) -> bool {
+        if self.para_box_roots.is_empty() {
+            return false;
+        }
+        self.para_box_roots.retain(|&r| {
+            let el = &self.els[r as usize];
+            !el.dead && el.para.is_some()
+        });
+        let mut changed = false;
+        for i in 0..self.para_box_roots.len() {
+            let root = self.para_box_roots[i];
+            let Some(leaf) = self.els[root as usize].leaf else {
+                continue;
+            };
+            let Some(para) = self.els[root as usize].para.as_deref() else {
+                continue;
+            };
+            let dirty = para.members.iter().any(|&m| {
+                let el = &self.els[m as usize];
+                if el.dead || el.kind != Kind::Box {
+                    return false;
+                }
+                let [w, h] = self.inline_size(el);
+                self.texts
+                    .rich_box_size(leaf, m)
+                    .is_some_and(|[rw, rh]| (rw - w).abs() > 0.05 || (rh - h).abs() > 0.05)
+            });
+            if dirty {
+                self.para_touch(root);
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// A member's layout in its paragraph, over `s` (its record's): a run
@@ -376,14 +487,20 @@ impl Tree {
         Some((leaf, x + lb.x, y + lb.y))
     }
 
-    /// Where inline member `e` (an icon or an image) is drawn: its inline
-    /// box on the surface, as its paragraph laid it out; `None` when a
-    /// cut line dropped it.
+    /// Where inline member `e` (an icon, image, or inline `<View>` box) is
+    /// drawn: its inline box on the surface, as its paragraph laid it out;
+    /// `None` when a cut line dropped it.
     pub(super) fn inline_box(&self, e: u32) -> Option<[f32; 2]> {
-        let (leaf, ox, oy) = self.para_origin(self.els[e as usize].inline)?;
+        let el = &self.els[e as usize];
+        let (leaf, ox, oy) = self.para_origin(el.inline)?;
         let g = self.texts.leaf(leaf)?;
         let &(_, [x, y, ..]) = g.boxes.iter().find(|b| b.0 == e)?;
-        Some([ox + x, oy + y])
+        let ml = if el.kind == Kind::Box {
+            inline_margin_x(&el.record.layout)[0]
+        } else {
+            0.0
+        };
+        Some([ox + x + ml, oy + y])
     }
 
     /// Where span member `e`'s ruby is drawn: its box's place, so that
@@ -428,7 +545,12 @@ impl Tree {
             .iter()
             .zip(&para.ranges[k + 1..])
             .take_while(|(_, r)| r[0] < end || (r[0] == end && r[1] == end))
-            .filter(|(m, _)| matches!(self.els[**m as usize].kind, Kind::Icon | Kind::Image))
+            .filter(|(m, _)| {
+                matches!(
+                    self.els[**m as usize].kind,
+                    Kind::Icon | Kind::Image | Kind::Box
+                )
+            })
             .any(|(&m, _)| {
                 g.boxes
                     .iter()

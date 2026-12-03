@@ -32,7 +32,7 @@ enum Kind {
 /// A `glide-<name>` element that left the screen: its name, the time,
 /// the box it was last drawn in (surface space) and the ancestors it was
 /// under, nearest first.
-type Left = (Box<str>, f64, [f32; 4], [u32; 4]);
+type Left = (Box<str>, f64, [f32; 4], Vec<u32>);
 
 /// The effective look an element passes to its children.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -237,6 +237,9 @@ pub struct Tree {
     /// Paragraphs to lay out again, and whether they are being; the ones
     /// warned of a box they cannot hold in a line.
     paras: Vec<u32>,
+    /// Paragraph roots containing inline `Kind::Box` children whose Taffy
+    /// dimensions feed back into Parley `RichBox` placeholders.
+    para_box_roots: Vec<u32>,
     composing: bool,
     warned_paras: Vec<u32>,
     /// The selection in a `select-text` text, and the press making it.
@@ -513,6 +516,7 @@ impl Tree {
             vcursor: Default::default(),
             cursor_colors: [[0.0, 0.0, 0.0, 0.45], [1.0; 4], [0.9, 0.9, 0.95, 1.0]],
             paras: Vec::new(),
+            para_box_roots: Vec::new(),
             composing: false,
             warned_paras: Vec::new(),
             select: None,
@@ -773,6 +777,19 @@ impl Tree {
         let mut laid_out = self.arena.layout(w, h, &mut |id, t, run, avail| {
             texts.measure(fonts, id, t, run, avail)
         });
+        // Settle paragraphs containing inline `Kind::Box` children whose Taffy
+        // box dimensions were just measured (bounded to 2 passes).
+        for _ in 0..2 {
+            if !laid_out || !self.sync_para_boxes() {
+                break;
+            }
+            self.compose_paras();
+            let texts = &mut self.texts;
+            self.arena.layout(w, h, &mut |id, t, run, avail| {
+                texts.measure(fonts, id, t, run, avail)
+            });
+            laid_out = true;
+        }
         // A parent query can resize a nested query container. Settle all
         // levels before paint, bounded by the number of query containers;
         // cyclic author rules cannot spin forever.
@@ -981,3 +998,452 @@ impl Tree {
 
 /// A ruby annotation's size, of its base's (CSS Ruby's UA style, 50 %).
 pub(crate) const RUBY: f32 = 0.5;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::classes::{Classes, Env};
+    use og_api::wire::{UiCreateOp, UiHostTag, UiInsertOp, UiListenOp, UiOp, UiPropOp, UiTextOp};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    fn test_tree() -> Tree {
+        let mut tree = Tree::new();
+        tree.resize(800.0, 600.0);
+        let (classes, _) = Classes::new(None).unwrap();
+        let classes = Rc::new(RefCell::new(classes));
+        tree.set_resolver(Box::new(move |c, s, states, data| {
+            classes.borrow_mut().record_data(
+                c,
+                s,
+                &Env {
+                    window: [800.0, 600.0],
+                    states,
+                    ..Env::default()
+                },
+                data,
+            )
+        }));
+        tree
+    }
+
+    fn test_fonts() -> Collection {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../templates/fonts/latin/assets/fonts/latin/NotoSans-Latin.ttf"
+        );
+        let mut fonts = Collection::new();
+        let face = fonts
+            .add(std::sync::Arc::new(std::fs::read(path).unwrap()))
+            .unwrap();
+        let family = format!("\"{}\"", fonts.family_name(face).unwrap());
+        fonts.set_generic(og_text::fonts::GenericFamily::SansSerif, &family);
+        fonts
+    }
+
+    #[test]
+    fn engine_primitives_end_to_end_contract() {
+        let mut tree = test_tree();
+        let mut fonts = test_fonts();
+        let mut atlas = Atlas::default();
+        let icons = IconAtlas::default();
+
+        // 1. Solid & Border radial wipe + theme-aware mark_tint (`uv` carries border colour).
+        tree.apply(&[
+            UiOp::Create(UiCreateOp {
+                id: 1,
+                tag: UiHostTag::View,
+            }),
+            UiOp::SetClass(UiTextOp {
+                id: 1,
+                text: "w-20 h-20 bg-[#112233] border-2 border-[#f5c542] surface-filigree".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 1,
+                name: "wipe".into(),
+                value: "0.75".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 1,
+                name: "wipeStart".into(),
+                value: "0.5".into(),
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 0,
+                child: 1,
+                before: u32::MAX,
+            }),
+        ])
+        .unwrap();
+        tree.present(&mut fonts, &mut atlas, &icons);
+        let solid = tree
+            .drawn
+            .quads
+            .iter()
+            .find(|q| q.kind == og_draw::paint::PaintKind::Solid as u32)
+            .expect("solid quad");
+        assert!((solid.wipe[0] - 0.25).abs() < 1e-4, "solid radial wipe");
+        assert!((solid.wipe[1] - 0.5).abs() < 1e-4, "solid wipe start");
+        assert!(
+            solid.uv[3] > 0.5,
+            "surface-filigree carries border tint in uv"
+        );
+        let border = tree
+            .drawn
+            .quads
+            .iter()
+            .find(|q| q.kind == og_draw::paint::PaintKind::Border as u32)
+            .expect("border quad");
+        assert!((border.wipe[0] - 0.25).abs() < 1e-4, "border arc wipe");
+
+        // 2. Prop-driven one-shot `cue` + `cueKey`: silent on initial 0, fires on 1.
+        tree.apply(&[
+            UiOp::SetProp(UiPropOp {
+                id: 1,
+                name: "cue".into(),
+                value: "shake".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 1,
+                name: "cueKey".into(),
+                value: "0".into(),
+            }),
+        ])
+        .unwrap();
+        assert!(!tree.settling(), "cueKey=0 stays silent");
+        tree.apply(&[UiOp::SetProp(UiPropOp {
+            id: 1,
+            name: "cueKey".into(),
+            value: "1".into(),
+        })])
+        .unwrap();
+        assert!(tree.settling(), "cueKey=1 fires shake cue");
+        tree.set_time(0.0, false);
+        tree.present(&mut fonts, &mut atlas, &icons);
+        tree.set_time(0.5, false);
+        tree.present(&mut fonts, &mut atlas, &icons);
+        assert!(!tree.settling(), "one-shot cue settles cleanly");
+
+        // 3. Parley inline `Kind::Box` inside `<Text>` with zero warning.
+        tree.apply(&[
+            UiOp::Create(UiCreateOp {
+                id: 10,
+                tag: UiHostTag::Text,
+            }),
+            UiOp::SetClass(UiTextOp {
+                id: 10,
+                text: "w-48 text-[#ffffff]".into(),
+            }),
+            UiOp::CreateText(UiTextOp {
+                id: 11,
+                text: "Deal ".into(),
+            }),
+            UiOp::Create(UiCreateOp {
+                id: 12,
+                tag: UiHostTag::View,
+            }),
+            UiOp::SetClass(UiTextOp {
+                id: 12,
+                text: "px-2 py-1 bg-[#ff0000]".into(),
+            }),
+            UiOp::Create(UiCreateOp {
+                id: 13,
+                tag: UiHostTag::Text,
+            }),
+            UiOp::CreateText(UiTextOp {
+                id: 14,
+                text: "25".into(),
+            }),
+            UiOp::CreateText(UiTextOp {
+                id: 15,
+                text: ".".into(),
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 13,
+                child: 14,
+                before: u32::MAX,
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 12,
+                child: 13,
+                before: u32::MAX,
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 10,
+                child: 11,
+                before: u32::MAX,
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 10,
+                child: 12,
+                before: u32::MAX,
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 10,
+                child: 15,
+                before: u32::MAX,
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 0,
+                child: 10,
+                before: u32::MAX,
+            }),
+        ])
+        .unwrap();
+        tree.present(&mut fonts, &mut atlas, &icons);
+        assert!(
+            tree.take_warnings().is_empty(),
+            "inline View inside Text must not warn or break paragraph"
+        );
+        let p_el = tree.by_js[10];
+        let b_el = tree.by_js[12];
+        assert!(
+            tree.els[p_el as usize].para.is_some(),
+            "Text stays a paragraph"
+        );
+        assert_eq!(
+            tree.els[b_el as usize].inline, p_el,
+            "View is inline in Text"
+        );
+        let leaf = tree.els[p_el as usize].leaf.unwrap();
+        let rb = tree
+            .texts
+            .rich_box_size(leaf, b_el)
+            .expect("RichBox synced");
+        let taffy_b = tree.arena.box_of(tree.els[b_el as usize].node);
+        assert!(
+            (rb[0] - taffy_b.w).abs() < 0.1 && rb[0] >= 16.0,
+            "RichBox width matches Taffy-measured inline pill: {rb:?} vs {:?}",
+            [taffy_b.w, taffy_b.h]
+        );
+
+        // 4. Compact suffix rolling (`999` -> `1.2K`) rolls smoothly instead of jumping.
+        tree.apply(&[
+            UiOp::Create(UiCreateOp {
+                id: 20,
+                tag: UiHostTag::Text,
+            }),
+            UiOp::SetClass(UiTextOp {
+                id: 20,
+                text: "transition-count duration-500".into(),
+            }),
+            UiOp::CreateText(UiTextOp {
+                id: 21,
+                text: "999".into(),
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 20,
+                child: 21,
+                before: u32::MAX,
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 0,
+                child: 20,
+                before: u32::MAX,
+            }),
+        ])
+        .unwrap();
+        tree.set_time(1.0, false);
+        tree.present(&mut fonts, &mut atlas, &icons);
+        tree.apply(&[UiOp::SetText(UiTextOp {
+            id: 21,
+            text: "1.2K".into(),
+        })])
+        .unwrap();
+        assert!(!tree.counts.is_empty(), "999 -> 1.2K must roll, not jump");
+        tree.set_time(1.10, false);
+        tree.present(&mut fonts, &mut atlas, &icons);
+        let mid_text = tree
+            .arena
+            .text_of(tree.els[tree.by_js[21] as usize].leaf.unwrap())
+            .unwrap();
+        assert!(
+            mid_text == "1.0K" || mid_text == "1.1K",
+            "mid-roll compact text: {mid_text}"
+        );
+
+        // 5. `dropAccept` filtering + continuous offscreen `edgeRotate`.
+        tree.apply(&[
+            UiOp::Create(UiCreateOp {
+                id: 30,
+                tag: UiHostTag::View,
+            }),
+            UiOp::SetClass(UiTextOp {
+                id: 30,
+                text: "absolute left-0 top-0 w-10 h-10".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 30,
+                name: "draggable".into(),
+                value: "potion:hp".into(),
+            }),
+            UiOp::Create(UiCreateOp {
+                id: 31,
+                tag: UiHostTag::View,
+            }),
+            UiOp::SetClass(UiTextOp {
+                id: 31,
+                text: "absolute left-20 top-0 w-10 h-10".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 31,
+                name: "dropTarget".into(),
+                value: "weapon-slot".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 31,
+                name: "dropAccept".into(),
+                value: "weapon".into(),
+            }),
+            UiOp::Listen(UiListenOp {
+                id: 31,
+                event: OpEvent::Drop,
+                on: true,
+            }),
+            UiOp::Create(UiCreateOp {
+                id: 32,
+                tag: UiHostTag::View,
+            }),
+            UiOp::SetClass(UiTextOp {
+                id: 32,
+                text: "absolute left-40 top-0 w-10 h-10".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 32,
+                name: "dropTarget".into(),
+                value: "belt-slot".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 32,
+                name: "dropAccept".into(),
+                value: "potion".into(),
+            }),
+            UiOp::Listen(UiListenOp {
+                id: 32,
+                event: OpEvent::Drop,
+                on: true,
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 0,
+                child: 30,
+                before: u32::MAX,
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 0,
+                child: 31,
+                before: u32::MAX,
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 0,
+                child: 32,
+                before: u32::MAX,
+            }),
+        ])
+        .unwrap();
+        tree.present(&mut fonts, &mut atlas, &icons);
+        assert!(!tree.accepts_drop(tree.by_js[31], tree.by_js[30]));
+        assert!(tree.accepts_drop(tree.by_js[32], tree.by_js[30]));
+
+        // Edge-clamped anchor computes continuous bearing angle (target due right => +PI/2).
+        tree.apply(&[
+            UiOp::Create(UiCreateOp {
+                id: 40,
+                tag: UiHostTag::View,
+            }),
+            UiOp::SetClass(UiTextOp {
+                id: 40,
+                text: "w-8 h-8".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 40,
+                name: "anchor".into(),
+                value: "1,0,0".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 40,
+                name: "clamp".into(),
+                value: "edge".into(),
+            }),
+            UiOp::Create(UiCreateOp {
+                id: 41,
+                tag: UiHostTag::View,
+            }),
+            UiOp::SetClass(UiTextOp {
+                id: 41,
+                text: "w-4 h-4 bg-[#ffffff]".into(),
+            }),
+            UiOp::SetProp(UiPropOp {
+                id: 41,
+                name: "edgeRotate".into(),
+                value: "true".into(),
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 40,
+                child: 41,
+                before: u32::MAX,
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 0,
+                child: 40,
+                before: u32::MAX,
+            }),
+        ])
+        .unwrap();
+        tree.place_anchors(|_, _, _| {
+            Some(Sighting {
+                at: [1200.0, 300.0],
+                depth: 10.0,
+                behind: false,
+                occluded: false,
+            })
+        });
+        tree.present(&mut fonts, &mut atlas, &icons);
+        let angle = tree
+            .anchor_edge_angle(tree.by_js[41])
+            .expect("clamped edge angle");
+        assert!(
+            (angle - std::f32::consts::FRAC_PI_2).abs() < 0.05,
+            "target due right should yield +PI/2 bearing, got {angle}"
+        );
+
+        // 6. `text-fit` binary-search auto-shrink fits long text inside narrow box.
+        tree.apply(&[
+            UiOp::Create(UiCreateOp {
+                id: 50,
+                tag: UiHostTag::Text,
+            }),
+            UiOp::SetClass(UiTextOp {
+                id: 50,
+                text: "w-[72px] text-[24px] whitespace-nowrap text-fit".into(),
+            }),
+            UiOp::CreateText(UiTextOp {
+                id: 51,
+                text: "LEGENDARY".into(),
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 50,
+                child: 51,
+                before: u32::MAX,
+            }),
+            UiOp::Insert(UiInsertOp {
+                parent: 0,
+                child: 50,
+                before: u32::MAX,
+            }),
+        ])
+        .unwrap();
+        tree.present(&mut fonts, &mut atlas, &icons);
+        let fit_leaf = tree.els[tree.by_js[51] as usize].leaf.unwrap();
+        let leaf = tree.texts.leaf(fit_leaf).expect("fitted leaf");
+        assert!(
+            leaf.size() < 24.0 && leaf.size() >= 9.0,
+            "text-fit must shrink font size between floor and base: {}",
+            leaf.size()
+        );
+        assert!(
+            leaf.width() <= 73.0,
+            "shrunk text fits within 72px container: width={}",
+            leaf.width()
+        );
+    }
+}

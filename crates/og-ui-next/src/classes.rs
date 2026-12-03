@@ -98,6 +98,31 @@ struct Parsed {
     count: bool,
     /// Its last `glide-<name>`.
     glide: Option<Box<str>>,
+    /// `text-fit` / `text-fit-<px>`: minimum font size (CSS px) for shrink-to-fit.
+    text_fit: Option<f32>,
+    /// `rotate-edge`: rotate toward the enclosing edge-clamped anchor's bearing.
+    edge_rotate: bool,
+}
+
+/// Default minimum font size (CSS px) for `text-fit` auto-shrink.
+const TEXT_FIT_FLOOR: f32 = 9.0;
+
+/// Parses `text-fit`, `text-fit-<N>`, or `text-fit-[<N>px]` into its floor (CSS px).
+fn text_fit(class: &str) -> Option<f32> {
+    if class == "text-fit" {
+        return Some(TEXT_FIT_FLOOR);
+    }
+    let rest = class.strip_prefix("text-fit-")?;
+    let inner = rest
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(rest);
+    let num = inner.strip_suffix("px").unwrap_or(inner);
+    let px = num
+        .parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite() && *v > 0.0)?;
+    Some(px.max(6.0))
 }
 
 /// `stagger-<step>` or `stagger-<step>/<cap>` in ms (`stagger-40/400`):
@@ -289,6 +314,8 @@ impl Classes {
             let mut resources: [(Vec<Box<str>>, String); 4] = Default::default();
             let (mut stag, mut count) = (None, false);
             let mut glide = None;
+            let mut fit = None;
+            let mut edge_rotate = false;
             for class in expanded
                 .as_deref()
                 .unwrap_or(classes)
@@ -310,6 +337,14 @@ impl Classes {
                     }
                     c if stagger(c).is_some() => {
                         stag = stagger(c);
+                        continue;
+                    }
+                    c if text_fit(c).is_some() => {
+                        fit = text_fit(c);
+                        continue;
+                    }
+                    "rotate-edge" => {
+                        edge_rotate = true;
                         continue;
                     }
                     _ => {}
@@ -354,6 +389,8 @@ impl Classes {
                     stagger: stag,
                     count,
                     glide,
+                    text_fit: fit,
+                    edge_rotate,
                 },
             );
         }
@@ -469,7 +506,13 @@ impl Classes {
             .iter()
             .filter_map(|(_, l)| l.as_ref())
             .fold(list.deps(), |d, l| d | l.deps());
-        let (stag, count, glide) = (parsed.stagger, parsed.count, parsed.glide.clone());
+        let (stag, count, glide, fit, edge_rotate) = (
+            parsed.stagger,
+            parsed.count,
+            parsed.glide.clone(),
+            parsed.text_fit,
+            parsed.edge_rotate,
+        );
         let cx = Context {
             env: ClassEnvironment {
                 pointer: if env.touch {
@@ -552,6 +595,11 @@ impl Classes {
         record.stagger = stag;
         record.count = count;
         record.glide = glide;
+        record.edge_rotate = edge_rotate;
+        if let Some(min_px) = fit {
+            record.text.fit_min = min_px;
+            record.text.set |= Text::FIT;
+        }
         record.deps = deps;
         for (kind, (names, list)) in resources.into_iter().enumerate() {
             let Some(list) = list else { continue };
@@ -780,5 +828,17 @@ mod tests {
         let tr = themed.record(themed_cls, &env);
         assert!(tr.border_gradient.is_some());
         assert!(tr.skin.gradient.is_some());
+
+        let extra = "text-fit rotate-edge";
+        assert!(
+            c.unknown(extra).is_empty(),
+            "unknown: {:?}",
+            c.unknown(extra)
+        );
+        let er = c.record(extra, &env);
+        assert_eq!(er.text.fit_min, 9.0);
+        assert!(er.edge_rotate);
+        let custom_fit = c.record("text-fit-11", &env);
+        assert_eq!(custom_fit.text.fit_min, 11.0);
     }
 }

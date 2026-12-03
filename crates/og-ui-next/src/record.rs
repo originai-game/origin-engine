@@ -58,6 +58,9 @@ pub struct Text {
     pub select: bool,
     /// `writing-vertical-rl`: its lines are columns, right to left.
     pub vertical: bool,
+    /// `text-fit`: minimum font size (CSS px) to shrink to fit the available
+    /// width via binary search; `0.0` disables auto-shrinking.
+    pub fit_min: f32,
     /// Which fields its own rules set: bit k for [`Text::WEIGHT`] and on.
     pub set: u32,
     /// Its font size was set by its own rules.
@@ -82,6 +85,7 @@ impl Text {
     pub const VERTICAL: u32 = 16384;
     pub const WORD_BREAK: u32 = 32768;
     pub const WHITESPACE: u32 = 65536;
+    pub const FIT: u32 = 131072;
 
     /// Its letter spacing at `size`, CSS px.
     pub fn tracking(&self, size: f32) -> f32 {
@@ -154,6 +158,9 @@ impl Text {
         if own(Text::VERTICAL) {
             t.vertical = self.vertical;
         }
+        if own(Text::FIT) {
+            t.fit_min = self.fit_min;
+        }
         t.set = parent.set | self.set;
         t.sized = self.sized;
         t
@@ -184,6 +191,7 @@ impl Default for Text {
             whitespace: 0,
             select: false,
             vertical: false,
+            fit_min: 0.0,
             set: 0,
             sized: false,
         }
@@ -684,6 +692,9 @@ pub struct Record {
     pub bg_clip_text: bool,
     /// `mask-scroll-y` (1), `mask-scroll-x` (2), or both (3): soft edge-fade mask.
     pub mask_scroll: u8,
+    /// `rotate-edge`: rotate this element smoothly toward the enclosing
+    /// edge-clamped anchor's continuous offscreen bearing angle.
+    pub edge_rotate: bool,
 }
 
 impl Record {
@@ -810,6 +821,7 @@ impl Default for Record {
             border_gradient: None,
             bg_clip_text: false,
             mask_scroll: 0,
+            edge_rotate: false,
             stagger: None,
             count: false,
             glide: None,

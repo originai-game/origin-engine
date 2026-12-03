@@ -22,16 +22,43 @@ pub(super) struct Count {
 /// ticks at this rate rather than once per drawn value.
 const TICK_GAP: f64 = 0.05;
 
-/// The one number in a text (`1,250`, `-3.5`, `x12`), how it is written,
-/// and where: what a `transition-count` text rolls.
+/// The one number in a text (`1,250`, `-3.5`, `x12`, `1.2K`, `$2.5M`), how it
+/// is written, and where: what a `transition-count` text rolls.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Number {
+    /// Unscaled numeric value (`1.2K` -> `1200.0`).
     value: f64,
-    /// Bytes before it and after it.
+    /// Bytes before the number (including `-`) and after it (including any
+    /// compact magnitude suffix `K`/`k`/`M`/`B`/`T`).
     at: [usize; 2],
     decimals: usize,
     /// The thousands separator it is grouped by, if any.
     group: Option<char>,
+    /// Compact magnitude suffix formatting (`Some(true)` uppercase `K/M/B/T`,
+    /// `Some(false)` lowercase `k` with `M/B/T`, `None` plain number).
+    compact: Option<bool>,
+    /// Decimal places to use while rolling in compact (`>= 1000`) notation.
+    compact_decimals: usize,
+}
+
+/// Parses a standalone compact magnitude suffix (`K`/`k`/`M`/`B`/`T`) at the
+/// start of `rest` when not followed by an ASCII letter (so `10ms`, `5km`,
+/// `100px` are never misinterpreted as magnitude multipliers).
+fn compact_suffix(rest: &str) -> Option<(f64, bool, usize)> {
+    let c = rest.chars().next()?;
+    let (scale, upper) = match c {
+        'K' => (1e3, true),
+        'k' => (1e3, false),
+        'M' => (1e6, true),
+        'B' => (1e9, true),
+        'T' => (1e12, true),
+        _ => return None,
+    };
+    let len = c.len_utf8();
+    if rest[len..].starts_with(|next: char| next.is_ascii_alphabetic()) {
+        return None;
+    }
+    Some((scale, upper, len))
 }
 
 impl Number {
@@ -69,24 +96,53 @@ impl Number {
                 break;
             }
         }
-        if text[end..].contains(|c: char| c.is_ascii_digit()) {
+        let (scale, compact, suffix_len) = match compact_suffix(&text[end..]) {
+            Some((s, upper, len)) => (s, Some(upper), len),
+            None => (1.0, None, 0),
+        };
+        let span_end = end + suffix_len;
+        if text[span_end..].contains(|c: char| c.is_ascii_digit()) {
             return None;
         }
-        let value: f64 = digits.parse().ok()?;
+        let raw: f64 = digits.parse().ok()?;
+        let value = raw * scale;
+        let dec = decimals.unwrap_or(0);
         Some(Number {
             value: if neg { -value } else { value },
-            at: [if neg { start - 1 } else { start }, end],
-            decimals: decimals.unwrap_or(0),
+            at: [if neg { start - 1 } else { start }, span_end],
+            decimals: if compact.is_some() { 0 } else { dec },
             group,
+            compact,
+            compact_decimals: if compact.is_some() { dec } else { 0 },
         })
     }
 
     /// `text`, the one this number was read from, with `v` in its place,
-    /// written as it is.
+    /// written as it is (stepping cleanly across compact K/M/B/T boundaries).
     fn show(&self, v: f64, text: &str) -> String {
-        let n = format!("{:.*}", self.decimals, v.abs());
+        let abs = v.abs();
+        let (scaled, dec, suffix) = if let Some(upper) = self.compact {
+            if abs >= 1e12 {
+                (abs / 1e12, self.compact_decimals, "T")
+            } else if abs >= 1e9 {
+                (abs / 1e9, self.compact_decimals, "B")
+            } else if abs >= 1e6 {
+                (abs / 1e6, self.compact_decimals, "M")
+            } else if abs >= 1e3 {
+                (
+                    abs / 1e3,
+                    self.compact_decimals,
+                    if upper { "K" } else { "k" },
+                )
+            } else {
+                (abs, self.decimals, "")
+            }
+        } else {
+            (abs, self.decimals, "")
+        };
+        let n = format!("{:.*}", dec, scaled);
         let (int, frac) = n.split_once('.').unwrap_or((&n, ""));
-        let mut out = String::with_capacity(text.len() + 4);
+        let mut out = String::with_capacity(text.len() + 6);
         out.push_str(&text[..self.at[0]]);
         if v < 0.0 && n.bytes().any(|d| d != b'0' && d != b'.') {
             out.push('-');
@@ -94,6 +150,7 @@ impl Number {
         for (k, d) in int.chars().enumerate() {
             if k > 0
                 && (int.len() - k).is_multiple_of(3)
+                && suffix.is_empty()
                 && let Some(g) = self.group
             {
                 out.push(g);
@@ -104,6 +161,7 @@ impl Number {
             out.push('.');
             out.push_str(frac);
         }
+        out.push_str(suffix);
         out.push_str(&text[self.at[1]..]);
         out
     }
@@ -127,12 +185,21 @@ impl Tree {
             && el.parent != NONE
             && self.els[el.parent as usize].record.count
             && !self.motion.reduced();
-        // A number written short (`0`) rolls written as the long one was;
-        // one whose words or unit change (`999` to `1.2K`) jumps.
+        // A number written short (`0`) rolls written as the long one was, and
+        // compact suffixes (`999` <-> `1.2K` <-> `1.5M`) roll continuously
+        // across unit boundaries while non-numeric words/units still jump.
         let old = Number::of(&el.text);
         let group = old.and_then(|n| n.group);
+        let old_compact = old.and_then(|n| n.compact);
+        let old_compact_dec = old.map_or(0, |n| n.compact_decimals);
         let to = Number::of(text).map(|n| Number {
             group: n.group.or(group),
+            compact: n.compact.or(old_compact),
+            compact_decimals: if n.compact.is_some() {
+                n.compact_decimals
+            } else {
+                old_compact_dec
+            },
             ..n
         });
         let same = match (old, to) {

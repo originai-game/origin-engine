@@ -71,6 +71,8 @@ pub(super) use cache::GROUP_STATES;
 
 impl Tree {
     fn apply_ops(&mut self, ops: &[UiOp]) -> Result<(), String> {
+        // Nodes whose `cue` or `cueKey` changed in this batch: `(el, cue_changed, key_changed)`.
+        let mut cue_candidates: Vec<(u32, bool, bool)> = Vec::new();
         for op in ops {
             match op {
                 // create
@@ -330,6 +332,22 @@ impl Tree {
                         }
                         "draggable" => self.input.per[e as usize].drag = value.trim().into(),
                         "dropTarget" => self.input.per[e as usize].drop = value.trim().into(),
+                        "dropAccept" => {
+                            self.input.per[e as usize].drop_accept = value.trim().into();
+                        }
+                        "edgeRotate" => {
+                            let v = value.trim();
+                            self.input.per[e as usize].edge_rotate = match v {
+                                "" | "false" | "null" => None,
+                                "true" => Some(0.0),
+                                s => s
+                                    .parse::<f32>()
+                                    .ok()
+                                    .filter(|n| n.is_finite())
+                                    .map(f32::to_radians),
+                            };
+                            self.paint = true;
+                        }
                         "pinned" => {
                             let on = !matches!(value, "" | "false" | "0" | "null");
                             let node = self.els[e as usize].node;
@@ -404,6 +422,30 @@ impl Tree {
                         // non-hover interactions and cues (`"none"` silences).
                         "haptic" => {
                             self.input.per[e as usize].haptic = value.into();
+                        }
+                        // `cue` + `cueKey`: prop-driven one-shot juice cue (`shake`,
+                        // `flash`, `recoil`, `beat`, `nudge`, `stamp`, `pop`).
+                        "cue" => {
+                            let v = value.trim();
+                            if *self.input.per[e as usize].motion_cue != *v {
+                                self.input.per[e as usize].motion_cue = v.into();
+                                if let Some(c) = cue_candidates.iter_mut().find(|c| c.0 == e) {
+                                    c.1 = true;
+                                } else {
+                                    cue_candidates.push((e, true, false));
+                                }
+                            }
+                        }
+                        "cueKey" => {
+                            let v = value.trim();
+                            if *self.input.per[e as usize].motion_cue_key != *v {
+                                self.input.per[e as usize].motion_cue_key = v.into();
+                                if let Some(c) = cue_candidates.iter_mut().find(|c| c.0 == e) {
+                                    c.2 = true;
+                                } else {
+                                    cue_candidates.push((e, false, true));
+                                }
+                            }
                         }
                         // `anchor` an entity's number or a world point
                         // `x,y,z` (empty: back in flow): the host places
@@ -997,6 +1039,25 @@ impl Tree {
                     self.strings.push(op.id.clone());
                 }
                 UiOp::Refresh(op) => self.refresh_components(op.begin),
+            }
+        }
+        for (e, cue_changed, _key_changed) in cue_candidates {
+            let el = &self.els[e as usize];
+            if el.dead {
+                continue;
+            }
+            let per = &self.input.per[e as usize];
+            if per.motion_cue.is_empty() {
+                continue;
+            }
+            let fire = if !per.motion_cue_key.is_empty() {
+                !matches!(&*per.motion_cue_key, "0" | "false")
+            } else {
+                cue_changed
+            };
+            if fire && let Some(lp) = crate::motion::Loop::cue(&per.motion_cue) {
+                self.motion.cue(el.node, lp, &el.record.skin);
+                self.paint = true;
             }
         }
         Ok(())

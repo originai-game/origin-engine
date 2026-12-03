@@ -1408,21 +1408,26 @@ impl PaintRenderer {
                 blend_raw.min(3)
             };
             self.used_blends[blend as usize] = true;
+            let has_wipe = q.kind == PaintKind::Solid as u32
+                || q.kind == PaintKind::Gradient as u32
+                || q.kind == PaintKind::Border as u32;
             let mut g = PaintGpu {
-                // A border's other sides' colour (an image sets its own).
-                uv: if q.kind == PaintKind::Border as u32 {
-                    q.uv
-                } else {
-                    [0.0; 4]
-                },
+                // Border secondary side colour, or solid/gradient surface-mark tint hint
+                // (images and rasters overwrite `uv` below).
+                uv: if has_wipe { q.uv } else { [0.0; 4] },
                 rect: q.rect,
                 clip: q.clip,
                 color: q.color,
                 r: q.radius,
                 p: q.p,
                 k: [q.kind, q.a, q.b, q.xf],
-                // The mask in w, which only an image's wipe (xyz) or raster's bg-clip-text (x) shares.
-                w: [0.0, 0.0, 0.0, q.mask as f32],
+                // Radial wipe (xyz) on solid/gradient/border/image quads, or bg-clip-text (x)
+                // on rasters; mask gradient index + 1 in w.
+                w: if has_wipe {
+                    [q.wipe[0], q.wipe[1], q.wipe[2], q.mask as f32]
+                } else {
+                    [0.0, 0.0, 0.0, q.mask as f32]
+                },
                 // Its colour matrix's five rows follow the gradients'; z carries hardware blend mode;
                 // w carries packed corner shape, corner mask, and surface shading flags.
                 f: [

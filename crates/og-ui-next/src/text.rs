@@ -143,11 +143,13 @@ fn cjk_metrics(
 }
 
 /// Calls `f` with `rich`'s spans and boxes as og-text takes them, mapping
-/// raw byte offsets into `shaped_text` byte offsets when `map` is non-empty.
+/// raw byte offsets into `shaped_text` byte offsets when `map` is non-empty,
+/// and scaling span metrics by `scale` (`1.0` at base size, `< 1.0` under `text-fit`).
 fn with_rich<R>(
     drawn: &str,
     rich: &Rich,
     map: &[(u32, u32)],
+    scale: f32,
     f: impl FnOnce(&[Span<'_>], &[Inline]) -> R,
 ) -> R {
     if rich.spans.is_empty() && rich.boxes.is_empty() {
@@ -167,18 +169,20 @@ fn with_rich<R>(
             let start = map_off(s.start);
             let end = map_off(s.end);
             let slice = drawn.get(start..end).unwrap_or("");
-            let (line_height, letter_spacing) = cjk_metrics(
-                s.run.size,
-                s.run.line,
-                s.run.tracking,
-                s.run.nowrap,
-                has_cjk(slice),
-            );
+            let size = s.run.size * scale;
+            let line = if s.run.line >= 0.0 {
+                s.run.line * scale
+            } else {
+                s.run.line
+            };
+            let tracking = s.run.tracking * scale;
+            let (line_height, letter_spacing) =
+                cjk_metrics(size, line, tracking, s.run.nowrap, has_cjk(slice));
             Span {
                 start,
                 end,
                 family: name.as_deref().unwrap_or(SANS),
-                size: s.run.size,
+                size,
                 weight: f32::from(s.run.weight),
                 italic: s.run.italic,
                 letter_spacing,
@@ -235,6 +239,10 @@ pub struct Leaf {
     /// `apply_transform` changed UTF-8 byte lengths (e.g. `ß` -> `SS`, `ﬁ` -> `FI`).
     raw_to_shaped: Vec<(u32, u32)>,
     run: Option<Run>,
+    /// Effective font size after `text-fit` auto-shrink (`0.0` = use `run.size`).
+    fitted_size: f32,
+    /// Ratio `fitted_size / run.size` currently shaped in `layout` (`1.0` = unshrunk).
+    fitted_scale: f32,
     /// The collection's and the writing's revisions it was shaped at.
     shaped: (u64, u64),
     layout: Text,
@@ -369,7 +377,11 @@ impl Leaf {
 
     /// The font size it was laid out at, CSS px.
     pub fn size(&self) -> f32 {
-        self.run.map_or(0.0, |r| r.size)
+        if self.fitted_size > 0.0 {
+            self.fitted_size
+        } else {
+            self.run.map_or(0.0, |r| r.size)
+        }
     }
 
     pub fn broken_words(&self) -> Vec<String> {
@@ -579,10 +591,22 @@ impl Texts {
     pub fn release(&mut self, id: Id) {
         if let Some(mut leaf) = self.leaves.get_mut(id as usize).and_then(Option::take) {
             leaf.run = None;
+            leaf.fitted_size = 0.0;
+            leaf.fitted_scale = 1.0;
             leaf.painted = None;
             leaf.rich = Rich::default();
             self.spare.push(leaf);
         }
+    }
+
+    /// The currently configured `[w, h]` of inline box `box_id` on leaf `id`, if present.
+    pub fn rich_box_size(&self, id: Id, box_id: u32) -> Option<[f32; 2]> {
+        let leaf = self.leaf(id)?;
+        leaf.rich
+            .boxes
+            .iter()
+            .find(|b| b.id == box_id)
+            .map(|b| [b.w, b.h])
     }
 
     /// Sets leaf `id`'s styled runs and inline boxes (none: one style):
@@ -627,6 +651,8 @@ impl Texts {
                 leaf.raw_to_shaped.clear();
             }
             leaf.run = Some(*run);
+            leaf.fitted_size = run.size;
+            leaf.fitted_scale = 1.0;
             leaf.shaped = at;
             let eff_run = effective_rich_run(run, &leaf.rich);
             let family = eff_run.family.map(|f| f.name());
@@ -647,7 +673,7 @@ impl Texts {
             );
             let layout = &mut leaf.layout;
             let map = &leaf.raw_to_shaped;
-            with_rich(drawn, &leaf.rich, map, |spans, boxes| {
+            with_rich(drawn, &leaf.rich, map, 1.0, |spans, boxes| {
                 layout.shape(fonts, drawn, &Style { spans, boxes, ..s })
             });
             leaf.broken = None;
@@ -658,7 +684,8 @@ impl Texts {
     }
 
     /// Breaks leaf `id`'s lines at `avail` (with the ellipsis or not)
-    /// unless they are.
+    /// unless they are. When `run.fit_min > 0.0`, binary-searches down to
+    /// `run.fit_min` so overflowing badges, buttons, and titles shrink to fit.
     fn broken(
         &mut self,
         fonts: &mut Collection,
@@ -675,34 +702,140 @@ impl Texts {
         if leaf.broken != Some(key) {
             let eff_run = effective_rich_run(run, &leaf.rich);
             let family = eff_run.family.map(|f| f.name());
+            let fam_str = family.as_deref().unwrap_or(SANS);
             features_of(eff_run.variant, &mut self.features);
             let drawn: &str = if leaf.shaped_text.is_empty() {
                 &leaf.text
             } else {
                 &leaf.shaped_text
             };
-            let s = style(
-                &eff_run,
-                family.as_deref().unwrap_or(SANS),
-                &self.features,
-                direction,
-                writing,
-                ellipsis,
-                has_cjk(drawn),
-            );
-            let width = match avail {
-                Avail::Max => None,
-                Avail::Min => Some(leaf.layout.content_widths().0),
-                // A box is its text's measured width through layout's sums,
-                // which may lose a little: the text given that width back
-                // keeps its lines, as a flex line keeps its items.
-                Avail::Width(w) => Some(w + taffy::LAYOUT_SLACK),
-            };
-            let layout = &mut leaf.layout;
+            let is_cjk = has_cjk(drawn);
             let map = &leaf.raw_to_shaped;
-            with_rich(drawn, &leaf.rich, map, |spans, boxes| {
-                layout.break_at(fonts, drawn, &Style { spans, boxes, ..s }, width)
-            });
+            let rich = &leaf.rich;
+            let layout = &mut leaf.layout;
+            let features = &self.features;
+            let scaled_run = |ratio: f32| Run {
+                size: eff_run.size * ratio,
+                tracking: eff_run.tracking * ratio,
+                line: if eff_run.line >= 0.0 {
+                    eff_run.line * ratio
+                } else {
+                    eff_run.line
+                },
+                ..eff_run
+            };
+            // Restore unshrunk shaping if a prior break had shrunk this leaf.
+            if (leaf.fitted_scale - 1.0).abs() > 1e-4 {
+                let s0 = style(
+                    &eff_run, fam_str, features, direction, writing, false, is_cjk,
+                );
+                with_rich(drawn, rich, map, 1.0, |spans, boxes| {
+                    layout.shape(fonts, drawn, &Style { spans, boxes, ..s0 })
+                });
+                leaf.fitted_scale = 1.0;
+                leaf.fitted_size = run.size;
+                leaf.decorations = None;
+            }
+            let can_fit = run.fit_min > 0.0
+                && run.fit_min + 0.05 < run.size
+                && !run.vertical
+                && !drawn.is_empty();
+            if can_fit && matches!(avail, Avail::Min) {
+                let ratio = (run.fit_min / run.size).clamp(0.05, 1.0);
+                let sr = scaled_run(ratio);
+                let s = style(&sr, fam_str, features, direction, writing, false, is_cjk);
+                with_rich(drawn, rich, map, ratio, |spans, boxes| {
+                    let st = Style { spans, boxes, ..s };
+                    layout.shape(fonts, drawn, &st);
+                    let min_w = layout.content_widths().0;
+                    layout.break_at(fonts, drawn, &st, Some(min_w));
+                });
+                leaf.fitted_scale = ratio;
+                leaf.fitted_size = run.fit_min;
+                leaf.decorations = None;
+            } else if can_fit
+                && let Avail::Width(w) = avail
+                && w > 0.0
+            {
+                let target_w = w + taffy::LAYOUT_SLACK;
+                let mut probe_fits = |layout: &mut Text, ratio: f32| -> bool {
+                    let sr = scaled_run(ratio);
+                    let probe_run = Run { clamp: 0, ..sr };
+                    let s = style(
+                        &probe_run, fam_str, features, direction, writing, false, is_cjk,
+                    );
+                    with_rich(drawn, rich, map, ratio, |spans, boxes| {
+                        let st = Style { spans, boxes, ..s };
+                        if (ratio - 1.0).abs() > 1e-4 {
+                            layout.shape(fonts, drawn, &st);
+                        }
+                        layout.break_at(fonts, drawn, &st, Some(target_w));
+                    });
+                    if layout.width() > target_w {
+                        return false;
+                    }
+                    if eff_run.clamp > 0 {
+                        let mut lines = 0u16;
+                        layout.lines(|_, _| lines = lines.saturating_add(1));
+                        lines <= eff_run.clamp
+                    } else {
+                        true
+                    }
+                };
+                if probe_fits(layout, 1.0) {
+                    // Base size already fits; apply caller's clamp/ellipsis settings cleanly.
+                    if ellipsis || eff_run.clamp > 0 {
+                        let s = style(
+                            &eff_run, fam_str, features, direction, writing, ellipsis, is_cjk,
+                        );
+                        with_rich(drawn, rich, map, 1.0, |spans, boxes| {
+                            layout.break_at(
+                                fonts,
+                                drawn,
+                                &Style { spans, boxes, ..s },
+                                Some(target_w),
+                            )
+                        });
+                    }
+                } else {
+                    let mut lo = run.fit_min.max(1.0);
+                    let mut hi = run.size;
+                    for _ in 0..7 {
+                        let mid = 0.5 * (lo + hi);
+                        if probe_fits(layout, mid / run.size) {
+                            lo = mid;
+                        } else {
+                            hi = mid;
+                        }
+                    }
+                    let ratio = (lo / run.size).clamp(0.05, 1.0);
+                    let sr = scaled_run(ratio);
+                    let s = style(&sr, fam_str, features, direction, writing, ellipsis, is_cjk);
+                    with_rich(drawn, rich, map, ratio, |spans, boxes| {
+                        let st = Style { spans, boxes, ..s };
+                        layout.shape(fonts, drawn, &st);
+                        layout.break_at(fonts, drawn, &st, Some(target_w));
+                    });
+                    leaf.fitted_scale = ratio;
+                    leaf.fitted_size = lo;
+                    leaf.decorations = None;
+                }
+            } else {
+                let s = style(
+                    &eff_run, fam_str, features, direction, writing, ellipsis, is_cjk,
+                );
+                let width = match avail {
+                    Avail::Max => None,
+                    Avail::Min => Some(layout.content_widths().0),
+                    // A box is its text's measured width through layout's sums,
+                    // which may lose a little: the text given that width back
+                    // keeps its lines, as a flex line keeps its items.
+                    Avail::Width(w) => Some(w + taffy::LAYOUT_SLACK),
+                };
+                with_rich(drawn, rich, map, 1.0, |spans, boxes| {
+                    layout.break_at(fonts, drawn, &Style { spans, boxes, ..s }, width)
+                });
+            }
             leaf.broken = Some(key);
             leaf.painted = None;
         }
@@ -792,9 +925,12 @@ impl Texts {
         else {
             return Decorations::default();
         };
-        let Some(run) = leaf.run else {
+        let Some(mut run) = leaf.run else {
             return Decorations::default();
         };
+        if leaf.fitted_size > 0.0 {
+            run.size = leaf.fitted_size;
+        }
         *leaf.decorations.get_or_insert_with(|| {
             let family = run.family.map(|f| f.name());
             let s = style(

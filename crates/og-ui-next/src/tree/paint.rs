@@ -181,7 +181,9 @@ impl Tree {
 
     /// Element `e`'s own transform in skin `s` as it draws: a `knob` node
     /// rides its on-screen control's knob, a scroll bar's thumb its
-    /// scroller's offset, and an anchored node scales with its distance.
+    /// scroller's offset, an anchored node scales with its distance, and an
+    /// `edgeRotate` / `rotate-edge` node turns continuously toward its
+    /// offscreen anchor target.
     fn own_transform(&self, e: u32, s: &crate::record::Skin) -> crate::record::Transform {
         let [kx, ky] = self.knob_of(e);
         let [hx, hy] = self.thumb_shift(e);
@@ -190,6 +192,16 @@ impl Tree {
         if let Some(a) = self.els[e as usize].anchored() {
             let ds = a.dist_scale();
             t.scale = [t.scale[0] * ds, t.scale[1] * ds];
+        }
+        let edge_offset = self
+            .input
+            .per(e)
+            .and_then(|p| p.edge_rotate)
+            .or_else(|| self.els[e as usize].record.edge_rotate.then_some(0.0));
+        if let Some(offset) = edge_offset
+            && let Some(angle) = self.anchor_edge_angle(e)
+        {
+            t.rotate += angle + offset;
         }
         t
     }
@@ -464,10 +476,12 @@ impl Tree {
                 text_stroke,
                 ..
             } = shown;
-            // An icon or an image in a paragraph is drawn where its line
-            // put it, and not where a cut line dropped it.
+            // An icon, image, or inline `<View>` box in a paragraph is drawn
+            // where its line put it, and not where a cut line dropped it.
             let at = match el.kind {
-                Kind::Icon | Kind::Image if el.inline != NONE => Some(self.inline_box(e as u32)),
+                Kind::Icon | Kind::Image | Kind::Box if el.inline != NONE => {
+                    Some(self.inline_box(e as u32))
+                }
                 Kind::Text if el.inline != NONE && !el.ruby.is_empty() => {
                     Some(self.ruby_at(e as u32))
                 }
@@ -1221,6 +1235,44 @@ impl Tree {
                     )
                 })
             });
+            // Radial wipe shared across solid fills, gradients, borders (arc gauges), and images.
+            let wipe = [
+                if im.wipe < 1.0 { 1.0 - im.wipe } else { 0.0 },
+                im.wipe_start,
+                f32::from(u8::from(im.wipe_ccw)),
+                0.0,
+            ];
+            // Theme-aware tint for procedural surface marks (`surface-filigree`,
+            // `surface-brackets`, `surface-ticks`), derived from the box's border colour
+            // or border gradient when present.
+            let mark_tint = if surface & og_draw::paint::SURFACE_MARKS != 0 {
+                if let Some(bg) = &r.border_gradient {
+                    let mut sum = [0.0f32; 4];
+                    let mut n = 0.0f32;
+                    for (_, col) in bg.stops_in(own_ink) {
+                        if col[3] > 0.0 {
+                            sum[0] += col[0];
+                            sum[1] += col[1];
+                            sum[2] += col[2];
+                            sum[3] += col[3];
+                            n += 1.0;
+                        }
+                    }
+                    if n > 0.0 {
+                        sum.map(|v| v / n)
+                    } else {
+                        [0.0; 4]
+                    }
+                } else if border_color[3] > 0.0 {
+                    border_color
+                } else if border_side[3] > 0.0 {
+                    border_side
+                } else {
+                    [0.0; 4]
+                }
+            } else {
+                [0.0; 4]
+            };
             // A fill-tinted image takes the fill's colour in its place.
             let fill_tints = image.is_some() && im.tint == crate::record::Tint::Fill;
             if let Some(([hx, hy, hw, hh], hr)) = hole.filter(|_| fill_color[3] > 0.0) {
@@ -1250,6 +1302,8 @@ impl Tree {
                 });
             } else if own_text_grad.is_none() && fill_color[3] > 0.0 && !fill_tints {
                 p.quads.push(PaintQuad {
+                    uv: if has_bg_grad { [0.0; 4] } else { mark_tint },
+                    wipe,
                     blend: if has_bg_grad {
                         corner_only
                     } else {
@@ -1273,6 +1327,8 @@ impl Tree {
                     let gi = p.shaped_gradient(paint_gradient(g, rect), g.stops_in(own_ink));
                     let is_top = s.gradient.is_none() && idx == 0;
                     p.quads.push(PaintQuad {
+                        uv: if is_top { mark_tint } else { [0.0; 4] },
+                        wipe,
                         blend: if is_top { corner_surf } else { corner_only },
                         ..quad(
                             PaintKind::Gradient,
@@ -1289,6 +1345,8 @@ impl Tree {
                 if let Some(g) = &s.gradient {
                     let gi = p.shaped_gradient(paint_gradient(g, rect), g.stops_in(own_ink));
                     p.quads.push(PaintQuad {
+                        uv: mark_tint,
+                        wipe,
                         blend: corner_surf,
                         ..quad(
                             PaintKind::Gradient,
@@ -1329,7 +1387,6 @@ impl Tree {
                     } else {
                         0
                     };
-                let cut = if im.wipe < 1.0 { 1.0 - im.wipe } else { 0.0 };
                 // `object-*`: the source at its size in the box, placed
                 // and cropped to it.
                 let (img_rect, uv) = match r.object {
@@ -1353,7 +1410,7 @@ impl Tree {
                 };
                 p.quads.push(PaintQuad {
                     uv,
-                    wipe: [cut, im.wipe_start, f32::from(u8::from(im.wipe_ccw)), 0.0],
+                    wipe,
                     mask: 0,
                     filter: 0,
                     round: img_round,
@@ -1408,6 +1465,7 @@ impl Tree {
                 if let Some(bg) = &r.border_gradient {
                     let gi = p.shaped_gradient(paint_gradient(bg, rect), bg.stops_in(own_ink));
                     p.quads.push(PaintQuad {
+                        wipe,
                         blend: corner_only,
                         ..quad(
                             PaintKind::Border,
@@ -1453,6 +1511,7 @@ impl Tree {
                                 });
                             }
                             p.quads.push(PaintQuad {
+                                wipe,
                                 blend: corner_only,
                                 ..quad(
                                     PaintKind::Border,
@@ -1473,6 +1532,7 @@ impl Tree {
                             };
                             p.quads.push(PaintQuad {
                                 uv: border_side,
+                                wipe,
                                 blend: corner_only,
                                 ..quad(
                                     PaintKind::Border,
@@ -1489,6 +1549,7 @@ impl Tree {
                     }
                 } else if border_color[3] > 0.0 {
                     p.quads.push(PaintQuad {
+                        wipe,
                         blend: corner_only,
                         ..quad(
                             PaintKind::Border,

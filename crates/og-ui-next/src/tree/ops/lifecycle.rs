@@ -30,15 +30,12 @@ impl Tree {
         }
     }
 
-    /// `e`'s ancestors, nearest first, four at most (`NONE` past the root).
-    fn ancestors(&self, e: u32) -> [u32; 4] {
-        let mut out = [NONE; 4];
+    /// `e`'s full ancestor chain, nearest first (stopping at root `NONE`).
+    fn ancestors(&self, e: u32) -> Vec<u32> {
+        let mut out = Vec::new();
         let mut a = self.els[e as usize].parent;
-        for o in &mut out {
-            if a == NONE {
-                break;
-            }
-            *o = a;
+        while a != NONE {
+            out.push(a);
             a = self.els[a as usize].parent;
         }
         out
@@ -68,10 +65,11 @@ impl Tree {
     }
 
     /// A `glide-<name>` element `child` went on screen: it slides from
-    /// the nearest element of its name, by their common ancestor, that
+    /// the nearest element of its name, by their common ancestor (falling
+    /// back across panels and portals via the shared surface root), that
     /// shows (the selection it replaces, removed after it) or left it in
     /// the last half second (removed before it), as Framer Motion's
-    /// `layoutId` does. Nothing near: it enters as it is.
+    /// `layoutId` does.
     pub(super) fn glide_from(&mut self, child: u32) {
         let name = self.els[child as usize]
             .record
@@ -79,13 +77,17 @@ impl Tree {
             .clone()
             .expect("a glide");
         let mine = self.ancestors(child);
-        let near = |anc: &[u32; 4]| mine.iter().position(|&a| a != NONE && anc.contains(&a));
+        // Nearest shared element ancestor wins; cross-panel / cross-portal
+        // elements share the surface root at rank `usize::MAX`.
+        let near = |anc: &[u32]| {
+            mine.iter()
+                .position(|&a| anc.contains(&a))
+                .unwrap_or(usize::MAX)
+        };
         let mut best: Option<(usize, [f32; 4])> = None;
-        let mut take = |level: Option<usize>, rect: [f32; 4]| {
-            if let Some(l) = level
-                && best.is_none_or(|b| l < b.0)
-            {
-                best = Some((l, rect));
+        let mut take = |level: usize, rect: [f32; 4]| {
+            if best.is_none_or(|b| level < b.0) {
+                best = Some((level, rect));
             }
         };
         for d in 0..self.els.len() as u32 {

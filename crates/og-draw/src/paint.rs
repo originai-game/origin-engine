@@ -206,10 +206,12 @@ pub struct PaintQuad {
     pub b: u32,
     /// Its transform, of [`Paint::transforms`]; 0 none.
     pub xf: u32,
-    /// An image's texture region, u0 v0 u1 v1.
+    /// An image's texture region (u0 v0 u1 v1), a border's secondary side
+    /// colour, or a solid/gradient quad's surface-mark tint hint (linear RGBA).
     pub uv: [f32; 4],
-    /// An image's radial wipe: the fraction hidden (0 none), the angle it
-    /// starts at (radians, 0 up, clockwise), 1 to sweep counter-clockwise.
+    /// Radial wipe for solid, gradient, border, and image quads: the fraction
+    /// hidden (0 none), the angle it starts at (radians, 0 up, clockwise), and
+    /// 1 to sweep counter-clockwise; or a raster glyph's `bg-clip-text` index.
     pub wipe: [f32; 4],
     /// The mask over it (`mask-[<gradient>]` on it or an ancestor): gradient
     /// `mask - 1` of [`Paint::gradients`], whose alpha over its

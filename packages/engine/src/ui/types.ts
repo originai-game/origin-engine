@@ -104,6 +104,8 @@ export interface HostProps {
   draggable?: string | undefined;
   /** Makes it a drop target with this id: a carried node let go over it, or put down while it has the focus, drops here. While a node is carried by the keys, targets are focus stops. */
   dropTarget?: string | undefined;
+  /** Space-separated `draggable` data tokens or prefixes this `dropTarget` accepts (e.g. `"weapon armor"`, `"card:"`, `"item:*"`). Empty accepts any draggable. */
+  dropAccept?: string | undefined;
   /** It was picked up: `key` its `draggable` data, `value` its box. */
   onDragStart?: Handler;
   /** It moved while carried: `key` its data, `value` the `dropTarget` under it (or focused), "" over none. */
@@ -179,6 +181,10 @@ export interface HostProps {
   exitSound?: "open" | "close" | "error" | "reward" | "toggle" | "tab" | "levelup" | "purchase" | "countdown" | "tick" | "step" | "swipe" | "notify" | "unlock" | undefined;
   /** Haptic preset played when this node fires a non-hover interaction or sound cue (`"none"` silences the pack/default haptic). */
   haptic?: "tick" | "tap" | "thud" | "double" | "buzz" | "success" | "warning" | "error" | "none" | undefined;
+  /** One-shot motion cue played over the node's resting style (`"shake"`, `"flash"`, `"recoil"`, `"beat"`, `"nudge"`, `"stamp"`, `"pop"`). Fires when `cueKey` changes (or when `cue` is set without `cueKey`). */
+  cue?: "shake" | "flash" | "recoil" | "beat" | "nudge" | "stamp" | "pop" | string | undefined;
+  /** Event key / counter that re-triggers `cue` whenever it changes (`0`, `false`, or empty stays silent so initial zero counters do not fire on mount). */
+  cueKey?: number | string | undefined;
   /** docs/ui.md §2.1. */
   role?: string | undefined;
   label?: string | undefined;
@@ -204,9 +210,10 @@ export interface HostProps {
   valueNow?: number | undefined;
   valueText?: string | undefined;
   /**
-   * The radial wipe of the box's image (an `Image`'s `src`, or a pack's
-   * `nine-<name>` class): the share shown, 0 to 1 (1 whole), bound per tick;
-   * from `wipeStart` radians (0 up), clockwise unless `wipeCcw`.
+   * Analytic antialiased radial wipe of the box's fill, gradient, border
+   * (arc gauge), or image (`Image`'s `src` or a pack's `nine-<name>`): the
+   * share shown, 0 to 1 (1 whole), bound per tick; from `wipeStart` radians
+   * (0 up), clockwise unless `wipeCcw`.
    */
   wipe?: number | undefined;
   wipeStart?: number | undefined;
@@ -256,6 +263,8 @@ export interface HostProps {
    */
   clamp?: "none" | "edge" | undefined;
   clampMargin?: number | undefined;
+  /** Rotates this element (or an arrow child inside an edge-clamped anchor) smoothly toward the offscreen target's continuous bearing angle (`0°` = up, clockwise). Pass `true` for an upward-pointing icon, or a degree offset (e.g. `-90` for a right-pointing icon). */
+  edgeRotate?: boolean | number | undefined;
   /** World distance (in world units) at which the anchored element draws at 1× scale; 0 disables distance scaling. */
   scaleAt?: number | undefined;
   /** Lower clamp for distance scaling when `scaleAt > 0` (default 0.5). */

@@ -176,6 +176,9 @@ pub(crate) struct Anchor {
     /// Pinned to the surface's edge: its side (0 top, 1 right, 2 bottom,
     /// 3 left).
     pub(crate) edge: Option<u8>,
+    /// Continuous bearing angle (radians, 0 up, clockwise) from the clamped
+    /// anchor's center toward its offscreen target; `None` while on-screen.
+    pub(crate) edge_angle: Option<f32>,
     /// Resolved physical side after `autoFlip` for `Node` popups (0 top, 1 right, 2 bottom, 3 left).
     pub(crate) side: Option<u8>,
     /// Behind geometry at the last tick.
@@ -220,6 +223,7 @@ impl Anchor {
             lod: [0.0; 2],
             seen: None,
             edge: None,
+            edge_angle: None,
             side: None,
             occluded: false,
             at: [0.0; 2],
@@ -829,7 +833,8 @@ impl Tree {
                 }
             }
             // An obstacle may push a clamped label past its target. Its
-            // arrow follows the final placement, not the pre-avoidance edge.
+            // arrow follows the final placement, not the pre-avoidance edge,
+            // both for discrete `data-edge-*` states and continuous `edge_angle`.
             let a = self.els[e as usize]
                 .anchor
                 .as_deref_mut()
@@ -846,17 +851,42 @@ impl Tree {
                 } else {
                     0
                 };
+                let angle = if dx != 0.0 || dy != 0.0 {
+                    og_core::math::atan2(dx, -dy)
+                } else {
+                    0.0
+                };
+                let angle_changed = a.edge_angle.is_none_or(|prev| (prev - angle).abs() > 1e-4);
                 a.edge = Some(edge);
+                a.edge_angle = Some(angle);
+                if angle_changed {
+                    self.paint = true;
+                }
                 for (side, name) in ["edge-top", "edge-right", "edge-bottom", "edge-left"]
                     .into_iter()
                     .enumerate()
                 {
                     self.mark(e, name, side == edge as usize);
                 }
+            } else if a.edge_angle.take().is_some() {
+                self.paint = true;
             }
         }
         self.anchor_order = order;
         self.anchor_placed = placed;
+    }
+
+    /// Continuous offscreen bearing angle (radians, 0 up, clockwise) of `e` or
+    /// its nearest edge-clamped anchored ancestor; `None` while on-screen.
+    pub(super) fn anchor_edge_angle(&self, mut e: u32) -> Option<f32> {
+        while e != NONE {
+            let el = &self.els[e as usize];
+            if let Some(a) = el.anchored() {
+                return a.edge_angle;
+            }
+            e = el.parent;
+        }
+        None
     }
 
     /// The anchored nodes' world targets, for the host to ask which

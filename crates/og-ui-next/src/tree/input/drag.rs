@@ -17,7 +17,46 @@ pub(super) struct Drag {
 /// How far a mouse press moves before it drags (a finger's is the pan's).
 const DRAG_SLOP: f32 = 4.0;
 
+/// Whether a `dropAccept` pattern list matches `draggable` payload `data`.
+/// Empty `accept` matches everything. Tokens (space or comma separated) match
+/// exact strings, `"*"`, wildcard prefixes (`"item:*"`), colon prefixes
+/// (`"card:"`), or tag prefixes followed by `:` or `/` (`"weapon"` matches
+/// `"weapon"` and `"weapon:axe"`, not `"weaponry"`).
+fn accepts_drag(accept: &str, data: &str) -> bool {
+    if accept.is_empty() {
+        return true;
+    }
+    accept
+        .split(|c: char| c.is_ascii_whitespace() || c == ',')
+        .filter(|pat| !pat.is_empty())
+        .any(|pat| {
+            pat == "*"
+                || pat == data
+                || pat
+                    .strip_suffix('*')
+                    .is_some_and(|prefix| data.starts_with(prefix))
+                || (pat.ends_with(':') && data.starts_with(pat))
+                || data
+                    .strip_prefix(pat)
+                    .is_some_and(|rest| rest.starts_with(':') || rest.starts_with('/'))
+        })
+}
+
 impl Tree {
+    /// Whether drop target `target` accepts drag source `src` under its `dropAccept` filter.
+    pub(in crate::tree) fn accepts_drop(&self, target: u32, src: u32) -> bool {
+        let Some(tp) = self.input.per(target) else {
+            return false;
+        };
+        if tp.drop_accept.is_empty() {
+            return true;
+        }
+        let Some(sp) = self.input.per(src) else {
+            return false;
+        };
+        accepts_drag(&tp.drop_accept, &sp.drag)
+    }
+
     /// The `draggable` node `e` is in, itself first (NONE: none).
     pub(super) fn drag_up(&self, mut e: u32) -> u32 {
         while e != NONE {
@@ -29,10 +68,15 @@ impl Tree {
         NONE
     }
 
-    /// The `dropTarget` node `e` is in, itself first (NONE: none).
+    /// The `dropTarget` node `e` is in that accepts the active drag (if any),
+    /// itself first (NONE: none).
     pub(super) fn drop_up(&self, mut e: u32) -> u32 {
+        let active_src = self.input.drag.map(|d| d.src);
         while e != NONE {
-            if self.input.per(e).is_some_and(|p| !p.drop.is_empty()) && !self.disabled(e) {
+            if self.input.per(e).is_some_and(|p| !p.drop.is_empty())
+                && !self.disabled(e)
+                && active_src.is_none_or(|src| self.accepts_drop(e, src))
+            {
                 return e;
             }
             e = self.els[e as usize].parent;

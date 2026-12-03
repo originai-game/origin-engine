@@ -105,6 +105,9 @@ pub struct Run {
     /// `writing-mode: vertical-rl`: its lines are columns, right to left,
     /// its glyphs upright.
     pub vertical: bool,
+    /// `text-fit`: minimum font size (CSS px) for shrink-to-fit binary search;
+    /// `0.0` disables auto-shrinking.
+    pub fit_min: f32,
 }
 
 impl Run {
@@ -127,13 +130,14 @@ impl Run {
             transform: 0,
             field: false,
             vertical: false,
+            fit_min: 0.0,
         }
     }
 
     /// Hashes everything a layout is made from.
     fn hash(&self, h: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
-        [self.size, self.tracking, self.line]
+        [self.size, self.tracking, self.line, self.fit_min]
             .map(f32::to_bits)
             .hash(h);
         (self.weight, self.nowrap, self.family, self.italic).hash(h);

@@ -494,16 +494,22 @@ fn apply_surface(
     }
   }
   if ((flags & 4u) != 0u) {
-    // Corner-hugging 3D tactile button lip: shifted SDF shelf hugs rounded & squircle curves.
-    let lip_h = clamp(half.y * 0.18, 2.5, 4.5);
+    // Corner-hugging 3D tactile button lip: bold lower shelf + crisp upper plastic gloss band.
+    let lip_h = clamp(half.y * 0.24, 3.0, 6.0);
     let d_bot = sd_shaped_box(local + vec2<f32>(0.0, lip_h), half, r, corner_byte);
-    let bottom_lip = smoothstep(-0.75, 0.75, d_bot) * smoothstep(-half.y * 0.2, half.y * 0.35, local.y);
-    let glint_h = clamp(half.y * 0.10, 1.5, 2.8);
+    let bottom_lip = smoothstep(-0.55, 0.55, d_bot) * smoothstep(-half.y * 0.15, half.y * 0.35, local.y);
+    let glint_h = clamp(half.y * 0.12, 1.8, 3.2);
     let d_top = sd_shaped_box(local - vec2<f32>(0.0, glint_h), half, r, corner_byte);
-    let top_glint = smoothstep(-0.6, 0.85, d_top) * smoothstep(half.y * 0.2, -half.y * 0.35, local.y);
-    let lip_shade = 0.28 * bottom_lip;
-    c = c * (1.0 - lip_shade) + (c * c) * (0.12 * lip_shade);
-    c = mix(c, vec3<f32>(1.0), 0.26 * top_glint);
+    let top_glint = smoothstep(-0.5, 0.75, d_top) * smoothstep(half.y * 0.15, -half.y * 0.35, local.y);
+    // Curved upper specular gloss band across the top ~36% of the face, inset from the rim.
+    let yn = local.y / max(half.y, 1.0);
+    let gloss_y = smoothstep(-0.18, -0.32, yn) * smoothstep(-0.98, -0.78, yn);
+    let gloss_inset = smoothstep(-0.8, -2.2, d);
+    let gloss_strength = mix(0.16, 0.07, smoothstep(0.55, 0.90, luma));
+    let lip_shade = 0.36 * bottom_lip;
+    c = c * (1.0 - lip_shade) + (c * c) * (0.18 * lip_shade);
+    c = mix(c, vec3<f32>(1.0), gloss_strength * gloss_y * gloss_inset);
+    c = mix(c, vec3<f32>(1.0), 0.34 * top_glint);
   }
   if ((flags & 8u) != 0u) {
     // Subtle organic 2-octave film/paper micro-grain.
@@ -525,14 +531,17 @@ fn apply_surface(
     c += vec3<f32>(streak + sheen);
   }
   if ((flags & 32u) != 0u) {
-    // Multi-octave domain-warped organic woodgrain.
-    let warp1 = sin(local.x * 0.018 + sin(local.y * 0.085) * 1.35) * 2.4;
-    let warp2 = sin(local.x * 0.052 - local.y * 0.031) * 0.85;
+    // Multi-octave domain-warped organic woodgrain with subtle warm pore veins.
+    let warp1 = sin(local.x * 0.017 + sin(local.y * 0.082) * 1.45) * 2.8;
+    let warp2 = sin(local.x * 0.049 - local.y * 0.029) * 1.05;
     let yw = local.y + warp1 + warp2;
-    let rings = sin(yw * 0.38) * 0.5 + 0.5;
-    let fine = sin(yw * 1.65 + local.x * 0.035) * 0.5 + 0.5;
-    let fiber = rings * 0.68 + fine * 0.32;
-    c *= 0.955 + 0.08 * fiber;
+    let rings = sin(yw * 0.36) * 0.5 + 0.5;
+    let fine = sin(yw * 1.55 + local.x * 0.032) * 0.5 + 0.5;
+    let pore = pow(sin(yw * 3.1 + local.x * 0.075) * 0.5 + 0.5, 4.0);
+    let fiber = rings * 0.62 + fine * 0.28 + pore * 0.10;
+    let grain_mod = 0.92 + 0.135 * fiber;
+    // Slightly warm the darker grain troughs while preserving overall fill luminance.
+    c *= vec3<f32>(grain_mod, mix(grain_mod, grain_mod * 0.985, 1.0 - fiber), mix(grain_mod, grain_mod * 0.955, 1.0 - fiber));
   }
   if ((flags & 64u) != 0u) {
     // DPR-independent crisp horizontal CRT scanlines (2 CSS px pitch, zero Retina moiré).
@@ -621,10 +630,45 @@ fn surface_marks(local: vec2<f32>, half: vec2<f32>, d: f32, scale: f32, flags: u
   return vec2<f32>(cov, lift);
 }
 
-// The marks' ink: a bright tint of a dark fill, a deep shade of a light one.
-fn mark_ink(base_srgb: vec3<f32>) -> vec3<f32> {
+// The marks' ink: tinted by the quad's border/accent hint (`hint.a > 0`) when
+// present and adjusted for contrast against `base_srgb`; otherwise a warm
+// highlight on dark fills or a deep shade on light ones.
+fn mark_ink(base_srgb: vec3<f32>, hint: vec4<f32>) -> vec3<f32> {
   let luma = dot(base_srgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-  return select(base_srgb * 0.22, mix(base_srgb, vec3<f32>(1.0), 0.86), luma < 0.52);
+  if (hint.a > 0.0) {
+    let tint = srgb_encode(hint.rgb);
+    let tluma = dot(tint, vec3<f32>(0.2126, 0.7152, 0.0722));
+    if (luma < 0.52) {
+      let lifted = mix(tint, min(tint * 1.42 + vec3<f32>(0.16), vec3<f32>(1.0)), smoothstep(0.56, 0.16, tluma));
+      return mix(lifted, vec3<f32>(1.0), 0.10);
+    } else {
+      return mix(tint, tint * 0.42, smoothstep(0.38, 0.78, tluma));
+    }
+  }
+  let warm_hi = mix(base_srgb, vec3<f32>(0.98, 0.95, 0.88), 0.72);
+  return select(base_srgb * 0.24, warm_hi, luma < 0.52);
+}
+
+// Analytic screen-space antialiased radial wedge coverage: `w.x` is the hidden
+// fraction (0 none, 1 fully hidden), `w.y` start angle in radians (0 up,
+// clockwise), `w.z > 0.5` sweeps counter-clockwise.
+fn radial_wipe(local: vec2<f32>, w: vec4<f32>, scale: f32) -> f32 {
+  if (w.x <= 0.0) {
+    return 1.0;
+  }
+  let shown = clamp(1.0 - w.x, 0.0, 1.0);
+  if (shown <= 0.0) {
+    return 0.0;
+  }
+  let turn = 6.2831853;
+  var t = (atan2(local.x, -local.y) - w.y) / turn;
+  t = select(t, -t, w.z > 0.5);
+  t = fract(t);
+  let inside = t <= shown;
+  let ang_sd = select(max(shown - t, t - 1.0), min(t, shown - t), inside);
+  let r_px = length(local) * scale;
+  let cov = clamp(ang_sd * turn * r_px + 0.5, 0.0, 1.0);
+  return mix(shown, cov, clamp(r_px, 0.0, 1.0));
 }
 
 // One axis of a nine-slice.
@@ -711,10 +755,10 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         }
         if ((surface_flags & 0xe00u) != 0u) {
           let m = surface_marks(in.local, half, d, scale, surface_flags);
-          rgb = mix(rgb, mark_ink(rgb), m.x);
+          rgb = mix(rgb, mark_ink(rgb, q.uv), m.x);
           a += (1.0 - a) * m.y * clamp(a * 2.5, 0.0, 1.0);
         }
-        a *= edge(d, scale);
+        a *= edge(d, scale) * radial_wipe(in.local, q.w, scale);
       }
       case 9u: {
         let size = vec2<f32>(textureDimensions(page));
@@ -793,7 +837,7 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
           inner = edge(sd_shaped_box(b_local - ic, ihalf, ir, corner_byte), scale);
         }
         let outer = edge(sd_shaped_box(b_local, b_half, q.r, corner_byte), scale);
-        let ring = clamp(outer - inner, 0.0, 1.0);
+        let ring = clamp(outer - inner, 0.0, 1.0) * radial_wipe(b_local, q.w, scale);
         if ((q.k.z & 32u) != 0u) {
           // Gradient border (`BORDER_GRADIENT`).
           let g = gradient_at(q.k.y, b_local, b_half);
@@ -877,15 +921,7 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         if (!fill && x.y > 0.5 && y.y > 0.5) {
           a = 0.0;
         }
-        if (q.w.x > 0.0) {
-          let turn = 6.2831853;
-          var t = (atan2(in.local.x, -in.local.y) - q.w.y) / turn;
-          t = select(t, -t, q.w.z > 0.5);
-          t = fract(t);
-          let shown = 1.0 - q.w.x;
-          let r = length(in.local) * scale * turn;
-          a *= clamp(min(t, shown - t) * r + 0.5, 0.0, 1.0) * select(0.0, 1.0, shown > 0.0);
-        }
+        a *= radial_wipe(in.local, q.w, scale);
       }
       case 10u: {
         let m = textureSampleGrad(page, page_sampler, in.uv, uv_dx, uv_dy);
@@ -939,14 +975,14 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
           }
           if ((surface_flags & 0xe00u) != 0u) {
             let m = surface_marks(in.local, half, d, scale, surface_flags);
-            s = mix(s, mark_ink(s), m.x);
+            s = mix(s, mark_ink(s, q.uv), m.x);
             a += (1.0 - a) * m.y * clamp(a * 2.5, 0.0, 1.0);
           }
           rgb = s;
           encoded = true;
           dither = true;
         }
-        a *= edge(d, scale);
+        a *= edge(d, scale) * radial_wipe(in.local, q.w, scale);
       }
     }
     // Its mask's alpha where it falls in the mask's box (CSS's mask-image).

@@ -11,12 +11,12 @@ impl Tree {
         let Some(p) = self.input.per(e) else {
             return false;
         };
-        let carrying = self.input.drag.is_some_and(|d| d.live && d.keys);
+        let carrying = self.input.drag.filter(|d| d.live && d.keys);
         let takes = p.tab != NO_TAB
             || p.input
             || el.clickable
             || !p.drag.is_empty()
-            || (carrying && !p.drop.is_empty());
+            || carrying.is_some_and(|d| !p.drop.is_empty() && self.accepts_drop(e, d.src));
         takes
             && !el.dead
             && el.js != NONE
