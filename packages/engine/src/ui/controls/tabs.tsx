@@ -1,5 +1,6 @@
-import { Scroll, Show, Text, View, createChange, createSpatialNav, createValueGroup, definePrimitive, packClass, type ChangeDetails, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Scroll, Show, Text, View, createChange, createSpatialNav, createValueGroup, definePrimitive, packClass, t, type ChangeDetails, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
+import "./tabs.en.strings.ts";
 
 export type TabsVariant = "underline" | "pills" | "enclosed";
 export type TabsOrientation = "horizontal" | "vertical";
@@ -105,7 +106,20 @@ export const TabsPrimitive = definePrimitive({
       present: (s, p) => s.variant === "underline" && s.value === p.key,
       attrs: () => ({ class: packClass("Tab", "indicator") }),
     }),
-    panel: slot<{ value: string }>({ role: "tabpanel", present: (s, p) => s.value === p.key }),
+    panel: slot<{ value: string }>({
+      role: "tabpanel",
+      present: (s, p) => s.value === p.key,
+      on: {
+        action: {
+          tabPrev: (e, c) => {
+            if (c.api.step(-1, e)) return false;
+          },
+          tabNext: (e, c) => {
+            if (c.api.step(1, e)) return false;
+          },
+        },
+      },
+    }),
   }),
   agent: { actions: ["select"] },
 });
@@ -119,45 +133,63 @@ export interface TabsProps extends TabsOptions, HostProps {
   scrollable?: boolean | undefined;
   /** Show flanking `LB` / `RB` (`tabPrev` / `tabNext`) bumper caps on horizontal strips. */
   bumpers?: boolean | undefined;
+  /** Optional tab panel content rendered inside the outer `Tabs` wrapper so `LB`/`RB` (`tabPrev`/`tabNext`) bumper switching works even when focus is inside a panel. */
+  panels?: UiChild | (() => UiChild) | undefined;
+  /** Optional classes applied to the tablist strip when `panels` is provided. */
+  listClass?: string | undefined;
+  /** Optional classes applied to the `panels` container. */
+  panelsClass?: string | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
-  /** Its `Tab`s; a game shows the selected tab's content beside it, or in `TabsPrimitive.Panel`s. */
+  /** Its `Tab`s; a game shows the selected tab's content beside it, in `panels`, or in `TabsPrimitive.Panel`s. */
   children?: any;
 }
 
 /**
  * The tab list around `Tab`s (`Tabs`): single-row scrollable strip on horizontal
  * (never wraps into broken 2-row floating underlines!), native `tabPrev`/`tabNext`
- * shoulder-bumper cycling, optional bumper keycaps, plus `pills`, `enclosed`,
- * and `vertical` support.
+ * shoulder-bumper cycling across both the tablist and optional `panels`, optional
+ * bumper keycaps, plus `pills`, `enclosed`, and `vertical` support.
  */
 export function Tabs(props: TabsProps): UiChild {
   const isScrollable = () => (props.orientation ?? "horizontal") === "horizontal" && props.scrollable !== false;
   const showBumpers = () => props.bumpers === true && (props.orientation ?? "horizontal") === "horizontal";
+  const hasPanels = () => props.panels !== undefined;
   let apiRef: { step: (delta: number, event?: UiEvent) => boolean } | undefined;
   const controller = {
     connect(api: { step: (delta: number, event?: UiEvent) => boolean } | undefined) {
       apiRef = api;
     },
   };
+  const tabActions = (): Record<string, (e: UiEvent) => boolean | void> => ({
+    tabPrev: (e) => (apiRef?.step(-1, e) ? false : undefined),
+    tabNext: (e) => (apiRef?.step(1, e) ? false : undefined),
+    ...props.onAction,
+  });
   const strip = (stripClass?: string) => (
     <Show
       when={isScrollable()}
-      fallback={<TabsPrimitive.Root {...props} controller={controller} class={stripClass ?? props.class} />}
+      fallback={<TabsPrimitive.Root {...props} controller={controller} class={stripClass} />}
     >
-      <Scroll scrollbar={false} class={`grow-0 max-w-full mask-scroll-x ${stripClass ?? props.class ?? ""}`} contentClass="flex-row items-stretch py-xxs">
+      <Scroll
+        scrollbar={false}
+        onAction={hasPanels() || showBumpers() ? undefined : tabActions()}
+        class={`grow-0 max-w-full mask-scroll-x ${stripClass ?? ""}`}
+        contentClass="flex-row items-stretch py-xxs"
+      >
         <TabsPrimitive.Root {...props} controller={controller} class="w-fit min-w-full" />
       </Scroll>
     </Show>
   );
-  // The strip is content-tall (`grow-0`), not a viewport that grows into a
-  // column's free height: its document stretches the tray to its height.
-  return (
-    <Show when={showBumpers()} fallback={strip()}>
-      <View class={`flex-row items-center gap-xs max-w-full ${props.class ?? ""}`}>
+  const header = (headerClass?: string) => (
+    <Show when={showBumpers()} fallback={strip(headerClass)}>
+      <View
+        onAction={hasPanels() ? undefined : tabActions()}
+        class={`flex-row items-center gap-xs max-w-full ${headerClass ?? ""}`}
+      >
         <View
           role="button"
-          label="Previous tab"
+          label={t("control.tabs.previous")}
           class="@Layout.content rounded-control px-xs py-xxs hover:bg-hover active:scale-press transition duration-instant"
           onPress={(e) => { apiRef?.step(-1, e); }}
         >
@@ -166,11 +198,29 @@ export function Tabs(props: TabsProps): UiChild {
         {strip("grow min-w-0")}
         <View
           role="button"
-          label="Next tab"
+          label={t("control.tabs.next")}
           class="@Layout.content rounded-control px-xs py-xxs hover:bg-hover active:scale-press transition duration-instant"
           onPress={(e) => { apiRef?.step(1, e); }}
         >
           <InputGlyph action="tabNext" size="sm" />
+        </View>
+      </View>
+    </Show>
+  );
+  // The strip is content-tall (`grow-0`), not a viewport that grows into a
+  // column's free height: its document stretches the tray to its height.
+  // When `panels` is provided, wrap BOTH the tablist and panels in one
+  // container carrying `onAction={{ tabPrev, tabNext }}` so LB/RB switching
+  // works even while focus is inside the active panel.
+  return (
+    <Show when={hasPanels()} fallback={header(props.class)}>
+      <View
+        onAction={tabActions()}
+        class={`${(props.orientation ?? "horizontal") === "vertical" ? "flex-row" : "flex-col"} gap-sm max-w-full ${props.class ?? ""}`}
+      >
+        {header(props.listClass)}
+        <View role="tabpanel" class={`min-w-0 grow ${props.panelsClass ?? ""}`}>
+          {typeof props.panels === "function" ? props.panels() : props.panels}
         </View>
       </View>
     </Show>

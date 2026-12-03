@@ -47,6 +47,7 @@ export function Meter(props: MeterProps) {
   const clock = useClock();
   const initial = untrack(fraction);
   const trailFrac = createSignal(initial);
+  const draining = createSignal(false);
   let prevTarget = initial;
   let holdUntil = 0;
 
@@ -57,31 +58,39 @@ export function Meter(props: MeterProps) {
     if (!props.trail) {
       prevTarget = target;
       trailFrac.set(target);
+      draining.set(false);
       return;
     }
     if (target >= prevTarget) {
       prevTarget = target;
       trailFrac.set(target);
+      draining.set(false);
     } else {
       const held = Math.max(untrack(trailFrac), prevTarget);
       prevTarget = target;
       holdUntil = now + 0.3;
       trailFrac.set(held);
+      draining.set(held > target);
     }
   });
 
   createEffect(() => {
+    if (!props.trail || props.trailValue !== undefined || !draining()) return;
     const c = clock();
-    if (!props.trail || props.trailValue !== undefined) return;
     const target = untrack(fraction);
     const current = untrack(trailFrac);
-    if (current <= target) return;
+    if (current <= target) {
+      draining.set(false);
+      return;
+    }
     const now = c.tick * c.dt;
     if (now < holdUntil) return;
     const dt = Math.max(0, c.dt);
     const diff = current - target;
     const step = Math.max(diff * Math.min(1, dt * 6), 0.18 * dt);
-    trailFrac.set(Math.max(target, current - step));
+    const next = Math.max(target, current - step);
+    trailFrac.set(next);
+    if (next <= target) draining.set(false);
   });
 
   const effectiveTrail = () => {

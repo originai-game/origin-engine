@@ -52,9 +52,10 @@ export function Counter(props: CounterProps) {
   });
 
   createEffect(() => {
+    const cur = liveDelta();
+    if (!cur) return;
     const c = clock();
-    const cur = untrack(liveDelta);
-    if (cur && c.tick * c.dt >= cur.expiresAt) {
+    if (c.tick * c.dt >= cur.expiresAt) {
       liveDelta.set(null);
     }
   });

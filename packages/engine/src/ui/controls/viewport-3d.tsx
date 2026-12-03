@@ -1,7 +1,8 @@
 import type { Texture } from "@origingame/engine";
-import { Icon, Image, Show, Text, View, createEffect, createSignal, untrack, useClock, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Image, Show, Text, View, createEffect, createSignal, t, untrack, useClock, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { IconButton } from "./icon-button";
 import { InputGlyph } from "./input-glyph";
+import "./viewport-3d.en.strings.ts";
 
 export interface Viewport3DOrbitState {
   yaw: number;
@@ -105,23 +106,33 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
     props.onOrbit?.({ yaw, pitch, zoom, deltaYaw: 0, deltaPitch: 0 }, e);
   };
 
+  let lastAutoTick = -1;
   createEffect(() => {
-    const c = clock();
     const speed = props.autoRotate ?? 0;
-    if (!speed || !Number.isFinite(speed) || untrack(dragging) || c.dt <= 0) return;
+    if (!speed || !Number.isFinite(speed) || dragging()) {
+      lastAutoTick = -1;
+      return;
+    }
+    const c = clock();
+    if (c.tick === lastAutoTick || c.dt <= 0) return;
+    lastAutoTick = c.tick;
     untrack(() => applyOrbit(speed * c.dt, 0));
   });
 
+  const yawDeltaFromZero = (deg: number) => {
+    const w = wrapYaw(deg);
+    return Math.min(w, 360 - w);
+  };
   const isDirty = () =>
-    Math.abs(currentYaw()) > 1 || Math.abs(currentPitch() - 12) > 1 || Math.abs(currentZoom() - 1) > 0.02;
+    yawDeltaFromZero(currentYaw()) > 1 || Math.abs(currentPitch() - 12) > 1 || Math.abs(currentZoom() - 1) > 0.02;
   const renderOverlay = () => (typeof props.overlay === "function" ? props.overlay() : props.overlay);
   const showHint = () => props.hint !== false;
-  const hintLabel = () => (typeof props.hint === "string" ? props.hint : "Drag to rotate");
+  const hintLabel = () => (typeof props.hint === "string" ? props.hint : t("control.viewport3d.dragToRotate"));
 
   return (
     <View
       role="group"
-      label={props.label ?? "3D model turntable"}
+      label={props.label ?? t("control.viewport3d.label")}
       tabIndex={0}
       keys="ArrowLeft ArrowRight ArrowUp ArrowDown Equal Minus NumpadAdd NumpadSubtract KeyR"
       data-dragging={dragging() || undefined}
@@ -207,7 +218,7 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
             variant="ghost-muted"
             size="sm"
             icon="refresh"
-            label="Reset camera"
+            label={t("control.viewport3d.resetCamera")}
             onPress={(e) => resetView(e)}
           />
         </View>
@@ -228,7 +239,7 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
             {hintLabel()}
           </Text>
           <Text class="text-2xs font-bold tabular-nums text-stage-fg whitespace-nowrap">
-            {`${Math.round(currentYaw())}°`}
+            {`${Math.round(wrapYaw(currentYaw())) % 360}°`}
           </Text>
         </View>
       </Show>

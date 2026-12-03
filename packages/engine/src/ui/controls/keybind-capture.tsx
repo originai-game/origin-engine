@@ -1,7 +1,19 @@
 import { og, type BindingConflict, type CaptureAccept, type ConflictPolicy } from "@origingame/engine";
-import { Icon, Show, Text, View, createEffect, createSignal, onCleanup, packClass, untrack, useClock, useWorld, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Show, Text, View, createEffect, createSignal, onCleanup, packClass, t, untrack, useClock, useWorld, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "./button";
 import { InputGlyph } from "./input-glyph";
+import "./keybind-capture.en.strings.ts";
+
+const worldRevisions = new WeakMap<object, ReturnType<typeof createSignal<number>>>();
+
+function bindingRevisionFor(world: object) {
+  let rev = worldRevisions.get(world);
+  if (!rev) {
+    rev = createSignal(0);
+    worldRevisions.set(world, rev);
+  }
+  return rev;
+}
 
 export type KeybindCaptureState = "idle" | "listening" | "conflict" | "unbound";
 
@@ -52,6 +64,7 @@ export interface KeybindCaptureProps {
 export function KeybindCapture(props: KeybindCaptureProps): UiChild {
   const world = useWorld();
   const clock = useClock();
+  const bindingRevision = bindingRevisionFor(world as unknown as object);
   const listening = createSignal(false);
   const unboundLocal = createSignal(false);
   const conflictState = createSignal<{ control: string; conflicts: readonly BindingConflict[] } | null>(null);
@@ -72,8 +85,8 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
   });
 
   createEffect(() => {
-    clock();
     if (!listening()) return;
+    clock();
     const state = og.input.capture(world);
     if (state.done) {
       listening.set(false);
@@ -84,6 +97,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
       const res = og.input.applyCapture(world, props.policy ?? "refuse");
       if (res.ok && res.value.applied) {
         unboundLocal.set(false);
+        bindingRevision.update((n) => n + 1);
         props.onRebind?.(state.control, state.conflicts, triggerEvent);
       } else {
         og.input.cancelCapture(world);
@@ -129,6 +143,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
     const res = og.input.applyCapture(world, policy);
     if (res.ok && res.value.applied) {
       unboundLocal.set(false);
+      bindingRevision.update((n) => n + 1);
       props.onRebind?.(pending.control, pending.conflicts, e);
     } else {
       og.input.cancelCapture(world);
@@ -148,6 +163,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
     });
     if (res.ok) {
       unboundLocal.set(true);
+      bindingRevision.update((n) => n + 1);
       props.onUnbind?.(e);
     }
   };
@@ -167,7 +183,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
       const glyph = og.input.controlGlyph(live.control);
       return {
         control: glyph?.text ?? live.control,
-        action: first?.action ?? "another action",
+        action: first?.action ?? t("control.keybindCapture.anotherAction"),
       };
     }
     return props.previewConflict ?? { control: "C", action: "Crouch" };
@@ -175,7 +191,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
 
   const boundGlyph = () => {
     if (props.keyLabel) return props.keyLabel;
-    clock();
+    bindingRevision();
     const g = og.input.glyph(world, props.action);
     return g ? g.text : "";
   };
@@ -199,7 +215,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
             >
               <Show
                 when={mode() !== "unbound" && boundGlyph() !== ""}
-                fallback={<Text class="text-xs font-medium text-fg-subtle uppercase tracking-wider">Unbound</Text>}
+                fallback={<Text class="text-xs font-medium text-fg-subtle uppercase tracking-wider">{t("control.keybindCapture.unbound")}</Text>}
               >
                 <Show
                   when={props.keyLabel}
@@ -214,15 +230,16 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
           <Button
             variant="primary"
             size="sm"
-            label={`Listening for ${props.label ?? props.action}`}
-            class="min-w-action animate-pulse"
+            label={t("control.keybindCapture.listeningLabel", { action: props.label ?? props.action })}
+            class="min-w-action"
             onPress={(e) => {
               stopListening(true);
               props.onCancel?.(e);
             }}
           >
-            <Text class="text-xs font-bold whitespace-nowrap">Press any key…</Text>
-            <Text class="text-2xs opacity-muted whitespace-nowrap">Esc</Text>
+            <View class="size-dot rounded-capsule bg-accent-fill-fg shrink-0 animate-pulse" />
+            <Text class="text-xs font-bold whitespace-nowrap">{t("control.keybindCapture.pressAnyKey")}</Text>
+            <Text class="text-2xs font-semibold whitespace-nowrap">{t("control.keybindCapture.esc")}</Text>
           </Button>
         </Show>
 
@@ -232,10 +249,10 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
             size="sm"
             hold={props.unbindHold ?? 0.8}
             leadingIcon="close"
-            label={`Hold to unbind ${props.label ?? props.action}`}
+            label={t("control.keybindCapture.holdToUnbind", { action: props.label ?? props.action })}
             onPress={unbindSlot}
           >
-            <Text class="text-xs">Clear</Text>
+            <Text class="text-xs">{t("control.keybindCapture.clear")}</Text>
           </Button>
         </Show>
       </View>
@@ -245,18 +262,21 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
           <View class="flex-row items-center gap-xs grow min-w-0">
             <Icon name="warning" class="size-icon-sm shrink-0 text-warn" />
             <Text class="text-xs text-fg truncate">
-              {`${activeConflict().control} is already bound to ${activeConflict().action}`}
+              {t("control.keybindCapture.conflictMessage", {
+                control: activeConflict().control,
+                action: activeConflict().action,
+              })}
             </Text>
           </View>
           <View class="flex-row items-center gap-xs shrink-0">
             <Button size="sm" variant="primary" onPress={(e) => resolveConflict("swap", e)}>
-              Swap
+              {t("control.keybindCapture.swap")}
             </Button>
             <Button size="sm" variant="ghost-muted" onPress={(e) => resolveConflict("replace", e)}>
-              Replace
+              {t("control.keybindCapture.replace")}
             </Button>
             <Button size="sm" variant="ghost-faint" onPress={(e) => resolveConflict("cancel", e)}>
-              Cancel
+              {t("control.keybindCapture.cancel")}
             </Button>
           </View>
         </View>

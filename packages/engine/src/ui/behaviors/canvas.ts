@@ -39,7 +39,7 @@ export interface ViewportBounds {
  * `createViewport`): a world map, a skill tree, a crafting graph. A drag
  * pans with optional inertial coasting, the wheel zooms toward the pointer
  * coordinates, and a pinch zooms about its focal point; arrows pan and `+`/`-`
- * zoom around the frame center. `center(x, y)` brings a point (a focused node)
+ * zoom about the origin. `center(x, y)` brings a point (a focused node)
  * to the middle. The content's piece writes its transform as classes-free style.
  */
 export function createViewport(options: {
@@ -55,8 +55,8 @@ export function createViewport(options: {
   bounds?: (() => ViewportBounds | null | undefined) | undefined;
   /** World time in seconds for velocity estimation during drags. */
   now?: (() => number) | undefined;
-  /** Exponential inertial damping rate in 1/s (default 8; 0 disables inertia). */
-  damping?: number | undefined;
+  /** Optional exponential inertial damping rate in 1/s (0/omitted disables inertia; e.g. `8` enables smooth coasting). */
+  damping?: number | (() => number | undefined) | undefined;
 }) {
   const clampZoom = (z: number) => Math.min(options.maxZoom?.() ?? 4, Math.max(options.minZoom?.() ?? 0.25, z));
   const from = createSignal<{ x: number; y: number; at: ViewportValue } | null>(null);
@@ -64,15 +64,18 @@ export function createViewport(options: {
   let lastPointer: { x: number; y: number } | null = null;
   let frameSize: { width: number; height: number } | null = null;
   let lastDragPos: { x: number; y: number; t: number } | null = null;
+  const coasting = createSignal(false);
   let vx = 0;
   let vy = 0;
   const damping = () => {
-    const d = options.damping ?? 8;
+    const raw = typeof options.damping === "function" ? options.damping() : options.damping;
+    const d = raw ?? 0;
     return Number.isFinite(d) && d > 0 ? d : 0;
   };
   const stopInertia = () => {
     vx = 0;
     vy = 0;
+    coasting.set(false);
   };
   const clampValue = (next: ViewportValue): ViewportValue => {
     const zoom = clampZoom(next.zoom);
@@ -173,7 +176,19 @@ export function createViewport(options: {
         commit({ ...start.at, x: start.at.x + e.x - start.x, y: start.at.y + e.y - start.y }, { reason: "drag", event: e });
       },
       pointerUp: () => {
-        if (Math.hypot(vx, vy) <= 24 || damping() <= 0) stopInertia();
+        const rate = damping();
+        if (lastDragPos && options.now) {
+          const elapsed = Math.max(0, options.now() - lastDragPos.t);
+          if (elapsed > 0.1) {
+            stopInertia();
+          } else if (elapsed > 0 && rate > 0) {
+            const decay = Math.exp(-rate * elapsed);
+            vx *= decay;
+            vy *= decay;
+          }
+        }
+        if (Math.hypot(vx, vy) <= 24 || rate <= 0) stopInertia();
+        else coasting.set(true);
         lastDragPos = null;
         from.set(null);
       },
@@ -211,10 +226,9 @@ export function createViewport(options: {
         const v = options.value();
         const pan: Record<string, [number, number]> = { ArrowLeft: [s, 0], ArrowRight: [-s, 0], ArrowUp: [0, s], ArrowDown: [0, -s] };
         const p = pan[e.key];
-        const [cx, cy] = frameSize ? [frameSize.width / 2, frameSize.height / 2] : [0, 0];
         if (p) commit({ ...v, x: v.x + p[0], y: v.y + p[1] }, { reason: "step", event: e });
-        else if (e.key === "Equal" || e.key === "NumpadAdd") zoomAt(v.zoom * 1.25, cx, cy, { reason: "step", event: e });
-        else if (e.key === "Minus" || e.key === "NumpadSubtract") zoomAt(v.zoom / 1.25, cx, cy, { reason: "step", event: e });
+        else if (e.key === "Equal" || e.key === "NumpadAdd") zoomAt(v.zoom * 1.25, 0, 0, { reason: "step", event: e });
+        else if (e.key === "Minus" || e.key === "NumpadSubtract") zoomAt(v.zoom / 1.25, 0, 0, { reason: "step", event: e });
         else return;
         return false;
       },
@@ -231,6 +245,8 @@ export function createViewport(options: {
     frame,
     content,
     zoomAt,
+    /** Whether inertial coasting is currently active. */
+    coasting,
     /** Advances inertial coasting by `dt` seconds on the deterministic world clock. */
     tick,
     /** Requests absolute pan offsets in UI px, preserving zoom (clamped to `bounds` when set). */
@@ -266,7 +282,7 @@ export interface ViewportOptions {
   panStep?: number | undefined;
   /** Optional content bounds to clamp pan within the viewport. */
   bounds?: ViewportBounds | undefined;
-  /** Exponential inertial damping rate in 1/s (default 8; 0 disables inertia). */
+  /** Optional exponential inertial damping rate in 1/s (0/omitted disables inertia; e.g. `8` enables smooth coasting). */
   damping?: number | undefined;
   /** Pointer, keys and agent actions request one viewport. The game passes it back as panX, panY and zoom. No callback makes the viewport read-only, not its children. */
   onViewportChange?: ((event: UiEvent, value: ViewportValue) => void) | undefined;
@@ -277,7 +293,7 @@ const viewportValue = (o: ViewportOptions): ViewportValue => ({ x: o.panX ?? 0, 
 /** A named, focusable group composed with createViewport. Agent pan takes absolute `x y` UI px; zoom takes an absolute scale. Children remain semantic targets even without a viewport callback. */
 export const ViewportPrimitive = definePrimitive({
   name: "Viewport",
-  options: { panX: "number", panY: "number", zoom: "number", minZoom: "number", maxZoom: "number", panStep: "number", damping: "number", origin: "callback", onViewportChange: "callback" },
+  options: { panX: "number", panY: "number", zoom: "number", minZoom: "number", maxZoom: "number", panStep: "number", bounds: "value", damping: "number", origin: "callback", onViewportChange: "callback" },
   state: (o: ViewportOptions & { origin?: ((world: World) => readonly [number, number]) | undefined }) => viewportValue(o),
   sync: (o) => viewportValue(o),
   api: (ctx) => {
@@ -297,11 +313,22 @@ export const ViewportPrimitive = definePrimitive({
       origin: () => ctx.options().origin?.(ctx.world) ?? [0, 0],
       bounds: () => ctx.options().bounds,
       now: clock ? () => { const c = untrack(clock); return c.tick * c.dt; } : undefined,
-      damping: ctx.options().damping,
+      damping: () => ctx.options().damping,
     });
     if (clock) {
+      let lastTick = -1;
       createEffect(() => {
+        if (!viewport.coasting()) {
+          lastTick = -1;
+          return;
+        }
         const c = clock();
+        if (lastTick === -1) {
+          lastTick = c.tick;
+          return;
+        }
+        if (c.tick === lastTick) return;
+        lastTick = c.tick;
         untrack(() => viewport.tick(c.dt));
       });
     }

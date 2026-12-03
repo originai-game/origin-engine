@@ -42,6 +42,7 @@ export function Progress(props: ProgressProps) {
   const clock = useClock();
   const initial = untrack(percent);
   const trailPct = createSignal(initial);
+  const draining = createSignal(false);
   let prevTarget = initial;
   let holdUntil = 0;
 
@@ -52,33 +53,41 @@ export function Progress(props: ProgressProps) {
     if (!props.trail || props.indeterminate) {
       prevTarget = target;
       trailPct.set(target);
+      draining.set(false);
       return;
     }
     if (target >= prevTarget) {
       // Heal / gain: snap trail immediately so healing never lags.
       prevTarget = target;
       trailPct.set(target);
+      draining.set(false);
     } else {
       // Damage / decrease: hold briefly then drain smoothly on the world clock.
       const held = Math.max(untrack(trailPct), prevTarget);
       prevTarget = target;
       holdUntil = now + 0.3;
       trailPct.set(held);
+      draining.set(held > target);
     }
   });
 
   createEffect(() => {
+    if (!props.trail || props.indeterminate || props.trailValue !== undefined || !draining()) return;
     const c = clock();
-    if (!props.trail || props.indeterminate || props.trailValue !== undefined) return;
     const target = untrack(percent);
     const current = untrack(trailPct);
-    if (current <= target) return;
+    if (current <= target) {
+      draining.set(false);
+      return;
+    }
     const now = c.tick * c.dt;
     if (now < holdUntil) return;
     const dt = Math.max(0, c.dt);
     const diff = current - target;
     const step = Math.max(diff * Math.min(1, dt * 6), 18 * dt);
-    trailPct.set(Math.max(target, current - step));
+    const next = Math.max(target, current - step);
+    trailPct.set(next);
+    if (next <= target) draining.set(false);
   });
 
   const effectiveTrail = () => {

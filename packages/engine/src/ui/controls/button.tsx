@@ -138,6 +138,27 @@ export function Button(props: ButtonProps): UiChild {
     props.onBlur?.(e);
   };
   const isPrimaryFill = () => props.variant === "primary" || props.variant === "contrast";
+  const isFilledVariant = () => isPrimaryFill() || props.variant === "danger" || props.variant === "warning";
+  const holdFillClass = () => {
+    if (props.variant === "warning") return "bg-linear-to-r from-fx-sheen/15 to-fx-sheen/30";
+    if (props.variant === "danger" || isPrimaryFill()) return "bg-fx-sheen/5";
+    return "bg-linear-to-r from-accent-soft to-accent-surface";
+  };
+  const holdTopSheenClass = () =>
+    isFilledVariant()
+      ? "bg-linear-to-b from-fx-sheen/45 to-transparent"
+      : "bg-linear-to-b from-accent/35 to-transparent";
+  const holdBottomGlowClass = () =>
+    isFilledVariant()
+      ? "bg-linear-to-t from-fx-sheen/30 to-transparent"
+      : "bg-linear-to-t from-accent/25 to-transparent";
+  const holdEdgeClass = () => (isFilledVariant() ? "bg-fx-sheen/85" : "bg-accent");
+  const holdBarClass = () => {
+    if (props.variant === "danger") return "bg-danger-fill-fg";
+    if (props.variant === "warning") return "bg-warn-fill-fg/80";
+    if (isPrimaryFill()) return "bg-accent-fill-fg/80";
+    return "bg-accent";
+  };
   const glyphSize = () => (props.size === "lg" ? "md" : "sm");
   return (
     <ButtonPrimitive.Root
@@ -151,10 +172,13 @@ export function Button(props: ButtonProps): UiChild {
     >
       <Show when={hasHold() && holdShare() > 0}>
         <View
-          class={`absolute inset-y-0 start-0 pointer-events-none ${isPrimaryFill() ? "bg-accent-fg/20" : props.variant === "danger" ? "bg-stage/35" : "bg-accent/25"}`}
+          class={`absolute inset-y-0 start-0 pointer-events-none ${holdFillClass()}`}
           style={{ width: `${holdShare() * 100}%` }}
         >
-          <View class={`absolute inset-x-0 bottom-0 h-indicator ${isPrimaryFill() ? "bg-accent-fg/60" : props.variant === "danger" ? "bg-danger-fill-fg/80" : "bg-accent"}`} />
+          <View class={`absolute inset-x-0 top-0 h-1/4 ${holdTopSheenClass()}`} />
+          <View class={`absolute inset-x-0 bottom-0 h-1/4 ${holdBottomGlowClass()}`} />
+          <View class={`absolute inset-y-0 end-0 w-line-thick ${holdEdgeClass()}`} />
+          <View class={`absolute inset-x-0 bottom-0 h-indicator ${holdBarClass()}`} />
         </View>
       </Show>
       <ButtonPrimitive.Spinner />
