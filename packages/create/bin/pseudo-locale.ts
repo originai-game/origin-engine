@@ -17,7 +17,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { ogBin } from "../../engine/src/node/project.ts";
-import { readOgJson } from "../../knowledge/scripts/project-output.ts";
+import { readOgJson } from "./knowledge.ts";
 
 /** The pseudo-locale's tag. */
 export const PSEUDO_LOCALE = "qps-ploc";

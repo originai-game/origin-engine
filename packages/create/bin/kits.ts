@@ -5,14 +5,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import type { defineProject } from "@origingame/engine/author";
-import { CREATION_CHOICES, defaultView, formOf } from "./knowledge.ts";
+import { CREATION_CHOICES, defaultView, formOf, readOgJson } from "./knowledge.ts";
 import type { Form, Genre, View } from "./knowledge.ts";
 
 type ProjectInput = Parameters<typeof defineProject>[0];
 const here = dirname(fileURLToPath(import.meta.url));
-const outputScript = [join(here, "../../knowledge/scripts/project-output.ts"), join(here, "../../engine/knowledge/scripts/project-output.ts")].find(existsSync);
-if (!outputScript) throw new Error("no knowledge/scripts/project-output.ts beside the creator; reinstall the engine distribution");
-const { readOgJson }: typeof import("../../knowledge/scripts/project-output.ts") = await import(outputScript);
 
 export interface KitManifest {
   readonly name: string;

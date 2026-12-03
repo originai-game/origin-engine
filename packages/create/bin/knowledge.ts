@@ -17,7 +17,9 @@ function knowledgeScript(name: string): string {
 
 const brief: typeof import("../../knowledge/scripts/brief.ts") = await import(knowledgeScript("brief.ts"));
 const creation: typeof import("../../knowledge/scripts/creation.ts") = await import(knowledgeScript("creation.ts"));
+const output: typeof import("../../knowledge/scripts/project-output.ts") = await import(knowledgeScript("project-output.ts"));
 export type { StringTable } from "../../knowledge/scripts/string-tables.ts";
+export const { readOgJson } = output;
 
 export const { ART_KINDS, ART_RESOURCES, artBrief, audioBrief, authoredArt, colourName, MOODS, MUSIC_STYLES, parsePalette, presetLook, profileOf, readAudioChoices, readLook, RIG_TEMPLATES, rigParts, SFX_PRESETS } = brief;
 export type { ArtBlocks, ArtBrief, ArtKind, ArtResource, ArtValue, AudioBrief, AudioBriefInput, AudioFormat, AuthoredArt, BriefLook, BriefOptions, BriefPalette, BriefReference, BriefStyle, ImageParams, ModelParams, Mood, MusicCueBrief, MusicRole, MusicStyle, PaletteColour, ReadLookOptions, RigJoint, RigPart, RigTemplate, SfxBrief, SfxPreset, SfxPresetBrief } from "../../knowledge/scripts/brief.ts";
