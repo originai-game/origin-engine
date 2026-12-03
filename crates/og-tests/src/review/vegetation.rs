@@ -19,6 +19,7 @@ pub const NATIVE: &[SceneDef] = &[
         Variant::look("mid", grass::mid),
         Variant::look("far", grass::far),
         Variant::look("backlit", grass::backlit),
+        Variant::look("cards", grass::cards),
     ]),
     SceneDef::new("vegetation-wind", wind::wind),
     SceneDef::new("vegetation-woods", woods::woods).variants(&[
