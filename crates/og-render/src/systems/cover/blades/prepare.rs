@@ -238,6 +238,7 @@ impl GrassRenderer {
             } else {
                 snow_weight(scene)
             };
+            let a2c = f32::from(u8::from(self.samples > 1));
             let cache = self.field_cache(
                 device,
                 slot,
@@ -462,7 +463,11 @@ impl GrassRenderer {
                     g.clump_lean,
                     f32::from(u8::from(g.seasonal)),
                 ],
-                kinds: kinds_draw(&g),
+                kinds: {
+                    let mut kinds = kinds_draw(&g);
+                    kinds[1][3] = a2c;
+                    kinds
+                },
                 wind,
             };
             let args = ArgsGpu {

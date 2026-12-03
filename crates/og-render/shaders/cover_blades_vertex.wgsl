@@ -42,7 +42,8 @@ struct GrassUniform {
   rows: vec4<u32>,      // xyz: rows of each level of detail, w: the sun's cascades the field casts into
   canopy: vec4<f32>,    // x: the canopy's extinction (per metre), y: its top (m): cover_blades.wgsl grass_canopy, z: clump lean, w: 1 seasonal
   // Per kind of blade, the field's own first (blades.rs Grass::kinds):
-  // [2k] rgb its roots' colour, w its curve; [2k + 1] rgb its tips'.
+  // [2k] rgb its roots' colour, w its curve; [2k + 1] rgb its tips'
+  // ([1].w: 1 when MSAA alpha-to-coverage is enabled on lit strips).
   kinds: array<vec4<f32>, 8>,
   wind: WindField,
 };
@@ -262,7 +263,7 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
 // its roots; a dense one darkens towards them.
 fn grass_occlusion(above: f32) -> f32 {
   let a = grass.canopy.x * max(grass.canopy.y - above, 0.0);
-  let d = 1.0 + 0.6 * a;
+  let d = 1.0 + 0.75 * a;
   return 1.0 / (d * d);
 }
 
@@ -271,6 +272,20 @@ fn grass_occlusion(above: f32) -> f32 {
 fn grass_strip_at(r: GrassRef, t: f32) -> vec3<f32> {
   if (r.lod != 2u) { return vec3<f32>(0.0, 0.0, -1.0); }
   return vec3<f32>(f32(r.local % 2u), t, r.blade.seed);
+}
+
+// Analytic anti-aliased coverage (0..1) of a far strip's GRASS_STRIP_BLADES
+// blades at (`u` across, `t` up) given screen-space footprint `(du, dt)`.
+fn grass_strip_coverage(u: f32, t: f32, seed: f32, du: f32, dt: f32) -> f32 {
+  let n = GRASS_STRIP_BLADES;
+  let i = min(floor(u * n), n - 1.0);
+  let h = pcg(u32(seed * 255.0) * 7u + u32(i));
+  let top = 0.55 + 0.45 * hash_to_unit(h);
+  let centre = (i + 0.3 + 0.4 * hash_to_unit(pcg(h))) / n;
+  let half = 0.5 / n * (1.0 - pow(clamp(t / top, 0.0, 1.0), 1.4));
+  let edge_u = clamp((half - abs(u - centre)) / max(du, 1e-4) + 0.5, 0.0, 1.0);
+  let edge_t = clamp((top - t) / max(dt, 1e-4) + 0.5, 0.0, 1.0);
+  return edge_u * edge_t;
 }
 
 // Whether point (`u` across, 0..1; `t` up, 0..1) of a strip whose blade

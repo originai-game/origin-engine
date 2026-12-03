@@ -325,7 +325,7 @@ impl GrassRenderer {
             let lit = crate::hdr_pipeline(
                 device,
                 crate::HdrPipeline {
-                    alpha_to_coverage: false,
+                    alpha_to_coverage: samples > 1,
                     label: "grass",
                     layout: &lit_layout,
                     module: &lit_module,

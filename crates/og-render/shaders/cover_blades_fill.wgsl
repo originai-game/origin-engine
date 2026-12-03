@@ -154,8 +154,17 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
   // fringe is short grass (og-cover copy.wgsl `cover_edge_scale`).
   var scaled = k.x * cover_edge_scale(0u, chance.y);
   if (fill.maps.z > 0.5) { scaled *= textureSampleLevel(grass_height_map, grass_map_sampler, uv, 0.0).r; }
-  // Blades of a clump share most of their height.
-  let tall = scaled * (1.0 - fill.shape.y * mix(hash_to_unit(pcg(seed ^ 0x68u)), clump.y, 0.6));
+  // What the height variation shortens a blade by: its own share, its
+  // clump's, and the swales the field lies in (six clumps and two across),
+  // which carry the variation over the clumps' edges. None is taller than
+  // the tallest blade, and none varies where the variation is 0.
+  let wave = 0.6 * wind_noise(rel / (6.0 * fill.clump.x) + vec2<f32>(17.0, 31.0))
+    + 0.4 * wind_noise(rel / (2.0 * fill.clump.x) + vec2<f32>(53.0, 11.0));
+  let short = 0.3 * hash_to_unit(pcg(seed ^ 0x68u)) + 0.25 * clump.y + 0.45 * (1.0 - wave);
+  // A tuft is a mound: its rim's blades shorter than its centre's.
+  let rim = clamp(length(clump.zw) / max(fill.clump.x * 0.5, 1e-4), 0.0, 1.0);
+  let mound = 1.0 - 0.2 * rim * rim * clamp(fill.clump.y, 0.0, 1.0);
+  let tall = scaled * mound * (1.0 - fill.shape.y * short);
   if (tall < 0.01) { return none; }
 
   var b: GrassBlade;

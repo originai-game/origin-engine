@@ -114,7 +114,7 @@ pub struct GroundCover {
 #[og::component]
 pub struct CoverBlades {
     /// Blades per square metre near the camera where its layers' presence is 1.
-    #[og::default(300)]
+    #[og::default(400)]
     #[og::min(0)]
     #[og::max(4000)]
     #[og::tunable]
@@ -132,15 +132,15 @@ pub struct CoverBlades {
     #[og::unit(m)]
     #[og::tunable]
     pub height: f32,
-    /// How much shorter blades are than the tallest: 0 all alike, 1 down to nothing.
-    #[og::default(0.4)]
+    /// How much shorter blades are than the tallest, each by its own share, its clump's and that of the swales the field lies in (a few clumps across): 0 all alike, 1 down to nothing.
+    #[og::default(0.6)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
     #[og::tunable]
     pub heightVariation: f32,
     /// A blade's width at its root.
-    #[og::default(0.012)]
+    #[og::default(0.016)]
     #[og::min(0)]
     #[og::max(0.5)]
     #[og::unit(m)]
@@ -161,20 +161,21 @@ pub struct CoverBlades {
     #[og::tunable]
     pub lean: f32,
     /// The size of the clumps blades grow in, sharing their tint and height.
-    #[og::default(1.2)]
+    #[og::default(1.1)]
     #[og::min(0.05)]
     #[og::max(20)]
     #[og::unit(m)]
     #[og::tunable]
     pub clumpSize: f32,
     /// How far blades lean out from their clump's centre, as a share of their height.
-    #[og::default(0.4)]
+    #[og::default(0.45)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
     #[og::tunable]
     pub clumpLean: f32,
-    /// How far blades are pulled in towards their clump's centre: 0 an even lawn, 1 tight tufts.
+    /// How far blades are pulled in towards their clump's centre: 0 an even lawn, 1 tight tufts, each a mound a fifth shorter at its rim.
+    #[og::default(0.08)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]

@@ -101,17 +101,18 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   o.clip = frame.view_proj * vec4<f32>(v.world, 1.0);
   o.world = v.world;
   o.normal = v.normal;
-  // Far off, a blade takes what its field shows on average and lights as
-  // the ground under it (in `fs`; terrain_cover.wgsl: the blades' mean
-  // colour, tips over roots, and the shares of the sun and the sky a full
-  // cover leaves its floor), so the thinning survivors match the ground
-  // they stand on rather than dot it (Ghost of Tsushima's far blades take
-  // the terrain's normal).
-  o.far = smoothstep(0.2, 0.8, distance(r.blade.root, grass.eye.xyz) / max(grass.variation.w, 1e-3));
+  // Far off, a blade eases towards the field's mean while preserving meadow
+  // patch variation so mid-range grass keeps its blade contrast and matches
+  // the synced cover-field floor past its draw distance.
+  o.far = smoothstep(0.45, 0.92, distance(r.blade.root, grass.eye.xyz) / max(grass.variation.w, 1e-3));
   let kind = r.blade.kind * 2u;
-  let average = mix(grass.kinds[kind].rgb, grass.kinds[kind + 1u].rgb, 0.6);
+  let world_xz = r.blade.root.xz + grass.wind.time.zw;
+  let patch_at = world_xz / 7.2;
+  let patch_uv = vec2<f32>(patch_at.x * 0.83 - patch_at.y * 0.56, patch_at.x * 0.56 + patch_at.y * 0.83);
+  let patch_tone = mix(0.88, 1.12, grad_noise2(patch_uv, 0x3b7u) * 0.5 + 0.5);
+  let average = mix(grass.kinds[kind].rgb, grass.kinds[kind + 1u].rgb, 0.6) * patch_tone;
   o.mean = vec2<f32>(0.85, 0.8);
-  o.color = mix(grass_color(r.blade, v.t), average, 0.6 * o.far) * grass_gust_sheen(grass.wind, r.blade.root.xz + grass.wind.time.zw, GRASS_GUST_SHEEN);
+  o.color = mix(grass_color(r.blade, v.t), average, 0.55 * o.far) * grass_gust_sheen(grass.wind, world_xz, GRASS_GUST_SHEEN);
   o.shading = vec3<f32>(grass_occlusion(max(v.world.y - r.blade.root.y, 0.0)), grass_sheen(v.t), v.t);
   o.above = max(v.world.y - r.blade.root.y, 0.0);
   o.local = v.world - r.blade.root;
@@ -174,31 +175,45 @@ fn grass_canopy(above: f32, l: vec3<f32>) -> f32 {
 
 @fragment
 fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-  if (in.strip.z >= 0.0 && grass_strip_cut(in.strip.x, in.strip.y, in.strip.z)) { discard; }
+  let strip_du = max(fwidthFine(in.strip.x), 1e-4);
+  let strip_dt = max(fwidthFine(in.strip.y), 1e-4);
+  let a2c = grass.kinds[1].w > 0.5;
+  // The prepass's cut (fs_prepass) and, past it, what the fragment still
+  // covers of its pixel. What the prepass kept is drawn whole: its depth
+  // is laid, and a sample left undrawn there is a hole to the background.
+  // Alpha to coverage only adds the rim past the cut.
+  var cut = false;
+  var cov = 1.0;
+  if (in.strip.z >= 0.0) {
+    cut = grass_strip_cut(in.strip.x, in.strip.y, in.strip.z);
+    cov = grass_strip_coverage(in.strip.x, in.strip.y, in.strip.z, strip_du, strip_dt);
+  }
+  if (cut && (!a2c || cov <= 0.0)) { discard; }
+  let out_a = select(1.0, cov, cut);
   let p = in.world;
   let view = u32(frame.light_color.w);
   if (view > 6u) { return debug_unsupported(in.clip.xy); }
-  if (view == 1u) { return vec4<f32>(cascade_tint(cascade_index(p)) * 4.0, 1.0); }
+  if (view == 1u) { return vec4<f32>(cascade_tint(cascade_index(p)) * 4.0, out_a); }
   if (view == 2u) {
     let ao = textureSampleLevel(ssao_tex, fx_sampler, in.clip.xy * fx.screen.zw, 0, 0.0).r;
-    return vec4<f32>(vec3<f32>(select(1.0, ao, fx.ao.x > 0.5)), 1.0);
+    return vec4<f32>(vec3<f32>(select(1.0, ao, fx.ao.x > 0.5)), out_a);
   }
   // Two-sided: the back face is lit with the flipped normal.
-  var n0 = normalize(mix(normalize(in.normal) * select(-1.0, 1.0, front), vec3<f32>(0.0, 1.0, 0.0), 0.85 * in.far));
+  var n0 = normalize(mix(normalize(in.normal) * select(-1.0, 1.0, front), vec3<f32>(0.0, 1.0, 0.0), 0.65 * in.far));
   let v = toward_eye(p);
   let l = normalize(frame.light_dir.xyz);
-  // Specular anti-aliasing: a blade narrower than a pixel cannot show
-  // its gloss as a highlight (it sparkles); its gloss spreads instead
-  // (rougher, dimmer), as Ghost of Tsushima's grass does far off.
+  // Energy-conserving specular anti-aliasing: widen roughness as blades narrow
+  // below a pixel while preserving physical dielectric f0 so mid- and far-range
+  // meadows keep grazing Fresnel sky reflection and sunlit wind sheen.
   let depth = select(dot(p - frame.view_pos.xyz, frame.view_forward.xyz), 1.0, frame.view_pos.w > 0.5);
   let resolved = clamp(grass.shape.y / max(depth * grass.forward.w, 1e-6), 0.0, 1.0);
-  let sheen = in.shading.y * resolved;
+  let sheen = in.shading.y * (0.35 + 0.65 * resolved);
   var s: Surface;
   s.albedo = in.color;
   s.metallic = 0.0;
-  s.roughness = mix(0.95, clamp(grass.dry_color.w * (1.0 - 0.45 * sheen), 0.04, 1.0), resolved);
-  let reflectance = (0.25 + 0.45 * sheen) * mix(0.5, 1.0, resolved);
-  s.f0 = vec3<f32>(0.16 * reflectance * reflectance);
+  let base_rough = clamp(grass.dry_color.w * (1.0 - 0.45 * sheen), 0.08, 1.0);
+  s.roughness = mix(0.82, base_rough, sqrt(resolved));
+  s.f0 = vec3<f32>(mix(0.035, 0.055, sheen));
   // The decals over the blades (decals.wgsl): a blade takes what is
   // projected onto the ground it stands on, so a mark on a meadow covers
   // its grass; its own normal stays.
@@ -212,7 +227,7 @@ fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     dx, dy, dpdxFine(in.local), dpdyFine(in.local));
   s = made.s;
   n0 = made.n;
-  if (view == 3u) { return vec4<f32>(s.albedo, 1.0); }
+  if (view == 3u) { return vec4<f32>(s.albedo, out_a); }
   let backlit = dot(n0, l) < 0.0;
   // The blade's sunward side: the face the sun lights, or through which
   // it comes to a backlit one.
@@ -260,8 +275,8 @@ fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
   let under = n_dot_l * shadow * select(1.0, grass.base_color.w, backlit);
   s.translucency = grass.base_color.w * (1.0 - in.far);
   let lit = surface_shade(s, at, own, under, decaled.emissive, 1.0, mix(in.shading.x, in.mean.y, in.far));
-  if (view > 3u) { return vec4<f32>(shaded_debug(lit, s.albedo, view), 1.0); }
-  return vec4<f32>(apply_fog(shaded_color(lit), p), 1.0);
+  if (view > 3u) { return vec4<f32>(shaded_debug(lit, s.albedo, view), out_a); }
+  return vec4<f32>(apply_fog(shaded_color(lit), p), out_a);
 }
 
 struct GrassPrepass {
