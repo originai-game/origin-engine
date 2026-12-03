@@ -2,6 +2,9 @@
 //! file per area.
 
 mod action;
+mod arena;
+mod base;
+mod card;
 /// The slots a pack dresses (`variants` keys), each with what it is and
 /// the default pack's own dressing. The default pack declares each, so a
 /// component's `packClass` on one resolves under every pack; a slot no
@@ -12,9 +15,16 @@ mod action;
 /// reason: the lists, tables and feeds that sit over the scene.
 mod controls;
 mod feedback;
-mod genre;
 mod hud;
+mod idle;
+mod meta;
 mod panels;
+mod puzzle;
+mod racing;
+mod rhythm;
+mod rpg;
+mod shooter;
+mod strategy;
 mod surfaces;
 mod tools;
 mod world;
@@ -29,5 +39,15 @@ pub const SLOTS: &[&[(&str, &str, &str)]] = &[
     world::SLOTS,
     panels::SLOTS,
     action::SLOTS,
-    genre::SLOTS,
+    arena::SLOTS,
+    racing::SLOTS,
+    shooter::SLOTS,
+    rpg::SLOTS,
+    strategy::SLOTS,
+    rhythm::SLOTS,
+    idle::SLOTS,
+    card::SLOTS,
+    puzzle::SLOTS,
+    meta::SLOTS,
+    base::SLOTS,
 ];
