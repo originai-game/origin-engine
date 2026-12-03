@@ -750,6 +750,15 @@ impl PaintRenderer {
                 "fs_paint",
             )
         });
+        // Every other pipeline a blend or a group draws with, asked for in
+        // the background (made from the renderer's second frame on,
+        // deferred.rs): the first page that shows one finds it made
+        // instead of waiting on its compile.
+        for p in pipelines[1..].iter().chain(&layer_pipelines) {
+            p.start_at(og_gpu::deferred::Priority::Background);
+        }
+        let filters = FilterRunner::new(device);
+        filters.warm_in_background();
         let blank = og_gpu::target_texture(
             device,
             "ui paint blank",
@@ -836,7 +845,7 @@ impl PaintRenderer {
             blank,
             scale: 1.0,
             fx: RefCell::new(Fx {
-                filters: FilterRunner::new(device),
+                filters,
                 materials: material::Materials::default(),
                 results: Vec::new(),
                 views: Vec::new(),
@@ -845,6 +854,17 @@ impl PaintRenderer {
                 prints: Vec::new(),
             }),
         }
+    }
+
+    /// Asks for the pipelines of `materials` (the scene's UI materials) it
+    /// has not made, in the background: a pack loads its materials before
+    /// a page draws through them.
+    pub fn warm_materials(
+        &self,
+        device: &wgpu::Device,
+        materials: &[og_render_data::ui::UiMaterialShader],
+    ) {
+        self.fx.borrow_mut().materials.warm(device, materials);
     }
 
     /// Uploads `paint` for an output of `width`×`height` device pixels

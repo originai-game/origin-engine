@@ -757,9 +757,9 @@ pub struct Inputs<'a> {
 /// The filter pipeline, its result targets and parameters, and the
 /// turbulence lattices by seed.
 pub struct FilterRunner {
-    /// Made the first time a layer's filter runs (deferred.rs): most UIs
-    /// have none, and the module with every primitive took 0.4 s of a cold
-    /// first frame on Metal.
+    /// Asked for in the background or when a layer's filter first runs
+    /// (deferred.rs), never in the first frame: the module with every
+    /// primitive took 0.4 s of a cold first frame on Metal.
     pipeline: og_gpu::deferred::Deferred<wgpu::RenderPipeline>,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -840,7 +840,7 @@ impl FilterRunner {
             },
         );
         let device = device.clone();
-        let pipeline = og_gpu::deferred::Deferred::new(move || {
+        let pipeline = og_gpu::deferred::Deferred::anywhere(move || {
             og_gpu::traffic::create_render_pipeline(
                 &device,
                 &wgpu::RenderPipelineDescriptor {
@@ -917,6 +917,13 @@ impl FilterRunner {
     /// Makes its pipeline now, before a frame needs it.
     pub fn warm(&self) {
         og_gpu::deferred::Start::start(&self.pipeline);
+    }
+
+    /// Asks for its pipeline in the background: made from the renderer's
+    /// second frame on, before a filter needs it.
+    pub fn warm_in_background(&self) {
+        self.pipeline
+            .start_at(og_gpu::deferred::Priority::Background);
     }
 
     /// Frees every target and parameter buffer for a new frame; the

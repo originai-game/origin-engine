@@ -3,12 +3,13 @@
 
 use super::*;
 use og_draw::paint::PaintMaterial;
+use og_gpu::deferred::{Deferred, Priority};
 use og_render_data::ui::{LayerParams, UiMaterialShader, ui_material_module_source};
 use std::collections::HashMap;
 
 #[derive(Default)]
 pub(super) struct Materials {
-    pipelines: HashMap<usize, (UiMaterialShader, wgpu::RenderPipeline)>,
+    pipelines: HashMap<usize, (UiMaterialShader, Deferred<wgpu::RenderPipeline>)>,
     targets: Vec<Option<Target>>,
 }
 
@@ -34,6 +35,30 @@ impl Materials {
             .is_some_and(|(made, _)| made == shader)
     }
 
+    /// Asks for the pipeline of each of the scene's materials that has
+    /// none yet (or whose source changed), in the background: the pack
+    /// loads its materials (og-runtime's `pack_images`), and the first
+    /// group drawn through one finds it made.
+    pub(super) fn warm(&mut self, device: &wgpu::Device, materials: &[UiMaterialShader]) {
+        for (key, shader) in materials.iter().enumerate() {
+            if self
+                .pipelines
+                .get(&key)
+                .is_some_and(|(made, _)| made == shader)
+            {
+                continue;
+            }
+            let pipeline = made(device, shader);
+            pipeline.start_at(Priority::Background);
+            self.pipelines.insert(key, (shader.clone(), pipeline));
+            for t in self.targets.iter_mut().flatten() {
+                if t.bind.as_ref().is_some_and(|(k, _, _)| *k == key) {
+                    t.bind = None;
+                }
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn record(
         &mut self,
@@ -47,94 +72,11 @@ impl Materials {
     ) -> Option<wgpu::TextureView> {
         let shader = cx.materials.get(binding.shader.index())?;
         let key = binding.shader.index();
-        if self
-            .pipelines
-            .get(&key)
-            .is_none_or(|(old, _)| old != shader)
-        {
-            let module = og_gpu::shader_module(
-                cx.device,
-                wgpu::ShaderModuleDescriptor {
-                    label: Some("retained UI material"),
-                    source: wgpu::ShaderSource::Wgsl(ui_material_module_source(shader).into()),
-                },
-            );
-            let texture = wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            };
-            let group1 = cx
-                .device
-                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some("retained UI material"),
-                    entries: &[
-                        texture,
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 1,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                            count: None,
-                        },
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 2,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Buffer {
-                                ty: wgpu::BufferBindingType::Uniform,
-                                has_dynamic_offset: false,
-                                min_binding_size: None,
-                            },
-                            count: None,
-                        },
-                    ],
-                });
-            let layout = cx
-                .device
-                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("retained UI material"),
-                    bind_group_layouts: &[None, Some(&group1)],
-                    immediate_size: 0,
-                });
-            let pipeline = og_gpu::traffic::create_render_pipeline(
-                cx.device,
-                &wgpu::RenderPipelineDescriptor {
-                    label: Some("retained UI material"),
-                    layout: Some(&layout),
-                    vertex: wgpu::VertexState {
-                        module: &module,
-                        entry_point: Some("vs_paint_material"),
-                        compilation_options: Default::default(),
-                        buffers: &[],
-                    },
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: &module,
-                        entry_point: Some("fs_paint_material"),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: LAYER_FORMAT,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    multiview_mask: None,
-                    cache: og_gpu::pipeline_cache::of(cx.device).as_ref(),
-                },
-            );
-            self.pipelines.insert(key, (shader.clone(), pipeline));
-            for t in self.targets.iter_mut().flatten() {
-                if t.bind.as_ref().is_some_and(|(k, _, _)| *k == key) {
-                    t.bind = None;
-                }
-            }
+        let (made, pipeline) = self.pipelines.get(&key)?;
+        if made != shader {
+            return None;
         }
+        let pipeline = pipeline.ready()?.clone();
         if self.targets.len() <= index {
             self.targets.resize_with(index + 1, || None);
         }
@@ -179,7 +121,6 @@ impl Materials {
             ..Default::default()
         };
         og_gpu::traffic::write_buffer(cx.queue, &target.uniform, 0, bytemuck::bytes_of(&params));
-        let pipeline = &self.pipelines[&key].1;
         if target
             .bind
             .as_ref()
@@ -222,9 +163,88 @@ impl Materials {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(pipeline);
+        pass.set_pipeline(&pipeline);
         pass.set_bind_group(1, group, &[]);
         pass.draw(0..3, 0..1);
         Some(target.view.clone())
     }
+}
+
+/// `shader`'s pipeline, an entry of the pipeline cache (gpu/deferred.rs)
+/// the host's compiler makes when asked for, its module with it.
+fn made(device: &wgpu::Device, shader: &UiMaterialShader) -> Deferred<wgpu::RenderPipeline> {
+    let (device, source) = (device.clone(), ui_material_module_source(shader));
+    Deferred::anywhere(move || {
+        let module = og_gpu::shader_module(
+            &device,
+            wgpu::ShaderModuleDescriptor {
+                label: Some("retained UI material"),
+                source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
+            },
+        );
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        };
+        let group1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("retained UI material"),
+            entries: &[
+                entry(
+                    0,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    1,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
+                entry(
+                    2,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
+            ],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("retained UI material"),
+            bind_group_layouts: &[None, Some(&group1)],
+            immediate_size: 0,
+        });
+        og_gpu::traffic::create_render_pipeline(
+            &device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some("retained UI material"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs_paint_material"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs_paint_material"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: LAYER_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: og_gpu::pipeline_cache::of(&device).as_ref(),
+            },
+        )
+    })
 }

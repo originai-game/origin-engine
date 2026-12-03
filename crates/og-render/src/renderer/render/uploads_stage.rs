@@ -125,6 +125,9 @@ impl Renderer {
             let glyphs = scene.ui.glyphs.lock().unwrap_or_else(|e| e.into_inner());
             self.paint.upload_glyphs(&self.device, &self.queue, &glyphs);
         }
+        // The UI materials' pipelines, as the pack adds them.
+        self.paint
+            .warm_materials(&self.device, &scene.ui.ui_materials);
         // og-ui's paint arena (ui/paint.rs): uploaded when it changed.
         if !scene.ui.paint.is_empty() {
             let textures = self.cache.textures.len();
