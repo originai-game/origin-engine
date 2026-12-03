@@ -147,11 +147,11 @@ export function Progress(props: ProgressProps) {
 export const ground = "panel";
 
 export const fixtures: Record<string, Partial<ProgressProps>> = {
-  empty: { value: 0 },
-  third: { value: 33 },
-  full: { value: 100 },
-  large: { value: 68, size: "lg" },
-  trail: { value: 44, trail: true, trailValue: 76, segments: 4, size: "lg", label: "Boss health" },
-  critical: { value: 18, critical: 25, segments: 5, size: "lg", label: "Shield integrity" },
-  indeterminate: { value: 0, indeterminate: true, label: "Connecting" },
+  trail: { value: 44, trail: true, trailValue: 76, segments: 4, size: "lg", label: "Boss health", class: "w-pane-xs" },
+  large: { value: 68, size: "lg", label: "Download", class: "w-pane-xs" },
+  critical: { value: 18, critical: 25, segments: 5, size: "lg", label: "Shield integrity", class: "w-pane-xs" },
+  third: { value: 33, label: "Chapter progress", class: "w-pane-xs" },
+  empty: { value: 0, label: "Experience", class: "w-pane-xs" },
+  full: { value: 100, label: "Experience", class: "w-pane-xs" },
+  indeterminate: { value: 0, indeterminate: true, label: "Connecting", class: "w-pane-xs" },
 };

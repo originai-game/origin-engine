@@ -45,13 +45,13 @@ export function Combo(props: ComboProps) {
         </Show>
         <HudLabel class={`relative text-shadow-lift ${packClass("Combo", "label")} text-stage-muted`}>{props.label || t("hud.combo.name")}</HudLabel>
         <View class="relative flex-row flex-wrap items-baseline gap-x-2 max-w-full">
-          <Text class={`text-shadow-soft ${packClass("Count", "roll")} ${packClass("Combo", "count")} pe-1 ${packClass("Combo", "count-type")} text-stage-fg whitespace-nowrap`}>
+          <Text cue="beat" cueKey={state() === "active" ? props.count ?? 0 : 0} class={`text-shadow-soft ${packClass("Count", "roll")} ${packClass("Combo", "count")} pe-1 ${packClass("Combo", "count-type")} text-stage-fg whitespace-nowrap`}>
             {formatNumber(Math.max(props.count ?? 0, 0))}
           </Text>
           <Text class={`text-shadow-lift ${packClass("Combo", "multiplier")} ${packClass("Combo", "multiplier-type")} text-fx-gold whitespace-nowrap`}>{t("hud.combo.multiplier", { value: props.multiplier ?? 1 })}</Text>
         </View>
         <Show when={state() === "broken"}>
-          <HudLabel class={`relative text-shadow-lift ${packClass("Combo", "broken")} text-stage-danger`}>{t("hud.combo.broken")}</HudLabel>
+          <HudLabel class={`relative text-shadow-lift ${packClass("Combo", "broken")} text-stage-danger animate-shake`}>{t("hud.combo.broken")}</HudLabel>
         </Show>
         <Show when={(props.remaining ?? -1) >= 0}>
           <Progress size="sm" value={Math.min(Math.max(props.remaining ?? 0, 0), 1) * 100} label={t("hud.combo.window")} class="relative w-full mt-0.5" />

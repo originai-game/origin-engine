@@ -71,7 +71,7 @@ export function FlowPicture(props: FlowPictureProps) {
       <Show when={props.onSkip}>
         <View class="absolute top-0 start-0 pt-hud ps-hud pointer-events-none">
           <Button class="mt-md ms-md pointer-events-auto" onPress={(e) => props.onSkip?.(e)}>
-            <Text class="text-sm font-semibold uppercase tracking-wide">{t("screen.flow-screen.skip")}</Text>
+            <Text class="text-sm font-semibold ">{t("screen.flow-screen.skip")}</Text>
           </Button>
         </View>
       </Show>
@@ -187,7 +187,7 @@ export function FlowScreen(props: FlowScreenProps) {
       <Show when={view()?.buffering}>
         <View class="absolute inset-0 items-center justify-center pointer-events-none">
           <View class={`items-center gap-sm rounded-panel ${packClass("Plate", "frame")}`}>
-            <Text class="text-sm font-semibold uppercase tracking-wide text-fg">{t("screen.flow-screen.buffering")}</Text>
+            <Text class="text-sm font-semibold text-fg">{t("screen.flow-screen.buffering")}</Text>
             <Progress value={(view()?.bufferProgress ?? 0) * 100} class="w-3xl" />
           </View>
         </View>

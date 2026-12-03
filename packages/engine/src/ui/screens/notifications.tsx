@@ -51,7 +51,7 @@ export function NotificationsScreen(props: NotificationsScreenProps) {
 }
 
 export const fixtures: Record<string, Partial<NotificationsScreenProps>> = {
-  default: {"items":[{"id":"1","title":"Achievement","body":"First blood","tone":"success"}]},
+  default: {"items":[{"id":"1","title":"Achievement unlocked","body":"First blood: defeat your first foe","tone":"success"},{"id":"2","title":"Party invite","body":"Mira Vell invited you to The Sunken Archive","tone":"info"},{"id":"3","title":"Storm warning","body":"The causeway floods in 2 minutes","tone":"warn"}],"toasts":[{"id":"t1","tone":"success","text":"Game saved"}]},
   toasts: {"items":[{"id":"1","title":"Connection lost","body":"Trying again in 5 s","tone":"danger"}],"toasts":[{"id":"t1","tone":"success","text":"Game saved"},{"id":"t2","tone":"warn","text":"Low battery"}]},
 };
 

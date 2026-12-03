@@ -16,25 +16,25 @@ pub(super) fn chrome(look: &Look, set: &mut impl FnMut(&str, String)) {
     // The hint bar and the input glyph keycap.
     let hint_bar = match (look.frame, look.material) {
         (FrameKind::Edge, _) => format!(
-            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-control bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim surface-brushed surface-ticks inset-ring-hairline inset-ring-border shadow-plate text-xs font-semibold uppercase tracking-label text-fg"
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-5 py-2 {c} rounded-control bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim surface-brushed surface-ticks inset-ring-hairline inset-ring-border shadow-plate text-xs font-semibold uppercase tracking-label text-fg"
         ),
         (FrameKind::Line, _) => format!(
-            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-control bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim inset-ring-hairline inset-ring-accent/75 shadow-plate text-xs font-bold uppercase tracking-label text-fg"
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-5 py-2 {c} rounded-control bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim inset-ring-hairline inset-ring-accent/75 shadow-plate text-xs font-bold uppercase tracking-label text-fg"
         ),
         (_, MaterialKind::Wood) => format!(
-            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-wood surface-bevel border-hairline border-gold/60 shadow-plate text-sm font-display font-semibold text-fg"
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-5 py-2 {c} rounded-card bg-linear-to-b from-surface-raised to-surface surface-wood surface-bevel border-hairline border-gold/60 shadow-plate text-lg font-display font-semibold text-fg"
         ),
         (_, MaterialKind::Pixel) => format!(
-            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-card bg-surface surface-bevel border-regular border-border-strong shadow-plate text-sm font-display text-fg"
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-5 py-2 {c} rounded-card bg-surface surface-bevel border-regular border-border-strong shadow-plate text-lg font-display text-fg"
         ),
         (FrameKind::Lipped, MaterialKind::Flat) => format!(
-            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-card bg-surface-raised surface-lip border-regular border-border-strong inset-ring-hairline inset-ring-lit shadow-plate text-sm font-rounded font-bold text-fg"
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-5 py-2 {c} rounded-card bg-surface-raised surface-lip border-regular border-border-strong inset-ring-hairline inset-ring-lit shadow-plate text-lg font-rounded font-bold text-fg"
         ),
         (FrameKind::Lipped, MaterialKind::Plastic) => format!(
-            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-capsule bg-linear-to-b from-surface-raised to-layer-2 surface-lip surface-rim inset-ring-regular inset-ring-border shadow-plate text-sm font-rounded font-bold text-fg"
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-5 py-2 {c} rounded-capsule bg-linear-to-b from-surface-raised to-layer-2 surface-lip surface-rim inset-ring-regular inset-ring-border shadow-plate text-lg font-rounded font-bold text-fg"
         ),
         _ => format!(
-            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} {chip_radius} bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim inset-ring-hairline inset-ring-border shadow-plate text-sm font-semibold text-fg"
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-5 py-2 {c} {chip_radius} bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim inset-ring-hairline inset-ring-border shadow-plate text-lg font-semibold text-fg"
         ),
     };
     set("Hint.bar", hint_bar.clone());

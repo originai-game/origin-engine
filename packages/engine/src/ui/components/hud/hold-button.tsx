@@ -9,9 +9,9 @@ export interface HoldButtonProps {
   holding?: string;
   /** A line under it, what to do (Hold to delete); empty for none. */
   hint?: string;
-  /** An icon of the atlas before the label; empty for none. */
+  /** An icon of the atlas, large in the disc the hold fills round; empty for none. */
   icon?: string;
-  /** An og-input action whose glyph is shown as a hint; empty for none. */
+  /** An og-input action whose glyph is shown in the disc when there is no icon; empty for none. */
   action?: string;
   /** Hold duration in seconds. Default 1.2. */
   duration?: number;
@@ -31,54 +31,70 @@ const VARIANT: Record<string, "danger" | "primary" | undefined> = {
 };
 
 /**
- * A confirm that must be held (Delete save): its icon and words, what it
- * says while it is held, and a line under it saying what to do. Holding
- * it for `duration` seconds confirms; an accent bar fills inside the
- * button's face below the words, which swap while held.
+ * A confirm that must be held (Delete save): a tall plate with a big icon
+ * in a disc, its words in capitals and a track along its foot. Holding it
+ * fills the whole face from the start, the ring round the icon clockwise,
+ * the disc from the bottom and the track; the words swap while held.
+ * Holding it for `duration` seconds confirms: a ring of light bursts from
+ * the disc and the plate stamps. A line under it says what to do.
  */
 export function HoldButton(props: HoldButtonProps) {
   const variant = () => props.variant ?? "danger";
   const duration = () => Math.max(props.duration ?? 1.2, 0.1);
   const progress = createSignal(0);
+  const confirms = createSignal(0);
   const held = () => progress() > 0;
   const action = () => (props.action ?? "").trim();
+  const icon = () => (props.icon ?? "").trim();
   return (
-    <View class={`flex-col items-center max-w-full ${props.class ?? ""}`}>
+    <View class={`flex-col items-center gap-y-3 w-fit max-w-full ${props.class ?? ""}`}>
       <Button
         variant={VARIANT[variant()] ?? undefined}
         hold={duration()}
         onHold={(e) => progress.set(e.value === "0" ? 0 : Math.min(Number(e.value), 1))}
         onPress={(e) => {
           progress.set(0);
+          confirms.set(confirms() + 1);
           props.onConfirm?.(e);
         }}
         label={props.label}
+        description={props.hint}
         disabled={props.disabled}
-        class={`relative flex-col gap-2 overflow-hidden max-w-full ${packClass("Hold", "button")}`}
+        cue="stamp"
+        cueKey={confirms()}
+        class={`relative flex-col items-center overflow-hidden max-w-full ${packClass("Hold", "button")}`}
+        data-held={held()}
       >
-        <View class="flex-row items-center justify-center gap-2 max-w-full">
-          <Show when={action() !== ""}>
-            <Text glyph={action()} class={`@Layout.content pointer-coarse:hidden ${packClass("HoldButton", "glyph")}`} />
-          </Show>
-          <Show when={props.icon}>
-            <Icon class="size-icon-sm @Layout.content" name={props.icon} />
-          </Show>
-          <Text class="text-center">{held() && (props.holding ?? "") !== "" ? props.holding : props.label}</Text>
-        </View>
+        <Show when={icon() !== "" || action() !== ""}>
+          <View class={`relative overflow-hidden ${packClass("HoldButton", "face")}`}>
+            <View class={packClass("HoldButton", "wash")} style={{ height: `${progress() * 100}%` }} />
+            <View class={`absolute inset-0 ${packClass("HoldButton", "ring")}`} />
+            <View class={`absolute inset-0 ${packClass("HoldButton", "ring-fill")}`} wipe={progress()} />
+            <Show when={icon() !== ""} fallback={<Text glyph={action()} class={packClass("HoldButton", "glyph")} />}>
+              <Icon class={packClass("HoldButton", "icon")} name={icon()} />
+            </Show>
+          </View>
+        </Show>
+        <Show when={confirms() > 0}>
+          <View class={`absolute inset-0 ${packClass("HoldButton", "flash")}`} cue="flash" cueKey={confirms()} />
+        </Show>
+        <Text class={`text-center max-w-full truncate ${packClass("HoldButton", "label")}`}>{held() && (props.holding ?? "") !== "" ? props.holding : props.label}</Text>
         <View class={packClass("Hold", "track")}>
           <View class={packClass("Hold", "fill")} style={{ width: `${progress() * 100}%` }} />
         </View>
       </Button>
       <Show when={props.hint}>
-        <Text class={`max-w-full text-center mt-1.5 ${packClass("Hud", "label")} whitespace-normal`}>{props.hint}</Text>
+        <Text class="text-center whitespace-nowrap text-base font-semibold text-fg text-shadow-tag">{props.hint}</Text>
       </Show>
     </View>
   );
 }
 
 export const fixtures: Record<string, Partial<HoldButtonProps>> = {
-  default: {"label":"Delete save","holding":"Keep holding…","hint":"Hold to delete","icon":"close","action":"","variant":"danger","disabled":false},
-  "label-only": {"label":"Secure checkpoint","holding":"","hint":"Hold to secure","icon":"","action":"","variant":"primary","disabled":false},
-  disabled: {"label":"Delete save","holding":"Keep holding…","hint":"Unavailable during combat","icon":"close","action":"","variant":"danger","disabled":true},
-  overflow: {"label":"Abandon the current expedition","holding":"Keep holding to confirm","hint":"Hold to abandon the expedition","icon":"close","action":"","variant":"danger","disabled":false},
+  default: { label: "Delete save", holding: "Keep holding…", hint: "Hold to delete Slot 2", icon: "close", variant: "danger" },
+  primary: { label: "Secure relay", holding: "Securing…", hint: "Hold to plant the beacon", icon: "flag", variant: "primary", duration: 2 },
+  glyph: { label: "Revive Mira", holding: "Reviving…", hint: "Hold near your ally", action: "interact", variant: "secondary" },
+  "label-only": { label: "Abandon quest", holding: "", hint: "Hold to abandon", variant: "secondary" },
+  disabled: { label: "Delete save", holding: "Keep holding…", hint: "Unavailable during combat", icon: "close", variant: "danger", disabled: true },
+  overflow: { label: "Abandon the current expedition", holding: "Keep holding to confirm", hint: "Unbanked loot is lost", icon: "close", variant: "danger" },
 };

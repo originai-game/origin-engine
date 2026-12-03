@@ -106,7 +106,8 @@ function itemKey(item: unknown, at: number): unknown {
   return typeof item === "object" ? at : item;
 }
 
-const ROWS = Array.from({ length: 5000 }, (_, i) => ({ id: i, name: `Player ${i + 1}`, score: 1_000_000 - i * 137 }));
+const NAMES = ["Kaelen", "Mira_the_Bold", "Ashborn", "Nyx", "Torvald", "Seraphine", "Grimm", "Lumen", "Vex", "Oriel"];
+const ROWS = Array.from({ length: 5000 }, (_, i) => ({ id: i, name: i === 3 ? "You" : `${NAMES[i % NAMES.length]}${i >= NAMES.length ? ` ${Math.floor(i / NAMES.length)}` : ""}`, score: 1_000_000 - i * 137, you: i === 3 }));
 
 /** The gallery mounts it inside a panel, where a game puts it. */
 export const ground = "panel";
@@ -114,13 +115,14 @@ export const ground = "panel";
 export const fixtures: Record<string, Partial<ListProps<(typeof ROWS)[number]>>> = {
   thousands: {
     each: ROWS,
-    itemSize: 48,
+    itemSize: 64,
     label: "Ranking",
+    class: "w-pane-xs h-pane-sm",
     children: (r, i) => (
-      <View class={`flex-row items-center gap-3 h-full px-3 ${packClass("Row", "frame")}`}>
-        <Text class="w-lg text-fg-muted tabular-nums">{`#${i() + 1}`}</Text>
-        <Text class="@Layout.viewport truncate font-semibold">{r().name}</Text>
-        <Text class="tabular-nums font-bold">{formatNumber(r().score)}</Text>
+      <View class={`flex-row items-center gap-4 h-full px-4 ${packClass("Row", "frame", r().you ? "selected" : undefined)}`}>
+        <Text class={`w-xl font-display text-2xl font-bold tabular-nums ${i() < 3 ? "text-gold" : "text-fg-muted"}`}>{`#${i() + 1}`}</Text>
+        <Text class="@Layout.viewport truncate text-lg font-semibold">{r().name}</Text>
+        <Text class="font-display text-xl font-bold tabular-nums">{formatNumber(r().score)}</Text>
       </View>
     ),
   },

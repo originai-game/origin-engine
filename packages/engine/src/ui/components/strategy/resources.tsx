@@ -24,18 +24,18 @@ export function StrategyResources(props: StrategyResourcesProps) {
   const dock = useDockedHudSlot();
   return (
     <View class={`group/dock-strategy-resources @container/strategy-resources flex-col items-start max-w-full @Layout.text ${props.class ?? ""}`} role="group" label={t("strategy.resources.name")} data-compact={dock?.().compact}>
-      <HudPlate variant="ribbon" class="flex-wrap gap-x-3.5 gap-y-1.5 group-data-compact/dock-strategy-resources:w-full group-data-compact/dock-strategy-resources:justify-between group-data-compact/dock-strategy-resources:gap-x-2 group-data-compact/dock-strategy-resources:gap-y-1">
+      <HudPlate variant="ribbon" class="flex-wrap gap-x-6 gap-y-2 group-data-compact/dock-strategy-resources:w-full group-data-compact/dock-strategy-resources:justify-between group-data-compact/dock-strategy-resources:gap-x-2 group-data-compact/dock-strategy-resources:gap-y-1">
       <For each={props.resources ?? []} key={(r) => r.id}>
         {(r, i) => (
         <>
         <Show when={i() > 0}>
-          <HudDivider class="@max-reflow/strategy-resources:hidden group-data-compact/dock-strategy-resources:hidden" />
+          <HudDivider class=" group-data-compact/dock-strategy-resources:hidden" />
         </Show>
         <View class={`group/res flex-row items-center gap-x-sm @Layout.text`} role="group" label={t("strategy.resources.value", { name: r().name, amount: r().amount })} data-warn={r().warn}>
           <Show when={r().icon} fallback={
-              <Icon class={`size-icon-lg ${packClass("StrategyResources", "icon")} @max-reflow/strategy-resources:size-icon-sm group-data-compact/dock-strategy-resources:size-icon-sm`} name={r().glyph} />
+              <Icon class={`size-icon-xxl ${packClass("StrategyResources", "icon")} group-data-compact/dock-strategy-resources:size-icon-lg`} name={r().glyph} />
           }>
-            <Image class={`size-icon ${packClass("StrategyResources", "image")} @max-reflow/strategy-resources:size-icon-xs group-data-compact/dock-strategy-resources:size-icon-xs`} src={r().icon} />
+            <Image class={`size-icon-xxl ${packClass("StrategyResources", "image")} group-data-compact/dock-strategy-resources:size-icon-lg`} src={r().icon} />
           </Show>
           <View class="flex-col @Layout.text">
             <View class="flex-row items-baseline gap-x-0.75 @Layout.text">
@@ -66,7 +66,7 @@ export function StrategyResources(props: StrategyResourcesProps) {
       </For>
       <Show when={props.tier !== ""}>
         <Show when={(props.resources ?? []).length}>
-          <HudDivider class="@max-reflow/strategy-resources:hidden group-data-compact/dock-strategy-resources:hidden" />
+          <HudDivider class=" group-data-compact/dock-strategy-resources:hidden" />
         </Show>
         <Badge tone="accent" variant="solid" class="max-w-full truncate">
           {props.tier}

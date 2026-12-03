@@ -1,6 +1,7 @@
+import type { Texture } from "@origingame/engine";
+import { For, Icon, Image, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
-import { For, Icon, Scroll, Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
-import { Badge } from "../../controls/badge";
+import { Toolbar } from "../../controls/toolbar";
 import { EmptyState } from "../base/empty-state";
 import "./shooter.en.strings.ts";
 
@@ -13,12 +14,28 @@ export interface LoadoutCategory {
 export interface LoadoutWeaponStat {
   id: string;
   label: string;
-  /** Numeric stat value (0..max, default max 100) used for bar fill and comparison delta. */
+  /** The stat now, 0 to max; fills the bar. */
   value: number;
-  /** Maximum scale for this stat bar (default 100). */
+  /** The bar's scale. Default 100. */
   max?: number;
-  /** Optional formatted display figure (e.g. "42 dmg"); defaults to formatted value. */
+  /** The figure shown (42 dmg); empty shows the value. */
   display?: string;
+  /** The equipped weapon's value in the same slot, as the game gives it: the bar shows the gain or loss against it. Absent shows none. */
+  compare?: number;
+  /** The difference as the game words it (+8, −12); empty hides it. */
+  deltaText?: string;
+}
+
+export interface LoadoutAttachment {
+  id: string;
+  /** The attachment point's name (Optic, Barrel, Magazine). */
+  slot: string;
+  /** What is fitted; empty is an empty point. */
+  name?: string;
+  /** An icon of the style's atlas. */
+  icon?: string;
+  /** The point is not available yet. */
+  locked?: boolean;
 }
 
 export interface LoadoutSlot {
@@ -27,15 +44,21 @@ export interface LoadoutSlot {
   category: string;
   /** What it is. */
   name: string;
+  /** Its art (og.load.texture; 0 shows the icon large). */
+  image?: Texture | 0;
   /** An icon of the style's atlas. */
   icon?: string;
-  /** A short line under the name (ammunition, damage). */
+  /** common, uncommon, rare, epic, legendary or mythic: its rim and glow. */
+  rarity?: string;
+  /** A short line under the name (ammunition, class). */
   detail?: string;
-  /** Optional weapon stat rows compared live against the currently equipped item in the same category. */
+  /** Its stats, compared by the game against the equipped one. */
   stats?: ReadonlyArray<LoadoutWeaponStat>;
+  /** Its attachment points; empty hides them. */
+  attachments?: ReadonlyArray<LoadoutAttachment>;
   /** It is carried now. */
   equipped?: boolean;
-  /** It cannot be chosen yet (shown with its cost). */
+  /** It cannot be chosen yet (shown with its cost or reason). */
   locked?: boolean;
   /** Its cost text; empty is none. */
   cost?: string;
@@ -43,199 +66,233 @@ export interface LoadoutSlot {
 
 export interface LoadoutProps {
   class?: string;
-  /** The page's heading; empty takes the kit's (shooter.loadout.title, Loadout). */
+  /** The page's heading; empty takes the kit's (Loadout). */
   title?: string;
-  /** Optional current buy-phase credits displayed in the economy header. */
+  /** Buy-phase credits as the game words them; empty hides the wallet. */
   credits?: string;
-  /** Optional secondary economy note (e.g. "Min next round: 2,400"). */
+  /** A second economy line (Min next round: 2,400); empty hides it. */
   minNextRound?: string;
   /** The slot groups in order. */
   categories?: ReadonlyArray<LoadoutCategory>;
   /** What can be carried. */
   slots?: ReadonlyArray<LoadoutSlot>;
-  /** The slot id selected now (empty: none). */
+  /** The weapon in view (its card selected, its details beside the cards); empty: none. */
   selected?: string;
-  /** Choose a slot. */
+  /** Equip is offered for the weapon in view (false: disabled; the game decides affordability). Default true. */
+  canEquip?: boolean;
+  /** Choose a weapon. */
   onSelect?: (e: UiEvent, id: string) => void;
+  /** Choose one of the weapon in view's attachment points. */
+  onAttachment?: (e: UiEvent, weapon: string, id: string) => void;
   /** Equip. */
   onEquip?: (e: UiEvent, id: string) => void;
   /** Back. */
   onBack?: (e: UiEvent) => void;
 }
 
+const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);
+const rarity = (r: string | undefined) => (RARITIES.has(r ?? "") ? (r as string) : "common");
+const pct = (v: number, max: number) => `${Math.min(Math.max(v / Math.max(max, 1e-9), 0), 1) * 100}%`;
+const KEY = `@Layout.content pointer-coarse:hidden ${packClass("Loadout", "key")}`;
+
+function Art(props: { slot: LoadoutSlot; iconClass: string }) {
+  return (
+    <Show when={(props.slot.image ?? 0) != 0} fallback={<Icon class={props.iconClass} name={props.slot.locked ? "lock" : (props.slot.icon || "sword")} />}>
+      <Image class="absolute inset-0 size-full object-contain" src={props.slot.image ?? 0} />
+    </Show>
+  );
+}
+
 /**
- * Tactical shooter buy/loadout screen: economy header (credits + next-round
- * floor), categorized weapon columns, and a live weapon stat comparison panel
- * showing positive/negative deltas against the currently equipped weapon in
- * the same slot.
+ * A shooter's loadout: the wallet up top, the weapons as cards grouped by
+ * category (big weapon art on a rarity-rimmed card, name, ammunition line,
+ * cost, Equipped tag, a locked card veiled), and beside them the weapon in
+ * view large: its art, rarity, stat bars showing the game's gain or loss
+ * against the equipped weapon, its attachment slots, and a big gold Equip
+ * (also the details action, X or pad Y). The game owns prices, stats and
+ * comparisons.
  */
 export function Loadout(props: LoadoutProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("shooter.loadout.title");
-  const selected = () => (props.slots ?? []).find((s) => s.id == props.selected);
-  const equippedPeer = () => {
-    const sel = selected();
-    if (!sel) return undefined;
-    return (props.slots ?? []).find((s) => s.category === sel.category && s.equipped && s.id !== sel.id);
-  };
+  const slots = () => props.slots ?? [];
+  const selected = () => slots().find((s) => s.id == props.selected);
   const categoryLabel = (c: LoadoutCategory) => (c.label ?? "") != "" ? c.label : t(`shooter.loadout.category.${c.id}`);
-  const KEY = `@Layout.content pointer-coarse:hidden ${packClass("Loadout", "key")}`;
+  const canEquip = () => (props.canEquip ?? true) && selected() !== undefined && !selected()?.locked && !selected()?.equipped;
+  const equip = (e: UiEvent) => { if (canEquip()) props.onEquip?.(e, props.selected ?? ""); };
   return (
-    <View class={`@Layout.pane @container/loadout-body flex-col w-full h-full max-w-full gap-y-3 ${packClass("Panel", "frame")} ${props.class ?? ""}`} role="group" label={heading()}>
-      {/* Header with optional tactical economy strip */}
-      <View class="flex-row flex-wrap items-center justify-between gap-2 w-full">
-        <Text class={`@Layout.text ${packClass("Loadout", "heading")} whitespace-nowrap truncate`}>{heading()}</Text>
+    <View class={`@container/loadout-body w-full h-full max-w-full flex-col gap-y-4 ${packClass("Loadout", "root")} ${props.class ?? ""}`} role="group" label={heading()} onAction={{ details: equip }}>
+      <View class="@Layout.content flex-row flex-wrap items-center justify-between gap-3 w-full">
+        <Text role="heading" level={2} class={`@Layout.text truncate ${packClass("Loadout", "heading")}`}>{heading()}</Text>
         <Show when={(props.credits ?? "") !== ""}>
-          <View class={`flex-row items-center gap-x-2.5 px-3 py-1 rounded-card ${packClass("Well", "frame")}`} role="status" label={t("shooter.loadout.credits")}>
-            <View class="flex-row items-center gap-x-1.5">
-              <Icon class={`size-icon-sm text-gold ${packClass("Loadout", "cost-icon")}`} name="coin" />
-              <Text class={`text-lg font-bold tabular-nums text-gold whitespace-nowrap ${packClass("Loadout", "cost")}`}>{props.credits}</Text>
-            </View>
+          <View class={`@Layout.content flex-row items-center gap-x-3 ${packClass("Loadout", "wallet")}`} role="status" label={t("shooter.loadout.credits")}>
+            <Icon class={`size-icon-xl ${packClass("Loadout", "cost-icon")}`} name="coin" />
+            <Text class={`${packClass("Loadout", "credits")} ${packClass("Count", "roll")}`}>{props.credits}</Text>
             <Show when={(props.minNextRound ?? "") !== ""}>
-              <View class="w-line h-sm bg-border-strong" />
-              <Text class="text-xs text-fg-muted whitespace-nowrap">{props.minNextRound}</Text>
+              <Text class={packClass("Loadout", "floor")}>{props.minNextRound}</Text>
             </Show>
           </View>
         </Show>
       </View>
-      <View class="@Layout.fill flex-col gap-y-3 min-h-0">
-        <View class="@Layout.fill flex-row flex-wrap gap-4 min-h-0">
-          <Scroll class={`@Layout.fill min-w-pane-xs ${packClass("Loadout", "list")}`} contentClass="@Layout.content w-full pe-2">
-            <View class="flex-row flex-wrap gap-x-4 gap-y-4 content-start">
+      <View class="@Layout.fill flex-row items-stretch gap-5 min-h-0 w-full @max-reflow/loadout-body:flex-col @max-reflow/loadout-body:gap-3">
+        <Scroll class={`@Layout.fill min-w-0 ${packClass("Loadout", "list")}`} contentClass="w-full flex-col gap-y-4 p-1 pb-4">
+          <Show when={slots().length > 0} fallback={<EmptyState icon="shield" title={t("shooter.loadout.empty")} />}>
             <For each={props.categories ?? []} key={(c) => c.id}>
               {(c) => (
-                <View class="group/cat w-6xl @Layout.viewport flex-col" label={categoryLabel(c())}>
-                  <Text class={`w-full pb-1 ${packClass("Loadout", "category")}`}>{categoryLabel(c())}</Text>
-                  <View class={`flex-col gap-y-1.5 pt-2 ${packClass("List", "cascade")}`}>
-                    <For each={(props.slots ?? []).filter((s) => s.category == c().id)} key={(s) => s.id}>
+                <View class="flex-col gap-y-2 w-full" role="group" label={categoryLabel(c())}>
+                  <Text role="heading" level={3} class={packClass("Loadout", "category")}>{categoryLabel(c())}</Text>
+                  <View class={`@Layout.grid grid-cols-fill-tile gap-3 ${packClass("List", "cascade")}`} role="listbox" label={categoryLabel(c())}>
+                    <For each={slots().filter((s) => s.category == c().id)} key={(s) => s.id}>
                       {(s) => (
-                        <Button
-                          class={`group/item flex-row items-center gap-x-3 w-full min-h-control py-2 px-3 ${packClass("Loadout", "item")} ${s().id == props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")} ${packClass("Loadout", "item-state")}`}
-                          variant="ghost"
+                        <View
+                          class={`group/item relative flex-col overflow-hidden min-w-0 ${packClass("Loadout", "card")} ${packClass("Card", "rarity", rarity(s().rarity))} ${s().id == props.selected ? packClass("Loadout", "card", "selected") : ""} ${s().locked ? packClass("State", "locked") : ""} ${packClass("List", "item")}`}
+                          role="option"
                           label={s().name}
-                          pressed={s().id == props.selected}
+                          description={[s().detail ?? "", s().equipped ? t("shooter.loadout.equipped") : "", s().locked ? t("shooter.loadout.locked") : "", s().cost ?? ""].filter((x) => x !== "").join(" · ")}
+                          selected={s().id == props.selected}
                           disabled={s().locked}
                           onPress={(e) => props.onSelect?.(e, s().id)}
-                          data-selected={s().id == props.selected}
                           data-locked={s().locked === true}
                         >
-                          <Icon class={`@Layout.content size-icon-lg ${packClass("Loadout", "icon")}`} name={s().locked ? "lock" : s().icon ?? ""} />
-                          <View class="@Layout.fill flex-col items-start gap-y-0.25">
-                            <Text class={`w-full text-start ${packClass("Loadout", "name")}`}>{s().name}</Text>
-                            <Show when={(s().detail ?? "") != "" || s().equipped}>
-                              <View class="flex-row flex-wrap items-center gap-x-1.5 gap-y-0.25">
-                                <Show when={(s().detail ?? "") != ""}>
-                                  <Text class={`text-start ${packClass("Loadout", "detail")} whitespace-nowrap`}>{s().detail}</Text>
-                                </Show>
-                                <Show when={s().equipped}>
-                                  <Badge tone="success" variant="solid">
-                                    {t("shooter.loadout.equipped")}
-                                  </Badge>
-                                </Show>
+                          <View class={`relative w-full aspect-2/1 flex-row items-center justify-center overflow-hidden ${packClass("Loadout", "art", rarity(s().rarity))}`}>
+                            <Art slot={s()} iconClass={`size-icon-display ${packClass("Loadout", "icon")}`} />
+                            <Show when={s().equipped}>
+                              <Text class={`absolute top-xs start-xs ${packClass("Loadout", "equipped")}`}>{t("shooter.loadout.equipped")}</Text>
+                            </Show>
+                            <Show when={(s().cost ?? "") != ""}>
+                              <View class={`absolute bottom-xs end-xs flex-row items-center gap-x-1 ${packClass("Loadout", "price")}`}>
+                                <Icon class={`size-icon-sm ${packClass("Loadout", "cost-icon")}`} name="coin" />
+                                <Text class={`whitespace-nowrap ${packClass("Loadout", "cost")}`}>{s().cost}</Text>
                               </View>
                             </Show>
                           </View>
-                          <Show when={(s().cost ?? "") != ""}>
-                            <View class="@Layout.content flex-row items-center gap-x-1">
-                              <Icon class={`@Layout.content size-icon-sm ${packClass("Loadout", "cost-icon")}`} name="coin" />
-                              <Text class={`${packClass("Loadout", "cost")} whitespace-nowrap`}>{s().cost}</Text>
-                            </View>
-                          </Show>
-                        </Button>
+                          <View class={`flex-col gap-y-0.5 px-2.5 py-2 w-full ${packClass("Loadout", "plate")}`}>
+                            <Text class={`w-full truncate ${packClass("Loadout", "name")}`}>{s().name}</Text>
+                            <Text class={`w-full truncate ${packClass("Loadout", "detail")}`}>{s().detail}</Text>
+                          </View>
+                        </View>
                       )}
                     </For>
                   </View>
                 </View>
               )}
             </For>
-            <Show when={(props.slots ?? []).length == 0}>
-              <EmptyState icon="shield" title={t("shooter.loadout.empty")} />
-            </Show>
-            </View>
-          </Scroll>
-          {/* Weapon stat comparison inspector */}
-          <Show when={(selected()?.stats ?? []).length > 0}>
-            <View class={`@Layout.content w-6xl max-w-full flex-col gap-y-2.5 p-3 rounded-card self-start ${packClass("Well", "frame")}`} role="region" label={t("shooter.loadout.stats")}>
-              <View class="flex-row items-center gap-x-2">
-                <View class={`flex items-center justify-center size-control-lg rounded-control ${packClass("Tile", "frame")}`}>
-                  <Icon class="size-icon-lg text-accent-ink" name={selected()?.icon || "sword"} />
-                </View>
-                <View class="@Layout.fill flex-col gap-0 min-w-0">
-                  <Text class={`text-sm font-bold truncate ${packClass("Loadout", "name")}`}>{selected()?.name}</Text>
-                  <Show when={(selected()?.detail ?? "") !== ""}>
-                    <Text class={`text-xs truncate ${packClass("Loadout", "detail")}`}>{selected()?.detail}</Text>
+          </Show>
+        </Scroll>
+        <View class="w-pane-sm max-w-full flex-col justify-end gap-y-4 min-h-0 @max-reflow/loadout-body:w-full">
+          <Show when={selected()} keyed>
+            {(w) => (
+              <View class={`@Layout.fill w-full flex-col gap-3 min-h-0 ${packClass("Loadout", "inspector")}`} role="region" label={t("shooter.loadout.stats")}>
+                <View class={`relative w-full aspect-3/1 flex-row items-center justify-center overflow-hidden ${packClass("Loadout", "hero", rarity(w().rarity))}`} cue="pop" cueKey={w().id}>
+                  <Art slot={w()} iconClass={`size-xxl ${packClass("Loadout", "icon")}`} />
+                  <Show when={(w().rarity ?? "") !== ""}>
+                    <Text class={`absolute top-sm end-sm ${packClass("Loadout", "rarity", rarity(w().rarity))}`}>{t(`shooter.loadout.rarity.${rarity(w().rarity)}`)}</Text>
                   </Show>
                 </View>
-              </View>
-              <View class="flex-col gap-y-2 w-full" role="list">
-                <For each={selected()?.stats ?? []} key={(st) => st.id}>
-                  {(st) => {
-                    const maxVal = () => Math.max(st().max ?? 100, 1);
-                    const valPct = () => Math.min(Math.max(st().value / maxVal(), 0), 1) * 100;
-                    const peerVal = () => equippedPeer()?.stats?.find((p) => p.id === st().id)?.value;
-                    const delta = () => (peerVal() !== undefined ? st().value - (peerVal() ?? 0) : 0);
-                    const basePct = () =>
-                      peerVal() !== undefined
-                        ? Math.min(Math.max(Math.min(st().value, peerVal()!) / maxVal(), 0), 1) * 100
-                        : valPct();
-                    const deltaPct = () =>
-                      peerVal() !== undefined
-                        ? Math.min(Math.max(Math.abs(delta()) / maxVal(), 0), 1) * 100
-                        : 0;
-                    return (
-                      <View class="flex-col gap-y-0.5 w-full" role="listitem">
-                        <View class="flex-row items-baseline justify-between gap-2 w-full">
-                          <Text class="text-xs text-fg-muted whitespace-nowrap truncate">{st().label}</Text>
-                          <View class="flex-row items-baseline gap-x-1 @Layout.content">
-                            <Text class="text-xs font-bold tabular-nums text-fg whitespace-nowrap">
-                              {st().display ?? formatNumber(st().value)}
-                            </Text>
-                            <Show when={delta() !== 0}>
-                              <Text class={`text-2xs font-bold tabular-nums whitespace-nowrap ${delta() > 0 ? "text-success" : "text-danger"}`}>
-                                {delta() > 0 ? `+${formatNumber(delta())}` : formatNumber(delta())}
-                              </Text>
-                            </Show>
+                <View class="flex-col w-full">
+                  <Text class={`w-full line-clamp-2 overflow-hidden ${packClass("Loadout", "hero-name")}`}>{w().name}</Text>
+                  <Show when={(w().detail ?? "") !== ""}>
+                    <Text class={`w-full truncate ${packClass("Loadout", "detail")}`}>{w().detail}</Text>
+                  </Show>
+                </View>
+                <Scroll class={`@Layout.fill w-full ${packClass("Loadout", "list")}`} contentClass="w-full flex-col gap-3">
+                  <View class="flex-col gap-y-2.5 w-full" role="list" label={t("shooter.loadout.stats")}>
+                    <For each={w().stats ?? []} key={(st) => st.id}>
+                      {(st) => {
+                        const max = () => st().max ?? 100;
+                        const other = () => st().compare ?? st().value;
+                        const up = () => st().value > other();
+                        const low = () => Math.min(st().value, other());
+                        const high = () => Math.max(st().value, other());
+                        return (
+                          <View class="flex-col gap-y-1 w-full" role="listitem" label={st().label} description={[st().display ?? String(st().value), st().deltaText ?? ""].filter((x) => x !== "").join(" ")}>
+                            <View class="flex-row items-baseline gap-2 w-full">
+                              <Text class={`@Layout.fill truncate ${packClass("Loadout", "stat-label")}`}>{st().label}</Text>
+                              <Text class={packClass("Loadout", "stat-value")}>{st().display ?? String(st().value)}</Text>
+                              <Show when={(st().deltaText ?? "") !== "" && other() !== st().value}>
+                                <Text class={packClass("Loadout", "delta", up() ? "up" : "down")} cue="pop" cueKey={`${w().id}:${st().deltaText}`}>{st().deltaText}</Text>
+                              </Show>
+                            </View>
+                            <View class={`relative w-full h-meter-lg overflow-hidden ${packClass("Loadout", "track")}`} aria-hidden="true">
+                              <View class={`absolute inset-y-0 start-0 transition-[width] duration-base ${packClass("Loadout", "fill")}`} style={{ width: pct(low(), max()) }} />
+                              <Show when={other() !== st().value}>
+                                <View class={`absolute inset-y-0 transition-[width] duration-base ${packClass("Loadout", "gain", up() ? "up" : "down")}`} style={{ left: pct(low(), max()), width: pct(high() - low(), max()) }} />
+                              </Show>
+                            </View>
                           </View>
-                        </View>
-                        <View class="relative w-full h-meter rounded-capsule bg-track overflow-hidden">
-                          <View class="absolute inset-y-0 start-0 bg-accent rounded-capsule" style={{ width: `${basePct()}%` }} />
-                          <Show when={delta() !== 0}>
-                            <View
-                              class={`absolute inset-y-0 rounded-capsule ${delta() > 0 ? "bg-success" : "bg-danger"}`}
-                              style={{ left: `${basePct()}%`, width: `${deltaPct()}%` }}
-                            />
-                          </Show>
-                        </View>
-                      </View>
-                    );
-                  }}
-                </For>
+                        );
+                      }}
+                    </For>
+                  </View>
+                  <Show when={(w().attachments ?? []).length > 0}>
+                    <Text class={packClass("Loadout", "section")}>{t("shooter.loadout.attachments")}</Text>
+                    <Toolbar class="grid grid-cols-4 gap-2 w-full" label={t("shooter.loadout.attachments")}>
+                      <For each={w().attachments ?? []} key={(a) => a.id}>
+                        {(a) => (
+                          <Button
+                            variant="ghost"
+                            class={`flex-col items-center gap-y-1 p-1.5 min-w-0 ${packClass("Tile", "frame")} ${(a().name ?? "") === "" ? packClass("Loadout", "socket", "empty") : ""}`}
+                            label={a().slot}
+                            description={(a().name ?? "") !== "" ? a().name : t("shooter.loadout.emptySlot")}
+                            disabled={a().locked || w().locked}
+                            onPress={(e) => props.onAttachment?.(e, w().id, a().id)}
+                          >
+                            <Icon class={`size-icon-xl ${packClass("Loadout", "socket-icon")}`} name={a().locked ? "lock" : (a().name ?? "") !== "" ? (a().icon || "gear") : "plus"} />
+                            <Text class={`w-full text-center truncate ${packClass("Loadout", "socket-slot")}`}>{a().slot}</Text>
+                          </Button>
+                        )}
+                      </For>
+                    </Toolbar>
+                  </Show>
+                </Scroll>
               </View>
-            </View>
+            )}
           </Show>
-        </View>
-        <View class="flex-row flex-wrap justify-end gap-x-2 gap-y-2">
-          <Button class="min-w-xxl @max-reflow/loadout-body:@Layout.action" variant="neutral" label={t("shooter.loadout.back")} onPress={(e) => props.onBack?.(e)}>
+        <Toolbar class="@Layout.content self-end flex-row flex-wrap justify-end gap-3 max-w-full @max-reflow/loadout-body:self-stretch" label={heading()}>
+          <Button size="lg" variant="ghost" class="min-h-header @max-reflow/loadout-body:@Layout.action" label={t("shooter.loadout.back")} onPress={(e) => props.onBack?.(e)} onAction={{ back: (e) => props.onBack?.(e) }}>
             <Text class={KEY} glyph="back" />
             <Text>{t("shooter.loadout.back")}</Text>
           </Button>
           <Show when={selected()}>
-            <Button
-              class="min-w-xxl @max-reflow/loadout-body:@Layout.action"
-              variant="primary"
-              label={t("shooter.loadout.equip")}
-              disabled={selected()?.locked || selected()?.equipped}
-              onPress={(e) => props.onEquip?.(e, props.selected ?? "")}
-            >
+            <Button size="lg" variant="primary" class="min-w-6xl min-h-header @max-reflow/loadout-body:@Layout.action" label={selected()?.equipped ? t("shooter.loadout.equipped") : t("shooter.loadout.equip")} disabled={!canEquip()} onPress={equip}>
               <Text class={KEY} glyph="details" />
-              <Text>{t("shooter.loadout.equip")}</Text>
+              <Text class={packClass("Loadout", "equip")}>{selected()?.equipped ? t("shooter.loadout.equipped") : t("shooter.loadout.equip")}</Text>
             </Button>
           </Show>
+        </Toolbar>
         </View>
       </View>
     </View>
   );
 }
 
+const ATTACH: LoadoutAttachment[] = [
+  { id: "optic", slot: "Optic", name: "Holo 2×", icon: "eye" },
+  { id: "barrel", slot: "Barrel", name: "Compensator", icon: "bolt" },
+  { id: "mag", slot: "Magazine", name: "" },
+  { id: "stock", slot: "Stock", locked: true },
+];
+const SLOTS: LoadoutSlot[] = [
+  { id: "strider", category: "primary", name: "Strider AR", icon: "sword", rarity: "rare", detail: "Assault rifle · 25 / 75", equipped: true, cost: "2,900", stats: [{ id: "dmg", label: "Damage", value: 76 }, { id: "rof", label: "Fire rate", value: 68 }, { id: "rng", label: "Range", value: 80 }, { id: "ctl", label: "Control", value: 64 }], attachments: ATTACH },
+  { id: "halcyon", category: "primary", name: "Halcyon", icon: "sword", rarity: "epic", detail: "Carbine · 30 / 90", cost: "3,100", stats: [
+    { id: "dmg", label: "Damage", value: 68, compare: 76, deltaText: "−8" },
+    { id: "rof", label: "Fire rate", value: 84, compare: 68, deltaText: "+16" },
+    { id: "rng", label: "Range", value: 74, compare: 80, deltaText: "−6" },
+    { id: "ctl", label: "Control", value: 82, compare: 64, deltaText: "+18" },
+  ], attachments: ATTACH.map((a) => a.id == "optic" ? { ...a, name: "" } : a) },
+  { id: "vanta", category: "primary", name: "Vanta Mk IV", icon: "fire", rarity: "legendary", detail: "Battle rifle · 20 / 60", cost: "4,200", stats: [{ id: "dmg", label: "Damage", value: 90 }] },
+  { id: "pike", category: "primary", name: "Pike .50", icon: "skull", rarity: "mythic", detail: "Sniper · 5 / 10", locked: true, cost: "4,700" },
+  { id: "wren", category: "secondary", name: "Wren Pistol", icon: "bolt", rarity: "common", detail: "Sidearm · 15 / 45", equipped: true, cost: "500" },
+  { id: "hornet", category: "secondary", name: "Hornet SMG", icon: "bolt", rarity: "uncommon", detail: "SMG · 32 / 96", cost: "1,250" },
+  { id: "knife", category: "melee", name: "Field Knife", icon: "sword", rarity: "common", detail: "Melee", equipped: true },
+  { id: "frag", category: "utility", name: "Frag Grenade", icon: "bomb", rarity: "uncommon", detail: "Throwable · ×2", cost: "300" },
+];
+const CATS: LoadoutCategory[] = [{ id: "primary" }, { id: "secondary" }, { id: "melee" }, { id: "utility" }];
+
 export const fixtures: Record<string, Partial<LoadoutProps>> = {
-  default: {"title":"","credits":"4,350","minNextRound":"Min next: 2,400","selected":"halcyon","categories":[{"id":"primary","label":""},{"id":"secondary","label":""},{"id":"melee","label":""}],"slots":[{"id":"strider","category":"primary","name":"Strider AR","icon":"sword","detail":"25 / 75","equipped":true,"locked":false,"cost":"2,900","stats":[{"id":"dmg","label":"Damage","value":76},{"id":"rof","label":"Fire Rate","value":68},{"id":"rng","label":"Range","value":80},{"id":"ctl","label":"Control","value":64}]},{"id":"halcyon","category":"primary","name":"Halcyon","icon":"sword","detail":"30 / 90","equipped":false,"locked":false,"cost":"2,900","stats":[{"id":"dmg","label":"Damage","value":68},{"id":"rof","label":"Fire Rate","value":84},{"id":"rng","label":"Range","value":74},{"id":"ctl","label":"Control","value":82}]},{"id":"pike","category":"primary","name":"Pike .50","icon":"sword","detail":"5 / 10","equipped":false,"locked":true,"cost":"4,700","stats":[{"id":"dmg","label":"Damage","value":98},{"id":"rof","label":"Fire Rate","value":22},{"id":"rng","label":"Range","value":96},{"id":"ctl","label":"Control","value":45}]},{"id":"wren","category":"secondary","name":"Wren Pistol","icon":"bolt","detail":"15 / 45","equipped":true,"locked":false,"cost":"500","stats":[{"id":"dmg","label":"Damage","value":44},{"id":"rof","label":"Fire Rate","value":72},{"id":"rng","label":"Range","value":48},{"id":"ctl","label":"Control","value":88}]},{"id":"knife","category":"melee","name":"Field Knife","icon":"sword","detail":"","equipped":true,"locked":false,"cost":""}]},
+  default: { title: "", credits: "4,350", minNextRound: "Min next round: 2,400", selected: "halcyon", canEquip: true, categories: CATS, slots: SLOTS },
+  equipped: { credits: "4,350", selected: "strider", categories: CATS, slots: SLOTS },
+  short: { credits: "1,100", minNextRound: "Min next round: 2,400", selected: "vanta", canEquip: false, categories: CATS, slots: SLOTS },
+  none: { credits: "", selected: "", categories: CATS.slice(0, 2), slots: SLOTS.filter((s) => s.category == "primary" || s.category == "secondary") },
+  empty: { categories: [], slots: [], selected: "" },
+  overflow: { title: "Loadout · Championship Series · Grand Final · Round 24 buy phase", credits: "123,456,789", minNextRound: "Minimum to buy next round: 2,400 credits", selected: "long", categories: CATS, slots: [...SLOTS, { id: "long", category: "primary", name: "Meridian Hyperion Heavy Designated Marksman Rifle Evoluzione", icon: "crown", rarity: "legendary", detail: "Designated marksman rifle · 10 / 40 · Armour piercing", cost: "12,900", stats: [{ id: "dmg", label: "Damage against armoured targets at long range", value: 99, compare: 76, deltaText: "+23" }], attachments: ATTACH }] },
 };

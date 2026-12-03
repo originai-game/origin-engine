@@ -1,21 +1,32 @@
+import type { Texture } from "@origingame/engine";
 import { For, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Notification, NotificationStack } from "../components/base/notification";
 
 export { NotificationPrimitive as ToastPrimitive } from "../components/base/notification";
 
+export type ToastTone = "neutral" | "info" | "success" | "warn" | "danger" | "legendary";
+
 export interface ToastItem {
-  /** Its key: a toast keeps its node while it stays in the list. */
+  /** Its key: a notification keeps its node while it stays in the list. */
   id: string;
-  /** What it says. */
+  /** What happened (Achievement unlocked: First Blood). */
   title: string;
+  /** A short display word over the title (ACHIEVEMENT, FRIEND, SAVED). */
+  kicker?: string | undefined;
   /** A second, quieter line. */
   description?: string | undefined;
-  /** Its tone: plain, `success` or `danger` (the shared Notification border and ink slots). */
-  tone?: "success" | "danger" | undefined;
+  /** Its colour: the medallion's ink and the banner's rim. `legendary` is a reward's gold. */
+  tone?: ToastTone | undefined;
+  /** The atlas icon in its medallion; by default the tone's (check, alert, star …). */
+  glyph?: string | undefined;
+  /** A picture in its medallion instead of the glyph (an achievement's art, a friend's portrait). */
+  icon?: Texture | 0 | undefined;
+  /** It is leaving: it slides back out. */
+  leaving?: boolean | undefined;
 }
 
 export interface ToastStackOptions {
-  /** The toasts shown, newest last. The game owns the list and its timing (`createToastQueue` keeps both by the world's clock): it drops a toast after its time, or when `onDismiss` reports a swipe or the dismiss button. */
+  /** The notifications shown, newest last. The game owns the list and its timing (`createToastQueue` keeps both by the world's clock): it drops one after its time, or when `onDismiss` reports a swipe or the dismiss button. */
   toasts: readonly ToastItem[];
   onDismiss?: ((e: UiEvent, id: string) => void) | undefined;
 }
@@ -25,23 +36,26 @@ export interface ToastStackProps extends ToastStackOptions {
   class?: string | undefined;
 }
 
+const GLYPH: Record<ToastTone, string> = { neutral: "star", info: "star", success: "check", warn: "bolt", danger: "close", legendary: "trophy" };
+
 /**
- * Short messages that come and go at the top of the screen (NSH base's
- * `ToastStack` and `Toast`), using the shared Notification primitive and
- * keyed cards. Notification.frame.toast owns entry/exit presentation;
- * Notification border and ink slots express tone. Toast.stack clears all
- * safe edges around one bounded scroll document. A game puts it on the
- * `toast` layer. Timing remains game-owned; sideways/up swipes and the
- * optional close button report the toast id to onDismiss.
+ * A game's notification banners (`ToastStack`), stacked at the top trailing
+ * corner: each a bevelled plate led by an octagon medallion in its tone
+ * (its glyph or picture), a display kicker, its title and a line, sliding
+ * in from the edge with the pack's `notify` sound and sliding back out
+ * (`Notification.frame.toast`, `.socket.toast`, `.title.toast`). A game
+ * puts it on the `toast` layer and owns the timing; a sideways or upward
+ * swipe and the dismiss button report the id to `onDismiss`.
  */
 export function ToastStack(props: ToastStackProps): UiChild {
   return (
-    <NotificationStack toasts={props.toasts} onDismiss={props.onDismiss} class={props.class}>
+    <NotificationStack toasts={props.toasts} onDismiss={props.onDismiss} align="end" class={props.class}>
       <For each={props.toasts} key={(t) => t.id}>
         {(t) => (
           <Notification
-            id={t().id} title={t().title} description={t().description} tone={t().tone}
-            glyph={t().tone === "danger" ? "alert" : t().tone === "success" ? "check" : undefined}
+            id={t().id} kicker={t().kicker} title={t().title} description={t().description}
+            tone={t().tone ?? "info"} icon={t().icon} glyph={t().glyph ?? GLYPH[t().tone ?? "info"]}
+            leaving={t().leaving} sound="notify"
             dismissal={props.onDismiss ? "close" : "none"}
           />
         )}
@@ -53,9 +67,13 @@ export function ToastStack(props: ToastStackProps): UiChild {
 export const fixtures: Record<string, Partial<ToastStackProps>> = {
   default: {
     toasts: [
-      { id: "a", title: "Saved", description: "Your progress is in the cloud.", tone: "success" },
-      { id: "b", title: "Friend request from Mira" },
-      { id: "c", title: "Connection lost", description: "Retrying…", tone: "danger" },
+      { id: "a", kicker: "Achievement", title: "First Blood", description: "Win your first ranked match.", tone: "legendary" },
+      { id: "b", kicker: "Friend", title: "Mira_the_Bold is online", description: "Party up from the social menu.", tone: "info", glyph: "person" },
+      { id: "c", kicker: "Saved", title: "Progress saved", description: "Chapter 3 · The Ash Wastes", tone: "success" },
+      { id: "d", kicker: "Connection", title: "Connection lost", description: "Retrying in 5 s…", tone: "danger" },
     ],
+  },
+  single: {
+    toasts: [{ id: "lvl", kicker: "Level up", title: "Level 24 reached", description: "+2 skill points", tone: "legendary", glyph: "crown" }],
   },
 };

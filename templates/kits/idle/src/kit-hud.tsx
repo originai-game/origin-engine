@@ -155,7 +155,7 @@ export function IdleHud(props: { world: World; state: () => IdlePresentation; cl
       <View class="flex-col w-full h-full min-h-0 gap-1.5">
         <View class="flex-row items-center w-full gap-1">
           <Tabs
-            variant="enclosed"
+            variant="underline"
             class="flex-1 min-w-0"
             label={t("kit.idle.workshop")}
             value={active()}

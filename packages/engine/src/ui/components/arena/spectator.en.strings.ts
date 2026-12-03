@@ -4,11 +4,11 @@ export default file.strings({
   "direction": "ltr",
   "entries": {
     "spectator.choose": "Choose a player",
-    "spectator.current": "Watching",
     "spectator.empty": "No players to watch",
     "spectator.following": "Following player",
     "spectator.free": "Free camera",
     "spectator.leave": "Leave",
+    "spectator.live": "Live",
     "spectator.loading": "Loading players…",
     "spectator.next": "Next",
     "spectator.previous": "Previous",

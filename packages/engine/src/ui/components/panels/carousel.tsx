@@ -1,6 +1,6 @@
 import { For, Icon, Image, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
-import { Button } from "../../controls/button";
+import { IconButton } from "../../controls/icon-button";
 import { Toolbar } from "../../controls/toolbar";
 import { EmptyState } from "../base/empty-state";
 import "./carousel.en.strings.ts";
@@ -21,12 +21,11 @@ export interface CarouselProps {
 }
 
 /**
- * Pages of art on the HUD plate: the current one ringed in the accent,
- * its neighbours set back; the place is a row of leaning pips between
- * cut arrow keys. Reports prev and next.
- *
- * The strip scrolls without snapping to a page; the lit pip follows the
- * index.
+ * A showcase of pages: the current one large in the middle (its art on a
+ * radial glow, the title in display type, its line beneath), its
+ * neighbours set back and dimmed on either side, big arrow plates at the
+ * edges and a row of pips, the current one long and lit. Reports prev and
+ * next; the game owns the index.
  */
 export function Carousel(props: CarouselProps) {
   const active = () => {
@@ -35,62 +34,65 @@ export function Carousel(props: CarouselProps) {
     const raw = Number.isFinite(props.index) ? Math.trunc(props.index) : 0;
     return Math.min(Math.max(raw, 0), n - 1);
   };
-  return (
-    <View class={`@container/carousel-body @Layout.pane w-pane-sm max-w-full items-center gap-2 ${packClass("Panel", "frame", "tight")} ${props.class ?? ""}`} role="region" label={props.label || t("component.carousel.name")}>
-      <View class="w-full overflow-hidden">
-        <Show when={!props.pages.length}>
-          <EmptyState icon="star" title={t("component.carousel.empty")} />
-        </Show>
-        <For each={props.pages} key={(page) => page.id}>
-          {(page, i) => (
-          <Show when={i() === active()}>
-            <View class={`w-full @Layout.text gap-1.5 p-0 ${packClass("Carousel", "page")} overflow-hidden`}>
-              <Show when={page().image} fallback={
-                  <View class={`relative w-full h-3xl overflow-hidden items-center justify-center ${packClass("Well", "frame")}`}>
-                    <View class={`absolute inset-0 ${packClass("Carousel", "glow")} pointer-events-none`} />
-                    <Icon class={`relative size-icon-art ${packClass("Carousel", "placeholder")}`} name="star" />
-                  </View>
-              }>
-                <Image class={`object-cover w-full h-3xl ${packClass("Carousel", "image")}`} src={page().image} />
-              </Show>
-              <View class="px-2 pb-2 gap-0.5">
-                <Show when={page().title}>
-                  <Text class={`${packClass("Carousel", "title")}`}>
-                    {page().title}
-                  </Text>
-                </Show>
-                <Show when={page().body}>
-                  <Text class={`${packClass("Carousel", "body")}`}>
-                    {page().body}
-                  </Text>
-                </Show>
-              </View>
-            </View>
-          </Show>
-          )}
-        </For>
+  const page = (i: number) => (i >= 0 && i < props.pages.length ? props.pages[i] : undefined);
+  const art = (p: { image: Texture | 0 }, big: boolean) => (
+    <Show when={p.image} fallback={
+      <View class={`relative size-full overflow-hidden items-center justify-center ${packClass("Carousel", "stage")}`}>
+        <View class={`absolute inset-0 ${packClass("Carousel", "glow")} pointer-events-none`} />
+        <Icon class={`relative ${big ? "size-icon-display" : "size-icon-art"} ${packClass("Carousel", "placeholder")}`} name="star" />
       </View>
-      <Toolbar class="flex-row items-center w-full mt-2 gap-3" label={props.label || t("component.carousel.name")}>
-        <Button size="sm" class="gap-1 p-0 size-control" label={t("component.carousel.prev")} disabled={props.pages.length < 2} onPress={(e) => props.onPrev?.(e)}>
-          <Icon class="size-icon-sm" name="back" />
-        </Button>
-        <View class="flex-row items-center @Layout.viewport justify-center gap-1.5">
-          <For each={props.pages} key={(page) => page.id}>
-            {(_, i) => (
-            <View class={`${packClass("Carousel", "dot")} w-dot-lg h-dot-xs @Layout.content data-active:w-icon`} data-active={i() === active()} />
+    }>
+      <Image class={`object-cover size-full ${packClass("Carousel", "image")}`} src={p.image} />
+    </Show>
+  );
+  const side = (i: () => number) => (
+    <View class={`w-4xl h-5xl @Layout.content overflow-hidden corner-cut @max-lg/carousel-body:hidden ${packClass("Carousel", "side")}`}>
+      <Show when={page(i())}>{(p) => art(p(), false)}</Show>
+    </View>
+  );
+  return (
+    <View
+      class={`@container/carousel-body @Layout.pane w-pane-xl max-w-full items-center gap-lg ${props.class ?? ""}`}
+      role="region"
+      label={props.label || t("component.carousel.name")}
+      onAction={{ prev: (e) => props.onPrev?.(e), next: (e) => props.onNext?.(e) }}
+    >
+      <Show when={props.pages.length} fallback={<EmptyState icon="star" title={t("component.carousel.empty")} />}>
+        <View class="w-full flex-row items-center justify-center gap-md">
+          <IconButton size="lg" variant="neutral" icon="chevronLeft" label={t("component.carousel.prev")} disabled={props.pages.length < 2} onPress={(e) => props.onPrev?.(e)} />
+          {side(() => active() - 1)}
+          <For each={props.pages} key={(p) => p.id}>
+            {(p, i) => (
+              <Show when={i() === active()}>
+                <View class={`@Layout.fill max-w-pane-md min-w-0 overflow-hidden corner-cut ${packClass("Carousel", "page")}`} cue="pop" cueKey={p().id}>
+                  <View class="w-full h-6xl @max-md/carousel-body:h-5xl">{art(p(), true)}</View>
+                  <View class="px-lg py-md gap-xs">
+                    <Show when={p().title}>
+                      <Text class={packClass("Carousel", "title")}>{p().title}</Text>
+                    </Show>
+                    <Show when={p().body}>
+                      <Text class={packClass("Carousel", "body")}>{p().body}</Text>
+                    </Show>
+                  </View>
+                </View>
+              </Show>
             )}
           </For>
+          {side(() => active() + 1)}
+          <IconButton size="lg" variant="neutral" icon="chevronRight" label={t("component.carousel.next")} disabled={props.pages.length < 2} onPress={(e) => props.onNext?.(e)} />
         </View>
-        <Button size="sm" class="gap-1 p-0 size-control" label={t("component.carousel.next")} disabled={props.pages.length < 2} onPress={(e) => props.onNext?.(e)}>
-          <Icon class="size-icon-sm rotate-180" name="back" />
-        </Button>
-      </Toolbar>
+        <Toolbar class="flex-row items-center justify-center gap-sm" label={props.label || t("component.carousel.name")}>
+          <For each={props.pages} key={(p) => p.id}>
+            {(_, i) => <View class={`w-md h-line-thick rounded-capsule transition duration-control ${packClass("Carousel", "dot")}`} data-active={i() === active()} />}
+          </For>
+        </Toolbar>
+      </Show>
     </View>
   );
 }
 
 export const fixtures: Record<string, Partial<CarouselProps>> = {
-  default: {"index":1,"label":"Season pass","pages":[{"id":"a","title":"Ember Knight","body":"A blade forged in the first fire.","image":0},{"id":"b","title":"Frost Warden","body":"Holds the northern gate.","image":0},{"id":"c","title":"Storm Caller","body":"Lightning answers her.","image":0}]},
+  default: {"index":1,"label":"Season pass","pages":[{"id":"a","title":"Ember Knight","body":"A blade forged in the first fire.","image":0},{"id":"b","title":"Frost Warden","body":"Holds the northern gate against the long winter. Unlocks at pass tier 20.","image":0},{"id":"c","title":"Storm Caller","body":"Lightning answers her.","image":0},{"id":"d","title":"Tide Witch","body":"The sea keeps her secrets.","image":0}]},
   empty: {"index":0,"label":"Season pass","pages":[]},
   first: {"index":0,"label":"Season pass","pages":[{"id":"a","title":"Ember Knight","body":"A blade forged in the first fire.","image":0},{"id":"b","title":"Frost Warden","body":"Holds the northern gate.","image":0}]},
 };

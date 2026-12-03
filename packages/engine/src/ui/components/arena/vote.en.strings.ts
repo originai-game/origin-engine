@@ -8,8 +8,8 @@ export default file.strings({
     "vote.loading": "Loading maps…",
     "vote.options": "Maps",
     "vote.selected": "Your vote",
-    "vote.tally": "Votes: {count}",
     "vote.title": "Map vote",
+    "vote.votes": "{count, plural, one {# vote} other {# votes}}",
     "vote.winner": "Winner"
   },
   "fonts": [],

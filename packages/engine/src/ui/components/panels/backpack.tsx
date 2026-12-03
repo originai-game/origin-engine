@@ -110,7 +110,7 @@ export function RpgBackpack(props: RpgBackpackProps) {
         <View class="flex-row items-center w-full gap-xs" onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
           <Text glyph="tabPrev" class={keyCap} />
           <View class="@Layout.fill">
-            <Tabs scrollable label={t("rpg.backpack.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event ?? apiEvent(world, "select"), v)}>
+            <Tabs scrollable bumpers={false} label={t("rpg.backpack.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event ?? apiEvent(world, "select"), v)}>
               <For each={props.tabs} key={(c) => c.id}>
                 {(c) => (
                   <Tab class="@Layout.content px-sm gap-xs" value={c().id}>
@@ -174,7 +174,7 @@ export function RpgBackpack(props: RpgBackpackProps) {
                   >
                     <Show when={i().broken}>
                       <View class="absolute bottom-xxs inset-x-xxs px-xxs py-0 rounded-control bg-danger-hi text-danger-fill-fg items-center justify-center pointer-events-none shadow-sm">
-                        <Text class="text-2xs font-bold uppercase tracking-tight leading-tight whitespace-nowrap">
+                        <Text class="text-sm font-bold uppercase tracking-tight leading-tight whitespace-nowrap">
                           {t("rpg.backpack.broken")}
                         </Text>
                       </View>
@@ -191,7 +191,7 @@ export function RpgBackpack(props: RpgBackpackProps) {
             </ListWindow>
             <For each={Array.from({ length: emptyPadCount() }, (_, idx) => idx)} key={(idx) => idx}>
               {() => (
-                <View class="relative w-full aspect-square min-w-control pointer-events-none">
+                <View class={`relative w-full aspect-square min-w-control pointer-events-none ${packClass("RpgBackpack", "empty")}`}>
                   <GameTile size="fit" empty />
                 </View>
               )}
@@ -238,11 +238,11 @@ export const fixtures: Record<string, Partial<RpgBackpackProps>> = {
     kicker: "Inventory",
     tab: "all",
     tabs: [
-      { id: "all", label: "All", count: 6 },
-      { id: "gear", label: "Weapons", count: 2 },
-      { id: "armour", label: "Armour", count: 1 },
-      { id: "use", label: "Consumables", count: 2 },
-      { id: "mat", label: "Materials", count: 1 },
+      { id: "all", label: "All", count: 15 },
+      { id: "gear", label: "Weapons", count: 4 },
+      { id: "armour", label: "Armour", count: 3 },
+      { id: "use", label: "Consumables", count: 4 },
+      { id: "mat", label: "Materials", count: 4 },
     ],
     items: [
       { id: "blade", name: "Emberwake Blade", icon: "sword", count: 1, rarity: "legendary", equipped: true, fresh: false, locked: false, broken: false },
@@ -251,9 +251,18 @@ export const fixtures: Record<string, Partial<RpgBackpackProps>> = {
       { id: "crown", name: "Cracked Circlet", icon: "crown", count: 1, rarity: "rare", equipped: false, fresh: false, locked: false, broken: true },
       { id: "gem", name: "Storm Crystal", icon: "gem", count: 12, rarity: "uncommon", equipped: false, fresh: false, locked: false, broken: false },
       { id: "key", name: "Vault Key", icon: "key", count: 1, rarity: "mythic", equipped: false, fresh: false, locked: false, broken: false },
+      { id: "bow", name: "Gullwing Bow", icon: "bolt", count: 1, rarity: "rare", equipped: false, fresh: true, locked: false, broken: false },
+      { id: "dagger", name: "Tidecutter Dagger", icon: "sword", count: 1, rarity: "uncommon", equipped: false, fresh: false, locked: false, broken: false },
+      { id: "bomb", name: "Pitch Bomb", icon: "bomb", count: 3, rarity: "common", equipped: false, fresh: false, locked: false, broken: false },
+      { id: "helm", name: "Keeper's Helm", icon: "shield", count: 1, rarity: "rare", equipped: true, fresh: false, locked: false, broken: false },
+      { id: "apple", name: "Salt Apple", icon: "apple", count: 8, rarity: "common", equipped: false, fresh: false, locked: false, broken: false },
+      { id: "elixir", name: "Moonlit Elixir", icon: "drop", count: 2, rarity: "epic", equipped: false, fresh: false, locked: false, broken: false },
+      { id: "wheat", name: "Sea Wheat", icon: "wheat", count: 24, rarity: "common", equipped: false, fresh: false, locked: false, broken: false },
+      { id: "leaf", name: "Silverleaf", icon: "leaf", count: 6, rarity: "uncommon", equipped: false, fresh: false, locked: false, broken: false },
+      { id: "ember", name: "Ember Core", icon: "fire", count: 1, rarity: "legendary", equipped: false, fresh: true, locked: false, broken: false },
     ],
     selected: "blade",
-    capacity: "6 / 36 slots",
+    capacity: "15 / 36 slots",
     weight: "92.4 / 120",
     load: 0.77,
     gold: "4,327",

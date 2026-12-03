@@ -40,7 +40,7 @@ export function PuzzleBoosters(props: PuzzleBoostersProps) {
       }>
         <View class={`max-w-full ${packClass("Hud", "tray")}`}>
         <Scroll class="mask-scroll-x max-w-full">
-          <Toolbar class={`flex-row flex-wrap items-center justify-center pt-1 pb-0.5 px-0.5 gap-1 ${packClass("List", "cascade")}`} label={t("puzzle.boosters.name")}>
+          <Toolbar class={`flex-row flex-wrap items-center justify-center pt-1 pb-0.5 px-1 gap-3 ${packClass("List", "cascade")}`} label={t("puzzle.boosters.name")}>
             <For each={props.boosters}>
               {(b) => {
                 const isBuy = () => b().count === 0;
@@ -55,6 +55,8 @@ export function PuzzleBoosters(props: PuzzleBoostersProps) {
                   label={isBuy() ? t("puzzle.boosters.buy", { name: b().name }) : isDisabled() ? t("puzzle.boosters.unavailable", { name: b().name }) : armed() ? t("puzzle.boosters.armedName", { name: b().name, count: b().count }) : t("puzzle.boosters.count", { name: b().name, count: b().count })}
                   onPress={(e) => (isBuy() ? (props.onBuy ?? props.onChoose) : props.onChoose)?.(e, b().id)}
                   data-armed={armed()}
+                  cue={armed() ? "pop" : undefined}
+                  cueKey={armed() ? 1 : 0}
                   data-not-available={isDisabled()}
                 >
                   <View class="items-center gap-0.5">
@@ -65,11 +67,11 @@ export function PuzzleBoosters(props: PuzzleBoostersProps) {
                         {armed() ? t("puzzle.boosters.armed") : t("puzzle.boosters.locked")}
                       </Badge>
                     </Show>
-                    <View class="size-slot @max-reflow/boosters-body:size-lg group-data-compact/boosters:size-lg">
+                    <View class="relative size-art @max-reflow/boosters-body:size-xl group-data-compact/boosters:size-xl">
                       <View class={`@Layout.fill justify-center items-center absolute inset-0 gap-2 ${packClass("PuzzleBoosters", "socket")}`}>
-                        <Icon class={`size-7/10 ${packClass("PuzzleBoosters", "art")}`} name={b().icon} />
+                        <Icon class={`size-icon-display @max-reflow/boosters-body:size-icon-xxl ${packClass("PuzzleBoosters", "art")}`} name={b().icon} />
                       </View>
-                      <Badge tone={isBuy() ? "gold" : "neutral"} variant="solid" class={`absolute -end-xs -bottom-xxs min-w-xs justify-center ${packClass("PuzzleBoosters", "count")}`}>
+                      <Badge tone={isBuy() ? "gold" : "neutral"} variant="solid" class={`absolute -end-xs -bottom-xxs min-w-md justify-center ${packClass("PuzzleBoosters", "count")}`}>
                         {isBuy() ? "+" : t("puzzle.boosters.times", { count: formatNumber(b().count) })}
                       </Badge>
                     </View>

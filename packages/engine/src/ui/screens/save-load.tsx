@@ -55,6 +55,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
     <ScreenStage
       stageClass="@container/save-load-stage"
       screen="save-load"
+      measure="xl"
       glass
       class={props.class}
       mainClass="@container/save-load-body @Layout.fill"
@@ -90,7 +91,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                   <View
                     role="option"
                     selected={s().id === props.selected}
-                    class={`relative flex-row group/slot text-fg transition duration-control items-center gap-x-4 p-2 hover:bg-surface-hover focus-visible:@Focus.ring data-empty-slot:justify-center data-empty-slot:min-h-xxl data-selected:inset-ring-regular data-selected:inset-ring-accent ${s().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
+                    class={`relative flex-row group/slot items-center gap-x-lg p-sm corner-cut focus-visible:@Focus.ring data-empty-slot:justify-center data-empty-slot:min-h-4xl ${packClass("SaveLoad", "slot")} ${packClass("List", "item")}`}
                     onPress={(e) => press(e, s().id)}
                     tabIndex={0}
                     data-selected={s().id === props.selected}
@@ -100,13 +101,13 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                       <Show
                         when={s().thumb !== 0}
                         fallback={
-                          <View class={`@Layout.content w-3xl aspect-89/50 @max-reflow/save-load-body:w-xxl rounded-control overflow-hidden items-center justify-center relative ${packClass("Well", "frame")}`}>
+                          <View class={`@Layout.content w-4xl aspect-89/50 @max-reflow/save-load-body:w-xxl rounded-control overflow-hidden items-center justify-center relative ${packClass("Well", "frame")}`}>
                             <View class="absolute inset-0 bg-radial from-accent-surface via-transparent to-transparent" />
-                            <Icon class="relative size-icon-lg text-fg-subtle opacity-dim" name={s().auto ? "clock" : "map"} />
+                            <Icon class="relative size-icon-xl text-accent" name={s().auto ? "clock" : "map"} />
                           </View>
                         }
                       >
-                        <Art class="w-3xl aspect-89/50 h-auto object-cover rounded-control @max-reflow/save-load-body:w-xxl" kind="saveThumb" src={s().thumb} />
+                        <Art class="w-4xl aspect-89/50 h-auto object-cover rounded-control @max-reflow/save-load-body:w-xxl" kind="saveThumb" src={s().thumb} />
                       </Show>
                     </Show>
                     <View class="@Layout.fill gap-y-0.5 pe-12 group-data-empty-slot/slot:pe-0 @max-reflow/save-load-body:pe-0">
@@ -114,18 +115,18 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                         when={s().empty}
                         fallback={
                           <>
-                            <Text class="text-lg leading-tight font-bold line-clamp-1 text-ellipsis @max-reflow/save-load-body:text-base">{s().title}</Text>
-                            <Text class="line-clamp-1 text-ellipsis text-caption text-fg-muted">{s().place}</Text>
+                            <Text class="font-display text-2xl leading-tight font-bold line-clamp-1 text-ellipsis @max-reflow/save-load-body:text-lg">{s().title}</Text>
+                            <Text class="line-clamp-1 text-ellipsis text-base text-fg-muted">{s().place}</Text>
                             <View class="flex-row flex-wrap gap-x-3">
-                              <Text class="text-caption tabular-nums text-fg-muted @max-reflow/save-load-body:whitespace-nowrap">
+                              <Text class="text-sm font-semibold tabular-nums text-fg-muted @max-reflow/save-load-body:whitespace-nowrap">
                                 {t("screen.save-load.Played", { s_played: formatDuration(s().played) })}
                               </Text>
-                              <Text class="text-caption tabular-nums text-fg-muted @max-reflow/save-load-body:whitespace-nowrap">{s().date}</Text>
+                              <Text class="text-sm font-semibold tabular-nums text-fg-muted @max-reflow/save-load-body:whitespace-nowrap">{s().date}</Text>
                             </View>
                           </>
                         }
                       >
-                        <Text class="text-base text-fg-muted text-center">{t("screen.save-load.empty")}</Text>
+                        <View class="flex-row items-center gap-sm"><Icon class="size-icon-lg text-fg-muted" name="plus" /><Text class="font-display text-xl font-bold text-fg-muted">{t("screen.save-load.empty")}</Text></View>
                       </Show>
                     </View>
                     <Show when={s().auto}>
@@ -169,13 +170,13 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                         when={s().empty}
                         fallback={
                           <>
-                            <Text class="text-title @max-md:text-base leading-tight font-bold line-clamp-2">{s().title}</Text>
+                            <Text class="font-display text-4xl @max-md:text-xl leading-tight font-bold line-clamp-2">{s().title}</Text>
                             <View class="flex-row flex-wrap gap-x-md gap-y-xxs">
                               <Text class="text-base @max-md:text-sm tabular-nums text-fg-muted @Layout.viewport @Layout.break line-clamp-2">{s().place}</Text>
-                              <Text class="text-caption tabular-nums text-fg-muted">
+                              <Text class="text-base font-semibold tabular-nums text-fg-muted">
                                 {t("screen.save-load.Played", { s_played: formatDuration(s().played) })}
                               </Text>
-                              <Text class="text-caption tabular-nums text-fg-muted">{s().date}</Text>
+                              <Text class="text-base font-semibold tabular-nums text-fg-muted">{s().date}</Text>
                             </View>
                           </>
                         }
@@ -196,14 +197,14 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                 <Show when={selectedFull() && (props.onLoad || props.onDelete)}>
                   <View class="flex-row flex-wrap justify-end mt-auto pt-3 gap-2 border-t border-border-muted @max-md:pt-2">
                     <Show when={props.onDelete}>
-                      <Button variant="danger" size="sm" class="@Layout.action.intrinsic" onPress={(e) => props.onDelete?.(e, props.selected)}>
+                      <Button variant="danger" size="md" class="@Layout.action.intrinsic" onPress={(e) => props.onDelete?.(e, props.selected)}>
                         <Icon class="size-icon-xs" name="close" />
                         <Text>{t("screen.save-load.delete")}</Text>
                       </Button>
                     </Show>
                     <Show when={props.onLoad}>
-                      <Button variant="primary" size="sm" class="@Layout.action.intrinsic min-w-action" onPress={(e) => props.onLoad?.(e, props.selected)}>
-                        <Icon class="size-icon-xs" name="play" />
+                      <Button variant="primary" size="lg" class="@Layout.action.intrinsic min-w-4xl" onPress={(e) => props.onLoad?.(e, props.selected)}>
+                        <Icon class="size-icon" name="play" />
                         <Text>{t("screen.save-load.load")}</Text>
                       </Button>
                     </Show>
@@ -213,7 +214,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
             >
               <View class="flex-row flex-wrap justify-end mt-auto pt-3 gap-2 border-t border-border-muted @max-md:pt-2">
                 <Show when={selectedFull() && props.onDelete}>
-                  <Button variant="danger" size="sm" class="@Layout.action.intrinsic" onPress={(e) => props.onDelete?.(e, props.selected)}>
+                  <Button variant="danger" size="md" class="@Layout.action.intrinsic" onPress={(e) => props.onDelete?.(e, props.selected)}>
                     <Icon class="size-icon-xs" name="close" />
                     <Text>{t("screen.save-load.delete")}</Text>
                   </Button>
@@ -224,7 +225,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                   </Button>
                 </Show>
                 <Show when={props.onSave}>
-                  <Button variant="primary" class="@Layout.action.intrinsic w-action" onPress={(e) => props.onSave?.(e)}>
+                  <Button variant="primary" size="lg" class="@Layout.action.intrinsic min-w-4xl" onPress={(e) => props.onSave?.(e)}>
                     <Text>{t("screen.save-load.save")}</Text>
                   </Button>
                 </Show>
@@ -241,7 +242,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
 const press = () => {};
 
 export const fixtures: Record<string, Partial<SaveLoadScreenProps>> = {
-  default: {"mode":"load","selected":"item-0","slots":[{"auto":true,"date":"Today 18:42","empty":false,"id":"item-0","place":"Old mill","played":15120,"thumb":0,"title":"Chapter 3"},{"auto":false,"date":"Yesterday","empty":false,"id":"item-1","place":"Harbour","played":9800,"thumb":0,"title":"Chapter 2"},{"auto":false,"date":"","empty":true,"id":"item-2","place":"","played":0,"thumb":0,"title":""}],"onBack":press,"onDelete":press,"onLoad":press,"onNewSlot":press,"onSave":press},
+  default: {"mode":"load","selected":"item-0","slots":[{"auto":true,"date":"Today 18:42","empty":false,"id":"item-0","place":"Old mill","played":15120,"thumb":0,"title":"Chapter 3"},{"auto":false,"date":"Yesterday","empty":false,"id":"item-1","place":"Harbour","played":9800,"thumb":0,"title":"Chapter 2"},{"auto":false,"date":"3 days ago","empty":false,"id":"item-3","place":"The sunken archive","played":6120,"thumb":0,"title":"Chapter 1"},{"auto":false,"date":"","empty":true,"id":"item-2","place":"","played":0,"thumb":0,"title":""}],"onBack":press,"onDelete":press,"onLoad":press,"onNewSlot":press,"onSave":press},
 };
 
 /** The input actions it answers, with the label a hint shows for each. */

@@ -74,7 +74,7 @@ export function Killfeed(props: KillfeedProps) {
                 {r().killer}
               </Text>
               <Show when={kindIcon() !== ""}>
-                <Icon class={`@Layout.content size-icon-xs ${packClass("Killfeed", "weapon")}`} name={kindIcon()} />
+                <Icon class={`@Layout.content size-icon-xl ${packClass("Killfeed", "weapon")}`} name={kindIcon()} />
               </Show>
               <Show when={(r().weapon ?? "") !== ""}>
                 <Text class={`@Layout.text whitespace-nowrap truncate ${packClass("Feed", "weapon")}`}>{r().weapon ?? ""}</Text>

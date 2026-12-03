@@ -1,4 +1,4 @@
-import { Icon, Show, Text, View, createSignal, definePrimitive, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Show, Text, View, createSignal, definePrimitive, packClass, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 
 /** rune-kit's button variants. */
@@ -41,9 +41,11 @@ export interface ButtonOptions {
   trailingIcon?: string | undefined;
   /** Optional input action whose binding glyph is shown inside the button (e.g. `"confirm"`, `"interact"`). */
   action?: string | undefined;
-  /** Optional resource cost label shown beside the label (e.g. `"50g"`, `"3 MP"`). */
+  /** What the action costs, as the game writes it ("1,200", "3 MP"), on an inlay after the label. */
   cost?: string | undefined;
-  /** Optional short badge tag shown at the trailing edge (e.g. `"NEW"`, `"HOLD"`). */
+  /** The currency's atlas icon before the cost (coin, gem). */
+  costIcon?: string | undefined;
+  /** A short tag at the trailing edge (NEW, x2), lit so it is seen. */
   badge?: string | undefined;
   /** Seconds a press or confirm must be held before it presses (hold-to-confirm); `onHold` hears the progress. */
   hold?: number | undefined;
@@ -159,7 +161,7 @@ export function Button(props: ButtonProps): UiChild {
     if (isPrimaryFill()) return "bg-accent-fill-fg/80";
     return "bg-accent";
   };
-  const glyphSize = () => (props.size === "lg" ? "md" : "sm");
+  const glyphSize = () => (props.size === "sm" ? "sm" : props.size === "lg" ? "lg" : "md");
   return (
     <ButtonPrimitive.Root
       {...props}
@@ -183,7 +185,7 @@ export function Button(props: ButtonProps): UiChild {
       </Show>
       <ButtonPrimitive.Spinner />
       <Show when={props.action && !props.busy}>
-        <InputGlyph action={props.action} size={glyphSize()} />
+        <InputGlyph class={packClass("Button", "glyph")} action={props.action} size={glyphSize()} />
       </Show>
       <Show when={props.leadingIcon && !props.busy}>
         <Icon name={props.leadingIcon!} class={iconClass()} />
@@ -194,14 +196,15 @@ export function Button(props: ButtonProps): UiChild {
         props.children
       )}
       <Show when={props.cost}>
-        <Text class={`@Layout.content px-1.5 py-xxs rounded-control text-xs font-bold tabular-nums whitespace-nowrap ${isPrimaryFill() ? "bg-accent-fg/15" : "bg-pressed text-fg-muted"}`}>
-          {props.cost}
-        </Text>
+        <View class={packClass("Button", "cost")}>
+          <Show when={props.costIcon}>
+            <Icon name={props.costIcon!} class={packClass("Button", "cost-icon")} />
+          </Show>
+          <Text>{props.cost}</Text>
+        </View>
       </Show>
       <Show when={props.badge}>
-        <Text class={`@Layout.content px-1.5 py-xxs rounded-capsule text-2xs font-bold uppercase tracking-wider leading-tight whitespace-nowrap ${isPrimaryFill() ? "bg-accent-fg/20 text-accent-fill-fg" : "bg-accent text-accent-fg"}`}>
-          {props.badge}
-        </Text>
+        <Text class={packClass("Button", "badge")}>{props.badge}</Text>
       </Show>
       <Show when={props.trailingIcon}>
         <Icon name={props.trailingIcon!} class={iconClass()} />
@@ -220,8 +223,9 @@ export const fixtures: Record<string, Partial<ButtonProps>> = {
   primary: { variant: "primary", onPress: press, children: () => <Text>Start</Text> },
   danger: { variant: "danger", onPress: press, children: () => <Text>Delete save</Text> },
   hold: { variant: "danger", hold: 1.2, holdProgress: 0.62, onPress: press, children: () => <Text>Hold to dismantle</Text> },
-  action: { variant: "primary", action: "confirm", cost: "120g", onPress: press, children: () => <Text>Upgrade</Text> },
-  badge: { variant: "neutral", badge: "NEW", onPress: press, children: () => <Text>Loadout</Text> },
+  action: { variant: "primary", action: "confirm", cost: "1,200", costIcon: "coin", onPress: press, children: () => <Text>Upgrade</Text> },
+  "gem cost": { variant: "neutral", cost: "80", costIcon: "gem", onPress: press, children: () => <Text>Revive</Text> },
+  badge: { variant: "neutral", badge: "New", onPress: press, children: () => <Text>Loadout</Text> },
   warning: { variant: "warning", onPress: press, children: () => <Text>Spend 50</Text> },
   contrast: { variant: "contrast", onPress: press, children: () => <Text>Sign in</Text> },
   outline: { variant: "outline", onPress: press, children: () => <Text>Cancel</Text> },

@@ -19,7 +19,7 @@ export interface RpgMinimapProps {
   class?: string;
 }
 
-/** North-up RPG map with ally/foe/boss/objective shapes, place and clock. */
+/** North-up RPG minimap in a bezelled dial, larger than the generic map, with ally/foe/boss/objective shapes, place and clock. */
 export function RpgMinimap(props: RpgMinimapProps) {
   const zoom = () => (props.zoom ?? 0.5) > 0 ? props.zoom ?? 0.5 : 1;
   const cx = () => props.centerX ?? 0.5;
@@ -27,7 +27,8 @@ export function RpgMinimap(props: RpgMinimapProps) {
   return <MapRenderer texture={props.map} round label={props.place || t("rpg.map.name")}
     region={{ x: cx() - zoom() / 2, y: cy() - zoom() / 2, width: zoom(), height: zoom() }}
     markers={(props.blips ?? []).map((m) => ({ ...m, x: 0.5 + (m.x - cx()) / zoom(), y: 0.5 + (m.y - cy()) / zoom() }))}
-    playerHeading={props.heading} north={t("rpg.minimap.north")} caption={props.place} detail={props.clock} class={props.class} />;
+    playerHeading={props.heading} north={t("rpg.minimap.north")} caption={props.place} detail={props.clock} bezel
+    class={`w-5xl data-compact:w-4xl ${props.class ?? ""}`} />;
 }
 
 export const fixtures: Record<string, Partial<RpgMinimapProps>> = {

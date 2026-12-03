@@ -42,17 +42,14 @@ export interface TooltipCardProps {
 
 /**
  * An item's tooltip card: a dense smoked plate lit along its top in its
- * rarity's colour, its icon in a socket of that colour, the title and the
+ * rarity's colour, its icon in an octagon socket of that colour, the title and the
  * one-to-six rarity pips, its stats (label, figure, a signed delta in the
  * better green or the worse red with its triangle, an added or removed
  * stat a chip), the body, a footer line and the action hints with their
  * key caps; what is equipped stands beside it on a plainer plate, and
  * under it on a narrow screen. A long name or stat wraps between words.
  * Read only.
- *
- * Dropped against the .svelte: the socket's octagon (no clip-path here; a
- * square well stands in) and the CJK heading sizes (a lang has no class
- * variant here).
+
  */
 export function TooltipCard(props: TooltipCardProps) {
   const tier = () => props.rarity;
@@ -62,7 +59,7 @@ export function TooltipCard(props: TooltipCardProps) {
     <View class={`@container/tooltip-card-body w-full max-w-full @Layout.text ${props.class ?? ""}`}>
     <View class={`flex-row flex-wrap items-start max-w-full ${packClass("TooltipCard", "root")} gap-2 @max-reflow/tooltip-card-body:flex-col-reverse @max-reflow/tooltip-card-body:flex-nowrap @max-reflow/tooltip-card-body:items-stretch`} role="tooltip" label={props.title} description={props.body}>
       <Show when={props.compareTitle !== ""}>
-        <View class={`w-6xl max-w-full gap-2 @max-reflow/tooltip-card-body:w-auto ${packClass("Panel", "frame", "tight")}`}>
+        <View class={`w-pane-xs max-w-full gap-sm mt-xl opacity-90 @max-reflow/tooltip-card-body:w-auto @max-reflow/tooltip-card-body:mt-0 ${packClass("Panel", "frame", "tight")}`}>
           <Text class={packClass("TooltipCard", "compare-title")}>
             {props.compareTitle}
           </Text>
@@ -84,7 +81,7 @@ export function TooltipCard(props: TooltipCardProps) {
         </View>
       </Show>
       <View
-        class={`group/card relative ${packClass("TooltipCard", "tier")} w-6xl max-w-full gap-2 @max-reflow/tooltip-card-body:w-auto overflow-hidden ${packClass("Panel", "frame", "tight")}`}
+        class={`group/card relative ${packClass("TooltipCard", "tier")} w-pane-sm max-w-full gap-sm @max-reflow/tooltip-card-body:w-auto overflow-hidden ${packClass("Panel", "frame", "tight")} ${tiered() ? packClass("Card", "rarity", rarityOf(tier())) : ""}`}
         data-common={tier() === "common"}
         data-uncommon={tier() === "uncommon"}
         data-rare={tier() === "rare"}
@@ -98,7 +95,7 @@ export function TooltipCard(props: TooltipCardProps) {
         </Show>
         <View class="relative flex-row items-center gap-y-2 gap-x-3 w-full">
           <Show when={props.image || props.icon}>
-            <View class={`flex-row items-center justify-center gap-2 size-icon-xxl overflow-hidden ${packClass("Tile", "frame")} ${tiered() ? packClass("Tile", "rarity", rarityOf(tier())) : ""}`}>
+            <View class={`@Layout.content flex-row items-center justify-center size-xl clip-octagon overflow-hidden ${packClass("Tile", "frame")} ${tiered() ? packClass("Tile", "rarity", rarityOf(tier())) : ""}`}>
               <Show when={props.image} fallback={
                 <Icon class={`relative ${packClass("TooltipCard", "icon")} size-3/5`} name={props.icon} />
               }>
@@ -114,22 +111,22 @@ export function TooltipCard(props: TooltipCardProps) {
               <View class="flex-row flex-wrap items-center gap-y-0.5 gap-x-2 mt-0.5">
                 <View class="flex-row items-center gap-1 ">
                   <Show when={tier()}>
-                    <View class={`${packClass("TooltipCard", "pip")} size-dot`} />
+                    <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
                   </Show>
                   <Show when={tier() && tier() !== "common"}>
-                    <View class={`${packClass("TooltipCard", "pip")} size-dot`} />
+                    <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
                   </Show>
                   <Show when={tier() === "rare" || tier() === "epic" || tier() === "legendary" || tier() === "mythic"}>
-                    <View class={`${packClass("TooltipCard", "pip")} size-dot`} />
+                    <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
                   </Show>
                   <Show when={tier() === "epic" || tier() === "legendary" || tier() === "mythic"}>
-                    <View class={`${packClass("TooltipCard", "pip")} size-dot`} />
+                    <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
                   </Show>
                   <Show when={tier() === "legendary" || tier() === "mythic"}>
-                    <View class={`${packClass("TooltipCard", "pip")} size-dot`} />
+                    <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
                   </Show>
                   <Show when={tier() === "mythic"}>
-                    <View class={`${packClass("TooltipCard", "pip")} size-dot`} />
+                    <View class={`${packClass("TooltipCard", "pip")} size-dot-lg`} />
                   </Show>
                 </View>
                 <Text class={packClass("TooltipCard", "subtitle")}>

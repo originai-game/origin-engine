@@ -16,7 +16,7 @@ export interface RpgCompanionsProps {
 
 /**
  * The leader's companions under the leader's vitals: each a small octagon
- * portrait, the name over a thin leaning health bar with its ghost and a
+ * portrait, the name over a thick health bar with its ghost and a
  * thinner mana bar, and the key that switches to them on a cap at the
  * plate's end. A fallen companion's plate dims with a Fallen tag. The
  * game owns every value and state; read only.
@@ -35,19 +35,19 @@ export function RpgCompanions(props: RpgCompanionsProps) {
   return (
     <HudPlate variant="tactical" class={`max-w-full ${props.class ?? ""}`} role="group" label={t("rpg.party.name")}>
     <View
-      class={`group/dock-rpg-companions @container/companions @Layout.content flex-col w-pane-xs max-w-full gap-y-2.25 data-compact:flex-row data-compact:flex-wrap data-compact:w-full data-compact:gap-x-3 data-compact:gap-y-2`}
+      class={`group/dock-rpg-companions @container/companions @Layout.content flex-col w-pane-sm max-w-full gap-y-3 data-compact:flex-row data-compact:flex-wrap data-compact:w-full data-compact:gap-x-3 data-compact:gap-y-2`}
       data-compact={dock?.().compact}
     >
       <For each={props.members ?? []} key={(m) => m.id}>
         {(m) => (
         <View
-          class={`group/member flex-row gap-x-2.5 items-center @Layout.text @max-reflow/companions:flex-col group-data-compact/dock-rpg-companions:flex-col @max-reflow/companions:items-stretch group-data-compact/dock-rpg-companions:items-stretch @max-reflow/companions:gap-y-0.75 group-data-compact/dock-rpg-companions:gap-y-0.75`}
+          class={`group/member flex-row gap-x-2.5 items-center @Layout.text group-data-compact/dock-rpg-companions:flex-col group-data-compact/dock-rpg-companions:items-stretch group-data-compact/dock-rpg-companions:gap-y-0.75`}
           role="group"
           label={m().fallen ? t("rpg.companions.member", { name: m().name, state: t("rpg.companions.fallen") }) : m().name}
           data-fallen={m().fallen}
           data-low={isLow(props, m())}
         >
-          <View class={`@Layout.content self-center @max-reflow/companions:hidden group-data-compact/dock-rpg-companions:hidden ${packClass("RpgCompanions", "fallen")}`}>
+          <View class={`@Layout.content self-center group-data-compact/dock-rpg-companions:hidden ${packClass("RpgCompanions", "fallen")}`}>
             <HudPortrait portrait={m().portrait} dimmed={m().fallen} />
           </View>
           <View class={`@Layout.fill flex-col gap-y-1`}>
@@ -62,7 +62,7 @@ export function RpgCompanions(props: RpgCompanionsProps) {
               </Show>
             </View>
             <View class={`${packClass("RpgCompanions", "fallen")}`}>
-              <HudBar value={m().health} max={m().healthMax} ghost={m().ghost} low={isLow(props, m())} />
+              <HudBar value={m().health} max={m().healthMax} ghost={m().ghost} low={isLow(props, m())} thick />
             </View>
             <Show when={m().manaMax > 0 && !m().fallen}>
               <HudBar value={m().mana} max={m().manaMax} kind="mana" />

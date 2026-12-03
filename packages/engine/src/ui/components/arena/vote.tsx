@@ -1,6 +1,5 @@
-import { For, Icon, Scroll, Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
-import { Badge } from "../../controls/badge";
-import { Button } from "../../controls/button";
+import { For, Icon, Image, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import type { Texture } from "@origingame/engine";
 import { Toolbar } from "../../controls/toolbar";
 import { EmptyState } from "../base/empty-state";
 import { Spinner } from "../base/spinner";
@@ -8,14 +7,18 @@ import "./vote.en.strings.ts";
 
 export interface VoteOption {
   id: string;
-  /** What the map or choice is called. */
+  /** What the map or mode is called. */
   name: string;
-  /** An icon of the style's atlas; empty is none. */
+  /** The map's picture (og.load.texture; 0 shows the icon on the card's art ground). */
+  image?: Texture | 0;
+  /** An icon of the style's atlas, shown while no image is set; empty is none. */
   icon?: string;
-  /** A line about it. */
+  /** A line about it (Close quarters · 2 v 2). */
   detail?: string;
   /** The votes so far; the game counts them. */
   votes?: number;
+  /** Its share of the votes cast, 0 to 1, as the game counts it (the card's fill bar); negative hides the bar. */
+  share?: number;
   /** It cannot be chosen. */
   disabled?: boolean;
   /** Why it cannot be chosen (Not installed). */
@@ -28,96 +31,113 @@ export interface ArenaVoteProps {
   title?: string;
   /** Voting rules or a disabled reason, supplied by the game. */
   detail?: string;
-  /** Game-owned time remaining; empty hides it. Hidden once closed. */
+  /** Game-owned time remaining (18); empty hides it. Hidden once closed. */
   timeText?: string;
   /** The choices. choose reports the stable id, never the index. */
   options?: ReadonlyArray<VoteOption>;
-  /** The local vote's option id; empty means no vote. A click reports choose but does not change it locally. */
+  /** The local vote's option id; empty means no vote. A press reports choose but does not change it locally. */
   selected?: string;
   /** The winning option id, supplied by the game. Shown only when closed; empty means no announced result. */
   winner?: string;
   /** Whether the local player can vote or change a vote. Default true. */
   canVote?: boolean;
-  /** Voting is over; options remain readable but disabled. */
+  /** Voting is over; cards remain readable but disabled. */
   closed?: boolean;
-  /** Waiting for options; hides stale options and disables voting. */
+  /** Waiting for options; hides stale cards and disables voting. */
   loading?: boolean;
   /** Choose an option. */
   onChoose?: (e: UiEvent, id: string) => void;
 }
 
 /**
- * The vote on a smoked cut card: the clock in gold, an option a cut tile
- * of dark glass with its tally at the end, the player's own ringed in the
- * accent and washed in it. The game counts votes and decides winners;
- * choose reports the option's stable id and changes nothing locally.
- * Approximations: the chosen tile's wash is flat and keeps no rim (a cut
- * takes one fill), and the scroll fade at the list's foot is dropped.
- */
-const CARD = `w-full max-h-full ${packClass("Panel", "frame")}`;
-
-/**
- * A map or mode vote: the options, the local vote, the time left and, once
- * closed, the winner the game names. It reports onChoose with the option's
- * id; the game counts the votes.
+ * A map or mode vote as a row of big map cards: each card's art (or icon)
+ * with its name and line on a plate, the live vote count in a big figure
+ * that rolls and beats as the game's tally changes, and a bar of its share.
+ * The player's vote is ringed and tagged, the winner stamps in gold once
+ * the game closes the vote, a refused card shows why. A countdown beats
+ * as the game's time ticks. It reports onChoose with the option's id; the
+ * game counts the votes and names the winner.
  */
 export function ArenaVote(props: ArenaVoteProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("vote.title");
+  const options = () => props.options ?? [];
   return (
-    <View class={`@container/vote-body @Layout.pane max-w-full flex-col gap-y-2 ${packClass("ArenaVote", "root")} ${CARD} ${props.class ?? ""}`} label={heading()} busy={props.loading}>
-      <Text class={`${packClass("ArenaVote", "heading")} text-center`}>{heading()}</Text>
-      <Show when={(props.detail ?? "") != ""}>
-        <Text class={packClass("ArenaVote", "detail")}>{props.detail}</Text>
-      </Show>
-      <Show when={props.closed} fallback={
-        <Show when={(props.timeText ?? "") != ""}>
-          <Text class={packClass("ArenaVote", "time")}>{props.timeText}</Text>
+    <View class={`@container/vote-body w-full max-w-pane-xl max-h-full flex-col items-center gap-y-4 ${packClass("ArenaVote", "root")} ${props.class ?? ""}`} label={heading()} busy={props.loading}>
+      <View class="@Layout.content flex-row flex-wrap items-center justify-center gap-x-6 gap-y-2 w-full">
+        <View class="@Layout.text flex-col items-center gap-y-1">
+          <Text role="heading" level={2} class={`text-center ${packClass("ArenaVote", "heading")}`}>{heading()}</Text>
+          <Show when={(props.detail ?? "") != ""}>
+            <Text class={`text-center ${packClass("ArenaVote", "detail")}`}>{props.detail}</Text>
+          </Show>
+        </View>
+        <Show when={props.closed} fallback={
+          <Show when={(props.timeText ?? "") != ""}>
+            <View class={`@Layout.content flex-row items-center justify-center ${packClass("ArenaVote", "clock")}`}>
+              <Text class={packClass("ArenaVote", "time")} role="timer" cue="beat" cueKey={props.timeText}>{props.timeText}</Text>
+            </View>
+          </Show>
+        }>
+          <Text class={packClass("ArenaVote", "closed")} role="status" cue="stamp">{t("vote.closed")}</Text>
         </Show>
-      }>
-        <Text class={packClass("ArenaVote", "closed")} role="status">{t("vote.closed")}</Text>
-      </Show>
+      </View>
       <Show when={props.loading} fallback={
-        <Show when={(props.options ?? []).length}>
-          <Scroll class={packClass("ArenaVote", "list")}>
-            <Toolbar class={`flex-col gap-y-1.5 pb-4 ${packClass("List", "cascade")}`} label={t("vote.options")}>
-              <For each={props.options ?? []} key={(o) => o.id}>
-                {(o) => (
-                  <Button variant="ghost"
-                    class={`group/vote flex-row flex-wrap items-center gap-x-2 gap-y-1 w-full min-h-control py-sm px-md text-start ${packClass("ArenaVote", "option")} ${props.selected == o().id ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
+        <Show when={options().length} fallback={<EmptyState icon="map" title={t("vote.empty")} />}>
+          <Toolbar class={`@Layout.grid grid-cols-3 gap-4 w-full p-0 bg-none bg-transparent shadow-none inset-ring-0 @max-reflow/vote-body:grid-cols-1 ${packClass("List", "cascade")}`} label={t("vote.options")}>
+            <For each={options()} key={(o) => o.id}>
+              {(o) => {
+                const mine = () => props.selected == o().id;
+                const won = () => props.closed === true && props.winner == o().id;
+                const off = () => !(props.canVote ?? true) || props.closed === true || o().disabled === true;
+                return (
+                  <View
+                    class={`group/vote relative flex-col overflow-hidden min-w-0 ${packClass("ArenaVote", "option")} ${won() ? packClass("ArenaVote", "option", "winner") : mine() ? packClass("ArenaVote", "option", "mine") : ""} ${o().disabled ? packClass("ArenaVote", "option", "refused") : ""} ${packClass("List", "item")}`}
+                    role="button"
                     label={o().name}
-                    pressed={props.selected == o().id}
-                    disabled={!(props.canVote ?? true) || props.closed || o().disabled}
+                    description={[o().detail ?? "", t("vote.votes", { count: o().votes ?? 0 })].filter((s) => s != "").join(" · ")}
+                    pressed={mine()}
+                    disabled={off()}
                     onPress={(e) => props.onChoose?.(e, o().id)}
-                    data-selected={props.selected == o().id}
+                    data-selected={mine()}
+                    cue={won() ? "stamp" : undefined}
+                    sound={won() ? "reward" : undefined}
                   >
-                    <Show when={(o().icon ?? "") != ""}>
-                      <Icon class={`@Layout.content size-icon-lg ${packClass("ArenaVote", "icon")}`} name={o().icon} />
-                    </Show>
-                    <View class="@Layout.fill flex-col items-start gap-y-0.5">
-                      <Text class={`w-full ${packClass("ArenaVote", "name")}`}>{o().name}</Text>
-                      <Show when={(o().detail ?? "") != ""}>
-                        <Text class={packClass("ArenaVote", "option-detail")}>{o().detail}</Text>
+                    <View class={`relative w-full aspect-16/9 overflow-hidden flex-row items-center justify-center ${packClass("ArenaVote", "art")}`}>
+                      <Show when={(o().image ?? 0) != 0} fallback={
+                        <Show when={(o().icon ?? "") != ""}>
+                          <Icon class={`size-icon-display ${packClass("ArenaVote", "icon")}`} name={o().icon ?? ""} />
+                        </Show>
+                      }>
+                        <Image class="absolute inset-0 size-full object-cover" src={o().image ?? 0} />
                       </Show>
-                      <Show when={props.selected == o().id || (props.closed && props.winner == o().id) || (o().disabled && (o().reason ?? "") != "")}>
-                        <View class="flex-row flex-wrap items-center gap-1 pt-0.5">
-                          <Show when={props.selected == o().id}>
-                            <Badge tone="accent" variant="soft">{t("vote.selected")}</Badge>
-                          </Show>
-                          <Show when={props.closed && props.winner == o().id}>
-                            <Badge tone="success" variant="solid">{t("vote.winner")}</Badge>
-                          </Show>
-                          <Show when={o().disabled && (o().reason ?? "") != ""}>
-                            <Badge tone="neutral" variant="soft">{o().reason}</Badge>
-                          </Show>
+                      <View class={`absolute top-sm end-sm flex-col items-end ${packClass("ArenaVote", "tally-plate")}`}>
+                        <Text class={`${packClass("ArenaVote", "tally")} ${packClass("Count", "roll")}`} cue="beat" cueKey={o().votes ?? 0}>{String(o().votes ?? 0)}</Text>
+                      </View>
+                      <Show when={mine() || won()}>
+                        <Text class={`absolute top-sm start-sm ${packClass("ArenaVote", "tag", won() ? "winner" : "mine")}`}>{won() ? t("vote.winner") : t("vote.selected")}</Text>
+                      </Show>
+                    </View>
+                    <Show when={(o().share ?? -1) >= 0}>
+                      <View class={`relative w-full h-meter-lg overflow-hidden ${packClass("ArenaVote", "share-track")}`} aria-hidden="true">
+                        <View class={`absolute inset-y-0 start-0 transition-[width] duration-base ${packClass("ArenaVote", "share-fill")}`} style={{ width: `${Math.min(Math.max(o().share ?? 0, 0), 1) * 100}%` }} />
+                      </View>
+                    </Show>
+                    <View class={`flex-col gap-y-0.5 px-3 py-2 w-full ${packClass("ArenaVote", "plate")}`}>
+                      <Text class={`w-full truncate ${packClass("ArenaVote", "name")}`}>{o().name}</Text>
+                      <Show when={(o().detail ?? "") != ""}>
+                        <Text class={`w-full truncate ${packClass("ArenaVote", "option-detail")}`}>{o().detail}</Text>
+                      </Show>
+                      <Show when={o().disabled && (o().reason ?? "") != ""}>
+                        <View class={`flex-row items-center gap-x-1 ${packClass("ArenaVote", "reason")}`}>
+                          <Icon class="size-icon-sm" name="lock" />
+                          <Text class="truncate">{o().reason}</Text>
                         </View>
                       </Show>
                     </View>
-                    <Text class={`@Layout.pane ${packClass("ArenaVote", "tally")} @max-reflow/vote-body:@Layout.break @max-reflow/vote-body:text-end`}>{t("vote.tally", { count: formatNumber(o().votes ?? 0) })}</Text>
-                  </Button>
-                )}
-              </For>
-            </Toolbar>
-          </Scroll>
+                  </View>
+                );
+              }}
+            </For>
+          </Toolbar>
         </Show>
       }>
         <View class="flex-row items-center justify-center p-4 gap-2" role="status">
@@ -125,18 +145,26 @@ export function ArenaVote(props: ArenaVoteProps) {
           <Text class={packClass("ArenaVote", "note")}>{t("vote.loading")}</Text>
         </View>
       </Show>
-      <Show when={!props.loading && (props.options ?? []).length == 0}>
-        <EmptyState icon="map" title={t("vote.empty")} />
-      </Show>
     </View>
   );
 }
 
+const MAPS: VoteOption[] = [
+  { id: "foundry", name: "Foundry", image: 0, icon: "fire", detail: "Close quarters · 2 v 2", votes: 3, share: 0.6 },
+  { id: "grove", name: "Moonlit Grove", image: 0, icon: "leaf", detail: "Open lanes · 2 v 2", votes: 2, share: 0.4 },
+  { id: "citadel", name: "Citadel", image: 0, icon: "crown", detail: "Tournament map", votes: 0, share: 0, disabled: true, reason: "Not installed" },
+];
+
 export const fixtures: Record<string, Partial<ArenaVoteProps>> = {
-  default: {"title":"","detail":"Choose the next map. You can change your vote.","timeText":"18s","options":[{"id":"foundry","name":"Foundry","icon":"fire","detail":"Close quarters · 2 v 2","votes":3,"disabled":false,"reason":""},{"id":"grove","name":"Moonlit Grove","icon":"leaf","detail":"Open lanes · 2 v 2","votes":1,"disabled":false,"reason":""},{"id":"citadel","name":"Citadel","icon":"crown","detail":"Tournament map","votes":0,"disabled":true,"reason":"Not installed"}],"selected":"foundry","winner":"","canVote":true,"closed":false,"loading":false},
-  closed: {"closed":true,"winner":"grove","detail":"Moonlit Grove won the vote.","options":[{"id":"foundry","name":"Foundry","icon":"fire","detail":"Close quarters · 2 v 2","votes":3,"disabled":false,"reason":""},{"id":"grove","name":"Moonlit Grove","icon":"leaf","detail":"Open lanes · 2 v 2","votes":5,"disabled":false,"reason":""},{"id":"citadel","name":"Citadel","icon":"crown","detail":"Tournament map","votes":0,"disabled":true,"reason":"Not installed"}]},
-  disabled: {"canVote":false,"detail":"Spectators cannot vote","selected":""},
-  loading: {"loading":true},
-  empty: {"options":[],"selected":"","detail":"Waiting for the host to choose maps"},
-  overflow: {"title":"Championship Series · Deciding map selection","options":[{"id":"isles","name":"The Shattered Isles of the Unforgotten Ancients","icon":"map","detail":"An extended description that must remain readable without pushing a vote count off the phone","votes":1234567,"disabled":false,"reason":""},{"id":"grove","name":"Moonlit Grove","icon":"leaf","detail":"Open lanes","votes":99,"disabled":false,"reason":""}],"selected":"isles"},
+  default: { title: "", detail: "Choose the next map. You can change your vote.", timeText: "18", options: MAPS, selected: "foundry", winner: "", canVote: true, closed: false, loading: false },
+  closed: { closed: true, winner: "grove", detail: "Moonlit Grove won the vote.", options: MAPS.map((o) => o.id == "grove" ? { ...o, votes: 5, share: 0.625 } : o.id == "foundry" ? { ...o, share: 0.375 } : o), selected: "foundry" },
+  mode: { title: "Next mode", detail: "Majority wins", timeText: "6", selected: "", options: [
+    { id: "ctf", name: "Capture the Flag", icon: "flag", detail: "First to 3 captures", votes: 4, share: 0.5 },
+    { id: "koth", name: "King of the Hill", icon: "crown", detail: "Hold the point", votes: 3, share: 0.375 },
+    { id: "elim", name: "Elimination", icon: "skull", detail: "No respawns", votes: 1, share: 0.125 },
+  ] },
+  disabled: { canVote: false, detail: "Spectators cannot vote", selected: "", options: MAPS, timeText: "11" },
+  loading: { loading: true },
+  empty: { options: [], selected: "", detail: "Waiting for the host to choose maps" },
+  overflow: { title: "Championship Series · Deciding map selection", detail: "An extended description of the rules that must stay readable on a phone", options: [{ id: "isles", name: "The Shattered Isles of the Unforgotten Ancients", icon: "map", detail: "An extended description that must remain readable without pushing a vote count off the phone", votes: 1234567, share: 0.92 }, { id: "grove", name: "Moonlit Grove", icon: "leaf", detail: "Open lanes", votes: 99, share: 0.08 }], selected: "isles" },
 };

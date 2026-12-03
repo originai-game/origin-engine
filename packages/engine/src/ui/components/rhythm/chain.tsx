@@ -22,7 +22,7 @@ export interface RhythmChainProps {
 export function RhythmChain(props: RhythmChainProps) {
   const slot = useDockedHudSlot();
   return (
-    <View class={`@container/chain-body @Layout.content w-full max-w-pane-xs flex-row flex-wrap items-center gap-1 data-compact:gap-0.5 ${props.class ?? ""}`} role="group" label={t("rhythm.chain.name", { multiplier: props.multiplier })} data-compact={slot?.().compact}>
+    <View class={`group/chain @container/chain-body @Layout.content w-full max-w-pane-sm flex-row flex-wrap items-center gap-2 data-compact:gap-1 ${props.class ?? ""}`} role="group" label={t("rhythm.chain.name", { multiplier: props.multiplier })} data-compact={slot?.().compact}>
       <Show when={props.multiplier !== ""}>
         <Show when={`${props.multiplier}·${props.hit}`} keyed>
           {() => (
@@ -36,29 +36,16 @@ export function RhythmChain(props: RhythmChainProps) {
         </Show>
         <Show when={(props.steps ?? 8) > 0}>
           <View
-            class={`relative h-meter-thin ${packClass("RhythmChain", "meter")}`}
-            style={{ width: `${(props.steps ?? 8) * 15 - 3}px` }}
+            class={`flex-row flex-wrap items-center max-w-full gap-1 ${packClass("RhythmChain", "meter")}`}
             role="meter"
             label={t("rhythm.chain.steps")}
             valueMin={0}
             valueMax={props.steps ?? 8}
             valueNow={props.step < 0 ? 0 : props.step > (props.steps ?? 8) ? (props.steps ?? 8) : props.step}
           >
-            <View class={`absolute inset-0 flex-row gap-0.75`}>
-              <For each={Array.from({ length: props.steps ?? 8 }, (_, i) => i)}>
-                {() => <View class={`@Layout.fill ${packClass("RhythmChain", "track")}`} />}
-              </For>
-            </View>
-            <View
-              class={`absolute inset-y-0 left-0 overflow-hidden`}
-              style={{ width: `${(props.step <= 0 ? 0 : props.step >= (props.steps ?? 8) ? 1 : props.step / (props.steps ?? 8)) * ((props.steps ?? 8) * 15 - 3)}px` }}
-            >
-              <View class={`h-full flex-row gap-0.75`} style={{ width: `${(props.steps ?? 8) * 15 - 3}px` }}>
-                <For each={Array.from({ length: props.steps ?? 8 }, (_, i) => i)}>
-                  {() => <View class={`@Layout.fill ${packClass("RhythmChain", "fill")}`} />}
-                </For>
-              </View>
-            </View>
+            <For each={Array.from({ length: props.steps ?? 8 }, (_, i) => i)}>
+              {(i) => <View class={`w-sm h-meter-thick group-data-compact/chain:h-meter-lg ${i() < props.step ? packClass("RhythmChain", "fill") : packClass("RhythmChain", "track")}`} />}
+            </For>
           </View>
         </Show>
       </Show>

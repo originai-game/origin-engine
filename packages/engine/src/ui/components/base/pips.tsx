@@ -30,7 +30,8 @@ const FILL: Record<string, string> = {
 };
 
 /**
- * A counted resource on one line: optional label, then one icon per unit.
+ * A counted resource on one line: optional label, then one icon per unit,
+ * each beating when the game fills it and shaking when it empties.
  * Supports keyed `items` or compact `value`/`max` shorthand.
  */
 export function Pips(props: PipsProps) {
@@ -81,6 +82,8 @@ export function Pips(props: PipsProps) {
                       valueMax={1}
                       valueNow={item().value < 0 ? 0 : item().value > 1 ? 1 : item().value}
                       valueText={`${formatNumber((item().value < 0 ? 0 : item().value > 1 ? 1 : item().value) * 100, { decimals: 0 })}%`}
+                      cue={item().value > 0 ? "beat" : "shake"}
+                      cueKey={`${item().value}`}
                     >
                       <Icon class="absolute inset-0 size-full" name={props.icon ?? "heart"} />
                       <View
@@ -103,7 +106,7 @@ export function Pips(props: PipsProps) {
         }
       >
         <View class="flex-row items-center gap-1">
-          <Spinner size="sm" name={t("base.pips.loading")} />
+          <Spinner size="xs" name={t("base.pips.loading")} />
           <View class={packClass("Pips", "loading")} role="status">
             <Text>{t("base.pips.loading")}</Text>
           </View>

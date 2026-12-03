@@ -70,9 +70,9 @@ function parsePoint(at?: string): [number, number, number] {
 /**
  * A unit's plate over its head: the level chip and the name in its
  * reaction's ink, its title in small capitals, its health as a bar cut in
- * quarters (a cream ghost of a hit, the shield after the fill) and the
+ * quarters (a bright ghost of a hit, the shield after the fill) and the
  * cast row (the spell and its time over a thin bar), frameless over the
- * scene with the HUD's text halo (`Hud.text`).
+ * scene in large outlined type that reads at a distance (`Hud.text`).
  */
 export function Nameplate(props: NameplateProps) {
   const reaction = () => ((props.reaction ?? "") == "" ? "neutral" : (props.reaction ?? ""));
@@ -119,27 +119,27 @@ export function Nameplate(props: NameplateProps) {
       data-reaction-player={reaction() === "player"}
     >
       <Show when={!props.compact}>
-        <View class="flex-row items-center justify-center gap-x-1 max-w-full @Layout.text">
+        <View class="flex-row items-center justify-center gap-x-1.5 max-w-full @Layout.text">
           <Show when={level() !== ""} fallback={
             <Show when={props.boss}>
               <Badge tone="gold" variant="solid" class="px-1 py-0" label={t("world.nameplate.boss")}>
-                <Icon class="size-icon-xxs" name="skull" />
+                <Icon class="size-icon-sm" name="skull" />
               </Badge>
             </Show>
           }>
             <Badge
               tone={elite() ? "gold" : "neutral"}
               variant={elite() ? "solid" : "soft"}
-              class={`px-1 py-0 ${packClass("Nameplate", "level")}`}
+              class={`px-1.5 py-0 ${packClass("Nameplate", "level")}`}
               label={t("world.nameplate.level", { level: level() })}
             >
               {level()}
             </Badge>
           </Show>
           <Show when={icon() !== ""}>
-            <Icon class="@Layout.content size-icon-sm" name={icon()} />
+            <Icon class="@Layout.content size-icon-lg text-shadow-tag" name={icon()} />
           </Show>
-          <Text class={`@Layout.text max-w-4xl whitespace-nowrap truncate group-data-boss:max-w-5xl ${packClass("Nameplate", "name")}`}>{props.name}</Text>
+          <Text class={`@Layout.text max-w-6xl whitespace-nowrap truncate group-data-boss:max-w-7xl ${packClass("Nameplate", "name")}`}>{props.name}</Text>
         </View>
         <Show when={title() !== ""}>
           <Text class={`@Layout.text max-w-4xl whitespace-nowrap truncate ${packClass("Nameplate", "title")}`}>{title()}</Text>
@@ -162,7 +162,7 @@ export function Nameplate(props: NameplateProps) {
               shieldMax={(props.shield ?? 0) > 0 ? 1 : 0}
               name={t("world.nameplate.health")}
               valueText={`${formatNumber(hp() * 100, { decimals: 0 })}%`}
-              class={`w-xxl h-meter group-data-boss:h-dot-lg group-data-boss:w-5xl group-data-compact:h-meter-thin group-data-compact:w-lg ${props.targeted ? (elite() ? packClass("Nameplate", "health", "targeted-elite") : packClass("Nameplate", "health", "targeted")) : elite() ? packClass("Nameplate", "health", "elite") : ""}`}
+              class={`w-5xl h-meter-thick group-data-boss:w-7xl group-data-compact:h-meter-lg group-data-compact:w-3xl ${props.targeted ? (elite() ? packClass("Nameplate", "health", "targeted-elite") : packClass("Nameplate", "health", "targeted")) : elite() ? packClass("Nameplate", "health", "elite") : ""}`}
             />
             <Show when={low()}>
               <View class={`absolute inset-0 ${packClass("Nameplate", "low")} pointer-events-none`} />
@@ -175,20 +175,20 @@ export function Nameplate(props: NameplateProps) {
       </Show>
       <Show when={castName() !== "" && !props.compact && !props.dead}>
         <View
-          class="group/cast flex-col gap-y-px min-w-3xl max-w-6xl mt-px"
+          class="group/cast flex-col gap-y-0.5 min-w-4xl max-w-6xl mt-0.5"
           role="status"
           label={castState() === "locked" ? t("world.nameplate.uninterruptible", { spell: castName() }) : castState() === "interrupted" ? t("world.nameplate.interrupted") : t("world.nameplate.casting", { spell: castName() })}
           data-state-locked={castState() === "locked"}
           data-state-interrupted={castState() === "interrupted"}
         >
           <View class={`flex-row items-center gap-x-1.5 @Layout.text whitespace-nowrap ${packClass("Nameplate", "cast")}`}>
-            <Icon class="@Layout.content -me-0.75 size-icon-xxs" name={castState() === "locked" ? "shield" : castState() === "interrupted" ? "close" : "bolt"} />
-            <Text class="@Layout.viewport max-w-4xl truncate">{castState() === "interrupted" ? t("world.nameplate.interrupted") : castName()}</Text>
+            <Icon class="@Layout.content size-icon-sm" name={castState() === "locked" ? "shield" : castState() === "interrupted" ? "close" : "bolt"} />
+            <Text class="@Layout.viewport max-w-5xl truncate">{castState() === "interrupted" ? t("world.nameplate.interrupted") : castName()}</Text>
             <Show when={castTime() !== "" && castState() !== "interrupted"}>
               <Text class={`@Layout.content ${packClass("Nameplate", "cast-time")}`}>{castTime()}</Text>
             </Show>
           </View>
-          <View class={`relative h-meter-thin overflow-hidden ${packClass("Nameplate", "cast-track")}`}>
+          <View class={`relative h-meter overflow-hidden ${packClass("Nameplate", "cast-track")}`}>
             <View class={`absolute left-0 top-0 bottom-0 ${packClass("Nameplate", "cast-fill")}`} style={{ width: `${castFill() * 100}%` }} />
           </View>
         </View>

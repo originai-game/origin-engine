@@ -47,16 +47,15 @@ export const CheckboxPrimitive = definePrimitive({
     root: slot({
       role: "checkbox",
       focus: "self",
-      class: "@Layout.content focus-visible:@Focus.ring group/checkbox flex-row items-center gap-3 min-h-control py-xs px-2 -mx-2 rounded-control transition duration-instant disabled:text-fg-subtle",
+      class: "@Layout.content focus-visible:@Focus.ring group/checkbox flex-row items-center gap-4 min-h-control-lg py-xs px-3 -mx-3 rounded-control text-lg font-semibold transition duration-instant hover:bg-hover disabled:text-fg-subtle",
       attrs: (s) => ({ haptic: "tick", invalid: s.invalid }),
       use: (api) => [api.control],
     }),
     indicator: slot({
-      class: "checked:shadow-glow checked:shadow-accent/30 indeterminate:shadow-glow indeterminate:shadow-accent/30",
       attrs: (s) => ({ checked: s.checked, disabled: s.disabled, invalid: s.invalid, hidden: true }),
     }),
-    dash: slot({ class: "animate-pop", present: (s) => s.checked === "mixed" }),
-    mark: slot({ render: "icon", class: "animate-pop", present: (s) => s.checked === true, attrs: () => ({ name: "check" }) }),
+    dash: slot({ class: "animate-stamp", present: (s) => s.checked === "mixed" }),
+    mark: slot({ render: "icon", class: "animate-stamp", present: (s) => s.checked === true, attrs: () => ({ name: "check" }) }),
   }),
   agent: { actions: ["setChecked", "toggle"], args: { setChecked: "boolean" } },
 });
@@ -74,9 +73,10 @@ export interface CheckboxProps extends CheckboxOptions, Omit<HostProps, keyof Ch
 }
 
 /**
- * A control that is checked, unchecked or indeterminate (NSH base's
- * `Checkbox`), aligned cleanly with `Switch` and `Radio` (`px-2 -mx-2`),
- * dimming its label on `disabled`.
+ * A control that is checked, unchecked or indeterminate, sized for a pad
+ * and a TV: a chunky recessed socket that lights into a gold plate with a
+ * stamped check while checked (`Checkbox.indicator`, `.mark`, `.dash`),
+ * then its label; the whole row is the press target.
  */
 export function Checkbox(props: CheckboxProps): UiChild {
   return (
@@ -96,8 +96,9 @@ const change = () => {};
 export const ground = "panel";
 
 export const fixtures: Record<string, Partial<CheckboxProps>> = {
+  checked: { checked: true, onCheckedChange: change, children: () => <Text>Auto-loot gold and crafting materials</Text> },
   unchecked: { onCheckedChange: change, children: () => <Text>Show damage numbers</Text> },
-  checked: { checked: true, onCheckedChange: change, children: () => <Text>Vibration</Text> },
-  indeterminate: { indeterminate: true, onCheckedChange: change, children: () => <Text>All rewards</Text> },
-  disabled: { checked: true, disabled: true, onCheckedChange: change, children: () => <Text>Cloud saves</Text> },
+  indeterminate: { indeterminate: true, onCheckedChange: change, children: () => <Text>Claim all rewards (3 of 7)</Text> },
+  invalid: { invalid: true, onCheckedChange: change, children: () => <Text>I accept the tournament rules</Text> },
+  disabled: { checked: true, disabled: true, onCheckedChange: change, children: () => <Text>Cloud saves (sign in first)</Text> },
 };

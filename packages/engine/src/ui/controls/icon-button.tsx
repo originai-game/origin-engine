@@ -86,9 +86,9 @@ const press = () => {};
 export const ground = "panel";
 
 export const fixtures: Record<string, Partial<IconButtonProps>> = {
+  primary: { label: "Play", icon: "play", variant: "primary", size: "lg", onPress: press },
   ghost: { label: "Close", icon: "close", onPress: press },
   neutral: { label: "Settings", icon: "gear", variant: "neutral", onPress: press },
-  primary: { label: "Play", icon: "play", variant: "primary", size: "lg", onPress: press },
   pressed: { label: "Mute", icon: "music", pressed: true, onPress: press },
   busy: { label: "Syncing", icon: "swap", variant: "neutral", busy: true, onPress: press },
   disabled: { label: "Locked", icon: "lock", disabled: true, onPress: press },

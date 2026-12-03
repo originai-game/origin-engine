@@ -1,4 +1,4 @@
-import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatDuration, t} from "@origingame/engine/ui";
+import {For, Icon, Show, Text, packClass, type UiEvent, View, formatDuration, t} from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
 import { Toolbar } from "../../controls/toolbar";
 import { EmptyState } from "../base/empty-state";
@@ -6,91 +6,90 @@ import "./idle.en.strings.ts";
 
 export interface IdleOfflineProps {
   class?: string;
-  /** The panel's heading; empty takes the group's (Welcome back). */
+  /** The heading; empty takes the group's (Welcome back). */
   title: string;
   /** How long the player was away, as the game words it (it wins; empty shows seconds as a duration: 1h 2m). */
   away: string;
   /** How long the player was away, in seconds, when away is empty. */
   seconds: number;
-  /** What was gathered while away, keyed rows of { id, icon, name, amount }: amount as the game formats it (+12.4K). */
+  /** What was gathered while away, keyed rows of { id, icon, name, amount }: amount as the game formats it (+12.4K). The first is the headline reward. */
   earned?: ReadonlyArray<{ id: string; icon: string; name: string; amount: string }>;
   /** The game offers to double the haul (an ad, a gem); false hides Double. */
   canDouble?: boolean;
   /** What doubling costs or asks, as the game words it (Watch an ad); empty is none. */
   doubleText: string;
-  /** The collect event, with the row's key where it comes from a row. */
+  /** Collect the haul. */
   onCollect?: (e: UiEvent, key?: string) => void;
-  /** The double event, with the row's key where it comes from a row. */
+  /** Double the haul. */
   onDouble?: (e: UiEvent, key?: string) => void;
 }
 
 /**
- * The welcome-back panel of an idle game: how long the player was away,
- * large (the game's words, or its seconds as a duration), then what was
- * gathered as sockets glowing gold from their foot, each with its art, the
- * amount and its name. Collect reports collect; Double, the game's gold
- * offer and shown only when it sets canDouble, reports double with what it
- * asks under its word. The game computes the haul and applies it. Many
- * currencies wrap and the haul scrolls.
+ * The welcome-back reward popup of an idle game: a gold-lit burst behind
+ * the heading, how long the player was away, the headline reward huge in
+ * its own glowing medallion with its amount rolling up, the rest of the
+ * haul as reward tiles entering one after another, and at the foot the
+ * gold Collect plate and, when the game offers it, Double (the warning
+ * plate) with what it asks. Sounds a reward on opening. Reports collect
+ * and double; the game computes and applies the haul.
  */
 export function IdleOffline(props: IdleOfflineProps) {
+  const away = () => props.away !== "" ? props.away : formatDuration(props.seconds);
+  const lead = () => (props.earned ?? [])[0];
+  const rest = () => (props.earned ?? []).slice(1);
   return (
-    <View class={`@container/offline-body @Layout.pane w-full max-w-pane-sm max-h-full gap-3 ${packClass("IdleOffline", "frame")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("idle.offline.name")}>
-      <View class={`absolute left-lg right-3/10 top-0 h-line ${packClass("IdleOffline", "sheen")} pointer-events-none`} />
-      <View class={`min-h-header ${packClass("IdleOffline", "header")} w-full items-start py-1 px-4 gap-0`}>
-        <Text class={`whitespace-nowrap text-ellipsis ${packClass("IdleOffline", "kicker")} overflow-hidden`}>
-          {t("idle.offline.kicker")}
+    <View class={`@container/offline-body @Layout.pane relative flex-col items-center w-full max-w-pane-md max-h-full gap-4 overflow-hidden ${packClass("Panel", "frame")} ${packClass("IdleOffline", "frame")} ${props.class ?? ""}`} role="dialog" label={props.title !== "" ? props.title : t("idle.offline.name")} sound="reward">
+      <View class={`absolute inset-x-0 top-0 h-1/2 pointer-events-none ${packClass("IdleOffline", "burst")}`} />
+      <View class="relative flex-col items-center gap-1 w-full @Layout.content">
+        <Text class={`max-w-full text-center ${packClass("IdleOffline", "title")}`} role="heading" level={2}>
+          {props.title !== "" ? props.title : t("idle.offline.name")}
         </Text>
-        <Text class={`${packClass("IdleOffline", "title")} text-start`}>
-          {props.title !== '' ? props.title : t("idle.offline.name")}
-        </Text>
+        <View class={`flex-row items-center gap-1.5 ${packClass("IdleOffline", "away-chip")}`} role="status" label={t("idle.offline.away", { time: away() })}>
+          <Icon class="size-icon-lg" name="clock" />
+          <Text class="whitespace-nowrap">{t("idle.offline.away", { time: away() })}</Text>
+        </View>
       </View>
-      <View class={`flex-row flex-wrap items-baseline gap-1`} role="status" label={t("idle.offline.away", { time: props.away !== '' ? props.away : formatDuration(props.seconds) })}>
-        <Text class={`${packClass("IdleOffline", "away")}`}>
-          {props.away !== '' ? props.away : formatDuration(props.seconds)}
-        </Text>
-        <Text class={`${packClass("IdleOffline", "away-label")}`}>
-          {t("idle.offline.awayLabel")}
-        </Text>
-      </View>
-      <Show when={(props.earned ?? []).length} fallback={
-          <EmptyState icon="clock" title={t("idle.offline.empty")} />
-      }>
-        <Scroll class="mask-scroll-y" contentClass="gap-0">
-          <View class={`flex-row flex-wrap items-center w-full p-0 gap-2 ${packClass("List", "cascade")}`} label={t("idle.offline.earned")}>
-            <For each={props.earned}>
-              {(e) => (
-              <View class={`w-full @Layout.fill items-center min-w-xxl max-w-4xl p-2 gap-1 @max-reflow/offline-body:min-w-xl ${packClass("Plate", "frame", "tight")} ${packClass("List", "item")}`} label={t("idle.offline.row", { name: e().name, amount: e().amount })}>
-                <View class={`justify-center items-center size-icon-xxl ${packClass("Tile", "frame")}`}>
-                  <Icon class={`size-icon-lg ${packClass("IdleOffline", "icon")}`} name={e().icon} />
-                </View>
-                <Text class={`max-w-full whitespace-nowrap text-ellipsis ${packClass("IdleOffline", "amount")} overflow-hidden`}>
-                  {e().amount}
-                </Text>
-                <Text class={`${packClass("IdleOffline", "name")} max-w-full whitespace-nowrap text-ellipsis overflow-hidden`}>
-                  {e().name}
-                </Text>
-              </View>
-              )}
-            </For>
+      <Show when={lead()} fallback={<EmptyState icon="clock" title={t("idle.offline.empty")} />}>
+        {(e) => (
+          <View class="relative flex-col items-center gap-1 @Layout.content" label={t("idle.offline.row", { name: e().name, amount: e().amount })}>
+            <View class={`relative size-4xl flex-row items-center justify-center ${packClass("IdleOffline", "medallion")}`} cue="pop" cueKey={e().id}>
+              <Icon class={`size-art ${packClass("IdleOffline", "medallion-icon")}`} name={e().icon} />
+            </View>
+            <Text class={`max-w-full whitespace-nowrap overflow-hidden text-ellipsis ${packClass("IdleOffline", "lead-amount")} ${packClass("Count", "roll")}`}>{e().amount}</Text>
+            <Text class={`max-w-full ${packClass("IdleOffline", "name")}`}>{e().name}</Text>
           </View>
-        </Scroll>
+        )}
       </Show>
-      <Toolbar class="@Layout.content flex-row flex-wrap items-center w-full justify-end gap-2" label={t("idle.offline.name")}>
+      <Show when={rest().length}>
+        <View class={`relative flex-row flex-wrap items-stretch justify-center w-full gap-3 @Layout.content ${packClass("List", "cascade")}`} role="list" label={t("idle.offline.earned")}>
+          <For each={rest()}>
+            {(e) => (
+              <View class={`flex-col items-center gap-1 w-art ${packClass("List", "item")}`} role="listitem" label={t("idle.offline.row", { name: e().name, amount: e().amount })}>
+                <View class={`size-xl flex-row items-center justify-center ${packClass("Tile", "frame")} ${packClass("IdleOffline", "tile")}`}>
+                  <Icon class={`size-icon-xxl ${packClass("IdleOffline", "icon")}`} name={e().icon} />
+                </View>
+                <Text class={`max-w-full whitespace-nowrap overflow-hidden text-ellipsis ${packClass("IdleOffline", "amount")} ${packClass("Count", "roll")}`}>{e().amount}</Text>
+                <Text class={`max-w-full whitespace-nowrap overflow-hidden text-ellipsis ${packClass("IdleOffline", "name")}`}>{e().name}</Text>
+              </View>
+            )}
+          </For>
+        </View>
+      </Show>
+      <Toolbar class="relative @Layout.content flex-row flex-wrap items-stretch justify-center w-full gap-3" label={t("idle.offline.name")}>
         <Show when={props.canDouble}>
-          <Button variant="warning" class={`min-w-action max-w-full gap-1 @max-reflow/offline-body:@Layout.action pointer-coarse:@Layout.action`} onPress={(e) => props.onDouble?.(e)}>
+          <Button variant="warning" class="@Layout.fill min-w-action min-h-control-lg flex-row items-center justify-center gap-2" onPress={(e) => props.onDouble?.(e)}>
+            <Icon class="size-icon-lg" name="play" />
             <View class="items-center max-w-full gap-0">
-              <Text>{t("idle.offline.double")}</Text>
-              <Show when={props.doubleText !== ''}>
-                <Text class={`whitespace-nowrap text-ellipsis max-w-full ${packClass("IdleOffline", "double")} overflow-hidden`}>
-                  {props.doubleText}
-                </Text>
+              <Text class={packClass("IdleOffline", "action")}>{t("idle.offline.double")}</Text>
+              <Show when={props.doubleText !== ""}>
+                <Text class={`whitespace-nowrap text-ellipsis max-w-full overflow-hidden ${packClass("IdleOffline", "double")}`}>{props.doubleText}</Text>
               </Show>
             </View>
           </Button>
         </Show>
-        <Button variant="primary" class={`min-w-action max-w-full gap-1 @max-reflow/offline-body:@Layout.action pointer-coarse:@Layout.action`} onPress={(e) => props.onCollect?.(e)}>
-          <Text>{t("idle.offline.collect")}</Text>
+        <Button variant="primary" class="@Layout.fill min-w-action min-h-control-lg flex-row items-center justify-center gap-2" onPress={(e) => props.onCollect?.(e)}>
+          <Icon class="size-icon-lg" name="check" />
+          <Text class={packClass("IdleOffline", "action")}>{t("idle.offline.collect")}</Text>
         </Button>
       </Toolbar>
     </View>
@@ -98,8 +97,7 @@ export function IdleOffline(props: IdleOfflineProps) {
 }
 
 export const fixtures: Record<string, Partial<IdleOfflineProps>> = {
-  default: {"title":"","away":"","seconds":13530,"earned":[{"id":"gold","icon":"coin","name":"Gold","amount":"+1.24M"},{"id":"wood","icon":"tree","name":"Wood","amount":"+5,000"},{"id":"gems","icon":"gem","name":"Gems","amount":"+3"}],"canDouble":true,"doubleText":"Watch an ad"},
-  disabled: {"title":"","away":"8h (capped)","seconds":0,"earned":[{"id":"gold","icon":"coin","name":"Gold","amount":"+880K"}],"canDouble":false,"doubleText":""},
+  default: {"title":"","away":"","seconds":13530,"earned":[{"id":"gold","icon":"coin","name":"Gold","amount":"+1.24M"},{"id":"wood","icon":"tree","name":"Wood","amount":"+5,000"},{"id":"gems","icon":"gem","name":"Gems","amount":"+3"},{"id":"mana","icon":"drop","name":"Mana","amount":"+250"}],"canDouble":true,"doubleText":"Watch an ad"},
+  single: {"title":"","away":"8h (capped)","seconds":0,"earned":[{"id":"gold","icon":"coin","name":"Gold","amount":"+880K"}],"canDouble":false,"doubleText":""},
   empty: {"title":"","away":"","seconds":42,"earned":[],"canDouble":false,"doubleText":""},
-  overflow: {"title":"While You Slumbered, the Clockwork Empire Kept Turning","away":"3 days, 14 hours, 52 minutes and 9 seconds (capped at 72 hours)","seconds":0,"earned":[{"id":"gold","icon":"coin","name":"Gold Sovereigns of the Eastern Treasury","amount":"+123.45 quattuordecillion"},{"id":"wood","icon":"tree","name":"Wood","amount":"+5,000"},{"id":"gems","icon":"gem","name":"Gems","amount":"+99,999"},{"id":"stone","icon":"shield","name":"Stone","amount":"+48K"},{"id":"mana","icon":"drop","name":"Mana","amount":"+250"},{"id":"souls","icon":"skull","name":"Souls","amount":"+7"},{"id":"stars","icon":"star","name":"Stardust","amount":"+1.5B"}],"canDouble":true,"doubleText":"Spend 50 gems to double everything gathered"},
 };

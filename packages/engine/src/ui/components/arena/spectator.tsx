@@ -1,4 +1,5 @@
-import { For, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Image, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import type { Texture } from "@origingame/engine";
 import { Button } from "../../controls/button";
 import { Toolbar } from "../../controls/toolbar";
 import { useDockedHudSlot } from "../../layout/hud-stage";
@@ -10,6 +11,12 @@ export interface SpectatorTarget {
   name: string;
   /** Their side as the game words it; empty hides it. */
   team?: string;
+  /** a or b colours their chip and the followed plate; empty for none. */
+  side?: string;
+  /** Their portrait texture (0 shows the icon). */
+  portrait?: Texture | 0;
+  /** An icon shown while no portrait is set. */
+  icon?: string;
   /** A line about them (Alive, Respawning · 4s, Disconnected). */
   detail?: string;
   /** The game decides which subjects can be followed. */
@@ -35,7 +42,7 @@ export interface ArenaSpectatorProps {
   canCycle?: boolean;
   /** Enable Leave; false keeps the exit visible but disabled. Default true. */
   canLeave?: boolean;
-  /** Waiting for subjects; hides stale rows and disables camera actions, but not Leave. */
+  /** Waiting for subjects; hides stale chips and disables camera actions, but not Leave. */
   loading?: boolean;
   /** Follow a subject. */
   onFollow?: (e: UiEvent, id: string) => void;
@@ -49,63 +56,99 @@ export interface ArenaSpectatorProps {
   onLeave?: (e: UiEvent) => void;
 }
 
-/**
- * The spectator's plate over the match: smoked glass with a cut corner,
- * the mode in condensed capitals, a row per player with a hairline edge,
- * the one being watched washed in the accent with its edge lit.
- * Approximations: the plate's cut corner is rounded, the chosen row's wash
- * is flat, the scroll fade at the list's foot is dropped, and the ghost
- * Leave wears the standard button look.
- */
-const BUTTON = `@Layout.text max-w-full flex-row items-center justify-center gap-x-1 ${packClass("ArenaSpectator", "button")}`;
+function side(s: string | undefined): "a" | "b" | "none" {
+  return s == "a" || s == "b" ? s : "none";
+}
 
 /**
- * A spectator's controls: the subjects the game offers to follow, the one
- * followed, previous and next, free camera and Leave. It reports intents;
- * the game moves the camera.
+ * A spectator's broadcast bar along the foot of the match: a LIVE tag with
+ * the mode and the game's status line, the followed player large on a
+ * lower-third plate (portrait, name, team, state) between previous and
+ * next arrows (tabPrev/tabNext too), a strip of player chips to jump to,
+ * and Free camera and Leave. It reports intents; the game moves the camera.
  */
 export function ArenaSpectator(props: ArenaSpectatorProps) {
   const slot = useDockedHudSlot();
   const heading = () => (props.title ?? "") != "" ? props.title : t("spectator.title");
+  const targets = () => props.targets ?? [];
   const followed = (id: string) => !props.freeCamera && props.selected == id;
+  const current = () => props.freeCamera ? undefined : targets().find((p) => p.id == props.selected);
+  const cycle = () => !props.loading && (props.canCycle ?? true) && targets().length > 0;
   return (
     <View
-      class={`@container/spectator-body group/spectator @Layout.pane max-w-full flex-col gap-y-2 w-full max-h-full data-compact:gap-y-1 ${packClass("Panel", "frame", "tight")} ${props.class ?? ""}`}
+      class={`@container/spectator-body group/spectator w-full max-w-full flex-col gap-y-2 ${packClass("ArenaSpectator", "root")} ${props.class ?? ""}`}
       label={heading()}
       busy={props.loading}
       data-compact={slot?.().compact}
+      onAction={{ tabPrev: (e) => { if (cycle()) props.onPrevious?.(e); }, tabNext: (e) => { if (cycle()) props.onNext?.(e); } }}
     >
-      <Text class={packClass("ArenaSpectator", "heading")}>{heading()}</Text>
-      <Show when={(props.detail ?? "") != ""}>
-        <Text class={packClass("ArenaSpectator", "detail")}>{props.detail}</Text>
-      </Show>
-      <Text class={packClass("ArenaSpectator", "target")} role="status">
-        {props.freeCamera ? t("spectator.free") : props.selected ? t("spectator.following") : t("spectator.choose")}
-      </Text>
+      <View class="flex-row flex-wrap items-center gap-x-3 gap-y-1 w-full">
+        <View class={`@Layout.content flex-row items-center gap-x-1.5 ${packClass("ArenaSpectator", "live")}`}>
+          <View class={`size-dot ${packClass("ArenaSpectator", "live-dot")}`} aria-hidden="true" />
+          <Text>{t("spectator.live")}</Text>
+        </View>
+        <Text class={`@Layout.content ${packClass("ArenaSpectator", "heading")}`}>{heading()}</Text>
+        <Show when={(props.detail ?? "") != ""}>
+          <Text class={`@Layout.text truncate ${packClass("ArenaSpectator", "detail")}`}>{props.detail}</Text>
+        </Show>
+      </View>
+      <View class={`flex-row items-center gap-x-3 w-full @max-reflow/spectator-body:flex-wrap @max-reflow/spectator-body:gap-y-2 ${packClass("ArenaSpectator", "bar")}`}>
+        <Button variant="ghost" class={`@Layout.content size-control-lg p-0 ${packClass("ArenaSpectator", "step")}`} label={t("spectator.previous")} disabled={!cycle()} onPress={(e) => props.onPrevious?.(e)}>
+          <Icon class="size-icon-xl" name="chevronLeft" />
+        </Button>
+        <View class={`@Layout.fill flex-row items-center gap-x-3 min-w-0 ${packClass("ArenaSpectator", "focus", side(current()?.side))}`} role="status" label={props.freeCamera ? t("spectator.free") : current() ? t("spectator.following") : t("spectator.choose")}>
+          <View class={`@Layout.content size-xxl overflow-hidden flex-row items-center justify-center ${packClass("ArenaSpectator", "portrait", side(current()?.side))}`} cue="pop" cueKey={props.freeCamera ? "free" : props.selected}>
+            <Show when={(current()?.portrait ?? 0) != 0} fallback={<Icon class="size-icon-art" name={props.freeCamera ? "eye" : (current()?.icon || "person")} />}>
+              <Image class="size-full object-cover" src={current()?.portrait ?? 0} />
+            </Show>
+          </View>
+          <View class="@Layout.fill flex-col min-w-0">
+            <Text class={`@Layout.text truncate ${packClass("ArenaSpectator", "target")}`}>
+              {props.freeCamera ? t("spectator.free") : current()?.name ?? t("spectator.choose")}
+            </Text>
+            <Show when={current()}>
+              <Text class={`@Layout.text truncate ${packClass("ArenaSpectator", "player-detail")}`}>
+                {[current()?.team ?? "", current()?.detail ?? ""].filter((s) => s != "").join(" · ")}
+              </Text>
+            </Show>
+          </View>
+        </View>
+        <Button variant="ghost" class={`@Layout.content size-control-lg p-0 ${packClass("ArenaSpectator", "step")}`} label={t("spectator.next")} disabled={!cycle()} onPress={(e) => props.onNext?.(e)}>
+          <Icon class="size-icon-xl" name="chevronRight" />
+        </Button>
+        <Toolbar class="@Layout.content flex-row items-center gap-2" label={heading()}>
+          <Show when={props.canFree ?? true}>
+            <Button variant="neutral" leadingIcon="eye" label={t("spectator.free")} pressed={props.freeCamera} disabled={props.loading} onPress={(e) => props.onFree?.(e)} data-selected={props.freeCamera === true}>
+              <Text>{t("spectator.free")}</Text>
+            </Button>
+          </Show>
+          <Button variant="ghost" leadingIcon="back" label={t("spectator.leave")} disabled={!(props.canLeave ?? true)} onPress={(e) => props.onLeave?.(e)}>
+            <Text>{t("spectator.leave")}</Text>
+          </Button>
+        </Toolbar>
+      </View>
       <Show when={props.loading} fallback={
-        <Show when={(props.targets ?? []).length}>
-          <Scroll class="@Layout.viewport w-full" contentClass="@Layout.content w-full">
-            <Toolbar class="flex-col gap-y-1 pb-4" label={t("spectator.targets")}>
-              <For each={props.targets ?? []} key={(p) => p.id}>
+        <Show when={targets().length} fallback={<Text class={packClass("ArenaSpectator", "note")} role="status">{t("spectator.empty")}</Text>}>
+          <Scroll class={`w-full ${packClass("ArenaSpectator", "strip")}`} contentClass="@Layout.content p-0.5">
+            <Toolbar class="flex-row flex-nowrap gap-2 p-0 bg-none bg-transparent shadow-none inset-ring-0" label={t("spectator.targets")}>
+              <For each={targets()} key={(p) => p.id}>
                 {(p) => (
                   <Button variant="ghost"
-                    class={`flex-col gap-y-0.25 w-full min-h-control py-1 px-3 text-start ${packClass("ArenaSpectator", "player")} ${followed(p().id) ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("ArenaSpectator", "player-state")}`}
+                    class={`@Layout.content flex-row items-center gap-x-2 min-w-5xl max-w-6xl min-h-control-lg py-1.5 px-3 normal-case tracking-normal ${packClass("ArenaSpectator", "chip", side(p().side))} ${followed(p().id) ? packClass("ArenaSpectator", "chip", "on") : ""}`}
                     label={p().name}
+                    description={p().detail}
                     pressed={followed(p().id)}
                     disabled={p().disabled}
                     onPress={(e) => props.onFollow?.(e, p().id)}
                     data-selected={followed(p().id)}
                   >
-                    <Text class={packClass("ArenaSpectator", "name")}>{p().name}</Text>
-                    <Show when={(p().team ?? "") != ""}>
-                      <Text class={packClass("ArenaSpectator", "team")}>{p().team}</Text>
-                    </Show>
-                    <Show when={(p().detail ?? "") != ""}>
-                      <Text class={packClass("ArenaSpectator", "player-detail")}>{p().detail}</Text>
-                    </Show>
-                    <Show when={followed(p().id)}>
-                      <Text class={packClass("ArenaSpectator", "current")}>{t("spectator.current")}</Text>
-                    </Show>
+                    <Icon class="@Layout.content size-icon-xl" name={p().icon || "person"} />
+                    <View class="@Layout.fill flex-col items-start min-w-0">
+                      <Text class={`max-w-full truncate ${packClass("ArenaSpectator", "name")}`}>{p().name}</Text>
+                      <Show when={(p().detail ?? "") != ""}>
+                        <Text class={`max-w-full truncate ${packClass("ArenaSpectator", "chip-detail")}`}>{p().detail}</Text>
+                      </Show>
+                    </View>
                   </Button>
                 )}
               </For>
@@ -115,34 +158,23 @@ export function ArenaSpectator(props: ArenaSpectatorProps) {
       }>
         <Text class={packClass("ArenaSpectator", "note")} role="status">{t("spectator.loading")}</Text>
       </Show>
-      <Show when={!props.loading && (props.targets ?? []).length == 0}>
-        <Text class={packClass("ArenaSpectator", "note")} role="status">{t("spectator.empty")}</Text>
-      </Show>
-      <Toolbar class="flex-row flex-wrap gap-x-1 gap-y-1" label={heading()}>
-        <Button class={BUTTON} label={t("spectator.previous")} disabled={props.loading || !(props.canCycle ?? true) || (props.targets ?? []).length == 0} onPress={(e) => props.onPrevious?.(e)}>
-          <Text>{t("spectator.previous")}</Text>
-        </Button>
-        <Button class={BUTTON} label={t("spectator.next")} disabled={props.loading || !(props.canCycle ?? true) || (props.targets ?? []).length == 0} onPress={(e) => props.onNext?.(e)}>
-          <Text>{t("spectator.next")}</Text>
-        </Button>
-        <Show when={props.canFree ?? true}>
-          <Button class={BUTTON} label={t("spectator.free")} pressed={props.freeCamera} disabled={props.loading} onPress={(e) => props.onFree?.(e)} data-selected={props.freeCamera === true}>
-            <Text>{t("spectator.free")}</Text>
-          </Button>
-        </Show>
-        <Button class={BUTTON} label={t("spectator.leave")} disabled={!(props.canLeave ?? true)} onPress={(e) => props.onLeave?.(e)}>
-          <Text>{t("spectator.leave")}</Text>
-        </Button>
-      </Toolbar>
     </View>
   );
 }
 
+const TARGETS: SpectatorTarget[] = [
+  { id: "rhea", name: "Rhea", team: "Blue", side: "a", icon: "sword", detail: "Alive · 9 / 5 / 11" },
+  { id: "kai", name: "Kai", team: "Blue", side: "a", icon: "shield", detail: "Alive · 12 / 4 / 6" },
+  { id: "ana", name: "Ana", team: "Blue", side: "a", icon: "heart", detail: "Disconnected", disabled: true },
+  { id: "rook", name: "Rook", team: "Red", side: "b", icon: "bolt", detail: "Respawning · 4s" },
+  { id: "wren", name: "Wren", team: "Red", side: "b", icon: "leaf", detail: "Alive · 6 / 9 / 7" },
+];
+
 export const fixtures: Record<string, Partial<ArenaSpectatorProps>> = {
-  default: {"title":"","detail":"Ranked · Round 3 · Broadcast delay 10s","targets":[{"id":"rhea","name":"Rhea","team":"Blue","detail":"Alive","disabled":false},{"id":"kai","name":"Kai","team":"Red","detail":"Respawning · 4s","disabled":false},{"id":"ana","name":"Ana","team":"Blue","detail":"Disconnected","disabled":true}],"selected":"kai","freeCamera":false,"canFree":true,"canCycle":true,"canLeave":true,"loading":false},
-  free: {"freeCamera":true},
-  disabled: {"canFree":false,"canCycle":false,"canLeave":false,"detail":"Camera controls locked during replay transition"},
-  loading: {"loading":true},
-  empty: {"targets":[],"selected":"","detail":"Waiting for players to join"},
-  overflow: {"title":"Championship Series · Grand Final spectator view","targets":[{"id":"long","name":"Maximilian Vandenberghe-Okonkwo","team":"The Northern Champions","detail":"Respawning at the eastern forward base in 12 seconds","disabled":false},{"id":"rhea","name":"Rhea","team":"Blue","detail":"Alive","disabled":false},{"id":"kai","name":"Kai","team":"Red","detail":"Alive","disabled":false}],"selected":"long"},
+  default: { title: "", detail: "Ranked · Round 3 · Broadcast delay 10s", targets: TARGETS, selected: "rook", freeCamera: false, canFree: true, canCycle: true, canLeave: true, loading: false },
+  free: { targets: TARGETS, freeCamera: true, detail: "Ranked · Round 3" },
+  disabled: { targets: TARGETS, selected: "kai", canFree: false, canCycle: false, canLeave: false, detail: "Camera controls locked during replay transition" },
+  loading: { loading: true },
+  empty: { targets: [], selected: "", detail: "Waiting for players to join" },
+  overflow: { title: "Championship Series · Grand Final spectator view", detail: "Map 5 of 5 · Overtime · Broadcast delay 120s · Caster audio on", targets: [{ id: "long", name: "Maximilian Vandenberghe-Okonkwo", team: "The Northern Champions", side: "a", icon: "crown", detail: "Respawning at the eastern forward base in 12 seconds" }, ...TARGETS], selected: "long" },
 };

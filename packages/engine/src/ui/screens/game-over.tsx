@@ -1,9 +1,17 @@
-import { Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { ProgressRing } from "../components/hud/progress-ring";
 import { Button } from "../controls/button";
 import { ScreenFooter } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./game-over.en.strings.ts";
+
+export interface GameOverStat {
+  id: string;
+  label: string;
+  /** The figure, game-formatted. */
+  value: string;
+  icon?: string;
+}
 
 export interface GameOverScreenProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
@@ -26,8 +34,8 @@ export interface GameOverScreenProps {
   checkpoint?: boolean;
   /** Content the caller supplies (was the offerArt snippet). */
   offerArt?: (() => JSX.Element) | undefined;
-  /** Content the caller supplies (was the stats snippet). */
-  stats?: (() => JSX.Element) | undefined;
+  /** The run's figures as tiles under the score (Time, Kills, Wave), each game-formatted. */
+  stats?: ReadonlyArray<GameOverStat> | undefined;
   /** The checkpoint event, with the row's key where it comes from a row. */
   onCheckpoint?: ((e: UiEvent, key?: string) => void) | undefined;
   /** The decline event, with the row's key where it comes from a row. */
@@ -41,109 +49,124 @@ export interface GameOverScreenProps {
 }
 
 /**
- * Commercial defeat screen: dramatic crimson defeat banner ("YOU DIED"),
- * run score & personal best plate, configurable revive countdown (`maxLeft`),
- * and Retry / Checkpoint / Quit kept accessible even while a revive offer is active.
+ * A defeat screen: the title huge in the defeat colour between red rules,
+ * stamped in with a sound; the run's score rolling up with the best beside
+ * it; the run's stats as tiles rising one after another; then a revive
+ * offer with its countdown ring when the game makes one, and Retry as the
+ * gold main action with Checkpoint and Quit beneath.
  */
 export function GameOverScreen(props: GameOverScreenProps) {
   const secondsLeft = () => Math.max(0, Math.ceil(props.left));
   const maxSeconds = () => (props.maxLeft !== undefined && props.maxLeft > 0 ? props.maxLeft : Math.max(10, props.left));
   const ringShare = () => (maxSeconds() > 0 ? Math.min(1, Math.max(0, props.left / maxSeconds())) : 0);
+  const newBest = () => props.score > 0 && props.score >= props.best;
 
   return (
     <ScreenStage
       stageClass="@container/game-over-stage"
       screen="game-over"
+      measure="xl"
       veil="full"
       mood="defeat"
       class={props.class}
-      mainClass="@container/game-over-body items-center justify-center gap-xl phone-landscape:flex-row phone-landscape:gap-xxl"
-      footer={() => (
-        <ScreenFooter
-          align="center"
-          hints={[{ action: "confirm", label: t("screen.common.select") }]}
-        />
-      )}
+      mainClass="@container/game-over-body items-center justify-center-safe gap-lg overflow-y-auto phone-landscape:gap-sm"
+      footer={() => <ScreenFooter align="center" hints={[{ action: "confirm", label: t("screen.common.select") }]} />}
     >
-      <View class="flex-col items-center gap-lg max-w-full transition duration-90 ease-out starting:opacity-0 starting:scale-95 phone-landscape:@Layout.fill">
-        <View class="flex-col items-center gap-sm max-w-full">
-          <View class="w-5xl max-w-full h-line bg-linear-to-r from-transparent via-stage-danger to-transparent opacity-80" />
-          <Text
-            sound="error"
-            class={`max-w-full text-center ${packClass("Screen", "heading")} text-stage-danger text-shadow-lift uppercase text-display-3xl tracking-display-3xl @max-reflow/game-over-body:text-display-xl phone-landscape:text-display-lg`}
-          >
-            {props.title}
-          </Text>
-          <View class="w-5xl max-w-full h-line bg-linear-to-r from-transparent via-stage-danger to-transparent opacity-80" />
-        </View>
+      <View class="flex-col items-center gap-md max-w-full">
+        <View class={`w-6xl max-w-full h-line-thick ${packClass("GameOver", "rule")}`} />
+        <Text
+          sound="error"
+          class={`max-w-full text-center ${packClass("GameOver", "title")} animate-stamp @max-reflow/game-over-body:text-display-xl phone-landscape:text-display-lg`}
+        >
+          {props.title}
+        </Text>
+        <View class={`w-6xl max-w-full h-line-thick ${packClass("GameOver", "rule")}`} />
+      </View>
 
-        <View class={`flex-col items-center gap-xs px-xl py-lg ${packClass("Plate", "frame")}`}>
-          <Text class={`${packClass("Screen", "note")} text-xs font-bold uppercase tracking-kicker text-fg-muted`}>
-            {t("screen.game-over.score")}
-          </Text>
+      <View class="flex-row flex-wrap items-end justify-center gap-xxl animate-[pop_260ms_180ms] phone-landscape:gap-lg">
+        <View class="items-center gap-xxs">
+          <Text class="text-lg font-semibold text-stage-muted text-shadow-bg">{t("screen.game-over.score")}</Text>
           <Text class={`${packClass("Screen", "figure")} ${packClass("Count", "roll")} @max-reflow/game-over-body:text-display-xl`}>
             {t("screen.game-over.Value", { value: props.score })}
           </Text>
-          <Text class={`${packClass("Screen", "note")} text-base font-bold tabular-nums text-gold`}>
-            {t("screen.game-over.Best", { best: props.best })}
+        </View>
+        <View class={`flex-row items-center gap-sm px-lg py-sm corner-cut ${packClass("GameOver", "best")}`} data-new={newBest()}>
+          <Icon class="size-icon-lg" name="crown" />
+          <Text class="font-display text-2xl font-bold tabular-nums">
+            {newBest() ? t("screen.game-over.newBest") : t("screen.game-over.Best", { best: props.best })}
           </Text>
         </View>
-        <Show when={props.stats}>
-          <View class="self-stretch">{props.stats?.()}</View>
-        </Show>
       </View>
 
-      <View class="flex-col items-stretch gap-md w-pane-sm max-w-full @max-reflow/game-over-body:w-4/5 transition duration-90 ease-out starting:opacity-0 starting:translate-y-xs">
+      <Show when={(props.stats ?? []).length > 0}>
+        <View class={`flex-row flex-wrap justify-center gap-md max-w-full ${packClass("List", "cascade")}`}>
+          <For each={props.stats ?? []} key={(s) => s.id}>
+            {(s) => (
+              <View class={`w-action items-center gap-xxs px-md py-md corner-cut ${packClass("GameOver", "stat")} ${packClass("List", "item")}`} label={`${s().label} ${s().value}`}>
+                <Show when={s().icon}>
+                  <Icon class="size-icon-lg text-fg-muted" name={s().icon!} />
+                </Show>
+                <Text class="font-display text-3xl font-bold tabular-nums text-fg leading-flat">{s().value}</Text>
+                <Text class="text-sm font-semibold text-fg-muted text-center">{s().label}</Text>
+              </View>
+            )}
+          </For>
+        </View>
+      </Show>
+
+      <View class="flex-row flex-wrap items-stretch justify-center gap-lg w-pane-xl max-w-full @max-md/game-over-body:flex-col">
         <Show when={props.offer}>
-          <View class={`flex-col items-stretch gap-sm p-md border border-danger-border ${packClass("Plate", "frame", "tight")}`}>
-            <View class="flex-row items-center justify-center gap-md">
-              <ProgressRing
-                class="@Layout.content"
-                value={ringShare()}
-                label={t("screen.game-over.Left", { value: `${secondsLeft()}s` })}
-                tone="danger"
-              />
-              <Text class={`${packClass("Screen", "note")} text-lg font-bold text-fg whitespace-normal`}>
-                {t("screen.game-over.revive")}
-              </Text>
+          <View class={`@Layout.fill min-w-0 flex-row items-center gap-md p-md corner-cut ${packClass("GameOver", "offer")}`}>
+            <ProgressRing
+              class="@Layout.content"
+              value={ringShare()}
+              label={t("screen.game-over.Left", { value: `${secondsLeft()}s` })}
+              tone="danger"
+            />
+            <View class="@Layout.fill min-w-0 gap-sm">
+              <Text class="font-display text-xl font-bold text-fg">{t("screen.game-over.revive")}</Text>
+              <Show when={props.offerArt}>
+                <View class="self-stretch">{props.offerArt?.()}</View>
+              </Show>
+              <Show when={props.onRevive}>
+                <Button variant="primary" size="lg" onPress={(e) => props.onRevive?.(e)} autofocus>
+                  <Text>{t("screen.game-over.Revive", { price: props.price })}</Text>
+                </Button>
+              </Show>
+              <Show when={props.onDecline}>
+                <Button variant="ghost-muted" size="sm" onPress={(e) => props.onDecline?.(e)}>
+                  <Text>{t("screen.game-over.decline")}</Text>
+                </Button>
+              </Show>
             </View>
-            <Show when={props.offerArt}>
-              <View class="self-stretch">{props.offerArt?.()}</View>
-            </Show>
-            <Show when={props.onRevive}>
-              <Button variant="primary" size="lg" onPress={(e) => props.onRevive?.(e)} autofocus>
-                <Text>{t("screen.game-over.Revive", { price: props.price })}</Text>
-              </Button>
-            </Show>
-            <Show when={props.onDecline}>
-              <Button variant="ghost-muted" size="sm" onPress={(e) => props.onDecline?.(e)}>
-                <Text>{t("screen.game-over.decline")}</Text>
-              </Button>
-            </Show>
           </View>
         </Show>
 
-        <View class="flex-col items-stretch gap-sm">
-          <Show when={props.onRetry}>
-            <Button
-              variant={props.offer ? "neutral" : "primary"}
-              size={props.offer ? "md" : "lg"}
-              onPress={(e) => props.onRetry?.(e)}
-              autofocus={!props.offer}
-            >
-              <Text>{t("screen.game-over.retry")}</Text>
-            </Button>
-          </Show>
+        <View class="@Layout.fill min-w-0 flex-col justify-center gap-sm">
+        <Show when={props.onRetry}>
+          <Button
+            variant={props.offer ? "neutral" : "primary"}
+            size="lg"
+            action={props.offer ? undefined : "confirm"}
+            leadingIcon="refresh"
+            onPress={(e) => props.onRetry?.(e)}
+            autofocus={!props.offer}
+          >
+            <Text>{t("screen.game-over.retry")}</Text>
+          </Button>
+        </Show>
+        <View class="flex-row gap-sm">
           <Show when={props.checkpoint && props.onCheckpoint}>
-            <Button size="md" onPress={(e) => props.onCheckpoint?.(e)}>
+            <Button class="@Layout.fill" size="md" leadingIcon="flag" onPress={(e) => props.onCheckpoint?.(e)}>
               <Text>{t("screen.game-over.checkpoint")}</Text>
             </Button>
           </Show>
           <Show when={props.onQuit}>
-            <Button variant="neutral" size="md" onPress={(e) => props.onQuit?.(e)}>
+            <Button class="@Layout.fill" variant="ghost" size="md" onPress={(e) => props.onQuit?.(e)}>
               <Text>{t("screen.game-over.quit")}</Text>
             </Button>
           </Show>
+        </View>
         </View>
       </View>
     </ScreenStage>
@@ -163,6 +186,12 @@ export const fixtures: Record<string, Partial<GameOverScreenProps>> = {
     price: "50 gems",
     score: 18420,
     title: "You died",
+    stats: [
+      { id: "time", label: "Survived", value: "12:48", icon: "clock" },
+      { id: "kills", label: "Enemies felled", value: "214", icon: "sword" },
+      { id: "wave", label: "Wave reached", value: "17", icon: "flag" },
+      { id: "gold", label: "Gold earned", value: "3,920", icon: "coin" },
+    ],
     onRetry: press,
     onCheckpoint: press,
     onQuit: press,
@@ -177,8 +206,27 @@ export const fixtures: Record<string, Partial<GameOverScreenProps>> = {
     price: "",
     score: 18420,
     title: "You died",
+    stats: [
+      { id: "time", label: "Survived", value: "12:48", icon: "clock" },
+      { id: "kills", label: "Enemies felled", value: "214", icon: "sword" },
+      { id: "wave", label: "Wave reached", value: "17", icon: "flag" },
+      { id: "gold", label: "Gold earned", value: "3,920", icon: "coin" },
+    ],
     onRetry: press,
     onCheckpoint: press,
+    onQuit: press,
+  },
+  newBest: {
+    best: 24100,
+    score: 26850,
+    left: 0,
+    price: "",
+    title: "Defeated",
+    stats: [
+      { id: "time", label: "Survived", value: "18:02", icon: "clock" },
+      { id: "kills", label: "Enemies felled", value: "388", icon: "sword" },
+    ],
+    onRetry: press,
     onQuit: press,
   },
 };

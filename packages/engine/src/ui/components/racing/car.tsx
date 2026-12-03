@@ -26,11 +26,11 @@ export interface RacingCarProps {
 export function RacingCar(props: RacingCarProps) {
   const slot = useDockedHudSlot();
   return (
-    <View class={`@container/car-body @Layout.content group/car flex-col w-full max-w-pane-xs items-start ${packClass("RacingCar", "root")} ${props.class ?? ""}`} role="group" label={t("racing.car.name")} data-pit={props.pit} data-low={props.fuelLow} data-compact={slot?.().compact}>
+    <View class={`@container/car-body @Layout.content group/car flex-col w-full max-w-pane-sm items-start ${packClass("RacingCar", "root")} ${props.class ?? ""}`} role="group" label={t("racing.car.name")} data-pit={props.pit} data-low={props.fuelLow} data-compact={slot?.().compact}>
       <HudPlate variant="tactical" accent={props.fuelLow ? "start" : "none"} tone="danger" class="items-start gap-y-1.5 max-w-full group-data-compact/car:gap-y-0.75">
       <Show when={(props.tyres ?? []).length}>
         <HudLabel class={`max-w-full ${packClass("RacingCar", "caption")}`}>{t("racing.car.tyres")}</HudLabel>
-        <View class={`@Layout.grid grid-cols-2 gap-1.25 max-w-full @max-reflow/car-body:gap-0.75 group-data-compact/car:gap-0.75`} role="list" label={t("racing.car.tyres")}>
+        <View class={`@Layout.grid grid-cols-2 gap-1.25 max-w-full group-data-compact/car:gap-0.75`} role="list" label={t("racing.car.tyres")}>
           <For each={props.tyres ?? []} key={(y) => y.id}>
             {(y) => (
               <Text
@@ -57,7 +57,7 @@ export function RacingCar(props: RacingCarProps) {
           <Text class={`@Layout.content whitespace-nowrap ${packClass("Hud", "label")} ${packClass("RacingCar", "fuel-caption")}`}>
             {props.fuelLow ? t("racing.car.fuelLow") : t("racing.car.fuel")}
           </Text>
-          <View class={`@Layout.text relative w-xxl h-meter max-w-full overflow-hidden ${packClass("RacingCar", "fuel-track")}`}>
+          <View class={`@Layout.text relative w-4xl h-meter-lg max-w-full overflow-hidden ${packClass("RacingCar", "fuel-track")}`}>
             <View class={`absolute left-0 top-0 h-full ${packClass("RacingCar", "fuel-fill")}`} style={{ width: `${Math.min(props.fuel ?? 0, 1) * 100}%` }} />
           </View>
           <Show when={props.fuelText !== ""}>

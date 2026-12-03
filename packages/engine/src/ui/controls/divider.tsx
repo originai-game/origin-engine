@@ -35,6 +35,6 @@ export function Divider(props: DividerProps) {
 export const ground = "panel";
 
 export const fixtures: Record<string, Partial<DividerProps>> = {
-  plain: {},
-  labelled: { label: "or" },
+  labelled: { label: "Rewards", class: "w-pane-xs" },
+  plain: { class: "w-pane-xs" },
 };

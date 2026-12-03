@@ -1,241 +1,243 @@
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
-import { Badge } from "../../controls/badge";
 import { EmptyState } from "../base/empty-state";
 import { ErrorState } from "../base/error-state";
 import { Spinner } from "../base/spinner";
 import { Button } from "../../controls/button";
 import "./rhythm.en.strings.ts";
 
+export interface RhythmSongChart {
+  id: string;
+  /** The chart's name as the game words it (Easy, Hard, Expert). */
+  label: string;
+  /** Its level as the game words it (7, 12+). */
+  level: string;
+  /** easy, normal, hard, expert or master: the chip's colour. */
+  kind: string;
+  /** The chart cannot be played yet: its chip is greyed with a lock. */
+  locked?: boolean;
+}
+
 export interface RhythmSongSelectProps {
   class?: string;
   /** The page's heading (a pack or folder name); empty takes the kit's (Songs). */
   title: string;
-  /** The songs in the game's order, keyed rows of { id, title, artist, bpm, length, jacket, locked, fresh, cleared }: bpm and length as the game words them (128, 90–180; 2:14); jacket the cover art texture (og.load.texture, 0 none); locked the song cannot be played yet (its row is disabled); fresh newly added (New); cleared the player has cleared it (Cleared). */
-  songs: ReadonlyArray<{ id: string; title: string; artist: string; bpm: string; length: string; jacket: Texture | 0; locked: boolean; fresh: boolean; cleared: boolean }>;
-  /** The song in focus as the game holds it (its row selected, its details shown); empty is none. */
+  /** The songs in the game's order, keyed rows of { id, title, artist, bpm, length, jacket, locked, fresh, cleared, best, grade, charts }: bpm and length as the game words them (128, 90–180; 2:14); jacket the cover art texture (og.load.texture, 0 draws a music glyph on a lit ground); locked the song cannot be played yet (disabled); fresh newly added (New); cleared the player has cleared it; best the player's best score as the game words it (948,220), empty none; grade the best grade (S, AA), empty none; charts its difficulties as chips. */
+  songs: ReadonlyArray<{ id: string; title: string; artist: string; bpm: string; length: string; jacket: Texture | 0; locked: boolean; fresh: boolean; cleared: boolean; best?: string; grade?: string; charts?: ReadonlyArray<RhythmSongChart> }>;
+  /** The song in focus as the game holds it (its card lifted, its hero shown); empty is none. */
   selected: string;
+  /** The chart chosen for the selected song (its chip lit); empty is none. */
+  chart?: string;
   /** The song whose preview the game is playing (Previewing); empty is none. */
   previewing: string;
   /** The list's state: empty when the songs are there, loading while the game fetches them, error when it could not. */
   status: string;
-  /** Choose the song; the row's key. A locked song's row is disabled and reports nothing. */
+  /** Choose the song; its key. A locked song is disabled and reports nothing. */
   onChoose?: (e: UiEvent, key: string) => void;
-  /** Preview; the details action (X, pad Y) on a focused row, with that row's key, and the Preview button with the selected song's key. */
+  /** Choose a chart of the selected song: the song's key and the chart's. */
+  onChart?: (e: UiEvent, key: string, chart: string) => void;
+  /** Play the selected song (the gold plate); its key. Without it the plate is hidden. */
+  onPlay?: (e: UiEvent, key: string) => void;
+  /** Preview; the details action (X, pad Y) on a focused card, with its key, and the Preview button with the selected song's key. */
   onPreview?: (e: UiEvent, key: string) => void;
   /** Retry; offered only while status is error. */
   onRetry?: (e: UiEvent) => void;
 }
 
+function Jacket(props: { jacket: Texture | 0; class: string; icon: string }) {
+  return (
+    <View class={`relative overflow-hidden flex-row items-center justify-center ${props.class}`}>
+      <Show when={props.jacket} fallback={<Icon class={props.icon} name="music" />}>
+        <Image class="absolute inset-0 size-full object-cover" src={props.jacket} />
+      </Show>
+    </View>
+  );
+}
+
+function PlayingBars() {
+  return (
+    <View class="flex-row items-end gap-0.5 h-icon-sm">
+      <View class={`w-indicator h-3/5 ${packClass("RhythmSongSelect", "playing-bar")}`} />
+      <View class={`w-indicator h-full ${packClass("RhythmSongSelect", "playing-bar")}`} />
+      <View class={`w-indicator h-2/5 ${packClass("RhythmSongSelect", "playing-bar")}`} />
+    </View>
+  );
+}
+
 /**
- * Choosing a song: the game's list (jacket, title, artist, BPM, with New,
- * Cleared, Locked, Selected and Previewing named in words) beside the
- * selected song's details. Each song is a cut plate of dark glass; the
- * selected one is washed in the HUD's accent and stepped in. A row reports
- * choose with its key; Preview (the button, or the details action on a row)
- * reports preview with its key. A locked song is a disabled row and reports
- * nothing. The game owns unlocking, the selection, the preview audio and
- * the loading; status shows its loading and error states, and the error
- * state offers Retry (retry).
+ * Choosing a song, like a music game's select screen: on the start side a
+ * column of album cards (big jacket art, title, artist, the best grade on
+ * a crest, New and a lock in words), the selected one lifted and lit; on
+ * the end side the selected song's hero: its jacket huge in a glowing
+ * frame, its title in display type, BPM and length, its charts as coloured
+ * difficulty chips with their levels, the best score and grade, and
+ * Preview (steel, playing bars while it plays) beside the gold Play plate.
+ * Reports choose, chart, play and preview with their keys; a locked song
+ * or chart reports nothing. The game owns unlocking, the selection, the
+ * preview audio and the loading; status shows its loading and error
+ * states, and the error state offers Retry (retry).
  */
 export function RhythmSongSelect(props: RhythmSongSelectProps) {
+  const heading = () => props.title !== "" ? props.title : t("rhythm.songs.title");
   return (
-    <View
-      class={`@container/song-select-body flex-col gap-3 w-full @Layout.fill ${packClass("Panel", "frame")} ${props.class ?? ""}`}
-      label={props.title !== "" ? props.title : t("rhythm.songs.title")}
-      busy={props.status === "loading"}
-    >
-      <View class={`flex-row @Layout.pane w-full`}>
-        <Text class={`${packClass("RhythmSongSelect", "title")} @Layout.text whitespace-nowrap text-ellipsis overflow-hidden`}>
-          {props.title !== "" ? props.title : t("rhythm.songs.title")}
-        </Text>
-      </View>
+    <View class={`@container/song-select-body flex-col gap-4 w-full @Layout.fill ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={heading()} busy={props.status === "loading"}>
+      <Text class={`@Layout.content max-w-full whitespace-nowrap text-ellipsis overflow-hidden ${packClass("RhythmSongSelect", "title")}`} role="heading" level={1}>{heading()}</Text>
       <Show when={props.status === "loading"} fallback={
         <Show when={props.status === "error"} fallback={
           <Show when={(props.songs ?? []).length} fallback={
-            <View role="status" class={`flex-col items-center justify-center @Layout.viewport`}>
+            <View role="status" class="flex-col items-center justify-center @Layout.viewport">
               <EmptyState icon="music" title={t("rhythm.songs.empty")} />
             </View>
           }>
-            <View class={`@Layout.master-detail gap-4 @Layout.viewport items-stretch @max-reflow/song-select-body:@Layout.master-detail.stacked`}>
-              <Scroll class={`mask-scroll-y @max-reflow/song-select-body:w-full`}>
-                <View role="listbox" label={t("rhythm.songs.list")} class={`flex-col gap-1.5 w-full py-1 ps-0.5 pe-2 @max-reflow/song-select-body:pe-0.5 ${packClass("List", "cascade")}`}>
+            <View class="flex-row @max-reflow/song-select-body:flex-col-reverse items-stretch gap-6 @max-reflow/song-select-body:gap-3 @Layout.viewport w-full">
+              {/* Album cards */}
+              <Scroll class="w-2/5 max-w-pane-sm @max-reflow/song-select-body:w-full @max-reflow/song-select-body:max-w-full @Layout.pane mask-scroll-y" contentClass="@Layout.content w-full">
+                <View role="listbox" label={t("rhythm.songs.list")} class={`flex-col gap-2 w-full py-1 px-1 ${packClass("List", "cascade")}`}>
                   <For each={props.songs ?? []} key={(s) => s.id}>
                     {(s) => (
                       <View
-                        role="option"
-                        label={s().title}
-                        description={s().artist}
-                        selected={s().id === props.selected}
-                        disabled={s().locked}
+                        role="option" label={s().title} description={s().artist}
+                        selected={s().id === props.selected} disabled={s().locked}
                         onPress={(e) => props.onChoose?.(e, s().id)}
                         onAction={{ details: (e) => props.onPreview?.(e, s().id) }}
-                        data-selected={s().id === props.selected}
-                        class={`group/song ${packClass("RhythmSongSelect", "item")} self-stretch @Layout.text min-h-control py-1.5 ps-1.5 pe-3 data-selected:ms-4 @max-reflow/song-select-body:data-selected:ms-0 data-selected:py-2 ${s().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`}
+                        data-selected={s().id === props.selected} data-locked={s().locked}
+                        class={`group/song flex-row items-center gap-3 p-2 pe-4 w-full ${packClass("RhythmSongSelect", "item")} ${packClass("List", "item")}`}
                       >
-                        <View class={`flex-row items-center gap-4 w-full @Layout.text`}>
-                          <View class={`@Layout.content size-lg group-data-selected/song:size-xl overflow-hidden ${packClass("Tile", "frame")} ${s().locked ? packClass("RhythmSongSelect", "cover-locked") : ""}`}>
-                            <Show when={s().jacket} fallback={
-                              <View class={`size-full flex-row items-center justify-center`}>
-                                <Icon class={`size-11/25 ${packClass("RhythmSongSelect", "icon")}`} name="music" />
-                              </View>
-                            }>
-                              <Image class={`size-full object-cover`} src={s().jacket} />
-                            </Show>
-                          </View>
-                          <View class={`flex-col items-start gap-0.5 @Layout.viewport`}>
-                            <Text class={`max-w-full text-start whitespace-nowrap text-ellipsis overflow-hidden ${packClass("RhythmSongSelect", "name", s().locked ? "locked" : "open")}`}>
-                              {s().title}
-                            </Text>
-                            <Text class={`max-w-full text-start ${packClass("RhythmSongSelect", "artist")} whitespace-nowrap text-ellipsis overflow-hidden`}>
-                              {s().artist}
-                            </Text>
-                            <Show when={s().id === props.selected || s().id === props.previewing || s().fresh || s().cleared || s().locked}>
-                              <View class={`flex flex-row flex-wrap gap-1 mt-0.75`}>
-                                <Show when={s().id === props.selected}>
-                                  <Badge tone="accent" variant="soft">{t("rhythm.songs.selected")}</Badge>
-                                </Show>
-                                <Show when={s().id === props.previewing}>
-                                  <Badge tone="accent" variant="soft" class="gap-1">
-                                    <View class={`flex-row items-end gap-0.5 h-icon-xxs`}>
-                                      <View class={`w-indicator h-3/5 ${packClass("RhythmSongSelect", "playing-bar")}`} />
-                                      <View class={`w-indicator h-full ${packClass("RhythmSongSelect", "playing-bar")}`} />
-                                      <View class={`w-indicator h-2/5 ${packClass("RhythmSongSelect", "playing-bar")}`} />
-                                    </View>
-                                    <Text class="whitespace-nowrap">{t("rhythm.songs.previewing")}</Text>
-                                  </Badge>
-                                </Show>
-                                <Show when={s().fresh}>
-                                  <Badge tone="accent" variant="solid">{t("rhythm.songs.fresh")}</Badge>
-                                </Show>
-                                <Show when={s().cleared}>
-                                  <Badge tone="success" variant="soft">{t("rhythm.songs.cleared")}</Badge>
-                                </Show>
-                                <Show when={s().locked}>
-                                  <Badge tone="neutral" variant="soft" class="gap-1">
-                                    <Icon class="size-icon-xs" name="lock" />
-                                    <Text class="whitespace-nowrap">{t("rhythm.songs.locked")}</Text>
-                                  </Badge>
-                                </Show>
+                        <Jacket jacket={s().jacket} class={`@Layout.content size-xl group-data-selected/song:size-xxl ${packClass("RhythmSongSelect", "cover")}`} icon={`size-icon-xl ${packClass("RhythmSongSelect", "icon")}`} />
+                        <View class="flex-col items-start gap-0.5 @Layout.fill">
+                          <Text class={`max-w-full whitespace-nowrap text-ellipsis overflow-hidden ${packClass("RhythmSongSelect", "name")}`}>{s().title}</Text>
+                          <Text class={`max-w-full whitespace-nowrap text-ellipsis overflow-hidden ${packClass("RhythmSongSelect", "artist")}`}>{s().artist}</Text>
+                          <View class="flex-row flex-wrap items-center gap-1.5">
+                            <Show when={s().id === props.previewing}><PlayingBars /></Show>
+                            <Show when={s().fresh}><Text class={`whitespace-nowrap ${packClass("RhythmSongSelect", "fresh")}`}>{t("rhythm.songs.fresh")}</Text></Show>
+                            <Show when={s().locked}>
+                              <View class={`flex-row items-center gap-1 ${packClass("RhythmSongSelect", "locked")}`}>
+                                <Icon class="size-icon-sm" name="lock" />
+                                <Text class="whitespace-nowrap">{t("rhythm.songs.locked")}</Text>
                               </View>
                             </Show>
                           </View>
-                          <Text class={`whitespace-nowrap ${packClass("RhythmSongSelect", "level", s().locked ? "locked" : "open")}`}>
-                            {t("rhythm.songs.bpm", { bpm: s().bpm })}
-                          </Text>
                         </View>
+                        <Show when={s().grade}>
+                          <Text class={`@Layout.content whitespace-nowrap ${packClass("RhythmSongSelect", "grade")}`} label={t("rhythm.songs.grade", { grade: s().grade ?? "" })}>{s().grade}</Text>
+                        </Show>
                       </View>
                     )}
                   </For>
                 </View>
               </Scroll>
-              <Show when={props.selected === ""}>
-                <View label={t("rhythm.songs.none")} class={`flex-col items-center justify-center @Layout.viewport`}>
+              {/* Hero */}
+              <Show when={(props.songs ?? []).find((s) => s.id === props.selected)} fallback={
+                <View label={t("rhythm.songs.none")} class="flex-col items-center justify-center @Layout.fill">
                   <EmptyState icon="music" title={t("rhythm.songs.none")} />
                 </View>
-              </Show>
-              <For each={props.songs ?? []} key={(s) => s.id}>
+              }>
                 {(s) => (
-                  <Show when={s().id === props.selected}>
-                    <View
-                      label={s().title}
-                      data-locked={s().locked}
-                      class={`group/detail @Layout.pane @max-reflow/song-select-body:@Layout.content @max-reflow/song-select-body:w-full ${packClass("Panel", "frame", "flush")}`}
-                    >
-                      <View class={`flex-row items-start gap-4 w-full @Layout.text @max-reflow/song-select-body:items-center`}>
-                        <View class={`@Layout.content w-21/50 max-w-sm @max-reflow/song-select-body:w-xxl @max-reflow/song-select-body:max-w-none aspect-square ${packClass("RhythmSongSelect", "jacket-frame")} p-0.75`}>
-                          <View class={`relative size-full ${packClass("RhythmSongSelect", "jacket")}`}>
-                            <Show when={s().jacket} fallback={
-                              <View class={`absolute inset-0 flex-row items-center justify-center`}>
-                                <Icon class={`size-11/25 ${packClass("RhythmSongSelect", "icon")}`} name="music" />
+                  <View label={s().title} data-locked={s().locked} class="group/detail flex-row @max-reflow/song-select-body:flex-row items-center gap-6 @max-reflow/song-select-body:gap-3 @Layout.fill @max-reflow/song-select-body:@Layout.content">
+                    <View class={`@Layout.content size-7xl @max-reflow/song-select-body:size-xxl p-1.5 @max-reflow/song-select-body:p-0.5 ${packClass("RhythmSongSelect", "jacket-frame")}`} cue="pop" cueKey={s().id}>
+                      <Jacket jacket={s().jacket} class={`size-full ${packClass("RhythmSongSelect", "jacket")}`} icon={`size-art @max-reflow/song-select-body:size-icon-xxl ${packClass("RhythmSongSelect", "icon")}`} />
+                    </View>
+                    <View class="flex-col items-start gap-3 @max-reflow/song-select-body:gap-1 @Layout.fill">
+                      <Text class={`w-full line-clamp-2 ${packClass("RhythmSongSelect", "detail-title")}`}>{s().title}</Text>
+                      <Text class={`w-full whitespace-nowrap text-ellipsis overflow-hidden ${packClass("RhythmSongSelect", "detail-artist")}`}>{s().artist}</Text>
+                      <View class="flex-row flex-wrap items-baseline gap-4 @max-reflow/song-select-body:hidden">
+                        <Text class={`whitespace-nowrap ${packClass("RhythmSongSelect", "fact")}`}>{t("rhythm.songs.bpm", { bpm: s().bpm })}</Text>
+                        <Text class={`whitespace-nowrap ${packClass("RhythmSongSelect", "fact")}`}>{s().length}</Text>
+                      </View>
+                      <Show when={(s().charts ?? []).length}>
+                        <View class="flex-row flex-wrap items-stretch gap-2" role="radiogroup" label={t("rhythm.songs.charts")}>
+                          <For each={s().charts ?? []} key={(c) => c.id}>
+                            {(c) => (
+                              <View
+                                role="radio" label={`${c().label} ${c().level}`} checked={c().id === props.chart} disabled={s().locked || c().locked === true}
+                                onPress={(e) => props.onChart?.(e, s().id, c().id)}
+                                class={`group/chart flex-col items-center gap-0 min-w-xl px-3 py-1.5 ${packClass("RhythmSongSelect", "chart")}`}
+                                data-checked={c().id === props.chart} data-locked={c().locked === true}
+                                data-kind-easy={c().kind === "easy"} data-kind-normal={c().kind === "normal"} data-kind-hard={c().kind === "hard"} data-kind-expert={c().kind === "expert"} data-kind-master={c().kind === "master"}
+                              >
+                                <Text class={`whitespace-nowrap ${packClass("RhythmSongSelect", "chart-level")}`}>{c().locked ? "" : c().level}</Text>
+                                <Show when={c().locked}><Icon class="size-icon-lg" name="lock" /></Show>
+                                <Text class={`whitespace-nowrap ${packClass("RhythmSongSelect", "chart-label")}`}>{c().label}</Text>
                               </View>
-                            }>
-                              <Image class={`size-full ${packClass("RhythmSongSelect", "jacket-art")} object-cover`} src={s().jacket} />
-                            </Show>
-                            <View class={`absolute inset-0 ${packClass("RhythmSongSelect", "jacket-shade")}`} />
-                          </View>
+                            )}
+                          </For>
                         </View>
-                        <View class={`flex-col items-start gap-1 @Layout.viewport`}>
-                          <Show when={s().fresh || s().locked}>
-                            <View class={`flex flex-row flex-wrap gap-1`}>
-                              <Show when={s().fresh}>
-                                <Badge tone="accent" variant="solid">{t("rhythm.songs.fresh")}</Badge>
-                              </Show>
-                              <Show when={s().locked}>
-                                <Badge tone="neutral" variant="soft" class="gap-1">
-                                  <Icon class="size-icon-xs" name="lock" />
-                                  <Text class="whitespace-nowrap">{t("rhythm.songs.locked")}</Text>
-                                </Badge>
-                              </Show>
+                      </Show>
+                      <Show when={s().best || s().grade}>
+                        <View class={`flex-row items-center gap-4 px-4 py-2 @max-reflow/song-select-body:hidden ${packClass("RhythmSongSelect", "best-plate")}`}>
+                          <Show when={s().grade}><Text class={`whitespace-nowrap ${packClass("RhythmSongSelect", "best-grade")}`}>{s().grade}</Text></Show>
+                          <Show when={s().best}>
+                            <View class="flex-col gap-0">
+                              <Text class={packClass("RhythmSongSelect", "fact-label")}>{t("rhythm.songs.best")}</Text>
+                              <Text class={`whitespace-nowrap ${packClass("RhythmSongSelect", "best")}`}>{s().best}</Text>
                             </View>
                           </Show>
-                          <Text class={`w-full text-start ${packClass("RhythmSongSelect", "detail-title")} line-clamp-2`}>
-                            {s().title}
-                          </Text>
-                          <Text class={`w-full text-start ${packClass("RhythmSongSelect", "detail-artist")} whitespace-nowrap text-ellipsis overflow-hidden`}>
-                            {s().artist}
-                          </Text>
-                          <View class={`flex flex-row flex-wrap gap-2 py-1 items-stretch max-w-full @max-reflow/song-select-body:flex-nowrap @max-reflow/song-select-body:items-center @max-reflow/song-select-body:py-0`}>
-                            <View class={`flex-col items-start gap-0 @Layout.text @max-reflow/song-select-body:@Layout.pane @max-reflow/song-select-body:flex-row @max-reflow/song-select-body:items-baseline @max-reflow/song-select-body:gap-1 ${packClass("Plate", "frame", "tight")}`}>
-                              <Text class={`${packClass("RhythmSongSelect", "fact-label")} whitespace-nowrap @max-reflow/song-select-body:hidden`}>{t("rhythm.songs.bpmLabel")}</Text>
-                              <Text class={`${packClass("RhythmSongSelect", "fact")} whitespace-nowrap`}>{s().bpm}</Text>
+                          <Show when={s().cleared}>
+                            <View class={`flex-row items-center gap-1 ${packClass("RhythmSongSelect", "cleared")}`}>
+                              <Icon class="size-icon-sm" name="check" />
+                              <Text class="whitespace-nowrap">{t("rhythm.songs.cleared")}</Text>
                             </View>
-                            <View class={`flex-col items-start gap-0 @Layout.text @max-reflow/song-select-body:@Layout.pane @max-reflow/song-select-body:flex-row @max-reflow/song-select-body:items-baseline @max-reflow/song-select-body:gap-1 ${packClass("Plate", "frame", "tight")}`}>
-                              <Text class={`${packClass("RhythmSongSelect", "fact-label")} whitespace-nowrap @max-reflow/song-select-body:hidden`}>{t("rhythm.songs.lengthLabel")}</Text>
-                              <Text class={`${packClass("RhythmSongSelect", "fact")} whitespace-nowrap`}>{s().length}</Text>
-                            </View>
-                            <Button variant={s().id === props.previewing ? "primary" : "neutral"}
-                              label={s().id === props.previewing ? t("rhythm.songs.previewing") : t("rhythm.songs.preview")}
-                              pressed={s().id === props.previewing}
-                              disabled={s().locked}
-                              onPress={(e) => props.onPreview?.(e, s().id)}
-                              onAction={{ details: (e) => props.onPreview?.(e, s().id) }}
-                              class={`min-w-action max-w-full @max-reflow/song-select-body:@Layout.text flex-row flex-wrap items-center justify-center gap-1 ${packClass("RhythmSongSelect", "preview")}`}
-                            >
-                              <Text class={`@Layout.content pointer-coarse:hidden ${packClass("RhythmSongSelect", "preview-glyph")}`} glyph="details" />
-                              <Show when={s().id === props.previewing}>
-                                <View class={` flex-row items-end gap-0.5 h-icon-xxs @max-reflow/song-select-body:hidden`}>
-                                  <View class={`w-indicator h-3/5 ${packClass("RhythmSongSelect", "playing-bar")}`} />
-                                  <View class={`w-indicator h-full ${packClass("RhythmSongSelect", "playing-bar")}`} />
-                                  <View class={`w-indicator h-2/5 ${packClass("RhythmSongSelect", "playing-bar")}`} />
-                                </View>
-                              </Show>
-                              <Text class={`@Layout.content ${packClass("RhythmSongSelect", "preview-label")} whitespace-nowrap`}>
-                                {s().id === props.previewing ? t("rhythm.songs.previewing") : t("rhythm.songs.preview")}
-                              </Text>
-                            </Button>
-                          </View>
+                          </Show>
                         </View>
+                      </Show>
+                      <View class="flex-row flex-wrap items-stretch gap-3 pt-1">
+                        <Button variant="neutral" label={s().id === props.previewing ? t("rhythm.songs.previewing") : t("rhythm.songs.preview")}
+                          pressed={s().id === props.previewing} disabled={s().locked}
+                          onPress={(e) => props.onPreview?.(e, s().id)} onAction={{ details: (e) => props.onPreview?.(e, s().id) }}
+                          class="min-w-action min-h-control-lg flex-row items-center justify-center gap-2">
+                          <Show when={s().id === props.previewing} fallback={<Icon class="size-icon-lg" name="music" />}><PlayingBars /></Show>
+                          <Text class={`whitespace-nowrap ${packClass("RhythmSongSelect", "preview-label")}`}>{s().id === props.previewing ? t("rhythm.songs.previewing") : t("rhythm.songs.preview")}</Text>
+                        </Button>
+                        <Show when={props.onPlay}>
+                          <Button variant="primary" label={t("rhythm.songs.play")} disabled={s().locked} onPress={(e) => props.onPlay?.(e, s().id)}
+                            class="min-w-action min-h-control-lg flex-row items-center justify-center gap-2">
+                            <Icon class="size-icon-lg" name="play" />
+                            <Text class={`whitespace-nowrap ${packClass("RhythmSongSelect", "preview-label")}`}>{t("rhythm.songs.play")}</Text>
+                          </Button>
+                        </Show>
                       </View>
                     </View>
-                  </Show>
+                  </View>
                 )}
-              </For>
-            </View>
-          </Show>
-          }>
-            <View role="alert" class={`flex-col items-center justify-center @Layout.viewport`}>
-              <ErrorState body={t("rhythm.songs.error")} retryLabel={t("rhythm.songs.retry")} {...(props.onRetry ? { onRetry: props.onRetry } : {})} />
+              </Show>
             </View>
           </Show>
         }>
-          <View role="status" class={`flex-col items-center justify-center @Layout.viewport`}>
-            <View class={`flex-col items-center gap-1 ${packClass("Plate", "frame")}`}>
-              <Spinner name={t("rhythm.songs.loading")} />
-              <Text class={`${packClass("RhythmSongSelect", "loading")} text-center`}>{t("rhythm.songs.loading")}</Text>
-            </View>
+          <View role="alert" class="flex-col items-center justify-center @Layout.viewport">
+            <ErrorState body={t("rhythm.songs.error")} retryLabel={t("rhythm.songs.retry")} {...(props.onRetry ? { onRetry: props.onRetry } : {})} />
           </View>
         </Show>
-      </View>
+      }>
+        <View role="status" class="flex-col items-center justify-center @Layout.viewport">
+          <View class={`flex-col items-center gap-1 ${packClass("Plate", "frame")}`}>
+            <Spinner name={t("rhythm.songs.loading")} />
+            <Text class={`${packClass("RhythmSongSelect", "loading")} text-center`}>{t("rhythm.songs.loading")}</Text>
+          </View>
+        </View>
+      </Show>
+    </View>
   );
 }
 
+const charts = (e: string, n: string, h: string, x: string, lockX = false) => [
+  { id: "easy", label: "Easy", level: e, kind: "easy" },
+  { id: "normal", label: "Normal", level: n, kind: "normal" },
+  { id: "hard", label: "Hard", level: h, kind: "hard" },
+  { id: "expert", label: "Expert", level: x, kind: "expert", locked: lockX },
+];
+const songs = [
+  { id: "skyline", title: "Skyline Drive", artist: "Neon Harbor", bpm: "128", length: "2:14", jacket: 0 as const, locked: false, fresh: false, cleared: true, best: "962,410", grade: "S", charts: charts("3", "6", "9", "12") },
+  { id: "ember", title: "Ember Waltz", artist: "Lumen & Vale", bpm: "96", length: "3:02", jacket: 0 as const, locked: false, fresh: true, cleared: false, best: "", grade: "", charts: charts("2", "5", "8", "11", true) },
+  { id: "static", title: "Static Bloom", artist: "Kiri", bpm: "174", length: "1:58", jacket: 0 as const, locked: false, fresh: false, cleared: true, best: "781,200", grade: "A", charts: charts("4", "7", "10", "13") },
+  { id: "glass", title: "Glasswing", artist: "Teleport Choir", bpm: "200", length: "2:05", jacket: 0 as const, locked: false, fresh: false, cleared: true, best: "1,000,000", grade: "SSS", charts: charts("5", "8", "11", "14") },
+  { id: "vault", title: "Vault of Echoes", artist: "Orchid Unit", bpm: "90–180", length: "2:47", jacket: 0 as const, locked: true, fresh: false, cleared: false, best: "", grade: "", charts: charts("4", "7", "10", "13", true) },
+];
+
 export const fixtures: Record<string, Partial<RhythmSongSelectProps>> = {
-  default: {"title":"","selected":"skyline","previewing":"","status":"","songs":[{"id":"skyline","title":"Skyline Drive","artist":"Neon Harbor","bpm":"128","length":"2:14","jacket":0,"locked":false,"fresh":false,"cleared":true},{"id":"ember","title":"Ember Waltz","artist":"Lumen & Vale","bpm":"96","length":"3:02","jacket":0,"locked":false,"fresh":true,"cleared":false},{"id":"static","title":"Static Bloom","artist":"Kiri","bpm":"174","length":"1:58","jacket":0,"locked":false,"fresh":false,"cleared":false},{"id":"vault","title":"Vault of Echoes","artist":"Orchid Unit","bpm":"90–180","length":"2:47","jacket":0,"locked":true,"fresh":false,"cleared":false}]},
-  selected: {"title":"","selected":"ember","previewing":"ember","status":"","songs":[{"id":"skyline","title":"Skyline Drive","artist":"Neon Harbor","bpm":"128","length":"2:14","jacket":0,"locked":false,"fresh":false,"cleared":true},{"id":"ember","title":"Ember Waltz","artist":"Lumen & Vale","bpm":"96","length":"3:02","jacket":0,"locked":false,"fresh":true,"cleared":false},{"id":"static","title":"Static Bloom","artist":"Kiri","bpm":"174","length":"1:58","jacket":0,"locked":false,"fresh":false,"cleared":false}]},
-  disabled: {"title":"","selected":"vault","previewing":"","status":"","songs":[{"id":"skyline","title":"Skyline Drive","artist":"Neon Harbor","bpm":"128","length":"2:14","jacket":0,"locked":false,"fresh":false,"cleared":true},{"id":"vault","title":"Vault of Echoes","artist":"Orchid Unit","bpm":"90–180","length":"2:47","jacket":0,"locked":true,"fresh":false,"cleared":false}]},
-  empty: {"title":"","selected":"","previewing":"","status":"","songs":[]},
-  loading: {"title":"","selected":"","previewing":"","status":"loading","songs":[]},
-  error: {"title":"","selected":"","previewing":"","status":"error","songs":[]},
-  overflow: {"title":"Extended Festival Collection · Volume Twelve · Encore Edition","selected":"s7","previewing":"s2","status":"","songs":[{"id":"s1","title":"Skyline Drive","artist":"Neon Harbor","bpm":"128","length":"2:14","jacket":0,"locked":false,"fresh":false,"cleared":true},{"id":"s2","title":"Ember Waltz","artist":"Lumen & Vale","bpm":"96","length":"3:02","jacket":0,"locked":false,"fresh":true,"cleared":false},{"id":"s3","title":"Static Bloom","artist":"Kiri","bpm":"174","length":"1:58","jacket":0,"locked":false,"fresh":false,"cleared":true},{"id":"s4","title":"Vault of Echoes","artist":"Orchid Unit","bpm":"90–180","length":"2:47","jacket":0,"locked":true,"fresh":false,"cleared":false},{"id":"s5","title":"Paper Lanterns","artist":"Mira Okonkwo-Lindqvist","bpm":"112","length":"2:31","jacket":0,"locked":false,"fresh":false,"cleared":false},{"id":"s6","title":"Glasswing","artist":"Teleport Choir","bpm":"200","length":"2:05","jacket":0,"locked":false,"fresh":true,"cleared":false},{"id":"s7","title":"The Unbearably Long Extended Twelve-Minute Midnight Orchestral Remix of a Song","artist":"The Philharmonic Synthesizer Ensemble of the Northern Coast featuring Everyone","bpm":"60–240","length":"12:48","jacket":0,"locked":false,"fresh":true,"cleared":true},{"id":"s8","title":"Rust Belt","artist":"Hollow Pines","bpm":"140","length":"2:22","jacket":0,"locked":true,"fresh":false,"cleared":false},{"id":"s9","title":"Moth Light","artist":"Sela","bpm":"88","length":"3:40","jacket":0,"locked":false,"fresh":false,"cleared":true},{"id":"s10","title":"Overclock","artist":"Byte Parade","bpm":"185","length":"1:49","jacket":0,"locked":false,"fresh":false,"cleared":false},{"id":"s11","title":"Tidewater","artist":"Juniper","bpm":"104","length":"2:58","jacket":0,"locked":false,"fresh":false,"cleared":false},{"id":"s12","title":"Last Train","artist":"Neon Harbor","bpm":"150","length":"2:36","jacket":0,"locked":true,"fresh":false,"cleared":false}]},
+  default: { title: "", selected: "skyline", chart: "hard", previewing: "", status: "", songs, onPlay: () => {} },
+  previewing: { title: "Neon Nights Pack", selected: "ember", chart: "normal", previewing: "ember", status: "", songs, onPlay: () => {} },
+  locked: { title: "", selected: "vault", chart: "", previewing: "", status: "", songs },
+  empty: { title: "", selected: "", previewing: "", status: "", songs: [] },
+  loading: { title: "", selected: "", previewing: "", status: "loading", songs: [] },
+  error: { title: "", selected: "", previewing: "", status: "error", songs: [] },
 };

@@ -109,7 +109,7 @@ export function Counter(props: CounterProps) {
     >
       <View class={`relative flex-row items-center gap-xs @Layout.content ${props.class ?? ""}`}>
         <Show when={props.icon}>
-          <Icon name={props.icon!} class="size-icon-sm shrink-0 text-gold" />
+          <Icon name={props.icon!} class="size-icon shrink-0 text-gold" />
         </Show>
         <Text
           class={`${packClass("Count", "roll")} ${packClass("Counter", "value")}`}
@@ -119,7 +119,7 @@ export function Counter(props: CounterProps) {
         </Text>
         <Show when={activeDelta() !== 0}>
           <Text
-            class={`absolute bottom-full end-0 mb-xxs text-xs font-bold tabular-nums whitespace-nowrap pointer-events-none animate-float ${activeDelta() > 0 ? "text-success" : "text-danger"}`}
+            class={`absolute bottom-full end-0 mb-xxs font-display text-base font-bold tabular-nums whitespace-nowrap pointer-events-none animate-float ${activeDelta() > 0 ? "text-success" : "text-danger"}`}
           >
             {deltaText()}
           </Text>
@@ -133,7 +133,7 @@ export function Counter(props: CounterProps) {
 export const ground = "panel";
 
 export const fixtures: Record<string, Partial<CounterProps>> = {
-  default: { value: 12450, class: "text-xl font-bold" },
+  default: { value: 12450, class: "text-4xl" },
   currency: { value: 4820, icon: "coin", suffix: "g", showDelta: true, delta: 250, class: "text-lg font-bold" },
   compact: { value: 128400, format: "compact", prefix: "×", showDelta: true, delta: -1200, class: "text-lg font-bold" },
 };

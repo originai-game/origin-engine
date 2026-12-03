@@ -105,7 +105,7 @@ export function StrategyCommands(props: StrategyCommandsProps) {
           <Show when={c().id === props.focused && c().name}>
             <Panel
               variant="tight"
-              class="w-5xl max-w-full @Layout.text @max-reflow/strategy-commands:hidden group-data-compact/dock-strategy-commands:hidden"
+              class="w-5xl max-w-full @Layout.text group-data-compact/dock-strategy-commands:hidden"
             >
               <CommandDetails command={c()} />
             </Panel>
@@ -113,14 +113,14 @@ export function StrategyCommands(props: StrategyCommandsProps) {
         )}
       </For>
       <Toolbar
-        class={`group/grid @Layout.grid grid-cols-4 gap-1.5 justify-start self-end @max-reflow/strategy-commands:self-stretch group-data-compact/dock-strategy-commands:self-stretch ${packClass("Hud", "tray")}`}
+        class={`group/grid @Layout.grid grid-cols-4 gap-2 justify-start self-end group-data-compact/dock-strategy-commands:self-stretch ${packClass("Hud", "tray")}`}
         label={t("strategy.commands.name")}
       >
         <For each={props.commands ?? []} key={(c) => c.id}>
           {(c) => {
             const tile = () => (
               <GameTile
-                size="sm"
+                size="md"
                 name={c().name}
                 image={c().icon}
                 icon={c().glyph}
@@ -150,7 +150,7 @@ export function StrategyCommands(props: StrategyCommandsProps) {
               </GameTile>
             );
             return (
-              <Show when={c().name} fallback={<GameTile size="sm" empty />}>
+              <Show when={c().name} fallback={<GameTile size="md" empty />}>
                 <Show when={!props.focused} fallback={tile()}>
                   <Tooltip
                     placement="top"

@@ -68,7 +68,7 @@ export interface ResultsStageProps {
 function ResultBadgePill(props: ResultBadge) {
   if (props.tone) {
     return (
-      <UiBadge tone={props.tone} class={`uppercase tracking-label ${props.attrs?.class ?? ""}`}>
+      <UiBadge tone={props.tone} class={`uppercase ${props.attrs?.class ?? ""}`}>
         {props.text}
       </UiBadge>
     );
@@ -76,7 +76,7 @@ function ResultBadgePill(props: ResultBadge) {
   return (
     <Text
       {...(props.attrs ?? {})}
-      class={`@Layout.text text-xs font-bold tracking-label uppercase ${packClass("Chip", "frame")} ${props.attrs?.class ?? ""}`}
+      class={`@Layout.text text-sm font-bold uppercase ${packClass("Chip", "frame")} ${props.attrs?.class ?? ""}`}
     >
       {props.text}
     </Text>
@@ -84,10 +84,12 @@ function ResultBadgePill(props: ResultBadge) {
 }
 
 /**
- * Canonical commercial results stage: hugs content height (eliminating dead
- * bottom voids), presents a ceremonial stamped hero Grade emblem, rarity-framed
- * reward tiles, input glyphs on Continue/actions, and staggered reveal
- * choreography across verdict → metrics → progression → rewards → actions.
+ * The results ceremony shared by every results screen: the verdict stamped
+ * in huge display type between rules, then the grade stamped on an octagon
+ * medallion with a sound, the progression rising in with its level popping,
+ * the metrics entering one after another with counted figures, and the
+ * rewards revealed one by one in their rarity frames with the reward sound;
+ * the actions stay pinned at the foot.
  */
 export function ResultsStage(props: ResultsStageProps) {
   const world = useWorld();
@@ -108,37 +110,37 @@ export function ResultsStage(props: ResultsStageProps) {
       class={`group/results-stage @container/results-stage @Layout.content flex-col w-full max-h-full gap-lg p-panel @max-reflow/results-stage:p-md text-fg ${packClass("Panel", "frame")} ${props.attrs?.class ?? ""} ${props.class ?? ""}`}
     >
       <Scroll class="w-full max-h-full mask-scroll-y" contentClass="gap-lg pt-sm px-xs pb-xs">
-        <View class="@Layout.content flex-row flex-wrap items-center justify-between gap-lg transition duration-90 ease-out starting:opacity-0 starting:-translate-y-xs">
-          <View class="@Layout.fill min-w-0 gap-sm">
+        <View class="@Layout.content flex-row flex-wrap items-center justify-center gap-xxl @max-reflow/results-stage:gap-lg">
+          <View class="min-w-0 items-center gap-sm">
+            <View class={`w-5xl max-w-full h-line-thick ${packClass("ResultsStage", "rule")}`} />
             <Text
               role="heading"
-              class="@Layout.text font-display text-display-xl @max-reflow/results-stage:text-display-md font-bold leading-flat tracking-xs uppercase group-data-outcome-won/results-stage:text-gold-hi group-data-outcome-lost/results-stage:text-danger"
+              class={`@Layout.text text-center animate-stamp ${packClass("ResultsStage", "verdict")} @max-reflow/results-stage:text-display-lg`}
             >
               {props.title}
             </Text>
+            <View class={`w-5xl max-w-full h-line-thick ${packClass("ResultsStage", "rule")}`} />
             <Show when={props.badges?.length}>
-              <View class="flex-row flex-wrap gap-sm">
+              <View class="flex-row flex-wrap justify-center gap-sm">
                 <For each={props.badges ?? []}>{(badge) => <ResultBadgePill {...badge()} />}</For>
               </View>
             </Show>
           </View>
           <Show when={props.grade}>
-            <View class="relative @Layout.content items-center justify-center gap-xs animate-stamp">
+            <View class="relative @Layout.content items-center justify-center gap-xs animate-[stamp_320ms_450ms]" sound="unlock">
               <View
-                class={`size-xxl rounded-panel items-center justify-center border border-gold/70 shadow-glow bg-surface-raised ${packClass("Results", "grade")} group-data-outcome-lost/results-stage:border-danger-border`}
+                class={`size-3xl @max-reflow/results-stage:size-xxl clip-octagon items-center justify-center ${packClass("ResultsStage", "medallion")}`}
               >
                 <Text
                   role="heading"
                   label={props.gradeLabel}
-                  class="@Layout.text text-center text-display-2xl @max-reflow/results-stage:text-display-lg font-display font-bold leading-flat text-gold group-data-outcome-lost/results-stage:text-danger group-data-not-cleared/results-stage:text-foe-ink"
+                  class={`@Layout.text text-center text-display-2xl @max-reflow/results-stage:text-display-lg ${packClass("ResultsStage", "grade-letter")}`}
                 >
                   {props.grade}
                 </Text>
               </View>
               <Show when={props.gradeLabel}>
-                <UiBadge tone="gold" variant="soft" class="uppercase tracking-kicker">
-                  {props.gradeLabel}
-                </UiBadge>
+                <Text class="text-base font-bold text-gold text-shadow-bg">{props.gradeLabel}</Text>
               </Show>
             </View>
           </Show>
@@ -146,19 +148,19 @@ export function ResultsStage(props: ResultsStageProps) {
 
         <Show when={props.progression} keyed>
           {(progression) => (
-            <View class="@Layout.content flex-row items-center gap-md p-sm rounded-card bg-well/60 border border-border-muted transition duration-90 ease-out starting:opacity-0 starting:translate-y-xs">
+            <View class={`@Layout.content flex-row items-center gap-md p-md animate-[rise_400ms_700ms] ${packClass("ResultsStage", "progression")}`}>
               <View
                 class={`@Layout.content min-w-control-lg min-h-control-lg px-sm rounded-card bg-accent text-accent-fg items-center justify-center shadow-glow-sm`}
                 label={progression().label}
               >
-                <Text class="@Layout.text text-center text-title leading-flat font-bold tabular-nums">
+                <Text class={`@Layout.text text-center text-title leading-flat font-bold tabular-nums ${packClass("Count", "roll")}`} cue="pop" cueKey={progression().level}>
                   {progression().level}
                 </Text>
               </View>
               <View class="@Layout.fill min-w-0 gap-xs">
                 <View class="flex-row flex-wrap justify-between gap-sm">
-                  <Text class="text-xs font-semibold uppercase tracking-kicker text-fg-muted">{progression().label}</Text>
-                  <Text class="font-bold tabular-nums text-gold">{progression().gained}</Text>
+                  <Text class="font-display text-xl font-bold text-fg">{progression().label}</Text>
+                  <Text class={`font-display text-xl font-bold tabular-nums text-gold ${packClass("Count", "roll")}`}>{progression().gained}</Text>
                 </View>
                 <Progress class="w-full" size="md" value={progression().value} />
               </View>
@@ -192,17 +194,17 @@ export function ResultsStage(props: ResultsStageProps) {
           fallback={<View class="@Layout.content">{props.detail?.()}</View>}
         >
           <Show when={props.metrics?.length}>
-            <View class={`@Layout.grid @Layout.content ${metricCols()} gap-md`}>
+            <View class={`@Layout.grid @Layout.content ${metricCols()} gap-md ${packClass("List", "cascade")}`}>
               <For each={props.metrics ?? []} key={(metric) => metric.id}>
                 {(metric) => (
                   <View
                     {...(metric().attrs ?? {})}
                     role="group"
                     label={metric().label}
-                    class={`@Layout.text gap-sm transition duration-90 ease-out starting:opacity-0 ${packClass("Results", "metric")} ${metric().attrs?.class ?? ""}`}
+                    class={`@Layout.text gap-sm ${packClass("Results", "metric")} ${packClass("List", "item")} ${metric().attrs?.class ?? ""}`}
                   >
                     <View class="flex-row flex-wrap items-center justify-between gap-sm">
-                      <Text class="@Layout.text text-xs font-semibold tracking-label uppercase text-fg-muted">
+                      <Text class="@Layout.text text-base font-semibold text-fg-muted">
                         {metric().label}
                       </Text>
                       <Show when={metric().badge} keyed>
@@ -228,7 +230,7 @@ export function ResultsStage(props: ResultsStageProps) {
                       />
                     </Show>
                     <Show when={metric().note}>
-                      <Text class="@Layout.text text-xs text-fg-muted">{metric().note}</Text>
+                      <Text class="@Layout.text text-sm text-fg-muted">{metric().note}</Text>
                     </Show>
                   </View>
                 )}
@@ -253,7 +255,7 @@ export function ResultsStage(props: ResultsStageProps) {
                   >
                     <For each={board().columns}>
                       {(column) => (
-                        <Text class="@Layout.text text-xs font-semibold tracking-label uppercase text-fg-muted">
+                        <Text class="@Layout.text text-sm font-semibold text-fg-muted">
                           {column().label}
                         </Text>
                       )}
@@ -272,7 +274,7 @@ export function ResultsStage(props: ResultsStageProps) {
                           <For each={row().cells}>
                             {(cell, index) => (
                               <View class="@Layout.text w-full min-w-0 gap-xs">
-                                <Text class="hidden @max-reflow/results-stage:flex text-xs text-fg-muted">
+                                <Text class="hidden @max-reflow/results-stage:flex text-sm text-fg-muted">
                                   {board().columns[index()]?.label}
                                 </Text>
                                 <Text
@@ -305,25 +307,25 @@ export function ResultsStage(props: ResultsStageProps) {
 
           <Show when={props.rewards?.length}>
             <View class="@Layout.content gap-sm pb-xs">
-              <Text class="text-xs font-semibold tracking-label uppercase text-fg-muted">{props.rewardsLabel}</Text>
-              <View class="flex-row flex-wrap gap-md">
+              <Text class="font-display text-2xl font-bold text-fg">{props.rewardsLabel}</Text>
+              <View class={`flex-row flex-wrap gap-md ${packClass("List", "cascade")}`} sound="reward">
                 <For each={props.rewards ?? []} key={(reward) => reward.id}>
                   {(reward) => {
                     const tier = () => rarityOf(reward().rarity);
                     return (
-                      <View class={`@Layout.text w-card max-w-full items-center gap-xs pb-xs transition duration-90 ease-out starting:opacity-0 ${packClass("Reward", "pop")}`}>
+                      <View class={`@Layout.text w-card max-w-full items-center gap-xs pb-xs ${packClass("Reward", "pop")} ${packClass("List", "item")}`}>
                         <View class={`relative size-art max-w-full overflow-hidden items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
                           <Art class="absolute inset-0 object-cover" kind="itemIcon" src={reward().texture} />
                           <Show when={!reward().texture && reward().icon}>
                             <Icon class="relative size-icon-art text-fg" name={reward().icon ?? ""} />
                           </Show>
                           <View class={`absolute bottom-xxs end-xxs pointer-events-none ${packClass("Tile", "badge")}`}>
-                            <Text class={`text-xs font-bold tabular-nums text-gold whitespace-nowrap ${packClass("Count", "roll")}`}>
+                            <Text class={`text-base font-bold tabular-nums text-gold whitespace-nowrap ${packClass("Count", "roll")}`}>
                               {props.rewardAmount?.(formatCompact(reward().amount)) ?? formatCompact(reward().amount)}
                             </Text>
                           </View>
                         </View>
-                        <Text class="@Layout.text w-full text-center text-caption leading-snug font-semibold line-clamp-2">
+                        <Text class="@Layout.text w-full text-center text-sm leading-snug font-semibold line-clamp-2">
                           {reward().name}
                         </Text>
                       </View>

@@ -1,35 +1,279 @@
 //! Shooter: combat HUD, squad, radar, damage, pickups, round and loadout.
 
 pub const SLOTS: &[(&str, &str, &str)] = &[
-    ("ShooterAbilities.root", "the abilities' ink", "text-fg"),
+    (
+        "Loadout.art",
+        "a weapon card's art ground, tinted by rarity",
+        "bg-radial to-well",
+    ),
+    (
+        "Loadout.art.common",
+        "a common weapon's ground",
+        "from-common/30",
+    ),
+    (
+        "Loadout.art.epic",
+        "an epic weapon's ground",
+        "from-epic/40",
+    ),
+    (
+        "Loadout.art.legendary",
+        "a legendary weapon's ground",
+        "from-legendary/45",
+    ),
+    (
+        "Loadout.art.mythic",
+        "a mythic weapon's ground",
+        "from-mythic/45",
+    ),
+    ("Loadout.art.rare", "a rare weapon's ground", "from-rare/40"),
+    (
+        "Loadout.art.uncommon",
+        "an uncommon weapon's ground",
+        "from-uncommon/35",
+    ),
+    (
+        "Loadout.card",
+        "a weapon card: lifts under the pointer, lit when in view",
+        "rounded-card corner-cut bg-linear-to-b from-plate-hi to-plate-lo surface-bevel shadow-plate transition duration-control hover:-translate-y-px hover:brightness-105 disabled:hover:translate-y-0",
+    ),
+    (
+        "Loadout.card.selected",
+        "the weapon in view's card: raised, ringed and lit in the accent",
+        "-translate-y-xxs ring-thick ring-accent shadow-glow-md shadow-accent/60",
+    ),
+    (
+        "Loadout.price",
+        "a weapon card's price tag on its art",
+        "py-0.5 px-2 rounded-control bg-scrim",
+    ),
+    (
+        "Loadout.category",
+        "a category's heading",
+        "font-display text-2xl leading-tight font-bold uppercase text-fg inset-shadow-underline inset-shadow-border-strong pb-1",
+    ),
+    (
+        "Loadout.cost",
+        "a weapon's price",
+        "text-base font-bold tabular-nums text-gold group-data-locked/item:text-fg-muted",
+    ),
+    (
+        "Loadout.cost-icon",
+        "a price glyph",
+        "text-gold group-data-locked/item:text-fg-muted",
+    ),
+    (
+        "Loadout.credits",
+        "the credits",
+        "font-display text-display-sm leading-none font-bold tabular-nums text-gold text-shadow-lift",
+    ),
+    (
+        "Loadout.delta",
+        "a stat's change against the equipped weapon",
+        "text-base font-bold tabular-nums",
+    ),
+    ("Loadout.delta.down", "a loss", "text-danger"),
+    ("Loadout.delta.up", "a gain", "text-success"),
+    (
+        "Loadout.detail",
+        "a weapon's line",
+        "text-sm font-semibold text-fg-muted",
+    ),
+    (
+        "Loadout.equip",
+        "Equip's label",
+        "text-xl font-bold uppercase",
+    ),
+    (
+        "Loadout.equipped",
+        "the Equipped tag on a card",
+        "py-0.5 px-1.5 rounded-control bg-success text-success-fill-fg text-xs leading-none font-bold uppercase shadow-glow-sm shadow-success",
+    ),
+    (
+        "Loadout.fill",
+        "a stat bar's fill",
+        "bg-linear-to-r from-accent-lo to-accent-hi",
+    ),
+    (
+        "Loadout.floor",
+        "the next round's minimum",
+        "text-sm font-semibold text-fg-muted",
+    ),
+    (
+        "Loadout.gain",
+        "the change's segment on a stat bar",
+        "animate-pulse",
+    ),
+    ("Loadout.gain.down", "a loss's segment", "bg-danger/80"),
+    (
+        "Loadout.gain.up",
+        "a gain's segment",
+        "bg-success shadow-glow-sm shadow-success",
+    ),
+    (
+        "Loadout.heading",
+        "the loadout's heading",
+        "font-display text-display-lg leading-none font-bold uppercase italic text-fg text-shadow-lift @max-reflow/loadout-body:text-display-sm",
+    ),
+    (
+        "Loadout.hero",
+        "the weapon in view's art, rimmed by rarity",
+        "rounded-card bg-radial to-well inset-ring-regular",
+    ),
+    (
+        "Loadout.hero-name",
+        "the weapon in view's name",
+        "font-display text-3xl leading-tight font-bold uppercase italic text-fg text-shadow-soft",
+    ),
+    (
+        "Loadout.hero.common",
+        "a common weapon's art",
+        "from-common/30 inset-ring-common",
+    ),
+    (
+        "Loadout.hero.epic",
+        "an epic weapon's art",
+        "from-epic/40 inset-ring-epic shadow-glow-md shadow-epic/50",
+    ),
+    (
+        "Loadout.hero.legendary",
+        "a legendary weapon's art",
+        "from-legendary/45 inset-ring-legendary shadow-glow-md shadow-legendary/60",
+    ),
+    (
+        "Loadout.hero.mythic",
+        "a mythic weapon's art",
+        "from-mythic/45 inset-ring-mythic shadow-glow-lg shadow-mythic/60",
+    ),
+    (
+        "Loadout.hero.rare",
+        "a rare weapon's art",
+        "from-rare/40 inset-ring-rare shadow-glow-sm shadow-rare/50",
+    ),
+    (
+        "Loadout.hero.uncommon",
+        "an uncommon weapon's art",
+        "from-uncommon/35 inset-ring-uncommon",
+    ),
+    (
+        "Loadout.icon",
+        "a weapon's glyph; dim while locked",
+        "text-fg group-data-locked/item:text-fg-muted",
+    ),
+    (
+        "Loadout.inspector",
+        "the weapon in view's plate",
+        "p-3 rounded-card corner-cut bg-linear-to-b from-glass-hi to-glass-lo surface-bevel surface-brackets shadow-panel",
+    ),
+    ("Loadout.key", "a key cap's glyph", "text-xl leading-none"),
+    (
+        "Loadout.list",
+        "a scrolling list's edge fade",
+        "mask-scroll-y",
+    ),
+    (
+        "Loadout.name",
+        "a weapon's name",
+        "text-lg leading-tight font-bold text-fg",
+    ),
+    (
+        "Loadout.plate",
+        "a weapon card's name plate",
+        "bg-plate-lo/80",
+    ),
+    (
+        "Loadout.rarity",
+        "the rarity word on the art",
+        "py-0.5 px-2 rounded-control text-sm leading-none font-bold uppercase",
+    ),
+    (
+        "Loadout.rarity.common",
+        "Common",
+        "bg-common text-common-fg",
+    ),
+    ("Loadout.rarity.epic", "Epic", "bg-epic text-epic-fg"),
+    (
+        "Loadout.rarity.legendary",
+        "Legendary",
+        "bg-legendary text-legendary-fg",
+    ),
+    (
+        "Loadout.rarity.mythic",
+        "Mythic",
+        "bg-mythic text-mythic-fg",
+    ),
+    ("Loadout.rarity.rare", "Rare", "bg-rare text-rare-fg"),
+    (
+        "Loadout.rarity.uncommon",
+        "Uncommon",
+        "bg-uncommon text-uncommon-fg",
+    ),
+    ("Loadout.root", "the loadout's ink", "text-fg"),
+    (
+        "Loadout.section",
+        "the attachments heading",
+        "font-display text-xl font-bold uppercase text-fg",
+    ),
+    ("Loadout.socket", "an attachment point", ""),
+    ("Loadout.socket-icon", "an attachment's glyph", "text-fg"),
+    (
+        "Loadout.socket-slot",
+        "an attachment point's name",
+        "text-xs font-bold text-fg-muted",
+    ),
+    (
+        "Loadout.socket.empty",
+        "an empty attachment point",
+        "opacity-muted",
+    ),
+    (
+        "Loadout.stat-label",
+        "a stat's name",
+        "text-base font-semibold text-fg-muted",
+    ),
+    (
+        "Loadout.stat-value",
+        "a stat's figure",
+        "font-display text-xl leading-none font-bold tabular-nums text-fg",
+    ),
+    (
+        "Loadout.track",
+        "a stat bar's track",
+        "-skew-x-12 bg-track ring ring-rim",
+    ),
+    (
+        "Loadout.wallet",
+        "the credits plate",
+        "py-1.5 px-4 rounded-card corner-cut bg-linear-to-b from-plate-hi to-plate-lo surface-bevel shadow-plate",
+    ),
     ("ShooterAbilities.icon", "an ability's glyph", "text-fg"),
-    ("ShooterDamage.root", "the damage readout's ink", "text-fg"),
+    ("ShooterAbilities.root", "the abilities' ink", "text-fg"),
+    (
+        "ShooterDamage.amount",
+        "a hit's damage figure",
+        "font-display text-display-2xl leading-none font-bold italic tabular-nums text-fg text-shadow-lift",
+    ),
+    (
+        "ShooterDamage.amount-hit",
+        "a hit's damage by kind; smaller at small size",
+        "data-headshot:bg-linear-to-b data-headshot:from-gold-hi data-headshot:to-gold data-headshot:bg-clip-text data-kill:bg-linear-to-b data-kill:from-gold-hi data-kill:to-gold data-kill:bg-clip-text data-headshot:text-gold data-kill:text-gold data-shield:text-ally-ink group-data-compact/dock-shooter-damage:text-display-sm",
+    ),
     (
         "ShooterDamage.hit",
         "a dealt hit's pop and fade; data-later: and data-third: are older hits",
         "animate-pop transition duration-fast exit:opacity-0 data-later:opacity-quiet data-third:opacity-muted",
     ),
+    ("ShooterDamage.root", "the damage readout's ink", "text-fg"),
     (
         "ShooterDamage.tag",
         "the headshot or kill tag",
-        "text-xs leading-none font-bold tracking-kicker uppercase italic @max-reflow/shooter-damage:tracking-normal group-data-compact/dock-shooter-damage:tracking-normal",
+        "text-sm leading-none font-bold uppercase italic text-shadow-tag",
     ),
     (
         "ShooterDamage.tag-ink",
         "the headshot or kill tag's ink",
         "text-gold",
     ),
-    (
-        "ShooterDamage.amount",
-        "a hit's damage figure",
-        "font-display text-display-xl leading-none font-bold italic tabular-nums text-fg",
-    ),
-    (
-        "ShooterDamage.amount-hit",
-        "a hit's damage by kind; smaller at small size",
-        "data-headshot:bg-linear-to-b data-headshot:from-gold-hi data-headshot:to-gold data-headshot:bg-clip-text data-kill:bg-linear-to-b data-kill:from-gold-hi data-kill:to-gold data-kill:bg-clip-text data-headshot:text-gold data-kill:text-gold data-shield:text-ally-ink @max-reflow/shooter-damage:text-2xl group-data-compact/dock-shooter-damage:text-2xl",
-    ),
-    ("ShooterEffects.root", "the effects' ink", "text-fg"),
     (
         "ShooterEffects.frame",
         "an effect's frame by help or harm",
@@ -47,107 +291,47 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "rounded-control",
     ),
     (
+        "ShooterEffects.label",
+        "an effect's time or stack label",
+        "text-sm leading-tight font-bold tabular-nums text-shadow-tag group-data-harmful/effects:text-danger",
+    ),
+    ("ShooterEffects.root", "the effects' ink", "text-fg"),
+    (
         "ShooterEffects.timer",
         "the shade sweeping an effect's time away",
         "nine-tile bg-scrim",
     ),
     (
-        "ShooterEffects.label",
-        "an effect's time or stack label",
-        "text-2xs leading-tight font-bold tabular-nums text-shadow-tag group-data-harmful/effects:text-danger",
+        "ShooterPickups.count",
+        "a pickup's count by rarity",
+        "font-display text-xl font-bold tabular-nums text-fg-muted group-data-compact/dock-shooter-pickups:text-base group-data-rarity-rare/pickup:text-rare group-data-rarity-epic/pickup:text-epic group-data-rarity-legendary/pickup:text-gold",
     ),
-    ("Loadout.key", "a key cap's glyph", "text-xl leading-none"),
+    ("ShooterPickups.icon", "a pickup's glyph", "text-fg"),
     (
-        "Loadout.heading",
-        "the loadout's heading",
-        "text-display-xl leading-none font-bold uppercase tracking-sm @max-reflow/loadout-body:text-display-sm",
+        "ShooterPickups.icon-frame",
+        "the ground behind a pickup's icon",
+        "rounded-control bg-plate-hi",
     ),
-    (
-        "Loadout.list",
-        "the scrolling list's edge fade",
-        "mask-scroll-y",
-    ),
-    (
-        "Loadout.category",
-        "a category's heading",
-        "border-b border-border text-xs leading-snug font-semibold tracking-label uppercase",
-    ),
-    (
-        "Loadout.item",
-        "a choice under the pointer",
-        "hover:bg-surface-hover",
-    ),
-    (
-        "Loadout.item-state",
-        "a choice's selected and locked states",
-        "data-selected:inset-ring-regular data-selected:inset-ring-hud-accent disabled:opacity-100 disabled:text-fg-muted transition duration-control",
-    ),
-    (
-        "Loadout.icon",
-        "a choice's glyph; dim while locked",
-        "text-fg group-data-locked/item:text-fg-muted",
-    ),
-    (
-        "Loadout.name",
-        "a choice's name",
-        "text-reading leading-tight font-bold text-fg",
-    ),
-    (
-        "Loadout.detail",
-        "a choice's detail",
-        "text-caption font-semibold text-fg-muted",
-    ),
-    (
-        "Loadout.cost-icon",
-        "a choice's price glyph",
-        "text-gold group-data-locked/item:text-fg-muted",
-    ),
-    (
-        "Loadout.cost",
-        "a choice's price",
-        "text-base font-bold tabular-nums text-accent-ink group-data-locked/item:text-fg-muted",
-    ),
-    ("ShooterPickups.root", "the pickups' ink", "text-fg"),
     (
         "ShooterPickups.item",
         "a pickup's entrance and exit",
         "transition duration-base ease-out starting:opacity-0 starting:translate-x-lg exit:opacity-0",
     ),
     (
-        "ShooterPickups.icon-frame",
-        "the ground behind a pickup's icon",
-        "rounded-control bg-plate-hi",
-    ),
-    ("ShooterPickups.icon", "a pickup's glyph", "text-fg"),
-    (
         "ShooterPickups.name",
         "a pickup's name",
-        "text-sm font-semibold @max-reflow/shooter-pickups:text-caption group-data-compact/dock-shooter-pickups:text-caption",
-    ),
-    (
-        "ShooterPickups.count",
-        "a pickup's count by rarity",
-        "text-sm font-bold tabular-nums text-fg-muted @max-reflow/shooter-pickups:text-caption group-data-compact/dock-shooter-pickups:text-caption group-data-rarity-rare/pickup:text-rare group-data-rarity-epic/pickup:text-epic group-data-rarity-legendary/pickup:text-gold",
+        "text-lg font-bold text-shadow-tag group-data-compact/dock-shooter-pickups:text-base",
     ),
     (
         "ShooterPickups.rarity",
         "the rarity strip by a pickup",
         "bg-fg-muted group-data-rarity-rare/pickup:bg-rare group-data-rarity-rare/pickup:shadow-glow-sm group-data-rarity-rare/pickup:shadow-rare group-data-rarity-epic/pickup:bg-epic group-data-rarity-epic/pickup:shadow-glow-sm group-data-rarity-epic/pickup:shadow-epic group-data-rarity-legendary/pickup:bg-gold group-data-rarity-legendary/pickup:shadow-glow-sm group-data-rarity-legendary/pickup:shadow-gold",
     ),
+    ("ShooterPickups.root", "the pickups' ink", "text-fg"),
     (
         "ShooterRadar.cardinal",
         "an east, south or west letter",
-        "text-2xs leading-none font-bold",
-    ),
-    (
-        "ShooterRadar.scope",
-        "the scope over the radar's glass",
-        "rounded-full",
-    ),
-    (
-        "ShooterRadar.cross-v",
-        "the crosshair's vertical line",
-        "bg-linear-to-b from-transparent via-hud-accent/35 to-transparent",
+        "text-xs leading-none font-bold text-shadow-tag",
     ),
     (
         "ShooterRadar.cross-h",
@@ -155,19 +339,14 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "bg-linear-to-r from-transparent via-hud-accent/35 to-transparent",
     ),
     (
+        "ShooterRadar.cross-v",
+        "the crosshair's vertical line",
+        "bg-linear-to-b from-transparent via-hud-accent/35 to-transparent",
+    ),
+    (
         "ShooterRadar.inner-ring",
         "the scope's inner ring",
         "rounded-full inset-ring-hairline inset-ring-hud-accent/30",
-    ),
-    (
-        "ShooterRadar.tick",
-        "a bearing tick; data-cardinal: is a compass point",
-        "bg-fg-muted data-cardinal:bg-hud-accent data-cardinal:shadow-glow-sm data-cardinal:shadow-hud-accent",
-    ),
-    (
-        "ShooterRadar.sweep",
-        "the scanning sweep round the rim",
-        "rounded-full animate-[spin_6s] bg-conic from-hud-accent/60 via-transparent via-12% to-transparent mask-[radial-gradient(circle,transparent_66%,black_68%,black_71%,transparent_72%)]",
     ),
     (
         "ShooterRadar.rim",
@@ -175,11 +354,25 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "rounded-full inset-ring-hairline inset-ring-hud-accent/40",
     ),
     (
-        "ShooterRound.score",
-        "a team's score at small size",
-        "@max-reflow/shooter-round:text-2xl group-data-compact/dock-shooter-round:text-2xl",
+        "ShooterRadar.scope",
+        "the scope over the radar's glass",
+        "rounded-full",
     ),
-    ("ShooterRound.root", "the round readout's ink", "text-fg"),
+    (
+        "ShooterRadar.sweep",
+        "the scanning sweep round the rim",
+        "rounded-full animate-[spin_6s] bg-conic from-hud-accent/60 via-transparent via-12% to-transparent mask-[radial-gradient(circle,transparent_66%,black_68%,black_71%,transparent_72%)]",
+    ),
+    (
+        "ShooterRadar.tick",
+        "a bearing tick; data-cardinal: is a compass point",
+        "bg-fg-muted data-cardinal:bg-hud-accent data-cardinal:shadow-glow-sm data-cardinal:shadow-hud-accent",
+    ),
+    (
+        "ShooterRound.clock",
+        "the round clock; data-urgent: is nearly out",
+        "font-display text-4xl leading-none font-bold tabular-nums text-fg text-shadow-tag data-urgent:text-danger data-urgent:animate-pulse group-data-compact/dock-shooter-round:text-xl",
+    ),
     ("ShooterRound.ours", "our score", "text-ally-ink"),
     (
         "ShooterRound.ours-bar",
@@ -187,9 +380,15 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "rounded-capsule bg-ally shadow-glow-sm shadow-ally",
     ),
     (
-        "ShooterRound.clock",
-        "the round clock; data-urgent: is nearly out",
-        "font-display text-xl leading-none font-bold tabular-nums text-fg text-shadow-tag data-urgent:text-danger data-urgent:animate-pulse @max-reflow/shooter-round:text-base group-data-compact/dock-shooter-round:text-base",
+        "ShooterRound.label",
+        "the round's number",
+        "text-base leading-tight font-bold uppercase text-fg-muted text-shadow-tag",
+    ),
+    ("ShooterRound.root", "the round readout's ink", "text-fg"),
+    (
+        "ShooterRound.score",
+        "a team's score at small size",
+        "font-display text-display-lg leading-none font-black italic tabular-nums text-shadow-lift group-data-compact/dock-shooter-round:text-3xl",
     ),
     ("ShooterRound.theirs", "their score", "text-foe-ink"),
     (
@@ -197,7 +396,26 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "their team's bar",
         "rounded-capsule bg-foe shadow-glow-sm shadow-foe",
     ),
-    ("ShooterSquad.root", "the squad's ink", "text-fg"),
+    (
+        "ShooterSquad.health-fill",
+        "a mate's health fill",
+        "bg-health",
+    ),
+    (
+        "ShooterSquad.health-track",
+        "a mate's health bar",
+        "-skew-x-22 bg-track ring ring-rim group-data-down/mate:grayscale",
+    ),
+    (
+        "ShooterSquad.health-trail",
+        "a mate's health just lost",
+        "bg-gold",
+    ),
+    (
+        "ShooterSquad.name",
+        "a mate's name",
+        "text-lg leading-tight font-bold text-fg text-shadow-tag group-data-down/mate:text-fg-muted group-data-compact/dock-shooter-squad:text-sm",
+    ),
     (
         "ShooterSquad.portrait",
         "a mate's portrait rim; grey while down",
@@ -218,25 +436,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "a mate's picture; data-out: is out",
         "data-out:opacity-dim",
     ),
+    ("ShooterSquad.root", "the squad's ink", "text-fg"),
     (
-        "ShooterSquad.name",
-        "a mate's name",
-        "text-sm leading-tight font-bold text-fg group-data-down/mate:text-fg-muted @max-reflow/shooter-squad:text-caption group-data-compact/dock-shooter-squad:text-caption",
-    ),
-    (
-        "ShooterSquad.status",
-        "a mate's status; data-reviving: and data-down: by state",
-        "text-2xs font-bold tracking-label uppercase text-fg-muted data-reviving:text-ally-ink data-down:text-danger",
-    ),
-    (
-        "ShooterSquad.shield-track",
-        "a mate's shield bar",
-        "-skew-x-22 bg-track ring ring-rim group-data-down/mate:grayscale",
-    ),
-    (
-        "ShooterSquad.shield-fill",
-        "a mate's shield fill",
-        "bg-ally shadow-glow shadow-ally",
+        "ShooterSquad.segment",
+        "a gap between a bar's segments",
+        "bg-tile",
     ),
     (
         "ShooterSquad.sheen",
@@ -244,23 +448,18 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "bg-linear-to-b from-sheen to-transparent to-42%",
     ),
     (
-        "ShooterSquad.segment",
-        "a gap between a bar's segments",
-        "bg-tile",
+        "ShooterSquad.shield-fill",
+        "a mate's shield fill",
+        "bg-ally shadow-glow shadow-ally",
     ),
     (
-        "ShooterSquad.health-track",
-        "a mate's health bar",
+        "ShooterSquad.shield-track",
+        "a mate's shield bar",
         "-skew-x-22 bg-track ring ring-rim group-data-down/mate:grayscale",
     ),
     (
-        "ShooterSquad.health-trail",
-        "a mate's health just lost",
-        "bg-gold",
-    ),
-    (
-        "ShooterSquad.health-fill",
-        "a mate's health fill",
-        "bg-health",
+        "ShooterSquad.status",
+        "a mate's status; data-reviving: and data-down: by state",
+        "text-xs font-bold uppercase text-fg-muted data-reviving:text-ally-ink data-down:text-danger",
     ),
 ];

@@ -12,7 +12,7 @@ export interface DamageHit {
   amount: number;
   /** The number's ink as #rrggbb (empty: its kind's). */
   color?: string;
-  /** normal (empty), crit (larger and gold), heal, shield, weak or miss: the theme's look for each (Damage.number.*). */
+  /** normal (empty), crit (much larger, gold, tilted), heal (green, +), shield, weak (amber) or miss: the pack's look for each (Damage.number.*). */
   kind?: string;
 }
 
@@ -24,13 +24,13 @@ export interface DamageNumbersProps {
 }
 
 /**
- * Damage numbers rising from where each hit landed: one number per hit,
- * anchored at the unit (or the world point) in the hit's colour, held in
- * the tag halo so it reads over the scene. Each new row plays the float
- * (rise and fade) once. Read only. The old anchor's pooled GPU mass
- * figures (one instanced draw for a battle's numbers, the rise eased on
- * the GPU) have no TSX surface: each number is a text node and the float
- * runs on the built-in animate-float.
+ * Damage numbers over the scene: one Text node per hit and no wrapper, so
+ * a battle's thousand numbers stay cheap. Each is anchored at the unit (or
+ * the world point), in heavy condensed figures inside a thick dark outline
+ * and drop shadow that read on a bright sky; it pops in past full size,
+ * then rises and fades (the pack's `Damage.number`, `animate-float`).
+ * Crits are much larger, gold, tilted and marked with a bang; heals are
+ * green with a plus; weak hits amber; misses small and quiet. Read only.
  */
 const KINDS = ["crit", "heal", "shield", "weak", "miss"];
 
@@ -69,5 +69,14 @@ export function DamageNumbers(props: DamageNumbersProps) {
 }
 
 export const fixtures: Record<string, Partial<DamageNumbersProps>> = {
-  default: {"hits":[{"id":"1","entity":0,"at":"0 2 0","amount":128,"color":""},{"id":"2","entity":0,"at":"0.5 2 0","amount":1240,"color":"","kind":"crit"},{"id":"3","entity":0,"at":"-0.6 1.6 0","amount":40,"color":"","kind":"heal"}]},
+  default: {"hits":[
+    {"id":"1","entity":0,"at":"-1.2 2 0","amount":128,"color":""},
+    {"id":"2","entity":0,"at":"0.2 2.3 0","amount":1240,"color":"","kind":"crit"},
+    {"id":"3","entity":0,"at":"-0.6 1.4 0","amount":40,"color":"","kind":"heal"},
+    {"id":"4","entity":0,"at":"1.3 1.7 0","amount":356,"color":"","kind":"weak"},
+    {"id":"5","entity":0,"at":"0.9 2.8 0","amount":64,"color":"","kind":"shield"},
+    {"id":"6","entity":0,"at":"-1.8 2.6 0","amount":0,"color":"","kind":"miss"},
+  ]},
+  crit: {"hits":[{"id":"c","entity":0,"at":"0 2 0","amount":98765,"color":"","kind":"crit"}]},
+  tinted: {"hits":[{"id":"p","entity":0,"at":"0 2 0","amount":77,"color":"#9be15d"},{"id":"f","entity":0,"at":"0.8 2.2 0","amount":212,"color":"#ff8a3d"}]},
 };

@@ -38,7 +38,7 @@ export function HudEffect(props: HudEffectProps) {
       label={props.label ? t("hud.effect.label", { name: props.name, label: props.label }) : props.name}
       data-harmful={props.harmful}
     >
-      <View class={`relative size-icon-xl group-data-compact/effect:size-icon-lg ${packClass("HudEffect", "frame")}`}>
+      <View class={`relative size-xl group-data-compact/effect:size-lg ${packClass("HudEffect", "frame")}`}>
         <Show when={props.icon} fallback={
           <View class={`absolute inset-xxs ${packClass("HudEffect", "ground")} flex-row items-center justify-center`}>
             <Show when={props.glyph}>

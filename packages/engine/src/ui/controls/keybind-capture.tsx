@@ -215,13 +215,13 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
             >
               <Show
                 when={mode() !== "unbound" && boundGlyph() !== ""}
-                fallback={<Text class="text-xs font-medium text-fg-subtle uppercase tracking-wider">{t("control.keybindCapture.unbound")}</Text>}
+                fallback={<Text class="text-sm font-semibold text-fg-subtle">{t("control.keybindCapture.unbound")}</Text>}
               >
                 <Show
                   when={props.keyLabel}
-                  fallback={<InputGlyph action={props.action} size="sm" />}
+                  fallback={<InputGlyph action={props.action} size="md" />}
                 >
-                  <InputGlyph keyLabel={props.keyLabel} size="sm" />
+                  <InputGlyph keyLabel={props.keyLabel} size="md" />
                 </Show>
               </Show>
             </Button>
@@ -238,8 +238,8 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
             }}
           >
             <View class="size-dot rounded-capsule bg-accent-fill-fg shrink-0 animate-pulse" />
-            <Text class="text-xs font-bold whitespace-nowrap">{t("control.keybindCapture.pressAnyKey")}</Text>
-            <Text class="text-2xs font-semibold whitespace-nowrap">{t("control.keybindCapture.esc")}</Text>
+            <Text class="text-base font-bold whitespace-nowrap">{t("control.keybindCapture.pressAnyKey")}</Text>
+            <InputGlyph keyLabel={t("control.keybindCapture.esc")} size="sm" />
           </Button>
         </Show>
 
@@ -252,7 +252,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
             label={t("control.keybindCapture.holdToUnbind", { action: props.label ?? props.action })}
             onPress={unbindSlot}
           >
-            <Text class="text-xs">{t("control.keybindCapture.clear")}</Text>
+            <Text class="text-sm">{t("control.keybindCapture.clear")}</Text>
           </Button>
         </Show>
       </View>
@@ -260,8 +260,8 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
       <Show when={mode() === "conflict"}>
         <View class={`flex-row flex-wrap items-center gap-sm px-sm py-xs rounded-control bg-warn-surface inset-ring-hairline inset-ring-warn-border ${packClass("Well", "frame")}`}>
           <View class="flex-row items-center gap-xs grow min-w-0">
-            <Icon name="warning" class="size-icon-sm shrink-0 text-warn" />
-            <Text class="text-xs text-fg truncate">
+            <Icon name="warning" class="size-icon shrink-0 text-warn" />
+            <Text class="text-sm font-semibold text-fg truncate">
               {t("control.keybindCapture.conflictMessage", {
                 control: activeConflict().control,
                 action: activeConflict().action,

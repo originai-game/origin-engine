@@ -27,7 +27,7 @@ export function RpgHints(props: RpgHintsProps) {
         <View class={`@Layout.text max-w-full ${packClass("Hint", "item")}`} role="listitem">
           <Show when={h().key}>
             <Text
-              class={`min-w-icon max-w-xxl ${packClass("RpgHints", "key")} text-center whitespace-nowrap overflow-hidden text-ellipsis ${packClass("InputGlyph", "key")}`}
+              class={`min-w-md max-w-xxl ${packClass("RpgHints", "key")} text-center whitespace-nowrap overflow-hidden text-ellipsis ${packClass("InputGlyph", "key")}`}
             >
               {h().key}
             </Text>

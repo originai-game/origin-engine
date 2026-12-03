@@ -1,129 +1,177 @@
 import type { Texture } from "@origingame/engine";
-import {For, Image, Scroll, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
-import { Badge } from "../../controls/badge";
+import { For, Icon, Image, Scroll, Show, Text, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
 import { EmptyState } from "../base/empty-state";
 import { ErrorState } from "../base/error-state";
 import { Spinner } from "../base/spinner";
 import "./meta.en.strings.ts";
 
+export interface NewsEntry {
+  id: string;
+  title: string;
+  date: string;
+  /** Game-formatted kind (Patch notes, Event). */
+  kind: string;
+  /** An atlas icon standing in for the picture (event, sale, megaphone); empty uses the megaphone. */
+  icon?: string;
+  summary: string;
+  /** Plain multiline text, never HTML; shown while the article is open. */
+  body: string;
+  /** A loaded texture handle or 0. */
+  image: Texture | 0;
+  unread: boolean;
+  pinned: boolean;
+  /** The article's action (Play the event, Open the shop); empty hides it. */
+  actionLabel: string;
+}
+
 export interface NewsProps {
   /** Caller classes, applied last to the root. */
   class?: string;
   /** Heading; empty uses News and updates. */
   title?: string;
-  /** Keyed { id, title, date, kind, summary, body, image, unread, pinned, actionLabel } articles in the game's order. kind is game-formatted text (Patch notes, Event); body is plain multiline text, never HTML. image is a loaded texture handle or 0. Default []. */
-  entries?: ReadonlyArray<{ id: string; title: string; date: string; kind: string; summary: string; body: string; image: Texture | 0; unread: boolean; pinned: boolean; actionLabel: string }>;
-  /** Expanded article id, game-owned. A toggle reports choose with that key; the game may clear it to collapse. */
+  /** Articles in the game's order; the first is the hero banner. Default []. */
+  entries?: ReadonlyArray<NewsEntry>;
+  /** Open article id, game-owned: its body shows. A press reports choose with that key; the game may clear it to close. */
   selected?: string;
   /** Loading articles; no article actions are present. Default false. */
   loading?: boolean;
-  /** Disable article toggles and actions. Default false. */
+  /** Disable article presses and actions. Default false. */
   disabled?: boolean;
   /** Failure explanation with retry; empty is no error. */
   error?: string;
-  /** The choose event, with the row's key where it comes from a row. */
+  /** The choose event, with the article's key. */
   onChoose?: (e: UiEvent, key?: string) => void;
-  /** The open event, with the row's key where it comes from a row. */
+  /** The open event (the article's action), with its key. */
   onOpen?: (e: UiEvent, key?: string) => void;
+  /** The retry event, after an error. */
+  onRetry?: (e: UiEvent, key?: string) => void;
 }
 
 /**
- * News and updates: articles with their date, kind, picture and summary,
- * one expanded at a time with its body and action. Loading and an error
- * each have their state; the game owns the articles.
+ * A news hub: the first article as a hero banner (its picture or a large
+ * emblem over a radial light, its kind on a ribbon, its title huge in the
+ * display face over a shade), and beside it the others as a column of
+ * article cards entering in turn, each with its picture, kind, date, an
+ * unread light and its title; in a narrow container the column moves under
+ * the banner. The open article's body and gold action unfold under the
+ * banner. The game owns the articles.
  */
 export function News(props: NewsProps) {
+  const entries = () => props.entries ?? [];
+  const title = () => props.title || t("meta.news.title");
+  const picture = (e: NewsEntry, size: string) => (
+    <Show when={e.image} fallback={<Icon class={`${size} ${packClass("News", "emblem")}`} name={e.icon || "megaphone"} />}>
+      <Image class="absolute inset-0 size-full object-cover" src={e.image} />
+    </Show>
+  );
+  const open = () => entries().find((e) => e.id === props.selected);
   return (
-    <View class={`@container/news-body @Layout.pane w-full max-h-full gap-3 ${packClass("News", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("meta.news.title")} busy={(props.loading ?? false)}>
-      <View class={`min-h-control ${packClass("News", "header")} py-1 px-4`}>
-        <Text class={`${packClass("News", "title")}`}>
-          {props.title || t("meta.news.title")}
-        </Text>
+    <View class={`@container/news-body @Layout.fill w-full gap-md ${packClass("News", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={title()} busy={props.loading ?? false}>
+      <View class={`flex-row items-center w-full gap-md pb-sm ${packClass("News", "header")}`}>
+        <Icon class="size-icon-xxl" name="megaphone" />
+        <Text class={packClass("News", "title")}>{title()}</Text>
       </View>
-      <Show when={(props.loading ?? false)} fallback={
-          <Show when={props.error} fallback={
-              <Show when={!(props.entries ?? []).length} fallback={
-                  <Scroll class="mask-scroll-y" contentClass="gap-2">
-                    <View class={`w-full p-0 gap-2.5 ${packClass("List", "cascade")}`}>
-                      <For each={(props.entries ?? [])}>
-                        {(entry) => (
-                        <View class={`${packClass("List", "item")}`}>
-                          <View class={`${packClass("News", "entry")} items-start py-3 px-4 gap-2 ${entry().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`}>
-                            <View class="flex-row flex-wrap items-center w-full gap-2">
-                              <Badge tone="info" variant="soft">
-                                {entry().kind}
-                              </Badge>
-                              <Text class={`${packClass("News", "date")}`}>
-                                {entry().date}
-                              </Text>
-                              <Show when={entry().pinned}>
-                                <Badge tone="gold" variant="solid">
-                                  {t("meta.news.pinned")}
-                                </Badge>
-                              </Show>
-                              <Show when={entry().unread}>
-                                <Badge tone="accent" variant="solid">
-                                  {t("meta.news.unread")}
-                                </Badge>
-                              </Show>
-                            </View>
-                            <View class={`${packClass("News", "heading")} w-full`} role="heading" level={3}>
-                              <Button variant="ghost" class="gap-1 w-full min-h-control text-start px-0" expanded={entry().id === props.selected} label={entry().title} disabled={(props.disabled ?? false)} onPress={(e) => props.onChoose?.(e, entry().id)}>
-                                <Text class={`${packClass("News", "entry-title")} w-full whitespace-normal`}>
-                                  {entry().title}
-                                </Text>
-                              </Button>
-                            </View>
-                            <Show when={entry().summary}>
-                              <Text class={`${packClass("News", "summary")}`}>
-                                {entry().summary}
-                              </Text>
-                            </Show>
-                            <Show when={entry().id === props.selected}>
-                              <Show when={entry().image}>
-                                <Image class={`w-full max-h-5xl aspect-2/1 object-cover ${packClass("News", "image")}`} src={entry().image} />
-                              </Show>
-                              <Show when={entry().body}>
-                                <Text class={`${packClass("News", "body")}`}>
-                                  {entry().body}
-                                </Text>
-                              </Show>
-                              <Show when={entry().actionLabel}>
-                                <Button variant="neutral" size="sm" class="gap-1 max-w-full" disabled={(props.disabled ?? false)} onPress={(e) => props.onOpen?.(e, entry().id)}>
-                                  <Text class="whitespace-normal">{entry().actionLabel}</Text>
-                                </Button>
-                              </Show>
-                            </Show>
-                          </View>
+      <Show when={!(props.loading ?? false)} fallback={<View class="@Layout.fill items-center justify-center" role="status"><Spinner size="lg" name={t("meta.loading")} /></View>}>
+        <Show when={!props.error} fallback={<View class="@Layout.fill items-center justify-center"><ErrorState body={props.error ?? ""} onRetry={(e) => props.onRetry?.(e)} /></View>}>
+          <Show when={entries()[0]} fallback={<View class="@Layout.fill items-center justify-center"><EmptyState title={t("meta.news.empty")} icon="megaphone" /></View>}>
+            {(hero) => (
+              <View class="@Layout.fill flex-row @max-md/news-body:flex-col w-full min-h-0 gap-lg">
+                <Scroll class="@Layout.fill min-w-0 mask-scroll-y" contentClass="gap-lg p-xs">
+                  <Button
+                    variant="ghost"
+                    class={`relative w-full p-0 overflow-hidden ${packClass("News", "hero")}`}
+                    expanded={hero().id === props.selected}
+                    disabled={props.disabled ?? false}
+                    label={hero().title}
+                    onPress={(e) => props.onChoose?.(e, hero().id)}
+                  >
+                    <View class="relative w-full h-pane-sm @max-md/news-body:h-7xl justify-end normal-case tracking-normal">
+                      <View class={`absolute inset-0 ${packClass("News", "hero-light")}`} />
+                      <View class="absolute inset-y-0 end-0 w-1/2 items-center justify-center @max-md/news-body:w-full">{picture(hero(), "size-5xl @max-md/news-body:size-3xl")}</View>
+                      <View class={`absolute inset-0 ${packClass("News", "hero-shade")}`} />
+                      <View class="relative w-full items-start gap-sm p-xl @max-md/news-body:p-md">
+                        <View class="flex-row items-center gap-sm">
+                          <View class={`px-md py-xxs ${packClass("News", "kind", "hero")}`}><Text class="whitespace-nowrap">{hero().kind}</Text></View>
+                          <Show when={hero().pinned}><Icon class={`size-icon-lg ${packClass("News", "pin")}`} name="star" label={t("meta.news.pinned")} /></Show>
+                          <Text class={packClass("News", "date")}>{hero().date}</Text>
                         </View>
-                        )}
-                      </For>
+                        <Text class={`max-w-pane-md text-start ${packClass("News", "hero-title")}`}>{hero().title}</Text>
+                        <Show when={hero().summary}><Text class={`max-w-pane-sm text-start ${packClass("News", "hero-summary")}`}>{hero().summary}</Text></Show>
+                      </View>
                     </View>
+                  </Button>
+                  <Show when={open()}>
+                    {(a) => (
+                      <View class={`w-full gap-md p-lg ${packClass("News", "article")}`} label={a().title} cue="pop" cueKey={a().id}>
+                        <Text class={packClass("News", "article-title")}>{a().title}</Text>
+                        <Text class={packClass("News", "body")}>{a().body}</Text>
+                        <Show when={a().actionLabel}>
+                          <Button variant="primary" size="lg" class="self-start" disabled={props.disabled ?? false} onPress={(e) => props.onOpen?.(e, a().id)}>
+                            <Text class="whitespace-normal">{a().actionLabel}</Text>
+                          </Button>
+                        </Show>
+                      </View>
+                    )}
+                  </Show>
+                </Scroll>
+                <Show when={entries().length > 1}>
+                  <Scroll class="@Layout.content w-pane-sm @max-md/news-body:w-full @max-md/news-body:h-6xl mask-scroll-y" contentClass={`gap-md p-xs ${packClass("List", "cascade")}`} role="list" label={title()}>
+                    <For each={entries().slice(1)} key={(e) => e.id}>
+                      {(e) => (
+                        <View class={`@Layout.content w-full ${packClass("List", "item")}`} role="listitem">
+                          <Button
+                            variant="ghost"
+                            class={`relative w-full p-0 overflow-hidden ${packClass("News", "card")} ${packClass("News", "card", e().id === props.selected ? "selected" : undefined)}`}
+                            expanded={e().id === props.selected}
+                            disabled={props.disabled ?? false}
+                            label={e().unread ? `${e().title}, ${t("meta.news.unread")}` : e().title}
+                            onPress={(ev) => props.onChoose?.(ev, e().id)}
+                          >
+                            <View class="flex-row items-stretch w-full normal-case tracking-normal">
+                              <View class={`@Layout.content relative w-3xl items-center justify-center overflow-hidden ${packClass("News", "card-art")}`}>
+                                {picture(e(), "size-xl")}
+                                <Show when={e().unread}><View class={`absolute top-sm end-sm size-dot-lg ${packClass("News", "unread")}`} /></Show>
+                              </View>
+                              <View class="@Layout.fill min-w-0 items-start gap-xxs p-md">
+                                <View class="flex-row items-center gap-sm">
+                                  <View class={`ps-sm pe-md py-xxs ${packClass("News", "kind")}`}><Text class="whitespace-nowrap">{e().kind}</Text></View>
+                                  <Text class={packClass("News", "date")}>{e().date}</Text>
+                                </View>
+                                <Text class={`w-full line-clamp-2 text-start ${packClass("News", "entry-title")}`}>{e().title}</Text>
+                                <Show when={e().summary}><Text class={`w-full line-clamp-2 text-start ${packClass("News", "summary")}`}>{e().summary}</Text></Show>
+                              </View>
+                            </View>
+                          </Button>
+                        </View>
+                      )}
+                    </For>
                   </Scroll>
-              }>
-                <EmptyState title={t("meta.news.empty")} icon="flag" />
-              </Show>
-          }>
-            <ErrorState body={props.error ?? ''} />
+                </Show>
+              </View>
+            )}
           </Show>
-      }>
-        <View class="flex-row items-center p-4 gap-2" role="status">
-          <Spinner name={t("meta.loading")} />
-          <Text class="">{t("meta.loading")}</Text>
-        </View>
+        </Show>
       </Show>
     </View>
   );
 }
 
+const articles: ReadonlyArray<NewsEntry> = [
+  { id: "patch", title: "Expedition 1.4: The Northern Coast", date: "16 Nov 2026", kind: "Update", icon: "map", summary: "New destinations, a frozen raid and controller improvements.", body: "New destinations\nExplore the northern coast with your party.\n\nAccessibility\nController navigation now remembers the last focused item.\n\nBalance\nHeavy weapons recover faster after a missed attack.", image: 0, unread: true, pinned: true, actionLabel: "Set sail" },
+  { id: "event", title: "Double rewards weekend", date: "20–22 Nov", kind: "Event", icon: "event", summary: "Earn double expedition rewards all weekend.", body: "All expedition rewards are doubled during the event.", image: 0, unread: true, pinned: false, actionLabel: "Play now" },
+  { id: "sale", title: "Ember bundle: 30% off", date: "18 Nov", kind: "Shop", icon: "sale", summary: "The Founder Bundle returns for one week.", body: "Three exclusive items and 500 bonus gems.", image: 0, unread: false, pinned: false, actionLabel: "Open the shop" },
+  { id: "dev", title: "Developer diary: building the Abbey", date: "10 Nov", kind: "Community", icon: "book", summary: "How the Abbey raid came together.", body: "A look at the art and design behind the raid.", image: 0, unread: false, pinned: false, actionLabel: "" },
+];
+
 export const fixtures: Record<string, Partial<NewsProps>> = {
-  default: {"selected":"patch","entries":[{"id":"patch","title":"Expedition update 1.4","date":"16 Nov 2026","kind":"Patch notes","summary":"New destinations, equipment balance and accessibility improvements.","body":"New destinations\nExplore the northern coast with your party.\n\nAccessibility\nController navigation now remembers the last focused item.\n\nBalance\nHeavy weapons recover faster after a missed attack.","image":0,"unread":true,"pinned":true,"actionLabel":"View full release notes"},{"id":"event","title":"Double rewards weekend","date":"20–22 Nov","kind":"Event","summary":"Earn extra expedition rewards all weekend.","body":"All expedition rewards are doubled during the event.","image":0,"unread":false,"pinned":false,"actionLabel":""}]},
+  default: { selected: "", entries: articles },
+  open: { selected: "patch", entries: articles },
   empty: {},
-  loading: {"loading":true},
-  error: {"error":"Updates are temporarily unavailable. Try again when connected."},
-  overflow: {"selected":"long","entries":[{"id":"long","title":"The northern expedition and the return of the Watcher of the Ninefold Gate","date":"16 November 2026 · 09:00 UTC","kind":"Community event and balance notes","summary":"An announcement with a long title and detailed changes that remain readable at phone widths.","body":"Expedition changes\nThe new route includes additional checkpoints and improved navigation markers.\n\nEquipment changes\nLong equipment descriptions wrap instead of hiding important information.","image":0,"unread":true,"pinned":true,"actionLabel":"Read the complete expedition update"}]},
+  loading: { loading: true },
+  error: { error: "Updates are temporarily unavailable. Try again when connected." },
+  overflow: { selected: "long", entries: [{ id: "long", title: "The northern expedition and the return of the Watcher of the Ninefold Gate", date: "16 November 2026 · 09:00 UTC", kind: "Community event and balance notes", icon: "castle", summary: "An announcement with a long title and detailed changes that remain readable at phone widths.", body: "Expedition changes\nThe new route includes additional checkpoints and improved navigation markers.\n\nEquipment changes\nLong equipment descriptions wrap instead of hiding important information.", image: 0, unread: true, pinned: true, actionLabel: "Read the complete expedition update" }, ...articles.slice(1)] },
 };
 
 /** The input actions it answers, with the label a hint shows for each. */
-export const actions = {"choose":"Toggle an article by stable key","open":"Take the selected article's optional action by stable key","retry":"Retry loading articles"} as const;
+export const actions = { choose: "Open an article by stable key", open: "Take the article's action by stable key", retry: "Retry loading articles" } as const;

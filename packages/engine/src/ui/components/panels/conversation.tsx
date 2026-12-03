@@ -59,10 +59,12 @@ export interface RpgConversationProps {
 }
 
 /**
- * Commercial VN/RPG bottom-docked conversation box: auto-height dialogue bar
- * anchored to the foot of the screen, protruding speaker nameplate, portrait
- * bust breakout, bouncing continue indicator (▼), click-anywhere advance/skip,
- * and floating choices with optional icon and skill-check tags.
+ * A game dialogue box docked at the foot of the screen: a portrait bust
+ * breaking out of the box, the speaker's name plate on its edge, the line in
+ * large type (typed out at `rate`), a pulsing continue arrow, and the
+ * player's replies as numbered plates above it with optional icon and
+ * check tags. Pressing the box finishes the line, then asks for the next;
+ * the game decides what each reply does.
  */
 export function RpgConversation(props: RpgConversationProps) {
   const clock = useClock();
@@ -119,49 +121,41 @@ export function RpgConversation(props: RpgConversationProps) {
 
   return (
     <View
-      class={`@container/conversation-body relative mt-auto w-full @Layout.content flex-col gap-md overflow-visible px-lg pb-lg pt-md ${props.class ?? ""}`}
+      class={`@container/conversation-body relative mt-auto w-full @Layout.content flex-col gap-md overflow-visible px-xl pb-xl pt-md ${props.class ?? ""}`}
       label={props.speaker ? props.speaker : t("rpg.talk.narration")}
     >
       <Show when={props.replies.length > 0}>
         <View
-          class={`self-end w-pane-md max-w-full flex-col gap-xs ${packClass("List", "cascade")}`}
+          class={`self-end w-pane-lg max-w-full flex-col gap-sm ${packClass("List", "cascade")}`}
           role="listbox"
           label={t("rpg.talk.replies")}
         >
           <For each={props.replies} key={(r) => r.id}>
             {(r) => (
-              <View class={`w-full ${packClass("List", "item")}`}>
-                <View
-                  class={`flex-row items-center justify-start gap-sm group/row relative ${packClass("RpgConversation", "reply")} w-full min-h-control py-sm px-md ${packClass("Plate", "frame", "tight")} ${r().id === props.selected ? "border-accent ring-hairline ring-accent" : ""} ${packClass("RpgConversation", "reply-state")}`}
-                  role="option"
-                  tabIndex={0}
-                  selected={r().id === props.selected}
-                  onPress={(e) => props.onReply?.(e, r().id)}
-                  data-used={r().used}
-                  data-selected={r().id === props.selected}
-                >
-                  <View class={`absolute start-0 inset-y-0 w-indicator ${packClass("RpgConversation", "indicator")} hidden group-data-selected/row:block`} />
-                  <Badge
-                    tone={r().id === props.selected ? "gold" : "neutral"}
-                    variant={r().id === props.selected ? "solid" : "soft"}
-                    class={`min-w-icon-lg justify-center @Layout.content ${packClass("RpgConversation", "number")}`}
-                  >
-                    {t("rpg.talk.number", { number: r().number })}
-                  </Badge>
-                  <Show when={r().icon}>
-                    <Icon class="size-icon-sm text-gold @Layout.content" name={r().icon!} />
-                  </Show>
-                  <Text class="@Layout.fill text-start font-medium">{r().text}</Text>
-                  <Show when={r().tag}>
-                    <Badge tone={r().tagTone ?? "accent"} variant="soft" class="@Layout.content">
-                      <Text class="whitespace-nowrap">{r().tag}</Text>
-                    </Badge>
-                  </Show>
-                  <Show when={r().used}>
-                    <Icon class="size-icon-xs text-fg-subtle @Layout.content" name="check" />
-                  </Show>
-                  <View class={`${packClass("RpgConversation", "marker")} size-dot-lg @Layout.content invisible group-data-selected/row:visible`} />
+              <View
+                class={`group/row flex-row items-center gap-md w-full min-h-control-lg py-sm ps-sm pe-lg corner-cut ${packClass("RpgConversation", "reply")} ${packClass("List", "item")}`}
+                role="option"
+                tabIndex={0}
+                selected={r().id === props.selected}
+                onPress={(e) => props.onReply?.(e, r().id)}
+                data-used={r().used}
+                data-selected={r().id === props.selected}
+              >
+                <View class={`size-control @Layout.content items-center justify-center clip-diamond ${packClass("RpgConversation", "number")}`}>
+                  <Text class="font-display text-lg font-bold tabular-nums">{t("rpg.talk.number", { number: r().number })}</Text>
                 </View>
+                <Show when={r().icon}>
+                  <Icon class="size-icon-lg text-gold @Layout.content" name={r().icon!} />
+                </Show>
+                <Text class="@Layout.fill text-start text-lg font-semibold leading-snug">{r().text}</Text>
+                <Show when={r().tag}>
+                  <Badge tone={r().tagTone ?? "accent"} variant="solid" class="@Layout.content">
+                    <Text class="text-sm font-bold whitespace-nowrap">{r().tag}</Text>
+                  </Badge>
+                </Show>
+                <Show when={r().used}>
+                  <Icon class="size-icon text-fg-subtle @Layout.content" name="check" />
+                </Show>
               </View>
             )}
           </For>
@@ -169,97 +163,68 @@ export function RpgConversation(props: RpgConversationProps) {
       </Show>
 
       <View
-        class={`relative w-full overflow-visible ${packClass("Plate", "frame")} ${packClass("RpgConversation", "root")} px-lg py-md`}
+        class={`relative w-full overflow-visible flex-row items-stretch gap-xl px-xl py-lg ${packClass("RpgConversation", "box")}`}
         onPress={handleAdvance}
         onAction={{ confirm: handleAdvance }}
       >
-        <View class={`absolute start-lg end-3/10 top-0 h-line ${packClass("RpgConversation", "sheen")} pointer-events-none`} />
+        <View class={`absolute inset-x-xl top-0 h-line-thick ${packClass("RpgConversation", "sheen")} pointer-events-none`} />
+        <Show when={props.portrait}>
+          <View class={`relative -mt-4xl w-4xl h-5xl @Layout.content self-end overflow-hidden corner-cut @max-reflow/conversation-body:hidden ${packClass("RpgConversation", "portrait")}`}>
+            <Image class="size-full object-cover object-top" src={props.portrait} />
+          </View>
+        </Show>
 
-        <View class="flex-row items-end gap-lg overflow-visible @max-reflow/conversation-body:flex-col @max-reflow/conversation-body:items-stretch">
-          <Show when={props.portrait}>
-            <View class="relative -mt-3xl self-end @Layout.content overflow-visible @max-reflow/conversation-body:mt-0 @max-reflow/conversation-body:self-start">
-              <Image
-                class="w-3xl h-4xl rounded-card object-cover object-top shadow-lg border border-border @max-reflow/conversation-body:size-art"
-                src={props.portrait}
-              />
-            </View>
-          </Show>
-
-          <View class="@Layout.fill flex-col gap-sm overflow-visible">
-            <View class="flex-row items-center justify-between gap-sm overflow-visible">
-              <Show when={props.speaker} fallback={<View class="@Layout.fill" />}>
-                <View class="-mt-xl self-start overflow-visible">
-                  <Badge
-                    tone="gold"
-                    variant="solid"
-                    class={`${packClass("RpgConversation", "speaker")} px-md py-xs shadow-md`}
-                  >
-                    <Text class="font-display font-bold tracking-wide">{props.speaker}</Text>
-                  </Badge>
-                </View>
-              </Show>
-
-              <Show when={props.showControls ?? false}>
-                <Toolbar
-                  class="flex-row flex-wrap items-center gap-xs"
-                  label={props.speaker || t("rpg.talk.narration")}
-                >
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={!(props.canBacklog ?? true)}
-                    onPress={(e) => props.onBacklog?.(e)}
-                  >
-                    <Text>{t("rpg.talk.backlog")}</Text>
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={!(props.canSkip ?? false)}
-                    onPress={(e) => props.onSkip?.(e)}
-                  >
-                    <Text>{t("rpg.talk.skip")}</Text>
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    class="group/auto relative"
-                    pressed={props.auto ?? false}
-                    disabled={!(props.canAuto ?? true)}
-                    onPress={(e) => props.onToggleAuto?.(e)}
-                    data-selected={props.auto ?? false}
-                  >
-                    <View class={`absolute start-0 inset-y-xs w-indicator ${packClass("RpgConversation", "auto-mark")} hidden group-data-selected/auto:block`} />
-                    <Text>{t("rpg.talk.auto")}</Text>
-                  </Button>
-                </Toolbar>
-              </Show>
-            </View>
-
-            <View class="min-h-xl justify-center py-xs">
-              <Text class={`${packClass("RpgConversation", "line")} leading-relaxed`} label={props.line}>
-                {shown()}
-              </Text>
-            </View>
-
-            <Show when={props.replies.length === 0}>
-              <View class="flex-row items-center justify-end gap-sm pt-xxs">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="gap-xs"
-                  onPress={handleAdvance}
-                  onAction={{ confirm: handleAdvance }}
-                >
-                  <InputGlyph action="confirm" />
-                  <Text class="text-xs font-semibold uppercase tracking-kicker text-fg-muted">
-                    {t("rpg.talk.continue")}
-                  </Text>
-                  <Text class="text-gold text-sm font-bold animate-nudge">▼</Text>
-                </Button>
+        <View class="@Layout.fill min-w-0 flex-col gap-sm overflow-visible">
+          <View class="flex-row items-start justify-between gap-md overflow-visible">
+            <Show when={props.speaker} fallback={<View class="@Layout.fill" />}>
+              <View class={`-mt-3xl self-start px-xl py-xs corner-cut ${packClass("RpgConversation", "nameplate")}`}>
+                <Text class={packClass("RpgConversation", "speaker")}>{props.speaker}</Text>
               </View>
             </Show>
+            <Show when={props.showControls ?? false}>
+              <Toolbar class="flex-row flex-wrap items-center gap-xs" label={props.speaker || t("rpg.talk.narration")}>
+                <Button variant="ghost" size="sm" leadingIcon="book" disabled={!(props.canBacklog ?? true)} onPress={(e) => props.onBacklog?.(e)}>
+                  <Text>{t("rpg.talk.backlog")}</Text>
+                </Button>
+                <Button variant="ghost" size="sm" disabled={!(props.canSkip ?? false)} onPress={(e) => props.onSkip?.(e)}>
+                  <Text>{t("rpg.talk.skip")}</Text>
+                </Button>
+                <Button
+                  variant={props.auto ? "neutral" : "ghost"}
+                  size="sm"
+                  pressed={props.auto ?? false}
+                  disabled={!(props.canAuto ?? true)}
+                  onPress={(e) => props.onToggleAuto?.(e)}
+                >
+                  <Text class={props.auto ? "text-gold" : ""}>{t("rpg.talk.auto")}</Text>
+                </Button>
+              </Toolbar>
+            </Show>
           </View>
+
+          <View class="min-h-xxl justify-center">
+            <Text class={packClass("RpgConversation", "line")} data-narration={!props.speaker} label={props.line}>
+              {shown()}
+            </Text>
+          </View>
+
+          <Show when={props.replies.length === 0}>
+            <View class="flex-row items-center justify-end gap-sm">
+              <View
+                class="flex-row items-center gap-sm"
+                role="button"
+                tabIndex={-1}
+                label={t("rpg.talk.continue")}
+                onPress={handleAdvance}
+              >
+                <InputGlyph action="confirm" />
+                <Text class="text-base font-semibold text-fg-muted">{t("rpg.talk.continue")}</Text>
+                <View class={`size-icon-lg items-center justify-center ${packClass("RpgConversation", "continue")}`} data-typing={isTyping()}>
+                  <Icon class="size-icon-lg" name="chevronDown" />
+                </View>
+              </View>
+            </View>
+          </Show>
         </View>
       </View>
     </View>

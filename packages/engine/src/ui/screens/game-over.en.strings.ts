@@ -10,6 +10,7 @@ export default file.strings({
     "screen.game-over.Value": "{value, number}",
     "screen.game-over.checkpoint": "Last checkpoint",
     "screen.game-over.decline": "No thanks",
+    "screen.game-over.newBest": "New best!",
     "screen.game-over.quit": "Quit to menu",
     "screen.game-over.retry": "Retry",
     "screen.game-over.revive": "Continue where you fell?",

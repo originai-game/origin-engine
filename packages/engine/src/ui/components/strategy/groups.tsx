@@ -25,7 +25,7 @@ export function StrategyGroups(props: StrategyGroupsProps) {
     <Toolbar class={`group/dock-strategy-groups @container/strategy-groups flex-row flex-wrap items-center w-fit max-w-full @Layout.text gap-x-1.5 gap-y-1 ${packClass("StrategyGroups", "frame")} data-compact:gap-x-1 ${packClass("Hud", "tray")} ${props.class ?? ""}`}  label={t("strategy.groups.name")} data-compact={dock?.().compact}>
       <For each={props.groups ?? []} key={(g) => g.id}>
         {(g) => (
-        <Button class={`flex-row items-center justify-center gap-1 group/grp flex py-0.75 px-2 @max-reflow/strategy-groups:py-0.5 group-data-compact/dock-strategy-groups:py-0.5 @max-reflow/strategy-groups:px-0.5 group-data-compact/dock-strategy-groups:px-0.5 `} variant="neutral" label={t("strategy.groups.value", { label: g().label, count: g().count })} pressed={g().active} data-selected={g().active} data-alert={g().alert} onPress={(e) => props.onPick?.(e, g().id)}>
+        <Button class={`flex-row items-center justify-center gap-1 group/grp flex min-h-control-lg py-1 px-3 group-data-compact/dock-strategy-groups:py-0.5 group-data-compact/dock-strategy-groups:px-0.5 `} variant="neutral" label={t("strategy.groups.value", { label: g().label, count: g().count })} pressed={g().active} data-selected={g().active} data-alert={g().alert} onPress={(e) => props.onPick?.(e, g().id)}>
           <View class="flex-row items-center gap-x-1.5 @Layout.text">
             <Show when={g().key}>
               <Text class={`min-w-icon-sm max-w-icon-display text-center ${packClass("InputGlyph", "key")} ${packClass("StrategyGroups", "key")} whitespace-nowrap overflow-hidden`}>
@@ -33,7 +33,7 @@ export function StrategyGroups(props: StrategyGroupsProps) {
               </Text>
             </Show>
             <Show when={g().icon}>
-              <Image class={`size-icon ${packClass("StrategyGroups", "icon")}`} src={g().icon} />
+              <Image class={`size-icon-xl ${packClass("StrategyGroups", "icon")}`} src={g().icon} />
             </Show>
             <Text class={`${packClass("StrategyGroups", "count")} whitespace-nowrap group-data-alert/grp:px-1.5 group-data-alert/grp:py-1`}>
               {formatNumber(g().count)}

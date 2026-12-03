@@ -43,7 +43,7 @@ export function ShooterEffects(props: ShooterEffectsProps) {
             label={e().label ? t("shooter.effects.effect", { name: e().name, label: e().label }) : e().name}
             data-harmful={e().harmful}
           >
-            <View class={`relative size-icon-lg @max-reflow/shooter-effects:size-icon group-data-compact/dock-shooter-effects:size-icon ${packClass("ShooterEffects", "frame")}`}>
+            <View class={`relative size-xl group-data-compact/dock-shooter-effects:size-icon-xxl ${packClass("ShooterEffects", "frame")}`}>
               <Show when={e().icon} fallback={
                 <View class={`absolute inset-xxs ${packClass("ShooterEffects", "ground")} flex-row items-center justify-center`}>
                   <Show when={e().glyph}>
@@ -58,7 +58,7 @@ export function ShooterEffects(props: ShooterEffectsProps) {
               </Show>
             </View>
             <Show when={e().label}>
-              <Text class={`max-w-icon-art ${packClass("ShooterEffects", "label")} whitespace-nowrap truncate ${packClass("Chip", "frame")}`}>
+              <Text class={`max-w-full ${packClass("ShooterEffects", "label")} whitespace-nowrap truncate ${packClass("Chip", "frame")}`}>
                 {e().label}
               </Text>
             </Show>

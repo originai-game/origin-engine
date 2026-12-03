@@ -36,18 +36,13 @@ export interface RpgLootProps {
 
 /**
  * What a chest, a body or a reward holds: a band with the source's name and
- * how many things it holds, one row per item (its icon in a socket and its
- * rarity on the row's edge, the name in that colour over what it is and,
- * when the game refuses it, why in words; the count on the name's line and
- * Take), and Close beside Take all. The game decides what can be taken; the
+ * how many things it holds; each item a plate that is itself the Take
+ * press (its icon on a rarity-framed tile with the stack count, the name in
+ * the rarity's colour over what it is or, when the game refuses it, why);
+ * and Close beside a gold Take all. The game decides what can be taken; the
  * panel reports take (an item's key), takeAll and close (Close, or Escape
  * and pad B anywhere in it). The rows scroll inside the height given.
- *
- * Dropped against the .svelte: the socket's rarity rim (the rarity tints
- * the socket's ground instead; a box shadow cannot follow the cut shape),
- * the art's drop-shadow filter, and the focused row's wash gradient and
- * inset rim (a flat wash and the leading edge stand in; a cut element
- * takes one bg colour and no box shadow).
+
  */
 export function RpgLoot(props: RpgLootProps) {
   const items = () => props.items ?? [];
@@ -58,7 +53,7 @@ export function RpgLoot(props: RpgLootProps) {
       class={`@container/loot-body relative @Layout.pane w-pane-md max-w-full max-h-full gap-3 ${packClass("RpgLoot", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title || t("rpg.loot.title")}
       busy={loading() || busy()}
-      onAction={{ back: (e) => props.onClose?.(e) }}
+      onAction={{ back: (e) => props.onClose?.(e), details: (e) => { if (props.canTakeAll && !loading() && !busy()) props.onTakeAll?.(e); } }}
     >
       <View class={`absolute start-lg end-3/10 top-0 h-line ${packClass("RpgLoot", "sheen")} pointer-events-none`} />
       <View class={`${packClass("RpgLoot", "header")} w-full py-1 px-4 gap-0.5`}>
@@ -91,26 +86,25 @@ export function RpgLoot(props: RpgLootProps) {
               const tier = () => rarityOf(item().rarity);
               return (
               <View
-                class={`group/row relative @Layout.grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 pe-2 ps-3 py-1 ${packClass("RpgLoot", "row")} ${packClass("Row", "frame")} ${packClass("List", "item")}`}
+                class={`group/row relative flex-row items-center gap-md pe-md ps-sm py-sm corner-cut ${packClass("RpgLoot", "row")} ${packClass("List", "item")}`}
+                role="button"
+                tabIndex={0}
+                label={t("rpg.loot.takeItem", { name: item().name })}
+                disabled={!item().available || loading() || busy()}
+                onPress={(e) => props.onTake?.(e, item().id)}
                 data-not-available={!item().available}
-                data-tier-uncommon={tier() === "uncommon"}
-                data-tier-rare={tier() === "rare"}
-                data-tier-epic={tier() === "epic"}
-                data-tier-legendary={tier() === "legendary"}
-                data-tier-mythic={tier() === "mythic"}
+                data-tier={tier()}
               >
-                {/* The rarity's leading edge, inside the frame, which is the row's edge. */}
-                <View class={`absolute start-0 inset-y-xs w-indicator hidden group-focus-within/row:block ${packClass("RpgLoot", "tier-rail")} group-data-tier-uncommon/row:block group-data-tier-rare/row:block group-data-tier-epic/row:block group-data-tier-legendary/row:block group-data-tier-mythic/row:block`} />
-                <View class={`relative flex-row items-center justify-center self-start size-icon-xxl ${packClass("RpgLoot", "icon-well")} @max-xs/loot-body:row-span-2 ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
+                <View class={`relative @Layout.content items-center justify-center size-slot @max-xs/loot-body:size-lg ${packClass("RpgLoot", "icon-well")} ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
                   <Icon class={`relative size-icon-xl ${packClass("RpgLoot", "icon")}`} name={item().icon} />
+                  <Show when={item().count > 1}>
+                    <Text class={`absolute bottom-xxs end-xs ${packClass("RpgLoot", "count")}`}>{formatNumber(item().count)}</Text>
+                  </Show>
                 </View>
                 <View class="@Layout.fill gap-0.5">
                   <View class="flex-row items-baseline gap-2 @Layout.text">
                     <Text class={`@Layout.fill ${packClass("RpgLoot", "name")} line-clamp-2 overflow-hidden`} label={item().name}>
                       {item().name}
-                    </Text>
-                    <Text class={`${packClass("RpgLoot", "count")} whitespace-nowrap`}>
-                      {t("rpg.loot.count", { count: formatNumber(item().count) })}
                     </Text>
                   </View>
                   <Show when={!item().available} fallback={
@@ -125,27 +119,19 @@ export function RpgLoot(props: RpgLootProps) {
                     </Badge>
                   </Show>
                 </View>
-                <Button
-                  size="sm"
-                  class={`@Layout.content @max-xs/loot-body:col-[2_/_4] @max-xs/loot-body:justify-self-end`}
-                  disabled={!item().available || loading() || busy()}
-                  label={t("rpg.loot.takeItem", { name: item().name })}
-                  onPress={(e) => props.onTake?.(e, item().id)}
-                >
-                  <Text>{t("rpg.loot.take")}</Text>
-                </Button>
+                <Text glyph="confirm" class={`hidden group-focus-visible/row:flex ${keyCap}`} />
               </View>
               );
             }}
           </For>
         </Scroll>
       </Show>
-      <View class=" flex-row items-center w-full mt-auto gap-2">
-        <Button class={`@Layout.action gap-1`} label={t("rpg.economy.close")} onPress={(e) => props.onClose?.(e)}>
+      <View class="flex-row items-center w-full mt-auto gap-2">
+        <Button size="lg" variant="ghost" class={`@Layout.action gap-1`} label={t("rpg.economy.close")} onPress={(e) => props.onClose?.(e)}>
           <Text glyph="back" class={keyCap} />
           <Text>{t("rpg.economy.close")}</Text>
         </Button>
-        <Button variant="primary" class={`@Layout.action.primary gap-1`} disabled={!items().length || !props.canTakeAll || loading() || busy()} onPress={(e) => props.onTakeAll?.(e)}>
+        <Button variant="primary" size="lg" action="details" class={`@Layout.action.primary gap-1`} disabled={!items().length || !props.canTakeAll || loading() || busy()} onPress={(e) => props.onTakeAll?.(e)}>
           <Text>{t("rpg.loot.all")}</Text>
         </Button>
       </View>
@@ -154,7 +140,7 @@ export function RpgLoot(props: RpgLootProps) {
 }
 
 export const fixtures: Record<string, Partial<RpgLootProps>> = {
-  default: {"title":"Abbey chest","items":[{"id":"ember","name":"Heart of the Ember","icon":"fire","count":1,"description":"Crafting reagent","available":true,"reason":"","rarity":"legendary"},{"id":"gold","name":"Gold","icon":"coin","count":120,"description":"Recovered from the chest.","available":true,"reason":"","rarity":"common"},{"id":"relic","name":"The Abbey Bell","icon":"gem","count":1,"description":"Unique relic","available":false,"reason":"Inventory full","rarity":"epic"}],"canTakeAll":true,"loading":false,"busy":false,"error":""},
+  default: {"title":"Abbey chest","items":[{"id":"ember","name":"Heart of the Ember","icon":"fire","count":1,"description":"Crafting reagent","available":true,"reason":"","rarity":"legendary"},{"id":"gold","name":"Gold","icon":"coin","count":120,"description":"Recovered from the chest.","available":true,"reason":"","rarity":"common"},{"id":"blade","name":"Dusk-Iron Blade","icon":"sword","count":1,"description":"One-handed sword · 48 damage","available":true,"reason":"","rarity":"rare"},{"id":"draught","name":"Healing draught","icon":"potion","count":3,"description":"Restores 120 health","available":true,"reason":"","rarity":"uncommon"},{"id":"relic","name":"The Abbey Bell","icon":"gem","count":1,"description":"Unique relic","available":false,"reason":"Inventory full","rarity":"epic"}],"canTakeAll":true,"loading":false,"busy":false,"error":""},
   empty: {},
   loading: {"loading":true},
   busy: {"busy":true,"items":[{"id":"gold","name":"Gold","icon":"coin","count":120,"description":"Collecting…","available":true,"reason":"","rarity":"common"}],"canTakeAll":true},
@@ -162,4 +148,4 @@ export const fixtures: Record<string, Partial<RpgLootProps>> = {
 };
 
 /** The input actions it answers, with the label a hint shows for each. */
-export const actions = {"back":"Close"} as const;
+export const actions = {"confirm":"Take","details":"Take all","back":"Close"} as const;

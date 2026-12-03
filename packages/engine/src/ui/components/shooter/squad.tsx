@@ -46,7 +46,7 @@ export interface ShooterSquadProps {
 export function ShooterSquad(props: ShooterSquadProps) {
   const dock = useDockedHudSlot();
   return (
-    <View class={`@Layout.content group/dock-shooter-squad @container/shooter-squad flex-col gap-y-1.5 w-6xl max-w-full data-compact:flex-row data-compact:w-full data-compact:gap-x-2 ${packClass("ShooterSquad", "root")} ${props.class ?? ""}`} role="group" label={t("shooter.squad.name")} data-compact={dock?.().compact}>
+    <View class={`@Layout.content group/dock-shooter-squad @container/shooter-squad flex-col gap-y-2 w-pane-xs max-w-full data-compact:flex-row data-compact:w-full data-compact:gap-x-2 ${packClass("ShooterSquad", "root")} ${props.class ?? ""}`} role="group" label={t("shooter.squad.name")} data-compact={dock?.().compact}>
       <For each={props.members ?? []} key={(m) => m.id}>
         {(m) => {
           const down = () => m().state == "down" || m().state == "out";
@@ -62,7 +62,7 @@ export function ShooterSquad(props: ShooterSquadProps) {
               data-down={down()}
             >
               <HudPlate variant="emblem" compact accent={m().state == "reviving" || down() ? "start" : "none"} tone={down() ? "danger" : "ally"} class="w-full items-center">
-                <View class={`@Layout.content relative size-control @max-reflow/shooter-squad:size-sm group-data-compact/dock-shooter-squad:size-sm ${packClass("ShooterSquad", "portrait")}`}>
+                <View class={`@Layout.content relative size-xl group-data-compact/dock-shooter-squad:size-control-sm ${packClass("ShooterSquad", "portrait")}`}>
                   <View class={`absolute inset-xxs ${packClass("ShooterSquad", "portrait-ground")} overflow-hidden`}>
                     <Show when={(m().portrait ?? 0) > 0} fallback={
                       <View class="size-full flex-row items-center justify-center">
@@ -86,7 +86,7 @@ export function ShooterSquad(props: ShooterSquadProps) {
                     </Show>
                   </View>
                   <Show when={(m().shieldMax ?? 0) > 0}>
-                    <View class={`relative w-full h-meter-thin overflow-hidden ${packClass("ShooterSquad", "shield-track")}`}>
+                    <View class={`relative w-full h-meter overflow-hidden ${packClass("ShooterSquad", "shield-track")}`}>
                       <View class={`absolute start-0 top-0 h-full ${packClass("ShooterSquad", "shield-fill")} ${packClass("Bar", "fill")}`} style={{ width: `${shieldShare() * 100}%` }}>
                         <View class={`absolute start-0 end-0 top-0 h-21/50 ${packClass("ShooterSquad", "sheen")}`} />
                       </View>
@@ -98,7 +98,7 @@ export function ShooterSquad(props: ShooterSquadProps) {
                     </View>
                   </Show>
                   <View
-                    class={`relative w-full h-meter @max-reflow/shooter-squad:h-meter-thin group-data-compact/dock-shooter-squad:h-meter-thin overflow-hidden ${packClass("ShooterSquad", "health-track")}`}
+                    class={`relative w-full h-meter-lg group-data-compact/dock-shooter-squad:h-meter overflow-hidden ${packClass("ShooterSquad", "health-track")}`}
                     role="meter"
                     label={t("shooter.vitals.health")}
                     valueMin={0}

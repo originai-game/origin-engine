@@ -54,12 +54,12 @@ export function RpgTurnOrder(props: RpgTurnOrderProps) {
           <View class={`w-md h-line ${packClass("RpgTurnOrder", "rule")}`} />
           <View class="size-dot rotate-45 bg-gold shadow-glow-sm" />
         </View>
-        <View class="flex-row items-center justify-center gap-1.5 py-0.5 px-1" role="list">
+        <View class="flex-row items-center justify-center gap-2 py-0.5 px-1" role="list">
           <For each={props.turns ?? []} key={(u) => u.id}>
             {(u) => (
               <View class="flex-row items-center gap-1.5">
                 <View
-                  class={`group/turn flex-col items-center gap-0.5 @Layout.content ${packClass("RpgTurnOrder", "turn")}`}
+                  class={`group/turn flex-col items-center gap-1 @Layout.content ${packClass("RpgTurnOrder", "turn")}`}
                   role="listitem"
                   label={u().name}
                   data-acting={u().acting}
@@ -68,13 +68,13 @@ export function RpgTurnOrder(props: RpgTurnOrderProps) {
                   current={u().acting}
                 >
                   <View
-                    class={`relative overflow-hidden flex items-center justify-center p-0.5 ${u().acting ? "size-portrait border-regular border-gold-hi shadow-glow-sm" : "size-lg border-hairline"} ${u().side === "enemy" ? "border-foe bg-danger-surface" : u().side === "ally" ? "border-ally bg-accent-surface" : "border-border-strong bg-stage-surface"} ${u().down ? "opacity-dim" : ""} ${packClass("RpgTurnOrder", "portrait-frame")}`}
+                    class={`relative overflow-hidden flex items-center justify-center p-0.5 ${u().acting ? "size-xxl border-thick border-gold-hi shadow-glow" : "size-xl border-regular"} ${u().side === "enemy" ? "border-foe bg-danger-surface" : u().side === "ally" ? "border-ally bg-accent-surface" : "border-border-strong bg-stage-surface"} ${u().down ? "opacity-dim" : ""} ${packClass("RpgTurnOrder", "portrait-frame")}`}
                   >
                     <Show
                       when={u().portrait !== 0}
                       fallback={
                         <View class={`size-full rounded-full flex items-center justify-center ${u().acting ? "bg-transparent text-accent-fg" : u().side === "enemy" ? "bg-surface text-foe-ink" : u().side === "ally" ? "bg-surface text-ally-ink" : "bg-surface text-fg"}`}>
-                          <Icon class="size-icon-lg" name={fallbackIcon(u().side, u().icon)} />
+                          <Icon class={u().acting ? "size-icon-display" : "size-icon-xl"} name={fallbackIcon(u().side, u().icon)} />
                         </View>
                       }
                     >
@@ -82,7 +82,7 @@ export function RpgTurnOrder(props: RpgTurnOrderProps) {
                     </Show>
                   </View>
                   <Show when={u().av !== undefined}>
-                    <Text class={`text-2xs font-bold tabular-nums leading-flat px-1.5 py-0.5 rounded-control bg-stage/90 text-shadow-lift ${u().acting ? "text-fx-gold" : "text-stage-fg"}`}>
+                    <Text class={`text-sm font-bold tabular-nums leading-flat px-2 py-0.5 rounded-control bg-stage/90 text-shadow-lift ${u().acting ? "text-fx-gold" : "text-stage-fg"}`}>
                       {t("rpg.turns.av", { av: formatNumber(u().av ?? 0) })}
                     </Text>
                   </Show>
@@ -90,7 +90,7 @@ export function RpgTurnOrder(props: RpgTurnOrderProps) {
                 <Show when={u().roundDividerAfter}>
                   <View class="flex-col items-center justify-center gap-0.5 px-1 pointer-events-none" role="separator">
                     <View class="w-line h-sm bg-gold-border" />
-                    <Text class="px-1.5 py-0.5 rounded-capsule bg-stage/85 text-2xs font-bold uppercase tracking-label text-fx-gold text-shadow-lift whitespace-nowrap">
+                    <Text class="px-2 py-0.5 rounded-capsule bg-stage/85 text-xs font-bold uppercase text-fx-gold text-shadow-lift whitespace-nowrap">
                       {t("rpg.turns.nextRound")}
                     </Text>
                     <View class="w-line h-sm bg-gold-border" />
@@ -108,7 +108,7 @@ export function RpgTurnOrder(props: RpgTurnOrderProps) {
       </View>
       <View class="flex-row items-center w-full max-w-pane-sm gap-2">
         <View class={`@Layout.viewport h-line ${packClass("RpgTurnOrder", "rule")}`} role="separator" />
-        <HudCounter class={`px-2 py-0.5 rounded-capsule bg-stage/85 text-xs font-bold uppercase tracking-label text-shadow-lift ${packClass("RpgTurnOrder", "round")} text-stage-fg`}>
+        <HudCounter class={`px-3 py-0.5 rounded-capsule bg-stage/85 font-display text-xl font-bold uppercase text-shadow-lift ${packClass("RpgTurnOrder", "round")} text-stage-fg`}>
           {t("rpg.turns.round", { round: props.round })}
         </HudCounter>
         <View class={`@Layout.viewport h-line ${packClass("RpgTurnOrder", "rule-end")}`} role="separator" />

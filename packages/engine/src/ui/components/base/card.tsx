@@ -1,72 +1,87 @@
 import type { Texture } from "@origingame/engine";
-import { Image, Show, Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
-import { Badge, type BadgeTone } from "../../controls/badge";
+import { Icon, Image, Show, Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
 
 export interface CardProps {
   class?: string | undefined;
-  /** Its heading. */
+  /** Its heading, set over the foot of its art. */
   title: string;
   /** A line or two under the heading; empty: none. */
   body?: string | undefined;
-  /** A picture the game registered across its top; 0: none. */
+  /** A picture the game registered, filling the art window; 0: the icon. */
   image?: Texture | 0 | undefined;
-  /** A badge at its top end (New, -20%); empty: none. */
+  /** An atlas icon in the art window when there is no picture; empty: none. */
+  icon?: string | undefined;
+  /** common, uncommon, rare, epic, legendary or mythic: its frame and the glow under its art; empty is plain. */
+  rarity?: string | undefined;
+  /** A tag on a corner banner (New, -20%); empty: none. */
   badge?: string | undefined;
-  /** Optional semantic tone for the badge. */
-  badgeTone?: BadgeTone | undefined;
-  /** Content the caller supplies (was the actions snippet). */
+  /** Content the caller supplies under the body (buttons). */
   actions?: (() => JSX.Element) | undefined;
-  /** The open event; when omitted, the card renders non-interactively instead of wrapping in a `<Button>`. */
+  /** The open event; when omitted, the card is not a button. */
   onOpen?: ((e: UiEvent, key?: string) => void) | undefined;
 }
 
+const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);
+
 /**
- * A card dressed via `Panel.frame.flush` and `<Badge>`: only wraps its body
- * in a `<Button>` when `onOpen` is provided, and uses `<Show>` for conditional
- * media, badge, body, and actions.
+ * A game card: a tall art window (the picture or a large icon over the
+ * rarity's glow), its title in the display face over a shade at the art's
+ * foot, a corner banner, a body line and optional actions. It is one
+ * button when `onOpen` is given.
  */
 export function Card(props: CardProps) {
-  const bodyContent = () => (
-    <View class="w-full gap-2">
-      <Show when={(props.image ?? 0) !== 0}>
-        <Image class={`w-full aspect-16/9 ${packClass("Card", "image")} object-cover`} src={props.image} />
-      </Show>
-      <View class="flex-row flex-wrap items-start justify-between gap-y-1 gap-x-2">
-        <Text class={`${packClass("Card", "title")} @Layout.viewport min-w-0 w-action text-start whitespace-normal`}>
-          {props.title}
-        </Text>
-        <Show when={(props.badge ?? "") !== ""}>
-          <Badge tone={props.badgeTone ?? "accent"} variant="soft">{props.badge}</Badge>
+  const tier = () => (props.rarity && RARITIES.has(props.rarity) ? props.rarity : undefined);
+  const face = () => (
+    <View class="w-full gap-0 normal-case tracking-normal">
+      <View class={`relative w-full aspect-square items-center justify-center overflow-hidden ${packClass("Card", "image")}`}>
+        <View class={`absolute inset-0 ${packClass("Card", "glow", tier())}`} />
+        <Show
+          when={(props.image ?? 0) !== 0}
+          fallback={
+            <Show when={props.icon}>
+              <View class="absolute inset-x-0 top-0 h-2/3 items-center justify-center">
+                <Icon class={`size-xxl ${packClass("Card", "icon")}`} name={props.icon ?? ""} />
+              </View>
+            </Show>
+          }
+        >
+          <Image class="absolute inset-0 size-full object-cover" src={props.image} />
+        </Show>
+        <View class={`absolute inset-x-0 bottom-0 h-1/2 ${packClass("Card", "shade")}`} />
+        <Text class={`absolute inset-x-0 bottom-0 px-md pb-sm text-start line-clamp-2 ${packClass("Card", "title")}`}>{props.title}</Text>
+        <Show when={props.badge}>
+          <View class={`absolute top-sm end-0 ps-md pe-sm py-xxs ${packClass("Card", "badge")}`}>
+            <Text class="whitespace-nowrap">{props.badge}</Text>
+          </View>
         </Show>
       </View>
-      <Show when={(props.body ?? "") !== ""}>
-        <Text class={`${packClass("Card", "body")} text-start whitespace-normal`}>
-          {props.body}
-        </Text>
+      <Show when={props.body}>
+        <Text class={`px-md pt-sm pb-md text-start ${packClass("Card", "body")}`}>{props.body}</Text>
       </Show>
     </View>
   );
 
   return (
-    <View class={`@container/card w-tile max-w-full gap-sm overflow-hidden ${packClass("Card", "root")} ${packClass("Panel", "frame", "flush")} ${props.class ?? ""}`}>
-      <Show
-        when={props.onOpen !== undefined}
-        fallback={<View class="w-full p-3">{bodyContent()}</View>}
-      >
-        <Button variant="ghost" class={`w-full text-start p-3 ${packClass("Card", "button")}`} onPress={(e) => props.onOpen?.(e)} label={props.title}>
-          {bodyContent()}
+    <View class={`@container/card w-tile max-w-full overflow-hidden ${packClass("Card", "root")} ${packClass("Panel", "frame", "flush")} ${tier() ? packClass("Card", "rarity", tier()) : ""} ${props.class ?? ""}`} data-rarity={tier()}>
+      <Show when={props.onOpen !== undefined} fallback={face()}>
+        <Button variant="ghost" class={`w-full p-0 text-start ${packClass("Card", "button")}`} onPress={(e) => props.onOpen?.(e)} label={props.title}>
+          {face()}
         </Button>
       </Show>
       <Show when={props.actions !== undefined}>
-        <View class="flex-row flex-wrap items-center justify-end gap-2 px-3 pb-3">{props.actions?.()}</View>
+        <View class="flex-row flex-wrap items-center justify-end gap-sm px-md pb-md">{props.actions?.()}</View>
       </Show>
     </View>
   );
 }
 
+const open = () => {};
+
 export const fixtures: Record<string, Partial<CardProps>> = {
-  default: { title: "Ember Blade", body: "Burns on hit. Two-handed.", image: 0, badge: "New" },
+  default: { title: "Ember Blade", body: "Burns on hit. Two-handed.", icon: "sword", rarity: "legendary", badge: "New", onOpen: open },
+  rare: { title: "Moonlit Band", body: "+4 Intellect while the moon is up.", icon: "gem", rarity: "rare" },
+  plain: { title: "Healing draught", body: "Restores 40 health over 4 seconds.", icon: "potion" },
 };
 
 /** The input actions it answers, with the label a hint shows for each. */

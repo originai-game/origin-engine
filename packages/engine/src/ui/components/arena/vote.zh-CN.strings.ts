@@ -8,8 +8,8 @@ export default file.strings({
     "vote.loading": "正在加载地图…",
     "vote.options": "地图",
     "vote.selected": "你的投票",
-    "vote.tally": "票数：{count}",
     "vote.title": "地图投票",
+    "vote.votes": "{count, number} 票",
     "vote.winner": "胜出"
   },
   "fonts": [],

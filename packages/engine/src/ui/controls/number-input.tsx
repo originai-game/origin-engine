@@ -176,7 +176,7 @@ export function NumberInput(props: NumberInputProps): UiChild {
             <Button
               size="sm"
               variant="ghost-muted"
-              class="grow px-sm text-xs"
+              class="grow px-sm text-sm"
               disabled={inst.state().disabled || inst.state().value <= inst.api.lo()}
               onPress={(e) => inst.api.set(inst.api.lo(), { reason: "quick", event: e })}
             >
@@ -187,7 +187,7 @@ export function NumberInput(props: NumberInputProps): UiChild {
             <Button
               size="sm"
               variant="ghost-muted"
-              class="grow px-sm text-xs"
+              class="grow px-sm text-sm"
               disabled={inst.state().disabled || inst.state().value === halfValue()}
               onPress={(e) => inst.api.set(halfValue(), { reason: "quick", event: e })}
             >
@@ -198,7 +198,7 @@ export function NumberInput(props: NumberInputProps): UiChild {
             <Button
               size="sm"
               variant="ghost-muted"
-              class="grow px-sm text-xs"
+              class="grow px-sm text-sm"
               disabled={inst.state().disabled || inst.state().value >= inst.api.hi()}
               onPress={(e) => inst.api.set(inst.api.hi(), { reason: "quick", event: e })}
             >

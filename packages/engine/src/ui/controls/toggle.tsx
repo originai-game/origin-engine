@@ -60,7 +60,7 @@ export const TogglePrimitive = definePrimitive({
       pack: "item",
       role: "button",
       focus: "self",
-      class: "@Layout.pane min-w-0 py-xs focus-visible:@Focus.ring min-h-control transition duration-instant active:scale-press",
+      class: "@Layout.pane min-w-0 py-xs focus-visible:@Focus.ring min-h-control",
       attrs: () => ({ haptic: "tick" }),
       use: (api) => [api.control],
     }),
@@ -79,9 +79,9 @@ export interface ToggleProps extends ToggleOptions, Omit<HostProps, keyof Toggle
 }
 
 /**
- * A button that is on or off (NSH base's `Toggle`), alone or in a
- * `ToggleGroup`: the `TogglePrimitive` dressed by the pack
- * (`@Toggle.item`, `aria-pressed:` while on).
+ * A button that is on or off, alone or in a `ToggleGroup`: a steel plate
+ * that lights gold while on (`Toggle.item`, `aria-pressed:`), and sinks
+ * when pressed.
  */
 export function Toggle(props: ToggleProps): UiChild {
   return <TogglePrimitive.Root {...props} />;
@@ -93,12 +93,14 @@ const change = () => {};
 export const ground = "panel";
 
 export const fixtures: Record<string, Partial<ToggleGroupProps>> = {
-  segmented: {
-    label: "Range",
+  filters: {
+    label: "Show on map",
     children: () => [
-      <Toggle class="@Layout.action.intrinsic" pressed onPressedChange={change}><Text>Day</Text></Toggle>,
-      <Toggle class="@Layout.action.intrinsic" onPressedChange={change}><Text>Week</Text></Toggle>,
-      <Toggle class="@Layout.action.intrinsic" onPressedChange={change}><Text>All time</Text></Toggle>,
+      <Toggle class="@Layout.action.intrinsic" pressed onPressedChange={change}><Text>Quests</Text></Toggle>,
+      <Toggle class="@Layout.action.intrinsic" pressed onPressedChange={change}><Text>Shops</Text></Toggle>,
+      <Toggle class="@Layout.action.intrinsic" onPressedChange={change}><Text>Loot</Text></Toggle>,
+      <Toggle class="@Layout.action.intrinsic" disabled onPressedChange={change}><Text>Boss</Text></Toggle>,
     ],
   },
+  single: { label: "Auto-battle", children: () => <Toggle class="@Layout.action.intrinsic" pressed onPressedChange={change}><Text>Auto x2</Text></Toggle> },
 };

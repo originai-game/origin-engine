@@ -43,7 +43,7 @@ export function ShooterPickups(props: ShooterPickupsProps) {
       <For each={props.items ?? []} key={(p) => p.id}>
         {(p, i) => (
           <View
-            class={`group/pickup relative flex-row items-center @Layout.text max-w-full @max-reflow/shooter-pickups:data-later:hidden group-data-compact/dock-shooter-pickups:data-later:hidden ${packClass("ShooterPickups", "item")}`}
+            class={`group/pickup relative flex-row items-center @Layout.text max-w-full group-data-compact/dock-shooter-pickups:data-later:hidden ${packClass("ShooterPickups", "item")}`}
             label={t("shooter.pickups.row", { name: p().name, quantity: p().quantity ?? 0 })}
             data-rarity-rare={p().rarity === "rare"}
             data-rarity-epic={p().rarity === "epic"}
@@ -51,7 +51,7 @@ export function ShooterPickups(props: ShooterPickupsProps) {
             data-later={i() >= 1}
           >
             <HudPlate variant="ribbon" compact class="gap-x-2 pe-0 overflow-hidden">
-            <View class={`@Layout.content my-0.5 size-icon @max-reflow/shooter-pickups:size-icon-sm group-data-compact/dock-shooter-pickups:size-icon-sm ${packClass("ShooterPickups", "icon-frame")} overflow-hidden`}>
+            <View class={`@Layout.content my-0.5 size-icon-xl group-data-compact/dock-shooter-pickups:size-icon ${packClass("ShooterPickups", "icon-frame")} overflow-hidden`}>
               <Show when={p().icon} fallback={
                 <Show when={p().glyph}>
                   <Icon class={`size-full ${packClass("ShooterPickups", "icon")}`} name={p().glyph} />

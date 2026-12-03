@@ -153,7 +153,7 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
                   </View>
                   <View class="gap-xs @Layout.viewport">
                     <View class="flex-row flex-wrap items-center gap-xs">
-                      <Text class="text-xs font-bold tracking-kicker uppercase text-hud-accent-ink">
+                      <Text class="text-sm font-bold text-hud-accent-ink">
                         {t("screen.main-menu.newsEyebrow")}
                       </Text>
                       <Show when={props.newsBadge}>

@@ -1,5 +1,4 @@
 import { Icon, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
-import { Badge } from "../../controls/badge";
 import { Button } from "../../controls/button";
 import "./states.en.strings.ts";
 
@@ -26,52 +25,47 @@ export interface ErrorStateProps {
 }
 
 /**
- * Error recess dressed via `EmptyState.frame` with a single native busy spinner
- * on the retry `<Button>` (no duplicate spinner).
+ * A failure the player can act on: a crimson warning medallion that
+ * shakes in over a red glow, the heading in the display face, the game's
+ * advice and support code, then a gold Try again (busy while it runs)
+ * beside a steel secondary action.
  */
 export function ErrorState(props: ErrorStateProps) {
   return (
     <View
-      class={`@Layout.content ${packClass("ErrorState", "root")} items-center text-center p-6 gap-4 ${packClass("EmptyState", "frame")} ${props.class ?? ""}`}
+      class={`@Layout.content items-center text-center p-xl gap-lg ${packClass("EmptyState", "frame")} ${packClass("ErrorState", "root")} ${props.class ?? ""}`}
       role="alert"
       sound="error"
       busy={props.busy ?? false}
       label={props.title || t("base.error.title")}
     >
-      <View class={`${packClass("ErrorState", "icon-well")} justify-center items-center gap-4 size-xl`}>
-        <Icon class={`${packClass("ErrorState", "icon")} size-icon-xl`} name="close" />
+      <View class="relative items-center justify-center size-3xl">
+        <View class={`absolute inset-0 ${packClass("ErrorState", "glow")}`} />
+        <View class={`items-center justify-center size-xxl ${packClass("ErrorState", "icon-well")}`} cue="shake">
+          <Icon class={`size-icon-display ${packClass("ErrorState", "icon")}`} name="alert" />
+        </View>
       </View>
-      <View class="items-center max-w-md gap-1">
-        <Text class={packClass("ErrorState", "title")}>
-          {props.title || t("base.error.title")}
-        </Text>
+      <View class="items-center max-w-pane-sm gap-xs">
+        <Text class={packClass("ErrorState", "title")}>{props.title || t("base.error.title")}</Text>
         <Show when={props.body}>
-          <Text class={`${packClass("ErrorState", "body")} text-center`}>{props.body}</Text>
+          <Text class={`text-center ${packClass("ErrorState", "body")}`}>{props.body}</Text>
         </Show>
         <Show when={props.code}>
-          <Badge tone="neutral" variant="soft" class="mt-1">
-            <Text class={packClass("ErrorState", "code")}>{props.code}</Text>
-          </Badge>
+          <View class={`mt-xs px-sm py-xxs ${packClass("ErrorState", "code")}`}>
+            <Text class="tabular-nums">{props.code}</Text>
+          </View>
         </Show>
       </View>
       <Show when={(props.canRetry ?? true) || props.dismissLabel}>
-        <View class="flex-row flex-wrap items-center justify-center gap-3">
-          <Show when={props.canRetry ?? true}>
-            <Button
-              variant="primary"
-              class="max-w-full"
-              disabled={props.busy ?? false}
-              busy={props.busy ?? false}
-              onPress={(e) => props.onRetry?.(e)}
-            >
-              <Text class="whitespace-normal">
-                {(props.busy ?? false) ? t("base.error.busy") : props.retryLabel || t("base.error.retry")}
-              </Text>
+        <View class="flex-row flex-wrap items-center justify-center gap-md">
+          <Show when={props.dismissLabel}>
+            <Button size="lg" class="max-w-full" disabled={props.busy ?? false} onPress={(e) => props.onDismiss?.(e)}>
+              <Text class="whitespace-normal">{props.dismissLabel}</Text>
             </Button>
           </Show>
-          <Show when={props.dismissLabel}>
-            <Button class="max-w-full" disabled={props.busy ?? false} onPress={(e) => props.onDismiss?.(e)}>
-              <Text class="whitespace-normal">{props.dismissLabel}</Text>
+          <Show when={props.canRetry ?? true}>
+            <Button variant="primary" size="lg" class="max-w-full min-w-action" disabled={props.busy ?? false} busy={props.busy ?? false} onPress={(e) => props.onRetry?.(e)}>
+              <Text class="whitespace-normal">{(props.busy ?? false) ? t("base.error.busy") : props.retryLabel || t("base.error.retry")}</Text>
             </Button>
           </Show>
         </View>

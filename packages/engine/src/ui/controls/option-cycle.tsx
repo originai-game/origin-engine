@@ -4,6 +4,8 @@ import "./option-cycle.en.strings.ts";
 export interface OptionCycleOption {
   value: string;
   label: string;
+  /** What this option does, on a line under the value while it is chosen (Shadows at full range, 30 fps cap). */
+  detail?: string | undefined;
 }
 
 export interface OptionCycleOptions {
@@ -17,15 +19,15 @@ export interface OptionCycleOptions {
 }
 
 /** Up to this many options show a pip each under the value. */
-const MAX_PIPS = 8;
+const MAX_PIPS = 12;
 
 /**
  * The option cycle's primitive: `Frame` (role spinbutton, one Tab stop:
  * Left and Right, the d-pad's too, step back and forward, wrapping; a
  * press or `confirm` steps forward), `Arrow` (keyed `previous` / `next`:
  * pointer targets, not stops), `Value` (the chosen option's words) and,
- * for up to eight options, `Pips` with a `Pip` per option (`on` the
- * chosen one).
+ * for up to twelve options, `Pips` with a `Pip` per option (`on` the
+ * chosen one). `Detail` is the chosen option's line, when it has one.
  */
 export const OptionCyclePrimitive = definePrimitive({
   name: "OptionCycle",
@@ -58,7 +60,7 @@ export const OptionCyclePrimitive = definePrimitive({
       role: "spinbutton",
       focus: "self",
       keys: ["ArrowLeft", "ArrowRight"],
-      class: "@Layout.text group/cycle flex-row items-center min-w-3xl max-w-full focus-visible:@Focus.ring",
+      class: "@Layout.text group/cycle flex-row items-center min-w-6xl max-w-full focus-visible:@Focus.ring",
       attrs: (s, p) => ({
         disabled: s.disabled,
         valueNow: p.api.index(),
@@ -95,6 +97,7 @@ export const OptionCyclePrimitive = definePrimitive({
       },
     }),
     value: slot({ class: "@Layout.text max-w-full items-center" }),
+    detail: slot({ render: "text", class: "@Layout.text max-w-full", present: (_s, p) => (p.api.chosen()?.detail ?? "") !== "" }),
     pips: slot({ present: (_s, p) => p.api.pips().length > 0 }),
     pip: slot<{ value: string }>({
       variant: (_s, p) => (Number(p.key) === p.api.index() ? "on" : undefined),
@@ -114,11 +117,14 @@ export interface OptionCycleProps extends OptionCycleOptions {
 }
 
 /**
- * A console game's value picker, `‹ High ›` (the `OptionCyclePrimitive`):
- * the chosen option between two arrows, stepped by the arrows, Left and
- * Right (the d-pad's too) and `confirm`, wrapping at the ends, with a pip
- * per option under it when there are at most eight. The pack dresses it
- * (`OptionCycle.frame`, `.arrow`, `.value`, `.pips`, `.pip`, `.pip.on`).
+ * A console game's value picker and the built-in default for a setting
+ * with a few named values, `‹ HIGH ›` (the `OptionCyclePrimitive`): the
+ * chosen option in big display words between two arrow plates, stepped
+ * by the arrows, Left and Right (the d-pad's too) and `confirm`, wrapping
+ * at the ends; a bar pip per option under it (twelve or fewer) and the
+ * chosen option's `detail`. The value pops as it changes. The pack
+ * dresses it (`OptionCycle.frame`, `.arrow`, `.value`, `.detail`, `.pips`,
+ * `.pip`, `.pip.on`).
  */
 export function OptionCycle(props: OptionCycleProps): UiChild {
   const inst = OptionCyclePrimitive.use(() => props);
@@ -127,14 +133,17 @@ export function OptionCycle(props: OptionCycleProps): UiChild {
     label: props.label,
     class: props.class,
     children: [
-      inst.part("arrow", { value: "previous", children: <Icon class="size-icon-sm rtl:-scale-x-100" name="chevronLeft" /> }),
-      <View class="@Layout.fill flex-col items-center gap-y-0.5 min-w-0">
-        {inst.part("value", { children: <Text class="truncate">{inst.api.chosen()?.label ?? ""}</Text> })}
+      inst.part("arrow", { value: "previous", children: <Icon class="size-icon-lg rtl:-scale-x-100" name="chevronLeft" /> }),
+      <View class="@Layout.fill flex-col items-center gap-y-1 min-w-0 py-1">
+        {inst.part("value", {
+          children: <Text class="truncate" cue="pop" cueKey={inst.api.chosen()?.value ?? ""}>{inst.api.chosen()?.label ?? ""}</Text>,
+        })}
+        {inst.part("detail", { children: inst.api.chosen()?.detail ?? "" })}
         {inst.part("pips", {
           children: <For each={inst.api.pips()}>{(i) => inst.part("pip", { value: String(i()) })}</For>,
         })}
       </View>,
-      inst.part("arrow", { value: "next", children: <Icon class="size-icon-sm rtl:-scale-x-100" name="chevronRight" /> }),
+      inst.part("arrow", { value: "next", children: <Icon class="size-icon-lg rtl:-scale-x-100" name="chevronRight" /> }),
     ],
   });
 }
@@ -142,18 +151,30 @@ export function OptionCycle(props: OptionCycleProps): UiChild {
 const change = () => {};
 
 const QUALITY = [
-  { value: "low", label: "Low" },
-  { value: "medium", label: "Medium" },
-  { value: "high", label: "High" },
-  { value: "ultra", label: "Ultra" },
+  { value: "low", label: "Low", detail: "Best for handhelds and older laptops" },
+  { value: "medium", label: "Medium", detail: "Balanced: 60 fps on most cards" },
+  { value: "high", label: "High", detail: "Soft shadows and full draw distance" },
+  { value: "ultra", label: "Ultra", detail: "Ray-traced reflections; needs a strong GPU" },
 ];
 
 /** The gallery mounts it inside a panel, where a game puts it. */
 export const ground = "panel";
 
 export const fixtures: Record<string, Partial<OptionCycleProps>> = {
-  default: { label: "Quality", options: QUALITY, value: "high", onValueChange: change, class: "w-pane-xs" },
-  disabled: { label: "Quality", options: QUALITY, value: "medium", disabled: true, onValueChange: change, class: "w-pane-xs" },
+  default: { label: "Graphics quality", options: QUALITY, value: "high", onValueChange: change, class: "w-pane-sm" },
+  difficulty: {
+    label: "Difficulty",
+    options: [
+      { value: "story", label: "Story" },
+      { value: "normal", label: "Normal" },
+      { value: "veteran", label: "Veteran" },
+      { value: "nightmare", label: "Nightmare" },
+    ],
+    value: "veteran",
+    onValueChange: change,
+    class: "w-pane-sm",
+  },
+  disabled: { label: "Graphics quality", options: QUALITY, value: "medium", disabled: true, onValueChange: change, class: "w-pane-sm" },
   "long label": {
     label: "Language",
     options: [
@@ -166,9 +187,13 @@ export const fixtures: Record<string, Partial<OptionCycleProps>> = {
       { value: "fr", label: "Français (Canada)" },
       { value: "es", label: "Español (Latinoamérica)" },
       { value: "it", label: "Italiano" },
+      { value: "pl", label: "Polski" },
+      { value: "ru", label: "Русский" },
+      { value: "tr", label: "Türkçe" },
+      { value: "ar", label: "العربية" },
     ],
     value: "pt",
     onValueChange: change,
-    class: "w-pane-xs",
+    class: "w-pane-sm",
   },
 };

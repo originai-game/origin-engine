@@ -61,7 +61,7 @@ export function RpgParty(props: RpgPartyProps) {
           </View>
         }
       >
-        <View class="flex-col gap-y-1.5 w-full max-w-pane-xs" role="listbox" label={t("rpg.party.name")}>
+        <View class={`flex-col gap-y-2 w-full max-w-pane-sm ${packClass("List", "cascade")}`} role="listbox" label={t("rpg.party.name")}>
           <For each={props.members ?? []} key={(m) => m.id}>
             {(m) => {
               const selected = () => m().id === props.selected;
@@ -69,7 +69,7 @@ export function RpgParty(props: RpgPartyProps) {
               const ultReady = () => !m().down && ultCharge() >= 1;
               return (
                 <View
-                  class={`group/member relative flex-row items-center gap-x-2.5 w-full py-1.5 px-2 rounded-card bg-gradient-to-r from-surface via-surface/95 to-surface/90 border-hairline ${selected() ? "border-accent shadow-glow-sm" : "border-rim"} ${m().down ? "opacity-soft" : ""} focus-visible:@Focus.ring ${packClass("RpgParty", "member")}`}
+                  class={`group/member relative flex-row items-center gap-x-2.5 w-full py-1.5 px-2 rounded-card corner-cut bg-gradient-to-r from-surface via-surface/95 to-surface/90 surface-bevel border-hairline ${selected() ? "border-accent shadow-glow-sm" : "border-rim"} ${m().down ? "opacity-soft" : ""} focus-visible:@Focus.ring ${packClass("RpgParty", "member")} ${packClass("List", "item")}`}
                   role="option"
                   tabIndex={0}
                   label={m().name}
@@ -83,12 +83,12 @@ export function RpgParty(props: RpgPartyProps) {
                     <View class="absolute start-0 inset-y-xs w-indicator bg-accent rounded-capsule pointer-events-none" />
                   </Show>
                   {/* Portrait bust with corner level seal */}
-                  <View class={`relative @Layout.content size-portrait group-data-dense/party:size-lg rounded-control overflow-hidden flex items-center justify-center border-hairline ${m().down ? "border-danger-border bg-danger-surface opacity-muted" : selected() ? "border-accent-border bg-accent-surface" : "border-rim-strong bg-stage-surface"} ${packClass("RpgParty", "portrait")}`}>
+                  <View class={`relative @Layout.content size-xl group-data-dense/party:size-portrait rounded-control overflow-hidden flex items-center justify-center border-hairline ${m().down ? "border-danger-border bg-danger-surface opacity-muted" : selected() ? "border-accent-border bg-accent-surface" : "border-rim-strong bg-stage-surface"} ${packClass("RpgParty", "portrait")}`}>
                     <Show
                       when={m().portrait !== 0}
                       fallback={
                         <View class={`size-full items-center justify-center ${packClass("RpgParty", "portrait-glow")}`}>
-                          <Icon class={`size-icon-lg ${packClass("RpgParty", "portrait-icon")}`} name={m().down ? "skull" : (m().icon || "person")} />
+                          <Icon class={`size-icon-xl ${packClass("RpgParty", "portrait-icon")}`} name={m().down ? "skull" : (m().icon || "person")} />
                         </View>
                       }
                     >
@@ -104,24 +104,24 @@ export function RpgParty(props: RpgPartyProps) {
                         when={!m().down}
                         fallback={<Icon class="size-icon-xxs" name="skull" />}
                       >
-                        <Text class={`text-2xs font-bold leading-flat ${packClass("RpgParty", "level")}`}>{formatNumber(m().level)}</Text>
+                        <Text class={`text-xs font-bold leading-flat ${packClass("RpgParty", "level")}`}>{formatNumber(m().level)}</Text>
                       </Show>
                     </Badge>
                   </View>
                   {/* Name, buff row, and compact HP+Shield & MP bars */}
                   <View class="@Layout.fill flex-col gap-y-1 min-w-0">
                     <View class="flex-row items-center justify-between gap-x-1.5 min-w-0">
-                      <Text class={`@Layout.text text-start text-sm font-semibold leading-flat ${packClass("RpgParty", "name")} whitespace-nowrap truncate`}>
+                      <Text class={`@Layout.text text-start leading-flat ${packClass("RpgParty", "name")} whitespace-nowrap truncate`}>
                         {m().name}
                       </Text>
                       <Show when={(m().buffs ?? []).length > 0 && !m().down}>
                         <View class="flex-row items-center gap-x-0.5 @Layout.content">
                           <For each={(m().buffs ?? []).slice(0, 4)} key={(b) => b.id}>
                             {(b) => (
-                              <View class="relative flex items-center justify-center size-icon-sm rounded-control bg-stage-surface border-hairline border-accent-border">
-                                <Icon class="size-icon-xxs text-accent-ink" name={b().icon} />
+                              <View class="relative flex items-center justify-center size-icon-lg rounded-control bg-stage-surface border-hairline border-accent-border">
+                                <Icon class="size-icon-sm text-accent-ink" name={b().icon} />
                                 <Show when={(b().stacks ?? 0) > 1}>
-                                  <Text class="absolute -end-xxs -bottom-xxs px-0.5 rounded-control bg-stage text-stage-fg text-2xs font-bold leading-flat">
+                                  <Text class="absolute -end-xxs -bottom-xxs px-0.5 rounded-control bg-stage text-stage-fg text-xs font-bold leading-flat">
                                     {formatNumber(b().stacks ?? 0)}
                                   </Text>
                                 </Show>
@@ -148,7 +148,7 @@ export function RpgParty(props: RpgPartyProps) {
                   {/* Optional ultimate charge indicator */}
                   <Show when={ultCharge() >= 0}>
                     <View
-                      class={`relative @Layout.content size-control-sm rounded-full flex items-center justify-center overflow-hidden bg-stage/90 border-regular ${ultReady() ? "border-fx-gold shadow-glow-sm" : "border-stage-border"}`}
+                      class={`relative @Layout.content size-control-lg rounded-full flex items-center justify-center overflow-hidden bg-stage/90 border-regular ${ultReady() ? "border-fx-gold shadow-glow-sm" : "border-stage-border"}`}
                       role="progressbar"
                       valueMin={0}
                       valueMax={100}
@@ -158,7 +158,7 @@ export function RpgParty(props: RpgPartyProps) {
                         class={`absolute inset-0 pointer-events-none ${ultReady() ? "bg-fx-gold/35" : "bg-accent/35"}`}
                         wipe={ultCharge()}
                       />
-                      <Icon class={`relative size-icon-sm ${ultReady() ? "text-fx-gold" : "text-stage-fg"}`} name={m().ultIcon || "bolt"} />
+                      <Icon class={`relative size-icon-lg ${ultReady() ? "text-fx-gold" : "text-stage-fg"}`} name={m().ultIcon || "bolt"} />
                     </View>
                   </Show>
                 </View>

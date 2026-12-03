@@ -11,36 +11,33 @@ export interface RpgExperienceProps {
 }
 
 /**
- * The experience line across the screen's foot: a thin violet line lit to
- * the share of the way to the next level, with the level and that share
- * in small capitals over its start, inset from the screen's edge as the
- * HUD is. Read only.
+ * The experience bar across the screen's foot: the level on an octagon
+ * crest at its start, a thick ticked violet bar lit to the share of the
+ * way to the next level, and that share in figures at its end, inset from
+ * the screen's edge as the HUD is. Read only.
  */
 export function RpgExperience(props: RpgExperienceProps) {
   const dock = useDockedHudSlot();
-  const share = (v: number) => `${formatNumber(v * 100, { decimals: 0 })}%`;
+  const clamp = () => props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value;
+  const share = () => `${formatNumber(clamp() * 100, { decimals: 0 })}%`;
   return (
     <View
-      class={`group/dock-rpg-experience @container/experience @Layout.content flex-col w-full gap-y-1 ${props.class ?? ""}`}
+      class={`group/dock-rpg-experience @container/experience @Layout.content flex-row items-center w-full gap-3 px-6 @max-reflow/experience:px-3 group-data-compact/dock-rpg-experience:px-3 ${props.class ?? ""}`}
       role="meter"
-      label={t("rpg.xp.name")}
+      label={props.level > 0 ? t("rpg.xp.caption", { level: props.level, share: share() }) : t("rpg.xp.share", { share: share() })}
       valueMin={0}
       valueMax={100}
-      valueNow={props.value <= 0 ? 0 : props.value >= 1 ? 100 : props.value * 100} data-compact={dock?.().compact}
+      valueNow={clamp() * 100} data-compact={dock?.().compact}
     >
-      <Text
-        class={`self-start max-w-full px-6 whitespace-nowrap overflow-hidden ${packClass("Hud", "label")} @max-reflow/experience:px-3 group-data-compact/dock-rpg-experience:px-3 ${packClass("RpgExperience", "label")}`}
-      >
-        {props.level > 0
-          ? t("rpg.xp.caption", { level: props.level, share: share(props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value) })
-          : t("rpg.xp.share", { share: share(props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value) })}
-      </Text>
-      <View class={`w-full h-meter ${packClass("RpgExperience", "track")} overflow-hidden @max-reflow/experience:h-meter-thin group-data-compact/dock-rpg-experience:h-meter-thin`}>
-        <View
-          class={`h-full ${packClass("RpgExperience", "fill")}`}
-          style={{ width: `${(props.value <= 0 ? 0 : props.value >= 1 ? 1 : props.value) * 100}%` }}
-        />
+      <Show when={props.level > 0}>
+        <View class={`@Layout.content size-xl group-data-compact/dock-rpg-experience:size-lg flex-row items-center justify-center ${packClass("RpgExperience", "crest")}`} cue="pop" cueKey={props.level}>
+          <Text class={`whitespace-nowrap ${packClass("RpgExperience", "level")}`}>{formatNumber(props.level)}</Text>
+        </View>
+      </Show>
+      <View class={`relative @Layout.fill h-meter-thick overflow-hidden ${packClass("RpgExperience", "track")} group-data-compact/dock-rpg-experience:h-meter-lg`}>
+        <View class={`absolute inset-y-0 start-0 ${packClass("RpgExperience", "fill")}`} style={{ width: `${clamp() * 100}%` }} />
       </View>
+      <Text class={`@Layout.content whitespace-nowrap ${packClass("RpgExperience", "label")}`}>{share()}</Text>
     </View>
   );
 }

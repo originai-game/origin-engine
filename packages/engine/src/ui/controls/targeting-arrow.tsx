@@ -186,7 +186,7 @@ export function TargetingArrow(props: TargetingArrowProps): UiChild {
             class={`absolute -translate-x-1/2 -translate-y-full -mt-3 px-sm py-xxs rounded-capsule bg-surface-raised inset-ring-hairline inset-ring-border-strong shadow-float`}
             style={{ left: `${props.to[0]}px`, top: `${props.to[1]}px` }}
           >
-            <Text class="text-xs font-bold uppercase tracking-wider tabular-nums whitespace-nowrap text-fg">
+            <Text class="font-display text-base font-bold uppercase tabular-nums whitespace-nowrap text-fg">
               {props.label}
             </Text>
           </View>

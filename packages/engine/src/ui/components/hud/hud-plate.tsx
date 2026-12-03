@@ -109,7 +109,7 @@ export function HudDivider(props: { class?: string | undefined }) {
 }
 
 export const fixtures: Record<string, Partial<HudPlateProps>> = {
-  tactical: { variant: "tactical", accent: "start", children: () => [<HudLabel>Objective</HudLabel>, <Text class="text-sm font-semibold text-fg">Hold the relay until extraction</Text>] },
+  tactical: { variant: "tactical", accent: "start", children: () => [<HudLabel>Objective</HudLabel>, <Text class="text-lg font-semibold text-fg">Hold the relay until extraction</Text>] },
   minimal: { variant: "minimal", children: () => [<HudLabel>Score</HudLabel>, <HudCounter>12,480</HudCounter>] },
   ribbon: { variant: "ribbon", children: () => [<HudLabel>Wave</HudLabel>, <HudCounter>7</HudCounter>, <HudDivider />, <HudLabel>Gold</HudLabel>, <HudCounter>2,310</HudCounter>] },
   emblem: { variant: "emblem", accent: "top", tone: "gold", children: () => [<HudLabel>Level</HudLabel>, <HudCounter>42</HudCounter>] },

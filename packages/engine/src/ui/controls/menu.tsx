@@ -1,5 +1,6 @@
 import { Icon, Portal, Scroll, Show, Text, View, createChange, createPopup, definePrimitive, packClass, type ChangeDetails, type HostProps, type Placement, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "./button";
+import { InputGlyph } from "./input-glyph";
 import { popupBounds } from "./popup-bounds";
 
 export interface MenuOptions {
@@ -159,7 +160,7 @@ export interface MenuItemProps extends HostProps {
   danger?: boolean | undefined;
   /** An icon name before its text. */
   icon?: string | undefined;
-  /** A hint after its text: a key or a count. */
+  /** The key that does it, as a keycap after its text. */
   shortcut?: string | undefined;
   /** Keeps the menu open once chosen, so a setting shows its new value at once. */
   closeOnSelect?: boolean | undefined;
@@ -192,7 +193,7 @@ export function MenuItem(props: MenuItemProps): UiChild {
       </Show>
       <View class="flex-row items-center @Layout.viewport gap-2">{props.children}</View>
       <Show when={props.shortcut}>
-        <Text class={packClass("Menu", "shortcut")}>{props.shortcut}</Text>
+        <InputGlyph class={packClass("Menu", "shortcut")} keyLabel={props.shortcut} size="sm" />
       </Show>
     </MenuPrimitive.Item>
   );

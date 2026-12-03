@@ -1,4 +1,4 @@
-import { For, Icon, View, packClass } from "@origingame/engine/ui";
+import { For, Icon, Show, View, packClass } from "@origingame/engine/ui";
 
 export interface StarRatingProps {
   /** A keyed collection of { id, index (0 first), lit }: one star each; a lit star is earned and drawn filled. */
@@ -12,22 +12,23 @@ export interface StarRatingProps {
 }
 
 /**
- * A row of rating stars, each lit once it is earned. The style draws the
- * stars as SVG glyphs (an outlined empty star, a gold one with a lit edge
- * and a glow); the engine draws no vector shapes, so each is the atlas
- * star icon, one tint lit and a dim one unearned, landing with the pop
- * entrance (the style's land, without its overshoot) delayed by the
- * star's index.
+ * A row of rating stars, each lit once it is earned: a gold star over its
+ * own glow, stamping in one after another (delayed by the star's index);
+ * an unearned one is a dark socket. lg is a result's grade with the middle
+ * of three raised and larger.
  */
 export function StarRating(props: StarRatingProps) {
   const lg = () => props.size === "lg";
   const centre = (index: number) => lg() && props.stars.length === 3 && index === 1;
   return (
-    <View class={`@container/star-rating-body flex-row ${packClass("StarRating", "root")} p-0 gap-1 data-size-lg:items-end data-size-lg:gap-2 ${props.class ?? ""}`} role="image" label={props.label} data-size-lg={lg()}>
+    <View class={`@container/star-rating-body flex-row ${packClass("StarRating", "root")} p-0 gap-xs items-end data-size-lg:gap-sm ${props.class ?? ""}`} role="image" label={props.label} data-size-lg={lg()}>
       <For each={props.stars}>
         {(s) => (
-        <View class={`size-icon-xl data-size-lg:size-slot data-size-lg:@max-reflow/star-rating-body:size-icon-art data-centre:size-art data-centre:mb-md data-centre:@max-reflow/star-rating-body:size-slot data-centre:@max-reflow/star-rating-body:mb-sm ${packClass("StarRating", "cell", s().lit ? "lit" : undefined)}`} data-lit={s().lit} data-size-lg={lg() && !centre(s().index)} data-centre={centre(s().index)} style={{ animationDelay: `${(120 * (s().index))}ms` }}>
-          <Icon class={`inset-0 size-full ${packClass("StarRating", "star", s().lit ? "lit" : "dim")}`} name="star" />
+        <View class={`relative size-lg data-size-lg:size-slot data-size-lg:@max-reflow/star-rating-body:size-icon-art data-centre:size-art data-centre:mb-md data-centre:@max-reflow/star-rating-body:size-slot data-centre:@max-reflow/star-rating-body:mb-sm ${packClass("StarRating", "cell", s().lit ? "lit" : undefined)}`} data-lit={s().lit} data-size-lg={lg() && !centre(s().index)} data-centre={centre(s().index)} style={{ animationDelay: `${(120 * (s().index))}ms` }}>
+          <Show when={s().lit}>
+            <View class={`absolute -inset-1/4 ${packClass("StarRating", "glow")}`} />
+          </Show>
+          <Icon class={`relative size-full ${packClass("StarRating", "star", s().lit ? "lit" : "dim")}`} name="star" />
         </View>
         )}
       </For>
@@ -36,8 +37,8 @@ export function StarRating(props: StarRatingProps) {
 }
 
 export const fixtures: Record<string, Partial<StarRatingProps>> = {
-  default: {"label":"2 of 3 stars","stars":[{"id":"1","index":0,"lit":true},{"id":"2","index":1,"lit":true},{"id":"3","index":2,"lit":false}]},
+  default: {"label":"2 of 3 stars","size":"lg","stars":[{"id":"1","index":0,"lit":true},{"id":"2","index":1,"lit":true},{"id":"3","index":2,"lit":false}]},
   none: {"label":"0 of 3 stars","stars":[{"id":"1","index":0,"lit":false},{"id":"2","index":1,"lit":false},{"id":"3","index":2,"lit":false}]},
-  large: {"label":"2 of 3 stars","size":"lg","stars":[{"id":"1","index":0,"lit":true},{"id":"2","index":1,"lit":true},{"id":"3","index":2,"lit":false}]},
+  medium: {"label":"2 of 3 stars","size":"md","stars":[{"id":"1","index":0,"lit":true},{"id":"2","index":1,"lit":true},{"id":"3","index":2,"lit":false}]},
   all: {"label":"3 of 3 stars","stars":[{"id":"1","index":0,"lit":true},{"id":"2","index":1,"lit":true},{"id":"3","index":2,"lit":true}]},
 };

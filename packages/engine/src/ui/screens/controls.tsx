@@ -1,5 +1,4 @@
 import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
-import { Badge } from "../controls/badge";
 import { Button } from "../controls/button";
 import { TextField } from "../controls/field";
 import { KeybindCapture } from "../controls/keybind-capture";
@@ -54,8 +53,10 @@ export interface ControlsScreenProps {
 }
 
 /**
- * The control rebinding screen: every action with its keyboard and gamepad
- * binding, a category filter and a search. Pressing a cell asks the game to
+ * The control rebinding screen: every action as a plate row with its
+ * keyboard and gamepad bindings as keycap plates under device column
+ * headers, a conflict marked in red on its row, the row waiting for an
+ * input pulsing in the accent, a category bar and a search. Pressing a cell asks the game to
  * listen (`onRebind`); the game captures the next input, resolves any
  * conflict as it chooses and writes the binding back. The screen never
  * decides a binding.
@@ -77,7 +78,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
     const value = () => (device === "key" ? b.key : b.pad) ?? "";
     const listening = () => props.listening === `${b.id}:${device}`;
     return (
-      <View class="flex-row items-center min-w-action w-5xl @max-reflow/controls-body:w-auto">
+      <View class={`flex-row items-center justify-center w-5xl @max-reflow/controls-body:w-auto ${packClass("Controls", "cell")}`} data-listening={listening()}>
         <KeybindCapture
           action={b.id}
           slot={device === "key" ? 0 : 1}
@@ -111,7 +112,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
           backLabel={t("screen.common.back")}
           divider
           actions={props.onReset ? () => (
-            <Button size="sm" variant="neutral" onPress={(e) => props.onReset?.(e)}>
+            <Button size="md" variant="neutral" action="details" leadingIcon="refresh" onPress={(e) => props.onReset?.(e)}>
               <Text>{t("screen.controls.reset")}</Text>
             </Button>
           ) : undefined}
@@ -122,7 +123,6 @@ export function ControlsScreen(props: ControlsScreenProps) {
         <View class="@Layout.content flex-row flex-wrap items-end gap-x-4 gap-y-2">
           <Tabs
             scrollable
-            variant="pills"
             value={props.category || ALL_TAB}
             onValueChange={(v, d) => props.onCategory?.(d.event!, v === ALL_TAB ? "" : v)}
           >
@@ -143,15 +143,21 @@ export function ControlsScreen(props: ControlsScreenProps) {
             />
           </Show>
         </View>
-        <View class="@Layout.content flex-row items-center gap-x-4 px-3 pb-1.5 border-b border-border-muted text-xs font-semibold uppercase tracking-label text-fg-muted">
-          <Text class="@Layout.fill">{t("screen.controls.action")}</Text>
-          <Text class="w-5xl @max-reflow/controls-body:w-xxl">{t("screen.controls.keyboard")}</Text>
+        <View class="@Layout.content flex-row items-end gap-x-lg px-lg">
+          <Text class="@Layout.fill font-display text-xl font-bold text-fg-muted">{t("screen.controls.action")}</Text>
+          <View class={`w-5xl @max-reflow/controls-body:w-xxl flex-row items-center justify-center gap-sm py-xs corner-cut ${packClass("Controls", "device")}`}>
+            <Icon class="size-icon-lg" name="key" />
+            <Text class="font-display text-lg font-bold @max-reflow/controls-body:hidden">{t("screen.controls.keyboard")}</Text>
+          </View>
           <Show when={!props.hidePad}>
-            <Text class="w-5xl @max-reflow/controls-body:w-xxl">{t("screen.controls.gamepad")}</Text>
+            <View class={`w-5xl @max-reflow/controls-body:w-xxl flex-row items-center justify-center gap-sm py-xs corner-cut ${packClass("Controls", "device")}`}>
+              <Icon class="size-icon-lg" name="gamepad" />
+              <Text class="font-display text-lg font-bold @max-reflow/controls-body:hidden">{t("screen.controls.gamepad")}</Text>
+            </View>
           </Show>
         </View>
         <Scroll class="@Layout.fill mask-scroll-y p-1 -m-1">
-          <View class={`gap-y-1.5 ${packClass("List", "cascade")}`} focusGroup="stop">
+          <View class={`gap-y-sm ${packClass("List", "cascade")}`} focusGroup="stop">
             <Show
               when={rows().length > 0}
               fallback={<EmptyState icon="gear" title={t("screen.controls.none")} />}
@@ -159,18 +165,26 @@ export function ControlsScreen(props: ControlsScreenProps) {
               <For each={rows()} key={(b) => b.id}>
                 {(b) => (
                   <View
-                    class={`flex-row items-center gap-x-4 py-1.5 px-3 ${packClass("Row", "frame")} ${packClass("List", "item")} data-conflict:inset-ring-regular data-conflict:inset-ring-warn`}
+                    class={`group/row flex-row items-center gap-x-lg min-h-control-lg py-xs px-lg corner-cut ${packClass("Controls", "row")} ${packClass("List", "item")}`}
                     data-conflict={b().conflict === true}
+                    data-listening={props.listening?.startsWith(`${b().id}:`) === true}
+                    data-locked={b().locked === true}
                   >
-                    <View class="@Layout.fill flex-row items-center gap-x-2">
-                      <Text class="truncate text-base font-medium text-fg">{b().label}</Text>
-                      <Show when={b().locked}>
-                        <Icon class="@Layout.content size-icon-xs text-fg-subtle" name="lock" />
-                      </Show>
+                    <View class="@Layout.fill min-w-0 flex-col gap-xxs">
+                      <View class="flex-row items-center gap-x-sm">
+                        <Text class={`truncate ${packClass("Controls", "action")}`}>{b().label}</Text>
+                        <Show when={b().locked}>
+                          <Icon class="@Layout.content size-icon-sm text-fg-subtle" name="lock" />
+                        </Show>
+                      </View>
                       <Show when={b().conflict}>
-                        <Badge tone="warn" variant="soft" class="@Layout.content" label={t("screen.controls.conflict")}>
-                          {t("screen.controls.conflict")}
-                        </Badge>
+                        <View class="flex-row items-center gap-xs text-danger">
+                          <Icon class="size-icon-sm" name="info" />
+                          <Text class="text-sm font-bold">{t("screen.controls.conflict")}</Text>
+                        </View>
+                      </Show>
+                      <Show when={props.listening?.startsWith(`${b().id}:`)}>
+                        <Text class="text-sm font-bold text-accent animate-pulse">{t("screen.controls.listening")}</Text>
                       </Show>
                     </View>
                     {cell(b(), "key")}
@@ -198,6 +212,8 @@ export const fixtures: Record<string, Partial<ControlsScreenProps>> = {
       { id: "block", label: "Block", category: "Combat", key: "RMB", pad: "LT" },
       { id: "interact", label: "Interact", category: "General", key: "E", pad: "X" },
       { id: "map", label: "Map", category: "General", key: "", pad: "" },
+      { id: "inventory", label: "Inventory", category: "General", key: "I", pad: "Back" },
+      { id: "ability", label: "Use ability", category: "Combat", key: "Q", pad: "LS", conflict: true },
       { id: "pause", label: "Pause", category: "General", key: "Esc", pad: "Start", locked: true },
     ],
     listening: "block:key",

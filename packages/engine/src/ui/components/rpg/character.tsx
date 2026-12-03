@@ -27,8 +27,8 @@ export interface RpgCharacterProps {
   slots?: ReadonlyArray<RpgCharacterSlot>;
   /** The selected slot's id; empty is none. */
   selected: string;
-  /** The attributes, keyed rows of { id, group, icon, label, value }: group a or b, the two columns; empty hides them (a page with RpgStats beside it). */
-  attributes?: ReadonlyArray<{ id: string; group: string; icon: string; label: string; value: string }>;
+  /** The attributes as a grid of icon cells, keyed rows of { id, icon, label, value }; empty hides them (a page with RpgStats beside it). */
+  attributes?: ReadonlyArray<{ id: string; icon: string; label: string; value: string }>;
   /** Its place is narrow (under about 300 px): the attributes (their split goes) tighten. The place decides, not the screen. */
   compact: boolean;
   /** A wide but short place (a laptop window): smaller slots and tighter attributes. */
@@ -49,7 +49,7 @@ function EquipmentColumn(props: {
 }) {
   const columnSlots = () => props.slots.filter((s) => s.side === props.side);
   return (
-    <View class="relative flex-col justify-between self-stretch gap-y-2" role="group">
+    <View class="relative flex-col justify-center self-stretch gap-y-5" role="group">
       <For each={columnSlots()} key={(s) => s.id}>
         {(s) => (
           <View
@@ -58,7 +58,7 @@ function EquipmentColumn(props: {
             onAgent={props.onUnequip ? (e) => { if (e.key === "unequip") props.onUnequip?.(e, s().id); } : undefined}
           >
             <GameTile
-              size={props.dense ? "sm" : "md"}
+              size={props.dense ? "md" : "lg"}
               icon={s().icon || "plus"}
               label={s().label}
               rarity={s().icon ? s().rarity : undefined}
@@ -76,13 +76,13 @@ function EquipmentColumn(props: {
 /**
  * A character sheet: a portrait with name and class, two columns of
  * equipment GameTiles either side of the character preview frame, and
- * attributes in two columns beneath. Reports choose (a slot's key) and
+ * the attributes beneath as a grid of icon cells with big figures. Reports choose (a slot's key) and
  * unequip (details action on the focused slot, its key).
  */
 export function RpgCharacter(props: RpgCharacterProps) {
   return (
     <View
-      class={`@container/character-body @Layout.pane group/sheet flex-col gap-3 ${packClass("Panel", "frame")} ${props.class ?? ""}`}
+      class={`@container/character-body @Layout.pane group/sheet flex-col size-full gap-4 ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title !== "" ? props.title : props.name}
       data-narrow={props.compact}
       data-dense={props.dense}
@@ -93,7 +93,7 @@ export function RpgCharacter(props: RpgCharacterProps) {
           <View class={`flex-row items-center w-full gap-x-3 pb-2 ${packClass("RpgCharacter", "header")}`}>
             <Show when={props.portrait !== 0}>
               <Image
-                class={`size-portrait @Layout.content ${packClass("RpgCharacter", "portrait")} @max-reflow/character-body:size-icon-xxl`}
+                class={`size-xl @Layout.content ${packClass("RpgCharacter", "portrait")} @max-reflow/character-body:size-icon-xxl`}
                 src={props.portrait}
                 label=""
               />
@@ -115,7 +115,7 @@ export function RpgCharacter(props: RpgCharacterProps) {
           </Text>
         </View>
       </Show>
-      <View class={`relative flex-row items-stretch justify-between w-full gap-3 p-3 ${packClass("RpgCharacter", "equipment")} overflow-hidden ${packClass("Well", "frame")}`}>
+      <View class={`relative flex-row items-stretch justify-between w-full @Layout.fill min-h-0 gap-4 p-4 ${packClass("RpgCharacter", "equipment")} overflow-hidden ${packClass("Well", "frame")}`}>
         <View class={`absolute inset-0 ${packClass("RpgCharacter", "glow")} pointer-events-none`} />
         <EquipmentColumn
           side="start"
@@ -125,12 +125,13 @@ export function RpgCharacter(props: RpgCharacterProps) {
           onChoose={props.onChoose}
           onUnequip={props.onUnequip}
         />
-        <View class={`relative @Layout.fill min-h-pane-xs items-center justify-center ${packClass("RpgCharacter", "stage")} overflow-hidden`}>
+        <View class={`relative @Layout.fill items-center justify-center ${packClass("RpgCharacter", "stage")} overflow-hidden`}>
+          <View class={`absolute inset-x-1/4 bottom-0 h-1/4 ${packClass("RpgCharacter", "pedestal")} pointer-events-none`} />
           <Show
             when={props.figure !== 0}
             fallback={
               <View class="size-full items-center justify-center gap-1">
-                <Icon class={`size-art ${packClass("RpgCharacter", "figure-icon")}`} name="person" />
+                <Icon class={`size-6xl @max-reflow/character-body:size-4xl ${packClass("RpgCharacter", "figure-icon")}`} name="person" />
               </View>
             }
           >
@@ -148,41 +149,21 @@ export function RpgCharacter(props: RpgCharacterProps) {
       </View>
       <Show when={(props.attributes ?? []).length}>
         <View
-          class={`flex flex-wrap items-stretch w-full gap-x-4 gap-y-1 pt-2 ${packClass("RpgCharacter", "attributes")} group-data-dense/sheet:gap-x-2`}
-          role="table"
+          class={`@Layout.grid grid-cols-6 @max-reflow/character-body:grid-cols-3 group-data-narrow/sheet:grid-cols-2 gap-2 w-full pt-3 @Layout.content ${packClass("RpgCharacter", "attributes")}`}
+          role="list"
           label={t("rpg.character.attributes")}
         >
-          <View class="flex-col self-stretch @Layout.fill">
-            <For each={(props.attributes ?? []).filter((a) => a.group === "a")} key={(a) => a.id}>
-              {(a) => (
-                <View class={`flex-row items-center gap-2 py-1 ${packClass("RpgCharacter", "attribute")}`} role="row">
-                  <Icon class={`${packClass("RpgCharacter", "attribute-icon")} size-icon-sm @Layout.content group-data-dense/sheet:hidden`} name={a().icon} />
-                  <Text class={`@Layout.viewport ${packClass("RpgCharacter", "attribute-label")}`} role="rowheader">
-                    {a().label}
-                  </Text>
-                  <Text class={`@Layout.content whitespace-nowrap ${packClass("RpgCharacter", "attribute-value")}`} role="cell">
-                    {a().value}
-                  </Text>
+          <For each={props.attributes ?? []} key={(a) => a.id}>
+            {(a) => (
+              <View class={`flex-row items-center gap-2.5 px-3 py-2 ${packClass("RpgCharacter", "attribute")}`} role="listitem" label={`${a().label} ${a().value}`}>
+                <Icon class={`${packClass("RpgCharacter", "attribute-icon")} size-icon-xxl @Layout.content group-data-dense/sheet:size-icon-lg`} name={a().icon} />
+                <View class="flex-col @Layout.text">
+                  <Text class={`whitespace-nowrap ${packClass("RpgCharacter", "attribute-value")}`} cue="pop" cueKey={a().value}>{a().value}</Text>
+                  <Text class={`max-w-full ${packClass("RpgCharacter", "attribute-label")}`}>{a().label}</Text>
                 </View>
-              )}
-            </For>
-          </View>
-          <View class={`w-line ${packClass("RpgCharacter", "divider")} self-stretch group-data-narrow/sheet:hidden`} />
-          <View class="flex-col self-stretch @Layout.fill">
-            <For each={(props.attributes ?? []).filter((a) => a.group === "b")} key={(a) => a.id}>
-              {(a) => (
-                <View class={`flex-row items-center gap-2 py-1 ${packClass("RpgCharacter", "attribute")}`} role="row">
-                  <Icon class={`${packClass("RpgCharacter", "attribute-icon")} size-icon-sm @Layout.content group-data-dense/sheet:hidden`} name={a().icon} />
-                  <Text class={`@Layout.viewport ${packClass("RpgCharacter", "attribute-label")}`} role="rowheader">
-                    {a().label}
-                  </Text>
-                  <Text class={`@Layout.content whitespace-nowrap ${packClass("RpgCharacter", "attribute-value")}`} role="cell">
-                    {a().value}
-                  </Text>
-                </View>
-              )}
-            </For>
-          </View>
+              </View>
+            )}
+          </For>
         </View>
       </Show>
     </View>
@@ -190,5 +171,6 @@ export function RpgCharacter(props: RpgCharacterProps) {
 }
 
 export const fixtures: Record<string, Partial<RpgCharacterProps>> = {
-  default: {"title":"","name":"Brenna Vale","line":"Ranger · Level 12","portrait":0,"figure":0,"slots":[{"id":"hand","side":"start","label":"Weapon","icon":"sword","rarity":"legendary"},{"id":"neck","side":"end","label":"Amulet","icon":"","rarity":"common"}],"selected":"hand","attributes":[{"id":"vit","group":"a","icon":"heart","label":"Vitality","value":"142"},{"id":"str","group":"b","icon":"sword","label":"Strength","value":"14"}],"compact":false,"dense":false},
+  default: {"title":"","name":"Brenna Vale","line":"Ranger · Level 34","portrait":0,"figure":0,"slots":[{"id":"head","side":"start","label":"Head","icon":"crown","rarity":"rare"},{"id":"chest","side":"start","label":"Chest","icon":"shield","rarity":"epic"},{"id":"hand","side":"start","label":"Weapon","icon":"sword","rarity":"legendary"},{"id":"neck","side":"end","label":"Amulet","icon":"","rarity":"common"},{"id":"ring","side":"end","label":"Ring","icon":"gem","rarity":"uncommon"},{"id":"belt","side":"end","label":"Belt","icon":"bag","rarity":"common"}],"selected":"hand","attributes":[{"id":"str","icon":"sword","label":"Strength","value":"48"},{"id":"dex","icon":"bolt","label":"Dexterity","value":"72"},{"id":"int","icon":"star","label":"Intellect","value":"31"},{"id":"vit","icon":"heart","label":"Vitality","value":"142"},{"id":"arm","icon":"shield","label":"Armour","value":"912"},{"id":"crit","icon":"fire","label":"Critical","value":"24.5%"}],"compact":false,"dense":false},
+  equipment: {"title":"Equipment","name":"Brenna Vale","line":"","portrait":0,"figure":0,"slots":[{"id":"hand","side":"start","label":"Weapon","icon":"sword","rarity":"legendary"},{"id":"off","side":"end","label":"Off-hand","icon":"","rarity":"common"}],"selected":"","attributes":[],"compact":false,"dense":false},
 };

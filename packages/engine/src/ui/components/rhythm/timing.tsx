@@ -28,13 +28,13 @@ export function RhythmTiming(props: RhythmTimingProps) {
     >
       <HudPlate variant="tactical" class="w-full gap-y-1.5">
       <Show when={(props.counts ?? []).length}>
-        <View role="list" label={t("rhythm.results.counts")} class={`flex-col gap-0 @max-reflow/timing-body:flex-row @max-reflow/timing-body:flex-wrap @max-reflow/timing-body:gap-x-3`}>
+        <View role="list" label={t("rhythm.results.counts")} class={`flex-col gap-0`}>
           <For each={props.counts ?? []} key={(c) => c.id}>
             {(c) => (
               <View
                 role="listitem"
                 label={c().label}
-                class={`flex-row items-baseline gap-4 @max-reflow/timing-body:gap-1 ${packClass("RhythmTiming", "verdict")}`}
+                class={`flex-row items-baseline gap-4 ${packClass("RhythmTiming", "verdict")}`}
                 data-judgement-perfect={c().judgement === "perfect"}
                 data-judgement-great={c().judgement === "great"}
                 data-judgement-good={c().judgement === "good"}

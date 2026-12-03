@@ -61,10 +61,10 @@ function defaultLootIcon(rarity: string): string {
 }
 
 function pillarOuterClass(rarity: string): string {
-  if (rarity === "mythic") return "w-sm h-3xl bg-gradient-to-t from-fx-mythic/55 via-fx-mythic/18 to-transparent";
-  if (rarity === "legendary") return "w-sm h-3xl bg-gradient-to-t from-fx-legendary/55 via-fx-legendary/18 to-transparent";
-  if (rarity === "epic") return "w-xs h-xxl bg-gradient-to-t from-fx-epic/45 via-fx-epic/15 to-transparent";
-  return "w-2 h-xl bg-gradient-to-t from-fx-rare/40 via-fx-rare/12 to-transparent";
+  if (rarity === "mythic") return "w-md h-5xl bg-gradient-to-t from-fx-mythic/60 via-fx-mythic/18 to-transparent";
+  if (rarity === "legendary") return "w-md h-5xl bg-gradient-to-t from-fx-legendary/60 via-fx-legendary/18 to-transparent";
+  if (rarity === "epic") return "w-sm h-4xl bg-gradient-to-t from-fx-epic/50 via-fx-epic/15 to-transparent";
+  return "w-xs h-3xl bg-gradient-to-t from-fx-rare/45 via-fx-rare/12 to-transparent";
 }
 
 function pillarCoreClass(rarity: string): string {
@@ -75,10 +75,10 @@ function pillarCoreClass(rarity: string): string {
 }
 
 function groundRingClass(rarity: string): string {
-  if (rarity === "mythic") return "w-xl h-xs border-fx-mythic/80 bg-fx-mythic/25 shadow-glow-sm shadow-mythic";
-  if (rarity === "legendary") return "w-xl h-xs border-fx-legendary/80 bg-fx-legendary/25 shadow-glow-sm shadow-gold";
-  if (rarity === "epic") return "w-lg h-dot-lg border-fx-epic/75 bg-fx-epic/20 shadow-glow-sm shadow-xp";
-  return "w-md h-dot border-fx-rare/70 bg-fx-rare/18";
+  if (rarity === "mythic") return "w-xxl h-sm border-fx-mythic/80 bg-fx-mythic/25 shadow-glow-sm shadow-mythic";
+  if (rarity === "legendary") return "w-xxl h-sm border-fx-legendary/80 bg-fx-legendary/25 shadow-glow-sm shadow-gold";
+  if (rarity === "epic") return "w-xl h-xs border-fx-epic/75 bg-fx-epic/20 shadow-glow-sm shadow-xp";
+  return "w-lg h-dot-lg border-fx-rare/70 bg-fx-rare/18";
 }
 
 function crestDotClass(rarity: string): string {
@@ -91,9 +91,10 @@ function crestDotClass(rarity: string): string {
 }
 
 /**
- * An item on the ground: a crisp rarity-crested chip with item icon, leading
- * rarity strip, shimmer kept behind text, and a lush vertical glowing light
- * pillar + ground flare for rare, epic, legendary and mythic drops. Reports
+ * An item on the ground: a chip in large type in its tier's ink with the
+ * item's icon, a lit tier bar down its edge, a glow round epic and better and
+ * a shimmer across legendary and mythic, over a tall beam of light and a
+ * ground flare for rare, epic, legendary and mythic drops. Reports
  * pick; the game owns what is picked up.
  */
 export function LootLabel(props: LootLabelProps) {
@@ -122,7 +123,7 @@ export function LootLabel(props: LootLabelProps) {
       data-mythic={rarity() === "mythic"}
     >
       <Button variant="ghost" size="sm"
-        class={`group/chip relative overflow-hidden flex-row items-center gap-x-1.5 ps-2.5 pe-2.5 py-1 @Layout.content max-w-full whitespace-nowrap ${packClass("LootLabel", "chip")} ${packClass("Chip", "frame")} ${isHighTier() ? "shadow-glow-sm" : ""}`}
+        class={`group/chip relative overflow-hidden flex-row items-center gap-x-2 ps-3.5 pe-3 py-1.5 @Layout.content max-w-full whitespace-nowrap ${packClass("LootLabel", "chip")} ${packClass("Chip", "frame")} `}
         data-more={more() > 0}
         data-hovered={props.hovered}
         label={more() > 0 ? t("world.loot.moreName", { n: more() }) : name()}
@@ -131,7 +132,7 @@ export function LootLabel(props: LootLabelProps) {
         <Show when={more() === 0 && isHighTier()}>
           <View class={`absolute start-0 top-0 bottom-0 w-3/10 ${packClass("LootLabel", "shimmer")} pointer-events-none`} />
         </Show>
-        <View class={`absolute start-0 top-0 bottom-0 w-indicator ${packClass("LootLabel", "strip")}`} />
+        <View class={`absolute start-0 top-0 bottom-0 w-dot ${packClass("LootLabel", "strip")}`} />
         <Show when={props.hovered && action() !== ""}>
           <Text class={`relative @Layout.content ${packClass("LootLabel", "key")}`} glyph={action()} />
         </Show>
@@ -144,10 +145,10 @@ export function LootLabel(props: LootLabelProps) {
         <Show when={more() === 0}>
           {/* Rarity crest + item icon */}
           <View class="relative @Layout.content flex-row items-center gap-1 pointer-events-none">
-            <View class={`size-dot rotate-45 ${crestDotClass(rarity())}`} />
-            <Icon class={`size-icon-sm ${packClass("LootLabel", "name")}`} name={props.icon || defaultLootIcon(rarity())} />
+            <View class={`size-dot-lg rotate-45 ${crestDotClass(rarity())}`} />
+            <Icon class={`size-icon-lg ${packClass("LootLabel", "name")}`} name={props.icon || defaultLootIcon(rarity())} />
           </View>
-          <Text class={`relative @Layout.text max-w-4xl truncate font-semibold ${packClass("LootLabel", "name")}`}>{name()}</Text>
+          <Text class={`relative @Layout.text max-w-6xl truncate ${packClass("LootLabel", "name")}`}>{name()}</Text>
           <Show when={(props.count ?? 0) > 1}>
             <Text class={`relative @Layout.content font-bold tabular-nums ${packClass("LootLabel", "count")}`}>{t("world.loot.count", { count: props.count ?? 0 })}</Text>
           </Show>
@@ -156,9 +157,9 @@ export function LootLabel(props: LootLabelProps) {
       {/* Tapered vertical light pillar radiating upward from a glowing ground ring */}
       <Show when={hasPillar()}>
         <View class="relative flex-col items-center pointer-events-none">
-          <View class={`-mt-xxs size-dot-xs rotate-45 ${crestDotClass(rarity())}`} />
+          <View class={`-mt-xxs size-dot-lg rotate-45 ${crestDotClass(rarity())}`} />
           <View class={`relative flex-col items-center justify-end ${packClass("LootLabel", "beam")} bg-none bg-transparent shadow-none opacity-100 ${pillarOuterClass(rarity())}`}>
-            <View class={`w-line-thick h-full ${pillarCoreClass(rarity())}`} />
+            <View class={`w-indicator h-full ${pillarCoreClass(rarity())}`} />
           </View>
           <View class={`relative -mt-xxs flex items-center justify-center rounded-full border-hairline ${groundRingClass(rarity())}`}>
             <View class="w-1/2 h-dot-xs rounded-full bg-fx-spark/90" />
@@ -176,7 +177,9 @@ export const fixtures: Record<string, Partial<LootLabelProps>> = {
   uncommon: {"name":"Wolfhide Bracers","icon":"shield","rarity":"uncommon"},
   rare: {"name":"Stormglass Pendant","icon":"gem","rarity":"rare"},
   legendary: {"name":"Crown of the Ninefold King","icon":"crown","rarity":"legendary"},
-  hovered: {"hovered":true,"action":"pick"},
+  epic: {"name":"Ember Blade","icon":"sword","rarity":"epic"},
+  mythic: {"name":"Heart of the Hollow Star","icon":"gem","rarity":"mythic"},
+  hovered: {"name":"Stormglass Pendant","icon":"gem","rarity":"rare","hovered":true,"action":"interact"},
   more: {"name":"","more":6,"rarity":"","tiers":[{"id":"a","rarity":"rare"},{"id":"b","rarity":"uncommon"},{"id":"c","rarity":"uncommon"},{"id":"d","rarity":""}]},
   overflow: {"name":"Blade of the Ninefold King’s Last Oath, Reforged in Ember","icon":"sword","count":1250,"rarity":"legendary"},
 };

@@ -1,7 +1,7 @@
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import { HudTimer } from "../hud/hud-timer";
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { HudDivider, HudLabel, HudPlate } from "../hud/hud-plate";
+import { HudDivider, HudPlate } from "../hud/hud-plate";
 import "./arena.en.strings.ts";
 
 export interface ArenaRoundHudProps {
@@ -46,9 +46,9 @@ export interface ArenaRoundHudProps {
  */
 const NAME = `@Layout.text max-w-full ${packClass("ArenaRoundHud", "name")} whitespace-nowrap truncate`;
 const SCORE = `@Layout.content min-w-icon-lg text-center ${packClass("ArenaRoundHud", "score")} whitespace-nowrap`;
-const YOU = `@Layout.content py-0 px-1 ${packClass("ArenaRoundHud", "you")} whitespace-nowrap`;
-const TEAM = "@Layout.text flex-col gap-y-0.5 max-w-pane-xs";
-const BAR = `self-stretch h-indicator ${packClass("ArenaRoundHud", "bar")}`;
+const YOU = `@Layout.content py-0.5 px-1.5 ${packClass("ArenaRoundHud", "you")} whitespace-nowrap`;
+const TEAM = "@Layout.text flex-col gap-y-1 min-w-4xl max-w-pane-xs group-data-compact/round-hud:min-w-xxl";
+const BAR = `self-stretch h-meter-lg group-data-compact/round-hud:h-meter ${packClass("ArenaRoundHud", "bar")}`;
 
 /**
  * The round's HUD for two teams: each team's name and score (the local
@@ -62,7 +62,7 @@ export function ArenaRoundHud(props: ArenaRoundHudProps) {
   const ended = () => props.outcome == "won" || props.outcome == "lost" || props.outcome == "draw";
   return (
     <View class={`@container/round-hud-body group/round-hud @Layout.content w-full flex-col items-center gap-y-xl max-w-full pointer-events-none ${packClass("ArenaRoundHud", "root")} data-compact:gap-y-2 ${props.class ?? ""}`} role="group" label={t("arena.round.name")} data-compact={slot?.().compact}>
-      <HudPlate variant="ribbon" accent="top" class="gap-x-4 items-stretch @max-reflow/round-hud-body:gap-x-2 group-data-compact/round-hud:gap-x-2">
+      <HudPlate variant="ribbon" accent="top" class="gap-x-6 px-6 py-2 items-stretch @max-reflow/round-hud-body:gap-x-2 group-data-compact/round-hud:gap-x-2">
         <View class={`${TEAM} items-end`} role="group" label={nameA()} data-local={props.localTeam == "a"}>
           <View class="flex-row items-center justify-end gap-x-1 max-w-full @Layout.text">
             <Show when={props.localTeam == "a"}>
@@ -70,16 +70,16 @@ export function ArenaRoundHud(props: ArenaRoundHudProps) {
             </Show>
             <Text class={`${NAME} text-end`}>{nameA()}</Text>
           </View>
-          <Text class={`${SCORE} ${packClass("ArenaRoundHud", "score-a")}`} description={t("arena.score.teamScore")}>
+          <Text class={`${SCORE} ${packClass("ArenaRoundHud", "score-a")}`} description={t("arena.score.teamScore")} cue="beat" cueKey={props.scoreA ?? 0}>
             {formatNumber(props.scoreA ?? 0)}
           </Text>
           <View class={`${BAR} ${packClass("ArenaRoundHud", "bar-a")}`} />
         </View>
         <HudDivider />
         <View class="@Layout.content flex-col items-center justify-center gap-y-0.5">
-          <HudLabel class="text-center">
+          <Text class={`text-center whitespace-nowrap ${packClass("ArenaRoundHud", "round")}`} cue="stamp" cueKey={props.round ?? 0}>
             {(props.rounds ?? 0) > 0 ? t("arena.round.roundOf", { round: props.round ?? 0, rounds: props.rounds ?? 0 }) : t("arena.round.round", { round: props.round ?? 0 })}
-          </HudLabel>
+          </Text>
           <Show when={(props.timeLeft ?? -1) >= 0}>
             <HudTimer seconds={Math.max(props.timeLeft ?? 0, 0)} total={props.timeTotal ?? 0} countdown={true} warnAt={10} paused={false} label="" />
           </Show>
@@ -92,7 +92,7 @@ export function ArenaRoundHud(props: ArenaRoundHudProps) {
               <Text class={YOU}>{t("arena.you")}</Text>
             </Show>
           </View>
-          <Text class={`${SCORE} ${packClass("ArenaRoundHud", "score-b")}`} description={t("arena.score.teamScore")}>
+          <Text class={`${SCORE} ${packClass("ArenaRoundHud", "score-b")}`} description={t("arena.score.teamScore")} cue="beat" cueKey={props.scoreB ?? 0}>
             {formatNumber(props.scoreB ?? 0)}
           </Text>
           <View class={`${BAR} ${packClass("ArenaRoundHud", "bar-b")}`} />

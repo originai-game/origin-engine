@@ -84,7 +84,7 @@ export function AmmoCounter(props: AmmoCounterProps) {
             <HudLabel class="@Layout.content">{t("shooter.ammo.single")}</HudLabel>
           </Show>
         </View>
-        <View class="flex-row items-baseline justify-end gap-x-2 max-w-full">
+        <View class="flex-row items-baseline justify-end gap-x-2 max-w-full" cue={empty() ? "shake" : "recoil"} cueKey={props.magazine}>
           <HudCounter class={`@Layout.text ${packClass("AmmoCounter", "magazine")}`}>
             {formatNumber(props.magazine)}
           </HudCounter>

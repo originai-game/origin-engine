@@ -148,7 +148,7 @@ export function CharacterSheet(props: CharacterSheetProps) {
               </Badge>
             </View>
             <Show when={props.subtitle}>
-              <Text class="text-xs font-semibold uppercase tracking-kicker text-fg-muted">
+              <Text class="text-sm font-semibold text-fg-muted">
                 {props.subtitle}
               </Text>
             </Show>
@@ -159,7 +159,7 @@ export function CharacterSheet(props: CharacterSheetProps) {
           <Show when={props.xpProgress !== undefined}>
             <View class="w-4xl gap-xxs">
               <Show when={props.xpText}>
-                <Text class="text-2xs font-semibold tabular-nums text-fg-muted text-end">
+                <Text class="text-sm font-semibold tabular-nums text-fg-muted text-end">
                   {props.xpText}
                 </Text>
               </Show>
@@ -275,7 +275,7 @@ export function CharacterSheet(props: CharacterSheetProps) {
           <View class="flex-col @Layout.fill gap-md">
             <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="gap-md pe-xs">
               <View class={`flex-col gap-sm p-md rounded-card ${packClass("Well", "frame")}`}>
-                <Text class="text-xs font-bold uppercase tracking-kicker text-fg-subtle">
+                <Text class="font-display text-lg font-bold text-gold">
                   {t("rpg.sheet.attributes")}
                 </Text>
                 <View class="flex-col gap-sm">
@@ -294,7 +294,7 @@ export function CharacterSheet(props: CharacterSheetProps) {
                               {s().value}
                             </Text>
                             <Show when={s().bonus}>
-                              <Text class="text-xs font-semibold tabular-nums text-success whitespace-nowrap">
+                              <Text class="text-sm font-semibold tabular-nums text-success whitespace-nowrap">
                                 {s().bonus}
                               </Text>
                             </Show>
@@ -323,7 +323,7 @@ export function CharacterSheet(props: CharacterSheetProps) {
 
               <Show when={(props.setBonuses ?? []).length > 0}>
                 <View class={`flex-col gap-sm p-md rounded-card ${packClass("Well", "frame")}`}>
-                  <Text class="text-xs font-bold uppercase tracking-kicker text-fg-subtle">
+                  <Text class="font-display text-lg font-bold text-gold">
                     {t("rpg.sheet.setBonuses")}
                   </Text>
                   <For each={props.setBonuses ?? []} key={(b) => b.id}>
@@ -337,7 +337,7 @@ export function CharacterSheet(props: CharacterSheetProps) {
                             <Text class="tabular-nums whitespace-nowrap">{b().pieces}</Text>
                           </Badge>
                         </View>
-                        <Text class="text-caption text-fg-muted">{b().effect}</Text>
+                        <Text class="text-sm text-fg-muted">{b().effect}</Text>
                       </View>
                     )}
                   </For>
@@ -350,14 +350,14 @@ export function CharacterSheet(props: CharacterSheetProps) {
                 <View class={`flex-col gap-sm p-md rounded-card border border-border ${packClass("Plate", "frame", "tight")}`}>
                   <View class="flex-row items-center justify-between gap-sm">
                     <View class="flex-col gap-xxs @Layout.text">
-                      <Text class="text-2xs font-bold uppercase tracking-kicker text-fg-subtle">
+                      <Text class="font-display text-lg font-bold text-gold">
                         {slot().label}
                       </Text>
                       <Text class="text-base font-bold text-fg truncate">
                         {slot().item ? slot().item!.name : t("rpg.sheet.emptySlot")}
                       </Text>
                       <Show when={slot().item?.summary}>
-                        <Text class="text-xs text-fg-muted line-clamp-2">{slot().item!.summary}</Text>
+                        <Text class="text-sm text-fg-muted line-clamp-2">{slot().item!.summary}</Text>
                       </Show>
                     </View>
                     <Show when={slot().item?.level}>

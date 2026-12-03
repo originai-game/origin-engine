@@ -130,7 +130,7 @@ export function InventoryPanel(props: InventoryPanelProps) {
       <View class={`flex-row flex-wrap items-center justify-between gap-md px-md py-sm rounded-card ${packClass("Plate", "frame", "tight")}`}>
         <Show when={(props.loadout ?? []).length > 0}>
           <View class="flex-row flex-wrap items-center gap-sm" role="group" label={t("rpg.inventory.loadout")}>
-            <Text class="text-xs font-bold uppercase tracking-kicker text-fg-subtle whitespace-nowrap">
+            <Text class="font-display text-lg font-bold text-gold whitespace-nowrap">
               {t("rpg.inventory.loadout")}
             </Text>
             <View class="flex-row flex-wrap items-center gap-xs">
@@ -160,7 +160,7 @@ export function InventoryPanel(props: InventoryPanelProps) {
 
         <View class="flex-row flex-wrap items-center gap-md ms-auto">
           <View class="flex-row items-center gap-xs">
-            <Text class="text-xs font-semibold uppercase tracking-kicker text-fg-muted whitespace-nowrap">
+            <Text class="text-sm font-semibold text-fg-muted whitespace-nowrap">
               {t("rpg.inventory.sort")}
             </Text>
             <SegmentedControl
@@ -175,7 +175,7 @@ export function InventoryPanel(props: InventoryPanelProps) {
             />
           </View>
           <View class="flex-row items-center gap-xs">
-            <Text class="text-xs font-semibold uppercase tracking-kicker text-fg-muted whitespace-nowrap">
+            <Text class="text-sm font-semibold text-fg-muted whitespace-nowrap">
               {t("rpg.inventory.compare")}
             </Text>
             <Switch
@@ -266,7 +266,7 @@ export function InventoryPanel(props: InventoryPanelProps) {
                     <View class={`flex-row items-center justify-between gap-sm px-md py-xs rounded-card ${packClass("Well", "frame")}`}>
                       <View class="flex-row items-center gap-xs @Layout.text">
                         <Icon class="size-icon-xs text-accent @Layout.content" name="shield" />
-                        <Text class="text-xs font-semibold text-fg-muted truncate">
+                        <Text class="text-sm font-semibold text-fg-muted truncate">
                           {t("rpg.inventory.equippedWith", { name: item().compareName! })}
                         </Text>
                       </View>

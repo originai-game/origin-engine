@@ -1,19 +1,12 @@
-import { For, Icon, Portal, Scroll, Show, Text, View, createChange, createPopup, definePrimitive, packClass, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
+import { For, Icon, Portal, Scroll, Show, Text, createChange, createPopup, definePrimitive, packClass, t, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
 import { popupBounds } from "./popup-bounds";
+import "./select.en.strings.ts";
 
 export interface SelectOption {
   value: string;
   label: string;
   disabled?: boolean | undefined;
 }
-
-export type SelectSize = "sm" | "md" | "lg";
-
-const TRIGGER_SIZE: Record<SelectSize, string> = {
-  sm: "min-h-control-sm px-2.5 py-xs text-sm",
-  md: "min-h-control px-3 py-xs text-base",
-  lg: "min-h-control-lg px-3.5 py-sm text-lg",
-};
 
 export interface SelectOptions {
   /** The chosen option's value. Given, the game owns it: a pick reports `onValueChange`. Left out, the select keeps its own, from `defaultValue`. */
@@ -37,8 +30,11 @@ export interface SelectOptions {
 
 /**
  * The select's primitive (ui-sdk's `selectPrimitive`): `Root`, `Trigger`
- * (role combobox), `Outside`, `List` (role listbox, auto-flipping and matching
- * trigger width via `createPopup`), and `Option`.
+ * (role combobox, one Tab stop: Left and Right step the value, a press or
+ * `confirm` opens the list), `Arrow` (keyed `previous` / `next`: pointer
+ * targets that step it without opening the list), `Value`, `Outside`,
+ * `List` (role listbox, flipping and matching the trigger's width through
+ * `createPopup`) and `Option`.
  */
 export const SelectPrimitive = definePrimitive({
   name: "Select",
@@ -93,6 +89,16 @@ export const SelectPrimitive = definePrimitive({
         },
       },
     }),
+    arrow: slot<{ value: "previous" | "next" }>({
+      role: "button",
+      focus: { none: "the trigger is the stop: Left and Right step it" },
+      class: "@Layout.content",
+      attrs: (s, p) => ({ label: p.key === "previous" ? t("control.select.previous") : t("control.select.next"), disabled: s.disabled || p.api.items().length < 2, haptic: "tick" }),
+      press: (e, c) => {
+        c.api.step(c.key === "previous" ? -1 : 1, { reason: "item-press", event: e });
+      },
+    }),
+    value: slot({ class: "@Layout.fill min-w-0 items-center" }),
     outside: slot({ class: "pointer-events-auto", present: (s) => s.open, use: (api) => [api.popup.outside] }),
     list: slot({ role: "listbox", class: "@Layout.pane z-40 min-w-control overflow-hidden pointer-events-auto", present: (s) => s.open, use: (api) => [api.popup.content, api.bounds] }),
     option: slot<{ value: string; disabled?: boolean | undefined }>({
@@ -114,16 +120,16 @@ export interface SelectProps extends SelectOptions {
   id?: string | undefined;
   /** What screen readers call it ("Quality"). */
   label?: string | undefined;
-  /** Control height & text scale (`sm`, `md` default, or `lg`). */
-  size?: SelectSize | undefined;
   /** Classes after the wrapper's own, on its root. Restyle the trigger through Select.trigger. */
   class?: string | undefined;
 }
 
 /**
- * One value picked from a list (NSH base's `Select`): matches trigger width,
- * rotates chevron when expanded, supports `placeholder`/`invalid`/`error`/`size`,
- * and mounts its popover `<Portal>` only while open.
+ * One value picked from a list, as a console game draws it: a cycler, the
+ * value in display words between two arrow plates that step it (Left and
+ * Right, the d-pad's too); a press or `confirm` opens the whole list
+ * under it, the chosen option lit, in a popover `<Portal>` mounted only
+ * while open. Supports `placeholder`, `invalid` and `error`.
  */
 export function Select(props: SelectProps): UiChild {
   const inst = SelectPrimitive.use(() => props);
@@ -134,18 +140,20 @@ export function Select(props: SelectProps): UiChild {
     get children() {
       return [
         inst.part("trigger", {
-          class: `w-full focus-visible:@Focus.ring ${TRIGGER_SIZE[props.size ?? "md"]}`,
+          class: "w-full focus-visible:@Focus.ring",
           label: props.label,
           description: props.error,
           get children() {
             return [
-              <Show
-                when={chosenLabel() !== undefined}
-                fallback={<Text class="@Layout.text truncate text-fg-muted">{props.placeholder ?? ""}</Text>}
-              >
-                <Text class="@Layout.text truncate">{() => chosenLabel() ?? ""}</Text>
-              </Show>,
-              <Icon name="chevronDown" class="size-icon-sm @Layout.content transition-transform duration-instant group-aria-expanded/select:rotate-180" />,
+              inst.part("arrow", { value: "previous", children: <Icon name="chevronLeft" class="size-icon rtl:-scale-x-100" /> }),
+              inst.part("value", {
+                children: (
+                  <Text class={`truncate ${chosenLabel() === undefined ? "text-fg-muted" : ""}`} cue="pop" cueKey={inst.state().value}>
+                    {chosenLabel() ?? props.placeholder ?? ""}
+                  </Text>
+                ),
+              }),
+              inst.part("arrow", { value: "next", children: <Icon name="chevronRight" class="size-icon rtl:-scale-x-100" /> }),
             ];
           },
         }),
@@ -171,7 +179,7 @@ export function Select(props: SelectProps): UiChild {
                               return [
                                 <Text class="@Layout.viewport truncate">{o().label}</Text>,
                                 <Show when={inst.state().value === o().value}>
-                                  <Icon name="check" class="size-icon-sm text-accent animate-pop @Layout.content" />
+                                  <Icon name="check" class="size-icon text-accent animate-pop @Layout.content" />
                                 </Show>,
                               ];
                             },
@@ -199,12 +207,21 @@ const QUALITY = [
   { value: "ultra", label: "Ultra", disabled: true },
 ];
 
+const REGIONS = [
+  { value: "eu-west", label: "Europe West (24 ms)" },
+  { value: "eu-north", label: "Europe North (41 ms)" },
+  { value: "us-east", label: "US East (98 ms)" },
+  { value: "asia", label: "Asia Pacific (212 ms)" },
+  { value: "sa", label: "South America", disabled: true },
+];
+
 /** The gallery mounts it inside a panel, where a game puts it. */
 export const ground = "panel";
 
 export const fixtures: Record<string, Partial<SelectProps>> = {
-  closed: { value: "high", options: QUALITY, label: "Quality", onValueChange: change, onOpenChange: change },
-  placeholder: { value: "", placeholder: "Select quality…", options: QUALITY, label: "Quality", onValueChange: change, onOpenChange: change },
-  invalid: { value: "", placeholder: "Select quality…", error: "Choose a preset.", options: QUALITY, label: "Quality", onValueChange: change, onOpenChange: change },
-  open: { value: "high", options: QUALITY, open: true, label: "Quality", onValueChange: change, onOpenChange: change },
+  closed: { value: "high", options: QUALITY, label: "Texture quality", onValueChange: change, onOpenChange: change, class: "w-pane-xs" },
+  placeholder: { value: "", placeholder: "Choose a server", options: REGIONS, label: "Server region", onValueChange: change, onOpenChange: change, class: "w-pane-xs" },
+  invalid: { value: "", placeholder: "Choose a server", error: "Pick a region before you queue.", options: REGIONS, label: "Server region", onValueChange: change, onOpenChange: change, class: "w-pane-xs" },
+  open: { value: "eu-north", options: REGIONS, open: true, label: "Server region", onValueChange: change, onOpenChange: change, class: "w-pane-xs" },
+  disabled: { value: "medium", options: QUALITY, disabled: true, label: "Texture quality", onValueChange: change, onOpenChange: change, class: "w-pane-xs" },
 };

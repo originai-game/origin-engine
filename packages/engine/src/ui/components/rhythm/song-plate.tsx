@@ -51,7 +51,7 @@ export function RhythmSongPlate(props: RhythmSongPlateProps) {
       label={t("rhythm.plate.name", { title: props.title })}
     >
       <HudPlate variant="emblem" accent="top" class="w-full gap-x-4 group-data-compact/song-plate:gap-x-2">
-      <View class={`@Layout.content size-art max-w-full @max-reflow/song-plate-body:size-lg group-data-compact/song-plate:size-lg overflow-hidden ${packClass("Tile", "frame")}`}>
+      <View class={`@Layout.content size-art max-w-full group-data-compact/song-plate:size-lg overflow-hidden ${packClass("Tile", "frame")}`}>
         <Show when={props.jacket} fallback={
           <View class="size-full flex-row items-center justify-center">
             <Icon class={`size-11/25 ${packClass("RhythmSongPlate", "icon")}`} name="music" />

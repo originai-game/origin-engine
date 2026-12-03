@@ -1,6 +1,6 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
-import { HudCounter, HudDivider, HudLabel, HudPlate } from "../hud/hud-plate";
+import { HudDivider, HudPlate } from "../hud/hud-plate";
 import "./shooter.en.strings.ts";
 
 export interface ShooterRoundProps {
@@ -17,7 +17,7 @@ export interface ShooterRoundProps {
   urgent?: boolean;
 }
 
-const SCORE = `min-w-icon-lg text-center ${packClass("ShooterRound", "score")}`;
+const SCORE = `min-w-xl text-center whitespace-nowrap ${packClass("ShooterRound", "score")}`;
 
 /**
  * The competitive score strip at the top centre: the player's side's score
@@ -36,18 +36,18 @@ export function ShooterRound(props: ShooterRoundProps) {
       label={score() ? t("shooter.round.score", { ours: props.ours ?? 0, theirs: props.theirs ?? 0 }) : t("shooter.round.name")}
       data-urgent={props.urgent} data-compact={dock?.().compact}
     >
-      <HudPlate variant="ribbon" accent="top" tone={props.urgent ? "danger" : "accent"} class="gap-x-4 group-data-compact/dock-shooter-round:gap-x-2">
+      <HudPlate variant="ribbon" accent="top" tone={props.urgent ? "danger" : "accent"} class="gap-x-6 px-6 py-1.5 group-data-compact/dock-shooter-round:gap-x-2">
         <Show when={score()}>
           <View class="@Layout.content flex-col items-center gap-y-0.5">
-            <HudCounter class={`${SCORE} ${packClass("ShooterRound", "ours")}`}>{formatNumber(props.ours ?? 0)}</HudCounter>
-            <View class={`w-full h-indicator ${packClass("ShooterRound", "ours-bar")}`} />
+            <Text class={`${SCORE} ${packClass("ShooterRound", "ours")}`} cue="beat" cueKey={props.ours ?? 0}>{formatNumber(props.ours ?? 0)}</Text>
+            <View class={`w-full h-meter ${packClass("ShooterRound", "ours-bar")}`} />
           </View>
           <HudDivider />
         </Show>
         <Show when={(props.round ?? 0) > 0 || (props.clock ?? "") != ""}>
           <View class="@Layout.text flex-col items-center gap-y-0.5">
             <Show when={(props.round ?? 0) > 0}>
-              <HudLabel class="@Layout.text truncate">{t("shooter.round.label", { round: props.round ?? 0 })}</HudLabel>
+              <Text class={`@Layout.text truncate whitespace-nowrap ${packClass("ShooterRound", "label")}`}>{t("shooter.round.label", { round: props.round ?? 0 })}</Text>
             </Show>
             <Show when={(props.clock ?? "") != ""}>
               <Text
@@ -63,8 +63,8 @@ export function ShooterRound(props: ShooterRoundProps) {
         <Show when={score()}>
           <HudDivider />
           <View class="@Layout.content flex-col items-center gap-y-0.5">
-            <HudCounter class={`${SCORE} ${packClass("ShooterRound", "theirs")}`}>{formatNumber(props.theirs ?? 0)}</HudCounter>
-            <View class={`w-full h-indicator ${packClass("ShooterRound", "theirs-bar")}`} />
+            <Text class={`${SCORE} ${packClass("ShooterRound", "theirs")}`} cue="beat" cueKey={props.theirs ?? 0}>{formatNumber(props.theirs ?? 0)}</Text>
+            <View class={`w-full h-meter ${packClass("ShooterRound", "theirs-bar")}`} />
           </View>
         </Show>
       </HudPlate>

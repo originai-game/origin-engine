@@ -40,6 +40,7 @@ export function TitleScreen(props: TitleScreenProps) {
     <ScreenStage
       stageClass="@container/title-stage"
       screen="title"
+      measure="xl"
       class={props.class}
       autofocus
       onPress={(e) => props.onStart?.(e)}
@@ -82,8 +83,8 @@ export function TitleScreen(props: TitleScreenProps) {
             when={typeof props.emblem === "string"}
             fallback={<View class="@Layout.content">{typeof props.emblem === "function" ? props.emblem() : null}</View>}
           >
-            <View class="size-xl rounded-capsule bg-stage-surface/80 border border-gold/60 shadow-glow items-center justify-center">
-              <Icon class="size-icon-xl text-gold" name={props.emblem as string} />
+            <View class={`size-xxl clip-hex items-center justify-center transition duration-slow ease-out starting:opacity-0 starting:scale-50 ${packClass("Title", "crest")}`}>
+              <Icon class="size-lg" name={props.emblem as string} />
             </View>
           </Show>
         </Show>
@@ -92,35 +93,41 @@ export function TitleScreen(props: TitleScreenProps) {
           when={props.logo === 0 && props.name !== ""}
           fallback={
             <Art
-              class="w-pane-lg max-w-full aspect-12/5 h-auto object-contain @max-md/title-body:w-4/5 phone-landscape:w-pane-sm"
+              class="w-pane-xl max-w-full aspect-12/5 h-auto object-contain transition duration-slow ease-out starting:opacity-0 starting:scale-110 @max-md/title-body:w-4/5 phone-landscape:w-pane-sm"
               kind="logo"
               src={props.logo}
             />
           }
         >
-          <View class="flex-col items-center gap-sm max-w-full">
-            <Text class={`max-w-full text-center text-stage-fg text-shadow-lift ${packClass("Title", "wordmark")} text-display-4xl @max-md/title-body:text-display-xl phone-landscape:text-display-lg`}>
+          <View class="relative flex-col items-center gap-md max-w-full">
+            <View class={`absolute inset-x-0 inset-y-md pointer-events-none ${packClass("Title", "halo")}`} />
+            <Text class={`relative max-w-full text-center text-stage-fg text-shadow-lift ${packClass("Title", "wordmark")} text-display-4xl leading-none transition duration-slow ease-out starting:opacity-0 starting:scale-110 @max-md/title-body:text-display-xl phone-landscape:text-display-lg`}>
               {props.name}
             </Text>
-            <View class="w-4xl h-line bg-linear-to-r from-transparent via-gold to-transparent opacity-80" />
+            <View class="flex-row items-center gap-sm">
+              <View class="w-4xl h-line bg-linear-to-r from-transparent to-gold" />
+              <View class="size-xs rotate-45 bg-gold shadow-glow-sm shadow-gold" />
+              <View class="w-4xl h-line bg-linear-to-l from-transparent to-gold" />
+            </View>
           </View>
         </Show>
 
         <Show when={props.subtitle}>
-          <Text class="max-w-pane-md text-center text-sm font-semibold uppercase tracking-kicker text-stage-muted text-shadow-lift">
+          <Text class="max-w-pane-md text-center font-display text-xl font-semibold text-stage-fg text-shadow-lift">
             {props.subtitle}
           </Text>
         </Show>
       </View>
 
       <Show when={props.onStart}>
-        <View class="row-[4] mb-lg transition duration-90 ease-out starting:opacity-0 starting:translate-y-xs">
-          <View class={`animate-pulse flex-row items-center gap-sm px-xl py-sm rounded-capsule ${packClass("Screen", "prompt")} bg-none bg-stage-surface/90 border border-stage-border text-stage-fg shadow-lg`}>
-            <InputGlyph class="pointer-coarse:hidden" action="confirm" />
-            <Text class="pointer-coarse:hidden text-stage-fg font-semibold tracking-wide">
+        <View class="relative row-[4] mb-xl transition duration-90 ease-out starting:opacity-0 starting:translate-y-xs">
+          <View class={`absolute inset-0 pointer-events-none ${packClass("Title", "prompt-halo")}`} />
+          <View class={`relative ${packClass("Plate", "frame")} ${packClass("Screen", "prompt")}`}>
+            <InputGlyph class="pointer-coarse:hidden" action="confirm" size="lg" />
+            <Text class="pointer-coarse:hidden">
               {t("screen.title.press")}
             </Text>
-            <Text class="hidden pointer-coarse:flex text-stage-fg font-semibold tracking-wide">
+            <Text class="hidden pointer-coarse:flex">
               {t("screen.title.tap")}
             </Text>
           </View>

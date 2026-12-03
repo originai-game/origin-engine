@@ -1,5 +1,6 @@
-import { For, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { IconButton } from "../../controls/icon-button";
 import { EmptyState } from "../base/empty-state";
 import { Spinner } from "../base/spinner";
 import "./dialogue.en.strings.ts";
@@ -28,62 +29,68 @@ export interface RpgConversationBacklogProps {
 }
 
 /**
- * The conversation's history: the title and Close, then the lines as cut
- * cards — the speaker in gold small capitals, narration quiet and in
- * italics, the line replaying washed gold with a gold bar — with Load
- * earlier lines over them and Replay or Stop replay under a replayable
- * one. Reports close, older, replay and stop (an entry's key). Answers
- * the back action.
+ * The conversation's history as a scrolling log: each line a plate with the
+ * speaker's name in gold display type beside a portrait mark, the line in
+ * large type, narration quiet and in italics; the line replaying lit gold
+ * with a pulsing bar and Stop, a replayable one offering Replay. Load
+ * earlier lines heads the log. Reports close, older, replay and stop (an
+ * entry's key) and answers back.
  */
 export function RpgConversationBacklog(props: RpgConversationBacklogProps) {
   return (
-    <View class={`@container/conversation-backlog-body @Layout.pane w-full gap-3 ${packClass("RpgConversationBacklog", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("rpg.talk.history")} busy={(props.loading ?? false)} onAction={{ back: (e) => props.onClose?.(e) }}>
-      <View class={`flex-row flex-wrap items-center gap-2 ${packClass("RpgConversationBacklog", "header")} pb-2`}>
+    <View class={`@container/conversation-backlog-body @Layout.pane w-pane-lg max-w-full max-h-full gap-md ${packClass("RpgConversationBacklog", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title || t("rpg.talk.history")} busy={(props.loading ?? false)} onAction={{ back: (e) => props.onClose?.(e) }}>
+      <View class={`flex-row items-center gap-md pb-sm ${packClass("RpgConversationBacklog", "header")}`}>
+        <Icon class="size-icon-xl text-gold" name="book" />
         <Text class={`@Layout.viewport ${packClass("RpgConversationBacklog", "title")}`}>
           {props.title || t("rpg.talk.history")}
         </Text>
-        <Button size="sm" class="gap-1 px-4" onPress={(e) => props.onClose?.(e)}>
-          <Text>{t("rpg.talk.close")}</Text>
-        </Button>
+        <IconButton size="lg" icon="close" label={t("rpg.talk.close")} onPress={(e) => props.onClose?.(e)} />
       </View>
       <Show when={(props.loading ?? false)}>
-        <View class={`flex-row items-center ${packClass("RpgConversationBacklog", "status")} gap-2 p-2 ${packClass("Well", "frame")}`} role="status">
+        <View class={`flex-row items-center gap-sm p-sm ${packClass("RpgConversationBacklog", "status")} ${packClass("Well", "frame")}`} role="status">
           <Spinner name={t("rpg.talk.historyLoading")} />
-          <Text class="">{t("rpg.talk.historyLoading")}</Text>
+          <Text>{t("rpg.talk.historyLoading")}</Text>
         </View>
       </Show>
-      <Scroll class="@Layout.fill mask-scroll-y" contentClass={`gap-2 ${packClass("List", "cascade")}`} role="log" label={t("rpg.talk.history")}>
+      <Scroll class="@Layout.fill mask-scroll-y" contentClass={`gap-sm ${packClass("List", "cascade")}`} role="log" label={t("rpg.talk.history")}>
         <Show when={(props.hasOlder ?? false)}>
-          <Button size="sm" variant="ghost" class="gap-1 self-center px-4" disabled={(props.loading ?? false)} onPress={(e) => props.onOlder?.(e)}>
+          <Button size="md" variant="ghost" leadingIcon="chevronDown" class="self-center" disabled={(props.loading ?? false)} onPress={(e) => props.onOlder?.(e)}>
             <Text>{t("rpg.talk.older")}</Text>
           </Button>
         </Show>
         <For each={(props.lines ?? [])} key={(entry) => entry.id}>
           {(entry) => (
-          <View class={`group/row relative ${packClass("RpgConversationBacklog", "entry")} py-2.5 px-3.5 gap-1.5 ${entry().id === props.playing ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")} ${packClass("RpgConversationBacklog", "entry-state")}`} data-playing={entry().id === props.playing}>
-            <View class={`absolute start-0 inset-y-0 w-indicator ${packClass("RpgConversationBacklog", "rail")} hidden group-data-playing/row:block`} />
-            <Text class={`${packClass("RpgConversationBacklog", "speaker")}`} data-narration={!entry().speaker}>
-              {entry().speaker || t("rpg.talk.narration")}
-            </Text>
-            <Text class={`${packClass("RpgConversationBacklog", "text")}`} data-narration={!entry().speaker}>
-              {entry().text}
-            </Text>
-            <Show when={entry().id === props.playing} fallback={
-                <Show when={entry().canReplay}>
-                  <Button size="sm" variant="ghost" class="gap-1 self-start" disabled={(props.loading ?? false)} onPress={(e) => props.onReplay?.(e, entry().id)}>
-                    <Text>{t("rpg.talk.replay", { speaker: entry().speaker || t("rpg.talk.narration") })}</Text>
-                  </Button>
+            <View
+              class={`group/row relative flex-row items-start gap-md py-md ps-lg pe-md corner-cut ${packClass("RpgConversationBacklog", "entry")} ${packClass("List", "item")}`}
+              data-playing={entry().id === props.playing}
+              data-narration={!entry().speaker}
+            >
+              <View class={`absolute start-0 inset-y-0 w-indicator ${packClass("RpgConversationBacklog", "rail")}`} />
+              <View class={`size-lg @Layout.content items-center justify-center clip-octagon ${packClass("RpgConversationBacklog", "mark")}`}>
+                <Show when={entry().speaker} fallback={<Icon class="size-icon-lg" name="book" />}>
+                  <Text class="font-display text-2xl font-bold">{Array.from(entry().speaker)[0] ?? ""}</Text>
                 </Show>
-            }>
-              <Button size="sm" variant="primary" class="gap-1 self-start" onPress={(e) => props.onStop?.(e, entry().id)}>
-                <Text>{t("rpg.talk.stop")}</Text>
-              </Button>
-            </Show>
-          </View>
+              </View>
+              <View class="@Layout.fill min-w-0 gap-xs">
+                <Text class={packClass("RpgConversationBacklog", "speaker")} data-narration={!entry().speaker}>
+                  {entry().speaker || t("rpg.talk.narration")}
+                </Text>
+                <Text class={packClass("RpgConversationBacklog", "text")} data-narration={!entry().speaker}>
+                  {entry().text}
+                </Text>
+              </View>
+              <Show when={entry().id === props.playing} fallback={
+                <Show when={entry().canReplay}>
+                  <IconButton size="md" icon="play" label={t("rpg.talk.replay", { speaker: entry().speaker || t("rpg.talk.narration") })} disabled={(props.loading ?? false)} onPress={(e) => props.onReplay?.(e, entry().id)} />
+                </Show>
+              }>
+                <IconButton size="md" variant="primary" icon="pause" label={t("rpg.talk.stop")} onPress={(e) => props.onStop?.(e, entry().id)} />
+              </Show>
+            </View>
           )}
         </For>
         <Show when={!(props.lines ?? []).length && !(props.loading ?? false)}>
-          <EmptyState icon="star" title={t("rpg.talk.historyEmpty")} />
+          <EmptyState icon="book" title={t("rpg.talk.historyEmpty")} />
         </Show>
       </Scroll>
     </View>
@@ -91,7 +98,7 @@ export function RpgConversationBacklog(props: RpgConversationBacklogProps) {
 }
 
 export const fixtures: Record<string, Partial<RpgConversationBacklogProps>> = {
-  default: {"title":"","lines":[{"id":"a","speaker":"Lady Marissa","text":"The road ahead is dangerous.","canReplay":true},{"id":"b","speaker":"Brenna","text":"We have no choice.","canReplay":false},{"id":"c","speaker":"","text":"The wind dies.","canReplay":false}],"playing":"","hasOlder":true,"loading":false},
+  default: {"title":"","lines":[{"id":"a","speaker":"Lady Marissa","text":"The road ahead is dangerous. Once we cross the Ashbridge, there is no turning back.","canReplay":true},{"id":"b","speaker":"Brenna","text":"We have no choice. Lead the way.","canReplay":true},{"id":"c","speaker":"","text":"The wind dies across the sunken courtyard.","canReplay":false},{"id":"d","speaker":"Lady Marissa","text":"Then keep your blade close and your lantern closer.","canReplay":true}],"playing":"b","hasOlder":true,"loading":false},
   empty: {},
   loading: {"loading":true},
   playing: {"playing":"a","lines":[{"id":"a","speaker":"Lady Marissa","text":"The road ahead is dangerous.","canReplay":true}]},

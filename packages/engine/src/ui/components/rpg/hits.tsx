@@ -21,7 +21,7 @@ export function RpgHits(props: RpgHitsProps) {
       <View class={`group/dock-rpg-hits @container/rpg-hits @Layout.content flex-col items-start max-w-full pointer-events-none ${packClass("Hud", "text")} p-2 ${props.class ?? ""}`} role="log" label={t("rpg.hits.name")} data-compact={dock?.().compact}>
         <For each={props.hits ?? []} key={(h) => h.id}>
           {(h, i) => (
-          <View class={`group/hits flex-col items-start max-w-full @Layout.text ${packClass("RpgHits", "hit")} data-later:mt-8 data-third:ms-55 data-third:mt-0 data-lead:ms-37.5 @max-reflow/rpg-hits:data-lead:ms-0 group-data-compact/dock-rpg-hits:data-lead:ms-0 @max-reflow/rpg-hits:data-later:hidden group-data-compact/dock-rpg-hits:data-later:hidden`}
+          <View class={`group/hits flex-col items-start max-w-full @Layout.text ${packClass("RpgHits", "hit")} data-later:mt-8 data-third:ms-55 data-third:mt-0 data-lead:ms-37.5 group-data-compact/dock-rpg-hits:data-lead:ms-0 group-data-compact/dock-rpg-hits:data-later:hidden`}
             data-lead={i() === 0 && (props.hits ?? []).length > 1}
             data-later={i() >= 1}
             data-third={i() >= 2}

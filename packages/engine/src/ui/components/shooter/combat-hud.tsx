@@ -56,7 +56,7 @@ export interface CombatHudProps {
 export function CombatHud(props: CombatHudProps) {
   return (
     <HudStage class={`@container/shooter-combat-hud ${props.class ?? ""}`}>
-      <View class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-6xl @max-reflow/shooter-combat-hud:size-4xl pointer-events-none">
+      <View class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 size-7xl @max-reflow/shooter-combat-hud:size-5xl pointer-events-none">
         <DamageDirection hits={props.hits ?? []} />
       </View>
       <View class="absolute inset-0 flex-row items-center justify-center pointer-events-none">
@@ -73,7 +73,7 @@ export function CombatHud(props: CombatHudProps) {
       </HudDock>
       <HudDock slot="vitals">
         {(slot) => (
-          <HudPlate variant="tactical" accent="start" tone="ally" class={slot().compact ? "w-pane-xs" : "w-pane-sm"}>
+          <HudPlate variant="tactical" accent="start" tone="ally" class={slot().compact ? "w-pane-sm" : "w-pane-md"}>
             <StatBar
               value={props.health ?? 0}
               max={props.healthMax ?? 1}

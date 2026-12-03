@@ -10,6 +10,7 @@ export default file.strings({
     "screen.game-over.Value": "{value, number}",
     "screen.game-over.checkpoint": "上一检查点",
     "screen.game-over.decline": "不用了",
+    "screen.game-over.newBest": "新纪录！",
     "screen.game-over.quit": "返回主菜单",
     "screen.game-over.retry": "重试",
     "screen.game-over.revive": "要在倒下的地方继续吗？",

@@ -187,7 +187,7 @@ pub(super) fn surfaces(look: &Look, set: &mut impl FnMut(&str, String)) {
     set(
         "Tooltip.frame",
         format!(
-            "max-w-64 px-2.5 py-1.5 {plate_surface} rounded-control text-xs font-semibold shadow-float {tip_motion}"
+            "max-w-pane-xs px-3 py-2 {plate_surface} rounded-control text-sm font-semibold leading-snug shadow-float {tip_motion}"
         ),
     );
     set(

@@ -42,7 +42,7 @@ export function RpgCombo(props: RpgComboProps) {
         </View>
         <Show when={(props.remaining ?? -1) >= 0}>
           <View
-            class={`w-3xl max-w-full h-meter mt-1.5 overflow-hidden ${packClass("RpgCombo", "meter")} @max-reflow/combo:w-xxl group-data-compact/dock-rpg-combo:w-xxl @max-reflow/combo:h-meter-thin group-data-compact/dock-rpg-combo:h-meter-thin @max-reflow/combo:mt-1 group-data-compact/dock-rpg-combo:mt-1`}
+            class={`w-3xl max-w-full h-meter mt-1.5 overflow-hidden ${packClass("RpgCombo", "meter")} group-data-compact/dock-rpg-combo:w-xxl group-data-compact/dock-rpg-combo:h-meter-thin group-data-compact/dock-rpg-combo:mt-1`}
           >
             <View
               class={`h-full ${packClass("RpgCombo", "fill")}`}
@@ -52,7 +52,7 @@ export function RpgCombo(props: RpgComboProps) {
         </Show>
         <Show when={(props.multiplier ?? 0) > 1}>
           <Text
-            class={`mt-1.5 ${packClass("RpgCombo", "rank")} whitespace-nowrap @max-reflow/combo:mt-0.75 group-data-compact/dock-rpg-combo:mt-0.75`}
+            class={`mt-1.5 ${packClass("RpgCombo", "rank")} whitespace-nowrap group-data-compact/dock-rpg-combo:mt-0.75`}
           >
             {t("rpg.combo.bonus", { value: props.multiplier ?? 0 })}
           </Text>

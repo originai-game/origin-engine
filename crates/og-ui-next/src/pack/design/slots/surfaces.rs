@@ -57,14 +57,34 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "relative opacity-0 size-4 transition-opacity duration-control group-data-current/entry:opacity-100 rtl:-scale-x-100 rtl:scale-y-100",
     ),
     (
+        "Settings.label",
+        "a settings row's name, in the face and case of the pack's menu entries, a size under the pause menu's",
+        "text-start text-lg leading-tight font-semibold text-shadow-lift text-shadow-bg",
+    ),
+    (
+        "Settings.medallion",
+        "the focused setting's icon medallion when it has no picture",
+        "bg-linear-to-b from-accent-hi to-accent-lo surface-bevel text-accent-fill-fg shadow-glow-lg shadow-accent/50",
+    ),
+    (
+        "Settings.preview",
+        "the focused setting's preview stage filling the details column",
+        "rounded-card bg-well surface-grain inset-ring-hairline inset-ring-border",
+    ),
+    (
+        "Settings.preview-glow",
+        "the light behind the preview's medallion and value",
+        "bg-radial from-accent/25 to-transparent to-70%",
+    ),
+    (
         "Settings.row",
         "a settings screen's row (a name and its control), drawn as the pack's menu entries are: type, not a card, dim until it is the current one (data-current), which the MenuList.indicator stands behind",
         "rounded-button text-fg-muted transition duration-control data-current:text-fg",
     ),
     (
-        "Settings.label",
-        "a settings row's name, in the face and case of the pack's menu entries, a size under the pause menu's",
-        "text-start text-lg leading-tight font-semibold text-shadow-lift text-shadow-bg",
+        "Settings.value",
+        "the focused setting's value in display type: gold, muted when off",
+        "font-display font-bold leading-flat tabular-nums text-gold text-shadow-lift text-shadow-bg data-off:text-fg-muted",
     ),
     (
         "Dialog.scrim",
@@ -73,8 +93,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Dialog.frame",
-        "a dialog's frosted glass panel, over Modal.scrim (Modal.frame is how it pops in)",
-        "@Layout.pane flex-col gap-3 w-pane-sm max-w-full max-h-full overflow-hidden m-auto p-xl rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim surface-grain text-fg shadow-overlay inset-ring-hairline inset-ring-border",
+        "a dialog's board, over Modal.scrim (Modal.frame is how it pops in)",
+        "@Layout.pane flex-col gap-3 w-pane-sm max-w-full max-h-full overflow-hidden m-auto p-xl rounded-panel corner-cut bg-linear-to-b from-glass-hi to-glass-lo surface-bevel surface-brackets text-fg shadow-overlay inset-ring-regular inset-ring-border-strong",
     ),
     (
         "Dialog.header",
@@ -89,7 +109,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Dialog.title",
         "a dialog's heading",
-        "font-display text-title font-bold leading-tight text-fg",
+        "font-display text-title font-bold uppercase tracking-sm leading-tight text-fg",
     ),
     (
         "Dialog.body",
@@ -158,8 +178,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Menu.shortcut",
-        "a menu item's hint after its text: a key or a count",
-        "@Layout.content ms-auto ps-4 text-xs font-semibold text-fg-muted tabular-nums",
+        "where a menu item's key cap stands: after its text, at the trailing edge",
+        "@Layout.content ms-auto ps-4",
     ),
     (
         "Menu.separator",
@@ -169,12 +189,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Menu.label",
         "a group's heading in a menu",
-        "px-3 pt-2 pb-1 text-xs font-bold uppercase tracking-label text-fg-muted",
+        "px-3 pt-2 pb-1 text-sm font-bold text-fg-muted",
     ),
     (
         "Tooltip.frame",
-        "a tooltip's frosted bubble",
-        "max-w-64 px-2.5 py-1.5 rounded-control bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim text-fg text-xs font-semibold shadow-float inset-ring-hairline inset-ring-border transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
+        "a tooltip's bevelled plate, its words at body size",
+        "max-w-pane-xs px-3 py-2 corner-cut rounded-control bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg text-sm font-semibold leading-snug shadow-float inset-ring-regular inset-ring-border-strong transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
     ),
     (
         "Tooltip.arrow",
@@ -183,8 +203,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Panel.frame",
-        "a window or panel's frame (the first frosted glass layer) and the room inside it",
-        "p-panel rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular backdrop-saturate-150 surface-rim surface-grain text-fg shadow-panel inset-ring-hairline inset-ring-border",
+        "a window or panel's frame: a solid gunmetal board, cut corners, a lit bevel and corner brackets, and the room inside it",
+        "p-panel rounded-panel corner-cut bg-linear-to-b from-glass-hi to-glass-lo surface-bevel surface-brackets text-fg shadow-panel inset-ring-regular inset-ring-border-strong",
     ),
     (
         "Panel.frame.tight",
@@ -198,13 +218,13 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Panel.frame.plate",
-        "a nested secondary glass plate panel",
-        "p-panel-tight rounded-card bg-linear-to-b from-plate-hi to-plate-lo surface-rim text-fg shadow-plate inset-ring-hairline inset-ring-border",
+        "a nested plate inside a panel: a darker inset board",
+        "p-panel-tight rounded-card corner-cut bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-hairline inset-ring-border-strong",
     ),
     (
         "Panel.header",
-        "a panel v2 header row",
-        "flex-row items-center justify-between gap-3 pb-3 border-b border-border-muted",
+        "a panel's header row over an accent rule",
+        "flex-row items-center justify-between gap-3 pb-3 border-b-regular border-accent/40",
     ),
     (
         "Panel.footer",
@@ -262,9 +282,24 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-xs text-fg-muted text-shadow-lift text-shadow-bg",
     ),
     (
+        "Title.crest",
+        "the hex emblem crest above a title screen's wordmark",
+        "bg-linear-to-b from-gold-hi to-gold text-gold-fg surface-bevel shadow-glow shadow-gold/60",
+    ),
+    (
+        "Title.halo",
+        "the soft light behind a title screen's wordmark",
+        "rounded-capsule bg-radial from-gold/25 via-gold/8 to-transparent",
+    ),
+    (
+        "Title.prompt-halo",
+        "the pulsing glow around a title screen's press-to-start plate",
+        "rounded-panel shadow-glow-lg shadow-gold/60 animate-pulse",
+    ),
+    (
         "Screen.prompt",
         "a title screen's call to start (Press any button): its plate, if any, and its type",
-        "flex-row items-center gap-x-3 py-2 px-5 text-lg font-semibold uppercase tracking-kicker text-fg text-shadow-soft text-shadow-bg",
+        "flex-row items-center gap-x-md py-md px-xl font-display text-2xl font-bold text-fg text-shadow-soft text-shadow-bg inset-ring-regular inset-ring-gold/60",
     ),
     (
         "Screen.backdrop",
@@ -314,47 +349,47 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Panel.title",
         "a titled panel's heading (Panel): its words or the band they sit on",
-        "font-display text-title font-bold leading-tight text-fg",
+        "font-display text-title font-bold uppercase tracking-sm leading-tight text-fg",
     ),
     (
         "Hero.frame",
-        "a hero action's large button (End turn, Ultimate): its face, edge and the lift it stands on",
-        "min-h-12 w-full max-w-50 py-3 px-4 gap-x-3 rounded-card bg-linear-to-b from-accent-hi to-accent-lo surface-rim text-accent-fill-fg shadow-key inset-ring-hairline inset-ring-lit transition duration-fast hover:-translate-y-px hover:shadow-glow-sm hover:shadow-accent/40 active:translate-y-0.5 disabled:translate-y-0 disabled:opacity-dim",
+        "a hero action's large button (End turn, Ultimate): a big cut gold plate with a bevel and a deep lip, glowing under a pointer and sinking while held",
+        "min-h-16 min-w-5xl max-w-full px-8 py-3 gap-x-4 corner-cut rounded-card overflow-hidden bg-linear-to-b from-accent-hi to-accent-lo surface-bevel surface-lip text-accent-fill-fg shadow-raise inset-ring-regular inset-ring-lit transition duration-fast hover:brightness-110 hover:shadow-glow hover:shadow-accent/50 active:translate-y-0.5 active:brightness-95 active:shadow-held disabled:bg-none disabled:bg-fill disabled:text-fg-subtle disabled:shadow-none disabled:inset-ring-border",
     ),
     (
         "Hero.frame.premium",
-        "a premium hero action",
-        "bg-linear-to-b from-sheen to-transparent to-48% bg-gold text-gold-fg",
+        "a premium hero action: a richer gold plate with its own glow",
+        "bg-linear-to-b from-gold-hi to-gold text-gold-fg shadow-glow-sm shadow-gold/50",
     ),
     (
         "Hero.frame.secondary",
-        "a secondary hero action",
-        "bg-none bg-raised-lo text-fg inset-ring-hairline inset-ring-border-strong",
+        "a secondary hero action: a steel plate",
+        "bg-linear-to-b from-raised-hi to-raised-lo text-fg inset-ring-border-strong",
     ),
     (
         "Hero.frame.danger",
-        "a destructive hero action",
-        "bg-linear-to-b from-sheen to-transparent to-48% bg-danger text-danger-fg",
+        "a destructive hero action: a crimson plate",
+        "bg-linear-to-b from-danger-hi to-danger-lo text-danger-fill-fg",
     ),
     (
         "Hero.frame.ready",
-        "a hero action whose charge is full: lit, and breathing while it waits",
-        "shadow-glow animate-breathe",
+        "a hero action that is ready (its charge full, or the game says so): lit, and breathing while it waits",
+        "shadow-glow-lg shadow-accent/60 animate-breathe",
     ),
     (
         "Hero.label",
-        "a hero action's words",
-        "text-lg uppercase text-center",
+        "a hero action's words: big condensed capitals",
+        "font-display text-2xl font-black uppercase tracking-md leading-none text-center",
     ),
     (
         "Hero.charge",
         "the track a hero action's charge fills along its foot",
-        "absolute inset-x-2 bottom-1 h-1 rounded-capsule bg-scrim overflow-hidden",
+        "absolute inset-x-4 bottom-1.5 h-1.5 rounded-capsule bg-shade-deep/60 overflow-hidden",
     ),
     (
         "Hero.charge.fill",
-        "the charge filling it",
-        "h-full rounded-capsule bg-fg-inverse",
+        "the charge filling it, bright against the plate",
+        "h-full rounded-capsule bg-linear-to-r from-accent-fill-fg/60 to-accent-fill-fg",
     ),
     (
         "HudLayout.region",
@@ -495,5 +530,220 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Viewport.frame",
         "a graph or map viewport's focus rim outside the content edge, where map imagery cannot cover it",
         "focus-visible:ring-regular focus-visible:ring-focus",
+    ),
+    (
+        "GameOver.best",
+        "the best score plate under the score: muted, or gold and glowing on a new best",
+        "bg-well text-fg-muted inset-ring-hairline inset-ring-border data-new:bg-gold data-new:text-gold-fg data-new:shadow-glow-md data-new:shadow-gold/60 data-new:animate-breathe",
+    ),
+    (
+        "GameOver.offer",
+        "the revive offer: a dark board edged in the defeat colour",
+        "bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-regular inset-ring-danger/70 shadow-glow-sm shadow-danger/40",
+    ),
+    (
+        "GameOver.rule",
+        "the red rules above and below the defeat title",
+        "bg-linear-to-r from-transparent via-stage-danger to-transparent",
+    ),
+    (
+        "GameOver.stat",
+        "a stat tile of the run",
+        "bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-hairline inset-ring-border-strong",
+    ),
+    (
+        "GameOver.title",
+        "the defeat title, huge in the stage's danger colour",
+        "font-display text-display-3xl leading-none font-bold uppercase text-stage-danger text-shadow-soft text-shadow-bg",
+    ),
+    (
+        "Credits.heading",
+        "a credits section's heading: large display type in gold over the key art",
+        "font-display text-display-md font-bold uppercase leading-tight text-gold text-shadow-soft text-shadow-bg whitespace-nowrap",
+    ),
+    (
+        "Credits.name",
+        "a person's name in the credits",
+        "font-display text-3xl font-bold leading-tight text-stage-fg text-shadow-lift text-shadow-bg",
+    ),
+    (
+        "Credits.role",
+        "a person's role over their name in the credits",
+        "text-base font-semibold text-stage-muted text-shadow-bg",
+    ),
+    (
+        "Credits.rule",
+        "the gold rule leading into a credits heading",
+        "bg-linear-to-r from-transparent to-gold/70",
+    ),
+    (
+        "Credits.rule-end",
+        "the gold rule trailing a credits heading",
+        "bg-linear-to-l from-transparent to-gold/70",
+    ),
+    (
+        "Credits.stud",
+        "the diamond studs beside a credits heading",
+        "bg-gold shadow-glow-sm shadow-gold/60",
+    ),
+    (
+        "Splash.dot",
+        "a mark's dot under the splash: lit and long for the mark showing",
+        "bg-stage-border data-on:w-md data-on:bg-accent data-on:shadow-glow-sm data-on:shadow-accent/60",
+    ),
+    (
+        "Splash.glow",
+        "the light that blooms behind a splash mark",
+        "bg-radial from-accent/30 to-transparent to-60%",
+    ),
+    (
+        "Splash.rule",
+        "the rule drawn under a splash mark",
+        "bg-linear-to-r from-transparent via-accent to-transparent",
+    ),
+    (
+        "Splash.sheen",
+        "the sheen that sweeps once across a splash mark",
+        "bg-linear-to-r from-transparent via-fx-sheen/60 to-transparent",
+    ),
+    (
+        "Splash.wordmark",
+        "a splash mark set as type: display size over the ground",
+        "text-display-2xl text-stage-fg text-shadow-soft text-shadow-bg",
+    ),
+    (
+        "ResultsStage.grade-letter",
+        "the grade's letter on its medallion: gold, red on a loss",
+        "font-display font-bold leading-flat text-gold-fg group-data-outcome-lost/results-stage:text-danger-fg",
+    ),
+    (
+        "ResultsStage.medallion",
+        "the grade's octagon medallion, stamped in after the verdict: gold and glowing, red on a loss",
+        "bg-linear-to-b from-gold-hi to-gold surface-bevel shadow-glow-lg shadow-gold/60 group-data-outcome-lost/results-stage:from-danger-hi group-data-outcome-lost/results-stage:to-danger group-data-outcome-lost/results-stage:shadow-danger/50",
+    ),
+    (
+        "ResultsStage.progression",
+        "the level and XP strip after the match",
+        "rounded-card bg-well inset-ring-hairline inset-ring-border",
+    ),
+    (
+        "ResultsStage.rule",
+        "the rules above and below the verdict",
+        "bg-linear-to-r from-transparent via-gold to-transparent group-data-outcome-lost/results-stage:via-danger",
+    ),
+    (
+        "ResultsStage.verdict",
+        "the verdict (Victory, Defeat) in huge display type: gold on a win, red on a loss",
+        "font-display text-display-2xl font-bold leading-flat uppercase text-fg text-shadow-soft text-shadow-bg group-data-outcome-won/results-stage:text-gold-hi group-data-outcome-lost/results-stage:text-danger",
+    ),
+    (
+        "Leaderboard.league",
+        "the league banner over the leaderboard",
+        "bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-regular inset-ring-gold/50",
+    ),
+    (
+        "Leaderboard.me",
+        "the player's own row pinned at the foot: lit in the accent",
+        "bg-linear-to-b from-select-hi to-select-lo surface-bevel text-fg shadow-glow-sm shadow-accent/40 inset-ring-regular inset-ring-accent",
+    ),
+    (
+        "Leaderboard.place",
+        "the place figure on a podium step: gold, silver or bronze",
+        "text-fg text-shadow-lift data-[rank=1]:text-gold-fg data-[rank=2]:text-silver-fg data-[rank=3]:text-bronze-fg",
+    ),
+    (
+        "Leaderboard.portrait",
+        "a player's portrait medallion, rimmed gold, silver or bronze on the podium",
+        "bg-well text-fg-muted inset-ring-regular inset-ring-rim data-[rank=1]:inset-ring-gold data-[rank=1]:shadow-glow-md data-[rank=1]:shadow-gold/60 data-[rank=2]:inset-ring-silver data-[rank=3]:inset-ring-bronze",
+    ),
+    (
+        "Leaderboard.rank",
+        "a rank figure in the list",
+        "font-display text-2xl font-bold tabular-nums text-fg-muted data-[rank=1]:text-gold data-[rank=2]:text-silver data-[rank=3]:text-bronze",
+    ),
+    (
+        "Leaderboard.row",
+        "a ranked row: a dark plate, the player's own lit in the accent, promotion and demotion edged",
+        "bg-linear-to-b from-plate-hi to-plate-lo text-fg inset-ring-hairline inset-ring-border transition duration-control hover:brightness-110 focus-visible:@Focus.ring data-selected:inset-ring-regular data-selected:inset-ring-focus data-you:from-select-hi data-you:to-select-lo data-you:inset-ring-regular data-you:inset-ring-accent data-you:shadow-glow-sm data-you:shadow-accent/40 data-promote:border-s-thick data-promote:border-success data-demote:border-s-thick data-demote:border-danger",
+    ),
+    (
+        "Leaderboard.score",
+        "a score figure",
+        "font-display font-bold tabular-nums leading-flat text-fg text-end whitespace-nowrap text-shadow-bg",
+    ),
+    (
+        "Leaderboard.step",
+        "a podium step: gold for first, silver, bronze",
+        "bg-linear-to-b from-raised-hi to-raised-lo surface-bevel shadow-plate data-[rank=1]:from-gold-hi data-[rank=1]:to-gold data-[rank=1]:shadow-glow-md data-[rank=1]:shadow-gold/50 data-[rank=2]:from-silver-hi data-[rank=2]:to-silver data-[rank=3]:from-bronze-hi data-[rank=3]:to-bronze",
+    ),
+    (
+        "ModeSelect.art",
+        "the bright glow behind a mode's medallion when it has no picture; grey when locked",
+        "bg-radial from-accent/45 via-accent/15 to-transparent to-75% group-data-selected/mode:from-gold/50 group-data-locked/mode:from-border-muted/20 group-data-locked/mode:via-transparent",
+    ),
+    (
+        "ModeSelect.medallion",
+        "a mode's icon medallion: a lit accent hex, gold when chosen, steel when locked",
+        "bg-linear-to-b from-accent-hi to-accent-lo surface-bevel text-accent-fill-fg shadow-glow-lg shadow-accent/60 transition duration-base group-hover/mode:scale-105 group-data-selected/mode:from-gold-hi group-data-selected/mode:to-gold group-data-selected/mode:text-gold-fg group-data-selected/mode:shadow-gold/60 group-data-locked/mode:from-raised-hi group-data-locked/mode:to-raised-lo group-data-locked/mode:text-fg-muted group-data-locked/mode:shadow-none",
+    ),
+    (
+        "ModeSelect.rim",
+        "a mode card's rim: gold and glowing when chosen",
+        "inset-shadow-lit inset-ring-hairline inset-ring-stage-border group-data-selected/mode:inset-ring-thick group-data-selected/mode:inset-ring-gold group-data-selected/mode:shadow-glow-md group-data-selected/mode:shadow-gold/50",
+    ),
+    (
+        "Controls.action",
+        "an action's name on the controls screen",
+        "text-lg font-semibold text-fg group-data-locked/row:text-fg-muted group-data-conflict/row:text-danger",
+    ),
+    (
+        "Controls.cell",
+        "a binding cell holding its keycap plate: pulses in the accent while waiting for an input",
+        "rounded-control data-listening:bg-accent/20 data-listening:inset-ring-regular data-listening:inset-ring-accent data-listening:animate-pulse",
+    ),
+    (
+        "Controls.device",
+        "a device column's header plate (keyboard, gamepad)",
+        "bg-linear-to-b from-raised-hi to-raised-lo surface-bevel text-fg inset-ring-hairline inset-ring-border-strong",
+    ),
+    (
+        "Controls.row",
+        "a binding row: a dark plate, ringed red on a conflict and in the accent while rebinding",
+        "bg-linear-to-b from-plate-hi to-plate-lo text-fg inset-ring-hairline inset-ring-border transition duration-control hover:brightness-110 focus-within:inset-ring-regular focus-within:inset-ring-focus data-conflict:inset-ring-regular data-conflict:inset-ring-danger data-conflict:bg-danger/10 data-listening:inset-ring-regular data-listening:inset-ring-accent data-listening:shadow-glow-sm data-listening:shadow-accent/40",
+    ),
+    (
+        "SaveLoad.slot",
+        "a save slot: a bevelled plate, lit in the accent when selected; an empty one a dashed-looking recessed well",
+        "bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-hairline inset-ring-border transition duration-control hover:brightness-110 data-selected:from-select-hi data-selected:to-select-lo data-selected:inset-ring-regular data-selected:inset-ring-accent data-selected:shadow-glow-sm data-selected:shadow-accent/40 data-empty-slot:bg-none data-empty-slot:bg-well/70 data-empty-slot:shadow-sunk",
+    ),
+    (
+        "Calibration.test",
+        "the calibration test stage",
+        "rounded-card bg-well surface-grain bg-radial from-accent/15 to-transparent to-75% inset-ring-hairline inset-ring-border",
+    ),
+    (
+        "Calibration.figure",
+        "the measured figure under a calibration test",
+        "font-display text-display-md font-bold tabular-nums leading-flat text-fg text-shadow-lift",
+    ),
+    (
+        "Calibration.beat",
+        "the audio offset test's beat disc: an accent medallion that beats on each tap",
+        "bg-linear-to-b from-accent-hi to-accent-lo surface-bevel text-accent-fill-fg shadow-glow-lg shadow-accent/50",
+    ),
+    (
+        "Tutorial.pip",
+        "a step segment of a tutorial's progress: lit for steps done",
+        "bg-border-strong data-on:bg-accent data-on:shadow-glow-sm data-on:shadow-accent/50",
+    ),
+    (
+        "Tutorial.card",
+        "a tutorial card's rim and glow over its panel: lit in the accent so it reads as a coach mark",
+        "shadow-overlay inset-ring-regular inset-ring-accent shadow-glow-md shadow-accent/30",
+    ),
+    (
+        "Tutorial.badge",
+        "the step's hex badge on a tutorial card",
+        "bg-linear-to-b from-accent-hi to-accent-lo surface-bevel text-accent-fill-fg shadow-glow-sm shadow-accent/50",
     ),
 ];

@@ -1,8 +1,7 @@
 import type { Texture } from "@origingame/engine";
-import { Scroll, Show, Text, createSignal, packClass, type UiEvent, View, t, useViewport } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, createSignal, packClass, type UiEvent, View, t, useViewport } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
 import { Button } from "../controls/button";
-import { Progress } from "../controls/progress";
 import "./tutorial.en.strings.ts";
 
 export interface TutorialScreenProps {
@@ -23,6 +22,8 @@ export interface TutorialScreenProps {
   y: number;
   /** The step's art (0: none). */
   texture: Texture | 0;
+  /** An icon on the step's badge (dodge, map); default info. */
+  icon?: string;
   /** The `name` of the element the step points at, anywhere in the UI (name a `View` around an `Icon`): the rest of the screen dims and takes every press, the element stays lit and takes its own, and the card stands under it in place of x and y. Empty: nothing is dimmed and the card stands at x and y. While no element of that name shows, nothing is dimmed and the card stands at x and y. */
   target?: string;
   /** Content the caller supplies (was the highlight snippet). */
@@ -60,45 +61,49 @@ function StepCard(props: TutorialScreenProps) {
         lift={target() ? [0, 1, 0] : [0, 0, 0]}
         clamp="edge"
         clampMargin={margin()}
-        class={`@container/tutorial-card @Layout.pane w-pane-sm max-w-full max-h-full transition duration-base ease-out absolute starting:opacity-0 starting:scale-enter pointer-events-auto data-target:mt-4 ${packClass("Panel", "frame")} shadow-overlay inset-ring-regular inset-ring-hud-accent`}
-        contentClass="gap-sm"
+        class={`@container/tutorial-card @Layout.pane w-pane-md max-w-full max-h-full transition duration-base ease-out absolute starting:opacity-0 starting:scale-enter pointer-events-auto data-target:mt-4 ${packClass("Panel", "frame")} ${packClass("Tutorial", "card")}`}
+        contentClass="gap-md"
         data-target={target() !== ""}
         style={{
           maxWidth: `${Math.max(0, viewport().width - 2 * margin())}px`,
           maxHeight: `${Math.max(0, viewport().height - 2 * margin())}px`,
         }}
       >
-        <View class="flex-row items-center gap-x-3">
-          <Text class="text-xs font-bold tracking-label uppercase tabular-nums text-accent-ink whitespace-nowrap">
-            {t("screen.tutorial.Step", { step: props.step, steps: props.steps })}
-          </Text>
-          <Show when={props.steps > 1}>
-            <Progress
-              class="@Layout.fill"
-              size="sm"
-              value={pct()}
-              label={t("screen.tutorial.Step", { step: props.step, steps: props.steps })}
-            />
-          </Show>
+        <View class="flex-row items-center gap-x-md">
+          <View class={`size-lg @Layout.content items-center justify-center clip-hex ${packClass("Tutorial", "badge")}`}>
+            <Icon class="size-icon-lg" name={props.icon ?? "info"} />
+          </View>
+          <View class="@Layout.fill min-w-0 gap-xs">
+            <Text class="text-sm font-bold tabular-nums text-accent whitespace-nowrap">
+              {t("screen.tutorial.Step", { step: props.step, steps: props.steps })}
+            </Text>
+            <Show when={props.steps > 1}>
+              <View class="flex-row items-center gap-xs" role="progressbar" valueText={t("screen.tutorial.Step", { step: props.step, steps: props.steps })} label={`${pct()}%`}>
+                <For each={Array.from({ length: props.steps }, (_, i) => i)}>
+                  {(i) => <View class={`@Layout.fill h-line-thick rounded-capsule ${packClass("Tutorial", "pip")}`} data-on={i() < props.step} />}
+                </For>
+              </View>
+            </Show>
+          </View>
         </View>
         <Show when={props.texture !== 0}>
           <Art kind="tutorial" src={props.texture} />
         </Show>
-        <Text class="font-display text-title leading-tight font-bold tracking-xs text-fg">
+        <Text class="font-display text-4xl leading-tight font-bold text-fg text-shadow-lift">
           {props.title}
         </Text>
-        <Text class="text-base leading-normal text-fg-muted">
+        <Text class="text-lg leading-relaxed text-fg">
           {props.text}
         </Text>
         <Show when={props.hint}>
           <View>{props.hint?.()}</View>
         </Show>
         <View class="flex-row flex-wrap items-center justify-between gap-2 pt-1">
-          <Button variant="ghost-muted" size="sm" onPress={(e) => props.onSkip?.(e)}>
+          <Button variant="ghost" size="md" action="back" onPress={(e) => props.onSkip?.(e)}>
             <Text>{t("screen.tutorial.skip")}</Text>
           </Button>
           <Show when={!props.waits}>
-            <Button variant="primary" size="sm" class="ms-auto min-w-action" onPress={(e) => props.onNext?.(e)}>
+            <Button variant="primary" size="lg" action="confirm" class="ms-auto min-w-4xl" onPress={(e) => props.onNext?.(e)}>
               <Text>{t("screen.tutorial.next")}</Text>
             </Button>
           </Show>
@@ -134,7 +139,7 @@ export function TutorialScreen(props: TutorialScreenProps) {
 }
 
 export const fixtures: Record<string, Partial<TutorialScreenProps>> = {
-  default: {"step":2,"steps":5,"target":"","text":"Press the dodge button just before an attack lands to slip past it.","texture":0,"title":"Dodge","waits":false,"x":64,"y":120},
+  default: {"step":2,"steps":5,"target":"","text":"Press the dodge button just before an attack lands to slip past it.","texture":0,"title":"Dodge","icon":"speed","waits":false,"x":64,"y":120},
   spotlight: {"step":3,"steps":5,"target":"dodge-button","text":"This is your dodge. Press it just before an attack lands.","texture":0,"title":"Your dodge","waits":true,"x":64,"y":120},
   targetMissing: {"step":3,"steps":5,"target":"dodge-button-offscreen","text":"This is your dodge. Press it just before an attack lands.","texture":0,"title":"Your dodge","waits":true,"x":64,"y":120},
 };

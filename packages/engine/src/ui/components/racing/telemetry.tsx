@@ -81,7 +81,7 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
           valueNow={props.rpm}
           valueText={t("racing.telemetry.rpmValue", { rpm: props.rpm })}
         >
-          <View class={`flex-row items-stretch gap-x-0.5 w-full h-meter-lg ${packClass("RacingTelemetry", "rev-bar")} @max-reflow/telemetry-body:h-meter group-data-compact/tel:h-meter`}>
+          <View class={`flex-row items-stretch gap-x-0.5 w-full h-meter-lg ${packClass("RacingTelemetry", "rev-bar")} group-data-compact/tel:h-meter`}>
             <For each={SEGMENTS}>
               {(i) => {
                 const lit = () => (i() + 0.5) / SEGMENTS.length <= at(props.rpm);
@@ -102,7 +102,7 @@ export function RacingTelemetry(props: RacingTelemetryProps) {
                   return (
                     <View class="absolute top-0 flex-col items-center -translate-x-1/2" style={{ left: `${at(s().value) * 100}%` }} data-red={red()}>
                       <View class={`w-line h-dot ${packClass("RacingTelemetry", "scale-tick")}`} data-red={red()} />
-                      <Text class={`${packClass("RacingTelemetry", "scale-label")} whitespace-nowrap @max-reflow/telemetry-body:hidden`} data-red={red()}>
+                      <Text class={`${packClass("RacingTelemetry", "scale-label")} whitespace-nowrap `} data-red={red()}>
                         {s().label}
                       </Text>
                     </View>

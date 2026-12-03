@@ -137,16 +137,16 @@ pub(super) fn hud(look: &Look, set: &mut impl FnMut(&str, String)) {
     set(
         "Hud.label",
         if look.heavy_display {
-            "font-rounded text-caption leading-tight font-bold uppercase tracking-label text-fg text-shadow-tag".into()
+            "font-rounded text-base leading-tight font-bold uppercase tracking-sm text-fg text-shadow-tag".into()
         } else {
             match (look.frame, look.material) {
-                (FrameKind::Edge, _) => "font-display text-caption leading-tight font-bold uppercase tracking-label text-accent-ink text-shadow-tag".into(),
-                (FrameKind::Line, _) => "text-caption leading-tight font-bold uppercase tracking-label text-accent-ink text-shadow-tag".into(),
-                (_, MaterialKind::Wood) => "font-display text-caption leading-tight font-bold uppercase tracking-wide text-gold text-shadow-tag".into(),
-                (_, MaterialKind::Pixel) => "font-display text-caption leading-tight uppercase text-fg-muted text-shadow-tag".into(),
-                (FrameKind::Gilt, _) => "font-display text-caption leading-tight font-bold uppercase tracking-label text-gold text-shadow-tag".into(),
-                (FrameKind::Lipped, _) => "font-rounded text-caption leading-tight font-bold uppercase tracking-label text-fg text-shadow-tag".into(),
-                _ => "text-caption leading-tight font-bold uppercase tracking-label text-fg-muted text-shadow-tag".into(),
+                (FrameKind::Edge, _) => "font-display text-base leading-tight font-bold uppercase tracking-sm text-accent-ink text-shadow-tag".into(),
+                (FrameKind::Line, _) => "text-base leading-tight font-bold uppercase tracking-sm text-accent-ink text-shadow-tag".into(),
+                (_, MaterialKind::Wood) => "font-display text-base leading-tight font-bold uppercase tracking-wide text-gold text-shadow-tag".into(),
+                (_, MaterialKind::Pixel) => "font-display text-base leading-tight uppercase text-fg-muted text-shadow-tag".into(),
+                (FrameKind::Gilt, _) => "font-display text-base leading-tight font-bold uppercase tracking-sm text-gold text-shadow-tag".into(),
+                (FrameKind::Lipped, _) => "font-rounded text-base leading-tight font-bold uppercase tracking-sm text-fg text-shadow-tag".into(),
+                _ => "text-base leading-tight font-bold uppercase tracking-sm text-fg-muted text-shadow-tag".into(),
             }
         },
     );

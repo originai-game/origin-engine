@@ -69,7 +69,7 @@ export function RpgItemCard(props: RpgItemCardProps) {
   const tiered = () => tier() !== "common";
   return (
     <View
-      class={`@container/item-card-body group/card relative self-center @Layout.pane w-full max-w-pane-md ${packClass("RpgItemCard", "root")} max-h-full gap-3 ${packClass("Panel", "frame")} ${packClass("Card", "rarity", tiered() ? tier() : undefined)} ${props.class ?? ""}`}
+      class={`@container/item-card-body group/card relative self-center @Layout.pane w-pane-lg max-w-full ${packClass("RpgItemCard", "root")} max-h-full gap-3 ${packClass("Panel", "frame")} ${packClass("Card", "rarity", tiered() ? tier() : undefined)} ${props.class ?? ""}`}
       label={props.name}
       onAction={{ details: (e) => props.onEquip?.(e) }}
       data-tier-common={tier() === "common"}
@@ -86,9 +86,9 @@ export function RpgItemCard(props: RpgItemCardProps) {
             <View class={`absolute inset-0 ${packClass("RpgItemCard", "hero-wash")} @max-reflow/item-card-body:hidden`} />
             <View class={`absolute inset-0 ${packClass("RpgItemCard", "hero-glow")} @max-reflow/item-card-body:hidden`} />
             <Show when={props.art} fallback={
-              <Icon class="relative size-art @max-reflow/item-card-body:size-icon-art" name={props.icon} />
+              <Icon class="relative size-4xl my-lg @max-reflow/item-card-body:size-icon-art @max-reflow/item-card-body:my-0" name={props.icon} />
             }>
-              <Image class="relative object-contain size-art @max-reflow/item-card-body:size-icon-art" src={props.art} />
+              <Image class="relative object-contain size-4xl my-lg @max-reflow/item-card-body:size-icon-art @max-reflow/item-card-body:my-0" src={props.art} />
             </Show>
           </View>
           <View class={`min-h-control pt-2 pb-1 ${packClass("RpgItemCard", "heading")} w-full px-4 gap-0.5 @max-reflow/item-card-body:@Layout.fill @max-reflow/item-card-body:p-0`}>

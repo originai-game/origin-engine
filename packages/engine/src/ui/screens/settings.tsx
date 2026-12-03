@@ -1,5 +1,6 @@
-import { og } from "@origingame/engine";
+import { og, type Texture } from "@origingame/engine";
 import { For, Icon, Scroll, Show, Text, View, createEffect, createSignal, onCleanup, packClass, t, useClock, useWorld, type UiEvent } from "@origingame/engine/ui";
+import { Art } from "../controls/art";
 import { Badge } from "../controls/badge";
 import { Button } from "../controls/button";
 import type { HintEntry } from "../controls/hint-bar";
@@ -27,6 +28,8 @@ export interface SettingsEntry {
   action?: string;
   /** Optional section header grouping consecutive entries (e.g. "Display", "Audio"). */
   section?: string;
+  /** A picture of what the setting changes (og.load.texture), shown large in the details column; 0 or absent shows the value. */
+  preview?: Texture | 0;
 }
 
 export interface SettingsScreenProps {
@@ -68,8 +71,9 @@ function settingIcon(kind: string): string {
 }
 
 /**
- * Commercial split Settings screen: grouped section headers on the left,
- * populated live setting help & preview card in ScreenStage's right `aside`,
+ * Settings: grouped section rows on the left; on the right the focused
+ * setting's preview filling the column (the game's picture of it, or a lit
+ * medallion with the value in display type), its name and help,
  * mouse/touch-friendly Apply / Revert / Defaults buttons, and full input glyphs
  * including Revert (`cancel`).
  */
@@ -137,7 +141,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
       arrangement="split"
       veil="full"
       class={props.class}
-      mainClass="@container/settings-body @Layout.fill max-h-full gap-y-md phone-landscape:gap-y-xs transition duration-base ease-out starting:opacity-0 starting:translate-y-lg"
+      mainClass="@container/settings-body @Layout.fill grow-2 max-h-full gap-y-md phone-landscape:gap-y-xs transition duration-base ease-out starting:opacity-0 starting:translate-y-lg"
       asideClass="w-pane-sm max-w-full @max-md/settings-stage:hidden"
       onAction={{
         back: (e) => {
@@ -170,11 +174,8 @@ export function SettingsScreen(props: SettingsScreenProps) {
         />
       )}
       aside={() => (
-        <View class={`@Layout.fill flex-col justify-between p-lg gap-lg ${packClass("Panel", "frame")}`}>
-          <View class="flex-col gap-md">
-            <Text class="text-xs font-bold uppercase tracking-kicker text-fg-subtle">
-              {t("screen.settings.preview")}
-            </Text>
+        <View class={`@Layout.fill flex-col p-lg gap-lg ${packClass("Panel", "frame")}`}>
+          <View class="@Layout.fill min-h-0 flex-col gap-md">
 
             <Show when={inspected()}>
               {(item) => {
@@ -185,45 +186,42 @@ export function SettingsScreen(props: SettingsScreenProps) {
                   return max > min ? Math.max(0, Math.min(100, ((v - min) / (max - min)) * 100)) : 0;
                 };
                 return (
-                  <View class="flex-col gap-md">
-                    <View class={`flex-col items-center justify-center p-lg gap-sm rounded-card ${packClass("Well", "frame")}`}>
-                      <View class={`size-xl rounded-capsule bg-surface-raised border border-border items-center justify-center`}>
-                        <Icon class="size-icon-xl text-accent" name={settingIcon(item().kind)} />
-                      </View>
-                      <Text class="text-xs font-semibold uppercase tracking-kicker text-fg-muted">
-                        {t("screen.settings.currentValue")}
-                      </Text>
-                      <Show when={item().kind === "toggle"}>
-                        <Badge tone={item().value === true ? "success" : "neutral"} variant="solid">
-                          <Text class="font-bold">
-                            {item().value === true ? t("screen.settings.on") : t("screen.settings.off")}
-                          </Text>
-                        </Badge>
+                  <View class="@Layout.fill flex-col gap-lg">
+                    <View class={`relative @Layout.fill min-h-4xl flex-col items-center justify-center p-lg gap-md overflow-hidden ${packClass("Settings", "preview")}`} cue="pop" cueKey={item().id}>
+                      <Show when={item().preview}>
+                        <Art class="absolute inset-0 size-full object-cover" kind="levelThumb" src={item().preview!} />
                       </Show>
-                      <Show when={item().kind === "range"}>
-                        <View class="w-full gap-xs items-center">
-                          <Text class="font-display text-display-sm font-bold tabular-nums text-fg">
-                            {String(item().value)}
-                          </Text>
-                          <Progress class="w-full" size="sm" value={rangePercent()} label={item().name} />
+                      <View class={`absolute inset-0 pointer-events-none ${packClass("Settings", "preview-glow")}`} />
+                      <Show when={!item().preview}>
+                        <View class={`size-xxl clip-hex items-center justify-center ${packClass("Settings", "medallion")}`}>
+                          <Icon class="size-icon-display" name={settingIcon(item().kind)} />
                         </View>
                       </Show>
-                      <Show when={item().kind === "select"}>
-                        <Badge tone="accent" variant="soft">
-                          <Text class="text-sm font-bold">{String(item().value)}</Text>
-                        </Badge>
-                      </Show>
-                      <Show when={item().kind === "binding"}>
-                        <InputGlyph action={item().action} keyLabel={String(item().value)} size="lg" />
-                      </Show>
+                      <View class="relative items-center gap-xs w-full">
+                        <Show when={item().kind === "toggle"}>
+                          <Text class={`text-display-md ${packClass("Settings", "value")}`} data-off={item().value !== true} cue="stamp" cueKey={String(item().value)}>
+                            {item().value === true ? t("screen.settings.on") : t("screen.settings.off")}
+                          </Text>
+                        </Show>
+                        <Show when={item().kind === "range"}>
+                          <Text class={`text-display-lg ${packClass("Settings", "value")} ${packClass("Count", "roll")}`}>{String(item().value)}</Text>
+                          <Progress class="w-full" size="md" value={rangePercent()} label={item().name} />
+                        </Show>
+                        <Show when={item().kind === "select"}>
+                          <Text class={`text-display-sm ${packClass("Settings", "value")}`} cue="pop" cueKey={String(item().value)}>{String(item().value)}</Text>
+                        </Show>
+                        <Show when={item().kind === "binding"}>
+                          <InputGlyph action={item().action} keyLabel={String(item().value)} size="lg" />
+                        </Show>
+                      </View>
                     </View>
 
                     <View class="flex-col gap-xs">
-                      <Text class="font-display text-lg font-bold leading-snug text-fg">
+                      <Text class="font-display text-2xl font-bold leading-snug text-fg">
                         {item().name}
                       </Text>
                       <Show when={item().description}>
-                        <Text class="text-sm leading-relaxed text-fg-muted">
+                        <Text class="text-base leading-relaxed text-fg-muted">
                           {item().description}
                         </Text>
                       </Show>
@@ -236,7 +234,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
             <Show when={props.note !== ""}>
               <View class={`flex-row items-start gap-sm p-sm rounded-card ${packClass("Well", "frame")}`}>
                 <Icon class="size-icon-sm text-accent @Layout.content mt-xxs" name="info" />
-                <Text class="text-caption leading-normal text-fg-muted @Layout.text">
+                <Text class="text-sm leading-normal text-fg-muted @Layout.text">
                   {props.note}
                 </Text>
               </View>
@@ -247,7 +245,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
             <Show when={props.onApply}>
               <Button
                 variant="primary"
-                size="md"
+                size="lg"
                 class="w-full justify-center"
                 disabled={!props.pending}
                 onPress={apply}
@@ -315,6 +313,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
             <View class="@Layout.fill">
               <Tabs
                 scrollable
+                bumpers={false}
                 class="border-b-0 gap-x-xs"
                 label={t("screen.settings.title")}
                 value={props.page}
@@ -354,7 +353,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
                   <View class="flex-col w-full">
                     <Show when={showSection()}>
                       <View class="flex-row items-center gap-sm px-panel pt-md pb-xs">
-                        <Text class="text-xs font-bold uppercase tracking-kicker text-fg-subtle whitespace-nowrap">
+                        <Text class="text-sm font-bold text-fg-subtle whitespace-nowrap">
                           {entry().section}
                         </Text>
                         <View class="@Layout.fill h-line bg-border-muted" />
@@ -390,9 +389,6 @@ export function SettingsScreen(props: SettingsScreenProps) {
                             label={entry().name}
                             onValueChange={(v, d) => change(d.event!, v)}
                           />
-                          <Text class="@Layout.content w-lg text-end tabular-nums font-bold @max-reflow/settings-body:w-md">
-                            {String(entry().value)}
-                          </Text>
                         </Show>
                         <Show when={entry().kind === "select"}>
                           <OptionCycle

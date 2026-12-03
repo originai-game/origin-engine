@@ -160,7 +160,7 @@ pub(super) fn buttons(look: &Look, set: &mut impl FnMut(&str, String)) {
     set(
         "Hero.frame",
         format!(
-            "min-h-12 w-full max-w-50 py-3 px-4 gap-x-3 {c} rounded-card {label_type} bg-linear-to-b from-accent-hi to-accent-lo surface-rim text-accent-fill-fg shadow-raise inset-ring-hairline inset-ring-lit transition duration-fast hover:brightness-110 hover:-translate-y-px active:translate-y-0.5 disabled:opacity-dim"
+            "min-h-16 min-w-5xl max-w-full px-8 py-3 gap-x-4 overflow-hidden {c} rounded-card {label_type} bg-linear-to-b from-accent-hi to-accent-lo surface-bevel surface-lip text-accent-fill-fg shadow-raise inset-ring-regular inset-ring-lit transition duration-fast hover:brightness-110 active:translate-y-0.5 active:brightness-95 disabled:opacity-dim"
         ),
     );
 }

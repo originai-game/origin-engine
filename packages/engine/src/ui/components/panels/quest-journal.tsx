@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Show, Text, View, apiEvent, createMemo, createSignal, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, View, apiEvent, createMemo, createSignal, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
 import { Badge } from "../../controls/badge";
 import { Tab, Tabs } from "../../controls/tabs";
 import { AdaptiveSplit } from "../../layout/adaptive-split";
@@ -20,6 +20,12 @@ export interface QuestJournalEntry {
   name: string;
   tracked: boolean;
   fresh: boolean;
+  /** The quest's type glyph on its log medallion (crown, sword, map). */
+  icon?: string;
+  /** The region or level line under the name in the log. */
+  detail?: string;
+  /** Progress through the quest, 0 to 1, as the game counts it. */
+  progress?: number;
   /** Quest category label displayed over the detail title (e.g. "Main quest"). */
   label?: string;
   /** Narrative summary for the detail pane. */
@@ -88,24 +94,30 @@ export function QuestJournal(props: QuestJournalProps) {
       class={`@container/quest-journal @Layout.fill w-full flex-col gap-md ${props.class ?? ""}`}
       label={props.title || t("rpg.journal.title")}
     >
-      <View class={`flex-row flex-wrap items-center justify-between gap-md px-lg py-sm rounded-card ${packClass("Plate", "frame", "tight")}`}>
-        <View class="flex-row items-center gap-sm">
-          <Icon class="size-icon text-gold" name="compass" />
-          <Text class="font-display text-lg font-bold text-fg">
-            {props.title || t("rpg.journal.title")}
-          </Text>
-          <Badge tone="gold" variant="soft">
-            <Text class="tabular-nums whitespace-nowrap">
-              {t("rpg.journal.active", { count: formatNumber(activeCount()) })}
+      <View class={`flex-row flex-wrap items-center justify-between gap-md px-lg py-md ${packClass("Plate", "frame")}`}>
+        <View class="flex-row items-center gap-md">
+          <View class={`size-xl @Layout.content items-center justify-center clip-octagon ${packClass("QuestJournal", "crest")}`}>
+            <Icon class="size-md" name="compass" />
+          </View>
+          <View class="flex-col gap-xs">
+            <Text class={packClass("QuestJournal", "title")}>
+              {props.title || t("rpg.journal.title")}
             </Text>
-          </Badge>
-          <Show when={completedCount() > 0}>
-            <Badge tone="success" variant="soft">
-              <Text class="tabular-nums whitespace-nowrap">
-                {t("rpg.journal.completed", { count: formatNumber(completedCount()) })}
-              </Text>
-            </Badge>
-          </Show>
+            <View class="flex-row items-center gap-sm">
+              <Badge tone="gold" variant="soft">
+                <Text class="tabular-nums whitespace-nowrap">
+                  {t("rpg.journal.active", { count: formatNumber(activeCount()) })}
+                </Text>
+              </Badge>
+              <Show when={completedCount() > 0}>
+                <Badge tone="success" variant="soft">
+                  <Text class="tabular-nums whitespace-nowrap">
+                    {t("rpg.journal.completed", { count: formatNumber(completedCount()) })}
+                  </Text>
+                </Badge>
+              </Show>
+            </View>
+          </View>
         </View>
 
         <Tabs
@@ -139,6 +151,7 @@ export function QuestJournal(props: QuestJournalProps) {
           <RpgQuestLog
             class="@Layout.fill"
             title={props.title || t("rpg.journal.title")}
+            hideTitle
             groups={visibleGroups()}
             quests={visibleQuests()}
             selected={selectedId()}
@@ -162,6 +175,7 @@ export function QuestJournal(props: QuestJournalProps) {
               const groupLabel = () => props.groups.find((g) => g.id === quest().group)?.label ?? "";
               const isDone = () => doneGroupIds().has(quest().group);
               return (
+                <Scroll class="@Layout.fill min-h-0 mask-scroll-y" contentClass="flex-col">
                 <RpgQuestDetail
                   name={quest().name}
                   label={quest().label ?? groupLabel()}
@@ -175,6 +189,7 @@ export function QuestJournal(props: QuestJournalProps) {
                   onTrack={(e) => props.onTrack?.(e, quest().id)}
                   onLocate={(e) => props.onLocate?.(e, quest().id)}
                 />
+                </Scroll>
               );
             }}
           </Show>
@@ -201,6 +216,9 @@ export const fixtures: Record<string, Partial<QuestJournalProps>> = {
         name: "Light the Coastal Beacons",
         tracked: true,
         fresh: false,
+        icon: "fire",
+        detail: "Lantern Coast · Level 18",
+        progress: 0.55,
         label: "Main quest · Chapter 3",
         summary: "The sea fog grows thicker every dusk. Relight the ancient braziers along the cliff road to guide the harbor fleet safely past the shoals.",
         objectives: [
@@ -225,6 +243,9 @@ export const fixtures: Record<string, Partial<QuestJournalProps>> = {
         name: "Whispers in the Sunken Archive",
         tracked: false,
         fresh: true,
+        icon: "map",
+        detail: "Sunken Archive · Level 16",
+        progress: 0.2,
         label: "Side quest · Exploration",
         summary: "Archivist Velen believes three brass astrolabes survived the flood in the lower stacks.",
         objectives: [
@@ -245,10 +266,79 @@ export const fixtures: Record<string, Partial<QuestJournalProps>> = {
         name: "Passage Across Ashbridge",
         tracked: false,
         fresh: false,
+        icon: "crown",
+        detail: "Ashbridge",
         label: "Main quest · Completed",
         summary: "You secured safe passage across the ruined bridge and reached Lantern Coast.",
         objectives: [{ id: "f1", text: "Negotiate with the bridge watch", done: true, optional: false, step: 0 }],
         rewards: [{ id: "fr1", icon: "coin", label: "500 Gold", detail: "" }],
+        canTrack: false,
+        canLocate: false,
+        scenery: 0,
+      },
+      {
+        id: "warden",
+        group: "main",
+        name: "The Harbor Warden",
+        tracked: false,
+        fresh: false,
+        icon: "skull",
+        detail: "Lantern Coast · Level 20",
+        progress: 0,
+        label: "Main quest · Chapter 3",
+        summary: "The Warden holds the harbor chain. Break his hold once the beacons burn.",
+        objectives: [{ id: "w1", text: "Light every coastal beacon", done: false, optional: false, step: 0 }],
+        rewards: [{ id: "wr1", icon: "shield", label: "Warden’s Aegis", detail: "Epic shield" }],
+        canTrack: true,
+        canLocate: false,
+        scenery: 0,
+      },
+      {
+        id: "orchard",
+        group: "side",
+        name: "Blight in the Salt Orchard",
+        tracked: false,
+        fresh: false,
+        icon: "leaf",
+        detail: "Saltmarsh · Level 15",
+        progress: 0.66,
+        label: "Side quest · Hunt",
+        summary: "Something gnaws the roots of the salt apples. Farmer Odile pays in cider and coin.",
+        objectives: [{ id: "b1", text: "Burn the blighted roots (4 / 6)", done: false, optional: false, step: 0 }],
+        rewards: [{ id: "br1", icon: "coin", label: "300 Gold", detail: "" }],
+        canTrack: true,
+        canLocate: true,
+        scenery: 0,
+      },
+      {
+        id: "smith",
+        group: "side",
+        name: "Ore for the Smith of Pell",
+        tracked: false,
+        fresh: true,
+        icon: "sword",
+        detail: "Pell · Level 12",
+        progress: 0.1,
+        label: "Side quest · Gathering",
+        summary: "Bryn the smith needs moonsilver ore from the old quarry to finish the harbor gate.",
+        objectives: [{ id: "s1", text: "Mine moonsilver ore (1 / 8)", done: false, optional: false, step: 0 }],
+        rewards: [{ id: "sr1", icon: "sword", label: "Moonsilver Edge", detail: "Rare blade" }],
+        canTrack: true,
+        canLocate: true,
+        scenery: 0,
+      },
+      {
+        id: "wreck",
+        group: "done",
+        name: "Salvage of the Gull’s Wreck",
+        tracked: false,
+        fresh: false,
+        icon: "gem",
+        detail: "Gull Point",
+        label: "Side quest · Completed",
+        summary: "You hauled the drowned cargo ashore before the tide turned.",
+        objectives: [{ id: "g1", text: "Raise the cargo chests", done: true, optional: false, step: 0 }],
+        rewards: [{ id: "gr1", icon: "gem", label: "Sea Pearls ×3", detail: "" }],
         canTrack: false,
         canLocate: false,
         scenery: 0,

@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { Scroll, For, Icon, Show, Text, type UiEvent, View, t } from "@origingame/engine/ui";
+import { Scroll, For, Icon, Show, Text, type UiEvent, View, packClass, t } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
 import { Badge } from "../controls/badge";
 import { Button } from "../controls/button";
@@ -10,8 +10,8 @@ import "./mode-select.en.strings.ts";
 export interface ModeSelectScreenProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
-  /** The modes: { name, line, tag, locked, reason, texture }. */
-  modes: ReadonlyArray<{ id: string; line: string; locked: boolean; name: string; reason: string; tag: string; texture: Texture | 0 }>;
+  /** The modes: { name, line, tag, locked, reason, texture, icon }; without a texture the card shows `icon` on a lit medallion. */
+  modes: ReadonlyArray<{ id: string; line: string; locked: boolean; name: string; reason: string; tag: string; texture: Texture | 0; icon?: string }>;
   /** The stable collection key selected now. */
   selected: string;
   /** The key art's texture under the screen's veil (og.load.texture; 0: the style's dark ground). */
@@ -29,8 +29,9 @@ export interface ModeSelectScreenProps {
 const FALLBACK_ICONS = ["map", "sword", "trophy", "star", "flag"] as const;
 
 /**
- * A mode select: the modes as cards with their line, tag and picture, a
- * locked mode's reason, the selected one's detail, and Play. It reports
+ * A mode select: the modes as tall cards with their picture (or a lit icon
+ * medallion on a coloured glow), name, line and tag, a locked mode's
+ * reason, the selected one ringed in gold, its detail, and a gold Play. It reports
  * onSelect and onPlay; the game decides what is locked.
  */
 export function ModeSelectScreen(props: ModeSelectScreenProps) {
@@ -64,7 +65,8 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
                 actions={() => (
                   <Button
                     variant="primary"
-                    size="md"
+                    size="lg"
+                    leadingIcon="play"
                     class="min-w-5xl @max-reflow/mode-select-stage:@Layout.action"
                     disabled={!canPlay()}
                     onPress={(e) => { if (canPlay()) props.onPlay?.(e); }}
@@ -100,17 +102,19 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
                   <Show
                     when={mode().texture !== 0}
                     fallback={
-                      <View class="absolute inset-0 items-center justify-center bg-radial from-hud-accent/20 via-transparent to-transparent group-data-locked/mode:from-border-muted/15 group-data-locked/mode:opacity-dim">
-                        <Icon
-                          class="size-art text-hud-accent opacity-faint group-data-selected/mode:opacity-dim group-data-locked/mode:text-stage-muted"
-                          name={mode().locked ? "lock" : FALLBACK_ICONS[idx() % FALLBACK_ICONS.length]!}
-                        />
+                      <View class={`absolute inset-0 items-center justify-center pb-4xl @max-reflow/mode-select-body:pb-0 @max-reflow/mode-select-body:items-end @max-reflow/mode-select-body:pe-lg ${packClass("ModeSelect", "art")}`}>
+                        <View class={`size-4xl @max-reflow/mode-select-body:size-xl items-center justify-center clip-hex ${packClass("ModeSelect", "medallion")}`}>
+                          <Icon
+                            class="size-icon-display @max-reflow/mode-select-body:size-icon-xl"
+                            name={mode().locked ? "lock" : mode().icon ?? FALLBACK_ICONS[idx() % FALLBACK_ICONS.length]!}
+                          />
+                        </View>
                       </View>
                     }
                   >
                     <Art class="absolute object-cover inset-0 size-full group-data-locked/mode:opacity-dim group-data-locked/mode:grayscale" kind="levelThumb" src={mode().texture} />
                   </Show>
-                  <View class="absolute inset-0 bg-linear-to-b from-transparent from-15% via-stage/80 via-55% to-stage pointer-events-none" />
+                  <View class="absolute inset-0 bg-linear-to-b from-transparent from-40% via-stage/70 via-70% to-stage pointer-events-none" />
                   <Show when={mode().tag !== "" || mode().locked}>
                     <View class="absolute top-md end-md flex-row items-center gap-xs @max-reflow/mode-select-body:top-sm @max-reflow/mode-select-body:end-sm">
                       <Show when={mode().tag !== ""}>
@@ -126,20 +130,20 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
                     </View>
                   </Show>
                   <View class="relative gap-y-1 p-5 @max-reflow/mode-select-body:gap-y-0.5 @max-reflow/mode-select-body:p-3">
-                    <Text class="font-display tracking-xs text-shadow-lift text-display-md leading-tight font-bold text-stage-fg @max-reflow/mode-select-body:text-title">
+                    <Text class="font-display text-shadow-lift text-display-md leading-tight font-bold text-stage-fg @max-reflow/mode-select-body:text-title">
                       {mode().name}
                     </Text>
-                    <Text class="text-caption leading-snug text-stage-muted line-clamp-2">
+                    <Text class="text-base leading-snug text-stage-fg line-clamp-2">
                       {mode().line}
                     </Text>
                     <Show when={mode().locked && mode().reason !== ""}>
                       <Badge tone="warn" variant="solid" class="self-start mt-1 max-w-full gap-1.5">
-                        <Icon class="size-icon-xxs shrink-0" name="lock" />
+                        <Icon class="size-icon-xs shrink-0" name="lock" />
                         <Text class="truncate">{mode().reason}</Text>
                       </Badge>
                     </Show>
                   </View>
-                  <View class="absolute inset-0 rounded-panel pointer-events-none inset-shadow-lit inset-ring-hairline inset-ring-stage-border group-data-selected/mode:inset-ring-regular group-data-selected/mode:inset-ring-hud-accent group-data-selected/mode:shadow-glow-sm" />
+                  <View class={`absolute inset-0 rounded-panel pointer-events-none ${packClass("ModeSelect", "rim")}`} />
                 </View>
               </View>
             )}
@@ -157,7 +161,8 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
 const press = () => {};
 
 export const fixtures: Record<string, Partial<ModeSelectScreenProps>> = {
-  default: {"keyArt":0,"modes":[{"id":"item-0","line":"The campaign, alone or with a friend.","locked":false,"name":"Story","reason":"","tag":"","texture":0},{"id":"item-1","line":"Ranked fights, one life.","locked":false,"name":"Arena","reason":"","tag":"Ranked","texture":0},{"id":"item-2","line":"Hard challenges for the brave.","locked":true,"name":"Trials","reason":"Finish chapter 2","tag":"New","texture":0}],"selected":"item-0","onBack":press,"onPlay":press},
+  default: {"keyArt":0,"modes":[{"id":"story","line":"The campaign, alone or with a friend.","locked":false,"name":"Story","reason":"","tag":"","texture":0,"icon":"map"},{"id":"arena","line":"Ranked fights, one life.","locked":false,"name":"Arena","reason":"","tag":"Ranked","texture":0,"icon":"sword"},{"id":"trials","line":"Hard challenges for the brave.","locked":true,"name":"Trials","reason":"Finish chapter 2","tag":"New","texture":0,"icon":"trophy"}],"selected":"story","onBack":press,"onPlay":press},
+  four: {"keyArt":0,"modes":[{"id":"story","line":"The campaign.","locked":false,"name":"Story","reason":"","tag":"","texture":0,"icon":"map"},{"id":"arena","line":"Ranked fights, one life.","locked":false,"name":"Arena","reason":"","tag":"Ranked","texture":0,"icon":"sword"},{"id":"coop","line":"Four heroes, one raid.","locked":false,"name":"Raid","reason":"","tag":"Event","texture":0,"icon":"shield"},{"id":"trials","line":"Hard challenges.","locked":true,"name":"Trials","reason":"Reach level 20","tag":"","texture":0,"icon":"trophy"}],"selected":"arena","onBack":press,"onPlay":press},
 };
 
 /** The input actions it answers, with the label a hint shows for each. */

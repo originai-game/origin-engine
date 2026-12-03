@@ -4,7 +4,7 @@ import "./menu.en.strings.ts";
 
 /** One entry row: dim type on the pack's row, lit by the hover ground and its leading edge under the pointer, the keys or the focus; a disabled row faint and shadowless. */
 const row =
-  `group/row w-full h-auto min-h-control-sm p-0 pointer-coarse:min-h-control ${packClass("Menu", "row")} ${packClass("Row", "frame")}`;
+  `group/row w-full h-auto min-h-control px-lg py-xs ${packClass("Menu", "row")} ${packClass("Row", "frame")}`;
 
 export interface MenuProps {
   /** Caller classes, applied last to the root. */
@@ -35,11 +35,11 @@ export interface MenuProps {
  */
 export function Menu(props: MenuProps) {
   return (
-    <View class={`@container/menu-body @Layout.pane w-pane-xs max-w-full ${packClass("Menu", "surface")} gap-0 ${packClass("Panel", "frame", "flush")} ${props.class ?? ""}`} role="menu" label={props.label || t("component.menu.name")}>
+    <View class={`@container/menu-body @Layout.pane w-pane-sm max-w-full ${packClass("Menu", "surface")} gap-xxs py-sm ${packClass("Panel", "frame", "flush")} ${props.class ?? ""}`} role="menu" label={props.label || t("component.menu.name")}>
       <Show when={props.submenu !== ""}>
         <View class={row} role="menuitem" label={t("component.menu.back")} onPress={(e) => props.onBack?.(e)}>
-          <View class="flex-row items-center w-full gap-2">
-            <Icon class="size-icon-sm rtl:-scale-x-100 rtl:scale-y-100" name="chevronLeft" />
+          <View class="flex-row items-center w-full gap-md">
+            <Icon class="size-icon rtl:-scale-x-100 rtl:scale-y-100" name="chevronLeft" />
             <Text class={`@Layout.viewport text-start ${packClass("Menu", "back-label")}`}>
               {t("component.menu.back")}
             </Text>
@@ -61,8 +61,8 @@ export function Menu(props: MenuProps) {
                   onPress={(ev) => props.onChoose?.(ev, e().id)}
                   data-danger={e().danger}
                 >
-                  <View class="flex-row items-center w-full gap-2">
-                    <View class="flex-row items-center justify-center gap-0 size-icon-sm">
+                  <View class="flex-row items-center w-full gap-md">
+                    <View class="flex-row items-center justify-center gap-0 size-icon-lg">
                       <Show when={e().icon && e().kind !== "check" && e().kind !== "radio"}>
                         <Icon class="size-full" name={e().icon} />
                       </Show>
@@ -82,12 +82,12 @@ export function Menu(props: MenuProps) {
                       </Badge>
                     </Show>
                     <Show when={e().more}>
-                      <Icon class="size-icon-sm rtl:-scale-x-100 rtl:scale-y-100" name="chevronRight" />
+                      <Icon class="size-icon rtl:-scale-x-100 rtl:scale-y-100" name="chevronRight" />
                     </Show>
                   </View>
                 </View>
               }>
-                <Text class={`${packClass("Menu", "heading")} pt-2 pb-0.5 px-4`}>
+                <Text class={`${packClass("Menu", "heading")} pt-sm pb-xxs px-lg`}>
                   {e().label}
                 </Text>
               </Show>

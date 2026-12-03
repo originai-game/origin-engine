@@ -20,9 +20,10 @@ const finite = (v: number | undefined, or: number) => (v !== undefined && Number
 
 /**
  * The slider's primitive (ui-sdk's `sliderPrimitive`): `Root` (role
- * slider, full width by default, with `focus-visible:@Focus.ring` and `px-2.5`
- * track inset so the thumb never clips at 0%/100%), `Track`, `Range` and
- * `Thumb` using RTL logical `start:` positioning.
+ * slider, full width by default, with `focus-visible:@Focus.ring` and an
+ * inset so the thumb never clips at 0% or 100%), `Track`, `Range`,
+ * `Segment` (a notch, `data-passed` once the fill reaches it) and
+ * `Thumb`, positioned with logical `start:` for right-to-left.
  */
 export const SliderPrimitive = definePrimitive({
   name: "Slider",
@@ -53,11 +54,15 @@ export const SliderPrimitive = definePrimitive({
     };
   },
   slots: (slot) => ({
-    root: slot({ class: "w-full px-2.5 group/slider flex-row items-center min-h-control rounded-control focus-visible:@Focus.ring", use: (api) => [api.track] }),
+    root: slot({ class: "px-3 group/slider flex-row items-center min-h-control-lg rounded-control focus-visible:@Focus.ring", use: (api) => [api.track] }),
     track: slot({ attrs: (s) => ({ disabled: s.disabled }) }),
     range: slot({ class: "start-0", attrs: (_s, p) => ({ style: { width: `${p.api.share() * 100}%` } }) }),
+    segment: slot<{ value: string; at: number; passed: boolean }>({
+      state: (_s, p) => ({ passed: p.props.passed }),
+      attrs: (_s, p) => ({ hidden: true, style: { start: `${p.props.at * 100}%` } }),
+    }),
     thumb: slot({
-      class: "rtl:translate-x-1/2 group-focus-visible/slider:scale-110 group-focus-visible/slider:ring-regular group-focus-visible/slider:ring-focus",
+      class: "rtl:translate-x-1/2 group-focus-visible/slider:scale-110",
       attrs: (s, p) => ({ disabled: s.disabled, style: { start: `${p.api.share() * 100}%` } }),
     }),
   }),
@@ -69,46 +74,42 @@ export interface SliderProps extends SliderOptions {
   id?: string | undefined;
   /** What a screen reader calls it ("Music volume"). */
   label?: string | undefined;
-  /** The value as words for screen readers ("80%"). */
+  /** The value as words for screen readers ("80%"); the readout shows it too. */
   valueText?: string | undefined;
-  /** Optional tick marks along the track: `true` for step ticks (capped), a count of evenly spaced ticks, or explicit values. */
-  ticks?: boolean | number | readonly number[] | undefined;
-  /** Draw a bipolar center notch (`true` uses `0` when `min < 0 < max`, else midpoint; or pass an explicit origin value) and anchor the fill from it. */
+  /** How many segments notches cut the track into: by default one per step when there are 20 or fewer, else ten; `0` for a plain track. */
+  segments?: number | undefined;
+  /** Draw a centre notch (`true` uses `0` when `min < 0 < max`, else the midpoint; or an explicit origin) and fill from it: a bias, a balance. */
   centerMark?: boolean | number | undefined;
-  /** Show a value readout: `true` / `"drag"` floats above the thumb on drag or focus, `"always"` stays visible above the thumb, or `"inline"` places a tabular readout beside the track. */
-  showValue?: boolean | "drag" | "always" | "inline" | undefined;
-  /** Format the value shown inside the readout. */
+  /** Where the value shows: `inline` (the default) a big figure after the track, `bubble` over the thumb while it is dragged or focused, `none` when the document shows it. */
+  readout?: "inline" | "bubble" | "none" | undefined;
+  /** How the readout writes the value, when `valueText` does not say it. */
   formatValue?: ((value: number) => string) | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
 }
 
-function tickFractions(ticks: SliderProps["ticks"], min: number, max: number, step: number): number[] {
-  if (!ticks || max <= min) return [];
-  if (Array.isArray(ticks)) {
-    return ticks
-      .filter((v) => Number.isFinite(v) && v >= min && v <= max)
-      .map((v) => (v - min) / (max - min));
+function segmentFractions(segments: number | undefined, min: number, max: number, step: number): number[] {
+  if (max <= min) return [];
+  let n = segments;
+  if (n === undefined) {
+    const steps = Math.round((max - min) / Math.max(step, 1e-6));
+    n = steps >= 2 && steps <= 20 ? steps : 10;
   }
-  if (typeof ticks === "number") {
-    const n = Math.min(21, Math.max(2, Math.floor(ticks)));
-    return Array.from({ length: n }, (_, i) => i / (n - 1));
-  }
-  const steps = Math.round((max - min) / Math.max(step, 1e-6));
-  if (steps <= 0 || steps > 20) return [0, 0.25, 0.5, 0.75, 1];
-  return Array.from({ length: steps + 1 }, (_, i) => i / steps);
+  n = Math.min(40, Math.max(0, Math.floor(n)));
+  return n < 2 ? [] : Array.from({ length: n - 1 }, (_, i) => (i + 1) / n!);
 }
 
 /**
- * A value picked along a track (`Slider`): full width by default, inset track
- * so the thumb never clips at 0%/100%, focus-visible ring & thumb highlight,
- * RTL logical `start:` positioning, hold-accelerated keyboard/d-pad stepping,
- * bipolar `centerMark`, optional tick marks and value readout bubble/inline.
+ * A value picked along a track, as a game's options screen draws it: a
+ * thick recessed track cut into segments, lit from its start (or from its
+ * `centerMark`) to an upright plate thumb with a grip, and the value as a
+ * big figure beside it (`readout`). Hold-accelerated keys and d-pad step
+ * it; it fills its width, inset so the thumb never clips.
  */
 export function Slider(props: SliderProps): UiChild {
   const inst = SliderPrimitive.use(() => props);
-  const marks = () => tickFractions(props.ticks, inst.api.min(), inst.api.max(), inst.api.step());
-  const bubbleMode = () => props.showValue;
+  const marks = () => segmentFractions(props.segments, inst.api.min(), inst.api.max(), inst.api.step());
+  const readout = () => props.readout ?? "inline";
   const centerFraction = (): number | null => {
     const cm = props.centerMark;
     if (cm === undefined || cm === false) return null;
@@ -121,12 +122,11 @@ export function Slider(props: SliderProps): UiChild {
   const rangeStyle = () => {
     const cf = centerFraction();
     const sh = inst.api.share();
-    if (cf === null) return { width: `${sh * 100}%` };
-    const start = Math.min(cf, sh);
-    const width = Math.abs(sh - cf);
-    return { start: `${start * 100}%`, width: `${width * 100}%` };
+    if (cf === null) return { start: "0%", width: `${sh * 100}%` };
+    return { start: `${Math.min(cf, sh) * 100}%`, width: `${Math.abs(sh - cf) * 100}%` };
   };
   const formatted = () => {
+    if (props.valueText) return props.valueText;
     const v = inst.state().value;
     return props.formatValue ? props.formatValue(v) : formatNumber(v);
   };
@@ -135,47 +135,40 @@ export function Slider(props: SliderProps): UiChild {
       id: props.id,
       label: props.label,
       valueText: props.valueText,
-      class: rootClass ?? props.class,
+      class: rootClass,
       children: inst.part("track", {
         children: [
           inst.part("range", { style: rangeStyle() }),
+          <For each={marks()} key={(f) => f}>
+            {(f) => inst.part("segment", { value: String(f()), at: f(), passed: f() <= inst.api.share() })}
+          </For>,
           <Show when={centerFraction() !== null}>
             <View
-              class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rtl:translate-x-1/2 w-line-thick h-meter-lg rounded-capsule bg-fg-muted/80 pointer-events-none"
+              class="absolute inset-y-0 w-line-thick -translate-x-1/2 rtl:translate-x-1/2 rounded-capsule bg-fg pointer-events-none"
               style={{ start: `${(centerFraction() ?? 0.5) * 100}%` }}
             />
           </Show>,
-          <Show when={marks().length > 0}>
-            <For each={marks()} key={(f) => f}>
-              {(f) => (
-                <View
-                  class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rtl:translate-x-1/2 size-dot-xs rounded-capsule bg-fg-subtle/50 data-passed:bg-accent-fg/75 pointer-events-none transition-colors duration-instant"
-                  data-passed={f() <= inst.api.share() || undefined}
-                  style={{ start: `${f() * 100}%` }}
-                />
-              )}
-            </For>
-          </Show>,
           inst.part("thumb", {
-            children: (
-              <Show when={Boolean(bubbleMode()) && bubbleMode() !== "inline"}>
+            children: [
+              <View class={packClass("Slider", "grip")} />,
+              <Show when={readout() === "bubble"}>
                 <View
-                  class={`absolute bottom-full start-1/2 -translate-x-1/2 mb-2 pointer-events-none transition duration-instant ease-out starting:opacity-0 starting:scale-90 ${packClass("Slider", "bubble")} ${bubbleMode() === "always" ? "flex" : "hidden group-data-dragging/slider:flex group-focus-visible/slider:flex"}`}
+                  class={`absolute bottom-full start-1/2 -translate-x-1/2 mb-2 pointer-events-none transition duration-instant ease-out starting:opacity-0 starting:scale-90 hidden group-data-dragging/slider:flex group-focus-visible/slider:flex ${packClass("Slider", "bubble")}`}
                 >
-                  <Text class="tabular-nums whitespace-nowrap">{formatted()}</Text>
+                  <Text class="whitespace-nowrap">{formatted()}</Text>
                 </View>
-              </Show>
-            ),
+              </Show>,
+            ],
           }),
         ],
       }),
     });
 
   return (
-    <Show when={bubbleMode() === "inline"} fallback={sliderRoot()}>
-      <View class={`flex-row items-center gap-sm w-full ${props.class ?? ""}`}>
+    <Show when={readout() === "inline"} fallback={<View class={`flex-row items-center ${props.class ?? "w-full"}`}>{sliderRoot("grow min-w-0")}</View>}>
+      <View class={`flex-row items-center gap-md ${props.class ?? "w-full"}`}>
         {sliderRoot("grow min-w-0")}
-        <Text class="@Layout.content min-w-lg text-end text-sm font-semibold tabular-nums text-fg">{formatted()}</Text>
+        <Text class={packClass("Slider", "value")} hidden>{formatted()}</Text>
       </View>
     </Show>
   );
@@ -187,10 +180,11 @@ const change = () => {};
 export const ground = "panel";
 
 export const fixtures: Record<string, Partial<SliderProps>> = {
-  default: { value: 70, label: "Music volume", onValueChange: change, class: "w-6xl" },
-  ticks: { value: 50, min: 0, max: 100, step: 25, ticks: true, showValue: "always", label: "Difficulty scale", onValueChange: change, class: "w-6xl" },
-  bipolar: { value: 18, min: -50, max: 50, step: 1, centerMark: true, showValue: "inline", label: "Camera bias", onValueChange: change, class: "w-6xl" },
-  empty: { value: 0, label: "Shake", onValueChange: change, class: "w-6xl" },
-  full: { value: 100, label: "Brightness", onValueChange: change, class: "w-6xl" },
-  disabled: { value: 40, label: "Voice volume", disabled: true, onValueChange: change, class: "w-6xl" },
+  volume: { value: 70, label: "Music volume", valueText: "70%", onValueChange: change, class: "w-pane-xs" },
+  stepped: { value: 3, min: 1, max: 5, step: 1, label: "Enemy aggression", formatValue: (v) => ["", "Passive", "Calm", "Alert", "Fierce", "Brutal"][v] ?? "", onValueChange: change, class: "w-pane-xs" },
+  bubble: { value: 90, min: 60, max: 120, step: 1, readout: "bubble", label: "Field of view", formatValue: (v) => `${v}°`, onValueChange: change, class: "w-pane-xs" },
+  bipolar: { value: 18, min: -50, max: 50, step: 1, centerMark: true, label: "Audio balance", onValueChange: change, class: "w-pane-xs" },
+  empty: { value: 0, label: "Screen shake", valueText: "Off", onValueChange: change, class: "w-pane-xs" },
+  full: { value: 100, label: "Brightness", valueText: "100%", onValueChange: change, class: "w-pane-xs" },
+  disabled: { value: 40, label: "Voice chat volume", valueText: "40%", disabled: true, onValueChange: change, class: "w-pane-xs" },
 };

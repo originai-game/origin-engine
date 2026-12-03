@@ -290,7 +290,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                       <Show when={r().hidden}>
                         <Icon name="eyeOff" class="size-icon-xs text-fg-muted @Layout.content" />
                       </Show>
-                      <Text class="text-caption font-semibold uppercase tracking-label text-fg whitespace-nowrap truncate">
+                      <Text class="text-sm font-semibold text-fg whitespace-nowrap truncate">
                         {r().label}
                       </Text>
                     </View>
@@ -298,7 +298,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                       when={!r().hidden}
                       fallback={<Badge tone="neutral" variant="soft">{t("screen.hud-editor.hidden")}</Badge>}
                     >
-                      <Text class="text-2xs tabular-nums text-fg-muted whitespace-nowrap">
+                      <Text class="text-xs tabular-nums text-fg-muted whitespace-nowrap">
                         {`${t(`screen.hud-editor.zone.${r().zone}`)} · ${formatNumber(Math.round(scale() * 100))}% · ${formatNumber(Math.round(opacity() * 100))}%`}
                       </Text>
                     </Show>
@@ -350,6 +350,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.scale")}</Text>
                     <Slider
                       class="w-xxl @max-reflow/hud-editor-body:w-xl @max-reflow/hud-editor-body:@Layout.fill"
+                      readout="none"
                       label={t("screen.hud-editor.scale")}
                       value={selected().scale ?? 1}
                       min={0.5}
@@ -366,6 +367,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.opacity")}</Text>
                     <Slider
                       class="w-xxl @max-reflow/hud-editor-body:w-xl @max-reflow/hud-editor-body:@Layout.fill"
+                      readout="none"
                       label={t("screen.hud-editor.opacity")}
                       value={selected().opacity ?? 1}
                       min={0.2}

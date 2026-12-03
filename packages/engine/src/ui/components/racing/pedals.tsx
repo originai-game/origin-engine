@@ -23,7 +23,7 @@ export function RacingPedals(props: RacingPedalsProps) {
       <HudPlate variant="tactical" compact row class="flex-wrap items-end gap-x-3">
       <View class="flex-col items-center gap-y-1.25">
         <View
-          class={`relative w-meter-lg h-xxl overflow-hidden ${packClass("RacingPedals", "track")} @max-reflow/pedals-body:w-meter group-data-compact/pedals:w-meter`}
+          class={`relative w-meter-thick h-3xl overflow-hidden ${packClass("RacingPedals", "track")} group-data-compact/pedals:w-meter-lg group-data-compact/pedals:h-xxl`}
           role="meter"
           label={t("racing.pedals.throttleName")}
           valueMin={0}
@@ -36,7 +36,7 @@ export function RacingPedals(props: RacingPedalsProps) {
       </View>
       <View class="flex-col items-center gap-y-1.25">
         <View
-          class={`relative w-meter-lg h-xxl overflow-hidden ${packClass("RacingPedals", "track")} @max-reflow/pedals-body:w-meter group-data-compact/pedals:w-meter`}
+          class={`relative w-meter-thick h-3xl overflow-hidden ${packClass("RacingPedals", "track")} group-data-compact/pedals:w-meter-lg group-data-compact/pedals:h-xxl`}
           role="meter"
           label={t("racing.pedals.brakeName")}
           valueMin={0}

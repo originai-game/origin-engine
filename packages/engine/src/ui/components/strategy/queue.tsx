@@ -39,12 +39,12 @@ export function StrategyQueue(props: StrategyQueueProps) {
       <HudLabel class={`@Layout.text truncate overflow-hidden ${packClass("StrategyQueue", "label")}`}>
         {props.title !== "" ? props.title : t("strategy.queue.title")}
       </HudLabel>
-      <HudDivider class="@max-reflow/strategy-queue:hidden group-data-compact/dock-strategy-queue:hidden" />
-      <View class={`flex-row items-center gap-x-1.5 @Layout.text overflow-hidden @max-reflow/strategy-queue:gap-x-1 group-data-compact/dock-strategy-queue:gap-x-1`} role="group" label={t("strategy.queue.items")}>
+      <HudDivider class=" group-data-compact/dock-strategy-queue:hidden" />
+      <View class={`flex-row items-center gap-x-1.5 @Layout.text overflow-hidden group-data-compact/dock-strategy-queue:gap-x-1`} role="group" label={t("strategy.queue.items")}>
         <For each={props.items ?? []} key={(q) => q.id}>
           {(q, i) => (
           <Button
-            class={`flex-row items-center justify-center gap-1 size-md @max-reflow/strategy-queue:size-sm group-data-compact/dock-strategy-queue:size-sm p-0.5 ${packClass("StrategyQueue", "item")} data-first:size-lg @max-reflow/strategy-queue:data-first:size-lg group-data-compact/dock-strategy-queue:data-first:size-lg`}
+            class={`flex-row items-center justify-center gap-1 size-xl group-data-compact/dock-strategy-queue:size-lg p-0.5 ${packClass("StrategyQueue", "item")} data-first:size-xxl group-data-compact/dock-strategy-queue:data-first:size-xxl`}
             variant="neutral"
             label={t("strategy.queue.cancel", { name: q().name })}
             description={q().reason !== "" ? q().reason : q().timeText}
@@ -89,7 +89,7 @@ export function StrategyQueue(props: StrategyQueueProps) {
         <Show when={props.limit > props.queued}>
           <For each={Array.from({ length: Math.min(12, props.limit - props.queued) }, (_, i) => i)} key={(i) => i}>
             {() => (
-              <View class={`size-md @max-reflow/strategy-queue:size-sm group-data-compact/dock-strategy-queue:size-sm p-0 ${packClass("Well", "frame")}`} />
+              <View class={`size-xl group-data-compact/dock-strategy-queue:size-lg p-0 ${packClass("Well", "frame")}`} />
             )}
           </For>
         </Show>

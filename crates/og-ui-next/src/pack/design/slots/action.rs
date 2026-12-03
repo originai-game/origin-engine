@@ -19,14 +19,14 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "ActionHints.label",
         "a hint's action label",
-        "text-xs font-semibold tracking-label uppercase text-fg-muted",
+        "text-sm font-semibold text-fg-muted",
     ),
     ("ActionHints.hold", "a hint's hold progress line", "bg-fg"),
     ("AmmoCounter.root", "the ammo readout's ink", "text-fg"),
     (
         "AmmoCounter.secondary",
         "the reserve weapon's name on its tag",
-        "text-xs font-semibold tracking-label uppercase text-fg-muted",
+        "text-sm font-semibold text-fg-muted",
     ),
     (
         "AmmoCounter.secondary-ammo",
@@ -41,7 +41,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "AmmoCounter.weapon",
         "the weapon's name",
-        "text-xs font-bold tracking-label uppercase text-fg",
+        "font-display text-lg font-bold uppercase tracking-sm text-fg",
     ),
     (
         "AmmoCounter.magazine",
@@ -137,13 +137,13 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "CastBar.time",
-        "the seconds left",
-        "text-xs font-semibold tabular-nums text-fg",
+        "a cast's time left",
+        "text-sm font-bold tabular-nums text-fg",
     ),
     (
         "CastBar.interrupted",
-        "the interrupted caption",
-        "text-xs font-semibold uppercase tracking-label text-danger",
+        "the interrupted word",
+        "font-display text-base font-bold uppercase text-danger",
     ),
     (
         "Celebration.ink.gold",
@@ -190,23 +190,28 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ("RpgCombatLog.tone.plain", "a plain line's ink", "text-fg"),
     (
         "RpgCombatLog.title",
-        "the combat log's heading",
-        "text-sm font-semibold text-fg text-shadow-lift",
+        "the combat feed's small heading",
+        "text-sm font-bold text-fg-muted text-shadow-tag",
     ),
     (
         "RpgCombatLog.text",
-        "a log line by its tone",
-        "text-caption group-data-tone-damage/line:text-danger group-data-tone-heal/line:text-success group-data-tone-crit/line:text-warn text-shadow-lift",
+        "a feed line over the scene, inked by its tone",
+        "text-sm font-semibold leading-snug text-shadow-tag group-data-tone-damage/line:text-danger group-data-tone-heal/line:text-success group-data-tone-crit/line:text-warn group-data-tone-crit/line:font-bold",
     ),
     (
         "RpgCombatLog.detail",
-        "a log line's detail",
-        "text-caption text-fg-muted text-shadow-lift",
+        "a feed line's figure (42), large and in its tone",
+        "font-display text-lg font-black italic leading-none tabular-nums text-fg text-shadow-tag group-data-tone-damage/line:text-danger group-data-tone-heal/line:text-success group-data-tone-crit/line:text-warn",
     ),
     (
         "RpgCombatLog.fade",
-        "the fade under the newest lines",
-        "bg-linear-to-t from-plate-lo to-transparent",
+        "a feed line's ground: a shade fading into the scene, solid at its start",
+        "bg-linear-to-r from-plate-lo/80 via-plate-lo/45 to-transparent",
+    ),
+    (
+        "RpgCombatLog.line",
+        "a feed line: how it slides in and fades out",
+        "rounded-control transition duration-base ease-out starting:opacity-0 starting:-translate-x-4 exit:opacity-0",
     ),
     (
         "Combo.label",
@@ -280,7 +285,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "HudEffect.label",
         "an effect's time or stack label",
-        "text-xs font-bold tabular-nums text-shadow-tag group-data-harmful/effect:text-foe-ink",
+        "text-base font-bold tabular-nums text-shadow-tag group-data-harmful/effect:text-foe-ink",
     ),
     (
         "Flourish.flight",
@@ -304,29 +309,74 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "HeroButton.label",
-        "a hero button's label by its look",
-        "text-accent-fill-fg group-data-premium/hero:text-gold-fg group-data-secondary/hero:text-fg group-data-danger/hero:text-danger-fg",
+        "a hero button's words by its look: the plate's ink with a lit edge under it",
+        "text-shadow-lift group-data-secondary/hero:text-fg",
     ),
     (
         "HeroButton.key",
-        "a hero button's key caption",
-        "text-caption uppercase text-accent-fill-fg group-data-premium/hero:text-gold-fg group-data-secondary/hero:text-fg group-data-danger/hero:text-danger-fg",
+        "the keycap before a hero button's words",
+        "shrink-0",
+    ),
+    (
+        "HeroButton.detail",
+        "the short line under a hero button's words (2 actions left)",
+        "text-sm font-semibold leading-none opacity-quiet",
+    ),
+    (
+        "HeroButton.sheen",
+        "the light sweeping a ready hero button",
+        "w-1/3 bg-linear-to-r from-transparent via-fx-sheen/45 to-transparent animate-shimmer pointer-events-none",
     ),
     (
         "HeroButton.charge-fill",
-        "a hero button's charge fill",
-        "transition-layout duration-base",
+        "a hero button's charge fill: how it eases to a new value",
+        "transition-layout duration-base ease-out",
     ),
     (
         "HudHint.label",
-        "a hint's label",
-        "text-xs font-semibold tracking-label uppercase",
+        "a hint's words beside its key: large display type over the scene",
+        "font-display text-2xl font-bold leading-none text-shadow-tag",
     ),
-    ("HudHint.label-ink", "a hint label's ink", "text-fg-muted"),
+    ("HudHint.label-ink", "a hint label's ink", "text-fg"),
     (
         "HoldButton.glyph",
         "a hold button's input glyph",
-        "text-lg leading-none",
+        "text-2xl leading-none",
+    ),
+    (
+        "HoldButton.face",
+        "a hold button's face: a big icon disc the hold fills round, above its words",
+        "size-xxl rounded-full items-center justify-center",
+    ),
+    (
+        "HoldButton.ring",
+        "the hold's track round the icon",
+        "corner-round rounded-full border-thick border-shade-deep/50",
+    ),
+    (
+        "HoldButton.ring-fill",
+        "the hold filling round the icon, clockwise from the top",
+        "corner-round rounded-full border-thick border-current transition-layout duration-instant ease-out",
+    ),
+    (
+        "HoldButton.wash",
+        "the face filling from the bottom as the hold runs",
+        "absolute inset-x-0 bottom-0 bg-current opacity-veil pointer-events-none",
+    ),
+    (
+        "HoldButton.icon",
+        "a hold button's big icon",
+        "size-icon-xxl",
+    ),
+    (
+        "HoldButton.label",
+        "a hold button's words",
+        "font-display text-xl font-bold uppercase tracking-md leading-none",
+    ),
+    (
+        "HoldButton.flash",
+        "the ring of light that bursts when a hold confirms",
+        "rounded-full inset-ring-regular inset-ring-current animate-ping pointer-events-none",
     ),
     (
         "HudTimer.root",
@@ -345,8 +395,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "HudTimer.time",
-        "the time left by warning",
-        "text-2xl data-warn:text-warn data-critical:text-danger data-paused:animate-pulse data-critical:animate-beat",
+        "the timer's figure: warning and critical inks, beating in its last seconds",
+        "text-display-md data-warn:text-warn data-critical:text-danger data-paused:animate-pulse",
     ),
     ("Killfeed.root", "the killfeed's ink", "text-fg"),
     (
@@ -381,8 +431,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Killfeed.headshot",
-        "the headshot tag",
-        "text-xs font-bold tracking-label uppercase text-foe-ink text-shadow-none",
+        "a kill's headshot mark",
+        "text-sm font-black uppercase text-foe-ink text-shadow-none",
     ),
     (
         "HudLootEntry.root",
@@ -403,17 +453,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "HudLootEntry.name",
         "a loot item's name by rarity",
-        "text-sm font-semibold text-fg text-shadow-tag data-epic:text-epic-hi data-legendary:text-legendary data-mythic:text-mythic",
+        "text-xl font-bold text-fg text-shadow-tag data-epic:text-epic-hi data-legendary:text-legendary data-mythic:text-mythic",
     ),
     (
         "HudLootEntry.label",
-        "a loot line's rarity or kind label",
-        "text-xs font-bold",
+        "a loot entry's rarity word",
+        "text-sm font-bold uppercase",
     ),
     (
         "HudLootEntry.quantity",
         "a loot line's amount",
-        "text-sm font-bold tabular-nums text-fg-muted text-shadow-tag data-legendary:text-legendary data-mythic:text-mythic",
+        "font-display text-2xl font-black tabular-nums text-fg-muted text-shadow-tag data-legendary:text-legendary data-mythic:text-mythic",
     ),
     ("ObjectiveList.root", "the objectives' ink", "text-fg"),
     (
@@ -428,8 +478,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "ObjectiveList.title",
-        "the objectives' title",
-        "text-base font-bold",
+        "the quest's name",
+        "font-display text-2xl font-bold leading-tight",
     ),
     (
         "ObjectiveList.distance",
@@ -448,8 +498,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "ObjectiveList.text",
-        "an objective's text; struck through when done",
-        "text-reading font-semibold group-data-done/objective:line-through",
+        "an objective's line",
+        "text-lg font-semibold group-data-done/objective:line-through",
     ),
     ("ObjectiveList.tag", "an objective's tag", "tabular-nums"),
     (
@@ -479,19 +529,19 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "OverlayBar.name",
-        "an overlay's name",
-        "text-sm font-semibold text-fg text-shadow-lift",
+        "the shown overlay's name over its legend",
+        "font-display text-xl font-bold text-fg text-shadow-lift",
     ),
     ("OverlayBar.track", "an overlay's bar", "rounded-control"),
     (
         "OverlayBar.low",
-        "the low end's caption",
-        "text-xs font-semibold tracking-label uppercase text-fg-muted text-shadow-lift",
+        "the legend's low end (Cold)",
+        "text-base font-semibold text-fg-muted text-shadow-lift",
     ),
     (
         "OverlayBar.high",
-        "the high end's caption",
-        "text-xs font-semibold tracking-label uppercase text-fg-muted text-shadow-lift",
+        "the legend's high end (Hot)",
+        "text-base font-semibold text-fg-muted text-shadow-lift",
     ),
     (
         "OverlayBar.option",
@@ -515,8 +565,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "OverlayBar.option-name",
-        "an overlay choice's name",
-        "text-caption font-semibold text-fg text-shadow-lift",
+        "an overlay option's name",
+        "text-base font-semibold text-fg text-shadow-lift",
     ),
     (
         "PerfReadout.status.degraded",
@@ -535,18 +585,18 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "PerfReadout.status",
-        "the connection status",
-        "text-caption text-shadow-tag",
+        "the connection's word",
+        "text-sm font-bold text-shadow-tag",
     ),
     (
         "PerfReadout.label",
-        "a figure's caption",
-        "text-caption text-fg-muted text-shadow-tag",
+        "a figure's name (FPS, Ping)",
+        "text-base text-fg-muted text-shadow-tag",
     ),
     (
         "PerfReadout.value",
         "a figure",
-        "text-caption font-bold tabular-nums text-fg text-shadow-tag",
+        "font-display text-2xl leading-none font-bold tabular-nums text-fg text-shadow-tag",
     ),
     (
         "PickupFeed.item",
@@ -557,22 +607,22 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "PickupFeed.name",
         "a pickup's name",
-        "text-caption font-semibold text-fg",
+        "text-lg font-bold text-fg",
     ),
     (
         "PickupFeed.detail",
         "a pickup's detail",
-        "text-xs text-fg-muted",
+        "text-sm text-fg-muted",
     ),
     (
         "PickupFeed.quantity",
-        "a pickup's amount; data-down: is a loss",
-        "text-caption font-bold tabular-nums text-success data-down:text-danger",
+        "a pickup's amount, large; data-down: is a loss",
+        "font-display text-2xl font-black italic tabular-nums text-success data-down:text-danger",
     ),
     (
         "PickupFeed.note",
         "the feed's empty or loading note",
-        "text-xs",
+        "text-sm",
     ),
     (
         "PickupFeed.note-ink",
@@ -652,23 +702,23 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "QtePrompt.label",
-        "a quick-time prompt's label",
-        "text-sm font-bold text-fg",
+        "the prompt's words",
+        "font-display text-xl font-bold text-fg text-shadow-tag",
     ),
     (
         "QtePrompt.key-glyph",
-        "the key's input glyph",
-        "text-caption font-bold",
+        "the key's glyph on its cap",
+        "text-2xl font-bold",
     ),
     (
         "QtePrompt.key",
-        "the key's label",
-        "text-caption leading-none font-bold text-shadow-none",
+        "the key's words on its cap",
+        "text-lg leading-none font-black text-shadow-none",
     ),
     (
         "QtePrompt.mode",
-        "the press, hold or mash caption",
-        "text-xs font-bold tracking-label uppercase",
+        "how to press it (Hold, Mash)",
+        "text-sm font-bold uppercase text-hud-accent-ink",
     ),
     (
         "QtePrompt.remaining",
@@ -895,13 +945,13 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "StatBar.label-type",
-        "a stat label's type and ink",
-        "text-xs font-semibold uppercase text-fg-muted",
+        "a stat's short name",
+        "font-display text-base font-bold text-fg",
     ),
     (
         "StatBar.value-type",
-        "a stat figure's type",
-        "text-reading font-bold tabular-nums",
+        "a stat's figure: big, tabular",
+        "font-display text-2xl font-black italic leading-none tabular-nums text-fg",
     ),
     ("StatBar.root", "a stat bar's ink", "text-fg"),
     (
@@ -1019,8 +1069,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "VitalsPanel.name",
-        "the name",
-        "text-sm font-bold uppercase tracking-label",
+        "the player's name",
+        "font-display text-lg font-bold uppercase tracking-sm",
     ),
     (
         "VitalsPanel.health",

@@ -2,14 +2,14 @@ import { Scroll, Show, Text, View, createChange, createSpatialNav, createValueGr
 import { InputGlyph } from "./input-glyph";
 import "./tabs.en.strings.ts";
 
-export type TabsVariant = "underline" | "pills" | "enclosed";
+export type TabsVariant = "bar" | "underline" | "pills";
 export type TabsOrientation = "horizontal" | "vertical";
 
 export interface TabsOptions {
   /** The selected tab's value. Given, the game owns it: a press, or the arrows reaching a tab, reports it with `onValueChange`. Left out, the tabs keep their own, from `defaultValue`. */
   value?: string | undefined;
   defaultValue?: string | undefined;
-  /** Visual treatment: `"underline"` (default), `"pills"`, or `"enclosed"`. */
+  /** `"bar"` (the default: a game tab bar, a lit plate behind the selected tab), `"underline"` (a lighter row inside a panel, a bar under the selected tab) or `"pills"` (filter chips). */
   variant?: TabsVariant | undefined;
   /** Strip direction: `"horizontal"` (default) or `"vertical"`. */
   orientation?: TabsOrientation | undefined;
@@ -17,20 +17,21 @@ export interface TabsOptions {
 }
 
 /**
- * The tab list's primitive (ui-sdk's `tabsPrimitive`): `Root` (single-row
- * without `flex-wrap`, supporting horizontal scroll strip or vertical stack,
- * plus `underline` / `pills` / `enclosed` variants), `Item`, `Mark`, and `Panel`.
+ * The tab list's primitive (ui-sdk's `tabsPrimitive`): `Root` (one row,
+ * or a vertical stack; `bar`, `underline` or `pills`), `Item`, `Mark` (the
+ * lit plate or bar behind the selected item, sliding between tabs) and
+ * `Panel`.
  */
 export const TabsPrimitive = definePrimitive({
   name: "Tab",
   options: { value: "string", defaultValue: "string", variant: "string", orientation: "string", onValueChange: "callback" },
   state: (o: TabsOptions) => ({
     value: o.value ?? o.defaultValue ?? null,
-    variant: (o.variant ?? "underline") as TabsVariant,
+    variant: (o.variant ?? "bar") as TabsVariant,
     orientation: (o.orientation ?? "horizontal") as TabsOrientation,
   }),
   sync: (o) => ({
-    variant: (o.variant ?? "underline") as TabsVariant,
+    variant: (o.variant ?? "bar") as TabsVariant,
     orientation: (o.orientation ?? "horizontal") as TabsOrientation,
     ...(o.value === undefined ? {} : { value: o.value }),
   }),
@@ -71,8 +72,8 @@ export const TabsPrimitive = definePrimitive({
     root: slot({
       pack: "list",
       role: "tablist",
-      variant: (s) => (s.variant === "underline" ? undefined : s.variant),
-      variants: ["pills", "enclosed"],
+      variant: (s) => (s.variant === "bar" ? undefined : s.variant),
+      variants: ["underline", "pills"],
       class: (s) =>
         `${s.orientation === "vertical" ? "flex-col items-stretch" : "flex-row flex-nowrap items-stretch"} @Layout.text`,
       attrs: (s) => ({ "data-orientation": s.orientation, "data-variant": s.variant }),
@@ -91,20 +92,21 @@ export const TabsPrimitive = definePrimitive({
     item: slot<{ value: string; disabled?: boolean | undefined }>({
       role: "tab",
       focus: "roving",
-      variant: (s) => (s.variant === "underline" ? undefined : s.variant),
-      variants: ["pills", "enclosed"],
-      class: "@Layout.content whitespace-nowrap focus-visible:@Focus.ring relative group/tab min-h-control py-xs transition duration-instant active:scale-press",
+      variant: (s) => (s.variant === "bar" ? undefined : s.variant),
+      variants: ["underline", "pills"],
+      class: "@Layout.content whitespace-nowrap focus-visible:@Focus.ring relative group/tab py-xs active:scale-press",
       attrs: () => ({ haptic: "tick" }),
       use: (api) => [api.group.item],
       bind: (_node, part) => part.api.register(part.key, () => Boolean(part.props.disabled)),
     }),
     mark: slot<{ value: string }>({
       class: (s) =>
-        s.orientation === "vertical"
-          ? "absolute pointer-events-none inset-y-sm start-0 inset-x-auto bottom-auto w-indicator h-auto transition duration-control ease-out"
-          : "absolute pointer-events-none transition duration-control ease-out",
-      present: (s, p) => s.variant === "underline" && s.value === p.key,
-      attrs: () => ({ class: packClass("Tab", "indicator") }),
+        s.orientation === "vertical" && s.variant === "underline"
+          ? `absolute pointer-events-none inset-y-sm start-0 inset-x-auto bottom-auto w-indicator h-auto ${packClass("Tab", "indicator")}`
+          : `absolute pointer-events-none ${packClass("Tab", "indicator")}`,
+      variant: (s) => (s.variant === "underline" ? "underline" : undefined),
+      variants: ["underline"],
+      present: (s, p) => s.variant !== "pills" && s.value === p.key,
     }),
     panel: slot<{ value: string }>({
       role: "tabpanel",
@@ -131,7 +133,7 @@ export interface TabsProps extends TabsOptions, HostProps {
   label?: string | undefined;
   /** Wrap horizontal tabs in a smooth single-row `<Scroll>` strip (default true for horizontal). */
   scrollable?: boolean | undefined;
-  /** Show flanking `LB` / `RB` (`tabPrev` / `tabNext`) bumper caps on horizontal strips. */
+  /** The shoulder-button caps (`tabPrev` / `tabNext`: Q / E, LB / RB) at each end of a horizontal strip; default on for the `bar` variant. */
   bumpers?: boolean | undefined;
   /** Optional tab panel content rendered inside the outer `Tabs` wrapper so `LB`/`RB` (`tabPrev`/`tabNext`) bumper switching works even when focus is inside a panel. */
   panels?: UiChild | (() => UiChild) | undefined;
@@ -146,14 +148,16 @@ export interface TabsProps extends TabsOptions, HostProps {
 }
 
 /**
- * The tab list around `Tab`s (`Tabs`): single-row scrollable strip on horizontal
- * (never wraps into broken 2-row floating underlines!), native `tabPrev`/`tabNext`
- * shoulder-bumper cycling across both the tablist and optional `panels`, optional
- * bumper keycaps, plus `pills`, `enclosed`, and `vertical` support.
+ * A game tab bar around `Tab`s: big display words on a plate, the lit
+ * plate gliding behind the selected tab, and the shoulder-button caps
+ * (Q / E, LB / RB) at each end, which `tabPrev` / `tabNext` answer across
+ * the bar and its `panels`. One row that scrolls when it overflows; also
+ * `underline` (a lighter row inside a panel), `pills` (filter chips) and
+ * `vertical`.
  */
 export function Tabs(props: TabsProps): UiChild {
   const isScrollable = () => (props.orientation ?? "horizontal") === "horizontal" && props.scrollable !== false;
-  const showBumpers = () => props.bumpers === true && (props.orientation ?? "horizontal") === "horizontal";
+  const showBumpers = () => (props.bumpers ?? (props.variant ?? "bar") === "bar") && (props.orientation ?? "horizontal") === "horizontal";
   const hasPanels = () => props.panels !== undefined;
   let apiRef: { step: (delta: number, event?: UiEvent) => boolean } | undefined;
   const controller = {
@@ -185,24 +189,14 @@ export function Tabs(props: TabsProps): UiChild {
     <Show when={showBumpers()} fallback={strip(headerClass)}>
       <View
         onAction={hasPanels() ? undefined : tabActions()}
-        class={`flex-row items-center gap-xs max-w-full ${headerClass ?? ""}`}
+        class={`flex-row items-center gap-sm max-w-full ${headerClass ?? ""}`}
       >
-        <View
-          role="button"
-          label={t("control.tabs.previous")}
-          class="@Layout.content rounded-control px-xs py-xxs hover:bg-hover active:scale-press transition duration-instant"
-          onPress={(e) => { apiRef?.step(-1, e); }}
-        >
-          <InputGlyph action="tabPrev" size="sm" />
+        <View role="button" label={t("control.tabs.previous")} class={packClass("Tab", "bumper")} onPress={(e) => { apiRef?.step(-1, e); }}>
+          <InputGlyph action="tabPrev" size="lg" />
         </View>
         {strip("grow min-w-0")}
-        <View
-          role="button"
-          label={t("control.tabs.next")}
-          class="@Layout.content rounded-control px-xs py-xxs hover:bg-hover active:scale-press transition duration-instant"
-          onPress={(e) => { apiRef?.step(1, e); }}
-        >
-          <InputGlyph action="tabNext" size="sm" />
+        <View role="button" label={t("control.tabs.next")} class={packClass("Tab", "bumper")} onPress={(e) => { apiRef?.step(1, e); }}>
+          <InputGlyph action="tabNext" size="lg" />
         </View>
       </View>
     </Show>
@@ -244,67 +238,68 @@ export interface TabProps extends HostProps {
 }
 
 /**
- * One tab of a `Tabs` list: the pack dresses it (`Tab.item` / `Tab.item.pills` /
- * `Tab.item.enclosed`) and the sliding mark (`Tab.mark`, `Tab.indicator`) under
- * the selected tab when `variant="underline"`.
+ * One tab of a `Tabs` bar: the pack dresses it (`Tab.item`, `.underline`,
+ * `.pills`), the lit mark behind it while selected (`Tab.mark`, sliding by
+ * `Tab.indicator`), its count (`Tab.count`) and its new-things dot (`Tab.dot`).
  */
 export function Tab(props: TabProps): UiChild {
   return (
     <TabsPrimitive.Item {...props}>
       <TabsPrimitive.Mark value={props.value} />
-      {props.children}
+      <View class="relative flex-row items-center gap-2">{props.children}</View>
       <Show when={props.badge !== undefined && props.badge !== ""}>
         <Text class={packClass("Tab", "count")}>{String(props.badge)}</Text>
       </Show>
       <Show when={props.dot}>
-        <View class="size-dot rounded-capsule bg-danger shrink-0" />
+        <View class={packClass("Tab", "dot")} />
       </Show>
     </TabsPrimitive.Item>
   );
 }
 
-/** The gallery mounts it inside a panel, where a game puts it. */
-export const ground = "panel";
 
 export const fixtures: Record<string, Partial<TabsProps>> = {
-  default: {
-    label: "Sections",
-    defaultValue: "heroes",
+  bar: {
+    label: "Inventory",
+    defaultValue: "gear",
     children: () => [
       <Tab value="heroes" badge={3}><Text>Heroes</Text></Tab>,
       <Tab value="gear" badge={12} dot><Text>Gear</Text></Tab>,
       <Tab value="skills"><Text>Skills</Text></Tab>,
+      <Tab value="crafting" dot><Text>Crafting</Text></Tab>,
       <Tab value="pets" disabled><Text>Pets</Text></Tab>,
     ],
   },
-  bumpers: {
-    label: "Sections",
-    bumpers: true,
-    defaultValue: "gear",
+  underline: {
+    label: "Quest log",
+    variant: "underline",
+    defaultValue: "active",
     children: () => [
-      <Tab value="heroes" badge={3}><Text>Heroes</Text></Tab>,
-      <Tab value="gear" dot><Text>Gear</Text></Tab>,
-      <Tab value="skills"><Text>Skills</Text></Tab>,
+      <Tab value="active" badge={4}><Text>Active</Text></Tab>,
+      <Tab value="side"><Text>Side quests</Text></Tab>,
+      <Tab value="done"><Text>Completed</Text></Tab>,
     ],
   },
   pills: {
-    label: "Sections",
+    label: "Rarity",
     variant: "pills",
-    defaultValue: "heroes",
+    defaultValue: "epic",
     children: () => [
-      <Tab value="heroes"><Text>Heroes</Text></Tab>,
-      <Tab value="gear"><Text>Gear</Text></Tab>,
-      <Tab value="skills"><Text>Skills</Text></Tab>,
+      <Tab value="all"><Text>All</Text></Tab>,
+      <Tab value="rare"><Text>Rare</Text></Tab>,
+      <Tab value="epic" badge={2}><Text>Epic</Text></Tab>,
+      <Tab value="legendary"><Text>Legendary</Text></Tab>,
     ],
   },
-  enclosed: {
-    label: "Sections",
-    variant: "enclosed",
-    defaultValue: "gear",
+  vertical: {
+    label: "Settings",
+    variant: "underline",
+    orientation: "vertical",
+    defaultValue: "audio",
     children: () => [
-      <Tab value="heroes"><Text>Heroes</Text></Tab>,
-      <Tab value="gear"><Text>Gear</Text></Tab>,
-      <Tab value="skills"><Text>Skills</Text></Tab>,
+      <Tab value="video"><Text>Video</Text></Tab>,
+      <Tab value="audio"><Text>Audio</Text></Tab>,
+      <Tab value="controls"><Text>Controls</Text></Tab>,
     ],
   },
 };

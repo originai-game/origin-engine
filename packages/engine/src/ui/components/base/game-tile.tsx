@@ -90,10 +90,11 @@ export interface GameTileProps {
 }
 
 /**
- * Unified game tile primitive for inventory slots, equipment, abilities,
- * strategy commands, and puzzle boosters. Clean recessed empty slot wells,
- * dedicated 4-corner focus reticle preserving `Tile.rarity.<rarity>` borders,
- * crisp RPG `E` equipped badge, and native radial `wipe` cooldowns.
+ * Unified game tile for inventory slots, equipment, abilities, strategy
+ * commands and puzzle boosters: a rarity frame (`Tile.rarity.<rarity>`) with
+ * the rarity's light rising from the tile's foot (`GameTile.glow.<rarity>`),
+ * a recessed well when empty, a 4-corner reticle when selected, a gold
+ * equipped mark and native radial `wipe` cooldowns.
  */
 export function GameTile(props: GameTileProps): UiChild {
   const size = () => props.size ?? "md";
@@ -106,26 +107,26 @@ export function GameTile(props: GameTileProps): UiChild {
     const max = props.cooldownMax ?? 1;
     return max > 0 ? Math.min(Math.max((props.cooldown ?? 0) / max, 0), 1) : 1;
   };
-  const raritySlot = () => {
-    if (empty() || !props.rarity) return "";
-    const key = RARITIES.has(props.rarity) ? props.rarity : "common";
-    return packClass("Tile", "rarity", key as GameTileRarity);
-  };
+  const rarityKey = () => (empty() || !props.rarity ? undefined : RARITIES.has(props.rarity) ? props.rarity : "common");
+  const raritySlot = () => (rarityKey() ? packClass("Tile", "rarity", rarityKey()) : "");
   const frameClasses = () =>
     `relative group/tile p-0 overflow-hidden ${packClass("GameTile", "tile")} ${BOX_SIZE[size()]} ${packClass("Tile", "frame")} ${raritySlot()} ${packClass("GameTile", "tile-state")}`;
 
   const innerContent = () => (
     <>
       <View class={`absolute inset-0 flex items-center justify-center overflow-hidden ${packClass("Tile", "face")}`}>
+        <Show when={rarityKey() && !loading()}>
+          <View class={`absolute inset-0 pointer-events-none ${packClass("GameTile", "glow", rarityKey())}`} />
+        </Show>
         <Show when={!loading()} fallback={<Spinner size="sm" name={props.label ?? props.name} />}>
           <Show
             when={!empty()}
             fallback={
-              <View class="size-full rounded-control bg-well/80 border border-border inset-ring-hairline inset-ring-border-muted shadow-sunk items-center justify-center">
+              <View class={`size-full items-center justify-center ${packClass("GameTile", "empty-well")}`}>
                 <Show when={props.emptyIcon}>
                   <Icon
                     name={props.emptyIcon!}
-                    class={`${ICON_SIZE[size()]} text-fg-subtle opacity-25 pointer-events-none`}
+                    class={`${ICON_SIZE[size()]} pointer-events-none ${packClass("GameTile", "placeholder")}`}
                   />
                 </Show>
               </View>
@@ -192,8 +193,8 @@ export function GameTile(props: GameTileProps): UiChild {
       </Show>
 
       <Show when={props.equipped && (props.maxCharges ?? 0) <= 1 && !empty() && !loading()}>
-        <View class="absolute top-xs end-xs pointer-events-none flex items-center justify-center min-w-icon-sm h-icon-sm px-xxs rounded-control bg-gold text-gold-fg shadow-sm">
-          <Text class="text-2xs font-bold leading-none whitespace-nowrap">
+        <View class={`absolute top-xs end-xs pointer-events-none flex items-center justify-center min-w-icon-lg h-icon-lg px-xxs ${packClass("GameTile", "equipped")}`}>
+          <Text class="leading-none whitespace-nowrap">
             {props.equippedMark ?? "E"}
           </Text>
         </View>
@@ -212,10 +213,10 @@ export function GameTile(props: GameTileProps): UiChild {
       </Show>
 
       <Show when={props.selected && !loading()}>
-        <View class="absolute top-xxs start-xxs size-dot-lg border-t-thick border-s-thick border-focus pointer-events-none" />
-        <View class="absolute top-xxs end-xxs size-dot-lg border-t-thick border-e-thick border-focus pointer-events-none" />
-        <View class="absolute bottom-xxs start-xxs size-dot-lg border-b-thick border-s-thick border-focus pointer-events-none" />
-        <View class="absolute bottom-xxs end-xxs size-dot-lg border-b-thick border-e-thick border-focus pointer-events-none" />
+        <View class={`absolute top-xxs start-xxs size-dot-lg border-t-thick border-s-thick pointer-events-none ${packClass("GameTile", "reticle")}`} />
+        <View class={`absolute top-xxs end-xxs size-dot-lg border-t-thick border-e-thick pointer-events-none ${packClass("GameTile", "reticle")}`} />
+        <View class={`absolute bottom-xxs start-xxs size-dot-lg border-b-thick border-s-thick pointer-events-none ${packClass("GameTile", "reticle")}`} />
+        <View class={`absolute bottom-xxs end-xxs size-dot-lg border-b-thick border-e-thick pointer-events-none ${packClass("GameTile", "reticle")}`} />
       </Show>
     </>
   );
@@ -288,10 +289,12 @@ export const ground = "panel" as const;
 
 export const fixtures: Record<string, Partial<GameTileProps>> = {
   default: { name: "Ember Blade", icon: "sword", rarity: "legendary", hotkey: "1", count: 1, equipped: true, showName: true, onPress: press },
+  large: { name: "Phoenix Crown", icon: "crown", rarity: "mythic", size: "lg", showName: true, onPress: press },
+  common: { name: "Iron Ore", icon: "crate", rarity: "common", count: 48, showName: true, onPress: press },
   cooldown: { name: "Fireball", icon: "fire", rarity: "epic", hotkey: "Q", cooldown: 3.4, cooldownMax: 8, cost: "40", charges: 2, maxCharges: 3, pips: 2, maxPips: 3, onPress: press },
   stack: { name: "Health Potion", icon: "potion", rarity: "rare", count: 12, hotkey: "2", showName: true, onPress: press },
   selected: { name: "Storm Crystal", icon: "gem", rarity: "mythic", selected: true, showName: true, onPress: press },
   locked: { name: "Sealed Relic", icon: "key", rarity: "epic", locked: true, showName: true, onPress: press },
   loading: { name: "Loading", loading: true, showName: true },
-  empty: { empty: true, showName: true, onPress: press },
+  empty: { empty: true, emptyIcon: "shield", caption: "Off hand", showName: true, onPress: press },
 };

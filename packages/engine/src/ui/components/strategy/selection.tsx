@@ -50,8 +50,8 @@ export function StrategySelection(props: StrategySelectionProps) {
             {t("strategy.selection.empty")}
           </Text>
       }>
-        <View class={`flex-col gap-y-1.25 min-w-xl @max-reflow/strategy-selection:gap-y-0.75 group-data-compact/dock-strategy-selection:gap-y-0.75 @max-reflow/strategy-selection:min-w-icon-xxl group-data-compact/dock-strategy-selection:min-w-icon-xxl`}>
-          <View class={`self-center size-xl @max-reflow/strategy-selection:size-icon-xxl group-data-compact/dock-strategy-selection:size-icon-xxl p-0.5 ${packClass("StrategySelection", "portrait-frame")}`}>
+        <View class={`flex-col gap-y-1.25 min-w-art group-data-compact/dock-strategy-selection:gap-y-0.75 group-data-compact/dock-strategy-selection:min-w-icon-xxl`}>
+          <View class={`self-center size-art group-data-compact/dock-strategy-selection:size-xl p-0.5 ${packClass("StrategySelection", "portrait-frame")}`}>
             <View class={`size-full flex-row items-center justify-center overflow-hidden ${packClass("StrategySelection", "portrait")}`}>
               <Show when={props.portrait} fallback={
                   <Icon class={`size-11/20 ${packClass("StrategySelection", "portrait-icon")}`} name={props.icon} />
@@ -62,7 +62,7 @@ export function StrategySelection(props: StrategySelectionProps) {
           </View>
           <Show when={(props.healthMax ?? 1) > 0}>
             <View
-              class={`group/health relative h-meter @max-reflow/strategy-selection:h-meter-thin group-data-compact/dock-strategy-selection:h-meter-thin overflow-hidden ${packClass("StrategySelection", "health")}`}
+              class={`group/health relative h-meter-lg group-data-compact/dock-strategy-selection:h-meter-thin overflow-hidden ${packClass("StrategySelection", "health")}`}
               role="meter"
               label={t("strategy.selection.health")}
               valueMin={0}
@@ -77,15 +77,15 @@ export function StrategySelection(props: StrategySelectionProps) {
               <Text class={`${packClass("StrategySelection", "health-value")} whitespace-nowrap`}>
                 {formatNumber(props.health)}
               </Text>
-              <Text class={`${packClass("StrategySelection", "health-max")} whitespace-nowrap @max-reflow/strategy-selection:hidden group-data-compact/dock-strategy-selection:hidden`}>
+              <Text class={`${packClass("StrategySelection", "health-max")} whitespace-nowrap group-data-compact/dock-strategy-selection:hidden`}>
                 {t("strategy.selection.healthMax", { max: props.healthMax ?? 1 })}
               </Text>
             </View>
           </Show>
         </View>
-        <View class={`flex-col gap-y-2 @Layout.fill @max-reflow/strategy-selection:gap-y-1.25 group-data-compact/dock-strategy-selection:gap-y-1.25`}>
-          <View class={`flex-row flex-wrap items-start justify-between gap-x-3 gap-y-1 @Layout.text`}>
-            <View class={`flex-col gap-y-0.25 @Layout.fill`}>
+        <View class={`flex-col gap-y-2 @Layout.fill group-data-compact/dock-strategy-selection:gap-y-1.25`}>
+          <View class={`flex-col items-start gap-y-1.5 @Layout.text`}>
+            <View class={`flex-col gap-y-0.25 max-w-full`}>
               <View class={`flex-row items-baseline gap-x-1.5 @Layout.text`}>
                 <Text class={`@Layout.text ${packClass("StrategySelection", "name")} truncate whitespace-nowrap overflow-hidden`}>
                   {props.name}
@@ -103,7 +103,7 @@ export function StrategySelection(props: StrategySelectionProps) {
               </Show>
             </View>
             <Show when={(props.stats ?? []).length || props.status !== ""}>
-              <View class={`flex-row flex-wrap items-center justify-end gap-x-1.25 gap-y-1 @Layout.text`} role="list" label={t("strategy.selection.stats")}>
+              <View class={`flex-row flex-wrap items-center justify-start gap-x-1.5 gap-y-1 @Layout.text`} role="list" label={t("strategy.selection.stats")}>
                 <Show when={props.status !== ""}>
                   <Text class={`@Layout.text ${packClass("StrategySelection", "status")} truncate whitespace-nowrap overflow-hidden ${packClass("Chip", "frame")}`} role="status">
                     {props.status}
@@ -120,12 +120,12 @@ export function StrategySelection(props: StrategySelectionProps) {
             </Show>
           </View>
           <Show when={(props.units ?? []).length > 1}>
-            <Scroll class={`@Layout.text w-full max-h-xl @max-reflow/strategy-selection:max-h-none group-data-compact/dock-strategy-selection:max-h-none`} contentClass="@Layout.content w-full" role="listbox" label={t("strategy.selection.units")}>
-              <View class={`flex flex-wrap content-start gap-1 @Layout.content w-full @max-reflow/strategy-selection:flex-nowrap group-data-compact/dock-strategy-selection:flex-nowrap`}>
+            <Scroll class={`@Layout.text w-full max-h-4xl group-data-compact/dock-strategy-selection:max-h-none`} contentClass="@Layout.content w-full" role="listbox" label={t("strategy.selection.units")}>
+              <View class={`flex flex-wrap content-start gap-1 @Layout.content w-full group-data-compact/dock-strategy-selection:flex-nowrap`}>
               <For each={props.units ?? []} key={(u) => u.id}>
                 {(u, i) => (
                 <View
-                  class={`flex-row items-center justify-center gap-1 p-0.5 size-sm @max-reflow/strategy-selection:size-md group-data-compact/dock-strategy-selection:size-md @max-reflow/strategy-selection:data-past:hidden group-data-compact/dock-strategy-selection:data-past:hidden ${u().id === props.focused ? packClass("StrategySelection", "unit-focused") : packClass("Button", "plate")}`}
+                  class={`flex-row items-center justify-center gap-1 p-0.5 size-lg group-data-compact/dock-strategy-selection:size-xl group-data-compact/dock-strategy-selection:data-past:hidden ${u().id === props.focused ? packClass("StrategySelection", "unit-focused") : packClass("Button", "plate")}`}
                   role="option"
                   label={u().name}
                   description={t("strategy.selection.unitValue", { count: u().count, now: u().health, max: u().healthMax })}
@@ -160,7 +160,7 @@ export function StrategySelection(props: StrategySelectionProps) {
                 )}
               </For>
               <Show when={(props.units ?? []).length > 4}>
-                <View class={`hidden @max-reflow/strategy-selection:flex-row group-data-compact/dock-strategy-selection:flex-row @max-reflow/strategy-selection:items-center group-data-compact/dock-strategy-selection:items-center @max-reflow/strategy-selection:justify-center group-data-compact/dock-strategy-selection:justify-center @max-reflow/strategy-selection:size-md group-data-compact/dock-strategy-selection:size-md ${packClass("StrategySelection", "more")} whitespace-nowrap ${packClass("Chip", "frame")}`} role="status" label={t("strategy.selection.more", { n: (props.units ?? []).length - 4 })}>
+                <View class={`hidden group-data-compact/dock-strategy-selection:flex-row group-data-compact/dock-strategy-selection:items-center group-data-compact/dock-strategy-selection:justify-center group-data-compact/dock-strategy-selection:size-md ${packClass("StrategySelection", "more")} whitespace-nowrap ${packClass("Chip", "frame")}`} role="status" label={t("strategy.selection.more", { n: (props.units ?? []).length - 4 })}>
                   <Text>{t("strategy.selection.moreCount", { n: (props.units ?? []).length - 4 })}</Text>
                 </View>
               </Show>

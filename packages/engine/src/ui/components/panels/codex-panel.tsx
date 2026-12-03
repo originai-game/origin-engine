@@ -122,7 +122,7 @@ export function CodexPanel(props: CodexPanelProps) {
           </View>
           <View class="flex-col gap-0">
             <Show when={props.kicker}>
-              <Text class="text-2xs font-bold uppercase tracking-kicker text-fg-muted">
+              <Text class="font-display text-lg font-bold text-fg-muted">
                 {props.kicker}
               </Text>
             </Show>
@@ -135,13 +135,13 @@ export function CodexPanel(props: CodexPanelProps) {
         <View class="flex-row flex-wrap items-center gap-md">
           <View class="w-4xl gap-xxs">
             <View class="flex-row items-center justify-between gap-xs">
-              <Text class="text-2xs font-semibold uppercase tracking-kicker text-fg-muted">
+              <Text class="text-sm font-semibold text-fg-muted">
                 {t("rpg.codex.discovered", {
                   count: formatNumber(discovery().count),
                   total: formatNumber(discovery().total),
                 })}
               </Text>
-              <Text class="text-2xs font-bold tabular-nums text-gold">
+              <Text class="text-sm font-bold tabular-nums text-gold">
                 {`${discovery().pct}%`}
               </Text>
             </View>
@@ -238,24 +238,24 @@ export function CodexPanel(props: CodexPanelProps) {
                           </Show>
                         </View>
 
-                        <Text class={`text-xs font-bold line-clamp-1 max-w-full ${entry().discovered ? "text-fg" : "text-fg-subtle"}`}>
+                        <Text class={`text-sm font-bold line-clamp-1 max-w-full ${entry().discovered ? "text-fg" : "text-fg-subtle"}`}>
                           {entry().discovered ? entry().name : t("rpg.codex.lockedName")}
                         </Text>
 
                         <Show when={entry().discovered && entry().subtitle}>
-                          <Text class="text-2xs text-fg-muted line-clamp-1 max-w-full">
+                          <Text class="text-sm text-fg-muted line-clamp-1 max-w-full">
                             {entry().subtitle}
                           </Text>
                         </Show>
                         <Show when={!entry().discovered}>
-                          <Text class="text-2xs uppercase tracking-label text-fg-subtle">
+                          <Text class="text-sm text-fg-subtle">
                             {t("rpg.codex.undiscovered")}
                           </Text>
                         </Show>
 
                         <Show when={entry().discovered && entry().fresh}>
                           <Badge tone="gold" variant="solid" class="absolute top-xs end-xs pointer-events-none">
-                            <Text class="text-2xs uppercase tracking-wide whitespace-nowrap">
+                            <Text class="text-sm whitespace-nowrap">
                               {t("rpg.codex.new")}
                             </Text>
                           </Badge>
@@ -289,7 +289,7 @@ export function CodexPanel(props: CodexPanelProps) {
                           </View>
                         </View>
                         <Badge tone="neutral" variant="soft">
-                          <Text class="uppercase tracking-kicker whitespace-nowrap">
+                          <Text class="whitespace-nowrap">
                             {t("rpg.codex.undiscovered")}
                           </Text>
                         </Badge>
@@ -319,7 +319,7 @@ export function CodexPanel(props: CodexPanelProps) {
                             {entry().name}
                           </Text>
                           <Show when={entry().subtitle}>
-                            <Text class="text-xs font-semibold uppercase tracking-kicker text-fg-muted">
+                            <Text class="text-sm font-semibold text-fg-muted">
                               {entry().subtitle}
                             </Text>
                           </Show>
@@ -344,7 +344,7 @@ export function CodexPanel(props: CodexPanelProps) {
 
                       <Show when={(entry().weaknesses ?? []).length > 0}>
                         <View class="flex-col gap-xs">
-                          <Text class="text-2xs font-bold uppercase tracking-kicker text-fg-subtle">
+                          <Text class="font-display text-lg font-bold text-gold">
                             {t("rpg.codex.weaknesses")}
                           </Text>
                           <View class="flex-row flex-wrap gap-xs">
@@ -362,14 +362,14 @@ export function CodexPanel(props: CodexPanelProps) {
 
                       <Show when={(entry().stats ?? []).length > 0}>
                         <View class="flex-col gap-xs">
-                          <Text class="text-2xs font-bold uppercase tracking-kicker text-fg-subtle">
+                          <Text class="font-display text-lg font-bold text-gold">
                             {t("rpg.codex.stats")}
                           </Text>
                           <View class="@Layout.grid grid-cols-2 gap-x-md gap-y-xs">
                             <For each={entry().stats ?? []} key={(s) => s.id}>
                               {(s) => (
                                 <View class="flex-row items-baseline justify-between gap-sm px-sm py-xs rounded-control bg-surface/65 border border-border-muted/70 min-w-0">
-                                  <Text class="text-xs text-fg-muted truncate">{s().label}</Text>
+                                  <Text class="text-sm text-fg-muted truncate">{s().label}</Text>
                                   <Text class={`text-sm font-bold tabular-nums whitespace-nowrap shrink-0 ${statTone(s().tone)}`}>
                                     {s().value}
                                   </Text>
@@ -381,7 +381,7 @@ export function CodexPanel(props: CodexPanelProps) {
                       </Show>
 
                       <View class="flex-col gap-xs">
-                        <Text class="text-2xs font-bold uppercase tracking-kicker text-fg-subtle">
+                        <Text class="font-display text-lg font-bold text-gold">
                           {t("rpg.codex.lore")}
                         </Text>
                         <Text class="text-sm leading-relaxed text-fg">
@@ -391,7 +391,7 @@ export function CodexPanel(props: CodexPanelProps) {
 
                       <Show when={(entry().drops ?? []).length > 0}>
                         <View class="flex-col gap-xs">
-                          <Text class="text-2xs font-bold uppercase tracking-kicker text-fg-subtle">
+                          <Text class="font-display text-lg font-bold text-gold">
                             {t("rpg.codex.drops")}
                           </Text>
                           <View class="flex-row flex-wrap gap-xs">

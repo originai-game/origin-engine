@@ -34,7 +34,7 @@ export function ShooterDamage(props: ShooterDamageProps) {
       <For each={props.hits ?? []} key={(h) => h.id}>
         {(h, i) => (
           <View
-            class={`flex-col items-start ms-0 ${packClass("ShooterDamage", "hit")} data-later:ms-9 data-third:ms-16 @max-reflow/shooter-damage:data-later:hidden group-data-compact/dock-shooter-damage:data-later:hidden`}
+            class={`flex-col items-start ms-0 ${packClass("ShooterDamage", "hit")} data-later:ms-9 data-third:ms-16 group-data-compact/dock-shooter-damage:data-later:hidden`}
             data-later={i() >= 1}
             data-third={i() >= 2}
           >

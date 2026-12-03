@@ -56,10 +56,10 @@ export function LoadingScreen(props: LoadingScreenProps) {
     >
       <View class="flex-row items-end gap-10 @max-reflow/loading-body:flex-col @max-reflow/loading-body:items-stretch @max-reflow/loading-body:gap-lg">
         <View class="flex-col gap-xs @Layout.fill transition duration-90 ease-out starting:opacity-0 starting:translate-y-sm @max-reflow/loading-body:@Layout.pane">
-          <Text class={`${packClass("Screen", "note")} text-xs uppercase tracking-kicker font-bold text-stage-muted`}>
+          <Text class={`${packClass("Screen", "note")} text-sm font-bold text-stage-muted`}>
             {t("screen.loading.entering")}
           </Text>
-          <Text class={`${packClass("Screen", "heading")} @max-reflow/loading-body:text-display-md`}>
+          <Text class={`${packClass("Screen", "heading")} text-display-xl @max-reflow/loading-body:text-display-md`}>
             {props.place}
           </Text>
         </View>
@@ -68,7 +68,7 @@ export function LoadingScreen(props: LoadingScreenProps) {
           onPress={props.onNextTip ? (e) => props.onNextTip?.(e) : undefined}
         >
           <View class="flex-row items-center gap-md">
-            <Text class={`@Layout.viewport ${packClass("Screen", "note")} text-xs font-bold tracking-kicker uppercase text-hud-accent-ink`}>
+            <Text class={`@Layout.viewport ${packClass("Screen", "note")} text-sm font-bold text-hud-accent-ink`}>
               {t("screen.loading.tip")}
             </Text>
             <Show when={props.onNextTip}>
@@ -84,7 +84,7 @@ export function LoadingScreen(props: LoadingScreenProps) {
               </Button>
             </Show>
           </View>
-          <Text class="text-lg leading-snug font-semibold text-fg">{props.tip}</Text>
+          <Text class="text-xl leading-snug font-semibold text-fg">{props.tip}</Text>
           <Show when={props.lore}>
             <View class="text-caption text-fg-muted phone-landscape:hidden">{props.lore?.()}</View>
           </Show>
@@ -97,7 +97,7 @@ export function LoadingScreen(props: LoadingScreenProps) {
         </Show>
         <Progress class="@Layout.viewport" value={percent()} label={props.place} />
         <Show when={!props.ready && props.status}>
-          <Text class={`${packClass("Screen", "note")} text-caption uppercase tracking-label font-semibold`}>
+          <Text class={`${packClass("Screen", "note")} text-sm font-semibold`}>
             {props.status}
           </Text>
         </Show>
@@ -109,7 +109,8 @@ export function LoadingScreen(props: LoadingScreenProps) {
         <Show when={props.ready && props.waits}>
           <Button
             variant="primary"
-            class="gap-x-sm animate-pop"
+            size="lg"
+            class="gap-x-sm min-w-4xl animate-pop"
             onPress={(e) => props.onContinue?.(e)}
             onAction={{ confirm: (e) => props.onContinue?.(e) }}
             autofocus

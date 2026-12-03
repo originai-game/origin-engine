@@ -45,7 +45,7 @@ export function RpgSkills(props: RpgSkillsProps) {
       <For each={props.slots ?? []} key={(s) => s.id}>
         {(s, i) => (
           <View
-            class={`flex-col items-center gap-y-1 @Layout.text data-after-items:ms-3 @max-reflow/skills-body:data-after-items:ms-0 group-data-compact/dock-rpg-skills:data-after-items:ms-0 data-kind-ultimate:ms-3 @max-reflow/skills-body:data-kind-ultimate:ms-0.5 group-data-compact/dock-rpg-skills:data-kind-ultimate:ms-0.5 @max-reflow/skills-body:data-kind-item:hidden group-data-compact/dock-rpg-skills:data-kind-item:hidden`}
+            class={`flex-col items-center gap-y-1 @Layout.text data-after-items:ms-3 group-data-compact/dock-rpg-skills:data-after-items:ms-0 data-kind-ultimate:ms-3 group-data-compact/dock-rpg-skills:data-kind-ultimate:ms-0.5 group-data-compact/dock-rpg-skills:data-kind-item:hidden`}
             role="listitem"
             data-kind-item={s().kind === "item"}
             data-kind-ultimate={s().kind === "ultimate"}

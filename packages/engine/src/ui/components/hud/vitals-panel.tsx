@@ -41,7 +41,7 @@ export interface VitalsPanelProps {
 export function VitalsPanel(props: VitalsPanelProps) {
   const slot = useDockedHudSlot();
   const compact = () => slot?.().compact || props.compact === true;
-  const barClass = () => `${packClass("Vitals", "bar")} ${packClass("Vitals", "bar", props.appearance)}`;
+  const barClass = () => `max-w-full ${packClass("Vitals", "bar")} ${packClass("Vitals", "bar", props.appearance)}`;
   return (
     <View
       class={`@container/vitals group/vitals relative w-full @Layout.text ${packClass("VitalsPanel", "root")} ${packClass("Vitals", "frame")} ${packClass("Vitals", "frame", props.appearance)} ${props.class ?? ""}`}

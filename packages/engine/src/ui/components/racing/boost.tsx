@@ -37,7 +37,7 @@ export function RacingBoost(props: RacingBoostProps) {
   };
   return (
     <View
-      class={`@container/boost-body @Layout.content group/boost flex-row w-full max-w-pane-xs ${packClass("RacingBoost", "root")} ${props.class ?? ""}`}
+      class={`@container/boost-body @Layout.content group/boost flex-row w-full max-w-pane-sm ${packClass("RacingBoost", "root")} ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       role="meter"
       label={label()}
@@ -48,7 +48,7 @@ export function RacingBoost(props: RacingBoostProps) {
     >
       <HudPlate variant="tactical" row accent={props.firing ? "glow" : "start"} tone="ally" class="w-full items-center gap-x-2.5 group-data-compact/boost:gap-x-1.5">
       <Show when={props.icon}>
-        <Image src={props.icon} class={`size-icon-lg @Layout.content ${packClass("RacingBoost", "image")} @max-reflow/boost-body:size-icon group-data-compact/boost:size-icon`} />
+        <Image src={props.icon} class={`size-icon-xxl @Layout.content ${packClass("RacingBoost", "image")} group-data-compact/boost:size-icon-lg`} />
       </Show>
       <View class={`@Layout.fill flex-col gap-y-1.25`}>
         <View class="flex-row items-center gap-x-2 @Layout.text">
@@ -57,7 +57,7 @@ export function RacingBoost(props: RacingBoostProps) {
             <Text class={` min-w-xs max-w-3/5 pointer-coarse:hidden ${packClass("RacingBoost", "key")} text-center whitespace-nowrap overflow-hidden py-0 px-1`}>{props.key}</Text>
           </Show>
         </View>
-        <View class={`relative w-full h-meter-lg overflow-hidden ${packClass("RacingBoost", "track")} @max-reflow/boost-body:h-meter group-data-compact/boost:h-meter`}>
+        <View class={`relative w-full h-meter-thick overflow-hidden ${packClass("RacingBoost", "track")} group-data-compact/boost:h-meter-lg`}>
           <View class={`absolute left-0 top-0 h-full ${packClass("RacingBoost", "fill")}`} style={{ width: `${frac() * 100}%` }} />
           {/* The cell cuts (a repeating-gradient mask in the svelte): one separator per cell. */}
           <For each={Array.from({ length: Math.max(1, Math.floor(props.cells ?? 5)) - 1 })}>

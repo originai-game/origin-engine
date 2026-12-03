@@ -3,13 +3,28 @@
 pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "NodeGraph.caption",
-        "readable node captions, including locked nodes, on their own opaque well",
-        "bg-well text-fg rounded-control px-1 py-0.5",
+        "a node's caption under it: bold type with a shade behind it so it reads over the graph, locked nodes too",
+        "text-fg text-shadow-bg px-xs",
     ),
     (
         "FlowChart.heading",
         "the chart heading in the screen ground's ink, not accent hover ink",
         "text-fg",
+    ),
+    (
+        "Flow.card-title",
+        "a chapter or ending card's title; muted while locked",
+        "font-display text-xl font-bold leading-snug text-fg data-locked:text-fg-muted",
+    ),
+    (
+        "Flow.card-art",
+        "a chapter or ending card's picture area",
+        "bg-well bg-radial from-accent/25 to-transparent to-75%",
+    ),
+    (
+        "Flow.card",
+        "a chapter or ending card: a bevelled plate, rimmed gold and glowing when selected, dark when locked",
+        "bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-hairline inset-ring-border-strong transition duration-control hover:-translate-y-xxs hover:brightness-110 data-selected:inset-ring-thick data-selected:inset-ring-gold data-selected:shadow-glow-md data-selected:shadow-gold/50 disabled:opacity-80",
     ),
     (
         "Flow.hotspot",
@@ -42,8 +57,13 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "bg-fg",
     ),
     (
+        "CreatorTools.pane-title",
+        "a creator tools pane's title row: its icon and name over a rule",
+        "flex-row items-center gap-sm pb-xs border-b border-border-muted font-display text-lg font-bold text-fg",
+    ),
+    (
         "CreatorTools.workspace",
-        "CreatorTools.workspace",
-        "@Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_minmax(0,1fr)] gap-md phone-portrait:flex phone-portrait:flex-col phone-landscape:flex phone-landscape:flex-col",
+        "the creator tools' workspace grid: hierarchy, scene view and inspector over the catalogue strip",
+        "@Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] grid-rows-[minmax(0,2fr)_minmax(0,1fr)] gap-md phone-portrait:flex phone-portrait:flex-col phone-landscape:flex phone-landscape:flex-col",
     ),
 ];

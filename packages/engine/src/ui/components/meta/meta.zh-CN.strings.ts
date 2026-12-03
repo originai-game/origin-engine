@@ -9,6 +9,7 @@ export default file.strings({
     "meta.continue": "继续",
     "meta.inbox.attachments": "附件",
     "meta.inbox.claim": "领取附件",
+    "meta.inbox.claimAll": "一键领取 ({count})",
     "meta.inbox.delete": "删除邮件",
     "meta.inbox.empty": "邮箱是空的",
     "meta.inbox.expired": "附件已过期",

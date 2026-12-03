@@ -32,7 +32,13 @@ export interface HudBarProps {
   class?: string | undefined;
 }
 
-/** The single HUD value-track renderer: layers, segments, figures and accessibility. */
+/**
+ * The single HUD value-track renderer: a slanted well of its own width
+ * (`Bar.size`, a pane wide at most), the fill in
+ * its kind's colour, a bright trailing chunk of what a hit just took that
+ * holds and drains, segment notches, a shield after the fill and the figure
+ * riding inside, popping as it changes.
+ */
 export function HudBar(props: HudBarProps) {
   const slot = useDockedHudSlot();
   const max = () => props.max ?? 1;
@@ -62,7 +68,7 @@ export function HudBar(props: HudBarProps) {
 
   return (
     <View
-      class={`group/bar relative w-full @Layout.text ${packClass("Bar", "frame")} ${props.showValue || props.thick ? packClass("Bar", "frame", "thick") : ""} ${props.low ? packClass("Bar", "frame", "low") : ""} ${props.class ?? ""}`}
+      class={`group/bar relative @Layout.text ${packClass("Bar", "size")} ${packClass("Bar", "frame")} ${props.showValue || props.thick ? packClass("Bar", "frame", "thick") : ""} ${props.low ? packClass("Bar", "frame", "low") : ""} ${props.class ?? ""}`}
       role="meter" label={name()} valueMin={0} valueMax={Math.max(max(), 0)}
       valueNow={Math.min(Math.max(props.value, 0), Math.max(max(), 0))} valueText={text()}
       data-mana={kind() === "mana"} data-stamina={kind() === "stamina"}
@@ -91,7 +97,7 @@ export function HudBar(props: HudBarProps) {
       </For>
       <Show when={props.showValue}>
         <View class={`absolute inset-0 flex-row items-center px-1 overflow-hidden pointer-events-none ${props.valueAtEnd ? "justify-end" : "justify-center"}`}>
-          <Text class={`whitespace-nowrap ${packClass("Bar", "value")}`}>{text()}</Text>
+          <Text class={`whitespace-nowrap ${packClass("Bar", "value")}`} cue="pop" cueKey={props.value}>{text()}</Text>
         </View>
       </Show>
     </View>
@@ -99,11 +105,11 @@ export function HudBar(props: HudBarProps) {
 }
 
 export const fixtures: Record<string, Partial<HudBarProps>> = {
-  default: { value: 2184, max: 3420, ghost: 2668 },
-  mana: { value: 72, max: 100, kind: "mana" },
+  default: { value: 2184, max: 3420, ghost: 2668, segment: 500, showValue: true },
+  mana: { value: 72, max: 100, kind: "mana", segment: 25 },
   cells: { value: 5, max: 8, kind: "stamina", segment: 1 },
   shield: { value: 60, max: 100, kind: "shield", segment: 25 },
-  figure: { value: 62, max: 72, showValue: true },
+  figure: { value: 62, max: 72, showValue: true, ghost: 70, heal: 6 },
   low: { value: 42, max: 3420, ghost: 300, low: true },
   empty: { value: 0, max: 0 },
   overflow: { value: 999999, max: 10, kind: "xp", ghost: 2000000, segment: 3, name: "Experience towards the next level of the Ninefold Gate" },

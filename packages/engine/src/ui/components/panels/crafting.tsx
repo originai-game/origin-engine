@@ -1,9 +1,7 @@
 import { For, Icon, Scroll, Show, Text, View, apiEvent, createMemo, createSignal, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
-import { Badge } from "../../controls/badge";
 import { Button } from "../../controls/button";
 import { Switch } from "../../controls/switch";
 import { Tab, Tabs } from "../../controls/tabs";
-import { Toolbar } from "../../controls/toolbar";
 import { EmptyState } from "../base/empty-state";
 import { Spinner } from "../base/spinner";
 import "./economy.en.strings.ts";
@@ -11,37 +9,45 @@ import "./economy.en.strings.ts";
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const);
 const rarityOf = (r: string | undefined) => (r && RARITIES.has(r as never) ? r : "common");
 
-/** A binding's key cap: hidden on touch, where no key is pressed. */
-const keyCap = `@Layout.content pointer-coarse:hidden size-glyph ${packClass("RpgCrafting", "key-cap")}`;
-
 export interface CraftingStatPreview {
   label: string;
   value: string;
-  tone?: "neutral" | "accent" | "success" | "gold";
+  /** `up` an improvement (green), `down` a loss (red); default neutral. */
+  trend?: "up" | "down";
 }
 
 export interface CraftingRecipe {
   id: string;
   name: string;
   icon: string;
-  description: string;
-  canCraft: boolean;
-  reason: string;
+  /** The result's rarity: common … mythic. */
   rarity: string;
+  description: string;
+  /** The game's verdict: it can be crafted now. */
+  canCraft: boolean;
+  /** Why not, as the game words it. */
+  reason: string;
+  /** How many the player holds, game-worded (`You hold 5`); empty hides it. */
   held: string;
+  /** How many one craft makes; above 1 shows on the result. */
+  yield?: number;
   /** Optional recipe category id matching `tabs`. */
   category?: string;
-  /** Optional output stat preview rows shown in the detail pane. */
+  /** The result's stats, shown under it. */
   stats?: ReadonlyArray<CraftingStatPreview>;
 }
 
 export interface CraftingIngredient {
   id: string;
   name: string;
-  quantity: string;
+  icon: string;
+  rarity?: string;
+  /** How many the player has. */
+  have: number;
+  /** How many the batch needs. */
+  need: number;
+  /** The game's verdict that `have` covers `need`. */
   sufficient: boolean;
-  /** Optional atlas icon for the ingredient card. */
-  icon?: string;
 }
 
 export interface RpgCraftingProps {
@@ -49,403 +55,271 @@ export interface RpgCraftingProps {
   class?: string;
   /** The station name; empty uses Crafting. */
   title?: string;
-  /** Optional category tabs; omitted derives tabs when recipes carry `category`. */
-  tabs?: ReadonlyArray<{ id: string; label: string; count?: number }>;
-  /** Controlled active category tab id (defaults to `"all"`). */
+  /** Category tabs; omitted means no tabs. */
+  tabs?: ReadonlyArray<{ id: string; label: string; icon?: string; count?: number }>;
+  /** Controlled active category tab id (default the first). */
   tab?: string;
-  /** Controlled `Craftable only` filter state. */
+  /** Controlled `Craftable only` filter state; omitted hides the filter. */
   craftableOnly?: boolean;
-  /** Keyed recipes. Default []. */
+  /** Keyed recipes, already filtered by the game for the tab and filter. Default []. */
   recipes?: ReadonlyArray<CraftingRecipe>;
-  /** The selected recipe id, or empty for selection guidance. */
+  /** The selected recipe id. */
   selected?: string;
-  /** Requirements for the selected recipe and quantity. Default []. */
+  /** What the selected recipe at this batch size needs. Default []. */
   ingredients?: ReadonlyArray<CraftingIngredient>;
   /** The game-owned batch size. Default 1. */
   quantity?: number;
-  /** The game permits a larger batch. Default false. */
   canIncrease?: boolean;
-  /** The game permits a smaller batch. Default false. */
   canDecrease?: boolean;
-  /** The game permits jumping to max batch (defaults to `canIncrease`). */
-  canMax?: boolean;
-  /** The complete batch cost as the game words it; empty hides it. */
+  /** The batch's extra cost as the game words it (`10 gold`); empty hides it. */
   cost?: string;
-  /** Recipe data is loading; existing recipes remain visible but inactive. Default false. */
+  /** Seconds Craft must be held (hold-to-craft); 0 presses at once. Default 0. */
+  hold?: number;
   loading?: boolean;
-  /** A craft is in progress; selection, quantities and crafting are inactive. Default false. */
+  /** A craft is in progress. */
   busy?: boolean;
-  /** The game's failure message; empty hides it without discarding the selection. */
+  /** The game's failure message. */
   error?: string;
-  /** Category tab change handler. */
+  /** Counter that replays the result's reveal each time a craft succeeds. */
+  crafted?: number;
   onChoosetab?: (e: UiEvent, key?: string) => void;
-  /** Craftable-only filter toggle handler. */
   onToggleCraftableOnly?: (e: UiEvent, enabled: boolean) => void;
-  /** The choose event, with the row's key where it comes from a row. */
   onChoose?: (e: UiEvent, key?: string) => void;
-  /** The craft event, with the row's key where it comes from a row. */
   onCraft?: (e: UiEvent, key?: string) => void;
-  /** The decrease event, with the row's key where it comes from a row. */
   onDecrease?: (e: UiEvent, key?: string) => void;
-  /** The increase event, with the row's key where it comes from a row. */
   onIncrease?: (e: UiEvent, key?: string) => void;
-  /** Jump to maximum craftable batch size. */
-  onMax?: (e: UiEvent, key?: string) => void;
 }
 
 /**
- * Commercial RPG crafting station: category tabs + Craftable only filter,
- * rarity-framed recipe list, hero showcase with output stat preview,
- * icon-backed ingredient cards, `- / qty / + / Max` batch controls, and Craft CTA.
+ * A crafting station: the recipe book down the side as rarity-framed item
+ * rows; in the middle the selected result as a big item on a rarity glow,
+ * its stats, and its ingredients as item tiles that show have / need (short
+ * ones in red); at the foot the batch stepper, the cost and a big gold
+ * Craft (optionally hold-to-craft). The game decides every verdict and
+ * count; the panel reports choose, tab, filter, quantity and craft.
  */
 export function RpgCrafting(props: RpgCraftingProps) {
   const world = useWorld();
-  const localTab = createSignal("all");
-  const localCraftableOnly = createSignal(false);
-
+  const localTab = createSignal(props.tabs?.[0]?.id ?? "");
   const activeTab = () => props.tab ?? localTab();
-  const craftableOnly = () => props.craftableOnly ?? localCraftableOnly();
-
-  const resolvedTabs = createMemo(() => {
-    if (props.tabs && props.tabs.length > 0) return props.tabs;
-    const cats = new Map<string, number>();
-    for (const r of props.recipes ?? []) {
-      if (r.category) cats.set(r.category, (cats.get(r.category) ?? 0) + 1);
-    }
-    if (cats.size === 0) return [];
-    const list: Array<{ id: string; label: string; count?: number }> = [
-      { id: "all", label: t("rpg.craft.all"), count: (props.recipes ?? []).length },
-    ];
-    for (const [id, count] of cats) {
-      list.push({ id, label: id.charAt(0).toUpperCase() + id.slice(1), count });
-    }
-    return list;
-  });
-
-  const filteredRecipes = createMemo(() => {
-    const tab = activeTab();
-    const only = craftableOnly();
-    return (props.recipes ?? []).filter((r) => {
-      if (only && !r.canCraft) return false;
-      if (tab && tab !== "all" && r.category && r.category !== tab) return false;
-      return true;
-    });
-  });
-
-  const selectedRecipe = createMemo(() =>
-    (props.recipes ?? []).find((r) => r.id === props.selected),
-  );
+  const locked = () => (props.loading ?? false) || (props.busy ?? false);
+  const recipes = () => props.recipes ?? [];
+  const selectedRecipe = createMemo(() => recipes().find((r) => r.id === props.selected));
+  const title = () => props.title || t("rpg.craft.title");
 
   return (
     <View
-      class={`@container/crafting-body @Layout.fill w-full gap-md ${packClass("RpgCrafting", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
-      label={props.title || t("rpg.craft.title")}
-      busy={(props.loading ?? false) || (props.busy ?? false)}
+      class={`@container/crafting @Layout.fill w-full flex-col gap-md ${packClass("Panel", "frame")} ${props.class ?? ""}`}
+      label={title()}
+      busy={locked()}
     >
-      <View class={`absolute start-lg end-3/10 top-0 h-line ${packClass("RpgCrafting", "sheen")} pointer-events-none`} />
-
-      <View class={`flex-row flex-wrap items-end justify-between min-h-control ${packClass("RpgCrafting", "header")} w-full py-xs px-lg gap-md`}>
-        <View class="gap-xxs">
-          <Text class={`${packClass("RpgCrafting", "kicker")} whitespace-nowrap`}>
-            {t("rpg.craft.title")}
-          </Text>
-          <Text class={packClass("RpgCrafting", "title")}>
-            {props.title || t("rpg.craft.title")}
-          </Text>
+      <View class="flex-row flex-wrap items-center justify-between gap-md">
+        <View class="flex-row items-center gap-md">
+          <View class={`size-lg items-center justify-center clip-hex ${packClass("RpgCrafting", "crest")}`}>
+            <Icon class="size-icon-lg" name="gear" />
+          </View>
+          <Text class={packClass("RpgCrafting", "title")}>{title()}</Text>
         </View>
-
-        <Show when={(props.recipes ?? []).length > 0}>
-          <View class="flex-row items-center gap-xs">
-            <Text class="text-xs font-semibold uppercase tracking-kicker text-fg-muted whitespace-nowrap">
-              {t("rpg.craft.craftableOnly")}
-            </Text>
+        <Show when={props.craftableOnly !== undefined}>
+          <View class="flex-row items-center gap-sm">
+            <Text class="text-sm font-semibold text-fg-muted whitespace-nowrap">{t("rpg.craft.craftableOnly")}</Text>
             <Switch
-              checked={craftableOnly()}
+              checked={props.craftableOnly === true}
               label={t("rpg.craft.craftableOnly")}
-              disabled={(props.loading ?? false) || (props.busy ?? false)}
-              onCheckedChange={(checked, d) => {
-                localCraftableOnly.set(checked);
-                props.onToggleCraftableOnly?.(d.event ?? apiEvent(world, "select"), checked);
-              }}
+              disabled={locked()}
+              onCheckedChange={(checked, d) => props.onToggleCraftableOnly?.(d.event ?? apiEvent(world, "select"), checked)}
             />
           </View>
         </Show>
       </View>
 
-      <Show when={resolvedTabs().length > 0}>
-        <View class="w-full px-lg">
-          <Tabs
-            scrollable
-            label={t("rpg.craft.tabs")}
-            value={activeTab()}
-            onValueChange={(v, d) => {
-              localTab.set(v);
-              props.onChoosetab?.(d.event ?? apiEvent(world, "select"), v);
-            }}
-          >
-            <For each={resolvedTabs()} key={(c) => c.id}>
-              {(c) => (
-                <Tab class="@Layout.content px-sm gap-xs" value={c().id}>
-                  <Text class="whitespace-nowrap">{c().label}</Text>
-                  <Show when={(c().count ?? 0) > 0}>
-                    <Text class={packClass("Tab", "count")}>{formatNumber(c().count ?? 0)}</Text>
-                  </Show>
-                </Tab>
-              )}
-            </For>
-          </Tabs>
-        </View>
+      <Show when={(props.tabs ?? []).length > 0}>
+        <Tabs
+          scrollable
+          label={t("rpg.craft.tabs")}
+          value={activeTab()}
+          onValueChange={(v, d) => {
+            localTab.set(v);
+            props.onChoosetab?.(d.event ?? apiEvent(world, "select"), v);
+          }}
+        >
+          <For each={props.tabs ?? []} key={(c) => c.id}>
+            {(c) => (
+              <Tab class="@Layout.content px-md gap-sm" value={c().id}>
+                <Show when={c().icon}>
+                  <Icon class="size-icon" name={c().icon!} />
+                </Show>
+                <Text class="whitespace-nowrap">{c().label}</Text>
+                <Show when={(c().count ?? 0) > 0}>
+                  <Text class={packClass("Tab", "count")}>{formatNumber(c().count ?? 0)}</Text>
+                </Show>
+              </Tab>
+            )}
+          </For>
+        </Tabs>
       </Show>
 
       <Show when={props.error}>
-        <Text class={`${packClass("RpgCrafting", "error")} py-xs px-sm`} role="alert">
-          {props.error}
-        </Text>
-      </Show>
-
-      <Show when={(props.loading ?? false) || (props.busy ?? false)}>
-        <View class={`flex-row items-center p-sm gap-sm ${packClass("Well", "frame")}`} role="status">
-          <Spinner name={(props.busy ?? false) ? t("rpg.economy.busy") : t("rpg.economy.loading")} />
-          <Text>{(props.busy ?? false) ? t("rpg.economy.busy") : t("rpg.economy.loading")}</Text>
+        <View class={`flex-row items-center gap-sm px-md py-sm ${packClass("RpgCrafting", "error")}`} role="alert">
+          <Icon class="size-icon" name="info" />
+          <Text class="text-base font-semibold">{props.error}</Text>
         </View>
       </Show>
 
       <Show
-        when={(props.recipes ?? []).length}
+        when={recipes().length > 0}
         fallback={
-          <Show when={!(props.loading ?? false)}>
-            <EmptyState icon="gear" title={t("rpg.craft.empty")} />
-          </Show>
+          <View class="@Layout.fill items-center justify-center">
+            <Show when={props.loading} fallback={<EmptyState icon="gear" title={t("rpg.craft.empty")} />}>
+              <Spinner name={t("rpg.economy.loading")} />
+            </Show>
+          </View>
         }
       >
-        <View class="@Layout.fill @Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-x-lg gap-y-md w-full @max-reflow/crafting-body:flex @max-reflow/crafting-body:flex-col">
+        <View class="@Layout.fill min-h-0 flex-row gap-lg @max-lg/crafting:flex-col">
           <Scroll
-            class="@Layout.fill mask-scroll-y @max-reflow/crafting-body:@Layout.pane @max-reflow/crafting-body:max-h-2/5"
+            class="w-pane-xs @max-lg/crafting:w-full @max-lg/crafting:max-h-2/5 @Layout.content mask-scroll-y"
             contentClass={`gap-sm ${packClass("List", "cascade")}`}
             role="listbox"
-            label={t("rpg.craft.title")}
+            label={t("rpg.craft.recipes")}
           >
-            <Show
-              when={filteredRecipes().length > 0}
-              fallback={<EmptyState icon="gear" title={t("rpg.craft.empty")} />}
-            >
-              <For each={filteredRecipes()} key={(recipe) => recipe.id}>
-                {(recipe) => {
-                  const tier = () => rarityOf(recipe().rarity);
-                  return (
-                    <View
-                      class={`flex-row items-center justify-start gap-xs group/row relative ${packClass("RpgCrafting", "recipe")} w-full min-h-control pe-sm ps-md py-xs ${recipe().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")} ${packClass("RpgCrafting", "recipe-state")}`}
-                      role="option"
-                      tabIndex={0}
-                      selected={recipe().id === props.selected}
-                      disabled={(props.loading ?? false) || (props.busy ?? false)}
-                      onPress={(e) => props.onChoose?.(e, recipe().id)}
-                      data-not-can={!recipe().canCraft}
-                      data-selected={recipe().id === props.selected}
-                      data-tier-uncommon={tier() === "uncommon"}
-                      data-tier-rare={tier() === "rare"}
-                      data-tier-epic={tier() === "epic"}
-                      data-tier-legendary={tier() === "legendary"}
-                      data-tier-mythic={tier() === "mythic"}
-                    >
-                      <View class={`absolute start-0 inset-y-xs w-indicator hidden group-data-tier-uncommon/row:block ${packClass("RpgCrafting", "tier-rail")} group-data-tier-rare/row:block group-data-tier-epic/row:block group-data-tier-legendary/row:block group-data-tier-mythic/row:block`} />
-                      <View class={`absolute start-0 inset-y-0 w-indicator ${packClass("RpgCrafting", "indicator")} hidden group-data-selected/row:block`} />
-                      <View class="flex-row items-center w-full gap-sm">
-                        <View class={`justify-center items-center size-control @Layout.content ${packClass("RpgCrafting", "icon-well")} ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
-                          <Icon class={`size-icon-lg ${packClass("RpgCrafting", "icon")}`} name={recipe().icon} />
-                        </View>
-                        <View class="items-start text-start gap-xxs @Layout.text">
-                          <Text class={packClass("RpgCrafting", "name")}>
-                            {recipe().name}
-                          </Text>
-                          <Show when={!recipe().canCraft}>
-                            <Text class={packClass("RpgCrafting", "reason")}>
-                              {recipe().reason || t("rpg.economy.unavailable")}
-                            </Text>
-                          </Show>
-                        </View>
-                      </View>
-                    </View>
-                  );
-                }}
-              </For>
-            </Show>
+            <For each={recipes()} key={(r) => r.id}>
+              {(recipe) => (
+                <View
+                  class={`group/row flex-row items-center gap-md p-sm ${packClass("RpgCrafting", "recipe")} ${packClass("List", "item")}`}
+                  role="option"
+                  tabIndex={0}
+                  selected={recipe().id === props.selected}
+                  disabled={locked()}
+                  label={recipe().name}
+                  valueText={recipe().canCraft ? undefined : recipe().reason || t("rpg.economy.unavailable")}
+                  onPress={(e) => props.onChoose?.(e, recipe().id)}
+                  data-selected={recipe().id === props.selected}
+                  data-not-can={!recipe().canCraft}
+                >
+                  <View class={`size-slot @max-md/crafting:size-lg @Layout.content items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", rarityOf(recipe().rarity))}`}>
+                    <Icon class={`size-icon-xl ${packClass("RpgCrafting", "recipe-icon")}`} name={recipe().icon} />
+                  </View>
+                  <View class="@Layout.text gap-xxs">
+                    <Text class={packClass("RpgCrafting", "name")} data-tier={rarityOf(recipe().rarity)}>{recipe().name}</Text>
+                    <Show when={!recipe().canCraft} fallback={<Text class="text-sm text-success font-semibold">{t("rpg.craft.ready")}</Text>}>
+                      <Text class="text-sm text-danger font-semibold">{recipe().reason || t("rpg.economy.unavailable")}</Text>
+                    </Show>
+                  </View>
+                </View>
+              )}
+            </For>
           </Scroll>
 
           <Show
             when={selectedRecipe()}
-            fallback={<EmptyState icon="gear" title={t("rpg.craft.choose")} />}
+            fallback={
+              <View class={`@Layout.fill items-center justify-center ${packClass("Well", "frame")}`}>
+                <EmptyState icon="gear" title={t("rpg.craft.choose")} />
+              </View>
+            }
           >
             {(recipe) => {
               const tier = () => rarityOf(recipe().rarity);
               return (
-                <View
-                  class={`group/tier gap-0 @max-reflow/crafting-body:@Layout.fill ${packClass("RpgCrafting", "hero")}`}
-                  label={recipe().name}
-                  data-tier-uncommon={tier() === "uncommon"}
-                  data-tier-rare={tier() === "rare"}
-                  data-tier-epic={tier() === "epic"}
-                  data-tier-legendary={tier() === "legendary"}
-                  data-tier-mythic={tier() === "mythic"}
-                >
-                  <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="gap-md">
-                    <View class={`flex-row items-center gap-md p-md rounded-card ${packClass("Well", "frame")} ${packClass("Tile", "rarity", tier())}`}>
-                      <View class={`relative size-xxl @Layout.content items-center justify-center overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
-                        <View class={`absolute inset-0 ${packClass("RpgCrafting", "hero-glow")}`} />
-                        <Icon class="relative size-icon-xxl" name={recipe().icon} />
-                      </View>
-                      <View class="@Layout.fill min-w-0 gap-xs">
-                        <View class="flex-row flex-wrap items-center justify-between gap-xs">
-                          <Text class={`${packClass("RpgCrafting", "hero-name")} truncate`}>{recipe().name}</Text>
-                          <Show when={recipe().held}>
-                            <Badge tone="neutral" variant="soft" class={packClass("RpgCrafting", "held")}>
-                              {recipe().held}
-                            </Badge>
+                <View class={`@Layout.fill min-w-0 flex-col gap-md p-lg ${packClass("RpgCrafting", "bench")}`}>
+                  <Scroll class="@Layout.fill min-h-0 w-full mask-scroll-y" contentClass="gap-lg">
+                    <View class="flex-row items-center gap-xl @max-md/crafting:flex-col @max-md/crafting:text-center">
+                      <View class="relative size-5xl @max-md/crafting:size-4xl @Layout.content items-center justify-center" cue="pop" cueKey={`${recipe().id}:${props.crafted ?? 0}`} sound={props.crafted ? "reward" : undefined}>
+                        <View class={`absolute inset-0 rounded-full ${packClass("RpgCrafting", "glow")}`} data-tier={tier()} />
+                        <View class={`relative size-4xl @max-md/crafting:size-3xl items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
+                          <Icon class="size-icon-display" name={recipe().icon} />
+                          <Show when={(recipe().yield ?? 1) > 1}>
+                            <Text class={`absolute bottom-xs end-xs px-sm ${packClass("RpgCrafting", "yield")}`}>{`×${formatNumber(recipe().yield ?? 1)}`}</Text>
                           </Show>
                         </View>
+                      </View>
+                      <View class="@Layout.fill min-w-0 gap-sm @max-md/crafting:items-center">
+                        <Text class={packClass("RpgCrafting", "rarity")} data-tier={tier()}>{t(`rpg.craft.rarity.${tier()}`)}</Text>
+                        <Text class={packClass("RpgCrafting", "hero-name")} data-tier={tier()}>{recipe().name}</Text>
                         <Show when={recipe().description}>
-                          <Text class={`${packClass("RpgCrafting", "description")} line-clamp-2`}>
-                            {recipe().description}
-                          </Text>
+                          <Text class="text-base text-fg-muted leading-relaxed">{recipe().description}</Text>
+                        </Show>
+                        <Show when={recipe().held}>
+                          <Text class="text-sm font-semibold text-fg-muted">{recipe().held}</Text>
+                        </Show>
+                        <Show when={(recipe().stats ?? []).length > 0}>
+                          <View class="flex-row flex-wrap gap-sm pt-xs">
+                            <For each={recipe().stats ?? []}>
+                              {(s) => (
+                                <View class={`flex-col px-md py-xs ${packClass("RpgCrafting", "stat")}`}>
+                                  <Text class="text-sm text-fg-muted">{s().label}</Text>
+                                  <Text class={packClass("RpgCrafting", "stat-value")} data-trend={s().trend}>{s().value}</Text>
+                                </View>
+                              )}
+                            </For>
+                          </View>
                         </Show>
                       </View>
                     </View>
 
-                    <Show when={(recipe().stats ?? []).length > 0}>
-                      <View class="gap-xs">
-                        <Text class={`${packClass("RpgCrafting", "section")} whitespace-nowrap`}>
-                          {t("rpg.craft.stats")}
-                        </Text>
-                        <View class={`@Layout.grid grid-cols-2 gap-x-md gap-y-xs p-sm ${packClass("Well", "frame")} rounded-card`}>
-                          <For each={recipe().stats ?? []}>
-                            {(s) => (
-                              <View class="flex-row items-baseline justify-between gap-sm px-sm py-xs rounded-control bg-surface/60 border border-border-muted/60 min-w-0">
-                                <Text class="text-xs text-fg-muted truncate">{s().label}</Text>
-                                <Text
-                                  class={`text-sm font-bold tabular-nums whitespace-nowrap shrink-0 ${
-                                    s().tone === "gold"
-                                      ? "text-gold"
-                                      : s().tone === "success"
-                                        ? "text-success"
-                                        : s().tone === "accent"
-                                          ? "text-accent"
-                                          : "text-fg"
-                                  }`}
-                                >
-                                  {s().value}
-                                </Text>
-                              </View>
-                            )}
-                          </For>
-                        </View>
-                      </View>
-                    </Show>
-
-                    <Show when={(props.ingredients ?? []).length}>
-                      <View class="gap-xs">
-                        <Text class={`${packClass("RpgCrafting", "section")} whitespace-nowrap`}>
-                          {t("rpg.craft.ingredients")}
-                        </Text>
-                        <View class="@Layout.grid grid-cols-fill-card p-0 gap-sm">
-                          <For each={props.ingredients ?? []} key={(ingredient) => ingredient.id}>
-                            {(ingredient) => (
+                    <Show when={(props.ingredients ?? []).length > 0}>
+                      <View class="gap-sm">
+                        <Text class={packClass("RpgCrafting", "section")}>{t("rpg.craft.ingredients")}</Text>
+                        <View class={`flex-row flex-wrap gap-md ${packClass("List", "cascade")}`}>
+                          <For each={props.ingredients ?? []} key={(i) => i.id}>
+                            {(ing) => (
                               <View
-                                class={`group/ingredient flex-row items-center py-sm px-sm gap-sm ${packClass("Well", "frame")} ${packClass("RpgCrafting", "ingredient-row")}`}
-                                data-not-sufficient={!ingredient().sufficient}
+                                class={`group/ingredient items-center gap-xs w-action ${packClass("List", "item")}`}
+                                label={t("rpg.craft.ingredient", { name: ing().name, have: formatNumber(ing().have), need: formatNumber(ing().need) })}
+                                data-short={!ing().sufficient}
                               >
-                                <View class={`size-control-sm @Layout.content items-center justify-center ${packClass("Tile", "frame")}`}>
-                                  <Icon class="size-icon-sm text-fg" name={ingredient().icon || "gem"} />
-                                </View>
-                                <View class="@Layout.text gap-xxs">
-                                  <Text class={`${packClass("RpgCrafting", "ingredient")} text-xs truncate`}>
-                                    {ingredient().name}
-                                  </Text>
-                                  <Text class={`${packClass("RpgCrafting", "quantity")} text-sm whitespace-nowrap`}>
-                                    {ingredient().quantity}
-                                  </Text>
-                                  <Show when={!ingredient().sufficient}>
-                                    <Badge tone="danger" variant="soft" class="self-start">
-                                      {t("rpg.craft.missing")}
-                                    </Badge>
+                                <View class={`relative size-slot items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", rarityOf(ing().rarity))} ${packClass("RpgCrafting", "ingredient")}`}>
+                                  <Icon class="size-icon-xl" name={ing().icon} />
+                                  <Show when={!ing().sufficient}>
+                                    <View class={`absolute -top-xs -end-xs size-icon-lg rounded-full items-center justify-center ${packClass("RpgCrafting", "short-mark")}`}>
+                                      <Icon class="size-icon-xs" name="close" />
+                                    </View>
                                   </Show>
                                 </View>
+                                <View class="flex-row items-baseline gap-xxs">
+                                  <Text class={packClass("RpgCrafting", "have")}>{formatNumber(ing().have)}</Text>
+                                  <Text class="text-base font-bold text-fg-muted tabular-nums">{`/ ${formatNumber(ing().need)}`}</Text>
+                                </View>
+                                <Text class="text-sm text-fg text-center leading-tight line-clamp-2">{ing().name}</Text>
                               </View>
                             )}
                           </For>
                         </View>
                       </View>
-                    </Show>
-
-                    <Show when={!recipe().canCraft}>
-                      <Badge tone="danger" variant="soft" class="self-start">
-                        {recipe().reason || t("rpg.economy.unavailable")}
-                      </Badge>
                     </Show>
                   </Scroll>
 
-                  <View class={`w-full pt-sm ${packClass("RpgCrafting", "footer")} gap-sm`}>
-                    <View class="flex-row items-center justify-between flex-wrap gap-sm">
-                      <Toolbar
-                        class="flex-row items-center gap-xs"
-                        label={t("rpg.economy.quantity", { quantity: props.quantity ?? 1 })}
-                      >
-                        <Button
-                          size="sm"
-                          class="min-w-control min-h-control"
-                          label={t("rpg.economy.less")}
-                          disabled={!(props.canDecrease ?? false) || (props.loading ?? false) || (props.busy ?? false)}
-                          onPress={(e) => props.onDecrease?.(e, recipe().id)}
-                        >
-                          <Text>{t("rpg.economy.minus")}</Text>
-                        </Button>
-                        <View
-                          class={`flex-row items-center justify-center min-w-control min-h-control px-sm ${packClass("RpgCrafting", "stepper")}`}
-                          label={t("rpg.economy.quantity", { quantity: props.quantity ?? 1 })}
-                        >
-                          <Text class={`${packClass("RpgCrafting", "stepper-value")} leading-none`}>
-                            {formatNumber(props.quantity ?? 1)}
-                          </Text>
-                        </View>
-                        <Button
-                          size="sm"
-                          class="min-w-control min-h-control"
-                          label={t("rpg.economy.more")}
-                          disabled={!(props.canIncrease ?? false) || (props.loading ?? false) || (props.busy ?? false)}
-                          onPress={(e) => props.onIncrease?.(e, recipe().id)}
-                        >
-                          <Text>{t("rpg.economy.plus")}</Text>
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          class="min-h-control px-md"
-                          label={t("rpg.craft.max")}
-                          disabled={!(props.canMax ?? props.canIncrease ?? false) || (props.loading ?? false) || (props.busy ?? false)}
-                          onPress={(e) => {
-                            if (props.onMax) props.onMax(e, recipe().id);
-                            else props.onIncrease?.(e, recipe().id);
-                          }}
-                        >
-                          <Text class="whitespace-nowrap">{t("rpg.craft.max")}</Text>
-                        </Button>
-                      </Toolbar>
-                      <Show when={props.cost}>
-                        <Text class={`${packClass("RpgCrafting", "cost")} whitespace-nowrap`}>
-                          {props.cost}
-                        </Text>
-                      </Show>
+                  <View class={`flex-row flex-wrap items-center gap-md pt-md ${packClass("RpgCrafting", "footer")}`}>
+                    <View class={`flex-row items-center gap-xs p-xxs ${packClass("RpgCrafting", "stepper")}`} role="group" label={t("rpg.economy.quantity", { quantity: props.quantity ?? 1 })}>
+                      <Button size="md" variant="ghost" label={t("rpg.economy.less")} disabled={!(props.canDecrease ?? false) || locked()} onPress={(e) => props.onDecrease?.(e, recipe().id)}>
+                        <Text class="font-display text-2xl font-bold leading-none">{t("rpg.economy.minus")}</Text>
+                      </Button>
+                      <Text class="min-w-control text-center font-display text-2xl font-bold tabular-nums" cue="beat" cueKey={props.quantity}>
+                        {`×${formatNumber(props.quantity ?? 1)}`}
+                      </Text>
+                      <Button size="md" variant="ghost" label={t("rpg.economy.more")} disabled={!(props.canIncrease ?? false) || locked()} onPress={(e) => props.onIncrease?.(e, recipe().id)}>
+                        <Text class="font-display text-2xl font-bold leading-none">{t("rpg.economy.plus")}</Text>
+                      </Button>
                     </View>
+                    <Show when={props.cost}>
+                      <View class="flex-row items-center gap-xs">
+                        <Icon class="size-icon-lg text-gold" name="coin" />
+                        <Text class="font-display text-2xl font-bold tabular-nums text-fg">{props.cost}</Text>
+                      </View>
+                    </Show>
                     <Button
                       variant="primary"
                       size="lg"
-                      class="w-full"
-                      disabled={!recipe().canCraft || (props.loading ?? false) || (props.busy ?? false)}
+                      class="@Layout.fill min-w-4xl"
+                      action="confirm"
+                      busy={props.busy}
+                      hold={props.hold}
+                      disabled={!recipe().canCraft || locked()}
                       label={t("rpg.craft.make")}
                       onPress={(e) => props.onCraft?.(e, recipe().id)}
-                      onAction={{ details: (e) => props.onCraft?.(e, recipe().id) }}
                     >
-                      <Text glyph="details" class={keyCap} />
-                      <Text>{t("rpg.craft.make")}</Text>
+                      <Text class="whitespace-nowrap">{(props.hold ?? 0) > 0 ? t("rpg.craft.hold") : t("rpg.craft.make")}</Text>
                     </Button>
                   </View>
                 </View>
@@ -458,81 +332,54 @@ export function RpgCrafting(props: RpgCraftingProps) {
   );
 }
 
+const press = () => {};
+
 export const fixtures: Record<string, Partial<RpgCraftingProps>> = {
   default: {
     title: "Alchemist’s bench",
     tabs: [
-      { id: "all", label: "All", count: 3 },
-      { id: "potions", label: "Potions", count: 2 },
-      { id: "elixirs", label: "Elixirs", count: 1 },
+      { id: "potions", label: "Potions", icon: "potion", count: 3 },
+      { id: "elixirs", label: "Elixirs", icon: "drop", count: 2 },
+      { id: "bombs", label: "Bombs", icon: "fire", count: 1 },
     ],
-    tab: "all",
+    tab: "potions",
+    craftableOnly: false,
     recipes: [
-      {
-        id: "draught",
-        name: "Healing draught",
-        icon: "potion",
-        description: "Restores 240 health over 4 s. Produces 2 draughts.",
-        canCraft: true,
-        reason: "",
-        rarity: "uncommon",
-        held: "You hold 5",
-        category: "potions",
-        stats: [
-          { label: "Heal", value: "+240 HP", tone: "success" },
-          { label: "Duration", value: "4.0 s", tone: "neutral" },
-          { label: "Yield", value: "×2", tone: "gold" },
-          { label: "Cooldown", value: "12 s", tone: "neutral" },
-        ],
-      },
-      {
-        id: "tonic",
-        name: "Aether tonic",
-        icon: "drop",
-        description: "Replenishes mana and sharpens spell focus.",
-        canCraft: true,
-        reason: "",
-        rarity: "rare",
-        held: "You hold 2",
-        category: "potions",
-        stats: [
-          { label: "Mana", value: "+160 MP", tone: "accent" },
-          { label: "Spell power", value: "+15%", tone: "gold" },
-        ],
-      },
-      {
-        id: "elixir",
-        name: "Storm elixir",
-        icon: "bolt",
-        description: "A rare catalyst is needed.",
-        canCraft: false,
-        reason: "Requires Alchemy 4",
-        rarity: "epic",
-        held: "",
-        category: "elixirs",
-        stats: [
-          { label: "Lightning", value: "+35%", tone: "gold" },
-          { label: "Duration", value: "60 s", tone: "neutral" },
-        ],
-      },
+      { id: "draught", name: "Greater healing draught", icon: "potion", rarity: "rare", description: "Restores 480 health over 4 seconds.", canCraft: true, reason: "", held: "You hold 5", yield: 2, category: "potions", stats: [{ label: "Heal", value: "+480", trend: "up" }, { label: "Duration", value: "4 s" }, { label: "Cooldown", value: "12 s" }] },
+      { id: "tonic", name: "Aether tonic", icon: "drop", rarity: "uncommon", description: "Replenishes 160 mana.", canCraft: true, reason: "", held: "You hold 2", category: "potions" },
+      { id: "elixir", name: "Storm elixir", icon: "bolt", rarity: "epic", description: "Lightning damage +35% for 60 s.", canCraft: false, reason: "Missing Storm crystal", held: "", category: "potions" },
+      { id: "phial", name: "Phoenix phial", icon: "flame", rarity: "legendary", description: "Revive once with half health.", canCraft: false, reason: "Requires Alchemy 8", held: "", category: "potions" },
     ],
     selected: "draught",
     ingredients: [
-      { id: "herb", name: "Silverleaf", icon: "leaf", quantity: "6 / 2", sufficient: true },
-      { id: "water", name: "Pure water", icon: "drop", quantity: "4 / 1", sufficient: true },
-      { id: "dust", name: "Crystal dust", icon: "gem", quantity: "3 / 1", sufficient: true },
+      { id: "herb", name: "Silverleaf", icon: "leaf", rarity: "common", have: 12, need: 4, sufficient: true },
+      { id: "water", name: "Moonwell water", icon: "drop", rarity: "uncommon", have: 3, need: 2, sufficient: true },
+      { id: "dust", name: "Crystal dust", icon: "gem", rarity: "rare", have: 1, need: 2, sufficient: false },
+    ],
+    quantity: 2,
+    canIncrease: true,
+    canDecrease: true,
+    cost: "40",
+    hold: 0.8,
+    onChoose: press,
+    onCraft: press,
+    onIncrease: press,
+    onDecrease: press,
+    onChoosetab: press,
+    onToggleCraftableOnly: press,
+  },
+  ready: {
+    title: "Forge",
+    recipes: [{ id: "blade", name: "Emberforged blade", icon: "sword", rarity: "epic", description: "A blade quenched in dragonfire.", canCraft: true, reason: "", held: "", stats: [{ label: "Damage", value: "142", trend: "up" }, { label: "Speed", value: "1.1" }] }],
+    selected: "blade",
+    ingredients: [
+      { id: "ingot", name: "Steel ingot", icon: "gem", have: 8, need: 3, sufficient: true },
+      { id: "ember", name: "Dragon ember", icon: "fire", rarity: "epic", have: 1, need: 1, sufficient: true },
     ],
     quantity: 1,
-    canIncrease: true,
-    canDecrease: false,
-    canMax: true,
-    cost: "10 gold",
-    loading: false,
-    busy: false,
-    error: "",
+    crafted: 1,
+    onCraft: press,
   },
-  empty: {},
-  loading: { loading: true },
   busy: {
     busy: true,
     selected: "p",
@@ -541,7 +388,11 @@ export const fixtures: Record<string, Partial<RpgCraftingProps>> = {
   missing: {
     selected: "e",
     recipes: [{ id: "e", name: "Storm elixir", icon: "bolt", description: "A rare catalyst is needed.", canCraft: false, reason: "Missing ingredients", rarity: "legendary", held: "" }],
-    ingredients: [{ id: "c", name: "Storm crystal", icon: "gem", quantity: "0 / 1", sufficient: false }],
+    ingredients: [{ id: "c", name: "Storm crystal", icon: "gem", rarity: "epic", have: 0, need: 1, sufficient: false }],
     error: "Not enough ingredients.",
   },
+  empty: {},
+  loading: { loading: true },
 };
+
+export const actions = { confirm: "Craft" } as const;

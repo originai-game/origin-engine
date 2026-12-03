@@ -34,6 +34,7 @@ export function HitFeedback(props: HitFeedbackProps) {
 }
 
 export const fixtures: Record<string, Partial<HitFeedbackProps>> = {
-  default: { flash: "", critical: false, hits: [{ id: "h1", angle: 0.9, strength: 0.9, kind: "normal" }] },
+  default: { flash: "", critical: true, hits: [{ id: "h1", angle: 0.9, strength: 0.9, kind: "normal" }, { id: "h2", angle: -2.2, strength: 1, kind: "critical" }] },
+  calm: { flash: "", critical: false, hits: [{ id: "h1", angle: 0.9, strength: 0.9, kind: "normal" }] },
   critical: { flash: "", critical: true, hits: [{ id: "h1", angle: -2.4, strength: 1, kind: "critical" }] },
 };

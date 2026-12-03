@@ -9,6 +9,7 @@ export default file.strings({
     "meta.continue": "Continue",
     "meta.inbox.attachments": "Attachments",
     "meta.inbox.claim": "Claim attachments",
+    "meta.inbox.claimAll": "Claim all ({count})",
     "meta.inbox.delete": "Delete message",
     "meta.inbox.empty": "Your inbox is empty",
     "meta.inbox.expired": "Attachments expired",

@@ -1,4 +1,5 @@
-import { Text, createChange, createToggle, definePrimitive, type ChangeDetails, type HostProps, type UiChild } from "@origingame/engine/ui";
+import { Text, createChange, createToggle, definePrimitive, packClass, t, type ChangeDetails, type HostProps, type UiChild } from "@origingame/engine/ui";
+import "./switch.en.strings.ts";
 
 export interface SwitchOptions {
   /** On or off. Given, the game owns it: a press reports the next value with `onCheckedChange`, and the switch shows what the game passes back. Left out, the switch keeps its own, from `defaultChecked`. */
@@ -11,7 +12,9 @@ export interface SwitchOptions {
 
 /**
  * The switch's primitive (ui-sdk's `switchPrimitive`): `Root` (role
- * switch, the press target), `Track`, `Range` and `Thumb`, built on `createToggle`.
+ * switch, the press target), `Track` (the slot), `Range` (its glow while
+ * on) and `Thumb` (the lever plate that slides along it), built on
+ * `createToggle`.
  * Compose a switch of another shape from it; `Switch` is the built-in.
  */
 export const SwitchPrimitive = definePrimitive({
@@ -32,12 +35,11 @@ export const SwitchPrimitive = definePrimitive({
     root: slot({
       role: "switch",
       focus: "self",
-      class: "@Layout.content focus-visible:@Focus.ring group/switch flex-row items-center justify-between gap-3 min-h-control py-xs px-2 -mx-2 rounded-control transition duration-instant disabled:text-fg-subtle",
+      class: "@Layout.content focus-visible:@Focus.ring group/switch flex-row items-center justify-between gap-6 min-h-control-lg py-xs px-3 -mx-3 rounded-control text-lg font-semibold transition duration-instant hover:bg-hover disabled:text-fg-subtle",
       attrs: () => ({ haptic: "tick" }),
       use: (api) => [api.control],
     }),
     track: slot({
-      class: "checked:shadow-glow checked:shadow-accent/35",
       attrs: (s) => ({ checked: s.checked, disabled: s.disabled, hidden: true }),
     }),
     range: slot({ attrs: (s) => ({ checked: s.checked }) }),
@@ -57,25 +59,39 @@ export interface SwitchProps extends SwitchOptions, Omit<HostProps, keyof Switch
   description?: string | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
+  /** The words on the lever while on (default ON) and while off (default OFF). */
+  onLabel?: string | undefined;
+  offLabel?: string | undefined;
   /** The label before the track. */
   children?: any;
 }
 
 /**
- * A setting that is on or off and takes effect at once (NSH base's
- * `Switch`), aligned cleanly with `Checkbox` and `Radio` (`px-2 -mx-2`),
- * dimming its label on `disabled`.
+ * A setting that is on or off and takes effect at once, as a game's
+ * options screen draws it: its label, then a wide slot whose lever plate
+ * says the state (OFF in steel at the start, ON lit at the end) and slides
+ * across on a press (`Switch.track`, `.range`, `.thumb`, `.state`).
  */
 export function Switch(props: SwitchProps): UiChild {
-  return (
-    <SwitchPrimitive.Root {...props}>
-      {props.children}
-      <SwitchPrimitive.Track>
-        <SwitchPrimitive.Range />
-        <SwitchPrimitive.Thumb />
-      </SwitchPrimitive.Track>
-    </SwitchPrimitive.Root>
-  );
+  const inst = SwitchPrimitive.use(() => props);
+  const word = () => (inst.state().checked ? (props.onLabel ?? t("control.switch.on")) : (props.offLabel ?? t("control.switch.off")));
+  return inst.part("root", {
+    id: props.id,
+    label: props.label,
+    description: props.description,
+    class: props.class,
+    get children() {
+      return [
+        props.children,
+        inst.part("track", {
+          children: [
+            inst.part("range"),
+            inst.part("thumb", { children: <Text class={packClass("Switch", "state")}>{word()}</Text> }),
+          ],
+        }),
+      ];
+    },
+  });
 }
 
 const change = () => {};
@@ -84,7 +100,8 @@ const change = () => {};
 export const ground = "panel";
 
 export const fixtures: Record<string, Partial<SwitchProps>> = {
-  off: { onCheckedChange: change, children: () => <Text>Music</Text> },
-  on: { checked: true, onCheckedChange: change, children: () => <Text>Sound effects</Text> },
-  disabled: { checked: true, disabled: true, onCheckedChange: change, children: () => <Text>Cross-play</Text> },
+  on: { checked: true, onCheckedChange: change, class: "w-pane-sm", children: () => <Text>Controller vibration</Text> },
+  off: { onCheckedChange: change, class: "w-pane-sm", children: () => <Text>Subtitles</Text> },
+  custom: { checked: true, onLabel: "Hold", offLabel: "Toggle", onCheckedChange: change, class: "w-pane-sm", children: () => <Text>Sprint mode</Text> },
+  disabled: { checked: true, disabled: true, onCheckedChange: change, class: "w-pane-sm", children: () => <Text>Cross-play (offline)</Text> },
 };

@@ -9,24 +9,28 @@ export interface RhythmLaneKeysProps {
 }
 
 /**
- * The lanes' key caps under the judgement line, spread across the field's
- * width, one per lane, each lit while the player holds it. The game reads
- * input and names the keys; read only.
+ * The lanes' keycaps under the judgement line: one big bevelled cap per
+ * lane spread across the field's width, each sinking and glowing in the
+ * HUD's accent while the player holds it, with a lit beam rising from it.
+ * The game reads input and names the keys; read only.
  */
 export function RhythmLaneKeys(props: RhythmLaneKeysProps) {
   const slot = useDockedHudSlot();
   return (
-    <View class={`@container/lane-keys-body group/lane-keys @Layout.content flex-row items-center gap-1 w-full max-w-full ${props.class ?? ""}`} role="list" label={t("rhythm.lanes.name")} data-compact={slot?.().compact}>
+    <View class={`@container/lane-keys-body group/lane-keys @Layout.content flex-row items-end gap-2 w-full max-w-full ${props.class ?? ""}`} role="list" label={t("rhythm.lanes.name")} data-compact={slot?.().compact}>
       <For each={props.lanes ?? []} key={(l) => l.id}>
         {(l) => (
-          <View class={`@Layout.fill flex-row items-center justify-center`} role="listitem">
+          <View class="group/lane relative @Layout.fill flex-col items-center justify-end" role="listitem" data-held={l().held}>
+            <View class={`absolute inset-x-1/10 bottom-full h-3xl pointer-events-none ${packClass("RhythmLaneKeys", "beam")}`} />
             <View
               role="text"
               label={l().held ? t("rhythm.lanes.held", { key: l().key }) : l().key}
-              class={`@Layout.text max-w-full min-w-control-sm min-h-control-sm px-1.5 flex-row items-center justify-center ${packClass("RhythmLaneKeys", "key")}`}
+              class={`@Layout.text w-full max-w-art h-xxl @max-reflow/lane-keys-body:h-xl group-data-compact/lane-keys:h-xl px-2 flex-row items-center justify-center ${packClass("RhythmLaneKeys", "key")}`}
               data-held={l().held}
+              cue="beat"
+              cueKey={l().held ? 1 : 0}
             >
-              <Text class={`${packClass("RhythmLaneKeys", "glyph")} text-center`} data-held={l().held}>{l().key}</Text>
+              <Text class={`max-w-full text-center whitespace-nowrap overflow-hidden text-ellipsis ${packClass("RhythmLaneKeys", "glyph")}`} data-held={l().held}>{l().key}</Text>
             </View>
           </View>
         )}

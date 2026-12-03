@@ -39,7 +39,7 @@ export function RacingStandings(props: RacingStandingsProps) {
   };
   return (
     <View
-      class={`@container/standings-body @Layout.pane group/standings flex-col w-6xl max-w-full max-h-full ${packClass("RacingStandings", "root")} ${props.class ?? ""}`}
+      class={`@container/standings-body @Layout.pane group/standings flex-col w-pane-xs max-w-full max-h-full ${packClass("RacingStandings", "root")} ${props.class ?? ""}`}
       data-compact={slot?.().compact}
       label={name()}
     >
@@ -51,7 +51,7 @@ export function RacingStandings(props: RacingStandingsProps) {
             <For each={rows()} key={(r) => r.id}>
               {(r, i) => (
                 <View
-                  class={`group/srow flex-row flex-wrap items-center gap-x-2 w-full @Layout.text pe-2.5 ${packClass("RacingStandings", "row")} overflow-hidden data-off:hidden @max-reflow/standings-body:gap-x-1.5 ${r().player ? packClass("RacingStandings", "row", "player") : packClass("Row", "frame")}`}
+                  class={`group/srow flex-row flex-wrap items-center gap-x-2 w-full @Layout.text pe-2.5 ${packClass("RacingStandings", "row")} overflow-hidden data-off:hidden ${r().player ? packClass("RacingStandings", "row", "player") : packClass("Row", "frame")}`}
                   role="listitem"
                   label={r().name}
                   current={r().player}
@@ -63,7 +63,7 @@ export function RacingStandings(props: RacingStandingsProps) {
                     {formatNumber(r().position)}
                   </Text>
                   <View
-                    class={`@Layout.content w-indicator h-icon ${packClass("RacingStandings", "swatch")} @max-reflow/standings-body:h-icon-xs`}
+                    class={`@Layout.content w-indicator h-icon ${packClass("RacingStandings", "swatch")} `}
                     style={{ backgroundColor: r().color || undefined }}
                   />
                   <Text class={`@Layout.fill ${packClass("RacingStandings", "name")} truncate whitespace-nowrap overflow-hidden`}>{r().name}</Text>

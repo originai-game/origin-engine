@@ -43,11 +43,11 @@ export interface CalibrationScreenProps {
 function StepPill(props: { index: number; label: string; active: boolean; done: boolean }) {
   return (
     <View
-      class="group/step flex-row items-center gap-x-sm text-caption font-semibold tracking-label uppercase text-fg-muted @max-md/calibration-body:tracking-md data-on:text-fg @max-md/calibration-body:data-on:@Layout.text"
+      class="group/step flex-row items-center gap-x-sm font-display text-xl font-bold text-fg-muted @max-md/calibration-body:tracking-md data-on:text-fg @max-md/calibration-body:data-on:@Layout.text"
       data-on={props.active}
       data-done={props.done}
     >
-      <View class="@Layout.grid items-center justify-items-center inset-ring-hairline inset-ring-border text-caption size-icon-lg rounded-full transition duration-control bg-well group-data-on/step:bg-accent group-data-on/step:text-accent-fg group-data-on/step:shadow-glow-sm group-data-done/step:bg-success group-data-done/step:text-success-fg">
+      <View class="@Layout.grid items-center justify-items-center inset-ring-hairline inset-ring-border text-lg size-lg clip-hex transition duration-control bg-well group-data-on/step:bg-accent group-data-on/step:text-accent-fg group-data-on/step:shadow-glow-sm group-data-done/step:bg-success group-data-done/step:text-success-fg">
         <Show when={!props.done} fallback={<Icon class="size-icon-xs" name="check" />}>
           <Text class="tabular-nums font-bold whitespace-nowrap">{props.index}</Text>
         </Show>
@@ -71,7 +71,7 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
       stageClass="@container/calibration-stage"
       screen="calibration"
       glass
-      measure="md"
+      measure="lg"
       class={props.class}
       mainClass="@container/calibration-body items-center justify-center"
       onAction={{ back: (e) => props.onBack?.(e) }}
@@ -89,18 +89,18 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
         bodyClass="gap-y-4"
         footer={() => (
           <View class="flex-row flex-wrap items-center justify-between w-full gap-2">
-            <Button class="min-w-action @max-md/calibration-body:@Layout.action" onPress={(e) => props.onBack?.(e)}>
+            <Button size="lg" class="min-w-4xl @max-md/calibration-body:@Layout.action" onPress={(e) => props.onBack?.(e)}>
               <Text>{t("screen.common.back")}</Text>
             </Button>
             <Show
               when={props.step === "controller"}
               fallback={
-                <Button variant="primary" class="min-w-action @max-md/calibration-body:@Layout.action" onPress={(e) => props.onNext?.(e)}>
+                <Button variant="primary" size="lg" class="min-w-4xl @max-md/calibration-body:@Layout.action" onPress={(e) => props.onNext?.(e)}>
                   <Text>{t("screen.calibration.next")}</Text>
                 </Button>
               }
             >
-              <Button variant="primary" class="min-w-action @max-md/calibration-body:@Layout.action" onPress={(e) => props.onDone?.(e)}>
+              <Button variant="primary" size="lg" class="min-w-4xl @max-md/calibration-body:@Layout.action" onPress={(e) => props.onDone?.(e)}>
                 <Text>{t("screen.calibration.done")}</Text>
               </Button>
             </Show>
@@ -114,7 +114,7 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
           <View class="@Layout.fill h-line bg-border" role="separator" />
           <StepPill index={3} label={t("screen.calibration.controller")} active={props.step === "controller"} done={false} />
         </View>
-        <View class={`min-h-art p-4 items-center justify-center ${packClass("Well", "frame")}`}>
+        <View class={`min-h-5xl p-lg items-center justify-center ${packClass("Calibration", "test")}`}>
           <Show
             when={props.test}
             fallback={
@@ -125,37 +125,33 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
                     when={props.step === "offset"}
                     fallback={
                       <View class="items-center justify-center gap-y-2">
-                        <View class="size-xxl rounded-full bg-surface inset-ring-regular inset-ring-border-strong items-center justify-center">
-                          <View class="size-md rounded-full bg-accent-surface inset-ring-hairline inset-ring-accent items-center justify-center">
+                        <View class="size-4xl rounded-full bg-surface inset-ring-regular inset-ring-border-strong items-center justify-center">
+                          <View class="size-xl rounded-full bg-accent-surface inset-ring-regular inset-ring-accent items-center justify-center">
                             <View class="size-dot-lg rounded-full bg-accent shadow-glow-sm" />
                           </View>
                         </View>
-                        <Badge tone="accent" variant="soft" class="tabular-nums">
-                          {`${formatNumber(Math.round(props.deadZone * 100))}%`}
-                        </Badge>
+                        <Text class={packClass("Calibration", "figure")}>{`${formatNumber(Math.round(props.deadZone * 100))}%`}</Text>
                       </View>
                     }
                   >
                     <View class="items-center justify-center gap-y-2">
-                      <View class="size-xl rounded-full bg-accent-surface inset-ring-regular inset-ring-accent shadow-glow-sm items-center justify-center">
-                        <Icon class="size-icon-xl text-accent-ink" name="bolt" />
+                      <View class={`size-4xl rounded-full items-center justify-center ${packClass("Calibration", "beat")}`} cue="beat" cueKey={props.taps}>
+                        <Icon class="size-icon-display" name="bolt" />
                       </View>
-                      <Badge tone="accent" variant="soft" class="tabular-nums">
-                        {t("screen.calibration.Ms", { offset: props.offset })}
-                      </Badge>
+                      <Text class={packClass("Calibration", "figure")} cue="pop" cueKey={props.offset}>{t("screen.calibration.Ms", { offset: props.offset })}</Text>
                     </View>
                   </Show>
                 }
               >
-                <View class="w-full flex-row items-center justify-center gap-x-4 p-4 rounded-card bg-stage">
-                  <View class="size-xl rounded-card bg-stage-surface items-center justify-center inset-ring-hairline inset-ring-stage-border">
-                    <Icon class="size-icon-lg text-stage-border" name="star" />
+                <View class="w-full flex-row items-center justify-center gap-x-xl p-xl rounded-card bg-stage">
+                  <View class="size-4xl rounded-card bg-stage-surface items-center justify-center inset-ring-hairline inset-ring-stage-border">
+                    <Icon class="size-icon-display text-stage-border" name="star" />
                   </View>
-                  <View class="size-xl rounded-card bg-stage-raised items-center justify-center inset-ring-hairline inset-ring-stage-border">
-                    <Icon class="size-icon-lg text-stage-muted" name="star" />
+                  <View class="size-4xl rounded-card bg-stage-raised items-center justify-center inset-ring-hairline inset-ring-stage-border">
+                    <Icon class="size-icon-display text-stage-muted" name="star" />
                   </View>
-                  <View class="size-xl rounded-card bg-stage-raised items-center justify-center inset-ring-hairline inset-ring-stage-border">
-                    <Icon class="size-icon-lg text-stage-fg" name="star" />
+                  <View class="size-4xl rounded-card bg-stage-raised items-center justify-center inset-ring-hairline inset-ring-stage-border">
+                    <Icon class="size-icon-display text-stage-fg" name="star" />
                   </View>
                 </View>
               </Show>
@@ -172,11 +168,11 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
               fallback={
                 <Show when={props.step === "controller"}>
                   <View class="gap-y-3">
-                    <Text class="text-base leading-normal text-fg-muted line-clamp-3">
+                    <Text class="text-lg leading-normal text-fg-muted line-clamp-3">
                       {t("screen.calibration.controllerHint")}
                     </Text>
                     <View class="flex-row flex-wrap items-center gap-y-2 gap-x-4">
-                      <Text class="tracking-xs text-fg font-semibold text-base leading-normal">
+                      <Text class="text-fg font-semibold text-base leading-normal">
                         {t("screen.calibration.deadZone")}
                       </Text>
                       <Slider
@@ -195,14 +191,14 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
               }
             >
               <View class="gap-y-3">
-                <Text class="text-base leading-normal text-fg-muted line-clamp-3">
+                <Text class="text-lg leading-normal text-fg-muted line-clamp-3">
                   {t("screen.calibration.offsetHint")}
                 </Text>
                 <View class="flex-row flex-wrap items-center gap-y-2 gap-x-3">
                   <Button class="min-w-action @max-md/calibration-body:@Layout.action.intrinsic @max-md/calibration-body:@Layout.break" onPress={(e) => props.onMeasure?.(e)}>
                     <Text>{t("screen.calibration.start")}</Text>
                   </Button>
-                  <Button variant="primary" class="min-w-action @max-md/calibration-body:@Layout.action" onPress={(e) => props.onTap?.(e)}>
+                  <Button variant="primary" size="lg" class="min-w-4xl @max-md/calibration-body:@Layout.action" onPress={(e) => props.onTap?.(e)}>
                     <Text>{t("screen.calibration.tap")}</Text>
                   </Button>
                   <Badge tone="neutral" variant="soft" class="tabular-nums">
@@ -212,6 +208,7 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
                 <View class="flex-row flex-wrap items-center gap-y-2 gap-x-3">
                   <Slider
                     class="@Layout.fill min-w-xxl"
+                    readout="none"
                     label={t("screen.calibration.offset")}
                     value={props.offset}
                     min={-200}
@@ -229,7 +226,7 @@ export function CalibrationScreen(props: CalibrationScreenProps) {
           }
         >
           <View class="gap-y-3">
-            <Text class="text-base leading-normal text-fg-muted line-clamp-3">
+            <Text class="text-lg leading-normal text-fg-muted line-clamp-3">
               {t("screen.calibration.brightnessHint")}
             </Text>
             <Slider

@@ -1,9 +1,7 @@
-import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatCompact, formatNumber, t} from "@origingame/engine/ui";
-import { Badge } from "../../controls/badge";
+import {For, Icon, Show, Scroll, Text, packClass, type UiEvent, View, formatCompact, formatNumber, t} from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
 import { SegmentedControlPrimitive } from "../../controls/segmented-control";
 import { EmptyState } from "../base/empty-state";
-import { Progress } from "../../controls/progress";
 import "./idle.en.strings.ts";
 
 export interface IdleGeneratorItem {
@@ -11,195 +9,181 @@ export interface IdleGeneratorItem {
   icon: string;
   name: string;
   owned: number;
+  /** Its yield as the game words it (+48/s); for a locked one, what unlocks it (Reach 1M gold). */
   rate: string;
+  /** The running cycle, 0 to 1; negative hides the bar. */
   cycle: number;
   cycleText: string;
   level: number;
   boost: string;
   auto: boolean;
   locked: boolean;
-  /** Optional inline purchase cost for the selected buy amount. */
+  /** The price of the chosen buy amount, as the game words it (2.4K); empty or omitted shows Buy. */
   cost?: string;
-  /** Optional currency icon beside cost. */
+  /** The currency's glyph beside the cost. */
   costIcon?: string;
-  /** Whether the player can afford the inline purchase (default true when cost is set). */
+  /** The player can afford it (default true): the buy plate is gold, otherwise steel with the cost in danger. */
   affordable?: boolean;
-  /** Optional count bought by the current amount (e.g. "×10" or "×24"). */
+  /** How many the buy plate buys (×10, ×24), over the cost. */
   buyCount?: string;
+  /** Progress to the generator's next milestone, 0 to 1 (a gold bar under the card); negative or omitted hides it. */
+  next?: number;
+  /** The next milestone as the game words it (50 → ×2 speed). */
+  nextText?: string;
 }
 
 export interface IdleGeneratorsProps {
   class?: string;
-  /** The list's heading; empty takes the group's (Generators). */
+  /** The heading; empty takes the group's (Generators). */
   title: string;
-  /** The producers in the game's order. */
+  /** The producers in the game's order, one card each. */
   generators?: ReadonlyArray<IdleGeneratorItem>;
   /** The generator the player last chose, selected; empty is none. */
   selected: string;
-  /** Optional bulk buy amounts (`×1`, `×10`, `MAX`) shown in the header. */
+  /** Bulk buy amounts as chips in the header (×1, ×10, MAX); empty hides them. */
   amounts?: ReadonlyArray<{ id: string; label?: string }>;
   /** Selected buy amount id. */
   amount?: string;
-  /** The choose event, with the row's key where it comes from a row. */
+  /** The choose event, with the generator's key. */
   onChoose?: (e: UiEvent, key?: string) => void;
-  /** Inline buy event for a generator row. */
+  /** The buy event, with the generator's key. */
   onBuy?: (e: UiEvent, key?: string) => void;
-  /** Buy-amount toggle event (`1`, `10`, `max`, etc.). */
+  /** Buy-amount chip event (`1`, `10`, `max`, ...). */
   onChooseamount?: (e: UiEvent, key?: string) => void;
 }
 
 /**
- * The generator list of an idle game: one cut row per producer with its art
- * in a socket and its level on a badge at the socket's foot, its name and
- * how many are owned, its yield, its running cycle bar (0..100) with time
- * left, Auto/boost tags, and optional ×1/×10/MAX inline Buy CTA ergonomics.
+ * An idle game's generators as a grid of cards: each a big icon plate with
+ * its level on a crest, its name and how many are owned, its yield in big
+ * gold figures, the running cycle bar with time left, Auto and boost tags,
+ * a gold bar to its next milestone, and a buy plate at its foot (how many
+ * and the cost; gold when affordable, steel with the cost in danger when
+ * not). A locked card is greyed with a lock and what unlocks it. The buy
+ * amounts are chips in the header. Reports choose, buy and chooseamount;
+ * the game counts and prices everything.
  */
 export function IdleGenerators(props: IdleGeneratorsProps) {
+  const heading = () => props.title !== "" ? props.title : t("idle.generators.name");
+  const current = () => props.amount ?? props.amounts?.[0]?.id ?? "1";
   return (
-    <View class={`@container/generators-body @Layout.fill w-full max-w-full gap-3 ${packClass("IdleGenerators", "frame")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("idle.generators.name")}>
-      <View class={`absolute left-lg right-3/10 top-0 h-line ${packClass("IdleGenerators", "sheen")} pointer-events-none`} />
-      <View class={`flex-row flex-wrap items-end justify-between min-h-header ${packClass("IdleGenerators", "header")} w-full py-1 px-4 gap-2`}>
-        <View class="items-start gap-0 @Layout.text">
-          <Text class={`whitespace-nowrap text-ellipsis ${packClass("IdleGenerators", "kicker")} overflow-hidden`}>
-            {t("idle.generators.kicker")}
-          </Text>
-          <Text class={`${packClass("IdleGenerators", "title")} max-w-full whitespace-nowrap text-ellipsis overflow-hidden`}>
-            {props.title !== '' ? props.title : t("idle.generators.name")}
-          </Text>
-        </View>
+    <View class={`@container/generators-body @Layout.fill flex-col w-full max-w-full gap-3 ${packClass("Panel", "frame")} ${packClass("IdleGenerators", "frame")} ${props.class ?? ""}`} label={heading()}>
+      <View class="flex-row flex-wrap items-center justify-between w-full gap-3 @Layout.content">
+        <Text class={`@Layout.text whitespace-nowrap overflow-hidden text-ellipsis ${packClass("IdleGenerators", "title")}`} role="heading" level={2}>{heading()}</Text>
         <Show when={(props.amounts ?? []).length}>
           <SegmentedControlPrimitive.Root
-            value={props.amount ?? props.amounts?.[0]?.id ?? "1"}
+            value={current()}
             onValueChange={(id, details) => { if (details.event) props.onChooseamount?.(details.event, id); }}
-            class={`flex-row flex-wrap items-center ${packClass("IdlePurchases", "amounts")} p-0.5 gap-0.5`}
+            class="flex-row items-center gap-1.5"
             label={t("idle.generators.amount")}
           >
             <For each={props.amounts}>
-              {(a) => {
-                const active = () => a().id === (props.amount ?? props.amounts?.[0]?.id ?? "1");
-                return (
-                  <SegmentedControlPrimitive.Item
-                    value={a().id}
-                    class={`flex-row items-center justify-center gap-1 min-h-control-sm min-w-control-sm ${packClass("IdlePurchases", "amount")} py-0 px-2`}
-                    data-checked={active()}
-                    onFocus={() => false}
-                    onPress={(e: UiEvent) => { props.onChooseamount?.(e, a().id); return false; }}
-                  >
-                    <Show when={active()}>
-                      <View class={`absolute inset-x-sm bottom-0 h-indicator ${packClass("IdlePurchases", "amount-indicator")} pointer-events-none ${packClass("Tab", "indicator")}`} />
-                    </Show>
-                    <Text class="whitespace-nowrap">{a().label ? a().label : a().id === 'max' ? t("idle.generators.max") : t("idle.generators.times", { count: a().id })}</Text>
-                  </SegmentedControlPrimitive.Item>
-                );
-              }}
+              {(a) => (
+                <SegmentedControlPrimitive.Item
+                  value={a().id}
+                  class={`flex-row items-center justify-center min-h-control min-w-control px-3 ${packClass("IdleGenerators", "chip")}`}
+                  data-checked={a().id === current()}
+                  onFocus={() => false}
+                  onPress={(e: UiEvent) => { props.onChooseamount?.(e, a().id); return false; }}
+                >
+                  <Text class="whitespace-nowrap">{a().label ? a().label : a().id === "max" ? t("idle.generators.max") : t("idle.generators.times", { count: a().id })}</Text>
+                </SegmentedControlPrimitive.Item>
+              )}
             </For>
           </SegmentedControlPrimitive.Root>
         </Show>
       </View>
-      <Show when={(props.generators ?? []).length} fallback={
-          <EmptyState icon="gear" title={t("idle.generators.empty")} />
-      }>
-        <Scroll class="@Layout.fill mask-scroll-y" contentClass={`pt-0.5 pb-2 px-0.5 gap-1.5 ${packClass("List", "cascade")}`} role="listbox" label={props.title !== '' ? props.title : t("idle.generators.name")}>
-          <For each={props.generators}>
-            {(g) => {
-              const pct = () => Math.min(Math.max(g().cycle, 0), 1) * 100;
-              const canBuy = () => !g().locked && g().affordable !== false;
-              const hasBuy = () => !g().locked && (Boolean(g().cost) || Boolean(props.onBuy));
-              return (
-              <View class={`group/row flex-row items-center justify-center gap-1 ${packClass("IdleGenerators", "row")} w-full min-h-control py-1.5 px-2 @max-reflow/generators-body:p-1 ${g().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("List", "item")}`} role="option" selected={g().id === props.selected} label={g().locked ? t("idle.generators.lockedName", { name: g().name, what: g().rate }) : g().level > 0 ? t("idle.generators.levelName", { name: g().name, level: formatNumber(g().level) }) : g().name} disabled={g().locked} onPress={(e) => props.onChoose?.(e, g().id)} data-locked={g().locked}>
-                <View class="flex-row items-center w-full gap-3 @max-reflow/generators-body:gap-1.5">
-                  <View class={`relative size-lg ${packClass("IdleGenerators", "tile")} @max-reflow/generators-body:size-md`}>
-                    <View class={`@Layout.fill justify-center items-center absolute inset-0 gap-2 ${packClass("Tile", "frame")}`}>
-                      <Icon class={`size-19/25 ${packClass("IdleGenerators", "icon")}`} name={g().icon} />
-                    </View>
-                    <Show when={!g().locked && g().level > 0}>
-                      <Badge tone="accent" variant="solid" class={`absolute -start-xxs -bottom-xs min-w-xs justify-center ${packClass("IdleGenerators", "level")}`}>
-                        {formatNumber(g().level)}
-                      </Badge>
-                    </Show>
-                  </View>
-                  <View class="@Layout.fill gap-0.5">
-                    <View class="flex-row items-center w-full gap-1">
-                      <Text class={`text-start whitespace-nowrap text-ellipsis overflow-hidden ${packClass("IdleGenerators", "name", g().locked ? "locked" : "open")}`}>
-                        {g().name}
-                      </Text>
-                      <Show when={!g().locked && g().owned > 0}>
-                        <Text class={`whitespace-nowrap ${packClass("IdleGenerators", "owned")}`}>
-                          {t("idle.generators.owned", { owned: formatCompact(g().owned) })}
-                        </Text>
-                      </Show>
-                      <Text class="@Layout.fill" />
-                      <Show when={!g().locked}>
-                        <Text class={`max-w-1/2 whitespace-nowrap text-ellipsis ${packClass("IdleGenerators", "rate")} overflow-hidden`}>
-                          {g().rate}
+      <Show when={(props.generators ?? []).length} fallback={<EmptyState icon="gear" title={t("idle.generators.empty")} />}>
+        <Scroll class="@Layout.fill mask-scroll-y" contentClass="@Layout.content w-full pb-2" role="listbox" label={heading()}>
+          <View class={`@Layout.grid grid-cols-3 @max-reflow/generators-body:grid-cols-1 gap-3 w-full ${packClass("List", "cascade")}`}>
+            <For each={props.generators}>
+              {(g) => {
+                const pct = () => Math.min(Math.max(g().cycle, 0), 1);
+                const next = () => Math.min(Math.max(g().next ?? -1, 0), 1);
+                const canBuy = () => !g().locked && g().affordable !== false;
+                const hasBuy = () => !g().locked && (Boolean(g().cost) || Boolean(props.onBuy));
+                return (
+                  <View
+                    class={`group/gen relative flex-col @max-reflow/generators-body:flex-row items-center @max-reflow/generators-body:items-stretch gap-2 @max-reflow/generators-body:gap-3 p-3 ${packClass("IdleGenerators", "card")} ${packClass("List", "item")}`}
+                    role="option" selected={g().id === props.selected} disabled={g().locked}
+                    label={g().locked ? t("idle.generators.lockedName", { name: g().name, what: g().rate }) : g().level > 0 ? t("idle.generators.levelName", { name: g().name, level: formatNumber(g().level) }) : g().name}
+                    onPress={(e) => props.onChoose?.(e, g().id)}
+                    data-locked={g().locked} data-selected={g().id === props.selected}
+                  >
+                    {/* Icon plate with level crest */}
+                    <View class={`relative size-art @max-reflow/generators-body:size-xl @Layout.content flex-row items-center justify-center ${packClass("IdleGenerators", "tile")}`} cue="pop" cueKey={g().level}>
+                      <Icon class={`size-icon-display @max-reflow/generators-body:size-icon-xxl ${packClass("IdleGenerators", "icon")}`} name={g().locked ? "lock" : g().icon} />
+                      <Show when={!g().locked && g().level > 0}>
+                        <Text class={`absolute -bottom-xs start-1/2 -translate-x-1/2 whitespace-nowrap ${packClass("IdleGenerators", "level")}`}>
+                          {t("idle.generators.level", { level: formatNumber(g().level) })}
                         </Text>
                       </Show>
                     </View>
-                    <View class="flex-row items-center w-full gap-1.5">
-                      <Show when={!g().locked && g().cycle >= 0} fallback={
-                          <Text class="@Layout.fill" />
-                      }>
-                        <Progress
-                          size="sm"
-                          class="@Layout.fill min-w-lg"
-                          value={pct()}
-                          label={t("idle.generators.cycle")}
-                        />
-                        <Text class={`whitespace-nowrap ${packClass("IdleGenerators", "cycle")}`}>
-                          {g().cycleText ? g().cycleText : `${formatNumber(pct(), { decimals: 0 })}%`}
-                        </Text>
-                      </Show>
-                      <Show when={!g().locked && g().boost}>
-                        <Badge tone="gold" variant="soft">
-                          {g().boost}
-                        </Badge>
-                      </Show>
-                      <Show when={!g().locked && g().auto}>
-                        <Badge tone="success" variant="soft">
-                          {t("idle.generators.auto")}
-                        </Badge>
-                      </Show>
-                      <Show when={g().locked}>
-                        <Badge tone="neutral" variant="soft" class="gap-1 max-w-full">
-                          <Text class="whitespace-nowrap">{t("idle.generators.locked")}</Text>
-                          <Text class="whitespace-nowrap text-ellipsis overflow-hidden">{g().rate}</Text>
-                        </Badge>
-                      </Show>
-                    </View>
-                  </View>
-                  <Show when={hasBuy()}>
-                    <Button
-                      variant={canBuy() ? "primary" : "neutral"}
-                      size="sm"
-                      class="@Layout.content min-w-xxl py-1 px-2 disabled:opacity-100 disabled:bg-none disabled:bg-surface-raised disabled:text-fg-muted"
-                      disabled={!canBuy()}
-                      label={g().cost ? t("idle.generators.buyFor", { name: g().name, cost: g().cost }) : t("idle.generators.buyNamed", { name: g().name })}
-                      onPress={(e) => (props.onBuy ?? props.onChoose)?.(e, g().id)}
-                    >
-                      <View class="items-center gap-0">
-                        <Show when={g().buyCount}>
-                          <Text class={`text-2xs font-bold leading-flat whitespace-nowrap ${packClass("IdlePurchases", "count")}`}>
-                            {g().buyCount}
-                          </Text>
-                        </Show>
-                        <Show when={g().cost} fallback={<Text class="whitespace-nowrap">{t("idle.generators.buy")}</Text>}>
-                          <View class="flex-row items-center gap-0.5">
-                            <Show when={g().costIcon}>
-                              <Icon class="size-icon-xs" name={g().costIcon!} />
-                            </Show>
-                            <Text class={`whitespace-nowrap ${packClass("IdlePurchases", "cost-value")}`}>
-                              {g().cost}
-                            </Text>
-                          </View>
+                    <View class="flex-col items-center @max-reflow/generators-body:items-start @Layout.fill w-full gap-1.5">
+                      <View class="flex-row items-baseline justify-center @max-reflow/generators-body:justify-start gap-1.5 max-w-full">
+                        <Text class={`@Layout.text whitespace-nowrap overflow-hidden text-ellipsis ${packClass("IdleGenerators", "name")}`}>{g().name}</Text>
+                        <Show when={!g().locked && g().owned > 0}>
+                          <Text class={`@Layout.content whitespace-nowrap ${packClass("IdleGenerators", "owned")}`}>{t("idle.generators.owned", { owned: formatCompact(g().owned) })}</Text>
                         </Show>
                       </View>
-                    </Button>
-                  </Show>
-                </View>
-              </View>
-              );
-            }}
-          </For>
+                      <Text class={`max-w-full text-center @max-reflow/generators-body:text-start whitespace-nowrap overflow-hidden text-ellipsis ${packClass("IdleGenerators", "rate")}`}>{g().rate}</Text>
+                      <Show when={!g().locked && g().cycle >= 0}>
+                        <View class="flex-row items-center w-full gap-2">
+                          <View class={`relative @Layout.fill h-meter-lg overflow-hidden ${packClass("IdleGenerators", "track")}`} role="progressbar" label={t("idle.generators.cycle")} valueMin={0} valueMax={100} valueNow={pct() * 100}>
+                            <View class={`absolute inset-y-0 start-0 ${packClass("IdleGenerators", "fill")}`} style={{ width: `${pct() * 100}%` }} />
+                          </View>
+                          <Text class={`@Layout.content whitespace-nowrap ${packClass("IdleGenerators", "cycle")}`}>
+                            {g().cycleText ? g().cycleText : `${formatNumber(pct() * 100, { decimals: 0 })}%`}
+                          </Text>
+                        </View>
+                      </Show>
+                      <Show when={!g().locked && (g().boost || g().auto)}>
+                        <View class="flex-row flex-wrap items-center justify-center gap-1.5">
+                          <Show when={g().boost}>
+                            <Text class={`whitespace-nowrap ${packClass("IdleGenerators", "boost")}`}>{g().boost}</Text>
+                          </Show>
+                          <Show when={g().auto}>
+                            <Text class={`whitespace-nowrap ${packClass("IdleGenerators", "auto")}`}>{t("idle.generators.auto")}</Text>
+                          </Show>
+                        </View>
+                      </Show>
+                      <Show when={!g().locked && (g().next ?? -1) >= 0}>
+                        <View class="flex-col w-full gap-0.5">
+                          <View class={`relative w-full h-meter overflow-hidden ${packClass("IdleGenerators", "next-track")}`} role="progressbar" label={g().nextText || t("idle.generators.next")} valueMin={0} valueMax={100} valueNow={next() * 100}>
+                            <View class={`absolute inset-y-0 start-0 ${packClass("IdleGenerators", "next-fill")}`} style={{ width: `${next() * 100}%` }} />
+                          </View>
+                          <Show when={g().nextText}>
+                            <Text class={`max-w-full whitespace-nowrap overflow-hidden text-ellipsis ${packClass("IdleGenerators", "next")}`}>{g().nextText}</Text>
+                          </Show>
+                        </View>
+                      </Show>
+                      <Show when={hasBuy()}>
+                        <Button
+                          variant={canBuy() ? "primary" : "neutral"}
+                          class="w-full min-h-control-lg flex-row items-center justify-center gap-2 px-2 mt-1"
+                          disabled={!canBuy()}
+                          label={g().cost ? t("idle.generators.buyFor", { name: g().name, cost: g().cost }) : t("idle.generators.buyNamed", { name: g().name })}
+                          onPress={(e) => (props.onBuy ?? props.onChoose)?.(e, g().id)}
+                          data-short={!canBuy()}
+                        >
+                          <Show when={g().buyCount} fallback={<Text class={`whitespace-nowrap ${packClass("IdleGenerators", "buy")}`}>{t("idle.generators.buy")}</Text>}>
+                            <Text class={`whitespace-nowrap ${packClass("IdleGenerators", "buy")}`}>{g().buyCount}</Text>
+                          </Show>
+                          <Show when={g().cost}>
+                            <View class="flex-row items-center gap-1">
+                              <Show when={g().costIcon}>
+                                <Icon class="size-icon-lg" name={g().costIcon!} />
+                              </Show>
+                              <Text class={`whitespace-nowrap ${packClass("IdleGenerators", "cost", canBuy() ? "affordable" : "short")}`}>{g().cost}</Text>
+                            </View>
+                          </Show>
+                        </Button>
+                      </Show>
+                    </View>
+                  </View>
+                );
+              }}
+            </For>
+          </View>
         </Scroll>
       </Show>
     </View>
@@ -207,9 +191,14 @@ export function IdleGenerators(props: IdleGeneratorsProps) {
 }
 
 export const fixtures: Record<string, Partial<IdleGeneratorsProps>> = {
-  default: {"title":"","amounts":[{"id":"1","label":""},{"id":"10","label":""},{"id":"max","label":""}],"amount":"10","generators":[{"id":"farm","icon":"wheat","name":"Farm","owned":25,"rate":"+48/s","cycle":0.62,"cycleText":"0.4s","level":3,"boost":"","auto":true,"locked":false,"cost":"2.4K","costIcon":"coin","affordable":true,"buyCount":"×10"},{"id":"mine","icon":"gem","name":"Gem Mine","owned":4,"rate":"+1.2K/s","cycle":0.18,"cycleText":"8.2s","level":1,"boost":"×2","auto":false,"locked":false,"cost":"18.5K","costIcon":"coin","affordable":false,"buyCount":"×10"},{"id":"forge","icon":"fire","name":"Forge","owned":0,"rate":"10K gold","cycle":-1,"cycleText":"","level":0,"boost":"","auto":false,"locked":true}],"selected":"mine"},
+  default: {"title":"","amounts":[{"id":"1","label":""},{"id":"10","label":""},{"id":"100","label":""},{"id":"max","label":""}],"amount":"10","selected":"mine","generators":[
+    {"id":"farm","icon":"wheat","name":"Farm","owned":25,"rate":"+48/s","cycle":0.62,"cycleText":"0.4s","level":3,"boost":"","auto":true,"locked":false,"cost":"2.4K","costIcon":"coin","affordable":true,"buyCount":"×10","next":0.5,"nextText":"25 / 50 → ×2 speed"},
+    {"id":"mine","icon":"gem","name":"Gem Mine","owned":4,"rate":"+1.2K/s","cycle":0.18,"cycleText":"8.2s","level":1,"boost":"×2","auto":false,"locked":false,"cost":"18.5K","costIcon":"coin","affordable":false,"buyCount":"×10","next":0.16,"nextText":"4 / 25 → ×2 yield"},
+    {"id":"forge","icon":"fire","name":"Forge","owned":12,"rate":"+30K/s","cycle":0.9,"cycleText":"0.1s","level":2,"boost":"×3","auto":true,"locked":false,"cost":"210K","costIcon":"coin","affordable":true,"buyCount":"×10","next":0.48,"nextText":"12 / 25 → ×3 yield"},
+    {"id":"dynamo","icon":"bolt","name":"Dynamo","owned":1,"rate":"+400K/s","cycle":0.33,"cycleText":"20s","level":1,"boost":"","auto":false,"locked":false,"cost":"4.2M","costIcon":"coin","affordable":false,"buyCount":"×10"},
+    {"id":"tower","icon":"crown","name":"Mage Tower","owned":0,"rate":"Reach 1B gold","cycle":-1,"cycleText":"","level":0,"boost":"","auto":false,"locked":true},
+    {"id":"star","icon":"star","name":"Star Engine","owned":0,"rate":"Reach 1T gold","cycle":-1,"cycleText":"","level":0,"boost":"","auto":false,"locked":true}]},
   empty: {"title":"","generators":[],"selected":""},
-  disabled: {"title":"","generators":[{"id":"forge","icon":"fire","name":"Forge","owned":0,"rate":"Reach 1M gold","cycle":-1,"cycleText":"","level":0,"boost":"","auto":false,"locked":true},{"id":"tower","icon":"crown","name":"Mage Tower","owned":0,"rate":"Reach 1B gold","cycle":-1,"cycleText":"","level":0,"boost":"","auto":false,"locked":true}],"selected":""},
-  selected: {"title":"","generators":[{"id":"farm","icon":"wheat","name":"Farm","owned":25,"rate":"+48/s","cycle":1,"cycleText":"","level":3,"boost":"","auto":false,"locked":false},{"id":"mine","icon":"gem","name":"Gem Mine","owned":4,"rate":"+1.2K/s","cycle":0,"cycleText":"","level":1,"boost":"","auto":false,"locked":false}],"selected":"farm"},
-  overflow: {"title":"Generators of the Sprawling Clockwork Empire","amounts":[{"id":"1","label":""},{"id":"10","label":""},{"id":"max","label":""}],"amount":"max","generators":[{"id":"g1","icon":"leaf","name":"Overgrown Terraced Hydroponic Garden Complex","owned":1250000000000000,"rate":"+4.56 quintillion per second","cycle":0.5,"cycleText":"1h 22m 10s","level":999,"boost":"×1,024","auto":true,"locked":false,"cost":"8.9Q","costIcon":"coin","affordable":true,"buyCount":"×42"},{"id":"g2","icon":"gem","name":"Mine","owned":12,"rate":"+1.2K/s","cycle":0.1,"cycleText":"3s","level":2,"boost":"","auto":false,"locked":false},{"id":"g3","icon":"fire","name":"Forge","owned":3,"rate":"+30K/s","cycle":0.9,"cycleText":"0.1s","level":1,"boost":"×3","auto":true,"locked":false},{"id":"g4","icon":"bolt","name":"Dynamo","owned":1,"rate":"+400K/s","cycle":0.33,"cycleText":"20s","level":1,"boost":"","auto":false,"locked":false},{"id":"g5","icon":"crown","name":"Mage Tower","owned":0,"rate":"+9M/s","cycle":-1,"cycleText":"","level":0,"boost":"","auto":false,"locked":true},{"id":"g6","icon":"star","name":"Star Engine","owned":0,"rate":"+1B/s","cycle":-1,"cycleText":"","level":0,"boost":"","auto":false,"locked":true},{"id":"g7","icon":"skull","name":"Necropolis","owned":0,"rate":"+80B/s","cycle":-1,"cycleText":"","level":0,"boost":"","auto":false,"locked":true}],"selected":"g1"},
+  locked: {"title":"","generators":[{"id":"forge","icon":"fire","name":"Forge","owned":0,"rate":"Reach 1M gold","cycle":-1,"cycleText":"","level":0,"boost":"","auto":false,"locked":true},{"id":"tower","icon":"crown","name":"Mage Tower","owned":0,"rate":"Reach 1B gold","cycle":-1,"cycleText":"","level":0,"boost":"","auto":false,"locked":true}],"selected":""},
+  live: {"title":"","generators":[{"id":"farm","icon":"wheat","name":"Farm","owned":25,"rate":"+48/s","cycle":1,"cycleText":"","level":3,"boost":"","auto":false,"locked":false},{"id":"mine","icon":"gem","name":"Gem Mine","owned":4,"rate":"+1.2K/s","cycle":0,"cycleText":"","level":1,"boost":"","auto":false,"locked":false}],"selected":"farm"},
 };

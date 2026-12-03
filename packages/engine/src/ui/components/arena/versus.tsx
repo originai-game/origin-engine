@@ -1,6 +1,5 @@
 import { For, Icon, Image, Show, Text, View, packClass, t } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
-import { Badge } from "../../controls/badge";
 import "./arena.en.strings.ts";
 
 export interface VersusFighter {
@@ -38,23 +37,19 @@ export interface ArenaVersusProps {
 
 /**
  * The match reveal: the two sides facing each other across a VS seal, each
- * fighter a card with portrait (or icon), name, champion and rank as the
- * game words it; the local player is marked You. A side the game has not
- * filled reads Waiting for opponents. A new reveal id (at) replays the
- * entrance, which reduced motion skips. Read only. Approximations: the
- * seal's hexagon is rounded and its face a flat gold gradient, the reveal
- * and seal entrances are dropped (the replay with the reveal's id with
- * them), the local row's layered wash is a flat tint, the team inks are
- * the default blue and red (the game's seed-team colours have no class
- * surface), the headings' and fighter names' size clamps to their side,
- * the condensed stretch and the fit-down of a too-long team name are
- * dropped, and a phone stacks the sides with the seal between them.
+ * fighter a card with a large portrait (or icon) in its team's rim, name,
+ * champion and rank as the game words it; the local player's card is lit
+ * and tagged You. A side the game has not filled reads Waiting for
+ * opponents. A new reveal id (at) replays it: the cards enter one after
+ * another, the team names nudge in and the seal stamps down with a sound;
+ * reduced motion keeps only the fades. A phone stacks the sides with the
+ * seal between them. Read only.
  */
-const PORTRAIT = `@Layout.content size-portrait p-0.75 group-data-compact/versus:size-control ${packClass("Avatar", "frame")}`;
+const PORTRAIT = "@Layout.content size-art p-1 group-data-compact/versus:size-xl";
 const NAME = `@Layout.text text-start ${packClass("ArenaVersus", "name")}`;
 const CAPTION = `@Layout.text text-start ${packClass("ArenaVersus", "caption")}`;
 
-function Side(props: { name?: string | undefined; team: "a" | "b"; fighters?: ReadonlyArray<VersusFighter> }) {
+function Side(props: { name?: string | undefined; team: "a" | "b"; fighters?: ReadonlyArray<VersusFighter>; at: number }) {
   const heading = () => (props.name ?? "") != "" ? props.name : props.team == "a" ? t("arena.team.a") : t("arena.team.b");
   const fighters = () => props.fighters ?? [];
   const ink = () => props.team == "a" ? packClass("ArenaVersus", "ink", "a") : packClass("ArenaVersus", "ink", "b");
@@ -64,22 +59,22 @@ function Side(props: { name?: string | undefined; team: "a" | "b"; fighters?: Re
     : `flex-row-reverse ${packClass("ArenaVersus", "row", "b")}`;
   return (
     <View class="@Layout.fill flex-col gap-y-2 @max-reflow/versus-body:@Layout.content" role="group" label={heading()}>
-      <Text class={`px-3 pt-1 pb-2 max-w-full ${props.team == "b" ? "text-end " : "text-start "}${ink()} ${glow()} ${packClass("ArenaVersus", "team")} whitespace-normal`}>{heading()}</Text>
+      <Text role="heading" level={3} class={`px-3 pt-1 pb-2 max-w-full ${props.team == "b" ? "text-end " : "text-start "}${ink()} ${glow()} ${packClass("ArenaVersus", "team")} whitespace-normal`} cue="nudge" cueKey={props.at}>{heading()}</Text>
       <Show when={fighters().length} fallback={
         <Text class={`p-4 text-center ${packClass("ArenaVersus", "waiting")}`} role="status">{t("arena.versus.waiting")}</Text>
       }>
-        <View class="flex-col gap-y-1.5" role="list" label={heading()}>
+        <View class={`flex-col gap-y-2 ${packClass("List", "cascade")}`} role="list" label={heading()}>
           <For each={fighters()} key={(f) => f.id}>
             {(f) => (
               <View
-                class={`group/fighter flex-row items-center justify-start gap-x-3 py-1.5 px-3 ${row()} ${f().local ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} @max-reflow/versus-body:gap-x-2 @max-reflow/versus-body:py-1 @max-reflow/versus-body:px-2`}
+                class={`group/fighter flex-row items-center justify-start gap-x-4 py-2 px-3 ${row()} ${packClass("ArenaVersus", "card")} ${f().local ? packClass("ArenaVersus", "card", "local") : ""} ${packClass("List", "item")} @max-reflow/versus-body:gap-x-2 @max-reflow/versus-body:py-1 @max-reflow/versus-body:px-2`}
                 role="listitem"
                 data-local={f().local === true}
               >
-                <View class={PORTRAIT}>
+                <View class={`${PORTRAIT} ${packClass("ArenaVersus", "portrait", props.team)}`}>
                   <View class={`size-full ${packClass("ArenaVersus", "portrait-ground")} flex-row items-center justify-center overflow-hidden`}>
                     <Show when={(f().portrait ?? 0) != 0} fallback={
-                      <Icon class={`size-icon-xl ${packClass("ArenaVersus", "portrait-icon")}`} name={f().icon ?? ""} />
+                      <Icon class={`size-icon-display group-data-compact/versus:size-icon-xl ${packClass("ArenaVersus", "portrait-icon")}`} name={f().icon ?? ""} />
                     }>
                       <Image class="size-full object-cover" src={f().portrait ?? 0} />
                     </Show>
@@ -94,7 +89,7 @@ function Side(props: { name?: string | undefined; team: "a" | "b"; fighters?: Re
                     <Text class={`@Layout.text text-start ${packClass("ArenaVersus", "rank")} ${props.team == "b" ? "text-end" : ""} ${packClass("ArenaVersus", "rank-local")}`}>{f().rank}</Text>
                   </Show>
                   <Show when={f().local}>
-                    <Badge tone="accent" variant="soft" class={props.team == "b" ? "self-end" : "self-start"}>{t("arena.you")}</Badge>
+                    <Text class={`${props.team == "b" ? "self-end" : "self-start"} ${packClass("ArenaVersus", "you")}`}>{t("arena.you")}</Text>
                   </Show>
                 </View>
               </View>
@@ -115,8 +110,8 @@ export function ArenaVersus(props: ArenaVersusProps) {
   return (
     <View class={`@container/versus-body @Layout.pane max-w-full group/versus w-full max-h-full flex-row items-stretch ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={t("arena.versus.name")} data-compact={props.compact === true}>
       <View class="w-full @Layout.text flex-row items-stretch gap-x-4 @max-reflow/versus-body:flex-col @max-reflow/versus-body:items-stretch @max-reflow/versus-body:gap-x-0 @max-reflow/versus-body:gap-y-2">
-        <Side name={props.nameA || undefined} team="a" fighters={props.sideA ?? []} />
-        <View class={`@Layout.content self-center w-auto min-w-xxl p-0.75 ${packClass("ArenaVersus", "badge")} @max-reflow/versus-body:min-w-xl @max-reflow/versus-body:self-center`} aria-hidden="true">
+        <Side name={props.nameA || undefined} team="a" fighters={props.sideA ?? []} at={props.at ?? 0} />
+        <View class={`@Layout.content self-center w-auto min-w-xxl p-0.75 ${packClass("ArenaVersus", "badge")} @max-reflow/versus-body:min-w-xl @max-reflow/versus-body:self-center`} aria-hidden="true" cue="stamp" cueKey={props.at ?? 0} sound="open">
           <View class={`relative w-full min-h-xxl px-4 py-2 ${packClass("ArenaVersus", "badge-face")} flex-row items-center justify-center @max-reflow/versus-body:min-h-xl @max-reflow/versus-body:px-3`}>
             <View class={`absolute inset-0 ${packClass("ArenaVersus", "badge-clip")} overflow-hidden pointer-events-none`}>
               <View class={`absolute -inset-x-lg -top-panel bottom-0 ${packClass("ArenaVersus", "badge-glow")}`} />
@@ -124,7 +119,7 @@ export function ArenaVersus(props: ArenaVersusProps) {
             <Text class={`px-1 ${packClass("ArenaVersus", "vs")} whitespace-nowrap`}>{t("arena.versus.vs")}</Text>
           </View>
         </View>
-        <Side name={props.nameB || undefined} team="b" fighters={props.sideB ?? []} />
+        <Side name={props.nameB || undefined} team="b" fighters={props.sideB ?? []} at={props.at ?? 0} />
       </View>
     </View>
   );

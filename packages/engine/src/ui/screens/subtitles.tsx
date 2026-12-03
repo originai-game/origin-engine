@@ -78,20 +78,20 @@ interface Entry {
 
 function renderEntries(entries: () => Entry[]) {
   return (
-    <View class={`items-center gap-sm max-w-pane-lg rounded-panel ${packClass("Plate", "frame")}`}>
+    <View class={`items-center gap-sm max-w-pane-xl px-xl py-sm rounded-panel ${packClass("Plate", "frame")}`}>
       <For each={entries()} key={(l) => l.id}>
         {(l) => (
           <View class="group/line items-center gap-0.5" data-past={l().past}>
             <Show when={l().speaker}>
-              <Text class="text-sm font-bold uppercase tracking-wide text-gold text-shadow-lift text-shadow-bg">{l().speaker}</Text>
+              <Text class="font-display text-xl font-bold text-gold text-shadow-lift text-shadow-bg group-data-past/line:text-base">{l().speaker}</Text>
             </Show>
             <Show
               when={l().runs.length > 1 || l().runs[0]?.bold || l().runs[0]?.italic || Boolean(l().runs[0]?.color)}
               fallback={
-                <Text class="text-2xl font-semibold leading-snug text-center text-fg text-shadow-soft text-shadow-bg group-data-past/line:text-sm @max-md/subtitles:text-xl">{l().text}</Text>
+                <Text class="text-3xl font-semibold leading-snug text-center text-fg text-shadow-soft text-shadow-bg group-data-past/line:text-lg group-data-past/line:text-fg-muted @max-md/subtitles:text-xl">{l().text}</Text>
               }
             >
-              <Text class="text-2xl font-semibold leading-snug text-center text-fg text-shadow-soft text-shadow-bg group-data-past/line:text-sm @max-md/subtitles:text-xl">
+              <Text class="text-3xl font-semibold leading-snug text-center text-fg text-shadow-soft text-shadow-bg group-data-past/line:text-lg group-data-past/line:text-fg-muted @max-md/subtitles:text-xl">
                 <For each={l().runs} key={(r) => r.key}>
                   {(r) => (
                     <Text
@@ -177,6 +177,6 @@ export function Subtitles(props: SubtitlesProps) {
 }
 
 export const fixtures: Record<string, Partial<SubtitlesProps>> = {
-  default: { lines: [{ id: "1", speaker: "Keeper", text: "The lamps went dark three nights ago." }], captions: [] },
+  default: { lines: [{ id: "0", speaker: "Aren", text: "Who tends the light now?" }, { id: "1", speaker: "Keeper", text: "The lamps went dark three nights ago. Nobody has climbed the stair since." }], captions: [] },
   captions: { lines: [], captions: [{ id: "7:0:2", speaker: "林然", text: "你在等谁？" }, { id: "7:0:3", text: "Who are you waiting for?" }] },
 };

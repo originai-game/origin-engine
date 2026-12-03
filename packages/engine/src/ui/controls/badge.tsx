@@ -88,6 +88,7 @@ export function Badge(props: BadgeProps) {
 export const ground = "panel";
 
 export const fixtures: Record<string, Partial<BadgeProps>> = {
+  legendary: { tone: "legendary", children: () => <Text>Legendary</Text> },
   words: { children: () => <Text>New</Text> },
   accent: { tone: "accent", children: () => <Text>Beta</Text> },
   soft: { tone: "success", variant: "soft", children: () => <Text>Online</Text> },
@@ -95,7 +96,6 @@ export const fixtures: Record<string, Partial<BadgeProps>> = {
   gold: { tone: "gold", children: () => <Text>BEST</Text> },
   silver: { tone: "silver", children: () => <Text>#2</Text> },
   bronze: { tone: "bronze", children: () => <Text>#3</Text> },
-  legendary: { tone: "legendary", children: () => <Text>Legendary</Text> },
   count: { tone: "danger", count: 3, label: "3 unread" },
   capped: { tone: "danger", count: 240 },
   dot: { tone: "accent", dot: true, label: "New" },

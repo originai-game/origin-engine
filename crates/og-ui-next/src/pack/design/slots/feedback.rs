@@ -167,28 +167,28 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Toast.stack",
-        "the column toasts stack in",
-        "absolute inset-0 @Layout.pane flex-col p-safe-gutter pointer-events-none",
+        "the column game notifications stack in, at the top trailing corner",
+        "absolute inset-0 @Layout.pane flex-col items-end p-safe-gutter pointer-events-none",
     ),
     (
         "Hint.bar",
-        "the footer of input hints a full-screen built-in shows (A Select · B Back): frosted glass capsule pill",
-        "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 rounded-capsule bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim shadow-plate inset-ring-hairline inset-ring-border text-sm font-semibold text-fg",
+        "the footer of input hints a full-screen built-in shows (A Select · B Back): a bevelled plate with display words",
+        "flex-row flex-wrap items-center gap-x-6 gap-y-1 w-fit max-w-full px-5 py-2 corner-cut rounded-field bg-linear-to-b from-plate-hi to-plate-lo surface-bevel shadow-plate inset-ring-regular inset-ring-border font-display text-lg font-semibold text-fg",
     ),
     (
         "HintBar.frame",
-        "the themed input hint bar container (matches Hint.bar across every theme)",
-        "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 rounded-capsule bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim shadow-plate inset-ring-hairline inset-ring-border text-sm font-semibold text-fg",
+        "the input hint bar's plate (matches Hint.bar across every theme)",
+        "flex-row flex-wrap items-center gap-x-6 gap-y-1 w-fit max-w-full px-5 py-2 corner-cut rounded-field bg-linear-to-b from-plate-hi to-plate-lo surface-bevel shadow-plate inset-ring-regular inset-ring-border font-display text-lg font-semibold text-fg",
     ),
     (
         "Hint.item",
-        "one input hint in the footer: the binding's glyph and its words",
-        "flex-row items-center gap-x-2",
+        "one input hint in the footer: the binding's keycap and its words",
+        "flex-row items-center gap-x-2.5",
     ),
     (
         "HintBar.action",
-        "a hint a mouse or a finger can press (Apply, Delete): over Hint.item, the same words at rest, lit while hovered or pressed",
-        "-mx-2 -my-1 px-2 py-1 rounded-control transition duration-instant hover:bg-hover active:bg-pressed active:scale-press",
+        "a hint a mouse or a finger can press (Apply, Delete): over Hint.item, the same words at rest, a lit plate while hovered or pressed",
+        "-mx-2 -my-1 px-2 py-1 corner-cut rounded-control transition duration-instant hover:bg-hover hover:text-accent-ink active:bg-pressed active:scale-press",
     ),
     (
         "Celebrate.heading",
@@ -251,11 +251,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "nine-celebrate-crest",
     ),
     (
-        "Results.grade",
-        "The canonical results grade badge; shared by full-screen and embedded results",
-        "min-w-art min-h-art px-sm rounded-card bg-plate-hi text-gold",
-    ),
-    (
         "Results.metric",
         "One result metric, including score, race-player summary and combo; the pack owns its padding",
         "min-h-row rounded-card bg-plate-hi text-fg p-md",
@@ -297,8 +292,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Notification.frame.toast",
-        "Notification.frame.toast",
-        "@Plate.frame.flush max-w-96 min-h-control px-4 py-2 pointer-events-auto starting:-translate-y-4",
+        "a game notification banner (ToastStack): a bevelled plate led by its medallion that slides in from the trailing edge and slides back out",
+        "@Plate.frame.flush w-pane-sm max-w-full min-h-control-lg ps-2 pe-3 py-2 gap-4 corner-cut pointer-events-auto surface-bevel starting:translate-x-12 starting:translate-y-0 rtl:starting:-translate-x-12 data-leaving:translate-x-12 rtl:data-leaving:-translate-x-12 data-leaving:opacity-0",
     ),
     (
         "Notification.frame.notice",
@@ -326,6 +321,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "inset-ring-border",
     ),
     (
+        "Notification.border.neutral",
+        "a neutral notification's rim",
+        "inset-ring-border",
+    ),
+    (
         "Notification.border.success",
         "Notification.border.success",
         "inset-ring-success",
@@ -334,6 +334,21 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Notification.border.danger",
         "Notification.border.danger",
         "inset-ring-danger",
+    ),
+    (
+        "Notification.border.warn",
+        "a notification's rim in the warning's colour",
+        "inset-ring-warn",
+    ),
+    (
+        "Notification.border.info",
+        "a notification's rim in the info colour",
+        "inset-ring-info",
+    ),
+    (
+        "Notification.border.legendary",
+        "a reward notification's rim: gold, with its glow",
+        "inset-ring-legendary shadow-glow-md shadow-legendary/45",
     ),
     ("Notification.ink", "Notification.ink", "text-info"),
     (
@@ -382,6 +397,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "absolute start-0 inset-y-0 w-1 bg-info",
     ),
     (
+        "Notification.rail.info",
+        "an info notification's rail",
+        "bg-info",
+    ),
+    (
         "Notification.rail.success",
         "Notification.rail.success",
         "bg-success",
@@ -398,7 +418,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Notification.socket",
-        "Notification.socket",
+        "the medallion a notification's icon stands in",
         "@Layout.content flex-row items-center justify-center",
     ),
     (
@@ -412,6 +432,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "size-10 rounded-control bg-raised-lo",
     ),
     (
+        "Notification.socket.toast",
+        "a game notification's medallion: a bevelled octagon plate ringed in the tone's ink",
+        "size-14 shrink-0 clip-octagon bg-radial from-plate-hi to-well surface-bevel inset-ring-thick inset-ring-current shadow-raise animate-pop",
+    ),
+    (
         "Notification.mark",
         "Notification.mark",
         "size-icon-sm @Layout.content",
@@ -420,6 +445,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Notification.mark.banner",
         "Notification.mark.banner",
         "size-icon-lg",
+    ),
+    (
+        "Notification.mark.toast",
+        "the icon in a game notification's medallion",
+        "size-icon-xl",
     ),
     (
         "Notification.image",
@@ -438,13 +468,13 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Notification.kicker",
-        "Notification.kicker",
-        "@Layout.text text-xs font-semibold uppercase tracking-label truncate",
+        "the short display word over a notification's title (ACHIEVEMENT, FRIEND)",
+        "@Layout.text font-display text-sm font-bold uppercase tracking-md truncate",
     ),
     (
         "Notification.title",
-        "Notification.title",
-        "@Layout.text font-semibold truncate",
+        "a notification's title",
+        "@Layout.text text-base font-semibold truncate",
     ),
     (
         "Notification.title.notice",
@@ -455,6 +485,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Notification.title.compact",
         "Notification.title.compact",
         "whitespace-normal",
+    ),
+    (
+        "Notification.title.toast",
+        "a game notification's title: display words in the foreground ink",
+        "font-display text-xl font-bold leading-tight text-fg whitespace-normal",
     ),
     (
         "Notification.title.announcement",

@@ -22,7 +22,7 @@ export function RpgLootFeed(props: RpgLootFeedProps) {
     <View class={`group/dock-rpg-loot-feed @container/loot-feed @Layout.content flex-col items-start gap-y-1.25 max-w-full ${packClass("RpgLootFeed", "frame")} ${props.class ?? ""}`} role="log" label={t("rpg.lootfeed.name")} data-compact={dock?.().compact}>
       <For each={props.items ?? []} key={(p) => p.id}>
         {(p, i) => (
-        <View class={`max-w-full @Layout.content @max-reflow/loot-feed:data-later:hidden group-data-compact/dock-rpg-loot-feed:data-later:hidden ${packClass("RpgLootFeed", "item")}`} data-later={i() >= 1}>
+        <View class={`max-w-full @Layout.content group-data-compact/dock-rpg-loot-feed:data-later:hidden ${packClass("RpgLootFeed", "item")}`} data-later={i() >= 1}>
           <HudLootEntry name={p().name} icon={p().icon} glyph={p().glyph} rarity={p().rarity} label={p().label} quantity={p().quantity} currency={p().currency} fading={p().fading} />
         </View>
         )}

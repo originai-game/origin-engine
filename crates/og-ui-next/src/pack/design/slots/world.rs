@@ -4,32 +4,42 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Compass.heading",
         "the heading's tag in degrees over a compass strip",
-        "text-xs leading-snug font-bold tabular-nums text-hud-accent-fg bg-hud-accent rounded-control text-shadow-none shadow-glow-sm shadow-hud-accent",
+        "font-display text-lg leading-none font-black tabular-nums text-hud-accent-fg bg-hud-accent rounded-control text-shadow-none shadow-glow-sm shadow-hud-accent",
+    ),
+    (
+        "Compass.ground",
+        "a compass strip's band: smoke fading out to nothing at both ends, lit edges above and below",
+        "bg-linear-to-r from-transparent via-plate-lo/85 to-transparent border-y border-gradient-[linear-gradient(90deg,transparent,var(--color-rim-strong),transparent)]",
     ),
     (
         "Compass.horizon",
-        "the line along a compass strip",
-        "bg-linear-to-r from-transparent via-rim to-transparent",
+        "the line along a compass strip under its ticks",
+        "bg-linear-to-r from-transparent via-fg/50 to-transparent",
     ),
     (
         "Compass.cardinal",
-        "a cardinal letter on a compass strip (N, E, S, W)",
-        "font-display text-xl leading-none font-bold text-fg",
+        "a cardinal letter on a compass strip (N, E, S, W): big, outlined over the scene",
+        "font-display text-3xl leading-none font-black text-fg text-stroke-2 text-stroke-bg",
+    ),
+    (
+        "Compass.cardinal.north",
+        "north's letter, in the HUD's accent",
+        "text-hud-accent-ink",
     ),
     (
         "Compass.intercardinal",
         "an intercardinal letter on a compass strip (NE, SE, SW, NW)",
-        "text-base leading-tight font-semibold text-fg-muted",
+        "font-display text-lg leading-none font-bold text-fg-muted text-stroke-2 text-stroke-bg",
     ),
     (
         "Compass.tick",
         "a compass strip's small tick, each 15 degrees",
-        "bg-fg-subtle",
+        "bg-fg/60",
     ),
     (
         "Compass.tick-major",
         "a compass strip's tall tick, each 45 degrees",
-        "bg-fg-muted",
+        "bg-fg shadow-glow-sm shadow-shade-deep",
     ),
     (
         "Compass.needle",
@@ -44,7 +54,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Compass.pip",
         "a compass point of interest drawn without an icon",
-        "rotate-45 ring-regular ring-entry-hi bg-fg",
+        "rotate-45 ring-regular ring-shade-deep bg-fg shadow-glow-sm",
     ),
     ("Compass.pip.objective", "an objective's pip", "bg-gold"),
     ("Compass.pip.ping", "a ping's pip", "bg-hud-accent"),
@@ -53,8 +63,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ("Compass.pip.loot", "loot's pip", "bg-epic"),
     (
         "Compass.icon",
-        "a compass point of interest's icon",
-        "text-fg",
+        "a compass point of interest's icon, outlined over the band",
+        "text-fg text-shadow-tag",
     ),
     ("Compass.icon.objective", "an objective's icon", "text-gold"),
     ("Compass.icon.ping", "a ping's icon", "text-hud-accent"),
@@ -74,7 +84,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Compass.distance",
         "a compass point's distance tag",
-        "bg-stage/85 rounded-capsule text-stage-fg text-2xs leading-tight font-bold tabular-nums shadow-plate",
+        "bg-shade-deep/80 rounded-capsule text-fg text-sm leading-tight font-bold tabular-nums shadow-plate",
     ),
     (
         "InteractionPrompt.root",
@@ -83,18 +93,18 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "LootLabel.chip",
-        "a loot label's chip: its type, the tier's ink and how it lifts when aimed at",
-        "text-caption leading-tight font-semibold animate-pop hover:scale-lift hover:bg-tile group-data-uncommon:text-uncommon group-data-rare:text-rare group-data-epic:text-epic group-data-legendary:font-bold group-data-legendary:text-gold group-data-legendary:bg-tile group-data-mythic:font-bold group-data-mythic:text-mythic group-data-mythic:bg-tile data-hovered:scale-lift data-hovered:bg-tile",
+        "a loot label's chip: big readable type, the tier's ink and how it lifts when aimed at",
+        "text-base leading-tight font-bold text-shadow-tag animate-pop hover:scale-lift hover:bg-tile group-data-uncommon:text-uncommon group-data-rare:text-rare group-data-epic:text-epic group-data-epic:shadow-glow-sm group-data-epic:shadow-xp group-data-legendary:text-gold group-data-legendary:bg-tile group-data-legendary:shadow-glow group-data-legendary:shadow-gold group-data-mythic:text-mythic group-data-mythic:bg-tile group-data-mythic:shadow-glow group-data-mythic:shadow-mythic data-hovered:scale-lift data-hovered:bg-tile",
     ),
     (
         "LootLabel.strip",
-        "the tier's strip on a loot chip's leading edge",
-        "bg-fg-subtle group-data-uncommon:bg-uncommon group-data-rare:bg-rare group-data-epic:bg-epic group-data-legendary:bg-gold group-data-mythic:bg-mythic",
+        "the tier's bar down a loot chip's leading edge",
+        "bg-fg-subtle group-data-uncommon:bg-uncommon group-data-rare:bg-rare group-data-epic:bg-epic group-data-legendary:bg-gold group-data-mythic:bg-mythic shadow-glow-sm shadow-current",
     ),
     (
         "LootLabel.key",
         "the pick-up key on an aimed-at loot chip",
-        "text-base leading-none text-fg",
+        "text-xl leading-none text-fg",
     ),
     (
         "LootLabel.count",
@@ -108,8 +118,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "LootLabel.name",
-        "an item's name on its loot chip, in its tier's ink",
-        "group-data-uncommon:text-uncommon group-data-rare:text-rare group-data-epic:text-epic group-data-legendary:text-gold group-data-mythic:text-mythic",
+        "an item's name on its loot chip: large, in its tier's ink, in its own case",
+        "text-xl font-bold normal-case tracking-normal group-data-uncommon:text-uncommon group-data-rare:text-rare group-data-epic:text-epic group-data-legendary:text-gold group-data-mythic:text-mythic",
     ),
     (
         "LootLabel.shimmer",
@@ -237,22 +247,22 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Nameplate.level",
         "a nameplate's level chip",
-        "text-2xs tabular-nums group-data-dead:grayscale",
+        "text-base font-bold tabular-nums group-data-dead:grayscale",
     ),
     (
         "Nameplate.name",
-        "a nameplate's name in its reaction's ink, over the scene",
-        "text-reading font-bold text-gold group-data-reaction-hostile:text-danger group-data-reaction-friendly:text-success group-data-reaction-player:text-hud-accent-ink group-data-boss:text-base group-data-boss:font-bold group-data-boss:tracking-md group-data-boss:uppercase group-data-targeted:text-fg group-data-dead:text-fg-muted",
+        "a nameplate's name in its reaction's ink: large condensed type in a dark outline that reads over any scene",
+        "font-display text-2xl leading-none font-bold text-gold text-stroke-3 text-stroke-shade-deep text-shadow-soft group-data-reaction-hostile:text-danger group-data-reaction-friendly:text-success group-data-reaction-player:text-hud-accent-ink group-data-boss:text-3xl group-data-boss:font-black group-data-boss:tracking-md group-data-boss:uppercase group-data-targeted:text-fg group-data-dead:text-fg-muted",
     ),
     (
         "Nameplate.title",
-        "a nameplate's title, over the scene",
-        "text-2xs font-semibold tracking-wide uppercase text-fg-muted",
+        "a nameplate's title (a role, a guild), outlined over the scene",
+        "text-base font-semibold leading-tight text-fg-muted text-stroke-2 text-stroke-shade-deep",
     ),
     (
         "Nameplate.lootable",
         "the Lootable word under a dead unit's name",
-        "text-2xs font-bold tracking-wide uppercase text-gold",
+        "font-display text-base font-bold uppercase tracking-sm text-gold text-stroke-2 text-stroke-bg animate-pulse",
     ),
     ("Nameplate.health", "a nameplate's health bar", ""),
     (
@@ -278,12 +288,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Nameplate.percent",
         "a nameplate's health percent",
-        "text-xs leading-none font-bold tabular-nums group-data-low:text-danger",
+        "font-display text-base leading-none font-black italic tabular-nums text-fg text-stroke-2 text-stroke-bg group-data-low:text-danger",
     ),
     (
         "Nameplate.cast",
         "a nameplate's cast line: the spell, locked or interrupted",
-        "text-2xs leading-tight font-bold tracking-md uppercase text-warn group-data-state-locked/cast:text-fg-muted group-data-state-interrupted/cast:text-fg",
+        "text-base leading-tight font-bold text-warn text-stroke-2 text-stroke-shade-deep group-data-state-locked/cast:text-fg-muted group-data-state-interrupted/cast:text-fg",
     ),
     (
         "Nameplate.cast-time",
@@ -302,8 +312,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "OverheadBars.track",
-        "an overhead health or resource bar's track",
-        "rounded-capsule bg-track ring ring-rim",
+        "an overhead health or resource bar's well, dark-rimmed so it reads over any scene",
+        "rounded-capsule bg-shade-deep/80 ring ring-shade-deep shadow-plate",
     ),
     (
         "OverheadBars.trail",
@@ -312,8 +322,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "OverheadBars.health",
-        "an overhead health fill in its side's colour",
-        "rounded-capsule bg-success data-ally:bg-info data-enemy:bg-danger data-neutral:bg-gold",
+        "an overhead health fill in its side's colour, lit along its top",
+        "rounded-capsule bg-linear-to-b from-sheen to-transparent to-45% bg-success data-ally:bg-info data-enemy:bg-danger data-neutral:bg-gold",
     ),
     (
         "OverheadBars.resource",
@@ -412,42 +422,47 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Waypoint.ripple",
-        "the ripple around a ping waypoint",
-        "rotate-45 bg-rare opacity-soft animate-ping",
+        "the ripple around a ping waypoint's medallion",
+        "rounded-full bg-info opacity-soft animate-ping",
     ),
     (
         "Waypoint.marker",
-        "a waypoint's lit diamond in its kind's colour; group-data-near: when near",
-        "rotate-45 bg-gold shadow-glow shadow-gold ring-regular ring-well group-data-danger:bg-danger group-data-danger:shadow-glow group-data-danger:shadow-foe group-data-danger:ring-regular group-data-danger:ring-well group-data-ally:bg-success group-data-ally:shadow-glow group-data-ally:shadow-boon group-data-ally:ring-regular group-data-ally:ring-well group-data-loot:bg-epic group-data-loot:shadow-glow group-data-loot:shadow-xp group-data-loot:ring-regular group-data-loot:ring-well group-data-ping:bg-rare group-data-ping:shadow-glow group-data-ping:shadow-info group-data-ping:ring-regular group-data-ping:ring-well group-data-near:shadow-glow-lg group-data-near:shadow-gold group-data-near:ring-regular group-data-near:ring-well",
+        "a waypoint's medallion: a lit disc in its kind's colour round its icon, glowing; brighter when near",
+        "rounded-full bg-linear-to-b from-gold-hi to-gold shadow-glow shadow-gold ring-regular ring-shade-deep group-data-danger:from-danger-hi group-data-danger:to-danger group-data-danger:shadow-foe group-data-ally:from-success-hi group-data-ally:to-success group-data-ally:shadow-boon group-data-loot:from-epic-hi group-data-loot:to-epic group-data-loot:shadow-xp group-data-ping:from-info-hi group-data-ping:to-info group-data-ping:shadow-info group-data-near:shadow-glow-lg",
     ),
     (
         "Waypoint.core",
-        "the dark core of a waypoint's diamond",
-        "bg-tile",
+        "the medallion's dark inner disc, so any icon (coloured or ink) reads on it",
+        "rounded-full bg-shade-deep/80 inset-ring-regular inset-ring-fg/25",
     ),
     (
         "Waypoint.icon",
-        "a waypoint's icon in its diamond",
-        "text-bg",
+        "a waypoint's icon on its dark disc",
+        "text-fg",
+    ),
+    (
+        "Waypoint.tip",
+        "the point under a waypoint's medallion, toward the place",
+        "rotate-45 bg-gold group-data-danger:bg-danger group-data-ally:bg-success group-data-loot:bg-epic group-data-ping:bg-info",
     ),
     (
         "Waypoint.label",
-        "a waypoint's name on its tag, over the scene",
-        "text-2xs leading-tight font-bold tracking-wide uppercase",
+        "a waypoint's name, outlined over the scene",
+        "font-display text-lg leading-tight font-bold text-fg text-stroke-2 text-stroke-bg text-shadow-soft",
     ),
     (
         "Waypoint.distance",
         "a waypoint's distance tag",
-        "rounded-control bg-raised-pressed",
+        "rounded-capsule bg-shade-deep/75 shadow-plate",
     ),
     (
         "Waypoint.figure",
-        "a waypoint's distance figure",
-        "text-caption leading-tight font-bold tabular-nums text-fg",
+        "a waypoint's distance figure: big, tabular",
+        "font-display text-xl leading-none font-black tabular-nums text-fg",
     ),
     (
         "Waypoint.units",
         "a waypoint distance's unit",
-        "text-2xs leading-tight text-fg-muted",
+        "text-sm leading-none font-bold text-fg-muted",
     ),
 ];

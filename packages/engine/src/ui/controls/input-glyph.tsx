@@ -18,17 +18,18 @@ export interface InputGlyphProps {
 }
 
 const CAP = {
-  sm: "min-w-glyph min-h-glyph px-1.5 py-0.5 text-2xs leading-tight",
-  md: "min-w-glyph-lg min-h-glyph-lg px-2 py-0.5 text-xs leading-tight",
-  lg: "min-w-md min-h-md px-2.5 py-1 text-sm leading-tight",
+  sm: "min-w-glyph-lg min-h-glyph-lg px-2 py-0.5 text-xs leading-tight",
+  md: "min-w-md min-h-md px-2.5 py-0.5 text-sm leading-tight",
+  lg: "min-w-lg min-h-lg px-3 py-1 text-lg leading-tight",
 };
-const PAD = { sm: "min-w-glyph aspect-square px-0", md: "min-w-glyph-lg aspect-square px-0", lg: "min-w-md aspect-square px-0" };
-const GLYPH = { sm: "text-base", md: "text-xl", lg: "text-2xl" };
+const PAD = { sm: "min-w-glyph-lg aspect-square px-0", md: "min-w-md aspect-square px-0", lg: "min-w-lg aspect-square px-0" };
+const GLYPH = { sm: "text-xl", md: "text-2xl", lg: "text-3xl" };
 
 /**
- * One input binding drawn consistently via `InputGlyph.key` so every theme
- * (Fantasy, Pixel, Cartoon, Neon, Anime, Candy, Default) styles keycaps
- * cohesively. Purely presentational: it takes no presses.
+ * One input binding as a keycap: a raised bevelled key with a deep lip
+ * (`InputGlyph.key`), a round cap for a pad face button, or the pack's
+ * glyph for an action on the device used last. A held key sinks and
+ * lights; one that cannot be taken greys. Purely presentational.
  */
 export function InputGlyph(props: InputGlyphProps) {
   const size = () => props.size ?? "md";
@@ -63,7 +64,7 @@ export function InputGlyph(props: InputGlyphProps) {
 export const ground = "hud";
 
 export const fixtures: Record<string, Partial<InputGlyphProps>> = {
-  action: { action: "interact" },
+  action: { action: "interact", size: "lg" },
   key: { keyLabel: "E" },
   wide: { keyLabel: "Space", size: "lg" },
   pad: { keyLabel: "A", pad: true },

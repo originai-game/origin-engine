@@ -197,7 +197,7 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
             </View>
             <View class="w-3xl h-meter-lg rounded-capsule bg-accent/20 inset-ring-hairline inset-ring-accent/40" />
             <Show when={props.placeholderLabel}>
-              <Text class="text-xs font-semibold tracking-wider uppercase text-stage-muted">
+              <Text class="text-sm font-semibold text-stage-muted">
                 {props.placeholderLabel}
               </Text>
             </Show>
@@ -235,10 +235,10 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
           <Show when={props.rotateAction} fallback={<Icon name="refresh" class="size-icon-xs text-stage-muted" />}>
             <InputGlyph action={props.rotateAction} size="sm" />
           </Show>
-          <Text class="text-2xs font-semibold uppercase tracking-wider text-stage-fg whitespace-nowrap">
+          <Text class="text-sm font-semibold text-stage-fg whitespace-nowrap">
             {hintLabel()}
           </Text>
-          <Text class="text-2xs font-bold tabular-nums text-stage-fg whitespace-nowrap">
+          <Text class="text-sm font-bold tabular-nums text-stage-fg whitespace-nowrap">
             {`${Math.round(wrapYaw(currentYaw())) % 360}°`}
           </Text>
         </View>
@@ -265,7 +265,7 @@ export const fixtures: Record<string, Partial<Viewport3DProps>> = {
     placeholderLabel: "Sunfire Greatsword",
     overlay: () => (
       <View class="flex-col gap-xxs">
-        <Text class="text-2xs font-bold uppercase tracking-wider text-legendary">Mythic Weapon</Text>
+        <Text class="font-display text-base font-bold uppercase text-legendary">Mythic Weapon</Text>
         <Text class="font-display text-lg font-bold text-stage-fg">Sunfire Greatsword</Text>
       </View>
     ),

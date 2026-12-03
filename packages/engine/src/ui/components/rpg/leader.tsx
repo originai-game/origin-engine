@@ -45,14 +45,14 @@ export function RpgLeader(props: RpgLeaderProps) {
   const dock = useDockedHudSlot();
   const low = () => props.healthMax > 0 && props.health <= props.healthMax * (props.low ?? 0.25);
   return (
-    <View class={`group/dock-rpg-leader @container/leader-body @Layout.content flex-row items-center gap-x-md w-pane-xs max-w-full ${packClass("RpgLeader", "frame")} ${packClass("Hud", "text")} ${props.class ?? ""}`} role="group" label={props.name !== "" ? props.name : t("rpg.party.health")} data-compact={dock?.().compact}>
+    <View class={`group/dock-rpg-leader @container/leader-body @Layout.content flex-row items-center gap-x-md w-pane-sm max-w-full ${packClass("RpgLeader", "frame")} ${packClass("Hud", "text")} ${props.class ?? ""}`} role="group" label={props.name !== "" ? props.name : t("rpg.party.health")} data-compact={dock?.().compact}>
       {/* Portrait: the HUD's portrait block. */}
       <View class="@Layout.content">
         <HudPortrait portrait={props.portrait} dimmed={false} />
       </View>
       {/* Body: the name and level take the row first, the figure at its
           end; the bars, each shorter and thinner than the one above. */}
-      <View class="flex-col @Layout.viewport gap-y-1.25 @max-reflow/leader-body:gap-y-1 group-data-compact/dock-rpg-leader:gap-y-1">
+      <View class="flex-col @Layout.viewport gap-y-1.25 group-data-compact/dock-rpg-leader:gap-y-1">
         <View class="flex-row flex-wrap items-baseline gap-x-1 @Layout.text">
           <View class="flex-row items-baseline gap-x-1 @Layout.text">
             <Show when={props.name !== ""}>
@@ -77,7 +77,7 @@ export function RpgLeader(props: RpgLeaderProps) {
             </View>
           </Show>
         </View>
-        <HudBar value={props.health} max={props.healthMax} ghost={props.ghost} low={low()} />
+        <HudBar value={props.health} max={props.healthMax} ghost={props.ghost} low={low()} thick />
         <Show when={props.manaMax > 0}>
           <View class="w-43/50">
             <HudBar value={props.mana} max={props.manaMax} kind="mana" />

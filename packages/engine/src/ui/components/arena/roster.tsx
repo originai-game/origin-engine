@@ -1,7 +1,7 @@
 import { For, Icon, Image, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
-import { Badge } from "../../controls/badge";
 import { EmptyState } from "../base/empty-state";
+import { ArenaPlayerCard } from "./player-card";
 import "./arena.en.strings.ts";
 
 export interface RosterCharacter {
@@ -28,10 +28,14 @@ export interface RosterPlayer {
   id: string;
   /** 1 to 4, the mark P1…P4. */
   slot?: number;
+  /** The player's name; empty shows P1…P4 on their card. */
+  name?: string;
   /** The character id the player is on (empty: none). */
   at?: string;
-  /** The player has locked in (a check beside the mark). */
+  /** The player has locked in (their light turns on and pops). */
   ready?: boolean;
+  /** The local player's card. */
+  local?: boolean;
 }
 
 export interface ArenaRosterProps {
@@ -40,34 +44,35 @@ export interface ArenaRosterProps {
   title?: string;
   /** The roster in the game's order. */
   characters?: ReadonlyArray<RosterCharacter>;
-  /** The local player's character (selected, named under the grid); empty is none. */
+  /** The local player's character (selected, shown large beside the grid); empty is none. */
   selected?: string;
-  /** Who is choosing. */
+  /** Who is choosing, as player cards under the grid. */
   players?: ReadonlyArray<RosterPlayer>;
-  /** Its place is narrow (under about 380 px): the tiles, padding and chosen name tighten. The place decides, not the screen. */
+  /** Its place is narrow (under about 380 px): the showcase hides and the tiles tighten. The place decides, not the screen. */
   compact?: boolean;
   /** The local player chooses a character. */
   onChoose?: (e: UiEvent, id: string) => void;
 }
 
-/**
- * Character selection: a heading, a grid of character cells (portrait or
- * icon, name, the role in words) and, on each cell, the marks of the
- * players standing on it (P1…P4, a check once ready). A free cell reports
- * choose with its key; a locked or taken one is disabled and names why
- * (Locked, Taken by …). The local player's character is selected and
- * named under the grid. The game decides what can be picked; the roster
- * only reports the choice. Approximations: the portraits' ratio edges are
- * rounded, the chosen tile's accent wash is a flat tint and keeps no rim
- * (a cut takes one fill), a locked or taken portrait's greying filter
- * is an opacity, and the scroll fade at the grid's foot is dropped.
- */
-const CARD = `w-full max-h-full flex-col gap-y-3 ${packClass("Panel", "frame")}`;
+function Face(props: { c: () => RosterCharacter | undefined; class: string; iconClass: string }) {
+  return (
+    <Show when={(props.c()?.portrait ?? 0) != 0} fallback={
+      <View class={`size-full flex-row items-center justify-center ${props.class}`}>
+        <Icon class={props.iconClass} name={props.c()?.icon || "person"} />
+      </View>
+    }>
+      <Image class={`size-full object-cover ${props.class}`} src={props.c()?.portrait ?? 0} />
+    </Show>
+  );
+}
 
 /**
- * A character select: the roster as a grid of tiles, the local player's
- * choice selected and named under it, and who is choosing. It reports
- * onChoose; the game decides what may be chosen.
+ * A character select: the roster as a grid of portrait tiles (the role in
+ * words, the P1…P4 marks of whoever stands on it, Locked or Taken by …
+ * on one that cannot be picked), the local player's choice large beside
+ * it with its name and role, and the players choosing as cards whose
+ * lights pop as they lock in. A tile reports choose with its key; the game
+ * decides what can be picked.
  */
 export function ArenaRoster(props: ArenaRosterProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("arena.roster.title");
@@ -75,74 +80,91 @@ export function ArenaRoster(props: ArenaRosterProps) {
   const players = () => props.players ?? [];
   const chosen = () => characters().find((c) => c.id == props.selected);
   return (
-    <View class={`@container/roster-body @Layout.pane max-w-pane-xl group/roster ${CARD} ${props.class ?? ""}`} label={heading()} data-compact={props.compact === true}>
-      <Text class={packClass("ArenaRoster", "heading")}>{heading()}</Text>
-      <Show when={characters().length} fallback={
-        <EmptyState icon="person" title={t("arena.roster.empty")} />
-      }>
-        <Scroll class={packClass("ArenaRoster", "list")}>
-          <View class="@Layout.grid grid-cols-fill-card gap-1.5 p-0.5 pb-4 group-data-compact/roster:grid-cols-fill-card group-data-compact/roster:gap-1" role="listbox" label={t("arena.roster.characters")}>
-            <For each={characters()} key={(c) => c.id}>
-              {(c) => {
-                const isDisabled = () => Boolean(c().locked || (c().takenBy ?? "") != "");
-                const slotPlayers = () => (players() ?? []).filter((p) => p.at == c().id);
-                return (
-                <View
-                  class={`flex-col gap-y-1 p-1.5 min-w-0 overflow-hidden ${packClass("ArenaRoster", "card")} ${c().id == props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${isDisabled() ? packClass("ArenaRoster", "card", "disabled") : packClass("ArenaRoster", "card", "open")}`}
-                  role="option"
-                  label={c().name}
-                  description={c().locked ? t("arena.roster.locked") : ((c().takenBy ?? "") != "" ? t("arena.roster.taken", { name: c().takenBy }) : (c().roleLabel ?? ""))}
-                  selected={c().id == props.selected}
-                  disabled={isDisabled()}
-                  onPress={(e) => props.onChoose?.(e, c().id)}
-                >
-                  <Show when={slotPlayers().length > 0}>
-                    <View class="flex-row flex-wrap items-center justify-center gap-0.5 w-full">
-                      <For each={slotPlayers()} key={(p) => p.id}>
-                        {(p) => (
-                          <Badge
-                            tone={p().ready ? "success" : "neutral"}
-                            variant="solid"
-                            class="gap-x-0.5"
-                            label={p().ready ? t("arena.roster.slotReady", { slot: p().slot ?? 0 }) : t("arena.roster.slotName", { slot: p().slot ?? 0 })}
-                          >
-                            <Text class={packClass("ArenaRoster", "slot")}>{t("arena.roster.slot", { slot: p().slot ?? 0 })}</Text>
-                            <Show when={p().ready}>
-                              <Icon class="size-icon-xs" name="check" />
-                            </Show>
-                          </Badge>
-                        )}
-                      </For>
-                    </View>
-                  </Show>
-                  <View class="relative w-full h-control-sm overflow-hidden group-data-compact/roster:h-sm">
-                    <Show when={(c().portrait ?? 0) != 0} fallback={
-                      <View class="size-full flex-row items-center justify-center">
-                        <Icon class={`size-icon-art ${isDisabled() ? packClass("ArenaRoster", "icon", "disabled") : packClass("ArenaRoster", "icon", "open")} group-data-compact/roster:size-icon-xl`} name={c().icon ?? ""} />
+    <View class={`@container/roster-body group/roster w-full h-full max-w-full flex-col gap-y-4 ${packClass("ArenaRoster", "root")} ${props.class ?? ""}`} label={heading()} data-compact={props.compact === true}>
+      <Text role="heading" level={2} class={packClass("ArenaRoster", "heading")}>{heading()}</Text>
+      <Show when={characters().length} fallback={<EmptyState icon="person" title={t("arena.roster.empty")} />}>
+        <View class="@Layout.fill flex-row items-stretch gap-x-5 min-h-0 w-full">
+          <Show when={chosen() && props.compact !== true}>
+            <View class={`@Layout.content w-6xl flex-col gap-y-2 @max-reflow/roster-body:hidden ${packClass("ArenaRoster", "showcase")}`} role="status" label={t("arena.roster.chosen")}>
+              <View class={`relative w-full aspect-7/10 overflow-hidden ${packClass("ArenaRoster", "showcase-art")}`} cue="pop" cueKey={props.selected}>
+                <Face c={chosen} class="" iconClass={`size-icon-display ${packClass("ArenaRoster", "showcase-icon")}`} />
+              </View>
+              <Text class={`w-full text-center ${packClass("ArenaRoster", "chosen")}`}>{chosen()?.name}</Text>
+              <Show when={(chosen()?.roleLabel ?? "") != ""}>
+                <Text class={`w-full text-center ${packClass("ArenaRoster", "role")}`}>{chosen()?.roleLabel}</Text>
+              </Show>
+            </View>
+          </Show>
+          <Scroll class={`@Layout.fill ${packClass("ArenaRoster", "list")}`} contentClass="w-full p-1 pb-4">
+            <View class={`@Layout.grid grid-cols-fill-card gap-2 ${packClass("List", "cascade")}`} role="listbox" label={t("arena.roster.characters")}>
+              <For each={characters()} key={(c) => c.id}>
+                {(c) => {
+                  const off = () => Boolean(c().locked || (c().takenBy ?? "") != "");
+                  const here = () => players().filter((p) => p.at == c().id);
+                  const why = () => c().locked ? t("arena.roster.locked") : (c().takenBy ?? "") != "" ? t("arena.roster.taken", { name: c().takenBy }) : "";
+                  return (
+                    <View
+                      class={`group/tile relative flex-col min-w-0 overflow-hidden ${packClass("ArenaRoster", "card")} ${off() ? packClass("ArenaRoster", "card", "disabled") : packClass("ArenaRoster", "card", "open")} ${packClass("List", "item")}`}
+                      role="option"
+                      label={c().name}
+                      description={why() || (c().roleLabel ?? "")}
+                      selected={c().id == props.selected}
+                      disabled={off()}
+                      onPress={(e) => props.onChoose?.(e, c().id)}
+                    >
+                      <View class="relative w-full aspect-square overflow-hidden">
+                        <Face c={c} class={off() ? packClass("ArenaRoster", "image", "disabled") : ""} iconClass={`size-icon-display group-data-compact/roster:size-icon-art ${off() ? packClass("ArenaRoster", "icon", "disabled") : packClass("ArenaRoster", "icon", "open")}`} />
+                        <Show when={off()}>
+                          <View class={`absolute inset-0 flex-col items-center justify-center gap-y-1 px-1 ${packClass("ArenaRoster", "veil")}`}>
+                            <Icon class="size-icon-lg" name={c().locked ? "lock" : "person"} />
+                            <Text class={`max-w-full text-center ${packClass("ArenaRoster", "why")}`}>{why()}</Text>
+                          </View>
+                        </Show>
+                        <Show when={here().length > 0}>
+                          <View class="absolute top-xs start-xs end-xs flex-row flex-wrap gap-1">
+                            <For each={here()} key={(p) => p.id}>
+                              {(p) => (
+                                <Text class={packClass("ArenaRoster", "slot", p().ready ? "ready" : "waiting")} label={p().ready ? t("arena.roster.slotReady", { slot: p().slot ?? 0 }) : t("arena.roster.slotName", { slot: p().slot ?? 0 })} cue="pop" cueKey={p().ready ? 1 : 0}>
+                                  {t("arena.roster.slot", { slot: p().slot ?? 0 })}
+                                </Text>
+                              )}
+                            </For>
+                          </View>
+                        </Show>
                       </View>
-                    }>
-                      <Image class={`size-full object-cover ${isDisabled() ? packClass("ArenaRoster", "image", "disabled") : ""}`} src={c().portrait ?? 0} />
-                    </Show>
-                  </View>
-                  <Text class={`w-full min-w-0 max-w-full px-1 text-center whitespace-nowrap truncate ${packClass("ArenaRoster", "name")}`}>{c().name}</Text>
-                  <Show when={isDisabled()}>
-                    <Badge tone="neutral" variant="soft" class="self-center max-w-full overflow-hidden">
-                      <Text class="min-w-0 max-w-full whitespace-nowrap truncate">
-                        {c().locked ? t("arena.roster.locked") : t("arena.roster.taken", { name: c().takenBy })}
-                      </Text>
-                    </Badge>
-                  </Show>
-                </View>
+                      <View class={`w-full flex-col items-center px-1.5 py-1 ${packClass("ArenaRoster", "plate")}`}>
+                        <Text class={`w-full text-center truncate ${packClass("ArenaRoster", "name")}`}>{c().name}</Text>
+                        <Show when={(c().roleLabel ?? "") != ""}>
+                          <Text class={`w-full text-center truncate ${packClass("ArenaRoster", "tile-role")}`}>{c().roleLabel}</Text>
+                        </Show>
+                      </View>
+                    </View>
+                  );
+                }}
+              </For>
+            </View>
+          </Scroll>
+        </View>
+        <Show when={players().length > 0}>
+          <View class={`@Layout.content flex-row flex-wrap justify-center gap-2 w-full ${packClass("List", "cascade")}`} role="list" label={t("arena.lobby.players")}>
+            <For each={players()} key={(p) => p.id}>
+              {(p) => {
+                const on = () => characters().find((c) => c.id == p().at);
+                return (
+                  <ArenaPlayerCard
+                    class={`w-6xl max-w-full ${packClass("List", "item")}`}
+                    name={(p().name ?? "") != "" ? p().name : t("arena.roster.slotName", { slot: p().slot ?? 0 })}
+                    portrait={on()?.portrait ?? 0}
+                    icon={on()?.icon ?? "person"}
+                    rank={on()?.name ?? ""}
+                    rankIcon={on()?.icon ?? ""}
+                    state={p().ready ? "ready" : "waiting"}
+                    stateText={p().ready ? t("arena.lobby.ready") : ""}
+                    local={p().local === true}
+                  />
                 );
               }}
             </For>
-          </View>
-        </Scroll>
-        <Show when={(props.selected ?? "") != "" && chosen()}>
-          <View class={`@Layout.content flex-row flex-wrap items-center gap-x-2 gap-y-0.5 py-2 px-3 ${packClass("Well", "frame")} group-data-compact/roster:gap-y-1 group-data-compact/roster:py-1`} role="status">
-            <Badge tone="accent" variant="solid">{t("arena.roster.chosen")}</Badge>
-            <Text class={`@Layout.text min-w-0 max-w-full whitespace-nowrap truncate ${packClass("ArenaRoster", "chosen")}`}>{chosen()?.name}</Text>
-            <Text class={`@Layout.text min-w-0 max-w-full whitespace-nowrap truncate ${packClass("ArenaRoster", "role")}`}>{chosen()?.roleLabel}</Text>
           </View>
         </Show>
       </Show>
@@ -150,10 +172,39 @@ export function ArenaRoster(props: ArenaRosterProps) {
   );
 }
 
+const ROSTER: RosterCharacter[] = [
+  { id: "brenna", name: "Brenna", portrait: 0, icon: "shield", role: "tank", roleLabel: "Vanguard" },
+  { id: "vex", name: "Vex", portrait: 0, icon: "sword", role: "damage", roleLabel: "Striker" },
+  { id: "sela", name: "Sela", portrait: 0, icon: "heart", role: "support", roleLabel: "Mender" },
+  { id: "idris", name: "Idris", portrait: 0, icon: "bolt", role: "damage", roleLabel: "Arcanist", takenBy: "Kai" },
+  { id: "maren", name: "Maren", portrait: 0, icon: "leaf", role: "support", roleLabel: "Warden" },
+  { id: "oarsman", name: "Oarsman", portrait: 0, icon: "skull", role: "tank", roleLabel: "Bulwark", locked: true },
+  { id: "ashen", name: "Ashen Pyre", portrait: 0, icon: "fire", role: "damage", roleLabel: "Pyromancer" },
+  { id: "tamsin", name: "Tamsin", portrait: 0, icon: "music", role: "support", roleLabel: "Bard" },
+  { id: "gorrum", name: "Gorrum", portrait: 0, icon: "bomb", role: "tank", roleLabel: "Sapper" },
+  { id: "kestrel", name: "Kestrel", portrait: 0, icon: "flag", role: "damage", roleLabel: "Ranger", locked: true },
+];
+
 export const fixtures: Record<string, Partial<ArenaRosterProps>> = {
-  default: {"title":"","selected":"vex","characters":[{"id":"brenna","name":"Brenna","portrait":0,"icon":"shield","role":"tank","roleLabel":"Vanguard","locked":false,"takenBy":""},{"id":"vex","name":"Vex","portrait":0,"icon":"sword","role":"damage","roleLabel":"Striker","locked":false,"takenBy":""},{"id":"sela","name":"Sela","portrait":0,"icon":"heart","role":"support","roleLabel":"Mender","locked":false,"takenBy":""},{"id":"idris","name":"Idris","portrait":0,"icon":"bolt","role":"damage","roleLabel":"Arcanist","locked":false,"takenBy":"Kai"},{"id":"maren","name":"Maren","portrait":0,"icon":"leaf","role":"support","roleLabel":"Warden","locked":false,"takenBy":""},{"id":"oarsman","name":"Oarsman","portrait":0,"icon":"skull","role":"tank","roleLabel":"Bulwark","locked":true,"takenBy":""}],"players":[{"id":"p1","slot":1,"at":"vex","ready":false},{"id":"p2","slot":2,"at":"sela","ready":true}]},
-  none: {"title":"Ranked · Pick your fighter","selected":"","characters":[{"id":"brenna","name":"Brenna","portrait":0,"icon":"shield","role":"tank","roleLabel":"Vanguard","locked":false,"takenBy":""},{"id":"vex","name":"Vex","portrait":0,"icon":"sword","role":"damage","roleLabel":"Striker","locked":false,"takenBy":""},{"id":"sela","name":"Sela","portrait":0,"icon":"heart","role":"support","roleLabel":"Mender","locked":false,"takenBy":""}],"players":[]},
-  full: {"title":"","selected":"brenna","characters":[{"id":"brenna","name":"Brenna","portrait":0,"icon":"shield","role":"tank","roleLabel":"Vanguard","locked":false,"takenBy":""},{"id":"vex","name":"Vex","portrait":0,"icon":"sword","role":"damage","roleLabel":"Striker","locked":false,"takenBy":""},{"id":"sela","name":"Sela","portrait":0,"icon":"heart","role":"support","roleLabel":"Mender","locked":false,"takenBy":""},{"id":"idris","name":"Idris","portrait":0,"icon":"bolt","role":"damage","roleLabel":"Arcanist","locked":false,"takenBy":""}],"players":[{"id":"p1","slot":1,"at":"brenna","ready":true},{"id":"p2","slot":2,"at":"brenna","ready":false},{"id":"p3","slot":3,"at":"sela","ready":true},{"id":"p4","slot":4,"at":"idris","ready":true}]},
-  disabled: {"title":"","selected":"","characters":[{"id":"brenna","name":"Brenna","portrait":0,"icon":"shield","role":"tank","roleLabel":"Vanguard","locked":false,"takenBy":"Kai"},{"id":"vex","name":"Vex","portrait":0,"icon":"sword","role":"damage","roleLabel":"Striker","locked":true,"takenBy":""},{"id":"sela","name":"Sela","portrait":0,"icon":"heart","role":"support","roleLabel":"Mender","locked":false,"takenBy":"Ana"},{"id":"idris","name":"Idris","portrait":0,"icon":"bolt","role":"damage","roleLabel":"Arcanist","locked":true,"takenBy":""}],"players":[{"id":"p1","slot":1,"at":"","ready":false}]},
-  overflow: {"title":"Championship Series · Grand Finals · Choose your champion for the deciding match","selected":"c7","characters":[{"id":"c1","name":"Brenna","portrait":0,"icon":"shield","role":"tank","roleLabel":"Vanguard","locked":false,"takenBy":""},{"id":"c2","name":"Vex","portrait":0,"icon":"sword","role":"damage","roleLabel":"Striker","locked":false,"takenBy":""},{"id":"c3","name":"Sela","portrait":0,"icon":"heart","role":"support","roleLabel":"Mender","locked":false,"takenBy":"Maximilian Vandenberghe"},{"id":"c4","name":"Idris","portrait":0,"icon":"bolt","role":"damage","roleLabel":"Arcanist","locked":false,"takenBy":""},{"id":"c5","name":"Maren","portrait":0,"icon":"leaf","role":"support","roleLabel":"Warden","locked":false,"takenBy":""},{"id":"c6","name":"Oarsman","portrait":0,"icon":"skull","role":"tank","roleLabel":"Bulwark","locked":true,"takenBy":""},{"id":"c7","name":"Ysolde the Unbroken, Warden of the Ninefold Gate","portrait":0,"icon":"crown","role":"tank","roleLabel":"Guardian of the Eastern Marches","locked":false,"takenBy":""},{"id":"c8","name":"Lurker","portrait":0,"icon":"drop","role":"damage","roleLabel":"Assassin","locked":false,"takenBy":""},{"id":"c9","name":"Ashen Pyre","portrait":0,"icon":"fire","role":"damage","roleLabel":"Pyromancer","locked":true,"takenBy":""},{"id":"c10","name":"Tamsin","portrait":0,"icon":"music","role":"support","roleLabel":"Bard","locked":false,"takenBy":""},{"id":"c11","name":"Gorrum","portrait":0,"icon":"bomb","role":"tank","roleLabel":"Sapper","locked":false,"takenBy":""},{"id":"c12","name":"Quill","portrait":0,"icon":"star","role":"support","roleLabel":"Oracle","locked":false,"takenBy":""},{"id":"c13","name":"Rook","portrait":0,"icon":"key","role":"damage","roleLabel":"Duelist","locked":false,"takenBy":""},{"id":"c14","name":"Hollow","portrait":0,"icon":"gem","role":"damage","roleLabel":"Hexer","locked":true,"takenBy":""},{"id":"c15","name":"Wren","portrait":0,"icon":"apple","role":"support","roleLabel":"Herbalist","locked":false,"takenBy":""},{"id":"c16","name":"Kestrel","portrait":0,"icon":"flag","role":"damage","roleLabel":"Ranger","locked":false,"takenBy":""}],"players":[{"id":"p1","slot":1,"at":"c7","ready":false},{"id":"p2","slot":2,"at":"c7","ready":true},{"id":"p3","slot":3,"at":"c7","ready":false},{"id":"p4","slot":4,"at":"c7","ready":true}]},
+  default: { title: "", selected: "vex", characters: ROSTER, players: [
+    { id: "p1", slot: 1, name: "Rhea", at: "vex", ready: false, local: true },
+    { id: "p2", slot: 2, name: "Kai", at: "idris", ready: true },
+    { id: "p3", slot: 3, name: "Ana", at: "sela", ready: true },
+    { id: "p4", slot: 4, name: "Jo", at: "", ready: false },
+  ] },
+  none: { title: "Ranked · Pick your fighter", selected: "", characters: ROSTER.slice(0, 6), players: [] },
+  full: { title: "", selected: "brenna", characters: ROSTER.slice(0, 5), players: [
+    { id: "p1", slot: 1, name: "Rhea", at: "brenna", ready: true, local: true },
+    { id: "p2", slot: 2, name: "Kai", at: "brenna", ready: false },
+    { id: "p3", slot: 3, name: "Ana", at: "sela", ready: true },
+    { id: "p4", slot: 4, name: "Jo", at: "maren", ready: true },
+  ] },
+  disabled: { title: "", selected: "", characters: ROSTER.slice(0, 4).map((c, i) => ({ ...c, locked: i % 2 == 1, takenBy: i % 2 == 0 ? (i == 0 ? "Kai" : "Ana") : "" })), players: [{ id: "p1", slot: 1, name: "Rhea", at: "", ready: false, local: true }] },
+  compact: { compact: true, selected: "sela", characters: ROSTER.slice(0, 6), players: [{ id: "p1", slot: 1, at: "sela", ready: true, local: true }] },
+  overflow: { title: "Championship Series · Grand Finals · Choose your champion for the deciding match", selected: "ysolde", characters: [...ROSTER, { id: "ysolde", name: "Ysolde the Unbroken, Warden of the Ninefold Gate", portrait: 0, icon: "crown", role: "tank", roleLabel: "Guardian of the Eastern Marches" }, { id: "quill", name: "Quill", portrait: 0, icon: "star", role: "support", roleLabel: "Oracle", takenBy: "Maximilian Vandenberghe" }], players: [
+    { id: "p1", slot: 1, name: "Maximilian Vandenberghe-Okonkwo", at: "ysolde", ready: false, local: true },
+    { id: "p2", slot: 2, name: "Abernathy-Whitcombe", at: "ysolde", ready: true },
+    { id: "p3", slot: 3, at: "ysolde", ready: false },
+    { id: "p4", slot: 4, at: "ysolde", ready: true },
+  ] },
 };

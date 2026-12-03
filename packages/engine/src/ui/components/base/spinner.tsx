@@ -5,15 +5,15 @@ export type SpinnerSize = "xs" | "sm" | "md" | "lg";
 
 const SIZE: Record<SpinnerSize, string> = {
   xs: "size-icon-sm",
-  sm: "size-icon",
-  md: "size-md",
-  lg: "size-lg",
+  sm: "size-icon-lg",
+  md: "size-lg",
+  lg: "size-xxl",
 };
 
 export interface SpinnerProps {
   /** Named density-scaled size: `xs`, `sm`, `md` (default) or `lg`. */
   size?: SpinnerSize | undefined;
-  /** Surface context: `"default"` uses theme accent on surfaces; `"stage"` uses stage-safe bright ring over dark veils. */
+  /** Surface context: `"default"` on a panel; `"stage"` straight over the scene or a dark veil. */
   tone?: "default" | "stage" | undefined;
   /** What a screen reader calls it; empty defaults to Loading. */
   name?: string | undefined;
@@ -21,28 +21,32 @@ export interface SpinnerProps {
 }
 
 /**
- * A spinning progress ring sized by theme tokens and styled by the active pack
- * (`Spinner.ring` and `Spinner.ring.<size>`).
+ * A game loader, not a web ring: a dim rune track, a gold arc running round
+ * it, a counter-turning inner arc and a breathing diamond core
+ * (`Spinner.track`, `Spinner.arc`, `Spinner.inner`, `Spinner.core`).
  */
 export function Spinner(props: SpinnerProps) {
   const size = () => props.size ?? "md";
+  const stage = () => (props.tone === "stage" ? "stage" : undefined);
   return (
     <View
-      class={`@Layout.content flex items-center justify-center ${SIZE[size()]} ${props.class ?? ""}`}
+      class={`@Layout.content relative items-center justify-center ${SIZE[size()]} ${props.class ?? ""}`}
       role="progressbar"
       busy={true}
       label={props.name || t("component.spinner.name")}
     >
-      <View
-        class={`size-full ${packClass("Spinner", "arc")} ${packClass("Spinner", "ring", size())} ${props.tone === "stage" ? "border-stage-border border-t-stage-fg" : ""}`}
-      />
+      <View class={`absolute inset-0 ${packClass("Spinner", "track", stage())}`} />
+      <View class={`absolute inset-0 ${packClass("Spinner", "arc", stage())}`} />
+      <View class={`absolute inset-1/5 ${packClass("Spinner", "inner")}`} />
+      <View class={`size-1/3 ${packClass("Spinner", "core")}`} />
     </View>
   );
 }
 
 export const fixtures: Record<string, Partial<SpinnerProps>> = {
-  default: { size: "md", name: "" },
+  default: { size: "lg", name: "Loading the season" },
   xs: { size: "xs", name: "" },
   sm: { size: "sm", name: "" },
-  lg: { size: "lg", name: "" },
+  md: { size: "md", name: "" },
+  stage: { size: "lg", tone: "stage", name: "" },
 };

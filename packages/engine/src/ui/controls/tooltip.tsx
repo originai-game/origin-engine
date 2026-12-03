@@ -195,7 +195,7 @@ export const fixtures: Record<string, Partial<TooltipProps>> = {
     content: () => (
       <View class="flex-col gap-xxs">
         <Text class="font-bold">Ember Strike</Text>
-        <Text class="text-xs opacity-muted">Deals 6 damage and applies 1 Burn.</Text>
+        <Text class="text-sm text-fg-muted">Deals 6 damage and applies 1 Burn.</Text>
       </View>
     ),
     children: () => <Icon name="fire" class={`size-icon-xl ${packClass("Tile", "face")}`} />,
@@ -206,16 +206,16 @@ export const fixtures: Record<string, Partial<TooltipProps>> = {
     placement: "bottom",
     content: () => (
       <View class="flex-col gap-xxs">
-        <Text class="text-2xs uppercase tracking-wider text-accent-ink font-bold">Hovered</Text>
+        <Text class="font-display text-sm uppercase text-accent-ink font-bold">Hovered</Text>
         <Text class="font-bold text-epic">Sunfire Blade</Text>
-        <Text class="text-xs text-success">+18 Attack · +8% Crit</Text>
+        <Text class="text-sm font-semibold text-success">+18 Attack · +8% Crit</Text>
       </View>
     ),
     compare: () => (
       <View class="flex-col gap-xxs">
-        <Text class="text-2xs uppercase tracking-wider text-fg-muted font-bold">Equipped</Text>
+        <Text class="font-display text-sm uppercase text-fg-muted font-bold">Equipped</Text>
         <Text class="font-bold text-rare">Iron Greatsword</Text>
-        <Text class="text-xs text-fg-muted">12 Attack · 0% Crit</Text>
+        <Text class="text-sm text-fg-muted">12 Attack · 0% Crit</Text>
       </View>
     ),
     children: () => <Icon name="sword" class={`size-icon-xl ${packClass("Tile", "face")}`} />,

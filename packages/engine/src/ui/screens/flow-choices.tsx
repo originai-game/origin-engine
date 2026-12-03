@@ -171,7 +171,7 @@ export function FlowChoices(props: FlowChoicesProps) {
                   }}
                 >
                   <Show when={s().kind === "inspect" && s().label}>
-                    <Text class={`text-xs font-semibold uppercase tracking-wide ${packClass("Plate", "frame", "tag")}`}>
+                    <Text class={`text-sm font-semibold ${packClass("Plate", "frame", "tag")}`}>
                       {s().label}
                     </Text>
                   </Show>
@@ -210,7 +210,7 @@ export function FlowChoices(props: FlowChoicesProps) {
                             </View>
                           </Show>
                           <Show when={c().qte && (c().qte!.kind === "swipe" || c().qte!.kind === "drag")}>
-                            <Text class="text-sm font-bold uppercase tracking-wide text-gold">
+                            <Text class="text-sm font-bold text-gold">
                               {`${t(qtePromptKey(c().qte!.kind))} ${DIR_ARROW[c().qte!.direction] ?? c().qte!.direction}`}
                             </Text>
                           </Show>
@@ -266,7 +266,7 @@ export function FlowChoices(props: FlowChoicesProps) {
                             </View>
                           </Show>
                           <Show when={c().qte!.grade}>
-                            <Text class="text-xs font-bold uppercase tracking-wide text-gold">
+                            <Text class="text-sm font-bold text-gold">
                               {c().qte!.grade}
                             </Text>
                           </Show>

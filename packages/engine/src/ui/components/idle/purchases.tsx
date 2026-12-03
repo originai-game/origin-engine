@@ -1,5 +1,4 @@
 import {For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, formatNumber, t} from "@origingame/engine/ui";
-import { Badge } from "../../controls/badge";
 import { Button } from "../../controls/button";
 import { SegmentedControlPrimitive } from "../../controls/segmented-control";
 import { EmptyState } from "../base/empty-state";
@@ -22,108 +21,92 @@ export interface IdlePurchasesProps {
 }
 
 /**
- * The upgrade shop of an idle game: a ×1 / ×10 / ×100 / Max choice of how
- * many to buy (chooseamount, the amount's key), then one row per upgrade
- * with its icon, name, effect, level, how many the chosen amount buys and
- * what that costs, and Buy (buy, the upgrade's key). The game prices every
- * amount and decides what can be bought: Buy is enabled only when the row
- * is affordable and neither maxed nor locked, and each refused state is a
- * word (Not enough, Maxed, Locked). It fills its height and scrolls.
+ * The upgrade shop of an idle game as a grid of cards: each a big octagon
+ * icon plate with its level on a crest, its name, what it does in large
+ * gold type, and at its foot the buy plate with how many the chosen amount
+ * buys and the cost (gold when affordable; steel with the cost in danger
+ * and Not enough when short). A maxed card is rimmed gold with a Maxed
+ * crest; a locked one is greyed with a lock. The buy amounts are chips in
+ * the header (chooseamount, the amount's key); Buy reports buy with the
+ * upgrade's key. The game prices every amount and decides what can be
+ * bought. Narrow, the cards stack in one column and lie on their side.
  */
 export function IdlePurchases(props: IdlePurchasesProps) {
+  const heading = () => props.title !== "" ? props.title : t("idle.purchases.name");
   return (
-    <View class={`@container/purchases-body @Layout.fill w-full max-w-full gap-3 ${packClass("IdlePurchases", "frame")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title !== '' ? props.title : t("idle.purchases.name")}>
-      <View class={`absolute left-lg right-3/10 top-0 h-line ${packClass("IdlePurchases", "sheen")} pointer-events-none`} />
-      <View class={`flex-row flex-wrap items-end min-h-header ${packClass("IdlePurchases", "header")} w-full py-1 px-4 gap-3`}>
-        <Text class={`@Layout.fill ${packClass("IdlePurchases", "title")} whitespace-nowrap text-ellipsis overflow-hidden`}>
-          {props.title !== '' ? props.title : t("idle.purchases.name")}
-        </Text>
+    <View class={`@container/purchases-body @Layout.fill flex-col w-full max-w-full gap-3 ${packClass("Panel", "frame")} ${packClass("IdlePurchases", "frame")} ${props.class ?? ""}`} label={heading()}>
+      <View class="flex-row flex-wrap items-center justify-between w-full gap-3 @Layout.content">
+        <Text class={`@Layout.text whitespace-nowrap overflow-hidden text-ellipsis ${packClass("IdlePurchases", "title")}`} role="heading" level={2}>{heading()}</Text>
         <Show when={(props.amounts ?? []).length}>
-          <SegmentedControlPrimitive.Root value={props.amount} onValueChange={(id, details) => { if (details.event) props.onChooseamount?.(details.event, id); }} class={`flex-row flex-wrap items-center ${packClass("IdlePurchases", "amounts")} p-0.5 gap-0.5 @max-reflow/purchases-body:@Layout.content @max-reflow/purchases-body:@Layout.break`} label={t("idle.purchases.amount")}>
+          <SegmentedControlPrimitive.Root value={props.amount} onValueChange={(id, details) => { if (details.event) props.onChooseamount?.(details.event, id); }} class="flex-row items-center gap-1.5" label={t("idle.purchases.amount")}>
             <For each={props.amounts}>
               {(a) => (
-              <SegmentedControlPrimitive.Item value={a().id} class={`flex-row items-center justify-center gap-1 min-h-control min-w-control ${packClass("IdlePurchases", "amount")} py-0 px-2 @max-reflow/purchases-body:@Layout.fill`} data-checked={a().id === props.amount}
-                // The game changes buy amount on activation, including a repeated activation of the current amount.
-                onFocus={() => false}
-                onPress={(e: UiEvent) => { props.onChooseamount?.(e, a().id); return false; }}
-              >
-                <Show when={a().id === props.amount}><View class={`absolute inset-x-sm bottom-0 h-indicator ${packClass("IdlePurchases", "amount-indicator")} pointer-events-none ${packClass("Tab", "indicator")}`} /></Show>
-                <Text>{a().label ? a().label : a().id === 'max' ? t("idle.purchases.max") : t("idle.purchases.times", { count: a().id })}</Text>
-              </SegmentedControlPrimitive.Item>
+                <SegmentedControlPrimitive.Item value={a().id} class={`flex-row items-center justify-center min-h-control min-w-control px-3 ${packClass("IdlePurchases", "chip")}`} data-checked={a().id === props.amount}
+                  // The game changes buy amount on activation, including a repeated activation of the current amount.
+                  onFocus={() => false}
+                  onPress={(e: UiEvent) => { props.onChooseamount?.(e, a().id); return false; }}
+                >
+                  <Text class="whitespace-nowrap">{a().label ? a().label : a().id === "max" ? t("idle.purchases.max") : t("idle.purchases.times", { count: a().id })}</Text>
+                </SegmentedControlPrimitive.Item>
               )}
             </For>
           </SegmentedControlPrimitive.Root>
         </Show>
       </View>
-      <Show when={(props.upgrades ?? []).length} fallback={
-          <EmptyState icon="gear" title={t("idle.purchases.empty")} />
-      }>
-        <Scroll class="@Layout.fill mask-scroll-y" contentClass={`w-full pt-0 pb-2 px-0 gap-1.5 ${packClass("List", "cascade")}`} label={props.title !== '' ? props.title : t("idle.purchases.name")}>
-          <For each={props.upgrades}>
-            {(u) => (
-            <View class={`group/row relative flex-row items-center ${packClass("IdlePurchases", "row")} py-1.5 px-2.5 gap-3 @max-reflow/purchases-body:flex-wrap ${packClass("Row", "frame")} ${packClass("List", "item")}`} label={u().name} data-locked={u().locked}>
-              <Show when={u().affordable && !u().maxed && !u().locked}>
-                <View class={`absolute start-0 inset-y-xs w-indicator ${packClass("IdlePurchases", "affordable")}`} />
-              </Show>
-              <View class={`justify-center items-center size-lg ${packClass("IdlePurchases", "tile")} @max-reflow/purchases-body:size-md ${packClass("Tile", "frame")}`}>
-                <Icon class={`size-16/25 ${packClass("IdlePurchases", "icon")}`} name={u().locked ? 'lock' : u().icon} />
-              </View>
-              <View class="@Layout.fill gap-0.5 @max-reflow/purchases-body:@Layout.fill">
-                <View class="flex-row items-center w-full gap-2">
-                  <Text class={`${packClass("IdlePurchases", "name")} text-start whitespace-nowrap text-ellipsis overflow-hidden`}>
-                    {u().name}
-                  </Text>
-                  <Show when={u().level > 0}>
-                    <Badge tone="neutral" variant="soft" class={`${packClass("IdlePurchases", "level")}`}>
-                      {t("idle.purchases.level", { level: formatNumber(u().level) })}
-                    </Badge>
-                  </Show>
-                </View>
-                <Text class={`${packClass("IdlePurchases", "effect")} text-start`}>
-                  {u().effect}
-                </Text>
-              </View>
-              <View class="items-end max-w-1/2 gap-1 @max-reflow/purchases-body:flex-row @max-reflow/purchases-body:@Layout.content @max-reflow/purchases-body:@Layout.break @max-reflow/purchases-body:items-center @max-reflow/purchases-body:max-w-full @max-reflow/purchases-body:justify-end">
-                <Show when={u().maxed}>
-                  <Badge tone="success" variant="soft">
-                    {t("idle.purchases.maxed")}
-                  </Badge>
-                </Show>
-                <Show when={!u().maxed && u().locked}>
-                  <Badge tone="neutral" variant="soft">
-                    {t("idle.purchases.locked")}
-                  </Badge>
-                </Show>
-                <Show when={!u().maxed && !u().locked && !u().affordable}>
-                  <Badge tone="danger" variant="soft">
-                    {t("idle.purchases.short")}
-                  </Badge>
-                </Show>
-                <Show when={!u().maxed}>
-                  <Button variant="primary" size="sm" class="min-w-action max-w-full py-1 px-2.5" disabled={!u().affordable || u().maxed || u().locked} label={u().cost ? t("idle.purchases.buyFor", { name: u().name, cost: u().cost }) : t("idle.purchases.buyNamed", { name: u().name })} onPress={(e) => props.onBuy?.(e, u().id)}>
-                    <View class="items-center max-w-full gap-0">
-                      <Show when={u().count}>
-                        <Text class={`${packClass("IdlePurchases", "count")} whitespace-nowrap`}>
-                          {u().count}
-                        </Text>
-                      </Show>
-                      <Show when={u().cost} fallback={
-                          <Text>{t("idle.purchases.buy")}</Text>
-                      }>
-                        <View class={`flex-row items-center ${packClass("IdlePurchases", "cost")} max-w-full gap-0.5`}>
-                          <Icon class="size-icon-sm" name={u().costIcon} />
-                          <Text class={`whitespace-nowrap text-ellipsis ${packClass("IdlePurchases", "cost-value")} overflow-hidden`}>
-                            {u().cost}
-                          </Text>
-                        </View>
+      <Show when={(props.upgrades ?? []).length} fallback={<EmptyState icon="gear" title={t("idle.purchases.empty")} />}>
+        <Scroll class="@Layout.fill mask-scroll-y" contentClass="@Layout.content w-full pb-2" label={heading()}>
+          <View class={`@Layout.grid grid-cols-4 @max-reflow/purchases-body:grid-cols-1 gap-3 w-full ${packClass("List", "cascade")}`} role="list">
+            <For each={props.upgrades}>
+              {(u) => {
+                const canBuy = () => u().affordable && !u().maxed && !u().locked;
+                return (
+                  <View class={`group/up relative flex-col @max-reflow/purchases-body:flex-row items-center @max-reflow/purchases-body:items-stretch gap-2 @max-reflow/purchases-body:gap-3 p-3 ${packClass("IdlePurchases", "card")} ${packClass("List", "item")}`}
+                    role="listitem" label={u().name} data-locked={u().locked} data-maxed={u().maxed} data-affordable={canBuy()}>
+                    <View class={`relative size-art @max-reflow/purchases-body:size-xl @Layout.content flex-row items-center justify-center ${packClass("IdlePurchases", "tile")}`} cue="pop" cueKey={u().level}>
+                      <Icon class={`size-icon-display @max-reflow/purchases-body:size-icon-xxl ${packClass("IdlePurchases", "icon")}`} name={u().locked ? "lock" : u().icon} />
+                      <Show when={!u().locked && u().level > 0}>
+                        <Text class={`absolute -bottom-xs start-1/2 -translate-x-1/2 whitespace-nowrap ${packClass("IdlePurchases", "level")}`}>{t("idle.purchases.level", { level: formatNumber(u().level) })}</Text>
                       </Show>
                     </View>
-                  </Button>
-                </Show>
-              </View>
-            </View>
-            )}
-          </For>
+                    <View class="flex-col items-center @max-reflow/purchases-body:items-start @Layout.fill w-full gap-1.5">
+                      <Text class={`max-w-full text-center @max-reflow/purchases-body:text-start line-clamp-2 ${packClass("IdlePurchases", "name")}`}>{u().name}</Text>
+                      <Text class={`max-w-full text-center @max-reflow/purchases-body:text-start line-clamp-2 ${packClass("IdlePurchases", "effect")}`}>{u().effect}</Text>
+                      <View class="@Layout.fill" />
+                      <Show when={!u().maxed} fallback={
+                        <View class={`w-full min-h-control-lg flex-row items-center justify-center gap-1.5 ${packClass("IdlePurchases", "maxed")}`}>
+                          <Icon class="size-icon-lg" name="crown" />
+                          <Text class="whitespace-nowrap">{t("idle.purchases.maxed")}</Text>
+                        </View>
+                      }>
+                        <Show when={!u().locked} fallback={
+                          <View class={`w-full min-h-control-lg flex-row items-center justify-center gap-1.5 ${packClass("IdlePurchases", "locked")}`}>
+                            <Icon class="size-icon-lg" name="lock" />
+                            <Text class="whitespace-nowrap">{t("idle.purchases.locked")}</Text>
+                          </View>
+                        }>
+                          <Button variant={canBuy() ? "primary" : "neutral"} class="w-full min-h-control-lg flex-row items-center justify-center gap-2 px-2"
+                            disabled={!canBuy()}
+                            label={u().cost ? t("idle.purchases.buyFor", { name: u().name, cost: u().cost }) : t("idle.purchases.buyNamed", { name: u().name })}
+                            description={canBuy() ? undefined : t("idle.purchases.short")}
+                            onPress={(e) => props.onBuy?.(e, u().id)}>
+                            <Show when={u().count} fallback={<Text class={`whitespace-nowrap ${packClass("IdlePurchases", "buy")}`}>{canBuy() ? t("idle.purchases.buy") : t("idle.purchases.short")}</Text>}>
+                              <Text class={`whitespace-nowrap ${packClass("IdlePurchases", "buy")}`}>{u().count}</Text>
+                            </Show>
+                            <Show when={u().cost}>
+                              <View class="flex-row items-center gap-1">
+                                <Icon class="size-icon-lg" name={u().costIcon} />
+                                <Text class={`whitespace-nowrap ${packClass("IdlePurchases", "cost", canBuy() ? "affordable" : "short")}`}>{u().cost}</Text>
+                              </View>
+                            </Show>
+                          </Button>
+                        </Show>
+                      </Show>
+                    </View>
+                  </View>
+                );
+              }}
+            </For>
+          </View>
         </Scroll>
       </Show>
     </View>
@@ -131,7 +114,7 @@ export function IdlePurchases(props: IdlePurchasesProps) {
 }
 
 export const fixtures: Record<string, Partial<IdlePurchasesProps>> = {
-  default: {"title":"","amounts":[{"id":"1","label":""},{"id":"10","label":""},{"id":"100","label":""},{"id":"max","label":""}],"amount":"1","upgrades":[{"id":"pick","icon":"sword","name":"Sharper Picks","effect":"Mines yield +10%","level":4,"count":"×1","cost":"1.2K","costIcon":"coin","affordable":true,"maxed":false,"locked":false},{"id":"cart","icon":"bag","name":"Bigger Carts","effect":"Wood store +50%","level":1,"count":"×1","cost":"48K","costIcon":"coin","affordable":false,"maxed":false,"locked":false},{"id":"crown","icon":"crown","name":"Royal Charter","effect":"All income ×2","level":5,"count":"","cost":"","costIcon":"gem","affordable":false,"maxed":true,"locked":false},{"id":"star","icon":"star","name":"Starlight","effect":"Unlocks at level 50","level":0,"count":"","cost":"1M","costIcon":"gem","affordable":false,"maxed":false,"locked":true}]},
+  default: {"title":"","amounts":[{"id":"1","label":""},{"id":"10","label":""},{"id":"100","label":""},{"id":"max","label":""}],"amount":"1","upgrades":[{"id":"pick","icon":"sword","name":"Sharper Picks","effect":"Mines yield +10%","level":4,"count":"×1","cost":"1.2K","costIcon":"coin","affordable":true,"maxed":false,"locked":false},{"id":"cart","icon":"bag","name":"Bigger Carts","effect":"Wood store +50%","level":1,"count":"×1","cost":"48K","costIcon":"coin","affordable":false,"maxed":false,"locked":false},{"id":"crown","icon":"crown","name":"Royal Charter","effect":"All income ×2","level":5,"count":"","cost":"","costIcon":"gem","affordable":false,"maxed":true,"locked":false},{"id":"star","icon":"star","name":"Starlight","effect":"Unlocks at level 50","level":0,"count":"","cost":"1M","costIcon":"gem","affordable":false,"maxed":false,"locked":true},{"id":"elixir","icon":"potion","name":"Swift Elixirs","effect":"Workers +5% speed","level":9,"count":"×1","cost":"3.3K","costIcon":"coin","affordable":true,"maxed":false,"locked":false},{"id":"dynamo","icon":"bolt","name":"Dynamos","effect":"+1 gold per tap","level":2,"count":"×1","cost":"770","costIcon":"coin","affordable":true,"maxed":false,"locked":false},{"id":"saw","icon":"tree","name":"Lumber Saws","effect":"Wood yield +25%","level":3,"count":"×1","cost":"210K","costIcon":"coin","affordable":false,"maxed":false,"locked":false},{"id":"granary","icon":"wheat","name":"Great Granary","effect":"Food store ×3","level":0,"count":"×1","cost":"40","costIcon":"gem","affordable":true,"maxed":false,"locked":false}]},
   max: {"title":"","amounts":[{"id":"1","label":""},{"id":"10","label":""},{"id":"100","label":""},{"id":"max","label":""}],"amount":"max","upgrades":[{"id":"pick","icon":"sword","name":"Sharper Picks","effect":"Mines yield +10%","level":4,"count":"×37","cost":"412K","costIcon":"coin","affordable":true,"maxed":false,"locked":false},{"id":"cart","icon":"bag","name":"Bigger Carts","effect":"Wood store +50%","level":1,"count":"×0","cost":"48K","costIcon":"coin","affordable":false,"maxed":false,"locked":false}]},
   disabled: {"title":"","amounts":[{"id":"1","label":""},{"id":"10","label":""},{"id":"100","label":""},{"id":"max","label":""}],"amount":"100","upgrades":[{"id":"pick","icon":"sword","name":"Sharper Picks","effect":"Mines yield +10%","level":4,"count":"×100","cost":"9.8M","costIcon":"coin","affordable":false,"maxed":false,"locked":false},{"id":"star","icon":"star","name":"Starlight","effect":"Unlocks at level 50","level":0,"count":"","cost":"1M","costIcon":"gem","affordable":false,"maxed":false,"locked":true}]},
   maxed: {"title":"","amounts":[],"amount":"","upgrades":[{"id":"crown","icon":"crown","name":"Royal Charter","effect":"All income ×2","level":5,"count":"","cost":"","costIcon":"gem","affordable":false,"maxed":true,"locked":false},{"id":"key","icon":"key","name":"Vault Key","effect":"Opens the vault","level":1,"count":"","cost":"","costIcon":"coin","affordable":true,"maxed":true,"locked":false}]},

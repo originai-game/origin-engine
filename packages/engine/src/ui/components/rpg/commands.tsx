@@ -25,19 +25,12 @@ export function RpgCommands(props: RpgCommandsProps) {
       class={`group/dock-rpg-commands @container/commands-body @Layout.content flex-col items-center w-full gap-y-1 ${props.class ?? ""}`}
       label={t("rpg.commands.name")} data-compact={dock?.().compact}
     >
-      <Text
-        role="heading"
-        level={3}
-        class={`whitespace-nowrap ${packClass("Hud", "label")}`}
-      >
-        {t("rpg.commands.name")}
-      </Text>
-      <View class={`max-w-full ${packClass("Hud", "tray")}`}>
-      <Toolbar class={`@Layout.grid grid-flow-col auto-cols-fr gap-1 @max-reflow/commands-body:grid-flow-row group-data-compact/dock-rpg-commands:grid-flow-row @max-reflow/commands-body:grid-cols-3 group-data-compact/dock-rpg-commands:grid-cols-3`}  label={t("rpg.commands.name")}>
+            <View class={`max-w-full ${packClass("Hud", "tray")}`}>
+      <Toolbar class={`@Layout.grid grid-flow-col auto-cols-fr gap-2 @max-reflow/commands-body:grid-flow-row group-data-compact/dock-rpg-commands:grid-flow-row @max-reflow/commands-body:grid-cols-3 group-data-compact/dock-rpg-commands:grid-cols-3`}  label={t("rpg.commands.name")}>
         <For each={props.commands ?? []} key={(c) => c.id}>
           {(c) => (
           <Button
-            class={`flex-row items-center justify-center gap-1 group/cmd flex h-xl @Layout.text p-0 ${packClass("RpgCommands", "command")}`}
+            class={`flex-row items-center justify-center gap-1 group/cmd flex h-xxl min-w-xxl @Layout.text p-0 ${packClass("RpgCommands", "command")}`}
             variant={c().id === props.selected ? "primary" : undefined}
             label={c().label}
             selected={c().id === props.selected}
@@ -63,5 +56,6 @@ export function RpgCommands(props: RpgCommandsProps) {
 }
 
 export const fixtures: Record<string, Partial<RpgCommandsProps>> = {
-  default: {"commands":[{"id":"attack","label":"Attack","icon":"sword","enabled":true},{"id":"flee","label":"Flee","icon":"back","enabled":false}],"selected":"attack"},
+  default: {"commands":[{"id":"attack","label":"Attack","icon":"sword","enabled":true},{"id":"skills","label":"Skills","icon":"star","enabled":true},{"id":"magic","label":"Magic","icon":"fire","enabled":true},{"id":"items","label":"Items","icon":"potion","enabled":true},{"id":"defend","label":"Defend","icon":"shield","enabled":true},{"id":"flee","label":"Flee","icon":"back","enabled":false}],"selected":"attack"},
+  magic: {"commands":[{"id":"attack","label":"Attack","icon":"sword","enabled":true},{"id":"magic","label":"Magic","icon":"fire","enabled":true},{"id":"items","label":"Items","icon":"potion","enabled":false},{"id":"flee","label":"Flee","icon":"back","enabled":true}],"selected":"magic"},
 };

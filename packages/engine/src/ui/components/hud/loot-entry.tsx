@@ -42,10 +42,11 @@ export function HudLootEntry(props: HudLootEntryProps) {
       label={(props.quantity ?? 0) > 0 ? t("hud.loot-entry.row", { name: props.name, quantity: props.currency ? t("hud.loot-entry.gain", { quantity: formatNumber(props.quantity ?? 0) }) : t("hud.loot-entry.count", { quantity: formatNumber(props.quantity ?? 0) }) }) : props.name}
       data-rarity={rarity()}
       data-fading={props.fading}
+      sound={rarity() === "legendary" || rarity() === "mythic" || rarity() === "epic" ? "unlock" : "reward"}
     >
       <HudPlate variant="ribbon" class="items-center gap-x-2 ps-0 overflow-hidden max-w-full">
         <View class={`@Layout.content self-stretch w-indicator ${packClass("HudLootEntry", "rarity")}`} data-uncommon={rarity() === "uncommon"} data-rare={rarity() === "rare"} data-epic={rarity() === "epic"} data-legendary={rarity() === "legendary"} data-mythic={rarity() === "mythic"} />
-        <View class={`relative @Layout.content my-1 size-icon group-data-compact/loot:size-icon-sm ${packClass("HudLootEntry", "icon-frame")} overflow-hidden`}>
+        <View class={`relative @Layout.content my-1 size-lg group-data-compact/loot:size-icon-xl ${packClass("HudLootEntry", "icon-frame")} overflow-hidden`}>
           <Show when={props.icon} fallback={
             <Show when={props.glyph}>
               <Icon class={`absolute inset-0 size-full ${packClass("HudLootEntry", "icon")}`} name={props.glyph} />

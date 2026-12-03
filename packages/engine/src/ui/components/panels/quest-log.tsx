@@ -3,15 +3,32 @@ import { Badge } from "../../controls/badge";
 import { EmptyState } from "../base/empty-state";
 import "./quest-log.en.strings.ts";
 
+/** A quest row: group a group's id; tracked the one the HUD follows; fresh an update the player has not read. */
+export interface RpgQuestLogQuest {
+  id: string;
+  group: string;
+  name: string;
+  tracked: boolean;
+  fresh: boolean;
+  /** The quest's type glyph on its medallion (an icon name: crown, sword, map); none draws the diamond marker. */
+  icon?: string;
+  /** A short line under the name (region, recommended level). */
+  detail?: string;
+  /** Progress through the quest, 0 to 1, as the game counts it; none draws no bar. */
+  progress?: number;
+}
+
 export interface RpgQuestLogProps {
   /** Caller classes, applied last to the root. */
   class?: string;
-  /** The log's heading (Quest Journal). */
+  /** The log's heading (Quest Journal); also its label. */
   title: string;
+  /** Hide the heading strip, where the host draws its own (QuestJournal); the title still labels the list. */
+  hideTitle?: boolean;
   /** The groups in order, keyed rows of { id, label, done }: done marks the group of finished quests, shown struck and quiet. */
   groups: ReadonlyArray<{ id: string; label: string; done: boolean }>;
   /** The quests, keyed rows of { id, group, name, tracked, fresh }: group a group's id; tracked the one the HUD follows; fresh an update the player has not read. */
-  quests: ReadonlyArray<{ id: string; group: string; name: string; tracked: boolean; fresh: boolean }>;
+  quests: ReadonlyArray<RpgQuestLogQuest>;
   /** The quest shown in detail; empty is none. */
   selected: string;
   /** The choose event, with the row's key where it comes from a row. */
@@ -31,11 +48,13 @@ export function RpgQuestLog(props: RpgQuestLogProps) {
       class={`@container/quest-log-body relative @Layout.pane w-full max-h-full gap-2 ${packClass("RpgQuestLog", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title}
     >
-      <View class={`flex-row items-center min-h-control ${packClass("RpgQuestLog", "header")} w-full py-1 px-4 gap-2`}>
-        <Text class={`@Layout.fill ${packClass("RpgQuestLog", "title")}`}>
-          {props.title}
-        </Text>
-      </View>
+      <Show when={!props.hideTitle}>
+        <View class={`flex-row items-center min-h-control ${packClass("RpgQuestLog", "header")} w-full py-1 px-4 gap-2`}>
+          <Text class={`@Layout.fill ${packClass("RpgQuestLog", "title")}`}>
+            {props.title}
+          </Text>
+        </View>
+      </Show>
       <Show
         when={props.quests.length}
         fallback={
@@ -61,7 +80,7 @@ export function RpgQuestLog(props: RpgQuestLogProps) {
                       <For each={groupQuests()} key={(q) => q.id}>
                         {(q) => (
                           <View
-                            class={`flex-row items-center justify-start gap-1 group/row ${packClass("RpgQuestLog", "quest")} w-full min-h-control pe-2 ps-3 py-1 focus-visible:@Focus.ring ${q().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")} ${packClass("RpgQuestLog", "quest-state")}`}
+                            class={`flex-row items-center justify-start group/row ${packClass("RpgQuestLog", "quest")} w-full min-h-control-lg pe-md ps-md py-sm gap-sm ${packClass("RpgQuestLog", "quest-state")}`}
                             role="option"
                             tabIndex={0}
                             data-fresh={q().fresh}
@@ -76,19 +95,47 @@ export function RpgQuestLog(props: RpgQuestLogProps) {
                             agentActions={props.onTrack ? "track" : undefined}
                             onAgent={(e) => { if (e.key === "track") props.onTrack?.(e, q().id); }}
                           >
-                            <View class="flex-row items-center w-full gap-3">
-                              <View
-                                class={`${packClass("RpgQuestLog", "marker")} mx-0.5 size-dot-lg`}
-                                data-tracked={q().tracked}
-                                data-done={g().done}
-                              />
-                              <Text class={`@Layout.fill text-start ${packClass("RpgQuestLog", "name")} whitespace-nowrap text-ellipsis overflow-hidden`}>
-                                {q().name}
-                              </Text>
+                            <View class="flex-row items-center w-full gap-md">
+                              <Show
+                                when={q().icon}
+                                fallback={
+                                  <View
+                                    class={`${packClass("RpgQuestLog", "marker")} mx-sm size-dot-lg`}
+                                    data-tracked={q().tracked}
+                                    data-done={g().done}
+                                  />
+                                }
+                              >
+                                <View
+                                  class={`size-xl @Layout.content items-center justify-center clip-octagon ${packClass("RpgQuestLog", "medallion")}`}
+                                  data-tracked={q().tracked}
+                                  data-done={g().done}
+                                >
+                                  <Icon class="size-icon" name={q().icon!} />
+                                </View>
+                              </Show>
+                              <View class="@Layout.fill flex-col gap-xs min-w-0">
+                                <Text class={`text-start ${packClass("RpgQuestLog", "name")} whitespace-nowrap text-ellipsis overflow-hidden`}>
+                                  {q().name}
+                                </Text>
+                                <Show when={q().detail}>
+                                  <Text class={`text-start whitespace-nowrap text-ellipsis overflow-hidden ${packClass("RpgQuestLog", "detail")}`}>
+                                    {q().detail}
+                                  </Text>
+                                </Show>
+                                <Show when={q().progress !== undefined && !g().done}>
+                                  <View class={`w-full h-meter overflow-hidden ${packClass("RpgQuestLog", "progress")}`}>
+                                    <View class={`h-full ${packClass("RpgQuestLog", "progress-fill")}`} style={{ width: `${Math.round(Math.min(1, Math.max(0, q().progress!)) * 100)}%` }} />
+                                  </View>
+                                </Show>
+                              </View>
                               <Show when={q().fresh && !g().done}>
                                 <Badge tone="gold" variant="solid" class={packClass("RpgQuestLog", "fresh")}>
                                   {t("rpg.quests.fresh")}
                                 </Badge>
+                              </Show>
+                              <Show when={q().tracked && !g().done}>
+                                <Icon class={`size-icon-sm ${packClass("RpgQuestLog", "chevron")}`} name="flag" />
                               </Show>
                               <Show when={q().id === props.selected}>
                                 <Icon class={`${packClass("RpgQuestLog", "chevron")} size-icon-sm rtl:-scale-x-100 rtl:scale-y-100`} name="chevronRight" />
@@ -110,7 +157,7 @@ export function RpgQuestLog(props: RpgQuestLogProps) {
 }
 
 export const fixtures: Record<string, Partial<RpgQuestLogProps>> = {
-  default: {"title":"Quest Journal","groups":[{"id":"main","label":"Main Quests","done":false},{"id":"done","label":"Completed","done":true}],"quests":[{"id":"crown","group":"main","name":"The Hollow Crown","tracked":true,"fresh":false},{"id":"heir","group":"done","name":"The Lost Heir","tracked":false,"fresh":false}],"selected":"crown"},
+  default: {"title":"Quest Journal","groups":[{"id":"main","label":"Main Quests","done":false},{"id":"side","label":"Side Quests","done":false},{"id":"done","label":"Completed","done":true}],"quests":[{"id":"crown","group":"main","name":"The Hollow Crown","tracked":true,"fresh":false,"icon":"crown","detail":"Greywater Keep · Level 14","progress":0.6},{"id":"bell","group":"side","name":"The Sunken Bell","tracked":false,"fresh":true,"icon":"map","detail":"Drowned Abbey · Level 12","progress":0.25},{"id":"wolves","group":"side","name":"Wolves at the Mill","tracked":false,"fresh":false,"icon":"sword","detail":"Millbrook · Level 10","progress":0.8},{"id":"heir","group":"done","name":"The Lost Heir","tracked":false,"fresh":false,"icon":"crown","detail":"Greywater Keep"}],"selected":"crown"},
   empty: {"title":"Quest Journal","groups":[],"quests":[],"selected":""},
   overflow: {"title":"Quest Journal of the Long Campaign","groups":[{"id":"main","label":"Main Quests of the Second Act","done":false},{"id":"side","label":"Side Quests","done":false},{"id":"done","label":"Completed","done":true}],"quests":[{"id":"crown","group":"main","name":"The Hollow Crown","tracked":true,"fresh":false},{"id":"gate","group":"main","name":"Ashes of the Ninefold Gate beneath the Drowned Abbey","tracked":false,"fresh":true},{"id":"bell","group":"side","name":"The Sunken Bell","tracked":false,"fresh":false},{"id":"lantern","group":"side","name":"A Lantern for the Ferryman’s Daughter","tracked":false,"fresh":true},{"id":"heir","group":"done","name":"The Lost Heir","tracked":false,"fresh":false},{"id":"mill","group":"done","name":"Wolves at the Mill","tracked":false,"fresh":false}],"selected":"crown"},
 };

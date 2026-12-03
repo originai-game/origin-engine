@@ -1,4 +1,4 @@
-import { For, Scroll, Text, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Text, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
 import { Button } from "../controls/button";
 import { SegmentedControlPrimitive } from "../controls/segmented-control";
 import { Tabs, Tab } from "../controls/tabs";
@@ -64,9 +64,10 @@ export function CreatorToolsScreen(props: CreatorToolsScreenProps) {
     )}>
       <View class={`@Layout.fill ${packClass("CreatorTools", "workspace")}`}>
         <View class={`@Layout.pane w-full phone-portrait:order-2 phone-landscape:order-2 phone-portrait:max-h-1/2 phone-landscape:max-h-1/2 phone-portrait:hidden phone-landscape:hidden phone-portrait:data-chosen:flex phone-landscape:data-chosen:flex gap-sm ${packClass("Panel", "frame", "tight")}`} data-chosen={props.panel === 'hierarchy'}>
-          <Text class={`tracking-label uppercase text-fg-muted text-xs font-semibold`}>
-            {t("screen.creator-tools.hierarchy")}
-          </Text>
+          <View class={packClass("CreatorTools", "pane-title")}>
+            <Icon class="size-icon text-gold" name="tree" />
+            <Text>{t("screen.creator-tools.hierarchy")}</Text>
+          </View>
           <View class="@Layout.fill">{props.treePanelHierarchy?.()}</View>
         </View>
         <View class="@Layout.fill phone-portrait:order-0 phone-landscape:order-0">{props.view?.()}</View>
@@ -76,17 +77,19 @@ export function CreatorToolsScreen(props: CreatorToolsScreenProps) {
           </For>
         </Tabs>
         <View class={`@Layout.pane w-full phone-portrait:order-2 phone-landscape:order-2 phone-portrait:max-h-1/2 phone-landscape:max-h-1/2 phone-portrait:hidden phone-landscape:hidden phone-portrait:data-chosen:flex phone-landscape:data-chosen:flex gap-sm ${packClass("Panel", "frame", "tight")}`} data-chosen={props.panel === 'inspector'}>
-          <Text class={`font-display text-base font-bold leading-tight text-fg line-clamp-1 text-ellipsis`}>
-            {props.selected}
-          </Text>
+          <View class={packClass("CreatorTools", "pane-title")}>
+            <Icon class="size-icon text-gold" name="gear" />
+            <Text class="line-clamp-1 text-ellipsis">{props.selected}</Text>
+          </View>
           <Scroll class="mask-scroll-y">
             <View class="pb-4">{props.scrollInspector?.()}</View>
           </Scroll>
         </View>
         <View class={`@Layout.pane col-span-full phone-portrait:order-2 phone-landscape:order-2 phone-portrait:max-h-1/2 phone-landscape:max-h-1/2 phone-portrait:hidden phone-landscape:hidden phone-portrait:data-chosen:flex phone-landscape:data-chosen:flex gap-sm ${packClass("Panel", "frame", "tight")}`} data-chosen={props.panel === 'catalogue'}>
-          <Text class={`tracking-label uppercase text-fg-muted text-xs font-semibold`}>
-            {t("screen.creator-tools.catalogue")}
-          </Text>
+          <View class={packClass("CreatorTools", "pane-title")}>
+            <Icon class="size-icon text-gold" name="bag" />
+            <Text>{t("screen.creator-tools.catalogue")}</Text>
+          </View>
           <View class="@Layout.fill">{props.cataloguePanelCatalogue?.()}</View>
         </View>
       </View>
@@ -94,8 +97,77 @@ export function CreatorToolsScreen(props: CreatorToolsScreenProps) {
   );
 }
 
+/** The fixture's scene: what a game's editor passes into the panes. */
+const scene = [
+  { name: "Lighthouse", depth: 0, icon: "home" },
+  { name: "Lantern_03", depth: 1, icon: "fire", selected: true },
+  { name: "Beam_Light", depth: 1, icon: "bolt" },
+  { name: "Keeper's House", depth: 0, icon: "home" },
+  { name: "Dock", depth: 0, icon: "map" },
+  { name: "Ship_Gull", depth: 1, icon: "flag" },
+  { name: "Crate_Stack", depth: 1, icon: "bag" },
+  { name: "Cliff_Rocks", depth: 0, icon: "gem" },
+];
+const fields = [
+  { section: "Transform", rows: [["Position", "12.0  4.5  -3.2"], ["Rotation", "0  90  0"], ["Scale", "1.0  1.0  1.0"]] },
+  { section: "Light", rows: [["Colour", "Warm amber"], ["Intensity", "3.2"], ["Range", "18 m"]] },
+];
+const catalogue = ["Lantern", "Torch", "Crate", "Barrel", "Fence", "Tree", "Rock", "Banner"];
+const propIcons = ["fire", "fire", "bag", "drop", "shield", "tree", "gem", "flag"];
+
 export const fixtures: Record<string, Partial<CreatorToolsScreenProps>> = {
-  default: {"dirty":true,"panel":"inspector","playing":false,"selected":"Lantern_03","tool":"move"},
+  default: {
+    dirty: true,
+    panel: "inspector",
+    playing: false,
+    selected: "Lantern_03",
+    tool: "move",
+    treePanelHierarchy: () => (
+      <View class="flex-col gap-xxs">
+        <For each={scene}>
+          {(n) => (
+            <View class={`flex-row items-center gap-sm py-xs px-sm rounded-control ${n().selected ? "bg-accent/20 inset-ring-hairline inset-ring-accent" : ""} ${n().depth ? "ms-lg" : ""}`}>
+              <Icon class={`size-icon-sm ${n().selected ? "text-accent" : "text-fg-muted"}`} name={n().icon} />
+              <Text class={`text-sm ${n().selected ? "font-bold text-fg" : "text-fg-muted"}`}>{n().name}</Text>
+            </View>
+          )}
+        </For>
+      </View>
+    ),
+    scrollInspector: () => (
+      <View class="flex-col gap-md pt-sm">
+        <For each={fields}>
+          {(f) => (
+            <View class="flex-col gap-xs">
+              <Text class="text-sm font-bold text-gold">{f().section}</Text>
+              <For each={f().rows}>
+                {(r) => (
+                  <View class="flex-row items-center justify-between gap-sm">
+                    <Text class="text-sm text-fg-muted">{r()[0]}</Text>
+                    <View class={`px-sm py-xxs rounded-control ${packClass("Well", "frame")}`}>
+                      <Text class="text-sm tabular-nums text-fg">{r()[1]}</Text>
+                    </View>
+                  </View>
+                )}
+              </For>
+            </View>
+          )}
+        </For>
+      </View>
+    ),
+    cataloguePanelCatalogue: () => (
+      <View class="flex-row flex-wrap gap-sm pt-sm">
+        <For each={catalogue}>
+          {(name, i) => (
+            <View class={`flex-col items-center justify-center gap-xs size-xxl ${packClass("Tile", "frame")}`}>
+              <Icon class="size-lg text-gold" name={propIcons[i()]!} />
+              <Text class="text-sm text-fg">{name()}</Text>
+            </View>
+          )}
+        </For>
+      </View>
+    ),
+  },
 };
 
 /** The input actions it answers, with the label a hint shows for each. */

@@ -55,10 +55,12 @@ export interface ShopProps {
 }
 
 /**
- * Commercial storefront: header band with store rotation timer and wallet
- * balances, scrollable category tabs, hero merchandising banners for featured
- * offers with explicit price CTA pills, unclipped multi-currency price wrapping,
- * and universal press-to-inspect across all offer states.
+ * A storefront: the title with the rotation clock and the wallet's large
+ * rolling balances, category tabs, then a grid of offer cards entering in
+ * turn: tall rarity-framed art with the rarity's light, the name in the
+ * display face, big prices with their currency icons and a gold Buy;
+ * featured offers span two columns as hero banners. Owned, sold-out and
+ * unaffordable offers say so; every offer can be pressed to inspect.
  */
 export function Shop(props: ShopProps) {
   const localSelected = createSignal("");
@@ -84,8 +86,8 @@ export function Shop(props: ShopProps) {
         <View class="flex-row flex-wrap items-center justify-end max-w-full gap-xs @max-reflow/shop-body:justify-start">
           <Show when={props.refresh}>
             <View class={`flex-row items-center gap-xs ${packClass("Chip", "frame")}`} role="timer" label={props.refresh}>
-              <Icon class="size-icon-xs text-fg-muted" name="clock" />
-              <Text class="text-xs font-semibold tabular-nums text-fg-muted whitespace-nowrap">
+              <Icon class="size-icon" name="hourglass" />
+              <Text class={`whitespace-nowrap ${packClass("Shop", "refresh")}`}>
                 {props.refresh}
               </Text>
             </View>
@@ -98,8 +100,8 @@ export function Shop(props: ShopProps) {
                     class={`flex-row items-center max-w-full gap-xs ${packClass("Chip", "frame")}`}
                     label={t("general.shop.amount", { amount: w().amount, currency: w().label })}
                   >
-                    <Icon class={`size-icon-sm ${packClass("Shop", "wallet-icon")}`} name={w().icon} />
-                    <Text class={`${packClass("Shop", "wallet-amount")} whitespace-nowrap ${packClass("Count", "roll")}`}>
+                    <Icon class={`size-icon-xl ${packClass("Shop", "wallet-icon")}`} name={w().icon} />
+                    <Text class={`${packClass("Shop", "wallet-amount")} whitespace-nowrap ${packClass("Count", "roll")}`} cue="pop" cueKey={w().amount}>
                       {w().amount}
                     </Text>
                   </View>
@@ -114,7 +116,7 @@ export function Shop(props: ShopProps) {
         <View class="flex-row items-center w-full gap-xs" onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
           <Text glyph="tabPrev" class={keyCap} />
           <View class="@Layout.fill">
-            <Tabs scrollable label={t("general.shop.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event!, v)}>
+            <Tabs scrollable bumpers={false} label={t("general.shop.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event!, v)}>
               <For each={props.tabs} key={(c) => c.id}>
                 {(c) => (
                   <Tab class="@Layout.content px-sm gap-xs" value={c().id}>
@@ -147,7 +149,7 @@ export function Shop(props: ShopProps) {
               >
                 <Scroll class="w-full @Layout.fill mask-scroll-y" contentClass="gap-sm pb-sm">
                   <View
-                    class="@Layout.grid grid-cols-4 @max-lg/shop-body:grid-cols-3 @max-md/shop-body:grid-cols-2 @max-xs/shop-body:grid-cols-1 auto-rows-auto items-stretch content-start w-full p-xs gap-md"
+                    class={`${packClass("List", "cascade")} @Layout.grid grid-cols-4 @max-lg/shop-body:grid-cols-3 @max-md/shop-body:grid-cols-2 @max-xs/shop-body:grid-cols-1 auto-rows-auto items-stretch content-start w-full p-xs gap-md`}
                     role="grid"
                     label={props.title !== "" ? props.title : t("general.shop.name")}
                   >
@@ -171,7 +173,7 @@ export function Shop(props: ShopProps) {
 
                         return (
                           <View
-                            class={`group/offer relative flex-col w-full data-featured:col-span-2 @max-xs/shop-body:data-featured:col-span-1 ${packClass("Shop", "offer")} focus-visible:@Focus.ring ${packClass("Shop", "offer-hover", buyable() ? "buyable" : undefined)} ${packClass("Plate", "frame", "tight")}`}
+                            class={`${packClass("List", "item")} group/offer relative flex-col w-full data-featured:col-span-2 @max-xs/shop-body:data-featured:col-span-1 ${packClass("Shop", "offer")} focus-visible:@Focus.ring ${packClass("Shop", "offer-hover", buyable() ? "buyable" : undefined)} ${packClass("Plate", "frame", "tight")}`}
                             role="gridcell"
                             tabIndex={0}
                             selected={isSelected()}
@@ -203,14 +205,14 @@ export function Shop(props: ShopProps) {
                                 <View class="flex-col justify-between w-full gap-sm">
                                   <Flourish kind="purchase" shots={(props.purchases ?? []).filter((b) => b.offer === o().id)} class="w-full">
                                     <View
-                                      class={`relative justify-center items-center w-full h-xxl ${packClass("Shop", "offer-art")} overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}
+                                      class={`relative justify-center items-center w-full h-4xl ${packClass("Shop", "offer-art")} overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}
                                     >
                                       <View class={`absolute ${packClass("Shop", "offer-glow")} inset-0`} />
                                       <Show
                                         when={o().image}
                                         fallback={
                                           <Icon
-                                            class={`size-icon-xxl @max-reflow/shop-body:size-icon-xl ${packClass("Shop", "offer-picture", buyable() ? undefined : "refused")}`}
+                                            class={`size-xxl @max-reflow/shop-body:size-xl ${packClass("Shop", "offer-picture", buyable() ? undefined : "refused")}`}
                                             name={o().icon}
                                           />
                                         }
@@ -249,7 +251,7 @@ export function Shop(props: ShopProps) {
                                       <For each={offerPrices()}>
                                         {(p) => (
                                           <View class={`flex-row items-center ${packClass("Shop", "price")} gap-xxs`} data-short={p().short}>
-                                            <Icon class="size-icon-xs @Layout.content" name={p().icon} />
+                                            <Icon class="size-icon-lg @Layout.content" name={p().icon} />
                                             <Show when={p().was}>
                                               <Text class={`${packClass("Shop", "was")} whitespace-nowrap`}>
                                                 {p().was}
@@ -294,8 +296,7 @@ export function Shop(props: ShopProps) {
                                     >
                                       <Button
                                         variant="primary"
-                                        size="sm"
-                                        class="px-sm"
+                                        size="md"
                                         onPress={(e) => props.onBuy?.(e, o().id)}
                                       >
                                         <Text class="whitespace-nowrap font-bold">{t("general.shop.buy")}</Text>
@@ -308,14 +309,14 @@ export function Shop(props: ShopProps) {
                               <View class="flex-row @max-md/shop-body:flex-col w-full gap-md p-xs items-stretch">
                                 <Flourish kind="purchase" shots={(props.purchases ?? []).filter((b) => b.offer === o().id)} class="w-3xl @max-md/shop-body:w-full @Layout.content">
                                   <View
-                                    class={`relative justify-center items-center w-3xl h-3xl @max-md/shop-body:w-full @max-md/shop-body:h-xxl ${packClass("Shop", "offer-art")} overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}
+                                    class={`relative justify-center items-center w-3xl h-3xl @max-md/shop-body:w-full @max-md/shop-body:h-4xl ${packClass("Shop", "offer-art")} overflow-hidden ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}
                                   >
                                     <View class={`absolute ${packClass("Shop", "offer-glow")} inset-0`} />
                                     <Show
                                       when={o().image}
                                       fallback={
                                         <Icon
-                                          class={`size-icon-display ${packClass("Shop", "offer-picture", buyable() ? undefined : "refused")}`}
+                                          class={`size-xxl ${packClass("Shop", "offer-picture", buyable() ? undefined : "refused")}`}
                                           name={o().icon}
                                         />
                                       }
@@ -340,7 +341,7 @@ export function Shop(props: ShopProps) {
                                         </Badge>
                                       </Show>
                                     </View>
-                                    <Text class={`font-display text-lg font-bold text-fg text-start line-clamp-2`}>
+                                    <Text class={`text-start line-clamp-2 ${packClass("Shop", "featured-name")}`}>
                                       {o().name}
                                     </Text>
                                     <Show when={o().detail}>
@@ -358,14 +359,14 @@ export function Shop(props: ShopProps) {
                                       <For each={offerPrices()}>
                                         {(p) => (
                                           <View class={`flex-row items-center ${packClass("Shop", "price")} gap-xs`} data-short={p().short}>
-                                            <Icon class="size-icon-sm @Layout.content" name={p().icon} />
+                                            <Icon class="size-icon-xl @Layout.content" name={p().icon} />
                                             <Show when={p().was}>
                                               <Text class={`${packClass("Shop", "was")} whitespace-nowrap`}>
                                                 {p().was}
                                               </Text>
                                             </Show>
                                             <Text
-                                              class={`${packClass("Shop", "amount")} text-base font-bold whitespace-nowrap`}
+                                              class={`${packClass("Shop", "amount", "featured")} whitespace-nowrap`}
                                               label={
                                                 p().was
                                                   ? t("general.shop.amountWas", { amount: p().amount, currency: p().label, was: p().was })
@@ -402,8 +403,8 @@ export function Shop(props: ShopProps) {
                                     >
                                       <Button
                                         variant="primary"
-                                        size="sm"
-                                        class="rounded-capsule px-md"
+                                        size="lg"
+                                        class="px-xl"
                                         onPress={(e) => props.onBuy?.(e, o().id)}
                                       >
                                         <Text class="whitespace-nowrap font-bold">{t("general.shop.buy")}</Text>
@@ -427,16 +428,15 @@ export function Shop(props: ShopProps) {
             }
           >
             <View class="@Layout.fill justify-center items-center w-full p-lg gap-sm" role="status">
-              <Spinner size="md" name={t("general.shop.loading")} />
-              <Text class="text-center">{t("general.shop.loading")}</Text>
+              <Spinner size="lg" name={t("general.shop.loading")} />
             </View>
           </Show>
         }
       >
         <View class="@Layout.fill justify-center items-center w-full p-lg gap-sm" role="alert">
-          <Icon class={`size-icon-art ${packClass("Shop", "error-icon")}`} name="close" />
-          <Text class="text-center">{props.error}</Text>
-          <Button class="min-h-control" onPress={(e) => props.onRetry?.(e)}>
+          <Icon class={`size-xxl ${packClass("Shop", "error-icon")}`} name="alert" />
+          <Text class={`text-center ${packClass("Shop", "error")}`}>{props.error}</Text>
+          <Button variant="primary" size="lg" onPress={(e) => props.onRetry?.(e)}>
             <Text>{t("general.shop.retry")}</Text>
           </Button>
         </View>

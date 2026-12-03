@@ -50,7 +50,7 @@ export function HudTimer(props: HudTimerProps) {
           </>
         </Show>
         <Show when={(props.countdown ?? false) && (props.total ?? 0) > 0}>
-          <View class="group/hudtimer relative @Layout.content size-icon" data-warn={warn()} data-critical={critical()}>
+          <View class="group/hudtimer relative @Layout.content size-icon-xl" data-warn={warn()} data-critical={critical()}>
             <View class={`absolute inset-0 ${packClass("HudTimer", "ring-track")}`} />
             <View
               class={`absolute inset-0 ${packClass("HudTimer", "ring-fill")}`}
@@ -63,6 +63,8 @@ export function HudTimer(props: HudTimerProps) {
           data-warn={warn()}
           data-critical={critical()}
           data-paused={props.paused}
+          cue={critical() ? "beat" : "pop"}
+          cueKey={warn() || critical() ? Math.ceil(props.seconds) : 0}
         >
           {display()}
         </Text>
@@ -73,4 +75,8 @@ export function HudTimer(props: HudTimerProps) {
 
 export const fixtures: Record<string, Partial<HudTimerProps>> = {
   default: {"seconds":8.4,"total":90,"countdown":true,"warnAt":10,"paused":false,"label":"Round 2"},
+  running: {"seconds":74,"total":90,"countdown":true,"warnAt":10,"paused":false,"label":"Round 2"},
+  critical: {"seconds":2.6,"total":90,"countdown":true,"warnAt":10,"paused":false,"label":"Extraction"},
+  elapsed: {"seconds":754,"countdown":false,"label":"Lap 3"},
+  paused: {"seconds":41,"total":90,"countdown":true,"warnAt":10,"paused":true,"label":"Round 2"},
 };

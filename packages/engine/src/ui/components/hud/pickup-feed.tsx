@@ -39,7 +39,7 @@ export function PickupFeed(props: PickupFeedProps) {
   return (
     <Show when={!hidden()}>
       <View class={`flex-col items-start max-w-full ${packClass("Feed", "plate")} ${props.class ?? ""}`} label={(props.label ?? "") !== "" ? props.label : t("hud.pickup-feed.name")} busy={props.loading}>
-        <HudLabel class="max-w-full truncate">{(props.label ?? "") !== "" ? props.label : t("hud.pickup-feed.name")}</HudLabel>
+        <HudLabel class="max-w-full truncate normal-case tracking-normal">{(props.label ?? "") !== "" ? props.label : t("hud.pickup-feed.name")}</HudLabel>
         <Show when={props.loading} fallback={
           <>
             <View class="flex-col items-start max-w-full gap-y-1" role="log" live="polite">
@@ -53,7 +53,7 @@ export function PickupFeed(props: PickupFeedProps) {
                     class={`items-center max-w-full gap-x-2 ps-3 ${packClass("PickupFeed", "item")}`}
                   >
                     <Show when={item().icon}>
-                      <Icon class={`@Layout.content size-icon-sm ${packClass("PickupFeed", "icon")}`} name={item().icon} />
+                      <Icon class={`@Layout.content size-icon-xl ${packClass("PickupFeed", "icon")}`} name={item().icon} />
                     </Show>
                     <View class="flex-col @Layout.text min-w-0">
                       <Text class={`${packClass("PickupFeed", "name")} whitespace-nowrap truncate`}>{item().name}</Text>
@@ -61,7 +61,7 @@ export function PickupFeed(props: PickupFeedProps) {
                         <Text class={`${packClass("PickupFeed", "detail")} truncate`}>{item().detail}</Text>
                       </Show>
                     </View>
-                    <Text class={`@Layout.content ${packClass("PickupFeed", "quantity")} whitespace-nowrap`} data-down={(item().quantity ?? 0) < 0}>
+                    <Text class={`@Layout.content ${packClass("PickupFeed", "quantity")} whitespace-nowrap`} data-down={(item().quantity ?? 0) < 0} cue="pop" sound={(item().quantity ?? 0) < 0 ? "purchase" : "reward"}>
                       {(item().quantity ?? 0) > 0 ? "+" : ""}{formatNumber(item().quantity ?? 0)}
                     </Text>
                   </HudPlate>

@@ -54,9 +54,9 @@ export function StrategyWave(props: StrategyWaveProps) {
       data-done={props.phase === "done"}
       data-near={props.phase === "countdown" && next() >= 0 && next() <= (props.warnAt ?? 5)} data-compact={dock?.().compact}
     >
-      <HudPlate variant="tactical" row accent={props.phase === "done" ? "none" : "start"} tone={props.phase === "active" || props.finalWave ? "danger" : "warn"} class={`items-center gap-x-2.5 ps-4 @max-reflow/strategy-wave:gap-x-2 group-data-compact/dock-strategy-wave:gap-x-2`}>
+      <HudPlate variant="tactical" row accent={props.phase === "done" ? "none" : "start"} tone={props.phase === "active" || props.finalWave ? "danger" : "warn"} class={`items-center gap-x-2.5 ps-4 group-data-compact/dock-strategy-wave:gap-x-2`}>
         <Show when={props.icon}>
-          <Image class={`size-icon ${packClass("StrategyWave", "icon")}`} src={props.icon} />
+          <Image class={`size-icon-xl ${packClass("StrategyWave", "icon")}`} src={props.icon} />
         </Show>
         <View class={`flex-col gap-y-0.25 @Layout.fill`}>
           <View class={`flex-row items-center gap-x-1.5 @Layout.text`}>
@@ -81,7 +81,7 @@ export function StrategyWave(props: StrategyWaveProps) {
                 {formatDuration(next())}
               </HudCounter>
               <Show when={props.nextTotal > 0}>
-                <View class={`relative @Layout.fill min-w-xl @max-reflow/strategy-wave:min-w-icon-xxl group-data-compact/dock-strategy-wave:min-w-icon-xxl h-meter overflow-hidden ${packClass("StrategyWave", "track")}`}>
+                <View class={`relative @Layout.fill min-w-4xl group-data-compact/dock-strategy-wave:min-w-icon-xxl h-meter-thick group-data-compact/dock-strategy-wave:h-meter-lg overflow-hidden ${packClass("StrategyWave", "track")}`}>
                   <View class={`absolute inset-y-0 start-0 ${packClass("StrategyWave", "fill")}`} style={{ width: `${(next() >= props.nextTotal ? 1 : next() / props.nextTotal) * 100}%` }} />
                 </View>
               </Show>
@@ -95,7 +95,7 @@ export function StrategyWave(props: StrategyWaveProps) {
             {(e) => (
             <View class={`group/enemy flex-row items-center gap-x-1.5 @Layout.text pt-0.5 pb-0.5 pe-2.5 ${e().scouted ? packClass("Row", "frame") : packClass("Row", "frame", "muted")}`} role="listitem" label={e().scouted ? t("strategy.wave.enemyName", { count: e().count, name: e().name }) : t("strategy.wave.unknown")} data-boss={e().boss} data-unscouted={!e().scouted}>
               <View class={`self-stretch w-indicator me-1 ${packClass("StrategyWave", "enemy-mark")}`} />
-              <Icon class={`size-icon-sm ${packClass("StrategyWave", "enemy-icon")}`} name={e().icon} />
+              <Icon class={`size-icon-lg ${packClass("StrategyWave", "enemy-icon")}`} name={e().icon} />
               <Text class={`@Layout.fill ${packClass("StrategyWave", "enemy-name")} truncate whitespace-nowrap overflow-hidden`}>
                 {e().scouted ? e().name : t("strategy.wave.unknown")}
               </Text>

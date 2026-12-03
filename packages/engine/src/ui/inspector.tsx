@@ -154,7 +154,7 @@ export function Inspector(props: InspectorProps) {
           <Tool label="Undo" disabled={!v().canUndo} tip="Undo the last edit (Ctrl+Z)" onPress={() => click("Undo")} />
           <Tool label="Redo" disabled={!v().canRedo} tip="Redo (Ctrl+Shift+Z)" onPress={() => click("Redo")} />
         </View>
-        <Tabs label="Inspector view" value={v().tab} onValueChange={(value) => changed("current", value)} class="flex-row flex-wrap">
+        <Tabs variant="underline" label="Inspector view" value={v().tab} onValueChange={(value) => changed("current", value)} class="flex-row flex-wrap">
           <For each={TABS}>
             {(tab) => (
               <Tab

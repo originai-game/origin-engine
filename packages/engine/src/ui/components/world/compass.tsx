@@ -65,10 +65,19 @@ interface VisibleTick {
   labelOpacity: number;
 }
 
+/** How far a mark at `pct` across the strip shows: soft fades over both ends, none of it a hard mask. */
+function edgeFade(pct: number): number {
+  return Math.min(Math.max(Math.min(pct, 100 - pct) / 18, 0), 1);
+}
+
 /**
- * Frameless performance-optimized horizon compass strip: renders ONLY the
- * ~9 ticks and visible POIs inside the active 120° bearing window instead of
- * translating 128+ offscreen DOM nodes every frame. Read only.
+ * A game compass strip over the top of the scene: a smoke band fading out
+ * at both ends with lit edges, ticks every 15 degrees (tall each 45),
+ * big outlined cardinal letters (north in the HUD's accent), the heading in
+ * degrees on a lit tag that nudges as it crosses a tick, and the points of
+ * interest as icons or pips in their kind's colour with elevation chevrons
+ * and distances. Every mark fades softly toward the ends. It draws only the
+ * marks inside its 120 degree window. Read only.
  */
 export function Compass(props: CompassProps) {
   const dock = useDockedHudSlot();
@@ -125,27 +134,27 @@ export function Compass(props: CompassProps) {
       valueText={degText()}
     >
       <View class="flex-col items-center relative z-1 -mb-1">
-        <Text class={`py-0 px-1.5 rounded-control ${packClass("Compass", "heading")} bg-stage/90 text-stage-fg text-shadow-lift`}>
+        <Text class={`py-1 px-2.5 ${packClass("Compass", "heading")}`} cue="nudge" cueKey={Math.round(headingDeg() / 15)}>
           {degText()}
         </Text>
       </View>
-      <View class={`relative w-full h-3xl overflow-hidden mask-[linear-gradient(to_right,transparent,black_14%,black_86%,transparent)] ${packClass("Hud", "text")}`}>
-        <View class="absolute inset-x-0 top-0 h-xxl bg-gradient-to-b from-stage/85 via-stage/65 to-transparent pointer-events-none" />
+      <View class={`relative w-full h-4xl overflow-hidden ${packClass("Hud", "text")}`}>
+        <View class={`absolute inset-x-0 top-0 h-xxl pointer-events-none ${packClass("Compass", "ground")}`} />
         <View class={`absolute inset-x-0 top-panel h-line ${packClass("Compass", "horizon")}`} />
         <For each={visibleTicks()} key={(tk) => tk.deg}>
           {(tk) => (
             <>
               <Show when={tk().cardinal}>
                 <Text
-                  class={`absolute top-0 -translate-x-1/2 whitespace-nowrap text-shadow-lift ${tk().cardinal?.cardinal ? `${packClass("Compass", "cardinal")} text-stage-fg` : `${packClass("Compass", "intercardinal")} text-stage-muted`}`}
-                  style={{ left: `${tk().leftPct}%`, opacity: tk().labelOpacity }}
+                  class={`absolute top-xxs -translate-x-1/2 whitespace-nowrap ${tk().cardinal?.cardinal ? `${packClass("Compass", "cardinal")} ${tk().deg === 0 ? packClass("Compass", "cardinal", "north") : ""}` : packClass("Compass", "intercardinal")}`}
+                  style={{ left: `${tk().leftPct}%`, opacity: tk().labelOpacity * edgeFade(tk().leftPct) }}
                 >
                   {t(tk().cardinal!.key)}
                 </Text>
               </Show>
               <View
-                class={tk().major ? `absolute top-panel w-line-thick h-dot-lg -translate-x-1/2 ${packClass("Compass", "tick-major")}` : `absolute top-xl w-line h-dot-xs -translate-x-1/2 ${packClass("Compass", "tick")}`}
-                style={{ left: `${tk().leftPct}%` }}
+                class={tk().major ? `absolute top-xl w-indicator h-md -translate-x-1/2 ${packClass("Compass", "tick-major")}` : `absolute top-xl w-line-thick h-sm -translate-x-1/2 ${packClass("Compass", "tick")}`}
+                style={{ left: `${tk().leftPct}%`, opacity: edgeFade(tk().leftPct) }}
               />
             </>
           )}
@@ -153,36 +162,37 @@ export function Compass(props: CompassProps) {
         <For each={visiblePois()} key={(item) => item.poi.id}>
           {(item) => (
             <View
-              class="absolute flex-col items-center gap-y-0.5 top-xl -translate-x-1/2"
+              class="absolute flex-col items-center gap-y-0.5 top-xxl -translate-x-1/2"
               label={item().poi.label}
-              style={{ left: `${item().leftPct}%` }}
+              style={{ left: `${item().leftPct}%`, opacity: edgeFade(item().leftPct) }}
             >
               <Show when={item().poi.elevation === "above"}>
-                <View class={`size-dot-xs ${packClass("Compass", "above")}`} />
+                <View class={`size-dot-lg ${packClass("Compass", "above")}`} />
               </Show>
               <Show when={(item().poi.icon ?? "") !== ""} fallback={
-                <View class={`size-dot-lg m-0.25 ${packClass("Compass", "pip", item().poi.kind)}`} />
+                <View class={`size-icon-sm m-0.5 ${packClass("Compass", "pip")} ${packClass("Compass", "pip", item().poi.kind)}`} />
               }>
-                <Icon class={`size-icon-xs text-shadow-lift ${packClass("Compass", "icon", item().poi.kind)}`} name={item().poi.icon} />
+                <Icon class={`size-icon-lg ${packClass("Compass", "icon")} ${packClass("Compass", "icon", item().poi.kind)}`} name={item().poi.icon} />
               </Show>
               <Show when={item().poi.elevation === "below"}>
-                <View class={`size-dot-xs ${packClass("Compass", "below")}`} />
+                <View class={`size-dot-lg ${packClass("Compass", "below")}`} />
               </Show>
               <Show when={(item().poi.distance ?? -1) >= 0}>
-                <Text class={`px-1 py-0 rounded-control text-2xs font-bold tabular-nums text-shadow-lift whitespace-nowrap ${packClass("Compass", "distance")} bg-stage/90 text-stage-fg`}>
+                <Text class={`px-2 py-0 whitespace-nowrap ${packClass("Compass", "distance")}`}>
                   {`${formatNumber(item().poi.distance ?? 0, { decimals: 0 })}${props.units ?? ""}`}
                 </Text>
               </Show>
             </View>
           )}
         </For>
-        <View class={`absolute top-xl bottom-0 left-1/2 -translate-x-1/2 w-line-thick ${packClass("Compass", "needle")}`} />
-        <View class={`absolute top-xxl left-1/2 -translate-x-1/2 -translate-y-1/2 size-dot-lg ${packClass("Compass", "caret")}`} />
+        <View class={`absolute top-0 h-xxl left-1/2 -translate-x-1/2 w-indicator ${packClass("Compass", "needle")}`} />
+        <View class={`absolute top-xxl left-1/2 -translate-x-1/2 -translate-y-1/2 size-icon-xs ${packClass("Compass", "caret")}`} />
       </View>
     </View>
   );
 }
 
 export const fixtures: Record<string, Partial<CompassProps>> = {
-  default: {"heading":0.733,"units":"m","pois":[{"id":"quest","bearing":0.9,"distance":240,"kind":"objective","icon":"star","label":"Quest"},{"id":"camp","bearing":0.15,"distance":85,"kind":"poi","icon":"flag","label":"Camp"},{"id":"foe","bearing":1.6,"distance":-1,"kind":"enemy","icon":"","label":"Enemy"}]},
+  default: {"heading":0.733,"units":"m","pois":[{"id":"quest","bearing":0.9,"distance":240,"kind":"objective","icon":"star","label":"Quest"},{"id":"camp","bearing":0.15,"distance":85,"kind":"poi","icon":"flag","label":"Camp"},{"id":"foe","bearing":1.6,"distance":-1,"kind":"enemy","icon":"","label":"Enemy"},{"id":"ally","bearing":0.45,"distance":32,"kind":"ally","icon":"","label":"Mira","elevation":"above"},{"id":"cache","bearing":1.2,"distance":140,"kind":"loot","icon":"gem","label":"Cache","elevation":"below"}]},
+  north: {"heading":0.05,"units":"m","pois":[{"id":"gate","bearing":6.1,"distance":1240,"kind":"objective","icon":"star","label":"Ninefold Gate"},{"id":"ping","bearing":0.4,"distance":58,"kind":"ping","icon":"","label":"Ping"}]},
 };

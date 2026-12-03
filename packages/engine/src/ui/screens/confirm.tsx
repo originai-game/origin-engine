@@ -1,4 +1,4 @@
-import { Show, Text, type UiEvent, View, t } from "@origingame/engine/ui";
+import { Icon, Show, Text, type UiEvent, View, t } from "@origingame/engine/ui";
 import { Button } from "../controls/button";
 import { Dialog } from "../controls/dialog";
 import "./confirm.en.strings.ts";
@@ -36,23 +36,26 @@ export function Confirm(props: ConfirmProps) {
     <Dialog
       open={props.open === true}
       role="alertdialog"
+      size="lg"
       title={props.title}
       description={props.body}
       onClose={cancel}
       class={props.class}
       actions={() => [
-        <Button class="@Layout.text max-w-full py-2" onPress={cancel} autofocus>
+        <Button variant="ghost" size="lg" action="cancel" class="@Layout.text max-w-full" onPress={cancel} autofocus>
           <Text class="whitespace-normal">{props.cancel}</Text>
         </Button>,
-        <Button variant={props.danger ? "danger" : "primary"} class="@Layout.text max-w-full py-2" onPress={(e) => props.onConfirm?.(e)}>
+        <Button variant={props.danger ? "danger" : "primary"} size="lg" action="confirm" class="@Layout.text max-w-full min-w-4xl" onPress={(e) => props.onConfirm?.(e)}>
           <Text class="whitespace-normal">{props.confirm}</Text>
         </Button>,
       ]}
     >
       <Show when={props.danger}>
-        <View class="flex-row items-center gap-x-2 px-3 py-2 rounded-card bg-surface-raised border border-danger/50 text-xs font-bold tracking-label uppercase text-danger">
-          <View class="rotate-45 bg-danger size-dot @Layout.content" />
-          <Text>{t("screen.confirm.undone")}</Text>
+        <View class="flex-row items-center gap-x-md px-md py-sm corner-cut rounded-card bg-danger/15 inset-ring-regular inset-ring-danger/60 text-danger">
+          <View class="size-control @Layout.content items-center justify-center clip-octagon bg-danger text-danger-fg">
+            <Icon class="size-icon-lg" name="skull" />
+          </View>
+          <Text class="text-base font-bold">{t("screen.confirm.undone")}</Text>
         </View>
       </Show>
     </Dialog>

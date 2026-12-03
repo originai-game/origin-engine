@@ -1,4 +1,4 @@
-import { For, Icon, Show, Text, View, formatDuration, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Show, Text, View, formatDuration, packClass, t, useLayout, type UiEvent } from "@origingame/engine/ui";
 import { Badge } from "../controls/badge";
 import { InputGlyph } from "../controls/input-glyph";
 import { MenuEntry, MenuList } from "../controls/menu-list";
@@ -103,107 +103,91 @@ export function PauseScreen(props: PauseScreenProps) {
   const controlHints = () => (props.controls && props.controls.length > 0 ? props.controls : defaultControls());
   const hasObjectiveContent = () => props.objective !== "" || (props.objectives?.length ?? 0) > 0 || props.played > 0;
 
-  return (
-    <ScreenStage
-      stageClass="@container/pause-stage"
-      screen="pause"
-      veil="full"
-      class={props.class}
-      onAction={{ back: (e) => props.onResume?.(e) }}
-      mainClass="@container/pause-body justify-center gap-xl transition duration-90 ease-out starting:opacity-0 starting:-translate-x-sm phone-landscape:gap-sm"
-      asideClass="items-end justify-center p-md @max-md/pause-stage:hidden"
-      aside={() =>
-        props.side ? (
-          props.side()
-        ) : (
-          <View class="flex-col w-pane-md max-w-full gap-md transition duration-90 ease-out starting:opacity-0 starting:translate-x-sm">
-            <Show when={hasObjectiveContent()}>
-              <View class={`flex-col gap-md p-lg ${packClass("Panel", "frame")}`}>
-                <View class="flex-row items-center justify-between gap-sm border-b border-border-muted pb-sm">
-                  <View class="flex-row items-center gap-xs">
-                    <Icon class="size-icon-sm text-gold" name="compass" />
-                    <Text class="text-xs font-bold tracking-kicker uppercase text-fg-muted">
-                      {t("screen.pause.sessionTitle")}
-                    </Text>
-                  </View>
-                  <Show when={props.played > 0}>
-                    <Badge tone="neutral" variant="soft">
-                      <Icon class="size-icon-xxs" name="clock" />
-                      <Text class="tabular-nums whitespace-nowrap">
-                        {t("screen.pause.Played", { played: formatDuration(props.played) })}
-                      </Text>
-                    </Badge>
-                  </Show>
-                </View>
+  const summary = () =>
+    props.side ? (
+      props.side()
+    ) : (
+      <View class="flex-col w-pane-md max-w-full gap-md transition duration-90 ease-out starting:opacity-0 starting:translate-x-sm">
+        <Show when={hasObjectiveContent()}>
+          <View class={`flex-col gap-md p-lg ${packClass("Panel", "frame")}`}>
+            <View class="flex-row items-center justify-between gap-sm border-b border-border-muted pb-sm">
+              <View class="flex-row items-center gap-xs">
+                <Icon class="size-icon-sm text-gold" name="compass" />
+                <Text class="font-display text-lg font-bold text-fg">
+                  {t("screen.pause.sessionTitle")}
+                </Text>
+              </View>
+              <Show when={props.played > 0}>
+                <Badge tone="neutral" variant="soft">
+                  <Icon class="size-icon-xxs" name="clock" />
+                  <Text class="tabular-nums whitespace-nowrap">
+                    {t("screen.pause.Played", { played: formatDuration(props.played) })}
+                  </Text>
+                </Badge>
+              </Show>
+            </View>
 
-                <Show when={props.objective !== ""}>
-                  <View class="flex-col gap-xs">
-                    <Text class="text-xs font-bold tracking-kicker uppercase text-gold">
-                      {t("screen.pause.objectiveLabel")}
-                    </Text>
-                    <Text class="font-display text-lg leading-snug font-bold text-fg">
-                      {props.objective}
-                    </Text>
-                  </View>
-                </Show>
-
-                <Show when={(props.objectives ?? []).length > 0}>
-                  <View class="flex-col gap-xs pt-xs">
-                    <For each={props.objectives ?? []} key={(step) => step.id}>
-                      {(step) => (
-                        <View class={`flex-row items-center gap-sm py-xs px-sm rounded-control ${packClass("Well", "frame")}`}>
-                          <Icon
-                            class={`size-icon-xs @Layout.content ${step().done ? "text-success" : "text-gold"}`}
-                            name={step().done ? "check" : "star"}
-                          />
-                          <Text class={`text-sm @Layout.text ${step().done ? "line-through text-fg-muted" : "text-fg font-medium"}`}>
-                            {step().text}
-                          </Text>
-                        </View>
-                      )}
-                    </For>
-                  </View>
-                </Show>
+            <Show when={props.objective !== ""}>
+              <View class="flex-col gap-xs">
+                <Text class="text-sm font-bold text-gold">
+                  {t("screen.pause.objectiveLabel")}
+                </Text>
+                <Text class="font-display text-xl leading-snug font-bold text-fg">
+                  {props.objective}
+                </Text>
               </View>
             </Show>
 
-            <View class={`flex-col gap-sm p-lg ${packClass("Panel", "frame")}`}>
-              <View class="flex-row items-center gap-xs border-b border-border-muted pb-sm">
-                <Icon class="size-icon-sm text-accent" name="gamepad" />
-                <Text class="text-xs font-bold tracking-kicker uppercase text-fg-muted">
-                  {t("screen.pause.controlsTitle")}
-                </Text>
-              </View>
-              <View class="@Layout.grid grid-cols-2 gap-sm">
-                <For each={controlHints()} key={(h) => `${h.action}-${h.label}`}>
-                  {(h) => (
-                    <View class={`flex-row items-center gap-sm px-sm py-xs rounded-control ${packClass("Well", "frame")}`}>
-                      <InputGlyph action={h().action} size="sm" />
-                      <Text class="text-xs font-semibold text-fg truncate">{h().label}</Text>
+            <Show when={(props.objectives ?? []).length > 0}>
+              <View class="flex-col gap-xs pt-xs">
+                <For each={props.objectives ?? []} key={(step) => step.id}>
+                  {(step) => (
+                    <View class={`flex-row items-center gap-sm py-xs px-sm rounded-control ${packClass("Well", "frame")}`}>
+                      <Icon
+                        class={`size-icon-xs @Layout.content ${step().done ? "text-success" : "text-gold"}`}
+                        name={step().done ? "check" : "star"}
+                      />
+                      <Text class={`text-sm @Layout.text ${step().done ? "line-through text-fg-muted" : "text-fg font-medium"}`}>
+                        {step().text}
+                      </Text>
                     </View>
                   )}
                 </For>
               </View>
-            </View>
+            </Show>
           </View>
-        )
-      }
-      footer={() => (
-        <ScreenFooter
-          hints={[
-            { action: "confirm", label: t("screen.common.select") },
-            { action: "back", label: t("screen.pause.resume") },
-          ]}
-        />
-      )}
-    >
+        </Show>
+
+        <View class={`flex-col gap-sm p-lg ${packClass("Panel", "frame")}`}>
+          <View class="flex-row items-center gap-xs border-b border-border-muted pb-sm">
+            <Icon class="size-icon-sm text-accent" name="gamepad" />
+            <Text class="font-display text-lg font-bold text-fg">
+              {t("screen.pause.controlsTitle")}
+            </Text>
+          </View>
+          <View class="@Layout.grid grid-cols-2 gap-sm">
+            <For each={controlHints()} key={(h) => `${h.action}-${h.label}`}>
+              {(h) => (
+                <View class={`flex-row items-center gap-sm px-sm py-xs rounded-control ${packClass("Well", "frame")}`}>
+                  <InputGlyph action={h().action} size="sm" />
+                  <Text class="text-sm font-semibold text-fg truncate">{h().label}</Text>
+                </View>
+              )}
+            </For>
+          </View>
+        </View>
+      </View>
+    );
+
+  const menu = () => (
+    <>
       <Text class={`${packClass("Screen", "heading")} @max-md/pause-body:self-center @max-md/pause-body:text-center @max-md/pause-body:text-display-xl phone-landscape:text-display-md`}>
         {t("screen.pause.title")}
       </Text>
       <Show when={props.objective !== "" || props.played > 0}>
         <View class={`hidden @max-md/pause-stage:flex flex-col gap-y-xs w-full phone-landscape:hidden ${packClass("Plate", "frame")}`}>
           <Show when={props.objective !== ""}>
-            <Text class="text-xs font-bold tracking-kicker uppercase text-fg-muted">
+            <Text class="font-display text-lg font-bold text-fg">
               {t("screen.pause.objectiveLabel")}
             </Text>
             <Text class="text-base leading-snug font-semibold line-clamp-2">
@@ -238,6 +222,40 @@ export function PauseScreen(props: PauseScreenProps) {
           )}
         </For>
       </MenuList>
+    </>
+  );
+
+  // A centred layout (a pack's `center` pause rule) stacks main over aside; the menu and the
+  // summary sit side by side in one centred row instead.
+  const layout = useLayout();
+  const centered = () => layout().screens["pause"]?.arrangement === "center";
+
+  return (
+    <ScreenStage
+      stageClass="@container/pause-stage"
+      screen="pause"
+      veil="full"
+      class={props.class}
+      measure={centered() ? "xl" : undefined}
+      onAction={{ back: (e) => props.onResume?.(e) }}
+      mainClass="@container/pause-body justify-center-safe gap-xl transition duration-90 ease-out starting:opacity-0 starting:-translate-x-sm phone-landscape:gap-sm"
+      asideClass="items-end justify-center-safe p-md @max-md/pause-stage:hidden"
+      aside={centered() ? undefined : summary}
+      footer={() => (
+        <ScreenFooter
+          hints={[
+            { action: "confirm", label: t("screen.common.select") },
+            { action: "back", label: t("screen.pause.resume") },
+          ]}
+        />
+      )}
+    >
+      <Show when={centered()} fallback={menu()}>
+        <View class="flex-row items-center justify-center gap-xl w-full min-h-0 max-h-full">
+          <View class="@container/pause-body flex-col justify-center-safe gap-xl w-pane-sm max-w-full min-w-0 shrink-0 phone-landscape:gap-sm">{menu()}</View>
+          <View class="flex-col min-w-0 @max-lg/pause-stage:hidden">{summary()}</View>
+        </View>
+      </Show>
     </ScreenStage>
   );
 }

@@ -1,5 +1,5 @@
-//! Form controls: fields, select, number input, switch, checkbox, radio,
-//! collapsible, slider, tabs, toggles, toolbar, progress, meter and bar.
+//! Form controls: fields, select, number input, switch, checkbox, slider,
+//! option cycle, tabs, toggles, toolbar, progress and bar.
 
 use super::look::Look;
 use super::recipe::*;
@@ -33,19 +33,19 @@ pub(super) fn controls(look: &Look, set: &mut impl FnMut(&str, String)) {
     set(
         "Field.frame",
         format!(
-            "min-h-control px-3 py-2 text-base placeholder:text-fg-subtle {field_box} disabled:opacity-50"
+            "min-h-control-lg px-4 py-2 text-lg placeholder:text-fg-subtle {field_box} disabled:opacity-50"
         ),
     );
     set(
         "Field.area",
         format!(
-            "min-h-control px-3 py-2 text-base placeholder:text-fg-subtle {field_box} disabled:opacity-50"
+            "min-h-control-lg px-4 py-2 text-lg placeholder:text-fg-subtle {field_box} disabled:opacity-50"
         ),
     );
     set(
         "Select.trigger",
         format!(
-            "flex-row items-center justify-between gap-2 min-h-control px-3 {field_box} transition duration-instant hover:inset-ring-rim-strong active:bg-pressed aria-expanded:inset-ring-accent disabled:text-fg-subtle disabled:opacity-50"
+            "flex-row items-center gap-2 min-h-control-lg p-1 {field_box} transition duration-instant hover:inset-ring-rim-strong active:bg-pressed aria-expanded:inset-ring-accent disabled:text-fg-subtle disabled:opacity-50"
         ),
     );
     set(
@@ -79,28 +79,28 @@ pub(super) fn controls(look: &Look, set: &mut impl FnMut(&str, String)) {
         "Switch.track",
         match (look.frame, look.material) {
             (_, MaterialKind::Wood) => format!(
-                "relative h-6 w-11 shrink-0 {switch_shape} bg-well surface-wood shadow-sunk border-hairline border-gold/60 {step_t} group-hover/switch:border-gold group-active/switch:scale-press checked:border-gold-hi disabled:opacity-50"
+                "relative flex-row items-center w-28 h-10 shrink-0 {switch_shape} surface-ticks bg-well surface-wood shadow-sunk border-hairline border-gold/60 {step_t} group-hover/switch:border-gold group-active/switch:scale-press checked:border-gold-hi disabled:opacity-50"
             ),
             (_, MaterialKind::Pixel) => format!(
-                "relative h-6 w-11 shrink-0 {switch_shape} bg-well surface-bevel border-regular border-border-strong {step_t} group-hover/switch:border-accent checked:border-accent disabled:opacity-50"
+                "relative flex-row items-center w-28 h-10 shrink-0 {switch_shape} surface-ticks bg-well surface-bevel border-regular border-border-strong {step_t} group-hover/switch:border-accent checked:border-accent disabled:opacity-50"
             ),
             (FrameKind::Edge, _) => format!(
-                "relative h-6 w-11 shrink-0 {switch_shape} bg-well surface-brushed shadow-sunk inset-ring-hairline inset-ring-border-strong {step_t} group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:inset-ring-accent-hi disabled:opacity-50"
+                "relative flex-row items-center w-28 h-10 shrink-0 {switch_shape} surface-ticks bg-well surface-brushed shadow-sunk inset-ring-hairline inset-ring-border-strong {step_t} group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:inset-ring-accent-hi disabled:opacity-50"
             ),
             (FrameKind::Gilt, _) => format!(
-                "relative h-6 w-11 shrink-0 {switch_shape} bg-well shadow-sunk inset-ring-hairline inset-ring-gold/55 {step_t} group-hover/switch:inset-ring-gold group-active/switch:scale-press checked:inset-ring-gold-hi checked:shadow-glow-sm checked:shadow-gold/35 disabled:opacity-50"
+                "relative flex-row items-center w-28 h-10 shrink-0 {switch_shape} surface-ticks bg-well shadow-sunk inset-ring-hairline inset-ring-gold/55 {step_t} group-hover/switch:inset-ring-gold group-active/switch:scale-press checked:inset-ring-gold-hi checked:shadow-glow-sm checked:shadow-gold/35 disabled:opacity-50"
             ),
             (FrameKind::Line, _) => format!(
-                "relative h-6 w-11 shrink-0 {switch_shape} bg-well shadow-sunk inset-ring-regular inset-ring-accent/65 {step_t} group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:inset-ring-accent checked:shadow-glow-sm checked:shadow-accent/55 disabled:opacity-50"
+                "relative flex-row items-center w-28 h-10 shrink-0 {switch_shape} surface-ticks bg-well shadow-sunk inset-ring-regular inset-ring-accent/65 {step_t} group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:inset-ring-accent checked:shadow-glow-sm checked:shadow-accent/55 disabled:opacity-50"
             ),
             (FrameKind::Lipped, MaterialKind::Plastic) => format!(
-                "relative h-6 w-11 shrink-0 {switch_shape} bg-layer-3 surface-lip shadow-sunk inset-ring-regular inset-ring-border-strong {step_t} group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:inset-ring-accent disabled:opacity-50"
+                "relative flex-row items-center w-28 h-10 shrink-0 {switch_shape} surface-ticks bg-layer-3 surface-lip shadow-sunk inset-ring-regular inset-ring-border-strong {step_t} group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:inset-ring-accent disabled:opacity-50"
             ),
             (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                "relative h-6 w-11 shrink-0 {switch_shape} bg-layer-3 shadow-sunk border-regular border-border-strong {step_t} group-hover/switch:border-accent group-active/switch:scale-press checked:border-border-strong disabled:opacity-50"
+                "relative flex-row items-center w-28 h-10 shrink-0 {switch_shape} surface-ticks bg-layer-3 shadow-sunk border-regular border-border-strong {step_t} group-hover/switch:border-accent group-active/switch:scale-press checked:border-border-strong disabled:opacity-50"
             ),
             _ => format!(
-                "relative h-6 w-11 shrink-0 {switch_shape} bg-fill-strong shadow-sunk inset-ring-hairline inset-ring-rim-strong {step_t} group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:inset-ring-accent {checked_glow} disabled:opacity-50"
+                "relative flex-row items-center w-28 h-10 shrink-0 {switch_shape} surface-ticks bg-fill-strong shadow-sunk inset-ring-hairline inset-ring-rim-strong {step_t} group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:inset-ring-accent {checked_glow} disabled:opacity-50"
             ),
         },
     );
@@ -113,117 +113,106 @@ pub(super) fn controls(look: &Look, set: &mut impl FnMut(&str, String)) {
         "Switch.range",
         match (look.frame, look.material) {
             (_, MaterialKind::Wood) => format!(
-                "absolute inset-0.5 {switch_shape} bg-linear-to-r from-gold/45 to-gold-hi/75 opacity-0 checked:opacity-100 {range_t}"
+                "absolute inset-1 {switch_shape} bg-linear-to-r from-gold/45 to-gold-hi/75 opacity-0 checked:opacity-100 {range_t}"
             ),
             (_, MaterialKind::Pixel) => format!(
-                "absolute inset-0.5 {switch_shape} bg-accent-hi opacity-0 checked:opacity-100 {range_t}"
+                "absolute inset-1 {switch_shape} bg-accent-hi opacity-0 checked:opacity-100 {range_t}"
             ),
             (FrameKind::Gilt, _) => format!(
-                "absolute inset-0.5 {switch_shape} bg-linear-to-r from-gold/60 to-gold-hi opacity-0 checked:opacity-100 {range_t}"
+                "absolute inset-1 {switch_shape} bg-linear-to-r from-gold/60 to-gold-hi opacity-0 checked:opacity-100 {range_t}"
             ),
             (FrameKind::Lipped, MaterialKind::Plastic) => format!(
-                "absolute inset-0.5 {switch_shape} bg-linear-to-b from-accent-hi to-accent-lo surface-lip surface-rim opacity-0 checked:opacity-100 {range_t}"
+                "absolute inset-1 {switch_shape} bg-linear-to-b from-accent-hi to-accent-lo surface-lip surface-rim opacity-0 checked:opacity-100 {range_t}"
             ),
             (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                "absolute inset-0.5 {switch_shape} bg-accent-hi surface-lip opacity-0 checked:opacity-100 {range_t}"
+                "absolute inset-1 {switch_shape} bg-accent-hi surface-lip opacity-0 checked:opacity-100 {range_t}"
             ),
             _ => format!(
-                "absolute inset-0.5 {switch_shape} bg-linear-to-r from-accent-lo to-accent-hi opacity-0 checked:opacity-100 {range_t}"
+                "absolute inset-1 {switch_shape} bg-linear-to-r from-accent-lo to-accent-hi opacity-0 checked:opacity-100 {range_t}"
             ),
         },
     );
     let sm = &look.switch_motion;
+    // The lever: a steel plate in the foreground ink while off, the theme's
+    // lit fill with its paired ink while on, so the word on it always reads.
+    let lever_on = match (look.frame, look.material) {
+        (_, MaterialKind::Wood)
+        | (FrameKind::Gilt, _)
+        | (FrameKind::Lipped, MaterialKind::Flat) => {
+            "checked:from-gold-hi checked:to-gold checked:text-gold-fill-fg checked:border-gold-hi"
+        }
+        (_, MaterialKind::Pixel) => {
+            "checked:from-gold-fill checked:to-gold-fill checked:text-gold-fill-fg"
+        }
+        (FrameKind::Line, _) => {
+            "checked:from-accent-hi checked:to-accent-lo checked:text-accent-fill-fg checked:shadow-glow-sm checked:shadow-accent/60"
+        }
+        _ => {
+            "checked:from-accent-hi checked:to-accent-lo checked:text-accent-fill-fg checked:inset-ring-lit"
+        }
+    };
+    let lever_edge = match (look.frame, look.material) {
+        (_, MaterialKind::Wood) => "surface-bevel border-hairline border-gold/60",
+        (_, MaterialKind::Pixel) | (FrameKind::Lipped, MaterialKind::Flat) => {
+            "surface-bevel border-hairline border-border-strong shadow-key"
+        }
+        (FrameKind::Edge, _) => {
+            "surface-brushed surface-rim inset-ring-hairline inset-ring-rim-strong"
+        }
+        (FrameKind::Lipped, _) => "surface-lip surface-rim inset-ring-hairline inset-ring-lit",
+        _ => "surface-bevel inset-ring-hairline inset-ring-border-strong",
+    };
     set(
         "Switch.thumb",
-        match (look.frame, look.material) {
-            (_, MaterialKind::Wood) => format!(
-                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-linear-to-b from-gold-hi via-gold to-bronze surface-bevel shadow-raise border-hairline border-gold-hi/75 {sm} group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5"
-            ),
-            (_, MaterialKind::Pixel) => format!(
-                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-surface-raised surface-bevel border-hairline border-border-strong shadow-key {sm} checked:bg-gold-fill checked:translate-x-5 rtl:checked:-translate-x-5"
-            ),
-            (FrameKind::Edge, _) => format!(
-                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-linear-to-b from-raised-hover-hi to-raised-lo surface-brushed surface-rim shadow-raise inset-ring-hairline inset-ring-rim-strong {sm} group-active/switch:scale-95 checked:from-fg checked:to-fg-muted checked:translate-x-5 rtl:checked:-translate-x-5"
-            ),
-            (FrameKind::Gilt, _) => format!(
-                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-linear-to-b from-fg to-gold-hi surface-rim shadow-raise inset-ring-hairline inset-ring-lit {sm} group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5"
-            ),
-            (FrameKind::Line, _) => format!(
-                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-knob shadow-glow-sm shadow-accent/60 inset-ring-hairline inset-ring-lit {sm} group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5"
-            ),
-            (FrameKind::Lipped, MaterialKind::Plastic) => format!(
-                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-linear-to-b from-surface-raised to-layer-2 surface-lip surface-rim shadow-raise inset-ring-hairline inset-ring-lit {sm} group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5"
-            ),
-            (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-gold-fill surface-lip border-hairline border-border-strong shadow-key {sm} group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5"
-            ),
-            _ => format!(
-                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-knob shadow-raise inset-ring-hairline inset-ring-lit {sm} group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5"
-            ),
-        },
+        format!(
+            "absolute top-1 start-1 flex-row items-center justify-center w-13 h-8 {switch_shape} text-fg bg-linear-to-b from-raised-hover-hi to-raised-lo shadow-raise {lever_edge} {sm} group-active/switch:scale-95 checked:translate-x-13 rtl:checked:-translate-x-13 {lever_on}"
+        ),
     );
     set(
         "Checkbox.indicator",
         match (look.frame, look.material) {
             (_, MaterialKind::Wood) => format!(
-                "flex items-center justify-center size-5 shrink-0 {c} rounded-control bg-well surface-bevel inset-ring-regular inset-ring-gold/55 text-gold-fg {step_t} group-hover/checkbox:inset-ring-gold group-active/checkbox:scale-press checked:bg-gold checked:inset-ring-0 indeterminate:bg-gold indeterminate:inset-ring-0 aria-invalid:inset-ring-danger disabled:opacity-50"
+                "flex items-center justify-center size-8 shrink-0 {c} rounded-control shadow-sunk bg-well surface-bevel inset-ring-regular inset-ring-gold/55 text-gold-fg {step_t} group-hover/checkbox:inset-ring-gold group-active/checkbox:scale-press checked:bg-gold checked:inset-ring-0 indeterminate:bg-gold indeterminate:inset-ring-0 aria-invalid:inset-ring-danger disabled:opacity-50"
             ),
             (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                "flex items-center justify-center size-5 shrink-0 {c} rounded-control bg-fill-strong border-regular border-border-strong text-accent-fg {step_t} group-hover/checkbox:border-accent group-active/checkbox:scale-press checked:bg-accent indeterminate:bg-accent aria-invalid:border-danger disabled:opacity-50"
+                "flex items-center justify-center size-8 shrink-0 {c} rounded-control shadow-sunk bg-fill-strong border-regular border-border-strong text-accent-fg {step_t} group-hover/checkbox:border-accent group-active/checkbox:scale-press checked:bg-accent indeterminate:bg-accent aria-invalid:border-danger disabled:opacity-50"
             ),
             (_, MaterialKind::Pixel) => format!(
-                "flex items-center justify-center size-5 shrink-0 {c} rounded-control bg-fill-strong border-regular border-border-strong text-accent-fg {step_t} group-hover/checkbox:border-accent checked:bg-accent checked:border-accent indeterminate:bg-accent aria-invalid:border-danger disabled:opacity-50"
+                "flex items-center justify-center size-8 shrink-0 {c} rounded-control shadow-sunk bg-fill-strong border-regular border-border-strong text-accent-fg {step_t} group-hover/checkbox:border-accent checked:bg-accent checked:border-accent indeterminate:bg-accent aria-invalid:border-danger disabled:opacity-50"
             ),
             _ => format!(
-                "flex items-center justify-center size-5 shrink-0 {c} rounded-control bg-fill-strong inset-ring-regular inset-ring-rim-strong text-accent-fg {step_t} group-hover/checkbox:inset-ring-accent group-active/checkbox:scale-press checked:bg-accent checked:inset-ring-0 {checked_glow} indeterminate:bg-accent indeterminate:inset-ring-0 aria-invalid:inset-ring-danger disabled:opacity-50"
+                "flex items-center justify-center size-8 shrink-0 {c} rounded-control shadow-sunk bg-fill-strong inset-ring-regular inset-ring-rim-strong text-accent-fg {step_t} group-hover/checkbox:inset-ring-accent group-active/checkbox:scale-press checked:bg-accent checked:inset-ring-0 {checked_glow} indeterminate:bg-accent indeterminate:inset-ring-0 aria-invalid:inset-ring-danger disabled:opacity-50"
             ),
         },
     );
+    let track_edge = match (look.frame, look.material) {
+        (FrameKind::Lipped, MaterialKind::Flat) => "border-regular border-border-strong",
+        (_, MaterialKind::Pixel) => "border-regular border-border-strong",
+        (FrameKind::Line, _) => "inset-ring-hairline inset-ring-accent/50",
+        (_, MaterialKind::Wood) => "inset-ring-hairline inset-ring-gold/45",
+        _ => "",
+    };
+    let fill_glow = if look.frame == FrameKind::Line {
+        "shadow-glow-sm shadow-accent/55"
+    } else {
+        ""
+    };
     set(
-        "Radio.indicator",
-        match (look.frame, look.material) {
-            (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                "flex items-center justify-center size-5 shrink-0 rounded-capsule bg-fill-strong border-regular border-border-strong {step_t} group-hover/radio:border-accent group-active/radio:scale-press checked:border-accent disabled:opacity-50"
-            ),
-            (_, MaterialKind::Pixel) => format!(
-                "flex items-center justify-center size-5 shrink-0 {c} rounded-control bg-fill-strong border-regular border-border-strong {step_t} group-hover/radio:border-accent checked:border-accent disabled:opacity-50"
-            ),
-            (_, MaterialKind::Wood) => format!(
-                "flex items-center justify-center size-5 shrink-0 rounded-capsule bg-fill-strong inset-ring-regular inset-ring-gold/55 {step_t} group-hover/radio:inset-ring-gold group-active/radio:scale-press checked:inset-ring-gold checked:shadow-glow-sm checked:shadow-gold/30 disabled:opacity-50"
-            ),
-            _ => format!(
-                "flex items-center justify-center size-5 shrink-0 rounded-capsule bg-fill-strong inset-ring-regular inset-ring-rim-strong {step_t} group-hover/radio:inset-ring-accent group-active/radio:scale-press checked:inset-ring-accent {checked_glow} disabled:opacity-50"
-            ),
-        },
-    );
-    set(
-        "Radio.dot",
+        "Slider.track",
         format!(
-            "size-2.5 {} bg-accent scale-0 {} group-checked/radio:scale-100",
-            if look.is_pixel {
-                "corner-pixel rounded-control"
-            } else {
-                "rounded-capsule"
-            },
-            if look.is_stepped {
-                "transition-transform duration-0"
-            } else {
-                "transition-transform ease-spring-[620,28]"
-            }
+            "relative grow h-4 {c} {chip_radius} bg-well shadow-sunk inset-ring-regular inset-ring-border {track_edge} disabled:opacity-50"
         ),
     );
     set(
-        "Slider.track",
-        format!("relative grow h-1.5 {chip_radius} bg-track shadow-sunk disabled:opacity-50"),
-    );
-    set(
         "Slider.range",
-        format!("absolute left-0 top-0 h-full {chip_radius} bg-accent"),
+        format!(
+            "absolute top-0 h-full {c} {chip_radius} bg-linear-to-b from-accent-hi to-accent-lo surface-bevel {fill_glow}"
+        ),
     );
     set(
         "Slider.thumb",
         format!(
-            "absolute top-1/2 size-5 -translate-x-1/2 -translate-y-1/2 {switch_shape} bg-knob shadow-raise inset-ring-regular inset-ring-accent {} group-hover/slider:scale-105 group-active/slider:scale-110 disabled:opacity-50",
+            "absolute top-1/2 flex items-center justify-center w-5 h-9 -translate-x-1/2 -translate-y-1/2 {c} rounded-control bg-linear-to-b from-raised-hover-hi to-raised-lo surface-bevel surface-lip shadow-raise inset-ring-regular inset-ring-lit {} group-hover/slider:scale-105 group-active/slider:scale-110 group-focus-visible/slider:inset-ring-accent disabled:opacity-50",
             if look.is_stepped {
                 "transition-transform duration-0"
             } else {
@@ -234,7 +223,7 @@ pub(super) fn controls(look: &Look, set: &mut impl FnMut(&str, String)) {
     set(
         "Slider.bubble",
         format!(
-            "px-2 py-0.5 {c} rounded-control bg-surface-raised text-xs font-bold tabular-nums text-fg shadow-float inset-ring-hairline inset-ring-border"
+            "px-2.5 py-1 {c} rounded-control bg-surface-raised surface-bevel font-display text-lg font-bold tabular-nums text-fg shadow-float inset-ring-regular inset-ring-border-strong"
         ),
     );
     // The option cycle (`‹ High ›`): its arrows are the theme's small press
@@ -242,7 +231,7 @@ pub(super) fn controls(look: &Look, set: &mut impl FnMut(&str, String)) {
     set(
         "OptionCycle.frame",
         format!(
-            "gap-1 min-h-control px-0.5 {c} rounded-control text-fg {step_t} hover:bg-hover disabled:text-fg-subtle disabled:opacity-50"
+            "gap-2 min-h-control-lg p-1 {field_box} shadow-sunk {step_t} disabled:text-fg-subtle disabled:opacity-50"
         ),
     );
     let arrow_box = format!("flex items-center justify-center size-control shrink-0 {c}");
@@ -277,7 +266,7 @@ pub(super) fn controls(look: &Look, set: &mut impl FnMut(&str, String)) {
     );
     set(
         "OptionCycle.value",
-        format!("text-base {label_type} text-center leading-tight"),
+        format!("text-2xl {label_type} font-bold text-center leading-tight"),
     );
     let pip_shape = if look.is_pixel {
         "corner-pixel rounded-control"
@@ -286,7 +275,7 @@ pub(super) fn controls(look: &Look, set: &mut impl FnMut(&str, String)) {
     };
     set(
         "OptionCycle.pip",
-        format!("size-dot {pip_shape} bg-fg-subtle/45 {step_t}"),
+        format!("h-1.5 w-5 {pip_shape} bg-fg-subtle/35 {step_t}"),
     );
     set(
         "OptionCycle.pip.on",
@@ -297,100 +286,66 @@ pub(super) fn controls(look: &Look, set: &mut impl FnMut(&str, String)) {
             _ => "bg-accent".into(),
         },
     );
-    set(
-        "Tab.item",
-        format!(
-            "flex-row items-center justify-center gap-2 min-h-control px-3 shrink-0 whitespace-nowrap text-sm {label_type} text-fg-muted {step_t} hover:text-fg active:bg-pressed selected:text-fg disabled:text-fg-subtle"
-        ),
-    );
-    set(
-        "Tab.list.pills",
-        match (look.frame, look.material) {
-            (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                "flex-row items-center gap-1 p-1 {c} {chip_radius} bg-layer-2 border-regular border-border-strong"
+    // The tab bar: a plate the tabs stand on, a lit plate behind the selected
+    // one (gold on wood and gilt, the accent elsewhere), big display words.
+    let (tab_lit, tab_ink) = match (look.frame, look.material) {
+        (_, MaterialKind::Wood) | (FrameKind::Gilt, _) => (
+            format!(
+                "inset-0 {c} rounded-control bg-linear-to-b from-gold-hi to-gold surface-bevel shadow-glow-sm shadow-gold/40 inset-ring-regular inset-ring-gold-hi"
             ),
-            (_, MaterialKind::Pixel) => format!(
-                "flex-row items-center gap-1 p-1 {c} {chip_radius} bg-layer-2 border-regular border-border-strong"
+            "selected:text-gold-fill-fg",
+        ),
+        (FrameKind::Edge, _) => (
+            format!(
+                "inset-0 {c} rounded-control bg-linear-to-b from-accent-hi to-accent-lo surface-brushed shadow-glow-sm shadow-accent-hi/45"
             ),
-            _ => format!(
-                "flex-row items-center gap-1 p-1 {c} {chip_radius} bg-layer-2 border-b-0 inset-ring-hairline inset-ring-border"
-            ),
-        },
-    );
-    set(
-        "Tab.item.pills",
-        format!(
-            "{c} {chip_radius} px-3.5 selected:bg-accent selected:text-accent-fg selected:shadow-raise"
+            "selected:text-accent-fill-fg",
         ),
-    );
-    set(
-        "Tab.list.enclosed",
-        format!(
-            "flex-row items-stretch gap-0.5 p-0.5 {c} rounded-field bg-layer-2 border-b-0 inset-ring-hairline inset-ring-border"
-        ),
-    );
-    set(
-        "Tab.item.enclosed",
-        format!(
-            "{c} rounded-control px-3.5 selected:bg-surface-raised selected:text-fg selected:shadow-raise"
-        ),
-    );
-    set(
-        "Tab.mark",
-        match (look.frame, look.material) {
-            (_, MaterialKind::Wood) => {
-                format!(
-                    "inset-x-2 bottom-0 h-0.75 {chip_radius} bg-linear-to-r from-gold via-gold-hi to-gold"
-                )
-            }
-            (FrameKind::Gilt, _) => {
-                format!(
-                    "inset-x-2 bottom-0 h-0.75 {chip_radius} bg-linear-to-r from-gold/40 via-gold-hi to-gold/40 shadow-glow-sm shadow-gold/55"
-                )
-            }
-            (FrameKind::Edge, _) => {
-                format!(
-                    "inset-x-2 bottom-0 h-0.5 {chip_radius} bg-accent-hi shadow-glow-sm shadow-accent-hi/55"
-                )
-            }
-            _ => format!(
-                "inset-x-2 bottom-0 h-0.75 {chip_radius} bg-accent {}",
+        _ => (
+            format!(
+                "inset-0 {c} rounded-control bg-linear-to-b from-accent-hi to-accent-lo surface-bevel inset-ring-regular inset-ring-lit {}",
                 if look.has_glow {
-                    "shadow-glow-sm shadow-accent"
+                    "shadow-glow-sm shadow-accent/45"
                 } else {
                     ""
                 }
             ),
-        },
+            "selected:text-accent-fill-fg",
+        ),
+    };
+    set(
+        "Tab.list",
+        format!("flex-row items-stretch gap-1 p-1 {plate_surface} rounded-field"),
     );
+    set(
+        "Tab.item",
+        format!(
+            "flex-row items-center justify-center gap-2 min-h-control-lg px-5 shrink-0 whitespace-nowrap {c} rounded-control text-lg {label_type} uppercase tracking-md text-fg-muted {step_t} hover:text-fg hover:bg-hover active:bg-pressed {tab_ink} selected:hover:bg-transparent disabled:text-fg-subtle"
+        ),
+    );
+    set(
+        "Tab.item.pills",
+        format!(
+            "min-h-control px-4 text-base {c} {chip_radius} bg-layer-3 inset-ring-regular inset-ring-border hover:inset-ring-accent selected:bg-accent selected:text-accent-fg selected:shadow-raise"
+        ),
+    );
+    set("Tab.mark", tab_lit);
     set(
         "Toggle.item",
         format!(
-            "flex-row items-center justify-center gap-2 min-h-control min-w-control px-3 {c} rounded-control text-sm {label_type} text-fg-muted {step_t} hover:bg-hover hover:text-fg active:bg-pressed aria-pressed:bg-accent-surface aria-pressed:text-accent-ink aria-pressed:inset-ring-hairline aria-pressed:inset-ring-accent checked:bg-accent-surface checked:text-accent-ink checked:inset-ring-hairline checked:inset-ring-accent disabled:text-fg-subtle"
+            "flex-row items-center justify-center gap-2 min-h-control min-w-control px-5 {c} rounded-control text-base {label_type} uppercase tracking-md text-fg-muted bg-linear-to-b from-raised-hi to-raised-lo surface-bevel shadow-raise inset-ring-regular inset-ring-border {step_t} hover:text-fg hover:inset-ring-border-strong active:translate-y-px active:shadow-held aria-pressed:from-accent-hi aria-pressed:to-accent-lo aria-pressed:text-accent-fill-fg aria-pressed:inset-ring-lit checked:from-accent-hi checked:to-accent-lo checked:text-accent-fill-fg checked:inset-ring-lit disabled:text-fg-subtle disabled:opacity-60"
         ),
     );
     set(
         "ToggleGroup.frame",
         format!(
-            "flex-row items-stretch gap-0.5 p-0.5 {c} rounded-field bg-layer-2 inset-ring-hairline inset-ring-border"
+            "flex-row items-stretch gap-1 p-1 {c} rounded-field bg-well shadow-sunk inset-ring-regular inset-ring-border"
         ),
     );
     set(
         "Toolbar.frame",
-        format!("flex-row items-center gap-1 p-1 {plate_surface} rounded-field"),
+        format!("flex-row items-center gap-1.5 p-1.5 {plate_surface} rounded-field"),
     );
-    let track_edge = match (look.frame, look.material) {
-        (FrameKind::Lipped, MaterialKind::Flat) => "border-regular border-border-strong",
-        (_, MaterialKind::Pixel) => "border-regular border-border-strong",
-        (FrameKind::Line, _) => "inset-ring-hairline inset-ring-accent/50",
-        (_, MaterialKind::Wood) => "inset-ring-hairline inset-ring-gold/45",
-        _ => "",
-    };
-    let fill_glow = if look.frame == FrameKind::Line {
-        "shadow-glow-sm shadow-accent/55"
-    } else {
-        ""
-    };
     set(
         "Progress.track",
         format!("w-full h-2 overflow-hidden {c} {chip_radius} bg-track shadow-sunk {track_edge}"),
@@ -400,14 +355,6 @@ pub(super) fn controls(look: &Look, set: &mut impl FnMut(&str, String)) {
         format!(
             "{c} {chip_radius} bg-linear-to-r from-accent-lo to-accent-hi surface-rim {fill_glow}"
         ),
-    );
-    set(
-        "Meter.track",
-        format!("w-full h-2.5 overflow-hidden {c} {chip_radius} bg-track shadow-sunk {track_edge}"),
-    );
-    set(
-        "Meter.fill",
-        format!("{c} {chip_radius} bg-accent surface-rim {fill_glow}"),
     );
     set(
         "Bar.frame",

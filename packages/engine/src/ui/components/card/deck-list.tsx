@@ -1,119 +1,140 @@
-import {For, Scroll, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
-import { Toolbar } from "../../controls/toolbar";
+import { IconButton } from "../../controls/icon-button";
 import "./card.en.strings.ts";
+
+const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);
 
 export interface CardDeckListProps {
   class?: string;
   /** The deck's name as the player named it. */
   title: string;
-  /** The deck's cards in the game's order (by cost, then name), keyed rows of { id, name, cost, type, rarity, copies, canAdd, canRemove }: copies the game's count; canAdd and canRemove the game's answers (its copy limit, its deck limit, a card the deck must keep). */
+  /** The deck's cards in the game's order (by cost, then name), keyed { id, name, cost, type, rarity, copies, canAdd, canRemove }: copies the game's count; canAdd and canRemove the game's answers. */
   entries: ReadonlyArray<{ id: string; name: string; cost: string; type: string; rarity: string; copies: number; canAdd: boolean; canRemove: boolean }>;
   /** How many cards the deck holds (the game's count). */
   total: number;
-  /** The size the game requires or allows; 0 hides the size line. total above limit reaches the size as data-over, below as data-under. */
+  /** The size the game requires or allows; 0 hides the size line. total above limit reaches the size as data-over. */
   limit: number;
+  /** The mana curve as the game counts it: keyed { id, label, count, share } columns (label the cost, 0…7+; share the bar's height 0 to 1). Empty hides it. */
+  curve?: ReadonlyArray<{ id: string; label: string; count: number; share: number }>;
   /** The entry shown in detail; empty is none. */
   selected: string;
   /** The main button's text (Save deck, Done); empty hides it. */
   confirmLabel: string;
   /** The main button is enabled (the game's verdict on the deck). */
   canConfirm?: boolean;
-  /** The add event, with the row's key where it comes from a row. */
+  /** The add event, with the entry's key. */
   onAdd?: (e: UiEvent, key?: string) => void;
-  /** The choose event, with the row's key where it comes from a row. */
+  /** The choose event, with the entry's key. */
   onChoose?: (e: UiEvent, key?: string) => void;
-  /** The confirm event, with the row's key where it comes from a row. */
+  /** The confirm event. */
   onConfirm?: (e: UiEvent, key?: string) => void;
-  /** The remove event, with the row's key where it comes from a row. */
+  /** The remove event, with the entry's key. */
   onRemove?: (e: UiEvent, key?: string) => void;
 }
 
 /**
- * The deck being built: its name, the size against the game's limit (a
- * meter and the figures, data-over and data-under as well as the ink),
- * one row per card with its cost, name and copies, a minus and a plus per
- * row, and the main button. The game counts, sorts and rules; the list
- * reports choose (a row's key), add and remove (a row's plus or minus,
- * its key; X or pad Y anywhere in the focused row is its minus, so it is
- * silent where the game refuses the removal) and confirm. The rows fill
- * the height given and scroll inside it; the size and the button keep
- * the foot.
+ * The deck being built: its name over the size against the game's limit
+ * (big figures, red when over) and the mana curve as bars the game
+ * counts; then a stack of card strips entering in turn, each the card's
+ * cost on a gem, its name in the display face over its type's colour and
+ * rarity edge, its copies large, and a minus and a plus. The gold confirm
+ * keeps the foot. The game counts, sorts and rules; the list reports
+ * choose, add, remove (X or pad Y in a strip is its minus) and confirm.
  */
 export function CardDeckList(props: CardDeckListProps) {
+  const fill = () => (props.limit ? Math.min(props.total / props.limit, 1) : 0);
   return (
-    <View class={`@container/deck-list-body @Layout.fill w-full max-w-full gap-2 ${packClass("CardDeckList", "frame")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title}>
-      <View class={`@Layout.content flex-row items-center min-h-header ${packClass("CardDeckList", "header")} w-full py-1 px-4 gap-2 @max-reflow/deck-list-body:flex-wrap`}>
-        <Text class={`${packClass("CardDeckList", "title")} whitespace-nowrap text-ellipsis overflow-hidden`}>
-          {props.title}
-        </Text>
+    <View class={`@container/deck-list-body @Layout.fill w-full max-w-full gap-md ${packClass("CardDeckList", "frame")} ${packClass("Panel", "frame")} ${props.class ?? ""}`} label={props.title}>
+      <View class={`flex-row items-end w-full gap-md pb-sm ${packClass("CardDeckList", "header")}`}>
+        <Text class={`@Layout.fill truncate ${packClass("CardDeckList", "title")}`}>{props.title}</Text>
+        <Show when={props.limit}>
+          <View class="group/size items-end" data-over={props.total > props.limit} data-under={props.total < props.limit} role="meter" label={t("card.deck.size")} valueText={t("card.deck.count", { count: props.total, limit: props.limit })}>
+            <Text class={packClass("CardDeckList", "size-label")}>{t("card.deck.size")}</Text>
+            <Text class={`whitespace-nowrap ${packClass("CardDeckList", "size")} ${packClass("Count", "roll")}`} cue={props.total > props.limit ? "shake" : "beat"} cueKey={props.total}>{t("card.deck.count", { count: props.total, limit: props.limit })}</Text>
+          </View>
+        </Show>
       </View>
       <Show when={props.limit}>
-        <View class={`group/size @Layout.grid grid-cols-[1fr_auto] w-full items-baseline py-0 px-1`} data-under={props.total < props.limit} data-over={props.total > props.limit}>
-          <Text class={`${packClass("CardDeckList", "size-label")}`}>
-            {t("card.deck.size")}
-          </Text>
-          <Text class={`whitespace-nowrap ${packClass("CardDeckList", "size")}`}>
-            {t("card.deck.count", { count: props.total, limit: props.limit })}
-          </Text>
-          <View class={`col-span-full h-meter ${packClass("CardDeckList", "meter")} overflow-hidden`} role="meter" label={t("card.deck.size")} valueText={t("card.deck.count", { count: props.total, limit: props.limit })}>
-            <View class={`absolute left-0 ${packClass("CardDeckList", "meter-fill")} inset-y-0`} data-tone-danger={((props.total > props.limit ? 'danger' : '') === 'danger') || ((props.total > props.limit ? 'danger' : '') === "danger")} style={{ width: `${(100 * (props.limit ? (props.total > props.limit ? 1 : props.total / props.limit) : 0))}%` }} />
-          </View>
+        <View class={`w-full h-meter overflow-hidden ${packClass("CardDeckList", "meter")}`}>
+          <View class={`h-full ${packClass("CardDeckList", "meter-fill", props.total > props.limit ? "over" : undefined)}`} style={{ width: `${fill() * 100}%` }} />
+        </View>
+      </Show>
+      <Show when={(props.curve ?? []).length}>
+        <View class={`flex-row items-end w-full gap-xs h-3xl px-sm pt-sm ${packClass("CardDeckList", "curve")}`} role="group" label={t("card.deck.curve")}>
+          <For each={props.curve ?? []} key={(c) => c.id}>
+            {(c) => (
+              <View class="@Layout.fill h-full items-center justify-end gap-xxs" label={t("card.deck.curveBar", { cost: c().label, count: c().count })}>
+                <Text class={packClass("CardDeckList", "curve-count")}>{c().count}</Text>
+                <View class={`w-full ${packClass("CardDeckList", "curve-bar")}`} style={{ height: `${Math.min(Math.max(c().share, 0), 1) * 60}%` }} />
+                <Text class={packClass("CardDeckList", "curve-cost")}>{c().label}</Text>
+              </View>
+            )}
+          </For>
         </View>
       </Show>
       <Show when={props.entries.length} fallback={
-          <View class="@Layout.fill justify-center items-center w-full gap-2" role="status">
-            <Text class="">{t("card.deck.empty")}</Text>
-          </View>
+        <View class="@Layout.fill justify-center items-center w-full gap-sm" role="status">
+          <Icon class="size-xl" name="cards" />
+          <Text class={packClass("CardDeckList", "empty")}>{t("card.deck.empty")}</Text>
+        </View>
       }>
-        <Scroll class="" contentClass="gap-2">
-          <View class="w-full gap-0.5" role="list" label={props.title}>
-            <For each={props.entries}>
-              {(e) => (
-              <View class={`flex-row items-center ${packClass("CardDeckList", "entry")} w-full pr-0.5 gap-0.5 ${e().id === props.selected ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`} role="listitem" current={e().id === props.selected} data-type-attack={(e().type) === 'attack'} data-type-curse={(e().type) === 'curse'} data-type-power={(e().type) === 'power'} data-type-skill={(e().type) === 'skill'} data-type-status={(e().type) === 'status'} data-selected={e().id === props.selected}>
-                <Button variant="ghost" class={`@Layout.action px-2`} label={e().name} onPress={(ev) => props.onChoose?.(ev, e().id)}>
-                  <View class="flex-row items-center w-full gap-2">
-                    <View class={`flex-row items-center size-sm justify-center ${packClass("CardDeckList", "cost")} gap-0`} label={t("card.face.cost", { cost: e().cost })}>
-                      <Text class="">{e().cost}</Text>
+        <Scroll class="@Layout.fill mask-scroll-y" contentClass={`gap-xs p-xxs ${packClass("List", "cascade")}`} role="list" label={props.title}>
+          <For each={props.entries} key={(e) => e.id}>
+            {(e) => {
+              const tier = () => (RARITIES.has(e().rarity) ? e().rarity : "common");
+              return (
+                <View
+                  class={`relative flex-row items-center w-full gap-xs overflow-hidden ${packClass("CardDeckList", "entry", e().id === props.selected ? "selected" : undefined)} ${packClass("List", "item")}`}
+                  role="listitem"
+                  current={e().id === props.selected}
+                  data-type={e().type}
+                  onAction={{ details: (ev) => { if (e().canRemove) props.onRemove?.(ev, e().id); } }}
+                >
+                  <View class={`absolute inset-y-0 start-0 w-xs ${packClass("CardDeckList", "edge", tier())}`} />
+                  <View class={`absolute inset-y-0 end-0 w-1/2 pointer-events-none ${packClass("CardDeckList", "type-wash", e().type)}`} />
+                  <Button variant="ghost" class="@Layout.fill min-w-0 justify-start ps-md pe-sm py-xs gap-md" label={e().name} onPress={(ev) => props.onChoose?.(ev, e().id)}>
+                    <View class={`@Layout.content size-md items-center justify-center ${packClass("CardDeckList", "cost")}`} label={t("card.face.cost", { cost: e().cost })}>
+                      <Text>{e().cost}</Text>
                     </View>
-                    <Text class={`@Layout.fill text-start whitespace-nowrap text-ellipsis ${packClass("CardDeckList", "name")} overflow-hidden`}>
-                      {e().name}
-                    </Text>
-                    <Text class={`whitespace-nowrap ${packClass("CardDeckList", "copies")}`}>
-                      {t("card.deck.copies", { count: e().copies })}
-                    </Text>
+                    <Text class={`@Layout.fill min-w-0 text-start truncate ${packClass("CardDeckList", "name")}`}>{e().name}</Text>
+                    <Text class={`@Layout.content whitespace-nowrap ${packClass("CardDeckList", "copies")}`} cue="pop" cueKey={e().copies}>{t("card.deck.copies", { count: e().copies })}</Text>
+                  </Button>
+                  <View class="@Layout.content flex-row items-center gap-xxs pe-xs" role="toolbar" label={e().name}>
+                    <Button size="sm" variant="neutral" class="size-control-sm p-0 justify-center" disabled={!e().canRemove} label={t("card.deck.remove", { name: e().name })} onPress={(ev) => props.onRemove?.(ev, e().id)}>
+                      <Text>−</Text>
+                    </Button>
+                    <IconButton size="sm" variant="neutral" icon="plus" disabled={!e().canAdd} label={t("card.deck.add", { name: e().name })} onPress={(ev) => props.onAdd?.(ev, e().id)} />
                   </View>
-                </Button>
-                <Toolbar class="@Layout.content flex-row gap-0.5" label={e().name}>
-                  <Button class={`flex-row gap-1 size-control items-center justify-center ${packClass("CardDeckList", "step")} p-0`} disabled={!e().canRemove} label={t("card.deck.remove", { name: e().name })} onPress={(ev) => props.onRemove?.(ev, e().id)} onAction={{ details: (ev) => { if (e().canRemove) props.onRemove?.(ev, e().id); } }}>
-                    <Text class="text-center">{t("card.deck.less")}</Text>
-                  </Button>
-                  <Button class={`flex-row gap-1 size-control items-center justify-center ${packClass("CardDeckList", "step")} p-0`} disabled={!e().canAdd} label={t("card.deck.add", { name: e().name })} onPress={(ev) => props.onAdd?.(ev, e().id)}>
-                    <Text class="text-center">{t("card.deck.more")}</Text>
-                  </Button>
-                </Toolbar>
-              </View>
-              )}
-            </For>
-          </View>
+                </View>
+              );
+            }}
+          </For>
         </Scroll>
       </Show>
       <Show when={props.confirmLabel}>
-        <View class="flex-row items-center w-full gap-2">
-          <Button variant="primary" class={`w-full min-h-control`} disabled={!props.canConfirm} onPress={(e) => props.onConfirm?.(e)}>
-            <Text>{props.confirmLabel}</Text>
-          </Button>
-        </View>
+        <Button variant="primary" size="lg" class="w-full" disabled={!props.canConfirm} onPress={(e) => props.onConfirm?.(e)}>
+          <Text>{props.confirmLabel}</Text>
+        </Button>
       </Show>
     </View>
   );
 }
 
+const curve = [
+  { id: "0", label: "0", count: 2, share: 0.4 },
+  { id: "1", label: "1", count: 5, share: 1 },
+  { id: "2", label: "2", count: 1, share: 0.2 },
+  { id: "3", label: "3", count: 1, share: 0.2 },
+  { id: "4", label: "4", count: 0, share: 0 },
+  { id: "5", label: "5+", count: 0, share: 0 },
+];
+
 export const fixtures: Record<string, Partial<CardDeckListProps>> = {
-  default: {"title":"Ember Deck","total":12,"limit":30,"selected":"strike","confirmLabel":"Save deck","canConfirm":false,"entries":[{"id":"quick","name":"Quickstep","cost":"0","type":"skill","rarity":"uncommon","copies":2,"canAdd":true,"canRemove":true},{"id":"strike","name":"Ember Strike","cost":"1","type":"attack","rarity":"common","copies":3,"canAdd":false,"canRemove":true},{"id":"guard","name":"Iron Guard","cost":"1","type":"skill","rarity":"common","copies":2,"canAdd":true,"canRemove":true},{"id":"surge","name":"Arcane Surge","cost":"3","type":"power","rarity":"rare","copies":1,"canAdd":false,"canRemove":true},{"id":"oath","name":"Oath of Embers","cost":"2","type":"power","rarity":"epic","copies":1,"canAdd":false,"canRemove":false}]},
-  empty: {"title":"New Deck","total":0,"limit":30,"selected":"","confirmLabel":"Save deck","canConfirm":false,"entries":[]},
-  full: {"title":"Ember Deck","total":31,"limit":30,"selected":"","confirmLabel":"Save deck","canConfirm":false,"entries":[{"id":"strike","name":"Ember Strike","cost":"1","type":"attack","rarity":"common","copies":3,"canAdd":false,"canRemove":true},{"id":"lament","name":"Thousandfold Lamentation of the Drowned Cathedral","cost":"10","type":"power","rarity":"legendary","copies":1,"canAdd":false,"canRemove":true}]},
+  default: { title: "Ember Deck", total: 12, limit: 30, curve, selected: "strike", confirmLabel: "Save deck", canConfirm: false, entries: [{ id: "quick", name: "Quickstep", cost: "0", type: "skill", rarity: "uncommon", copies: 2, canAdd: true, canRemove: true }, { id: "strike", name: "Ember Strike", cost: "1", type: "attack", rarity: "common", copies: 3, canAdd: false, canRemove: true }, { id: "guard", name: "Iron Guard", cost: "1", type: "skill", rarity: "common", copies: 2, canAdd: true, canRemove: true }, { id: "oath", name: "Oath of Embers", cost: "2", type: "power", rarity: "epic", copies: 1, canAdd: false, canRemove: false }, { id: "surge", name: "Arcane Surge", cost: "3", type: "power", rarity: "rare", copies: 1, canAdd: false, canRemove: true }] },
+  empty: { title: "New Deck", total: 0, limit: 30, selected: "", confirmLabel: "Save deck", canConfirm: false, entries: [] },
+  full: { title: "Ember Deck", total: 31, limit: 30, selected: "", confirmLabel: "Save deck", canConfirm: false, entries: [{ id: "strike", name: "Ember Strike", cost: "1", type: "attack", rarity: "common", copies: 3, canAdd: false, canRemove: true }, { id: "lament", name: "Thousandfold Lamentation of the Drowned Cathedral", cost: "10", type: "power", rarity: "legendary", copies: 1, canAdd: false, canRemove: true }] },
 };
 
 /** The input actions it answers, with the label a hint shows for each. */
-export const actions = {"details":"Remove one"} as const;
+export const actions = { details: "Remove one" } as const;

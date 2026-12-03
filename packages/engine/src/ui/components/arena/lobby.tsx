@@ -1,25 +1,31 @@
-import { For, Icon, Image, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
-import { Badge } from "../../controls/badge";
 import { Button } from "../../controls/button";
 import { Toolbar } from "../../controls/toolbar";
 import { EmptyState } from "../base/empty-state";
+import { ArenaPlayerCard } from "./player-card";
 import "./arena.en.strings.ts";
 
 export interface LobbySlot {
   /** The seat's key, reported back with invite. */
   id: string;
+  /** The seat's side: a or b puts it in that team's column; empty seats every seat in one roster. */
+  team?: string;
   /** The seat's player; empty when open. */
   name?: string;
   /** The seat's portrait texture (0 shows the icon). */
   portrait?: Texture | 0;
   /** The seat's player's icon, shown while no portrait is set. */
   icon?: string;
-  /** The seat is free. */
+  /** The player's rank as the game words it (Gold II); empty hides the emblem. */
+  rank?: string;
+  /** The rank emblem's icon; empty takes a star. */
+  rankIcon?: string;
+  /** The seat is free: a searching plate. */
   open?: boolean;
   /** The seat's player hosts. */
   host?: boolean;
-  /** The seat's player is ready, in words (Ready or Not ready). */
+  /** The seat's player is ready (its light turns on and pops). */
   ready?: boolean;
   /** The seat is the local player's. */
   local?: boolean;
@@ -30,11 +36,17 @@ export interface ArenaLobbyProps {
   class?: string;
   /** The lobby's heading (the match's name); empty takes the kit's (Lobby). */
   title?: string;
-  /** A line beside the heading as the game words it (Ranked · 2 v 2, Waiting for the host); empty hides it. */
+  /** A line under the heading as the game words it (Ranked · 2 v 2, Waiting for the host); empty hides it. */
   detail?: string;
+  /** The first team's name; empty takes the kit's (Blue team). */
+  nameA?: string;
+  /** The second team's name; empty takes the kit's (Red team). */
+  nameB?: string;
+  /** The time before the match starts as the game words it (0:12); empty hides the countdown. */
+  countdown?: string;
   /** The lobby's seats in the game's order. */
   slots?: ReadonlyArray<LobbySlot>;
-  /** Open seats offer Invite (false: they read Open slot only). */
+  /** Open seats offer Invite (false: they only search). */
   canInvite?: boolean;
   /** The local player is ready: the button reads Cancel ready (unready) instead of Ready up (ready). */
   isReady?: boolean;
@@ -54,119 +66,101 @@ export interface ArenaLobbyProps {
   onStart?: (e: UiEvent) => void;
 }
 
-/**
- * The pre-match lobby: a heading and the match's line, one row per seat
- * (portrait, name, Host, You, and Ready or Not ready in words), an open
- * seat reading Open slot with an Invite button (invite, the seat's key),
- * and the local player's actions: Ready up (ready; also the details
- * action, X or pad Y) or Cancel ready (unready), and for the host Start
- * match (start), disabled until the game allows it. The game owns seats,
- * readiness and when a match may start. Approximations: the portraits'
- * octagon edge is rounded, the scroll fade at the list's foot is
- * dropped, and a long word wraps without breaking.
- */
-const CARD = `w-full max-h-full flex-col gap-y-3 ${packClass("Panel", "frame")}`;
-const BUTTON = `flex-row flex-wrap items-center justify-center gap-x-1 min-w-action max-w-full ${packClass("ArenaLobby", "button")} @max-reflow/lobby-body:@Layout.action`;
 const KEYCAP = `@Layout.content pointer-coarse:hidden ${packClass("ArenaLobby", "keycap")}`;
-const PORTRAIT = `@Layout.content size-touch p-0.75 @max-reflow/lobby-body:size-control ${packClass("Avatar", "frame")}`;
-const SEAT = "flex-row flex-wrap items-center gap-x-2 gap-y-1 min-h-control py-1.5 px-sm @max-reflow/lobby-body:min-h-control-sm @max-reflow/lobby-body:py-1";
+const ACTION = "@Layout.content min-w-6xl min-h-header max-w-full @max-reflow/lobby-body:@Layout.action @max-reflow/lobby-body:min-w-0";
+
+function Column(props: { team: "a" | "b" | "none"; name: string; slots: ReadonlyArray<LobbySlot>; canInvite: boolean; onInvite?: ((e: UiEvent, id: string) => void) | undefined }) {
+  return (
+    <View class="@Layout.fill flex-col gap-y-2 min-w-0 @max-reflow/lobby-body:@Layout.content" role="group" label={props.name}>
+      <Show when={props.team != "none"}>
+        <Text role="heading" level={3} class={`${packClass("ArenaLobby", "team", props.team)} ${props.team == "b" ? "text-end" : "text-start"}`}>{props.name}</Text>
+      </Show>
+      <View class={`${props.team == "none" ? "grid grid-cols-2 gap-2 @max-reflow/lobby-body:grid-cols-1" : "flex-col gap-y-2"} ${packClass("List", "cascade")}`} role="list" label={props.name}>
+        <For each={props.slots} key={(s) => s.id}>
+          {(s) => (
+            <ArenaPlayerCard
+              class={packClass("List", "item")}
+              name={s().name ?? ""}
+              portrait={s().portrait ?? 0}
+              icon={s().icon ?? ""}
+              rank={s().rank ?? ""}
+              rankIcon={s().rankIcon ?? ""}
+              team={props.team == "none" ? "" : props.team}
+              state={s().open ? "open" : s().ready ? "ready" : "waiting"}
+              stateText={s().open ? "" : s().ready ? t("arena.lobby.ready") : t("arena.lobby.notReady")}
+              host={s().host === true}
+              local={s().local === true}
+              onInvite={s().open && props.canInvite ? (e) => props.onInvite?.(e, s().id) : undefined}
+            />
+          )}
+        </For>
+      </View>
+    </View>
+  );
+}
 
 /**
- * A match lobby: its heading and detail line, the seats in the game's order
- * (open seats offer Invite), the local player's Ready up or Cancel ready,
- * and Start match for the host. The game decides who is ready and when the
- * match can start.
+ * A match lobby laid out like a game's: the match's name and line, a big
+ * countdown when the game runs one, the seats as player cards in team
+ * columns facing across a VS (or one roster when the seats have no team),
+ * each with its portrait, rank emblem, Host and You tags and a ready light
+ * that pops when the game turns it on; an open seat is a searching plate
+ * offering Invite. Big Ready up or Cancel ready (also the details action,
+ * X or pad Y) and, for the host, a gold Start match. The game decides who
+ * is ready and when the match can start.
  */
 export function ArenaLobby(props: ArenaLobbyProps) {
   const heading = () => (props.title ?? "") != "" ? props.title : t("arena.lobby.title");
   const slots = () => props.slots ?? [];
+  const teamed = () => slots().some((s) => s.team == "a" || s.team == "b");
+  const nameA = () => props.nameA || t("arena.team.a");
+  const nameB = () => props.nameB || t("arena.team.b");
+  const ready = (e: UiEvent) => { if (props.canReady) (props.isReady ? props.onUnready : props.onReady)?.(e); };
   return (
-    <View class={`@container/lobby-body @Layout.pane max-w-full ${CARD} ${props.class ?? ""}`} label={heading()}>
-      <View class="flex-row flex-wrap items-baseline gap-x-3 gap-y-1">
-        <Text class={`@Layout.text ${packClass("ArenaLobby", "heading")}`}>{heading()}</Text>
-        <Show when={(props.detail ?? "") != ""}>
-          <Text class={`@Layout.text ${packClass("ArenaLobby", "detail")}`}>{props.detail}</Text>
+    <View class={`@container/lobby-body w-full h-full max-w-full flex-col gap-y-4 ${packClass("ArenaLobby", "root")} ${props.class ?? ""}`} label={heading()}>
+      <View class="@Layout.content flex-row flex-wrap items-center justify-between gap-x-6 gap-y-2 w-full">
+        <View class="@Layout.fill flex-col gap-y-1 min-w-0">
+          <Text role="heading" level={2} class={`@Layout.text ${packClass("ArenaLobby", "heading")}`}>{heading()}</Text>
+          <Show when={(props.detail ?? "") != ""}>
+            <Text class={`@Layout.text ${packClass("ArenaLobby", "detail")}`}>{props.detail}</Text>
+          </Show>
+        </View>
+        <Show when={(props.countdown ?? "") != ""}>
+          <View class={`@Layout.content flex-col items-center ${packClass("ArenaLobby", "countdown-plate")}`} role="timer" label={t("arena.lobby.startsIn")}>
+            <Text class={packClass("ArenaLobby", "countdown-label")}>{t("arena.lobby.startsIn")}</Text>
+            <Text class={packClass("ArenaLobby", "countdown")} cue="beat" cueKey={props.countdown} sound="countdown">{props.countdown}</Text>
+          </View>
         </Show>
       </View>
-      <Show when={slots().length} fallback={
-        <EmptyState icon="people" title={t("arena.lobby.empty")} />
-      }>
-        <Scroll class={packClass("ArenaLobby", "list")}>
-          <View class="flex-col gap-y-1" role="list" label={t("arena.lobby.players")}>
-            <For each={slots()} key={(s) => s.id}>
-              {(s) => (
-                <View
-                  class={`${SEAT} ${s().open ? packClass("Row", "frame", "muted") : s().local ? packClass("Row", "frame", "selected") : packClass("Row", "frame")}`}
-                  role="listitem"
-                  label={s().open ? t("arena.lobby.open") : s().name}
-                >
-                  <View class={`${PORTRAIT} ${s().open ? packClass("ArenaLobby", "portrait", "open") : ""}`}>
-                    <View class={`size-full ${packClass("ArenaLobby", "portrait-ground")} flex-row items-center justify-center overflow-hidden`}>
-                      <Show when={(s().portrait ?? 0) != 0 && !s().open} fallback={
-                        <Icon class={s().open ? `size-icon-lg ${packClass("ArenaLobby", "portrait-icon", "open")}` : `size-icon-lg ${packClass("ArenaLobby", "portrait-icon", "taken")}`} name={s().open ? "plus" : (s().icon ?? "")} />
-                      }>
-                        <Image class="size-full object-cover" src={s().portrait ?? 0} />
-                      </Show>
-                    </View>
-                  </View>
-                  <View class="@Layout.fill flex-col gap-y-0.5 @max-reflow/lobby-body:w-xxl">
-                    <Text class={`text-start ${packClass("ArenaLobby", "name")} ${s().open ? packClass("ArenaLobby", "name", "open") : packClass("ArenaLobby", "name", "taken")}`}>{s().open ? t("arena.lobby.open") : s().name}</Text>
-                    <Show when={s().host || s().local}>
-                      <View class="flex-row flex-wrap gap-x-1 gap-y-0.5">
-                        <Show when={s().host}>
-                          <Badge tone="gold" variant="solid">{t("arena.lobby.host")}</Badge>
-                        </Show>
-                        <Show when={s().local}>
-                          <Badge tone="accent" variant="solid">{t("arena.you")}</Badge>
-                        </Show>
-                      </View>
-                    </Show>
-                  </View>
-                  <Show when={!s().open}>
-                    <View
-                      class={`flex-row items-center gap-x-1 whitespace-nowrap ${packClass("ArenaLobby", "state")} @max-reflow/lobby-body:ms-auto ${s().ready ? packClass("ArenaLobby", "state", "ready") : packClass("ArenaLobby", "state", "waiting")}`}
-                    >
-                      <Icon class="size-icon-sm" name={s().ready ? "check" : "clock"} />
-                      <Text class="whitespace-nowrap">{s().ready ? t("arena.lobby.ready") : t("arena.lobby.notReady")}</Text>
-                    </View>
-                  </Show>
-                  <Show when={s().open && props.canInvite}>
-                    <Button
-                      size="sm"
-                      variant="neutral"
-                      leadingIcon="plus"
-                      class="@Layout.content @max-reflow/lobby-body:ms-auto"
-                      label={t("arena.lobby.invite")}
-                      onPress={(e) => props.onInvite?.(e, s().id)}
-                    >
-                      {t("arena.lobby.invite")}
-                    </Button>
-                  </Show>
-                </View>
-              )}
-            </For>
-          </View>
+      <Show when={slots().length} fallback={<EmptyState icon="people" title={t("arena.lobby.empty")} />}>
+        <Scroll class={`@Layout.fill w-full ${packClass("ArenaLobby", "list")}`} contentClass="flex-row items-start gap-x-4 w-full pb-2 @max-reflow/lobby-body:flex-col @max-reflow/lobby-body:items-stretch @max-reflow/lobby-body:gap-y-3">
+          <Show when={teamed()} fallback={
+            <Column team="none" name={t("arena.lobby.players")} slots={slots()} canInvite={props.canInvite === true} onInvite={props.onInvite} />
+          }>
+            <Column team="a" name={nameA()} slots={slots().filter((s) => s.team == "a")} canInvite={props.canInvite === true} onInvite={props.onInvite} />
+            <View class="@Layout.content self-center flex-row items-center justify-center" aria-hidden="true">
+              <Text class={packClass("ArenaLobby", "vs")}>{t("arena.versus.vs")}</Text>
+            </View>
+            <Column team="b" name={nameB()} slots={slots().filter((s) => s.team == "b")} canInvite={props.canInvite === true} onInvite={props.onInvite} />
+          </Show>
         </Scroll>
       </Show>
-      <Toolbar class="@Layout.content flex-row flex-wrap justify-end gap-x-1 gap-y-1" label={heading()}>
-        <Show when={props.isReady} fallback={
-          <Button class={BUTTON} label={t("arena.lobby.readyUp")} disabled={!(props.canReady ?? false)} onPress={(e) => props.onReady?.(e)} onAction={{ details: (e) => { if (props.canReady) props.onReady?.(e); } }}>
-            <Text class={KEYCAP} glyph="details" />
-            <Text class={packClass("ArenaLobby", "button-label")}>{t("arena.lobby.readyUp")}</Text>
-          </Button>
-        }>
-          <Button class={BUTTON} label={t("arena.lobby.unready")} disabled={!(props.canReady ?? false)} onPress={(e) => props.onUnready?.(e)} onAction={{ details: (e) => { if (props.canReady) props.onUnready?.(e); } }}>
-            <Text class={KEYCAP} glyph="details" />
-            <Text class={packClass("ArenaLobby", "button-label")}>{t("arena.lobby.unready")}</Text>
-          </Button>
-        </Show>
+      <Toolbar class="@Layout.content self-end flex-row flex-wrap justify-end gap-3 max-w-full @max-reflow/lobby-body:self-stretch" label={heading()}>
+        <Button
+          size="lg"
+          variant={props.isReady || (props.isHost && props.canStart) ? "neutral" : "primary"}
+          class={ACTION}
+          label={props.isReady ? t("arena.lobby.unready") : t("arena.lobby.readyUp")}
+          pressed={props.isReady === true}
+          disabled={!(props.canReady ?? false)}
+          onPress={ready}
+          onAction={{ details: ready }}
+        >
+          <Text class={KEYCAP} glyph="details" />
+          <Text class={packClass("ArenaLobby", "button-label")}>{props.isReady ? t("arena.lobby.unready") : t("arena.lobby.readyUp")}</Text>
+        </Button>
         <Show when={props.isHost}>
-          <Button variant="primary"
-            class={BUTTON}
-            label={t("arena.lobby.start")}
-            disabled={!(props.canStart ?? false)}
-            onPress={(e) => props.onStart?.(e)}
-          >
+          <Button size="lg" variant={props.canStart ? "primary" : "neutral"} class={ACTION} label={t("arena.lobby.start")} disabled={!(props.canStart ?? false)} onPress={(e) => props.onStart?.(e)}>
             <Text class={packClass("ArenaLobby", "button-label")}>{t("arena.lobby.start")}</Text>
           </Button>
         </Show>
@@ -176,9 +170,42 @@ export function ArenaLobby(props: ArenaLobbyProps) {
 }
 
 export const fixtures: Record<string, Partial<ArenaLobbyProps>> = {
-  default: {"title":"","detail":"Ranked · 2 v 2","canInvite":true,"isReady":false,"canReady":true,"isHost":true,"canStart":false,"slots":[{"id":"s1","name":"Rhea","portrait":0,"icon":"sword","open":false,"host":true,"ready":false,"local":true},{"id":"s2","name":"Kai","portrait":0,"icon":"shield","open":false,"host":false,"ready":true,"local":false},{"id":"s3","name":"","portrait":0,"icon":"","open":true,"host":false,"ready":false,"local":false},{"id":"s4","name":"","portrait":0,"icon":"","open":true,"host":false,"ready":false,"local":false}]},
-  full: {"title":"","detail":"","canInvite":true,"isReady":true,"canReady":true,"isHost":true,"canStart":true,"slots":[{"id":"s1","name":"Rhea","portrait":0,"icon":"sword","open":false,"host":true,"ready":true,"local":true},{"id":"s2","name":"Kai","portrait":0,"icon":"shield","open":false,"host":false,"ready":true,"local":false},{"id":"s3","name":"Ana","portrait":0,"icon":"heart","open":false,"host":false,"ready":true,"local":false},{"id":"s4","name":"Rook","portrait":0,"icon":"bolt","open":false,"host":false,"ready":true,"local":false}]},
-  guest: {"title":"","detail":"Waiting for the host","canInvite":false,"isReady":true,"canReady":true,"isHost":false,"canStart":false,"slots":[{"id":"s1","name":"Kai","portrait":0,"icon":"shield","open":false,"host":true,"ready":false,"local":false},{"id":"s2","name":"Rhea","portrait":0,"icon":"sword","open":false,"host":false,"ready":true,"local":true},{"id":"s3","name":"","portrait":0,"icon":"","open":true,"host":false,"ready":false,"local":false}]},
-  disabled: {"title":"","detail":"Matchmaking is down for maintenance","canInvite":false,"isReady":false,"canReady":false,"isHost":true,"canStart":false,"slots":[{"id":"s1","name":"Rhea","portrait":0,"icon":"sword","open":false,"host":true,"ready":false,"local":true},{"id":"s2","name":"","portrait":0,"icon":"","open":true,"host":false,"ready":false,"local":false}]},
-  overflow: {"title":"Championship Series · Grand Finals · Deciding match lobby","detail":"Custom · 5 v 5 · Draft pick · Tournament rules · Spectators allowed","canInvite":true,"isReady":false,"canReady":true,"isHost":true,"canStart":false,"slots":[{"id":"s1","name":"Maximilian Vandenberghe-Okonkwo","portrait":0,"icon":"crown","open":false,"host":true,"ready":true,"local":false},{"id":"s2","name":"Rhea","portrait":0,"icon":"sword","open":false,"host":false,"ready":false,"local":true},{"id":"s3","name":"Ana","portrait":0,"icon":"heart","open":false,"host":false,"ready":true,"local":false},{"id":"s4","name":"Kai","portrait":0,"icon":"shield","open":false,"host":false,"ready":false,"local":false},{"id":"s5","name":"Jo","portrait":0,"icon":"music","open":false,"host":false,"ready":true,"local":false},{"id":"s6","name":"Abernathy-Whitcombe","portrait":0,"icon":"bolt","open":false,"host":false,"ready":true,"local":false},{"id":"s7","name":"Wren","portrait":0,"icon":"leaf","open":false,"host":false,"ready":false,"local":false},{"id":"s8","name":"","portrait":0,"icon":"","open":true,"host":false,"ready":false,"local":false},{"id":"s9","name":"","portrait":0,"icon":"","open":true,"host":false,"ready":false,"local":false},{"id":"s10","name":"","portrait":0,"icon":"","open":true,"host":false,"ready":false,"local":false}]},
+  default: { title: "", detail: "Ranked · 3 v 3 · Foundry", nameA: "", nameB: "", countdown: "0:24", canInvite: true, isReady: false, canReady: true, isHost: true, canStart: false, slots: [
+    { id: "a1", team: "a", name: "Rhea", portrait: 0, icon: "sword", rank: "Gold II", host: true, ready: false, local: true },
+    { id: "a2", team: "a", name: "Kai", portrait: 0, icon: "shield", rank: "Platinum III", rankIcon: "gem", ready: true },
+    { id: "a3", team: "a", open: true },
+    { id: "b1", team: "b", name: "Rook", portrait: 0, icon: "bolt", rank: "Gold I", ready: true },
+    { id: "b2", team: "b", name: "Wren", portrait: 0, icon: "leaf", rank: "Silver I", ready: false },
+    { id: "b3", team: "b", open: true },
+  ] },
+  ready: { title: "Iron Wolves vs Ember Court", detail: "Custom · 3 v 3", nameA: "Iron Wolves", nameB: "Ember Court", countdown: "0:05", canInvite: false, isReady: true, canReady: true, isHost: true, canStart: true, slots: [
+    { id: "a1", team: "a", name: "Rhea", icon: "sword", rank: "Gold II", host: true, ready: true, local: true },
+    { id: "a2", team: "a", name: "Kai", icon: "shield", rank: "Platinum III", rankIcon: "gem", ready: true },
+    { id: "a3", team: "a", name: "Ana", icon: "heart", rank: "Gold IV", ready: true },
+    { id: "b1", team: "b", name: "Rook", icon: "bolt", rank: "Gold I", ready: true },
+    { id: "b2", team: "b", name: "Wren", icon: "leaf", rank: "Silver I", ready: true },
+    { id: "b3", team: "b", name: "Quill", icon: "star", rank: "Gold III", ready: true },
+  ] },
+  party: { title: "Party", detail: "Waiting for the host", countdown: "", canInvite: false, isReady: true, canReady: true, isHost: false, canStart: false, slots: [
+    { id: "s1", name: "Kai", icon: "shield", rank: "Platinum III", host: true, ready: false },
+    { id: "s2", name: "Rhea", icon: "sword", rank: "Gold II", ready: true, local: true },
+    { id: "s3", name: "Ana", icon: "heart", rank: "Gold IV", ready: true },
+    { id: "s4", open: true },
+  ] },
+  disabled: { title: "", detail: "Matchmaking is down for maintenance", canInvite: false, isReady: false, canReady: false, isHost: true, canStart: false, slots: [
+    { id: "s1", name: "Rhea", icon: "sword", rank: "Gold II", host: true, ready: false, local: true },
+    { id: "s2", open: true },
+  ] },
+  overflow: { title: "Championship Series · Grand Finals · Deciding match lobby", detail: "Custom · 5 v 5 · Draft pick · Tournament rules · Spectators allowed", nameA: "The Unbroken Wardens of the Ninefold Gate", nameB: "Ember Court Invitational Reserve", countdown: "12:59", canInvite: true, isReady: false, canReady: true, isHost: true, canStart: false, slots: [
+    { id: "a1", team: "a", name: "Maximilian Vandenberghe-Okonkwo", icon: "crown", rank: "Grandmaster · 3,912 SR", rankIcon: "trophy", host: true, ready: true },
+    { id: "a2", team: "a", name: "Rhea", icon: "sword", rank: "Diamond I", ready: false, local: true },
+    { id: "a3", team: "a", name: "Ana", icon: "heart", rank: "Diamond II", ready: true },
+    { id: "a4", team: "a", name: "Kai", icon: "shield", rank: "Diamond III", ready: false },
+    { id: "a5", team: "a", open: true },
+    { id: "b1", team: "b", name: "Abernathy-Whitcombe", icon: "bolt", rank: "Grandmaster", ready: true },
+    { id: "b2", team: "b", name: "Wren", icon: "leaf", rank: "Master", ready: false },
+    { id: "b3", team: "b", name: "Jo", icon: "music", rank: "Master", ready: true },
+    { id: "b4", team: "b", open: true },
+    { id: "b5", team: "b", open: true },
+  ] },
 };

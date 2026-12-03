@@ -44,8 +44,9 @@ function parsePoint(at: string): [number, number, number] {
 }
 
 /**
- * A health bar over every unit in the side's colour with a draining trail
- * ghost and an optional thin resource line grouped under one world anchor.
+ * A health bar over every unit: a thick dark-rimmed well cut in quarters,
+ * the fill in the side's colour with a draining trail ghost, and an
+ * optional resource line under it, grouped under one world anchor.
  * Read only.
  */
 export function OverheadBars(props: OverheadBarsProps) {
@@ -72,7 +73,7 @@ export function OverheadBars(props: OverheadBarsProps) {
               maxDistance={props.maxDistance}
               class="-translate-x-1/2 pointer-events-none flex-col items-center gap-y-0.5"
             >
-              <View class={`relative h-meter-thin w-overhead-bar max-w-full overflow-hidden ${packClass("OverheadBars", "track")}`}>
+              <View class={`relative h-meter-thick w-4xl max-w-full overflow-hidden ${packClass("OverheadBars", "track")}`}>
                 <View
                   class={`absolute start-0 top-0 h-full ${packClass("OverheadBars", "trail")} ${packClass("Bar", "ghost")} ${packClass("Bar", "trail")}`}
                   style={{ width: `${share() * 100}%` }}
@@ -84,9 +85,12 @@ export function OverheadBars(props: OverheadBarsProps) {
                   data-neutral={b().side === "neutral"}
                   style={{ width: `${share() * 100}%` }}
                 />
+                <View class={`absolute top-0 bottom-0 start-1/4 ${packClass("Bar", "tick")}`} />
+                <View class={`absolute top-0 bottom-0 start-1/2 ${packClass("Bar", "tick")}`} />
+                <View class={`absolute top-0 bottom-0 start-3/4 ${packClass("Bar", "tick")}`} />
               </View>
               <Show when={(b().resourceMax ?? 0) > 0}>
-                <View class={`relative h-indicator w-overhead-resource max-w-full overflow-hidden ${packClass("OverheadBars", "track")}`}>
+                <View class={`relative h-meter-lg w-4xl max-w-full overflow-hidden ${packClass("OverheadBars", "track")}`}>
                   <View
                     class={`absolute start-0 top-0 h-full ${packClass("OverheadBars", "resource")} ${packClass("Bar", "fill")}`}
                     style={{ width: `${resourceShare() * 100}%` }}
