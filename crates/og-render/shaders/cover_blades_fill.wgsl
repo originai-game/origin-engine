@@ -43,14 +43,10 @@ const GRASS_STORED: u32 = 0x80000000u;
 struct GrassFill {
   counts: vec4<u32>,    // x: jobs, y: the slices' first word in `work`, z: slices, w: the slices' counts' first word in `tally`
   field: vec4<f32>,     // x: candidates per square metre (the terrain's space), y: blades per square metre there, z: a tile's side, w: tiles per chunk side
-  chunk: vec4<f32>,     // x: a chunk's side (the terrain's space), y: the layers it grows on (a bit each, 0: every one), z: the seed (24 bits), w: the widest root (m)
-  shape: vec4<f32>,     // x: the tallest blade (m), y: height variation, z: lean, w: clump lean
+  chunk: vec4<f32>,     // x: a chunk's side (the terrain's space), y: the layers it grows on (a bit each, 0: every one), z: the seed (24 bits), w: the root width (m)
+  shape: vec4<f32>,     // x: the tallest blade (m), y: height variation, z: variant count (1..16), w: 1 variant by clump
   clump: vec4<f32>,     // x: clump size (the terrain's space), y: tufts, z: the lowest root height stored (the terrain's space), w: the range above it
-  // Per kind of blade, the field's own first (blades.rs Grass::kinds): x its
-  // tallest (m), y its root width (m), z where its share ends in [0, 1]
-  // (shares summed in order), w 1 when the field has it.
-  kinds: array<vec4<f32>, 4>,
-  maps: vec4<f32>,      // 1 where the field has x a type map, y a density map, z a height map
+  maps: vec4<f32>,      // 1 where the field has x a density map, y a height map
 };
 
 @group(0) @binding(0) var<uniform> fill: GrassFill;
@@ -70,32 +66,12 @@ struct GrassFill {
 // which the vertex stage reads.
 @group(0) @binding(5) var pool: texture_storage_2d<rgba32uint, write>;
 fn grass_store_blade(i: u32, words: vec4<u32>) { textureStore(pool, data_at(i), words); }
-// The field's maps over the terrain's extent (Grass.typeMap, densityMap,
-// heightMap; white without), sampled linearly.
-@group(2) @binding(0) var grass_type_map: texture_2d<f32>;
-@group(2) @binding(1) var grass_density_map: texture_2d<f32>;
-@group(2) @binding(2) var grass_height_map: texture_2d<f32>;
-@group(2) @binding(3) var grass_map_sampler: sampler;
+// The field's maps over the terrain's extent (Grass.densityMap, heightMap;
+// white without), sampled linearly.
+@group(2) @binding(0) var grass_density_map: texture_2d<f32>;
+@group(2) @binding(1) var grass_height_map: texture_2d<f32>;
+@group(2) @binding(2) var grass_map_sampler: sampler;
 
-// The kind of blade a clump whose own value is `u` (in [0, 1)) grows at
-// map point `uv`: by the type map's shares there, else by the kinds'.
-fn grass_kind(u: f32, uv: vec2<f32>) -> u32 {
-  var bounds = vec4<f32>(fill.kinds[0].z, fill.kinds[1].z, fill.kinds[2].z, fill.kinds[3].z);
-  if (fill.maps.x > 0.5) {
-    let m = textureSampleLevel(grass_type_map, grass_map_sampler, uv, 0.0).rgb
-      * vec3<f32>(fill.kinds[1].w, fill.kinds[2].w, fill.kinds[3].w);
-    let sum = m.r + m.g + m.b;
-    let shares = select(m, m / sum, sum > 1.0);
-    let own = 1.0 - (shares.r + shares.g + shares.b);
-    bounds = vec4<f32>(own, own + shares.r, own + shares.r + shares.g, 1.0);
-  }
-  if (u < bounds.x) { return 0u; }
-  if (u < bounds.y) { return 1u; }
-  if (u < bounds.z) { return 2u; }
-  return 3u;
-}
-
-// How much wider a blade draws where `falloff` of them are kept, up to `widest`.
 // Candidate `index` of job `j`'s chunk, packed (0: no blade there).
 fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
   let none = vec4<u32>(0u);
@@ -139,7 +115,7 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
   let height = terrain_height_zigzag(samples);
   let uv = rel / terrain.extent.xy;
   var painted = 1.0;
-  if (fill.maps.y > 0.5) { painted = textureSampleLevel(grass_density_map, grass_map_sampler, uv, 0.0).r; }
+  if (fill.maps.x > 0.5) { painted = textureSampleLevel(grass_density_map, grass_map_sampler, uv, 0.0).r; }
   // The share of the tile's points its spot keeps: the rule's density
   // past its edge (the chance over the edge) and the density map's.
   let density = f32(chance.x) / f32(chance.y);
@@ -147,13 +123,12 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
   if (rank >= keep) { return none; }
 
   let seed = wind_hash2(cell_hash, point);
-  // Each clump grows one kind of blade.
-  let kind = grass_kind(fract(clump.x * 5.0 + clump.y * 11.0 + 0.37), uv);
-  let k = fill.kinds[kind];
+  let variants = max(u32(fill.shape.z), 1u);
+  let variant_hash = select(pcg(seed ^ 0x45u), pcg(clump_hash ^ 0x45u), fill.shape.w > 0.5);
   // Blades shorten towards the edge to the rule's edge scale, so the
   // fringe is short grass (og-cover copy.wgsl `cover_edge_scale`).
-  var scaled = k.x * cover_edge_scale(0u, chance.y);
-  if (fill.maps.z > 0.5) { scaled *= textureSampleLevel(grass_height_map, grass_map_sampler, uv, 0.0).r; }
+  var scaled = fill.shape.x * cover_edge_scale(0u, chance.y);
+  if (fill.maps.y > 0.5) { scaled *= textureSampleLevel(grass_height_map, grass_map_sampler, uv, 0.0).r; }
   // Blades of a clump share most of their height; continuous multi-scale
   // meadow height waves break up uniformity without leaving bare Voronoi rings.
   let wave = 0.6 * wind_noise(rel / 6.5 + vec2<f32>(17.0, 31.0))
@@ -166,10 +141,10 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
 
   var b: GrassBlade;
   b.root = vec3<f32>(rel.x, height, rel.y);
-  b.kind = kind;
+  b.variant = variant_hash % variants;
   b.facing = hash_to_unit(pcg(seed ^ 0x66u));
   b.height = tall / max(fill.shape.x, 1e-3);
-  let width = k.y * (0.75 + 0.5 * hash_to_unit(pcg(seed ^ 0x77u)));
+  let width = fill.chunk.w * (0.75 + 0.5 * hash_to_unit(pcg(seed ^ 0x77u)));
   b.width = width / (GRASS_WIDTH_RANGE * max(fill.chunk.w, 1e-5));
   b.seed = hash_to_unit(pcg(seed ^ 0x5eu));
   b.clump = clump.x;

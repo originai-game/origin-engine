@@ -181,23 +181,6 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         .unwrap_or_default()
         .into_iter()
         .collect();
-    // og.CoverBladeKind: the kinds of blade fields list in `types`, by entity.
-    let kinds: og_core::IdMap<u64, og_render::GrassType> = reader
-        .typed_rows::<record::CoverBladeKind>(rs.draw.blade_kind.as_ref())
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(e, v)| {
-            let kind = og_render::GrassType {
-                height: v.height,
-                width: v.width,
-                curve: v.curve,
-                base_color: rgb(&v.base_color),
-                tip_color: rgb(&v.tip_color),
-                share: v.share,
-            };
-            (e, kind)
-        })
-        .collect();
     let layout = rs.draw.cover.clone();
     for (e, v) in reader
         .typed_rows::<record::GroundCover>(layout.as_ref())
@@ -246,9 +229,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             let texture = |h: u64| {
                 crate::world::assets::index_of(h as f64).and_then(|i| rs.textures.get(i).copied())
             };
-            let types =
-                std::array::from_fn(|k| b.types.get(k).and_then(|id| kinds.get(id).copied()));
-            let (type_map, height_map) = (texture(b.type_map), texture(b.height_map));
+            let (blade_tex, height_map) = (texture(b.texture), texture(b.height_map));
             rs.scene.world.grass.push(og_render::GrassDraw {
                 terrain,
                 grass: og_render::Grass {
@@ -258,6 +239,8 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                     height: b.height,
                     height_variation: b.height_variation,
                     width: b.width,
+                    tip_width: b.tip_width,
+                    crossed: b.crossed,
                     curve: b.curve,
                     lean: b.lean,
                     clump_size: b.clump_size,
@@ -277,8 +260,9 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                     seed: v.seed,
                     recovery: b.recovery,
                     avoid_water: v.avoid_water,
-                    types,
-                    type_map,
+                    texture: blade_tex,
+                    variants: b.variants,
+                    variant_by_clump: b.variant_by_clump,
                     density_map,
                     height_map,
                 },

@@ -25,6 +25,8 @@ const GRASS_WIDTH_RANGE: f32 = 4.0;
 // base vertex is (its record * 4 + its level) * GRASS_LOD_STRIDE
 // (blades.rs LOD_STRIDE).
 const GRASS_LOD_STRIDE: u32 = 64u;
+// Local vertex offset of the second orthogonal plane in a crossed blade.
+const GRASS_PLANE_STRIDE: u32 = 32u;
 // How much a gust brightens the blades it presses down.
 const GRASS_GUST_SHEEN: f32 = 1.5;
 
@@ -99,8 +101,8 @@ fn grass_straw(c: vec3<f32>) -> vec3<f32> {
 // x and z across the chunk (16 bits each), y its height over the
 // terrain's range (16 bits), its facing and seed (8 each); z its height
 // and width (shares of the field's tallest and of GRASS_WIDTH_RANGE times
-// its width, 8 each), its clump's tint (8) and its kind (2: blades.rs
-// Grass::kinds); w its rank over the share its spot keeps (12 bits: a
+// its width, 8 each), its clump's tint (8) and its variant tile (4:
+// 0..variants); w its rank over the share its spot keeps (12 bits: a
 // draw keeps it while the distance's share is above it), and how far it
 // leans out of its clump at rest (8 bits each, x and z, -1..1, the
 // terrain's space).
@@ -111,7 +113,7 @@ struct GrassBlade {
   width: f32,
   seed: f32,
   clump: f32,
-  kind: u32,
+  variant: u32,
   rank: f32,
   away: vec2<f32>,
 };
@@ -130,7 +132,7 @@ fn grass_pack(b: GrassBlade, corner: vec2<f32>, side: f32, low: f32, range: f32)
   return vec4<u32>(
     grass_q(r.x, 65535.0) | (grass_q(r.y, 65535.0) << 16u),
     grass_q(y, 65535.0) | (facing << 16u) | (grass_q(b.seed, 255.0) << 24u),
-    grass_q(b.height, 255.0) | (grass_q(b.width, 255.0) << 8u) | (grass_q(b.clump, 255.0) << 16u) | ((b.kind & 3u) << 24u),
+    grass_q(b.height, 255.0) | (grass_q(b.width, 255.0) << 8u) | (grass_q(b.clump, 255.0) << 16u) | ((b.variant & 0xfu) << 24u),
     grass_q(b.rank, 4095.0) | (grass_q(b.away.x * 0.5 + 0.5, 255.0) << 12u) | (grass_q(b.away.y * 0.5 + 0.5, 255.0) << 20u),
   );
 }
@@ -148,7 +150,7 @@ fn grass_unpack(words: vec4<u32>, corner: vec2<f32>, side: f32, low: f32, range:
   b.height = f32(words.z & 0xffu) / 255.0;
   b.width = f32((words.z >> 8u) & 0xffu) / 255.0;
   b.clump = f32((words.z >> 16u) & 0xffu) / 255.0;
-  b.kind = (words.z >> 24u) & 3u;
+  b.variant = (words.z >> 24u) & 0xfu;
   b.rank = f32(words.w & 0xfffu) / 4095.0;
   b.away = vec2<f32>(f32((words.w >> 12u) & 0xffu), f32((words.w >> 20u) & 0xffu)) / 255.0 * 2.0 - 1.0;
   return b;

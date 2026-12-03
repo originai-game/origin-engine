@@ -322,7 +322,7 @@ pub use area::{CookieLayers, LightCookie, MAX_COOKIE_LAYERS, RECT_SHADOW_FOV, co
 pub use atmosphere::Fog;
 pub use aurora::Aurora;
 pub use auto_quality::{AutoQuality, AutoQualityBounds, FrameSample, Rung, step_preset};
-pub use blades::{DistanceLod, Grass, GrassDraw, GrassType};
+pub use blades::{DistanceLod, Grass, GrassDraw};
 pub use capture::{
     BACKLOG_TIMEOUT, CAPTURE_TIMEOUT, CaptureRequest, capture_timeouts, png, png_best,
 };

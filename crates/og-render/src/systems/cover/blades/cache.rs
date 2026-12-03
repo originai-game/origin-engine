@@ -64,12 +64,40 @@ pub(super) struct FieldCache {
     pub(super) records: wgpu::Buffer,
     pub(super) draws_in: wgpu::Buffer,
     pub(super) args: wgpu::Buffer,
+    pub(super) pool: Pool,
+    pub(super) blade_tex: wgpu::TextureView,
     pub(super) fill_group: wgpu::BindGroup,
     pub(super) args_group: wgpu::BindGroup,
     pub(super) draw_group: wgpu::BindGroup,
 }
 
 impl FieldCache {
+    /// Rebuilds the draw bind group when the blade texture view changes.
+    pub(super) fn set_blade_texture(
+        &mut self,
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        wind_field: &wgpu::TextureView,
+        trample: &wgpu::TextureView,
+        sampler: &wgpu::Sampler,
+        tex: &wgpu::TextureView,
+    ) {
+        if self.blade_tex == *tex {
+            return;
+        }
+        self.blade_tex = tex.clone();
+        self.draw_group = build_draw_group(
+            device,
+            layout,
+            &self.draw_uniform,
+            &self.pool,
+            &self.records,
+            wind_field,
+            trample,
+            &self.blade_tex,
+            sampler,
+        );
+    }
     /// Pages the pool holds.
     pub(super) fn pages(&self) -> u32 {
         self.used.len() as u32
@@ -145,10 +173,59 @@ pub(super) fn fill_key(parts: &[&[u8]]) -> u64 {
     h
 }
 
+#[allow(clippy::too_many_arguments)]
+fn build_draw_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    draw_uniform: &wgpu::Buffer,
+    pool: &Pool,
+    records: &wgpu::Buffer,
+    wind_field: &wgpu::TextureView,
+    trample: &wgpu::TextureView,
+    blade_tex: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("grass"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: draw_uniform.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: pool.binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: records.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(wind_field),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(trample),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: wgpu::BindingResource::TextureView(blade_tex),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+
 impl GrassRenderer {
     /// Field `slot`'s cache, made (again, empty) when it lacks one, its
     /// pool holds fewer than `pages` pages, its work fewer than `slices`
-    /// slices or its job fewer than `job` bytes.
+    /// slices or its job fewer than `job` bytes. Also keeps the draw bind
+    /// group synced to `blade_tex`.
     pub(super) fn field_cache(
         &mut self,
         device: &wgpu::Device,
@@ -156,6 +233,7 @@ impl GrassRenderer {
         pages: u32,
         slices: u32,
         job: u64,
+        blade_tex: &wgpu::TextureView,
     ) -> &mut FieldCache {
         let fits = self
             .fields
@@ -174,12 +252,21 @@ impl GrassRenderer {
                 .max(old_slices)
                 .next_power_of_two()
                 .clamp(64, FILL_SLICES);
-            let f = self.make_cache(device, pages, slices, job.next_power_of_two());
+            let f = self.make_cache(device, pages, slices, job.next_power_of_two(), blade_tex);
             if slot < self.fields.len() {
                 self.fields[slot] = f;
             } else {
                 self.fields.push(f);
             }
+        } else {
+            self.fields[slot].set_blade_texture(
+                device,
+                &self.draw_layout,
+                &self.wind_field,
+                &self.trample,
+                &self.map_sampler,
+                blade_tex,
+            );
         }
         &mut self.fields[slot]
     }
@@ -190,6 +277,7 @@ impl GrassRenderer {
         pages: u32,
         slice_cap: u32,
         job_bytes: u64,
+        blade_tex: &wgpu::TextureView,
     ) -> FieldCache {
         let make = |label, size: u64, usage| {
             crate::traffic::create_buffer(
@@ -282,16 +370,17 @@ impl GrassRenderer {
                 args.as_entire_binding(),
             ],
         );
-        let draw_group = group(
-            "grass",
+        let blade_tex = blade_tex.clone();
+        let draw_group = build_draw_group(
+            device,
             &self.draw_layout,
-            &[
-                draw_uniform.as_entire_binding(),
-                pool.binding(),
-                records.as_entire_binding(),
-                wgpu::BindingResource::TextureView(&self.wind_field),
-                wgpu::BindingResource::TextureView(&self.trample),
-            ],
+            &draw_uniform,
+            &pool,
+            &records,
+            &self.wind_field,
+            &self.trample,
+            &blade_tex,
+            &self.map_sampler,
         );
         FieldCache {
             key: 0,
@@ -310,6 +399,8 @@ impl GrassRenderer {
             records,
             draws_in,
             args,
+            pool,
+            blade_tex,
             fill_group,
             args_group,
             draw_group,

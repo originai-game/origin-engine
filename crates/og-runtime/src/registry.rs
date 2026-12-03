@@ -528,11 +528,6 @@ pub(crate) const LAZY: &[Lazy] = &[
             crate::bind::physics_ext::enable_env(w, "og.Volume")
         },
     },
-    // G4: the kinds of blade og.CoverBlades fields list.
-    Lazy {
-        name: "og.CoverBladeKind",
-        enable: |_, _| Ok(()),
-    },
     // R4: the weather's simulated state and its strikes; og.weather writes
     // and sends them. Naming either registers both.
     Lazy {

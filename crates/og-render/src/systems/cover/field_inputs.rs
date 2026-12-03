@@ -109,7 +109,10 @@ pub(crate) fn covers_of(
         }
         // The blades from afar: their tips over their roots, the ground
         // between them hidden as they thicken.
-        let cover = g.density.max(0.0) * g.width.max(0.0) * g.height.max(0.0);
+        let avg_width = g.width.max(0.0)
+            * (0.5 + 0.5 * g.tip_width.clamp(0.0, 1.0))
+            * if g.crossed { 1.4 } else { 1.0 };
+        let cover = g.density.max(0.0) * avg_width * g.height.max(0.0);
         let [extinction, height] = super::blades::canopy(g);
         out.push(FieldCover {
             reach: Reach::Blades,
