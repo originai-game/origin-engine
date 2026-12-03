@@ -15,6 +15,11 @@ pub(super) struct Look {
     pub(super) has_glow: bool,
     pub(super) is_pixel: bool,
     pub(super) is_stepped: bool,
+    /// True when the `type` dimension uses an ultra-heavy novelty display face
+    /// (`Luckiest Guy`, `Titan One`, `Bangers`, `Lilita One`) that collapses below
+    /// ~24px — reserve `font-display` strictly for `>= 24px` display headings and
+    /// render controls, badges, keycaps, and HUD numerals in `font-rounded`.
+    pub(super) heavy_display: bool,
     /// The switch thumb's transition.
     pub(super) switch_motion: String,
     /// The corner shape of buttons, cards, plates and controls.
@@ -72,15 +77,19 @@ impl Look {
             }
             _ => "rounded-capsule",
         };
-        let label_type = match (r.frame, r.material) {
-            (FrameKind::Line, _) => "font-bold uppercase tracking-label",
-            (FrameKind::Edge, _) => "font-display font-semibold uppercase tracking-label",
-            (FrameKind::Lipped, MaterialKind::Plastic) => "font-display font-bold",
-            (FrameKind::Lipped, MaterialKind::Flat) => "font-display font-bold",
-            (_, MaterialKind::Wood) => "font-display font-bold",
-            (_, MaterialKind::Pixel) => "font-display",
-            (FrameKind::Gilt, _) => "font-display font-semibold tracking-wide",
-            _ => "font-semibold",
+        let label_type = if r.heavy_display {
+            "font-rounded font-bold"
+        } else {
+            match (r.frame, r.material) {
+                (FrameKind::Line, _) => "font-bold uppercase tracking-label",
+                (FrameKind::Edge, _) => "font-display font-semibold uppercase tracking-label",
+                (FrameKind::Lipped, MaterialKind::Plastic) => "font-rounded font-bold",
+                (FrameKind::Lipped, MaterialKind::Flat) => "font-rounded font-bold",
+                (_, MaterialKind::Wood) => "font-display font-bold",
+                (_, MaterialKind::Pixel) => "font-display",
+                (FrameKind::Gilt, _) => "font-display font-semibold tracking-wide",
+                _ => "font-semibold",
+            }
         };
 
         // The surface fills, borders and GPU material shading, by frame and material.
@@ -282,6 +291,7 @@ impl Look {
             has_glow: r.has_glow,
             is_pixel: r.is_pixel,
             is_stepped: r.is_stepped,
+            heavy_display: r.heavy_display,
             switch_motion: r.switch_motion,
             c,
             lm,

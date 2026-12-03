@@ -4,7 +4,7 @@
     "Press.feedback": "transition-transform duration-0 active:scale-96 active:duration-0",
     "Modal.frame": "transition duration-0 starting:opacity-0 exit:opacity-0 exit:duration-0",
     "Screen.frame": "transition duration-0 starting:opacity-0 exit:opacity-0 exit:duration-0",
-    "List.cascade": "stagger-80/480",
+    "List.cascade": "stagger-20/80",
     "List.item": "",
     "Count.roll": "",
     "Reward.pop": "animate-pop",

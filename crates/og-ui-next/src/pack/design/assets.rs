@@ -47,24 +47,18 @@ pub(super) fn shapes() -> Value {
     Value::Object(out)
 }
 
-/// The art every look has (`templates/styles/shared/art/`, generated
-/// pictures drawn 4x): an item or ability's octagon `socket` and its
-/// `socket-rim` (a white mask the element's fill colours: a rarity rim),
-/// a radial `glow` (a white mask the fill colours) and a coin or plate's
-/// `sheen` stretched over the box, and a card's ornate `card-frame` (its
-/// centre left open for the card's art).
+/// The shared art every look has (`templates/styles/shared/art/`): a radial
+/// `glow` mask tinted by the element's fill (`ArenaVersus.badge-glow`), plus
+/// the UI effect particle textures.
 pub(super) fn art() -> Vec<(String, Value)> {
-    [
-        ("socket", json!({ "src": "@styles/shared/art/socket.png", "slice": 76, "width": 19 })),
-        ("socket-rim", json!({ "src": "@styles/shared/art/socket-rim.png", "slice": 76, "width": 19, "fill": false, "tint": true })),
-        ("glow", json!({ "src": "@styles/shared/art/glow.png", "slice": 0, "tint": true })),
-        ("sheen", json!({ "src": "@styles/shared/art/sheen.png", "slice": 0 })),
-        ("card-frame", json!({ "src": "@styles/shared/art/card-frame.png", "slice": 60, "width": 15, "fill": false })),
-        ]
-        .into_iter()
-        .map(|(name, image)| (name.to_owned(), image))
-        .chain(effects())
-        .collect()
+    [(
+        "glow",
+        json!({ "src": "@styles/shared/art/glow.png", "slice": 0, "tint": true }),
+    )]
+    .into_iter()
+    .map(|(name, image)| (name.to_owned(), image))
+    .chain(effects())
+    .collect()
 }
 
 /// The UI effects' particle textures (`templates/styles/shared/fx/`): the

@@ -267,5 +267,6 @@ pub(super) struct SurfaceRecipe {
     pub(super) has_glow: bool,
     pub(super) is_pixel: bool,
     pub(super) is_stepped: bool,
+    pub(super) heavy_display: bool,
     pub(super) switch_motion: String,
 }

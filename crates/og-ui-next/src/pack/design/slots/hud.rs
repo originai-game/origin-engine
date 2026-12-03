@@ -280,7 +280,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Ability.ring",
         "the track an ultimate's charge fills round",
-        "nine-disc bg-track rounded-full",
+        "corner-round rounded-full bg-track",
     ),
     (
         "Ability.ring.ready",
@@ -290,7 +290,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Ability.ring.fill",
         "the charge filling round an ultimate, clockwise from the top",
-        "nine-disc bg-hud-accent",
+        "corner-round rounded-full bg-hud-accent",
     ),
     (
         "Ability.sweep",
@@ -300,7 +300,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Ability.sweep.ultimate",
         "an ultimate's cooldown sweep, on its round face",
-        "nine-disc",
+        "corner-round rounded-full",
     ),
     (
         "Ability.count",
@@ -356,7 +356,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Ability.chip.cost",
         "an ability's cost at its foot while it is ready",
-        "text-caption tabular-nums bg-surface-raised inset-ring-hairline inset-ring-border text-mana text-shadow-tag px-2 rounded-capsule",
+        "text-caption tabular-nums bg-none inset-ring-hairline inset-ring-border text-shadow-tag px-2 rounded-capsule",
     ),
     (
         "Ability.chip.short",
@@ -443,17 +443,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Ring.rest",
         "the share of a progress ring still to fill, a ring of its own so it parts from the middle",
-        "nine-ring bg-fg-subtle opacity-muted",
+        "corner-round rounded-full border-thick border-fg-subtle opacity-muted",
     ),
     (
         "Ring.fill",
         "a progress ring's fill, clockwise from the top",
-        "nine-ring bg-accent transition-layout duration-slow ease-out",
+        "corner-round rounded-full border-thick border-accent transition-layout duration-slow ease-out",
     ),
-    ("Ring.fill.success", "a ring done well", "bg-success"),
-    ("Ring.fill.warn", "a ring in warning", "bg-warn"),
-    ("Ring.fill.danger", "a ring in danger", "bg-danger"),
-    ("Ring.fill.info", "an informing ring", "bg-info"),
+    ("Ring.fill.success", "a ring done well", "border-success"),
+    ("Ring.fill.warn", "a ring in warning", "border-warn"),
+    ("Ring.fill.danger", "a ring in danger", "border-danger"),
+    ("Ring.fill.info", "an informing ring", "border-info"),
     (
         "Ring.spin",
         "a ring turning with no known value",
@@ -510,9 +510,13 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Radial.fill",
         "a radial meter wheel's fill",
-        "nine-ring bg-success transition-layout duration-fast ease-out",
+        "corner-round rounded-full border-thick border-success transition-layout duration-fast ease-out",
     ),
-    ("Radial.fill.exhausted", "a spent radial meter", "bg-foe"),
+    (
+        "Radial.fill.exhausted",
+        "a spent radial meter",
+        "border-foe",
+    ),
     (
         "Radial.sheen",
         "the light over a radial meter wheel",
@@ -779,12 +783,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Touch.charge",
         "an ultimate's energy, filling round its rim clockwise from the top",
-        "nine-ring bg-gold",
+        "corner-round rounded-full border-thick border-gold",
     ),
     (
         "Touch.charge.track",
         "the energy ring's empty track",
-        "nine-ring bg-fg/20",
+        "corner-round rounded-full border-thick border-fg/20",
     ),
     (
         "Touch.charge.ready",

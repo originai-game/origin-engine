@@ -99,8 +99,8 @@
   --motion-timing-pop-scale: 0.9;
   --motion-timing-pop-damping: 0.45;
   --motion-timing-pop-duration: 340ms;
-  --motion-timing-cascade-step: 40ms;
-  --motion-timing-cascade-cap: 400ms;
+  --motion-timing-cascade-step: 20ms;
+  --motion-timing-cascade-cap: 100ms;
   --motion-timing-cascade-easing: out;
   --motion-timing-count-duration: slow;
   --motion-timing-count-easing: out;

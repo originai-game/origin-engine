@@ -20,13 +20,13 @@
     "sans": "\"Fredoka\", \"ZCOOL KuaiLe\", -apple-system, system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif"
   },
   "tracking": {
-    "display-sm": 0.01,
-    "display-md": 0.01,
-    "display-lg": 0.01,
-    "display-xl": 0.01,
-    "display-2xl": 0.01,
-    "display-3xl": 0.01,
-    "display-4xl": 0.01
+    "display-sm": 0.02,
+    "display-md": 0.02,
+    "display-lg": 0.02,
+    "display-xl": 0.02,
+    "display-2xl": 0.02,
+    "display-3xl": 0.02,
+    "display-4xl": 0.02
   },
   "theme": {
     "fontSize": {

@@ -50,6 +50,54 @@ fn compile_variants(recipe: SurfaceRecipe, out: &mut Map<String, Value>) {
     pattern::pattern(&look, &mut set);
     hud::hud(&look, &mut set);
     gameplay::gameplay(&look, &mut set);
+
+    // Heavy comic/bubble display fonts collapse into unreadable blobs below ~24px
+    // and on compact tabular numerals: swap `font-display` -> `font-rounded` on any
+    // inherited default-pack slot that is smaller than 24px or carries `tabular-nums`.
+    if look.heavy_display
+        && let Ok(default_pack) = serde_json::from_str::<Value>(crate::pack::design::DEFAULT_PACK)
+        && let Some(defaults) = default_pack.get("variants").and_then(Value::as_object)
+    {
+        for (slot, val) in defaults {
+            if out.contains_key(slot) {
+                continue;
+            }
+            let Some(classes) = val.as_str() else {
+                continue;
+            };
+            let tokens: Vec<&str> = classes.split_ascii_whitespace().collect();
+            if !tokens.contains(&"font-display") {
+                continue;
+            }
+            let is_large_heading = tokens.iter().any(|t| {
+                matches!(
+                    *t,
+                    "text-title"
+                        | "text-3xl"
+                        | "text-4xl"
+                        | "text-5xl"
+                        | "text-6xl"
+                        | "text-7xl"
+                        | "text-8xl"
+                ) || t.starts_with("text-display-")
+            });
+            let is_numeral = tokens.contains(&"tabular-nums");
+            if !is_large_heading || is_numeral {
+                let swapped = tokens
+                    .into_iter()
+                    .map(|t| {
+                        if t == "font-display" {
+                            "font-rounded"
+                        } else {
+                            t
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                out.insert(slot.clone(), Value::String(swapped));
+            }
+        }
+    }
 }
 
 /// Compiles a resolved theme recipe into a native pack layer with one
@@ -230,6 +278,11 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         == Some("glow");
     let motion_name = recipe.get("motion").and_then(Value::as_str);
     let is_stepped = motion_name == Some("stepped") || is_pixel;
+    let type_name = recipe.get("type").and_then(Value::as_str);
+    let heavy_display = matches!(
+        type_name,
+        Some("cartoon" | "bubble" | "comic" | "rounded-display")
+    );
     let switch_motion = motion
         .as_ref()
         .and_then(|m| m.get("params"))
@@ -264,6 +317,7 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
             has_glow,
             is_pixel,
             is_stepped,
+            heavy_display,
             switch_motion,
         };
         compile_variants(surfaces, &mut variants);
@@ -382,9 +436,22 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
                         "raise-hover".into(),
                         pair(dark, "0 3px 0 0 #3a200c52", "0 3px 0 0 #070510a6"),
                     );
+                    for k in ["glow-sm", "glow", "glow-lg"] {
+                        sh.insert(k.into(), json!("none"));
+                    }
                 }
                 "none" => {
-                    for k in ["panel", "plate", "float", "overlay", "raise", "raise-hover"] {
+                    for k in [
+                        "panel",
+                        "plate",
+                        "float",
+                        "overlay",
+                        "raise",
+                        "raise-hover",
+                        "glow-sm",
+                        "glow",
+                        "glow-lg",
+                    ] {
                         sh.insert(k.into(), json!("none"));
                     }
                 }

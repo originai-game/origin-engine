@@ -61,7 +61,7 @@ pub(super) fn surfaces(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "font-display text-title font-bold leading-tight tracking-wide text-gold text-shadow-lift".into()
             }
             (FrameKind::Lipped, MaterialKind::Flat) => {
-                "font-display text-title font-black leading-tight text-fg".into()
+                "font-display text-title font-bold leading-tight text-fg".into()
             }
             (FrameKind::Gilt, _) => {
                 "font-display italic text-title font-bold leading-tight tracking-wide text-fg text-shadow-lift".into()

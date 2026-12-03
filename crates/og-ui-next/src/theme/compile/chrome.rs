@@ -28,10 +28,10 @@ pub(super) fn chrome(look: &Look, set: &mut impl FnMut(&str, String)) {
             "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-card bg-surface surface-bevel border-regular border-border-strong shadow-plate text-sm font-display text-fg"
         ),
         (FrameKind::Lipped, MaterialKind::Flat) => format!(
-            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-card bg-surface-raised surface-lip border-regular border-border-strong inset-ring-hairline inset-ring-lit shadow-plate text-sm font-display font-bold text-fg"
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-card bg-surface-raised surface-lip border-regular border-border-strong inset-ring-hairline inset-ring-lit shadow-plate text-sm font-rounded font-bold text-fg"
         ),
         (FrameKind::Lipped, MaterialKind::Plastic) => format!(
-            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-capsule bg-linear-to-b from-surface-raised to-layer-2 surface-lip surface-rim inset-ring-regular inset-ring-border shadow-plate text-sm font-display font-bold text-fg"
+            "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} rounded-capsule bg-linear-to-b from-surface-raised to-layer-2 surface-lip surface-rim inset-ring-regular inset-ring-border shadow-plate text-sm font-rounded font-bold text-fg"
         ),
         _ => format!(
             "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-4 py-1.5 {c} {chip_radius} bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin surface-rim inset-ring-hairline inset-ring-border shadow-plate text-sm font-semibold text-fg"
@@ -85,10 +85,10 @@ pub(super) fn chrome(look: &Look, set: &mut impl FnMut(&str, String)) {
             "{c} px-2 py-0.5 rounded-control bg-key-lo surface-bevel text-key-fg border-regular border-border-strong shadow-key font-display font-bold"
         ),
         (FrameKind::Lipped, MaterialKind::Flat) => format!(
-            "{c} px-2 py-0.5 rounded-control bg-gold-fill text-gold-fill-fg border-regular border-border-strong shadow-key font-display font-bold"
+            "{c} px-2 py-0.5 rounded-control bg-gold-fill text-gold-fill-fg border-regular border-border-strong shadow-key font-rounded font-bold"
         ),
         (FrameKind::Lipped, MaterialKind::Plastic) => format!(
-            "{c} px-2 py-0.5 rounded-capsule bg-linear-to-b from-surface-raised to-layer-3 surface-lip text-fg inset-ring-hairline inset-ring-border-strong shadow-key font-display font-bold"
+            "{c} px-2 py-0.5 rounded-capsule bg-linear-to-b from-surface-raised to-layer-3 surface-lip text-fg inset-ring-hairline inset-ring-border-strong shadow-key font-rounded font-bold"
         ),
         (FrameKind::Gilt, _) => format!(
             "{c} px-2 py-0.5 rounded-control bg-linear-to-b from-key-hi to-key-lo surface-rim text-key-fg shadow-key inset-ring-hairline inset-ring-gold/55 font-display font-bold"
@@ -101,23 +101,44 @@ pub(super) fn chrome(look: &Look, set: &mut impl FnMut(&str, String)) {
 
     // Screen veils & vignette always use dark theatrical stage/scrim tokens
     // so light themes (`candy`, `cartoon`, `pixel`) never paint milky white fog.
-    set(
-        "Screen.vignette",
-        "bg-radial from-transparent via-transparent via-55% to-stage/82".into(),
-    );
-    set(
-        "Screen.veil.side",
-        "bg-linear-to-r from-stage/85 via-scrim to-transparent portrait:bg-linear-to-t phone:bg-linear-to-t".into(),
-    );
-    set(
-        "Screen.veil.foot",
-        "bg-linear-to-t from-stage/85 via-scrim via-40% to-transparent".into(),
-    );
+    // Pixel uses a crisp flat/stepped frame treatment with zero banded radial blur.
+    if look.is_pixel {
+        set(
+            "Screen.vignette",
+            "bg-transparent inset-ring-thick inset-ring-stage/85".into(),
+        );
+        set(
+            "Screen.veil.side",
+            "bg-stage/82 border-e-thick border-border-strong portrait:border-e-0 portrait:border-t-thick phone:border-e-0 phone:border-t-thick".into(),
+        );
+        set(
+            "Screen.veil.foot",
+            "bg-stage/82 border-t-thick border-border-strong".into(),
+        );
+    } else {
+        set(
+            "Screen.vignette",
+            "bg-radial from-transparent via-transparent via-55% to-stage/82".into(),
+        );
+        set(
+            "Screen.veil.side",
+            "bg-linear-to-r from-stage/85 via-scrim to-transparent portrait:bg-linear-to-t phone:bg-linear-to-t".into(),
+        );
+        set(
+            "Screen.veil.foot",
+            "bg-linear-to-t from-stage/85 via-scrim via-40% to-transparent".into(),
+        );
+    }
     set("Screen.veil.full", "bg-scrim".into());
+    let prompt_font = if look.heavy_display {
+        "font-rounded"
+    } else {
+        "font-display"
+    };
     set(
         "Screen.prompt",
         format!(
-            "flex-row items-center gap-x-3 px-6 py-2.5 {plate_surface} font-display text-lg {label_type}"
+            "flex-row items-center gap-x-3 px-6 py-2.5 {plate_surface} {prompt_font} text-lg {label_type}"
         ),
     );
 }

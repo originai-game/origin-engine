@@ -60,6 +60,17 @@ pub(super) fn pattern(look: &Look, set: &mut impl FnMut(&str, String)) {
             );
             set("Screen.texture", "surface-scanlines".into());
         }
+        PatternKind::Scanlines if look.is_pixel => {
+            // Pure stepped pixel stage: flat deep slate backdrop + CRT scanlines,
+            // zero smooth linear/radial gradients or muddy brown banding.
+            set("Screen.backdrop", "bg-stage-surface".into());
+            set("Screen.glow", "hidden".into());
+            set("Screen.texture", "surface-scanlines".into());
+            set("Screen.mood.neutral", "bg-transparent".into());
+            set("Screen.mood.victory", "bg-gold/10".into());
+            set("Screen.mood.defeat", "bg-danger/14".into());
+            set("Screen.mood.accent", "bg-accent/10".into());
+        }
         PatternKind::Scanlines => {
             set(
                 "Screen.backdrop",

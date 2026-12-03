@@ -247,12 +247,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Crosshair.reload-track",
         "the reload ring's track",
-        "nine-ring bg-track opacity-muted",
+        "corner-round rounded-full border-thick border-track opacity-muted",
     ),
     (
         "Crosshair.reload-fill",
         "the reload ring's fill",
-        "nine-ring bg-hud-accent",
+        "corner-round rounded-full border-thick border-hud-accent",
     ),
     (
         "Crosshair.dot",
@@ -305,12 +305,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "HeroButton.label",
         "a hero button's label by its look",
-        "text-accent-fg group-data-premium/hero:text-gold-fg group-data-secondary/hero:text-fg group-data-danger/hero:text-danger-fg",
+        "text-accent-fill-fg group-data-premium/hero:text-gold-fg group-data-secondary/hero:text-fg group-data-danger/hero:text-danger-fg",
     ),
     (
         "HeroButton.key",
         "a hero button's key caption",
-        "text-caption uppercase text-accent-fg group-data-premium/hero:text-gold-fg group-data-secondary/hero:text-fg group-data-danger/hero:text-danger-fg",
+        "text-caption uppercase text-accent-fill-fg group-data-premium/hero:text-gold-fg group-data-secondary/hero:text-fg group-data-danger/hero:text-danger-fg",
     ),
     (
         "HeroButton.charge-fill",
@@ -336,12 +336,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "HudTimer.ring-track",
         "the timer ring's track",
-        "nine-ring bg-track",
+        "corner-round rounded-full border-regular border-track",
     ),
     (
         "HudTimer.ring-fill",
         "the timer ring's fill by warning",
-        "nine-ring bg-gold group-data-warn/hudtimer:bg-warn group-data-critical/hudtimer:bg-danger transition-layout duration-fast ease-out",
+        "corner-round rounded-full border-regular border-gold group-data-warn/hudtimer:border-warn group-data-critical/hudtimer:border-danger transition-layout duration-fast ease-out",
     ),
     (
         "HudTimer.time",
@@ -785,7 +785,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "HudSlot.ring-fill",
         "a slot's charge ring",
-        "nine-ring bg-gold-fill",
+        "corner-round rounded-full border-thick border-gold-fill",
     ),
     (
         "HudSlot.face",

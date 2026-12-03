@@ -239,7 +239,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "the lock-on reticle, popping in",
         "animate-pop",
     ),
-    ("RpgLockOn.arc", "an arc of the reticle", "nine-ring bg-fg"),
+    (
+        "RpgLockOn.arc",
+        "an arc of the reticle",
+        "corner-round rounded-full border-regular border-fg",
+    ),
     ("RpgLootFeed.frame", "the loot feed's ink", "text-fg"),
     (
         "RpgLootFeed.item",

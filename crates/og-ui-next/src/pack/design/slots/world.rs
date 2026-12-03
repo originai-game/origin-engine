@@ -333,7 +333,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Prompt.hold-fill",
         "a prompt's hold ring as it fills",
-        "nine-ring bg-hud-accent transition-layout duration-fast ease-out",
+        "corner-round rounded-full border-thick border-hud-accent transition-layout duration-fast ease-out",
     ),
     (
         "Prompt.verb",

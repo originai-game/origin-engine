@@ -46,7 +46,7 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
             set(
                 "Row.frame.selected",
                 format!(
-                    "{c} rounded-control bg-linear-to-r from-gold/25 to-gold/5 text-fg border-s-4 border-gold shadow-glow-sm shadow-gold/30"
+                    "{c} rounded-control bg-linear-to-r from-gold/14 to-gold/4 text-fg border-s-4 border-gold shadow-glow-sm shadow-gold/30"
                 ),
             );
             set(
@@ -82,8 +82,12 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
             set("MenuList.chevron", "hidden".into());
             set(
                 "MenuList.label",
-                "text-start font-display font-bold text-menu @sm/menu:text-menu-wide leading-tight"
-                    .into(),
+                if look.heavy_display {
+                    "text-start font-rounded font-bold text-menu @sm/menu:text-menu-wide leading-tight"
+                } else {
+                    "text-start font-display font-bold text-menu @sm/menu:text-menu-wide leading-tight"
+                }
+                .into(),
             );
             set(
                 "MenuList.label.md",
@@ -117,7 +121,12 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
             );
             set(
                 "Settings.label",
-                "text-start font-display font-bold text-lg leading-tight".into(),
+                if look.heavy_display {
+                    "text-start font-rounded font-bold text-lg leading-tight"
+                } else {
+                    "text-start font-display font-bold text-lg leading-tight"
+                }
+                .into(),
             );
         }
         SelectionKind::Cursor => {
@@ -164,8 +173,12 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
             }
             set(
                 "MenuList.label",
-                "text-start font-display font-bold text-menu @sm/menu:text-menu-wide leading-tight"
-                    .into(),
+                if look.heavy_display {
+                    "text-start font-rounded font-bold text-menu @sm/menu:text-menu-wide leading-tight"
+                } else {
+                    "text-start font-display font-bold text-menu @sm/menu:text-menu-wide leading-tight"
+                }
+                .into(),
             );
             set(
                 "MenuList.label.md",
@@ -205,7 +218,12 @@ pub(super) fn selection(look: &Look, set: &mut impl FnMut(&str, String)) {
             );
             set(
                 "Settings.label",
-                "text-start font-display font-bold text-lg leading-tight".into(),
+                if look.heavy_display {
+                    "text-start font-rounded font-bold text-lg leading-tight"
+                } else {
+                    "text-start font-display font-bold text-lg leading-tight"
+                }
+                .into(),
             );
         }
         SelectionKind::Underline => {

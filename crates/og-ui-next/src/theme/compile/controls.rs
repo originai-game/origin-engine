@@ -65,8 +65,9 @@ pub(super) fn controls(look: &Look, set: &mut impl FnMut(&str, String)) {
         format!("flex-row items-center {field_box} disabled:opacity-50"),
     );
 
-    let switch_shape = match look.shape {
-        ShapeKind::Cut4 | ShapeKind::Cut | ShapeKind::Pixel => format!("{c} rounded-control"),
+    let switch_shape = match (look.shape, look.material) {
+        (ShapeKind::Cut4 | ShapeKind::Cut | ShapeKind::Pixel, _) => format!("{c} rounded-control"),
+        (_, MaterialKind::Wood) => "corner-round rounded-control".into(),
         _ => "rounded-capsule".into(),
     };
     let checked_glow = if look.is_pixel {
@@ -77,38 +78,96 @@ pub(super) fn controls(look: &Look, set: &mut impl FnMut(&str, String)) {
     set(
         "Switch.track",
         match (look.frame, look.material) {
-            (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                "relative h-6 w-11 shrink-0 {switch_shape} bg-fill-strong shadow-sunk border-regular border-border-strong {step_t} group-hover/switch:border-accent group-active/switch:scale-press disabled:opacity-50"
+            (_, MaterialKind::Wood) => format!(
+                "relative h-6 w-11 shrink-0 {switch_shape} bg-well surface-wood shadow-sunk border-hairline border-gold/60 {step_t} group-hover/switch:border-gold group-active/switch:scale-press checked:border-gold-hi disabled:opacity-50"
             ),
             (_, MaterialKind::Pixel) => format!(
-                "relative h-6 w-11 shrink-0 {switch_shape} bg-fill-strong shadow-sunk border-regular border-border-strong {step_t} group-hover/switch:border-accent disabled:opacity-50"
+                "relative h-6 w-11 shrink-0 {switch_shape} bg-well surface-bevel border-regular border-border-strong {step_t} group-hover/switch:border-accent checked:border-accent disabled:opacity-50"
+            ),
+            (FrameKind::Edge, _) => format!(
+                "relative h-6 w-11 shrink-0 {switch_shape} bg-well surface-brushed shadow-sunk inset-ring-hairline inset-ring-border-strong {step_t} group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:inset-ring-accent-hi disabled:opacity-50"
+            ),
+            (FrameKind::Gilt, _) => format!(
+                "relative h-6 w-11 shrink-0 {switch_shape} bg-well shadow-sunk inset-ring-hairline inset-ring-gold/55 {step_t} group-hover/switch:inset-ring-gold group-active/switch:scale-press checked:inset-ring-gold-hi checked:shadow-glow-sm checked:shadow-gold/35 disabled:opacity-50"
+            ),
+            (FrameKind::Line, _) => format!(
+                "relative h-6 w-11 shrink-0 {switch_shape} bg-well shadow-sunk inset-ring-regular inset-ring-accent/65 {step_t} group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:inset-ring-accent checked:shadow-glow-sm checked:shadow-accent/55 disabled:opacity-50"
+            ),
+            (FrameKind::Lipped, MaterialKind::Plastic) => format!(
+                "relative h-6 w-11 shrink-0 {switch_shape} bg-layer-3 surface-lip shadow-sunk inset-ring-regular inset-ring-border-strong {step_t} group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:inset-ring-accent disabled:opacity-50"
+            ),
+            (FrameKind::Lipped, MaterialKind::Flat) => format!(
+                "relative h-6 w-11 shrink-0 {switch_shape} bg-layer-3 shadow-sunk border-regular border-border-strong {step_t} group-hover/switch:border-accent group-active/switch:scale-press checked:border-border-strong disabled:opacity-50"
             ),
             _ => format!(
                 "relative h-6 w-11 shrink-0 {switch_shape} bg-fill-strong shadow-sunk inset-ring-hairline inset-ring-rim-strong {step_t} group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:inset-ring-accent {checked_glow} disabled:opacity-50"
             ),
         },
     );
+    let range_t = if look.is_stepped {
+        "transition-opacity duration-0"
+    } else {
+        "transition-opacity duration-200"
+    };
     set(
         "Switch.range",
-        format!(
-            "absolute inset-0.5 {switch_shape} bg-linear-to-r from-accent-lo to-accent-hi opacity-0 checked:opacity-100 {}",
-            if look.is_stepped {
-                "transition-opacity duration-0"
-            } else {
-                "transition-opacity duration-200"
-            }
-        ),
+        match (look.frame, look.material) {
+            (_, MaterialKind::Wood) => format!(
+                "absolute inset-0.5 {switch_shape} bg-linear-to-r from-gold/45 to-gold-hi/75 opacity-0 checked:opacity-100 {range_t}"
+            ),
+            (_, MaterialKind::Pixel) => format!(
+                "absolute inset-0.5 {switch_shape} bg-accent-hi opacity-0 checked:opacity-100 {range_t}"
+            ),
+            (FrameKind::Gilt, _) => format!(
+                "absolute inset-0.5 {switch_shape} bg-linear-to-r from-gold/60 to-gold-hi opacity-0 checked:opacity-100 {range_t}"
+            ),
+            (FrameKind::Lipped, MaterialKind::Plastic) => format!(
+                "absolute inset-0.5 {switch_shape} bg-linear-to-b from-accent-hi to-accent-lo surface-lip surface-rim opacity-0 checked:opacity-100 {range_t}"
+            ),
+            (FrameKind::Lipped, MaterialKind::Flat) => format!(
+                "absolute inset-0.5 {switch_shape} bg-accent-hi surface-lip opacity-0 checked:opacity-100 {range_t}"
+            ),
+            _ => format!(
+                "absolute inset-0.5 {switch_shape} bg-linear-to-r from-accent-lo to-accent-hi opacity-0 checked:opacity-100 {range_t}"
+            ),
+        },
     );
+    let sm = &look.switch_motion;
     set(
         "Switch.thumb",
-        format!(
-            "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-knob shadow-raise inset-ring-hairline inset-ring-lit {} group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5",
-            look.switch_motion
-        ),
+        match (look.frame, look.material) {
+            (_, MaterialKind::Wood) => format!(
+                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-linear-to-b from-gold-hi via-gold to-bronze surface-bevel shadow-raise border-hairline border-gold-hi/75 {sm} group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5"
+            ),
+            (_, MaterialKind::Pixel) => format!(
+                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-surface-raised surface-bevel border-hairline border-border-strong shadow-key {sm} checked:bg-gold-fill checked:translate-x-5 rtl:checked:-translate-x-5"
+            ),
+            (FrameKind::Edge, _) => format!(
+                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-linear-to-b from-raised-hover-hi to-raised-lo surface-brushed surface-rim shadow-raise inset-ring-hairline inset-ring-rim-strong {sm} group-active/switch:scale-95 checked:from-fg checked:to-fg-muted checked:translate-x-5 rtl:checked:-translate-x-5"
+            ),
+            (FrameKind::Gilt, _) => format!(
+                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-linear-to-b from-fg to-gold-hi surface-rim shadow-raise inset-ring-hairline inset-ring-lit {sm} group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5"
+            ),
+            (FrameKind::Line, _) => format!(
+                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-knob shadow-glow-sm shadow-accent/60 inset-ring-hairline inset-ring-lit {sm} group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5"
+            ),
+            (FrameKind::Lipped, MaterialKind::Plastic) => format!(
+                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-linear-to-b from-surface-raised to-layer-2 surface-lip surface-rim shadow-raise inset-ring-hairline inset-ring-lit {sm} group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5"
+            ),
+            (FrameKind::Lipped, MaterialKind::Flat) => format!(
+                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-gold-fill surface-lip border-hairline border-border-strong shadow-key {sm} group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5"
+            ),
+            _ => format!(
+                "absolute top-0.5 start-0.5 size-5 {switch_shape} bg-knob shadow-raise inset-ring-hairline inset-ring-lit {sm} group-active/switch:scale-95 checked:translate-x-5 rtl:checked:-translate-x-5"
+            ),
+        },
     );
     set(
         "Checkbox.indicator",
         match (look.frame, look.material) {
+            (_, MaterialKind::Wood) => format!(
+                "flex items-center justify-center size-5 shrink-0 {c} rounded-control bg-well surface-bevel inset-ring-regular inset-ring-gold/55 text-gold-fg {step_t} group-hover/checkbox:inset-ring-gold group-active/checkbox:scale-press checked:bg-gold checked:inset-ring-0 indeterminate:bg-gold indeterminate:inset-ring-0 aria-invalid:inset-ring-danger disabled:opacity-50"
+            ),
             (FrameKind::Lipped, MaterialKind::Flat) => format!(
                 "flex items-center justify-center size-5 shrink-0 {c} rounded-control bg-fill-strong border-regular border-border-strong text-accent-fg {step_t} group-hover/checkbox:border-accent group-active/checkbox:scale-press checked:bg-accent indeterminate:bg-accent aria-invalid:border-danger disabled:opacity-50"
             ),
@@ -414,14 +473,14 @@ pub(super) fn controls(look: &Look, set: &mut impl FnMut(&str, String)) {
     if look.is_pixel {
         set(
             "Bar.value",
-            "text-2xs font-display font-bold leading-none tabular-nums text-fg bg-surface/95 border-hairline border-border-strong px-1 py-0 rounded-control".into(),
+            "text-2xs font-display font-bold leading-none tabular-nums text-stage-fg text-stroke-2 text-stroke-stage px-1".into(),
         );
     } else if !look.dark {
-        // Crisp light text with dark shadow over dark bar wells & vivid fills
-        // (eliminates blurry 8-direction white halo sticker artifacts on candy/cartoon).
+        // Crisp light text with dark shadow over dark bar wells & vivid fills,
+        // using crisp rounded sans so numerals never collapse on cartoon/candy.
         set(
             "Bar.value",
-            "font-display text-caption font-black leading-none tabular-nums text-stage-fg text-shadow-lift text-shadow-stage px-1.5".into(),
+            "font-rounded text-caption font-bold leading-none tabular-nums text-stage-fg text-shadow-lift text-shadow-stage px-1.5".into(),
         );
     }
 }

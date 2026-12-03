@@ -79,7 +79,7 @@ fn bars_and_boss(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "font-display text-3xl leading-tight font-black tracking-label uppercase text-accent-ink text-shadow-glow".into()
             }
             (FrameKind::Lipped, _) if !look.dark => {
-                "font-display text-3xl leading-tight font-black uppercase text-stage-fg text-stroke-2 text-stroke-stage text-shadow-lift".into()
+                "font-display text-3xl leading-tight font-bold uppercase text-stage-fg text-stroke-2 text-stroke-stage text-shadow-lift".into()
             }
             _ => "font-display text-3xl leading-tight font-bold tracking-label uppercase text-fg text-shadow-tag".into(),
         },
@@ -89,7 +89,7 @@ fn bars_and_boss(look: &Look, set: &mut impl FnMut(&str, String)) {
         if look.is_pixel {
             "text-xs font-display font-bold uppercase text-stage-muted text-stroke-2 text-stroke-stage".into()
         } else if !look.dark {
-            "text-xs font-display font-bold tracking-label uppercase text-stage-muted text-shadow-lift text-shadow-stage".into()
+            "text-xs font-rounded font-bold tracking-label uppercase text-stage-muted text-shadow-lift text-shadow-stage".into()
         } else {
             "text-xs font-semibold tracking-label uppercase text-fg-muted".into()
         },
@@ -132,10 +132,10 @@ fn bars_and_boss(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "text-base leading-none font-display font-bold tabular-nums text-gold-hi bg-plate-hi inset-ring-hairline inset-ring-gold/55 px-2 py-0.5 {c} rounded-control phone:text-caption"
             ),
             (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                "text-base leading-none font-display font-black tabular-nums text-fg bg-surface-raised border-regular border-border-strong px-2 py-0.5 {c} {chip_radius} phone:text-caption"
+                "text-base leading-none font-rounded font-bold tabular-nums text-fg bg-surface-raised border-regular border-border-strong px-2 py-0.5 {c} {chip_radius} phone:text-caption"
             ),
             (FrameKind::Lipped, _) => format!(
-                "text-base leading-none font-display font-black tabular-nums text-fg bg-surface-raised inset-ring-regular inset-ring-border-strong px-2 py-0.5 {c} {chip_radius} phone:text-caption"
+                "text-base leading-none font-rounded font-bold tabular-nums text-fg bg-surface-raised inset-ring-regular inset-ring-border-strong px-2 py-0.5 {c} {chip_radius} phone:text-caption"
             ),
             _ => format!(
                 "text-base leading-none font-bold tabular-nums text-fg bg-raised-pressed px-1.5 py-0.5 {c} {chip_radius} phone:text-caption"
@@ -256,7 +256,7 @@ fn abilities(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "{c} py-0 px-1 text-xs leading-normal font-display font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo border-hairline border-gold/60 rounded-control shadow-key"
             ),
             (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                "{c} py-0 px-1 text-xs leading-normal font-display font-bold text-center text-gold-fill-fg bg-gold-fill border-hairline border-border-strong rounded-control shadow-key"
+                "{c} py-0 px-1 text-xs leading-normal font-rounded font-bold text-center text-gold-fill-fg bg-gold-fill border-hairline border-border-strong rounded-control shadow-key"
             ),
             _ => format!(
                 "{c} py-0 px-1 text-xs leading-normal font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key"
@@ -267,11 +267,11 @@ fn abilities(look: &Look, set: &mut impl FnMut(&str, String)) {
         "Ability.chip.cost",
         if look.is_pixel {
             format!(
-                "text-2xs font-display font-bold tabular-nums bg-surface border-hairline border-border-strong text-mana px-1.5 {c} rounded-control"
+                "text-2xs font-display font-bold tabular-nums bg-none border-hairline border-border-strong px-1.5 {c} rounded-control"
             )
         } else {
             format!(
-                "text-caption tabular-nums bg-surface-raised inset-ring-hairline inset-ring-border text-mana px-2 {c} {chip_radius}"
+                "text-caption tabular-nums bg-none inset-ring-hairline inset-ring-border px-2 {c} {chip_radius}"
             )
         },
     );
@@ -744,20 +744,24 @@ fn meta_and_rpg(look: &Look, set: &mut impl FnMut(&str, String)) {
     set("DailyRewards.header", header_rule.into());
     set("Reveal.header", header_rule.into());
 
-    let meta_title = match (look.frame, look.material) {
-        (_, MaterialKind::Wood) => {
-            "font-display text-base font-bold leading-tight tracking-wide text-gold"
+    let meta_title = if look.heavy_display {
+        "font-rounded text-base font-bold leading-tight text-fg"
+    } else {
+        match (look.frame, look.material) {
+            (_, MaterialKind::Wood) => {
+                "font-display text-base font-bold leading-tight tracking-wide text-gold"
+            }
+            (FrameKind::Edge, _) => {
+                "font-display text-base font-bold leading-tight uppercase tracking-label text-fg"
+            }
+            (FrameKind::Line, _) => {
+                "font-display text-base font-bold leading-tight uppercase tracking-label text-accent-ink"
+            }
+            (FrameKind::Gilt, _) => {
+                "font-display italic text-base font-bold leading-tight tracking-wide text-fg"
+            }
+            _ => "font-display text-base font-bold leading-tight text-fg",
         }
-        (FrameKind::Edge, _) => {
-            "font-display text-base font-bold leading-tight uppercase tracking-label text-fg"
-        }
-        (FrameKind::Line, _) => {
-            "font-display text-base font-bold leading-tight uppercase tracking-label text-accent-ink"
-        }
-        (FrameKind::Gilt, _) => {
-            "font-display italic text-base font-bold leading-tight tracking-wide text-fg"
-        }
-        _ => "font-display text-base font-bold leading-tight text-fg",
     };
     set("Shop.title", meta_title.into());
     set("PassTrack.title", meta_title.into());
@@ -781,10 +785,10 @@ fn meta_and_rpg(look: &Look, set: &mut impl FnMut(&str, String)) {
                 "text-title font-display italic font-bold text-gold-fg bg-linear-to-br from-gold-hi to-gold {c} rounded-control shadow-glow-sm shadow-gold/45"
             ),
             (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                "text-title font-display font-black text-accent-fill-fg bg-accent-hi surface-lip border-regular border-border-strong {c} {chip_radius} shadow-raise"
+                "text-title font-rounded font-bold text-accent-fill-fg bg-accent-hi surface-lip border-regular border-border-strong {c} {chip_radius} shadow-raise"
             ),
             (FrameKind::Lipped, _) => format!(
-                "text-title font-display font-black text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-lip surface-rim {c} {chip_radius} shadow-raise"
+                "text-title font-rounded font-bold text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-lip surface-rim {c} {chip_radius} shadow-raise"
             ),
             _ => format!(
                 "text-title font-bold text-accent-fg bg-accent {c} rounded-card shadow-glow-sm"
@@ -793,7 +797,12 @@ fn meta_and_rpg(look: &Look, set: &mut impl FnMut(&str, String)) {
     );
     set(
         "PassTrack.premium",
-        "font-display font-bold text-gold border-s-thick border-gold-fill".into(),
+        if look.heavy_display {
+            "font-rounded font-bold text-gold border-s-thick border-gold-fill"
+        } else {
+            "font-display font-bold text-gold border-s-thick border-gold-fill"
+        }
+        .into(),
     );
 
     // Shop offer art well & selection ring.

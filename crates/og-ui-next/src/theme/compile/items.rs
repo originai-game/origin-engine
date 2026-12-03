@@ -122,6 +122,12 @@ pub(super) fn items(look: &Look, set: &mut impl FnMut(&str, String)) {
             (FrameKind::Edge, _) => {
                 "px-3 py-1.5 bg-layer-3/90 border-s-2 border-accent-hi border-b border-border-muted font-display font-bold uppercase tracking-label text-sm text-fg".into()
             }
+            (FrameKind::Lipped, _) => {
+                "px-3 py-1.5 bg-layer-3/85 border-b border-border-muted font-rounded font-bold text-sm text-fg".into()
+            }
+            _ if look.heavy_display => {
+                "px-3 py-1.5 bg-layer-3/85 border-b border-border-muted font-rounded font-bold text-sm text-fg".into()
+            }
             _ => "px-3 py-1.5 bg-layer-3/85 border-b border-border-muted font-display font-bold text-sm text-fg".into(),
         },
     );
