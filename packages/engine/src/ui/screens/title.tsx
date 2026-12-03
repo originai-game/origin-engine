@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { Show, Text, type UiEvent, View, packClass, t } from "@origingame/engine/ui";
+import { Icon, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
 import { Backdrop } from "../controls/backdrop";
 import { InputGlyph } from "../controls/input-glyph";
@@ -19,6 +19,10 @@ export interface TitleScreenProps {
   logo: Texture | 0;
   /** The game's name, set as a wordmark where there is no logo (empty: the logo slot's placeholder). */
   name: string;
+  /** Optional subtitle or tagline displayed beneath the title lockup. */
+  subtitle?: string | undefined;
+  /** Optional crest/emblem above the title lockup (atlas icon name or custom render slot). */
+  emblem?: string | (() => JSX.Element) | undefined;
   /** Content the caller supplies (was the background snippet). */
   background?: (() => JSX.Element) | undefined;
   /** The start event, with the row's key where it comes from a row. */
@@ -26,12 +30,10 @@ export interface TitleScreenProps {
 }
 
 /**
- * The title screen over the key art, staged like a console attract screen:
- * it fades up from black while the art pushes in slowly, the logo (or the
- * name as a wide-tracked wordmark) rises into the middle, then Press any
- * button (Tap to start on a touch screen) arrives at the foot and pulses,
- * the confirm binding's glyph beside it. The legal line and the version sit in the lower corners. Any
- * press reports onStart.
+ * Commercial console/PC title screen: stage-safe luminous title lockup over
+ * cinematic key art (maintaining high contrast across both dark and light
+ * themes), optional crest/emblem + tagline lockup, pulsing press-to-start
+ * prompt, and full-width corner-anchored legal & version footer.
  */
 export function TitleScreen(props: TitleScreenProps) {
   return (
@@ -50,25 +52,43 @@ export function TitleScreen(props: TitleScreenProps) {
               <View class="absolute inset-0">{props.background?.()}</View>
             </Show>
           </View>
-          <View class="absolute inset-0 bg-linear-to-b from-material-thin via-transparent via-30% to-transparent" />
-          <View class="absolute inset-0 bg-linear-to-t from-bg via-scrim via-25% to-transparent to-60%" />
-          <View class="absolute inset-0 bg-radial from-scrim via-scrim/40 via-40% to-transparent to-85% pointer-events-none" />
-          <View class="absolute inset-0 pointer-events-none bg-bg opacity-0 transition-opacity duration-ping ease-out starting:opacity-100" />
+          <View class="absolute inset-0 bg-linear-to-b from-stage/55 via-transparent via-30% to-transparent pointer-events-none" />
+          <View class="absolute inset-0 bg-linear-to-t from-stage via-scrim via-25% to-transparent to-65% pointer-events-none" />
+          <View class="absolute inset-0 bg-radial from-stage/70 via-scrim/45 via-45% to-transparent to-85% pointer-events-none" />
+          <View class="absolute inset-0 pointer-events-none bg-stage opacity-0 transition-opacity duration-ping ease-out starting:opacity-100" />
         </>
       )}
       mainClass="@container/title-body @Layout.fill @Layout.grid grid-cols-1 grid-rows-[1fr_auto_1fr_auto] justify-items-center w-full"
+      footerClass="max-w-full w-full"
       footer={() => (
-        <View class="flex-row justify-between items-end self-stretch gap-x-6 transition-opacity duration-bounce delay-breathe ease-out starting:opacity-0 @max-md/title-stage:flex-col @max-md/title-stage:items-center @max-md/title-stage:gap-y-1">
-          <Show when={props.legal !== ""}>
-            <Text class={`@max-md/title-stage:text-center text-shadow-lift ${packClass("Screen", "note")}`}>{props.legal}</Text>
+        <View class="flex-row justify-between items-end w-full self-stretch gap-x-xl transition-opacity duration-bounce delay-breathe ease-out starting:opacity-0 @max-md/title-stage:flex-col @max-md/title-stage:items-center @max-md/title-stage:gap-y-xs">
+          <Show when={props.legal !== ""} fallback={<View />}>
+            <Text class="@max-md/title-stage:text-center text-caption text-stage-muted text-shadow-lift">
+              {props.legal}
+            </Text>
           </Show>
           <Show when={props.version !== ""}>
-            <Text class={`tabular-nums text-caption font-semibold ${packClass("Plate", "frame", "tag")}`}>{props.version}</Text>
+            <View class="px-sm py-xxs rounded-control bg-stage-surface/85 border border-stage-border">
+              <Text class="tabular-nums text-caption font-semibold text-stage-fg">
+                {props.version}
+              </Text>
+            </View>
           </Show>
         </View>
       )}
     >
-      <View class="row-[2] items-center max-w-full transition duration-pulse delay-spring ease-out starting:opacity-0 starting:translate-y-xl">
+      <View class="row-[2] flex-col items-center gap-md max-w-full transition duration-pulse delay-spring ease-out starting:opacity-0 starting:translate-y-xl">
+        <Show when={props.emblem !== undefined}>
+          <Show
+            when={typeof props.emblem === "string"}
+            fallback={<View class="@Layout.content">{typeof props.emblem === "function" ? props.emblem() : null}</View>}
+          >
+            <View class="size-xl rounded-capsule bg-stage-surface/80 border border-gold/60 shadow-glow items-center justify-center">
+              <Icon class="size-icon-xl text-gold" name={props.emblem as string} />
+            </View>
+          </Show>
+        </Show>
+
         <Show
           when={props.logo === 0 && props.name !== ""}
           fallback={
@@ -79,17 +99,31 @@ export function TitleScreen(props: TitleScreenProps) {
             />
           }
         >
-          <Text class={`max-w-full text-center ${packClass("Title", "wordmark")} text-display-4xl @max-md/title-body:text-display-xl phone-landscape:text-display-lg`}>
-            {props.name}
+          <View class="flex-col items-center gap-sm max-w-full">
+            <Text class={`max-w-full text-center ${packClass("Title", "wordmark")} text-stage-fg text-shadow-lift text-display-4xl @max-md/title-body:text-display-xl phone-landscape:text-display-lg`}>
+              {props.name}
+            </Text>
+            <View class="w-4xl h-line bg-linear-to-r from-transparent via-gold to-transparent opacity-80" />
+          </View>
+        </Show>
+
+        <Show when={props.subtitle}>
+          <Text class="max-w-pane-md text-center text-sm font-semibold uppercase tracking-kicker text-stage-muted text-shadow-lift">
+            {props.subtitle}
           </Text>
         </Show>
       </View>
+
       <Show when={props.onStart}>
         <View class="row-[4] mb-lg transition duration-bounce delay-breathe ease-out starting:opacity-0 starting:translate-y-md">
-          <View class={`animate-pulse ${packClass("Screen", "prompt")}`}>
+          <View class={`animate-pulse flex-row items-center gap-sm px-xl py-sm rounded-capsule ${packClass("Screen", "prompt")} bg-none bg-stage-surface/90 border border-stage-border text-stage-fg shadow-lg`}>
             <InputGlyph class="pointer-coarse:hidden" action="confirm" />
-            <Text class="pointer-coarse:hidden">{t("screen.title.press")}</Text>
-            <Text class="hidden pointer-coarse:flex">{t("screen.title.tap")}</Text>
+            <Text class="pointer-coarse:hidden text-stage-fg font-semibold tracking-wide">
+              {t("screen.title.press")}
+            </Text>
+            <Text class="hidden pointer-coarse:flex text-stage-fg font-semibold tracking-wide">
+              {t("screen.title.tap")}
+            </Text>
           </View>
         </View>
       </Show>
@@ -101,11 +135,20 @@ export function TitleScreen(props: TitleScreenProps) {
 const press = () => {};
 
 export const fixtures: Record<string, Partial<TitleScreenProps>> = {
-  default: {"keyArt":0,"legal":"© Studio. All rights reserved.","logo":0,"name":"Lantern Coast","version":"1.0.0","onStart":press},
+  default: {
+    keyArt: 0,
+    legal: "© Studio. All rights reserved.",
+    logo: 0,
+    name: "Lantern Coast",
+    subtitle: "Chronicles of the Sunken Reach",
+    emblem: "crown",
+    version: "1.0.0",
+    onStart: press,
+  },
 };
 
 /** The input actions it answers, with the label a hint shows for each. */
-export const actions = {"confirm":"Start"} as const;
+export const actions = { confirm: "Start" } as const;
 
 /** How the screen mounts: its layer, first focus, what lies under it, input, pause and back. */
-export const screen = {"name":"title","layer":"menu","focus":"","under":"none","input":"menu","pause":false,"capture":true,"remember":true,"back":"none"} as const;
+export const screen = { name: "title", layer: "menu", focus: "", under: "none", input: "menu", pause: false, capture: true, remember: true, back: "none" } as const;

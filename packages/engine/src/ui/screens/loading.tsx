@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { Show, Text, packClass, type UiEvent, View, formatNumber, t } from "@origingame/engine/ui";
+import { Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Spinner } from "../components/base/spinner";
 import { Button } from "../controls/button";
 import { InputGlyph } from "../controls/input-glyph";
@@ -37,7 +37,7 @@ export interface LoadingScreenProps {
  * the words: where the player is going (an eyebrow and the place), the tip
  * on a plate, and the progress bar with a spinner and the figure; once
  * ready, Continue (or nothing, when the game does not wait). Pressing the
- * tip area or Next tip asks for the next tip once.
+ * tip area, Next tip, or the `tabNext` (`Tab`) action advances to the next tip.
  */
 export function LoadingScreen(props: LoadingScreenProps) {
   const percent = () => (props.progress <= 0 ? 0 : props.progress >= 1 ? 1 : props.progress) * 100;
@@ -49,18 +49,37 @@ export function LoadingScreen(props: LoadingScreenProps) {
       veil="foot"
       class={props.class}
       mainClass="@container/loading-body gap-xl"
+      onAction={{
+        tabNext: (e) => props.onNextTip?.(e),
+        ...(props.ready && props.waits ? { confirm: (e) => props.onContinue?.(e) } : {}),
+      }}
     >
-      <View class="flex-row items-end gap-10 @max-reflow/loading-body:flex-col @max-reflow/loading-body:items-stretch @max-reflow/loading-body:gap-4">
-        <View class="flex-col gap-1 @Layout.fill transition duration-base ease-out starting:opacity-0 starting:translate-y-sm @max-reflow/loading-body:@Layout.pane">
-          <Text class={`${packClass("Screen", "note")} text-xs uppercase tracking-kicker font-bold text-fg-muted`}>{t("screen.loading.entering")}</Text>
-          <Text class={`${packClass("Screen", "heading")} @max-reflow/loading-body:text-display-md`}>{props.place}</Text>
+      <View class="flex-row items-end gap-10 @max-reflow/loading-body:flex-col @max-reflow/loading-body:items-stretch @max-reflow/loading-body:gap-lg">
+        <View class="flex-col gap-xs @Layout.fill transition duration-base ease-out starting:opacity-0 starting:translate-y-sm @max-reflow/loading-body:@Layout.pane">
+          <Text class={`${packClass("Screen", "note")} text-xs uppercase tracking-kicker font-bold text-fg-muted`}>
+            {t("screen.loading.entering")}
+          </Text>
+          <Text class={`${packClass("Screen", "heading")} @max-reflow/loading-body:text-display-md`}>
+            {props.place}
+          </Text>
         </View>
-        <View class={`flex-col gap-2 w-pane-lg max-w-full transition duration-base ease-out starting:opacity-0 starting:translate-y-sm @max-reflow/loading-body:w-full ${packClass("Plate", "frame")}`}>
-          <View class="flex-row items-center gap-3">
-            <Text class={`@Layout.viewport ${packClass("Screen", "note")} text-xs font-bold tracking-kicker uppercase text-hud-accent-ink`}>{t("screen.loading.tip")}</Text>
+        <View
+          class={`flex-col gap-sm w-pane-lg max-w-full transition duration-base ease-out starting:opacity-0 starting:translate-y-sm @max-reflow/loading-body:w-full ${packClass("Plate", "frame")}`}
+          onPress={props.onNextTip ? (e) => props.onNextTip?.(e) : undefined}
+        >
+          <View class="flex-row items-center gap-md">
+            <Text class={`@Layout.viewport ${packClass("Screen", "note")} text-xs font-bold tracking-kicker uppercase text-hud-accent-ink`}>
+              {t("screen.loading.tip")}
+            </Text>
             <Show when={props.onNextTip}>
-              <Button variant="ghost" size="sm" class="text-caption font-semibold" onPress={(e) => props.onNextTip?.(e)}>
-                <InputGlyph class="pointer-coarse:hidden" keyLabel={t("screen.loading.nextKey")} size="sm" />
+              <Button
+                variant="ghost"
+                size="sm"
+                class="text-caption font-semibold"
+                onPress={(e) => props.onNextTip?.(e)}
+                onAction={{ tabNext: (e) => props.onNextTip?.(e) }}
+              >
+                <InputGlyph class="pointer-coarse:hidden" action="tabNext" keyLabel={t("screen.loading.nextKey")} size="sm" />
                 <Text>{t("screen.loading.next")}</Text>
               </Button>
             </Show>
@@ -71,13 +90,16 @@ export function LoadingScreen(props: LoadingScreenProps) {
           </Show>
         </View>
       </View>
+
       <View class="flex-row items-center gap-panel">
         <Show when={!props.ready}>
           <Spinner size="md" name={t("screen.loading.busy")} />
         </Show>
         <Progress class="@Layout.viewport" value={percent()} label={props.place} />
         <Show when={!props.ready && props.status}>
-          <Text class={`${packClass("Screen", "note")} text-caption uppercase tracking-label font-semibold`}>{props.status}</Text>
+          <Text class={`${packClass("Screen", "note")} text-caption uppercase tracking-label font-semibold`}>
+            {props.status}
+          </Text>
         </Show>
         <Show when={!(props.ready && props.waits)}>
           <Text class={`min-w-xl text-end tabular-nums whitespace-nowrap ${packClass("Screen", "heading")} text-display-sm @max-reflow/loading-body:text-title`}>
@@ -85,7 +107,13 @@ export function LoadingScreen(props: LoadingScreenProps) {
           </Text>
         </Show>
         <Show when={props.ready && props.waits}>
-          <Button variant="primary" class="gap-x-2 animate-pop" onPress={(e) => props.onContinue?.(e)} onAction={{ confirm: (e) => props.onContinue?.(e) }} autofocus>
+          <Button
+            variant="primary"
+            class="gap-x-sm animate-pop"
+            onPress={(e) => props.onContinue?.(e)}
+            onAction={{ confirm: (e) => props.onContinue?.(e) }}
+            autofocus
+          >
             <InputGlyph class="pointer-coarse:hidden" action="confirm" size="md" />
             <Text class="pointer-coarse:hidden">{t("screen.loading.continue")}</Text>
             <Text class="hidden pointer-coarse:flex">{t("screen.loading.tapContinue")}</Text>
@@ -96,13 +124,15 @@ export function LoadingScreen(props: LoadingScreenProps) {
   );
 }
 
+const press = () => {};
+
 export const fixtures: Record<string, Partial<LoadingScreenProps>> = {
-  default: {"keyArt":0,"place":"The Sunken Archive","progress":0.62,"ready":false,"tip":"Dodging through an attack at the last moment slows time for a breath.","waits":true},
-  ready: {"keyArt":0,"place":"The Sunken Archive","progress":1,"ready":true,"tip":"Dodging through an attack at the last moment slows time for a breath.","waits":true},
+  default: { keyArt: 0, place: "The Sunken Archive", progress: 0.62, ready: false, tip: "Dodging through an attack at the last moment slows time for a breath.", waits: true, onNextTip: press },
+  ready: { keyArt: 0, place: "The Sunken Archive", progress: 1, ready: true, tip: "Dodging through an attack at the last moment slows time for a breath.", waits: true, onContinue: press, onNextTip: press },
 };
 
 /** The input actions it answers, with the label a hint shows for each. */
-export const actions = {"confirm":"Continue"} as const;
+export const actions = { confirm: "Continue", tabNext: "Next tip" } as const;
 
 /** How the screen mounts: its layer, first focus, what lies under it, input, pause and back. */
-export const screen = {"name":"loading","layer":"modal","focus":"","under":"hide","input":"menu","pause":false,"capture":true,"remember":true,"back":"none"} as const;
+export const screen = { name: "loading", layer: "modal", focus: "", under: "hide", input: "menu", pause: false, capture: true, remember: true, back: "none" } as const;

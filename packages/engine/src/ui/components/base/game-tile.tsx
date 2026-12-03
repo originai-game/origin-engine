@@ -37,7 +37,7 @@ export interface GameTileProps {
   showName?: boolean | undefined;
   /** Tile size step: `sm` (`size-ability`), `md` (`size-slot`, default), `lg` (`size-art`) or `fit` (`w-full aspect-square`). */
   size?: GameTileSize | undefined;
-  /** Item rarity styled natively via `Tile.rarity.<rarity>` (zero double border). */
+  /** Item rarity styled natively via `Tile.rarity.<rarity>` (preserved even when selected). */
   rarity?: GameTileRarity | string | undefined;
   /** Remaining cooldown in seconds (>0 enables radial wipe sweep + countdown). */
   cooldown?: number | undefined;
@@ -61,10 +61,12 @@ export interface GameTileProps {
   pips?: number | undefined;
   /** Total pips below the tile (>0 renders pip row). */
   maxPips?: number | undefined;
-  /** Selected state (exposed as `aria-pressed` and `data-selected`). */
+  /** Selected state (renders corner focus reticle without overriding rarity border). */
   selected?: boolean | undefined;
-  /** Equipped marker badge in top-end corner. */
+  /** Equipped marker badge (`E`) in top-end corner. */
   equipped?: boolean | undefined;
+  /** Optional custom equipped mark text (defaults to `"E"`). */
+  equippedMark?: string | undefined;
   /** Active / toggled / ready highlight. */
   active?: boolean | undefined;
   /** Locked state (disabled + lock badge). */
@@ -73,7 +75,7 @@ export interface GameTileProps {
   disabled?: boolean | undefined;
   /** Loading state (replaces content with a single centered `<Spinner>`). */
   loading?: boolean | undefined;
-  /** Empty recess slot (still pressable when `onPress` is given unless disabled). */
+  /** Empty recessed slot well (no `+` icon). */
   empty?: boolean | undefined;
   /** Value description for screen readers. */
   valueText?: string | undefined;
@@ -87,9 +89,9 @@ export interface GameTileProps {
 
 /**
  * Unified game tile primitive for inventory slots, equipment, abilities,
- * strategy commands, and puzzle boosters. Composes `Tile.frame`, `Tile.face`,
- * `Tile.rarity.<rarity>`, native radial `wipe` cooldowns, corner badges, and pips
- * without imposing conflicting double borders over theme art.
+ * strategy commands, and puzzle boosters. Clean recessed empty slot wells,
+ * dedicated 4-corner focus reticle preserving `Tile.rarity.<rarity>` borders,
+ * crisp RPG `E` equipped badge, and native radial `wipe` cooldowns.
  */
 export function GameTile(props: GameTileProps): UiChild {
   const size = () => props.size ?? "md";
@@ -116,7 +118,7 @@ export function GameTile(props: GameTileProps): UiChild {
         <Show when={!loading()} fallback={<Spinner size="sm" name={props.label ?? props.name} />}>
           <Show
             when={!empty()}
-            fallback={<Icon name="plus" class={`size-icon ${packClass("GameTile", "placeholder")}`} />}
+            fallback={<View class="size-full rounded-control bg-well/60 border border-border-muted/60 shadow-sunk" />}
           >
             <Show
               when={(props.image ?? 0) !== 0}
@@ -179,8 +181,10 @@ export function GameTile(props: GameTileProps): UiChild {
       </Show>
 
       <Show when={props.equipped && (props.maxCharges ?? 0) <= 1 && !empty() && !loading()}>
-        <View class={`absolute top-xxs end-xxs pointer-events-none flex items-center justify-center size-icon-sm ${packClass("GameTile", "check")}`}>
-          <Icon name="check" class="size-icon-xxs" />
+        <View class="absolute top-xxs end-xxs pointer-events-none flex items-center justify-center min-w-icon-sm h-icon-sm px-xxs rounded-control bg-gold text-gold-fg shadow-sm">
+          <Text class="text-2xs font-bold leading-none whitespace-nowrap">
+            {props.equippedMark ?? "E"}
+          </Text>
         </View>
       </Show>
 
@@ -195,6 +199,13 @@ export function GameTile(props: GameTileProps): UiChild {
           <Text class={`${packClass("GameTile", "count")} whitespace-nowrap`}>{formatNumber(props.count ?? 0)}</Text>
         </View>
       </Show>
+
+      <Show when={props.selected && !loading()}>
+        <View class="absolute top-xxs start-xxs size-dot-lg border-t-thick border-s-thick border-focus pointer-events-none" />
+        <View class="absolute top-xxs end-xxs size-dot-lg border-t-thick border-e-thick border-focus pointer-events-none" />
+        <View class="absolute bottom-xxs start-xxs size-dot-lg border-b-thick border-s-thick border-focus pointer-events-none" />
+        <View class="absolute bottom-xxs end-xxs size-dot-lg border-b-thick border-e-thick border-focus pointer-events-none" />
+      </Show>
     </>
   );
 
@@ -203,6 +214,7 @@ export function GameTile(props: GameTileProps): UiChild {
   return (
     <View
       class={`@Layout.content flex-col items-center gap-xs ${size() === "fit" ? "w-full" : ""} ${props.class ?? ""}`}
+      data-selected={props.selected || undefined}
     >
       <Show
         when={props.onPress !== undefined}
@@ -212,7 +224,6 @@ export function GameTile(props: GameTileProps): UiChild {
             label={props.label ?? props.name}
             valueText={props.valueText}
             busy={loading() || undefined}
-            data-selected={props.selected || undefined}
             data-active={props.active || undefined}
             data-empty={empty() || undefined}
             data-locked={locked() || undefined}
@@ -231,7 +242,6 @@ export function GameTile(props: GameTileProps): UiChild {
           pressed={props.selected}
           disabled={disabled()}
           onPress={props.onPress}
-          data-selected={props.selected || undefined}
           data-active={props.active || undefined}
           data-empty={empty() || undefined}
           data-locked={locked() || undefined}

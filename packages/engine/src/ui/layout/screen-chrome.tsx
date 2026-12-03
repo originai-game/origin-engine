@@ -48,14 +48,20 @@ export function ScreenHeader(props: ScreenHeaderProps): UiChild {
                 size="sm"
                 icon={props.backIcon ?? "chevronLeft"}
                 label="Back"
-                class="rtl:-scale-x-100"
+                class="bg-none bg-stage-surface/85 border border-stage-border text-stage-fg hover:bg-stage-surface rtl:-scale-x-100"
                 onPress={props.onBack}
               />
             }
           >
-            <Button variant="ghost" size="sm" onPress={props.onBack} label={props.backLabel}>
-              <Icon name={props.backIcon ?? "chevronLeft"} class="size-icon-sm @Layout.content rtl:-scale-x-100" />
-              <Text class="phone-portrait:hidden whitespace-nowrap">{props.backLabel}</Text>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="bg-none bg-stage-surface/85 border border-stage-border text-stage-fg hover:bg-stage-surface"
+              onPress={props.onBack}
+              label={props.backLabel}
+            >
+              <Icon name={props.backIcon ?? "chevronLeft"} class="size-icon-sm text-stage-fg @Layout.content rtl:-scale-x-100" />
+              <Text class="phone-portrait:hidden text-stage-fg whitespace-nowrap">{props.backLabel}</Text>
             </Button>
           </Show>
         </Show>
@@ -96,6 +102,8 @@ export interface ScreenFooterProps {
   meta?: UiChild | (() => UiChild) | undefined;
   /** Primary/secondary footer action buttons aligned to the trailing edge. */
   actions?: UiChild | (() => UiChild) | undefined;
+  /** Row alignment: `"between"` (default), `"center"`, `"start"`, or `"end"`. Passing `justify-center` in `class` also centers the row. */
+  align?: "between" | "center" | "start" | "end" | undefined;
   /** Draw a subtle divider line above the footer. */
   divider?: boolean | undefined;
   /** Extra classes on the outer footer container. */
@@ -107,12 +115,18 @@ export interface ScreenFooterProps {
  * action cluster in normal document flow.
  */
 export function ScreenFooter(props: ScreenFooterProps): UiChild {
+  const rowAlign = () => {
+    if (props.align === "center" || props.class?.includes("justify-center")) return "justify-center";
+    if (props.align === "start") return "justify-start";
+    if (props.align === "end") return "justify-end";
+    return "justify-between";
+  };
   return (
     <View class={`flex-col w-full gap-sm ${packClass("Screen", "footer")} ${props.class ?? ""}`}>
       <Show when={props.divider}>
         <Divider />
       </Show>
-      <View class="flex-row flex-wrap items-center justify-between gap-md w-full">
+      <View class={`flex-row flex-wrap items-center ${rowAlign()} gap-md w-full`}>
         <Show when={(props.hints?.length ?? 0) > 0 || props.meta !== undefined}>
           <View class="flex-row flex-wrap items-center gap-md @Layout.content">
             <Show when={(props.hints?.length ?? 0) > 0}>

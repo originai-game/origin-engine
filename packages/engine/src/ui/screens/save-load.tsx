@@ -152,39 +152,43 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
             <For each={props.slots}>
               {(s) => (
                 <Show when={s().id === props.selected}>
-                  <Show
-                    when={s().thumb !== 0}
-                    fallback={
-                      <View class={`w-full aspect-89/50 mb-1 rounded-card overflow-hidden items-center justify-center relative @max-md:hidden ${packClass("Well", "frame")}`}>
-                        <View class="absolute inset-0 bg-radial from-accent-surface via-transparent to-transparent" />
-                        <Icon class="relative size-icon-art text-fg-subtle opacity-dim" name={s().empty ? "plus" : s().auto ? "clock" : "map"} />
-                      </View>
-                    }
-                  >
-                    <Art class="w-full aspect-89/50 h-auto object-cover mb-1 rounded-card inset-ring-hairline inset-ring-border @max-md:hidden" kind="saveThumb" src={s().thumb} />
-                  </Show>
-                  <Show
-                    when={s().empty}
-                    fallback={
-                      <>
-                        <Text class="text-title leading-tight font-bold line-clamp-2 @max-md:hidden">{s().title}</Text>
-                        <View class="flex-row flex-wrap gap-x-3 gap-y-0.5 @max-md:hidden">
-                          <Text class="text-base tabular-nums text-fg-muted @Layout.viewport @Layout.break line-clamp-2">{s().place}</Text>
-                          <Text class="text-caption tabular-nums text-fg-muted">
-                            {t("screen.save-load.Played", { s_played: formatDuration(s().played) })}
-                          </Text>
-                          <Text class="text-caption tabular-nums text-fg-muted">{s().date}</Text>
+                  <View class="flex-col @max-md:flex-row @max-md:items-center gap-sm w-full">
+                    <Show
+                      when={s().thumb !== 0}
+                      fallback={
+                        <View class={`w-full aspect-89/50 @max-md:w-xxl @max-md:@Layout.content rounded-card overflow-hidden items-center justify-center relative ${packClass("Well", "frame")}`}>
+                          <View class="absolute inset-0 bg-radial from-accent-surface via-transparent to-transparent" />
+                          <Icon class="relative size-icon-art @max-md:size-icon-lg text-fg-subtle opacity-dim" name={s().empty ? "plus" : s().auto ? "clock" : "map"} />
                         </View>
-                      </>
-                    }
-                  >
-                    <Text class="text-base text-fg-muted @max-md:hidden">{t("screen.save-load.empty")}</Text>
-                  </Show>
+                      }
+                    >
+                      <Art class="w-full aspect-89/50 @max-md:w-xxl @max-md:@Layout.content h-auto object-cover rounded-card inset-ring-hairline inset-ring-border" kind="saveThumb" src={s().thumb} />
+                    </Show>
+                    <View class="flex-col gap-xs @Layout.text">
+                      <Show
+                        when={s().empty}
+                        fallback={
+                          <>
+                            <Text class="text-title @max-md:text-base leading-tight font-bold line-clamp-2">{s().title}</Text>
+                            <View class="flex-row flex-wrap gap-x-md gap-y-xxs">
+                              <Text class="text-base @max-md:text-sm tabular-nums text-fg-muted @Layout.viewport @Layout.break line-clamp-2">{s().place}</Text>
+                              <Text class="text-caption tabular-nums text-fg-muted">
+                                {t("screen.save-load.Played", { s_played: formatDuration(s().played) })}
+                              </Text>
+                              <Text class="text-caption tabular-nums text-fg-muted">{s().date}</Text>
+                            </View>
+                          </>
+                        }
+                      >
+                        <Text class="text-base text-fg-muted">{t("screen.save-load.empty")}</Text>
+                      </Show>
+                    </View>
+                  </View>
                 </Show>
               )}
             </For>
             <Show when={props.preview}>
-              <View class="@max-md:hidden">{props.preview?.()}</View>
+              <View>{props.preview?.()}</View>
             </Show>
             <Show when={props.mode === "save"}>
               <View class="flex-row flex-wrap justify-end mt-auto pt-3 gap-2 @max-md:pt-0">

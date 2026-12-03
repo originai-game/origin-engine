@@ -4,8 +4,12 @@ import { Art } from "../controls/art";
 import { Badge as UiBadge, type BadgeTone } from "../controls/badge";
 import { Button, type ButtonProps } from "../controls/button";
 import { Counter } from "../controls/counter";
+import { InputGlyph } from "../controls/input-glyph";
 import { Progress } from "../controls/progress";
 import { Tab, Tabs } from "../controls/tabs";
+
+const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"] as const);
+const rarityOf = (r: string | undefined) => (r && RARITIES.has(r as never) ? r : "rare");
 
 /** Semantic content only: all results families use the geometry below. */
 export interface ResultBadge {
@@ -49,7 +53,7 @@ export interface ResultsStageProps {
   progression?: { level: number; label: string; gained: string; value: number } | undefined;
   metrics?: ReadonlyArray<ResultMetric> | undefined;
   board?: ResultBoard | undefined;
-  rewards?: ReadonlyArray<{ id: string; name: string; amount: number; texture: Texture | 0; icon?: string }> | undefined;
+  rewards?: ReadonlyArray<{ id: string; name: string; amount: number; texture: Texture | 0; icon?: string; rarity?: string }> | undefined;
   rewardsLabel?: string | undefined;
   rewardAmount?: ((amount: string) => string) | undefined;
   tabs?: ReadonlyArray<{ value: string; label: string }> | undefined;
@@ -80,10 +84,10 @@ function ResultBadgePill(props: ResultBadge) {
 }
 
 /**
- * One result document and one pinned action row. ScreenStage owns device
- * layout and safe areas; this panel only responds to its own container.
- * Stats, race classifications and judgement tallies supply semantic rows,
- * never their own competing hero, scrolling or footer geometry.
+ * Canonical commercial results stage: hugs content height (eliminating dead
+ * bottom voids), presents a ceremonial stamped hero Grade emblem, rarity-framed
+ * reward tiles, input glyphs on Continue/actions, and staggered reveal
+ * choreography across verdict → metrics → progression → rewards → actions.
  */
 export function ResultsStage(props: ResultsStageProps) {
   const world = useWorld();
@@ -101,14 +105,14 @@ export function ResultsStage(props: ResultsStageProps) {
       {...(props.attrs ?? {})}
       label={props.attrs?.label ?? props.title}
       name="Panel"
-      class={`group/results-stage @container/results-stage @Layout.pane flex-col size-full gap-md @max-reflow/results-stage:p-sm text-fg ${packClass("Panel", "frame")} ${props.attrs?.class ?? ""} ${props.class ?? ""}`}
+      class={`group/results-stage @container/results-stage @Layout.content flex-col w-full max-h-full gap-lg p-panel @max-reflow/results-stage:p-md text-fg ${packClass("Panel", "frame")} ${props.attrs?.class ?? ""} ${props.class ?? ""}`}
     >
-      <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="gap-lg pe-md pb-sm">
-        <View class="@Layout.content flex-row flex-wrap items-center justify-between gap-lg">
+      <Scroll class="w-full max-h-full mask-scroll-y" contentClass="gap-lg pe-xs pb-xs">
+        <View class="@Layout.content flex-row flex-wrap items-center justify-between gap-lg transition duration-base ease-out starting:opacity-0 starting:-translate-y-sm">
           <View class="@Layout.fill min-w-0 gap-sm">
             <Text
               role="heading"
-              class="@Layout.text font-display text-display-lg @max-reflow/results-stage:text-display-sm font-bold leading-flat tracking-xs uppercase group-data-outcome-won/results-stage:text-gold-hi group-data-outcome-lost/results-stage:text-danger"
+              class="@Layout.text font-display text-display-xl @max-reflow/results-stage:text-display-md font-bold leading-flat tracking-xs uppercase group-data-outcome-won/results-stage:text-gold-hi group-data-outcome-lost/results-stage:text-danger"
             >
               {props.title}
             </Text>
@@ -119,46 +123,53 @@ export function ResultsStage(props: ResultsStageProps) {
             </Show>
           </View>
           <Show when={props.grade}>
-            <View class={`@Layout.content items-center justify-center gap-xs p-sm ${packClass("Plate", "frame", "tight")}`}>
-              <View class={`items-center justify-center ${packClass("Results", "grade")}`}>
+            <View class="relative @Layout.content items-center justify-center gap-xs animate-stamp">
+              <View
+                class={`size-xxl rounded-panel items-center justify-center border border-gold/70 shadow-glow bg-surface-raised ${packClass("Results", "grade")} group-data-outcome-lost/results-stage:border-danger-border`}
+              >
                 <Text
                   role="heading"
                   label={props.gradeLabel}
-                  class="@Layout.text text-center text-display-xl @max-reflow/results-stage:text-display-md font-display font-bold leading-flat group-data-not-cleared/results-stage:text-foe-ink"
+                  class="@Layout.text text-center text-display-2xl @max-reflow/results-stage:text-display-lg font-display font-bold leading-flat text-gold group-data-outcome-lost/results-stage:text-danger group-data-not-cleared/results-stage:text-foe-ink"
                 >
                   {props.grade}
                 </Text>
               </View>
               <Show when={props.gradeLabel}>
-                <Text class="text-xs font-semibold uppercase tracking-label text-fg-muted">{props.gradeLabel}</Text>
+                <UiBadge tone="gold" variant="soft" class="uppercase tracking-kicker">
+                  {props.gradeLabel}
+                </UiBadge>
               </Show>
             </View>
           </Show>
         </View>
+
         <Show when={props.progression} keyed>
           {(progression) => (
-            <View class="@Layout.content flex-row items-center gap-md">
+            <View class="@Layout.content flex-row items-center gap-md p-sm rounded-card bg-well/60 border border-border-muted transition duration-base delay-fast ease-out starting:opacity-0 starting:translate-y-xs">
               <View
-                class={`@Layout.content min-w-control min-h-control items-center justify-center ${packClass("Plate", "frame", "tight")}`}
+                class={`@Layout.content min-w-control-lg min-h-control-lg px-sm rounded-card bg-accent text-accent-fg items-center justify-center shadow-glow-sm`}
                 label={progression().label}
               >
-                <Text class="@Layout.text text-center text-title leading-flat font-bold tabular-nums text-epic">
+                <Text class="@Layout.text text-center text-title leading-flat font-bold tabular-nums">
                   {progression().level}
                 </Text>
               </View>
               <View class="@Layout.fill min-w-0 gap-xs">
                 <View class="flex-row flex-wrap justify-between gap-sm">
-                  <Text class="text-xs text-fg-muted">{progression().label}</Text>
-                  <Text class="font-bold tabular-nums text-epic">{progression().gained}</Text>
+                  <Text class="text-xs font-semibold uppercase tracking-kicker text-fg-muted">{progression().label}</Text>
+                  <Text class="font-bold tabular-nums text-gold">{progression().gained}</Text>
                 </View>
-                <Progress class="w-full" value={progression().value} />
+                <Progress class="w-full" size="md" value={progression().value} />
               </View>
             </View>
           )}
         </Show>
+
         <Show when={props.celebration}>
           <View class="@Layout.content">{props.celebration?.()}</View>
         </Show>
+
         <Show when={props.onTab}>
           <Tabs
             class="@Layout.content w-full"
@@ -175,6 +186,7 @@ export function ResultsStage(props: ResultsStageProps) {
             </For>
           </Tabs>
         </Show>
+
         <Show
           when={props.tab === undefined || props.tab === "summary"}
           fallback={<View class="@Layout.content">{props.detail?.()}</View>}
@@ -187,7 +199,7 @@ export function ResultsStage(props: ResultsStageProps) {
                     {...(metric().attrs ?? {})}
                     role="group"
                     label={metric().label}
-                    class={`@Layout.text gap-sm ${packClass("Results", "metric")} ${metric().attrs?.class ?? ""}`}
+                    class={`@Layout.text gap-sm ${packClass("Results", "metric")} ${packClass("List", "item")} ${metric().attrs?.class ?? ""}`}
                   >
                     <View class="flex-row flex-wrap items-center justify-between gap-sm">
                       <Text class="@Layout.text text-xs font-semibold tracking-label uppercase text-fg-muted">
@@ -223,6 +235,7 @@ export function ResultsStage(props: ResultsStageProps) {
               </For>
             </View>
           </Show>
+
           <Show when={props.board} keyed>
             {(board) => (
               <View class="@Layout.content gap-sm">
@@ -289,36 +302,43 @@ export function ResultsStage(props: ResultsStageProps) {
               </View>
             )}
           </Show>
+
           <Show when={props.rewards?.length}>
             <View class="@Layout.content gap-sm pb-xs">
               <Text class="text-xs font-semibold tracking-label uppercase text-fg-muted">{props.rewardsLabel}</Text>
               <View class={`flex-row flex-wrap gap-md ${packClass("List", "cascade")}`}>
                 <For each={props.rewards ?? []} key={(reward) => reward.id}>
-                  {(reward) => (
-                    <View class={`@Layout.text w-card max-w-full items-center gap-xs pb-xs ${packClass("Reward", "pop")}`}>
-                      <View class="relative size-art max-w-full overflow-hidden rounded-card bg-plate-hi">
-                        <Art class="absolute inset-0 object-cover" kind="itemIcon" src={reward().texture} />
-                        <Show when={!reward().texture && reward().icon}>
-                          <Icon class="absolute inset-0 m-auto size-icon-art text-gold" name={reward().icon ?? ""} />
-                        </Show>
+                  {(reward) => {
+                    const tier = () => rarityOf(reward().rarity);
+                    return (
+                      <View class={`@Layout.text w-card max-w-full items-center gap-xs pb-xs ${packClass("List", "item")} ${packClass("Reward", "pop")}`}>
+                        <View class={`relative size-art max-w-full overflow-hidden items-center justify-center ${packClass("Tile", "frame")} ${packClass("Tile", "rarity", tier())}`}>
+                          <Art class="absolute inset-0 object-cover" kind="itemIcon" src={reward().texture} />
+                          <Show when={!reward().texture && reward().icon}>
+                            <Icon class="relative size-icon-art text-fg" name={reward().icon ?? ""} />
+                          </Show>
+                          <View class={`absolute bottom-xxs end-xxs pointer-events-none ${packClass("Tile", "badge")}`}>
+                            <Text class={`text-xs font-bold tabular-nums text-gold whitespace-nowrap ${packClass("Count", "roll")}`}>
+                              {props.rewardAmount?.(formatCompact(reward().amount)) ?? formatCompact(reward().amount)}
+                            </Text>
+                          </View>
+                        </View>
+                        <Text class="@Layout.text w-full text-center text-caption leading-snug font-semibold line-clamp-2">
+                          {reward().name}
+                        </Text>
                       </View>
-                      <Text class={`@Layout.text text-sm font-bold tabular-nums text-gold ${packClass("Count", "roll")}`}>
-                        {props.rewardAmount?.(formatCompact(reward().amount)) ?? formatCompact(reward().amount)}
-                      </Text>
-                      <Text class="@Layout.text w-full text-center text-caption leading-snug font-semibold line-clamp-2">
-                        {reward().name}
-                      </Text>
-                    </View>
-                  )}
+                    );
+                  }}
                 </For>
               </View>
             </View>
           </Show>
         </Show>
       </Scroll>
+
       <View
         name="Footer"
-        class={`@Layout.content flex-row flex-wrap justify-end gap-sm ${props.actions.length <= 2 ? "@max-reflow/results-stage:flex-nowrap" : ""} ${packClass("Results", "actions")}`}
+        class={`@Layout.content flex-row flex-wrap justify-end gap-sm pt-sm border-t border-border-muted transition duration-base delay-base ease-out starting:opacity-0 starting:translate-y-sm ${props.actions.length <= 2 ? "@max-reflow/results-stage:flex-nowrap" : ""} ${packClass("Results", "actions")}`}
       >
         <For each={props.actions} key={(action) => action.id}>
           {(action) => (
@@ -327,7 +347,7 @@ export function ResultsStage(props: ResultsStageProps) {
               class={`@Layout.text ${props.actions.length <= 2 ? "@max-reflow/results-stage:flex-1 @max-reflow/results-stage:min-w-0" : ""} ${action().class ?? ""}`}
             >
               <Show when={action().hint}>
-                <Text class="@Layout.content pointer-coarse:hidden text-title" glyph={action().hint} />
+                <InputGlyph class="pointer-coarse:hidden" action={action().hint} size="sm" />
               </Show>
               <Text class="@Layout.text truncate whitespace-nowrap">{action().text}</Text>
             </Button>

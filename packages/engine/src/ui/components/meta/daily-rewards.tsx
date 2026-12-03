@@ -1,4 +1,4 @@
-import { For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, t } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Badge } from "../../controls/badge";
 import { Flourish } from "../hud/flourish";
 import "./general.en.strings.ts";
@@ -21,24 +21,24 @@ export interface DailyRewardsProps {
 }
 
 /**
- * A login reward calendar: a responsive grid of pack-slotted day tiles where
- * grand milestone days span two columns on narrow/mobile grids for clean
- * alignment, with deduplicated tile chrome and crisp status indicators.
+ * A login reward calendar: hugs its content height (no dead bottom void),
+ * displays a crisp corner check badge with subtle dimming on claimed days so
+ * reward icons remain clearly visible, and highlights milestone days as Grand Prize.
  */
 export function DailyRewards(props: DailyRewardsProps) {
   return (
     <View
-      class={`@container/daily-rewards-body group/dailyrewards @Layout.fill gap-2 ${packClass("DailyRewards", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
+      class={`@container/daily-rewards-body group/dailyrewards @Layout.content w-full max-h-full gap-sm ${packClass("DailyRewards", "root")} ${packClass("Panel", "frame")} ${props.class ?? ""}`}
       label={props.title !== "" ? props.title : t("general.rewards.name")}
       data-narrow={props.compact === true}
     >
-      <View class={`flex-row flex-wrap items-center min-h-control ${packClass("DailyRewards", "header")} w-full py-1 px-4 gap-3`}>
+      <View class={`flex-row flex-wrap items-center min-h-control ${packClass("DailyRewards", "header")} w-full py-xs px-lg gap-md`}>
         <Text class={`@Layout.viewport ${packClass("DailyRewards", "title")}`}>
           {props.title !== "" ? props.title : t("general.rewards.name")}
         </Text>
         <Show when={props.refresh}>
           <View
-            class={`flex-row items-center ${packClass("DailyRewards", "refresh")} max-w-full gap-1 ${packClass("Chip", "frame")}`}
+            class={`flex-row items-center ${packClass("DailyRewards", "refresh")} max-w-full gap-xs ${packClass("Chip", "frame")}`}
             role="timer"
             label={props.refresh}
           >
@@ -47,8 +47,8 @@ export function DailyRewards(props: DailyRewardsProps) {
           </View>
         </Show>
       </View>
-      <Scroll class="w-full @Layout.fill mask-scroll-y" contentClass="gap-2">
-        <View class={`@Layout.grid grid-cols-3 @max-xs/daily-rewards-body:grid-cols-2 w-full pt-0.5 pb-1 px-0 gap-2 ${packClass("List", "cascade")}`}>
+      <Scroll class="w-full max-h-full mask-scroll-y" contentClass="gap-sm">
+        <View class={`@Layout.grid grid-cols-3 @max-xs/daily-rewards-body:grid-cols-2 w-full pt-xxs pb-xs px-0 gap-sm ${packClass("List", "cascade")}`}>
           <For each={props.days}>
             {(d) => {
               const claimable = () => d().state === "today" && props.canClaim === true;
@@ -64,7 +64,7 @@ export function DailyRewards(props: DailyRewardsProps) {
                         : t("general.rewards.upcoming");
               const footContent = () => (
                 <View
-                  class={`flex-row items-center justify-center w-full py-1 px-1.5 gap-1 ${packClass("DailyRewards", "status")}`}
+                  class={`flex-row items-center justify-center w-full py-xs px-sm gap-xs ${packClass("DailyRewards", "status")}`}
                 >
                   <Show when={d().state !== "upcoming"}>
                     <Icon class="size-icon-xs" name={d().state === "claimed" ? "check" : d().state === "missed" ? "close" : "star"} />
@@ -88,27 +88,27 @@ export function DailyRewards(props: DailyRewardsProps) {
                   data-state-today={d().state === "today"}
                   data-milestone={d().milestone}
                 >
-                  <View class={`flex-row items-center justify-center gap-1.5 w-full py-1 px-2 ${packClass("DailyRewards", "day")}`}>
+                  <View class={`flex-row items-center justify-center gap-sm w-full py-xs px-sm ${packClass("DailyRewards", "day")}`}>
                     <Text class={`${packClass("DailyRewards", "day-label")} text-center truncate`}>
                       {d().label}
                     </Text>
                     <Show when={d().milestone}>
                       <Badge tone="gold" variant="solid" class="@Layout.content">
-                        {t("general.rewards.milestone")}
+                        <Text class="whitespace-nowrap">{t("general.rewards.milestone")}</Text>
                       </Badge>
                     </Show>
                   </View>
-                  <View class="relative @Layout.fill min-h-lg w-full items-center justify-center py-1.5">
+                  <View class="relative @Layout.fill min-h-lg w-full items-center justify-center py-sm">
                     <View class={`items-center justify-center ${packClass("DailyRewards", "art")}`}>
                       <Icon class={`${packClass("DailyRewards", "icon")} size-icon-xxl @max-reflow/daily-rewards-body:size-icon-xl`} name={d().icon} />
                     </View>
                     <Show when={d().state === "claimed"}>
-                      <View class={`absolute m-auto justify-center items-center ${packClass("DailyRewards", "stamp")} inset-0 size-icon-xxl @max-reflow/daily-rewards-body:size-control`}>
-                        <Icon class="size-icon-lg @max-reflow/daily-rewards-body:size-icon-sm" name="check" />
+                      <View class="absolute top-xs end-xs justify-center items-center size-icon-lg rounded-capsule bg-success text-success-fg shadow-sm pointer-events-none">
+                        <Icon class="size-icon-xs" name="check" />
                       </View>
                     </Show>
                   </View>
-                  <Text class={`${packClass("DailyRewards", "amount")} pb-1.5 text-center px-1.5 truncate`}>
+                  <Text class={`${packClass("DailyRewards", "amount")} pb-sm text-center px-sm truncate`}>
                     {d().amount}
                   </Text>
                   <Show when={claimable()} fallback={footContent()}>
@@ -127,7 +127,50 @@ export function DailyRewards(props: DailyRewardsProps) {
 }
 
 export const fixtures: Record<string, Partial<DailyRewardsProps>> = {
-  default: {"title":"","refresh":"Next reward in 9h 40m","days":[{"id":"d1","label":"Day 1","icon":"coin","amount":"x100","state":"claimed","milestone":false},{"id":"d2","label":"Day 2","icon":"potion","amount":"x3","state":"claimed","milestone":false},{"id":"d3","label":"Day 3","icon":"gem","amount":"x20","state":"missed","milestone":false},{"id":"d4","label":"Day 4","icon":"coin","amount":"x300","state":"today","milestone":false},{"id":"d5","label":"Day 5","icon":"key","amount":"x1","state":"upcoming","milestone":false},{"id":"d6","label":"Day 6","icon":"gem","amount":"x50","state":"upcoming","milestone":false},{"id":"d7","label":"Day 7","icon":"crown","amount":"Legend chest","state":"upcoming","milestone":true}],"canClaim":true},
-  disabled: {"title":"","refresh":"Next reward in 23h 10m","days":[{"id":"d1","label":"Day 1","icon":"coin","amount":"x100","state":"claimed","milestone":false},{"id":"d2","label":"Day 2","icon":"potion","amount":"x3","state":"claimed","milestone":false},{"id":"d3","label":"Day 3","icon":"gem","amount":"x20","state":"claimed","milestone":true},{"id":"d4","label":"Day 4","icon":"coin","amount":"x300","state":"upcoming","milestone":false}],"canClaim":false},
-  overflow: {"title":"Fourteen Days of Treasure from the Royal Vaults","refresh":"","days":[{"id":"d1","label":"Day 1","icon":"coin","amount":"x1,000,000","state":"claimed","milestone":false},{"id":"d2","label":"Day 2","icon":"potion","amount":"A very long reward name","state":"claimed","milestone":false},{"id":"d3","label":"Day 3","icon":"gem","amount":"x20","state":"claimed","milestone":false},{"id":"d4","label":"Day 4","icon":"coin","amount":"x300","state":"claimed","milestone":false},{"id":"d5","label":"Day 5","icon":"key","amount":"x1","state":"claimed","milestone":true},{"id":"d6","label":"Day 6","icon":"gem","amount":"x50","state":"missed","milestone":false},{"id":"d7","label":"Day 7","icon":"crown","amount":"x1","state":"today","milestone":false},{"id":"d8","label":"Day 8","icon":"coin","amount":"x200","state":"upcoming","milestone":false},{"id":"d9","label":"Day 9","icon":"apple","amount":"x5","state":"upcoming","milestone":false},{"id":"d10","label":"Day 10","icon":"trophy","amount":"x1","state":"upcoming","milestone":true},{"id":"d11","label":"Day 11","icon":"coin","amount":"x250","state":"upcoming","milestone":false},{"id":"d12","label":"Day 12","icon":"gem","amount":"x60","state":"upcoming","milestone":false},{"id":"d13","label":"Day 13","icon":"leaf","amount":"x9","state":"upcoming","milestone":false},{"id":"d14","label":"Day 14","icon":"crown","amount":"x1","state":"upcoming","milestone":true}],"canClaim":true},
+  default: {
+    title: "",
+    refresh: "Next reward in 9h 40m",
+    days: [
+      { id: "d1", label: "Day 1", icon: "coin", amount: "x100", state: "claimed", milestone: false },
+      { id: "d2", label: "Day 2", icon: "potion", amount: "x3", state: "claimed", milestone: false },
+      { id: "d3", label: "Day 3", icon: "gem", amount: "x20", state: "missed", milestone: false },
+      { id: "d4", label: "Day 4", icon: "coin", amount: "x300", state: "today", milestone: false },
+      { id: "d5", label: "Day 5", icon: "key", amount: "x1", state: "upcoming", milestone: false },
+      { id: "d6", label: "Day 6", icon: "gem", amount: "x50", state: "upcoming", milestone: false },
+      { id: "d7", label: "Day 7", icon: "crown", amount: "Legend chest", state: "upcoming", milestone: true },
+    ],
+    canClaim: true,
+  },
+  disabled: {
+    title: "",
+    refresh: "Next reward in 23h 10m",
+    days: [
+      { id: "d1", label: "Day 1", icon: "coin", amount: "x100", state: "claimed", milestone: false },
+      { id: "d2", label: "Day 2", icon: "potion", amount: "x3", state: "claimed", milestone: false },
+      { id: "d3", label: "Day 3", icon: "gem", amount: "x20", state: "claimed", milestone: true },
+      { id: "d4", label: "Day 4", icon: "coin", amount: "x300", state: "upcoming", milestone: false },
+    ],
+    canClaim: false,
+  },
+  overflow: {
+    title: "Fourteen Days of Treasure from the Royal Vaults",
+    refresh: "",
+    days: [
+      { id: "d1", label: "Day 1", icon: "coin", amount: "x1,000,000", state: "claimed", milestone: false },
+      { id: "d2", label: "Day 2", icon: "potion", amount: "A very long reward name", state: "claimed", milestone: false },
+      { id: "d3", label: "Day 3", icon: "gem", amount: "x20", state: "claimed", milestone: false },
+      { id: "d4", label: "Day 4", icon: "coin", amount: "x300", state: "claimed", milestone: false },
+      { id: "d5", label: "Day 5", icon: "key", amount: "x1", state: "claimed", milestone: true },
+      { id: "d6", label: "Day 6", icon: "gem", amount: "x50", state: "missed", milestone: false },
+      { id: "d7", label: "Day 7", icon: "crown", amount: "x1", state: "today", milestone: false },
+      { id: "d8", label: "Day 8", icon: "coin", amount: "x200", state: "upcoming", milestone: false },
+      { id: "d9", label: "Day 9", icon: "apple", amount: "x5", state: "upcoming", milestone: false },
+      { id: "d10", label: "Day 10", icon: "trophy", amount: "x1", state: "upcoming", milestone: true },
+      { id: "d11", label: "Day 11", icon: "coin", amount: "x250", state: "upcoming", milestone: false },
+      { id: "d12", label: "Day 12", icon: "gem", amount: "x60", state: "upcoming", milestone: false },
+      { id: "d13", label: "Day 13", icon: "leaf", amount: "x9", state: "upcoming", milestone: false },
+      { id: "d14", label: "Day 14", icon: "crown", amount: "x1", state: "upcoming", milestone: true },
+    ],
+    canClaim: true,
+  },
 };

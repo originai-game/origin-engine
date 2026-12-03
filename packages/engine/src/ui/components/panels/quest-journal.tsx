@@ -1,0 +1,263 @@
+import type { Texture } from "@origingame/engine";
+import { For, Icon, Show, Text, View, createMemo, createSignal, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { Badge } from "../../controls/badge";
+import { Tab, Tabs } from "../../controls/tabs";
+import { AdaptiveSplit } from "../../layout/adaptive-split";
+import { EmptyState } from "../base/empty-state";
+import { RpgQuestDetail } from "../rpg/quest-detail";
+import { RpgQuestLog } from "./quest-log";
+import "./quest-journal.en.strings.ts";
+
+export interface QuestJournalGroup {
+  id: string;
+  label: string;
+  done: boolean;
+}
+
+export interface QuestJournalEntry {
+  id: string;
+  group: string;
+  name: string;
+  tracked: boolean;
+  fresh: boolean;
+  /** Quest category label displayed over the detail title (e.g. "Main quest"). */
+  label?: string;
+  /** Narrative summary for the detail pane. */
+  summary: string;
+  objectives?: ReadonlyArray<{ id: string; text: string; done: boolean; optional: boolean; step: number }>;
+  rewards?: ReadonlyArray<{ id: string; icon: string; label: string; detail: string }>;
+  canTrack?: boolean;
+  canLocate?: boolean;
+  scenery?: Texture | 0;
+}
+
+export interface QuestJournalProps {
+  /** Caller classes, applied last to the root. */
+  class?: string;
+  /** Journal heading (default "Quest journal"). */
+  title?: string;
+  /** Quest groups in order (Main, Side, Completed). */
+  groups: ReadonlyArray<QuestJournalGroup>;
+  /** All quests in the journal. */
+  quests: ReadonlyArray<QuestJournalEntry>;
+  /** Controlled selected quest id. */
+  selected?: string;
+  /** Controlled active group filter id (`"all"` or a group id). */
+  filter?: string;
+  onChoose?: (e: UiEvent, key?: string) => void;
+  onTrack?: (e: UiEvent, key?: string) => void;
+  onLocate?: (e: UiEvent, key?: string) => void;
+  onFilter?: (e: UiEvent, groupId: string) => void;
+}
+
+/**
+ * Unified commercial Quest Journal combining a filterable `RpgQuestLog` on the
+ * start side with the full `RpgQuestDetail` stage on the end side.
+ */
+export function QuestJournal(props: QuestJournalProps) {
+  const localFilter = createSignal(props.filter ?? "all");
+  const localSelected = createSignal(props.selected ?? props.quests[0]?.id ?? "");
+
+  const activeFilter = () => props.filter ?? localFilter();
+
+  const doneGroupIds = createMemo(() => new Set(props.groups.filter((g) => g.done).map((g) => g.id)));
+  const activeCount = createMemo(() => props.quests.filter((q) => !doneGroupIds().has(q.group)).length);
+  const completedCount = createMemo(() => props.quests.filter((q) => doneGroupIds().has(q.group)).length);
+
+  const visibleGroups = createMemo(() => {
+    const f = activeFilter();
+    return f === "all" ? props.groups : props.groups.filter((g) => g.id === f);
+  });
+
+  const visibleQuests = createMemo(() => {
+    const f = activeFilter();
+    return f === "all" ? props.quests : props.quests.filter((q) => q.group === f);
+  });
+
+  const selectedId = createMemo(() => {
+    const picked = props.selected ?? localSelected();
+    if (picked && visibleQuests().some((q) => q.id === picked)) return picked;
+    return visibleQuests()[0]?.id ?? "";
+  });
+
+  const selectedQuest = createMemo(() => props.quests.find((q) => q.id === selectedId()));
+
+  return (
+    <View
+      class={`@container/quest-journal @Layout.fill w-full flex-col gap-md ${props.class ?? ""}`}
+      label={props.title || t("rpg.journal.title")}
+    >
+      <View class={`flex-row flex-wrap items-center justify-between gap-md px-lg py-sm rounded-card ${packClass("Plate", "frame", "tight")}`}>
+        <View class="flex-row items-center gap-sm">
+          <Icon class="size-icon text-gold" name="compass" />
+          <Text class="font-display text-lg font-bold text-fg">
+            {props.title || t("rpg.journal.title")}
+          </Text>
+          <Badge tone="gold" variant="soft">
+            <Text class="tabular-nums whitespace-nowrap">
+              {t("rpg.journal.active", { count: formatNumber(activeCount()) })}
+            </Text>
+          </Badge>
+          <Show when={completedCount() > 0}>
+            <Badge tone="success" variant="soft">
+              <Text class="tabular-nums whitespace-nowrap">
+                {t("rpg.journal.completed", { count: formatNumber(completedCount()) })}
+              </Text>
+            </Badge>
+          </Show>
+        </View>
+
+        <Tabs
+          scrollable
+          label={t("rpg.journal.filters")}
+          value={activeFilter()}
+          onValueChange={(v, d) => {
+            localFilter.set(v);
+            if (d.event) props.onFilter?.(d.event, v);
+          }}
+        >
+          <Tab class="@Layout.content px-sm" value="all">
+            <Text class="whitespace-nowrap">{t("rpg.journal.all")}</Text>
+          </Tab>
+          <For each={props.groups} key={(g) => g.id}>
+            {(g) => (
+              <Tab class="@Layout.content px-sm" value={g().id}>
+                <Text class="whitespace-nowrap">{g().label}</Text>
+              </Tab>
+            )}
+          </For>
+        </Tabs>
+      </View>
+
+      <AdaptiveSplit
+        at="md"
+        proportion="wide-end"
+        class="@Layout.fill"
+        gridClass="gap-md"
+        start={() => (
+          <RpgQuestLog
+            class="@Layout.fill"
+            title={props.title || t("rpg.journal.title")}
+            groups={visibleGroups()}
+            quests={visibleQuests()}
+            selected={selectedId()}
+            onChoose={(e, key) => {
+              if (key) localSelected.set(key);
+              props.onChoose?.(e, key);
+            }}
+            {...(props.onTrack ? { onTrack: props.onTrack } : {})}
+          />
+        )}
+        end={() => (
+          <Show
+            when={selectedQuest()}
+            fallback={
+              <View class={`@Layout.fill items-center justify-center p-lg ${packClass("Panel", "frame")}`}>
+                <EmptyState icon="flag" title={t("rpg.journal.empty")} />
+              </View>
+            }
+          >
+            {(quest) => {
+              const groupLabel = () => props.groups.find((g) => g.id === quest().group)?.label ?? "";
+              const isDone = () => doneGroupIds().has(quest().group);
+              return (
+                <RpgQuestDetail
+                  name={quest().name}
+                  label={quest().label ?? groupLabel()}
+                  summary={quest().summary}
+                  {...(quest().objectives ? { objectives: quest().objectives } : {})}
+                  {...(quest().rewards ? { rewards: quest().rewards } : {})}
+                  tracked={quest().tracked}
+                  canTrack={quest().canTrack ?? !isDone()}
+                  canLocate={quest().canLocate ?? !isDone()}
+                  scenery={quest().scenery ?? 0}
+                  onTrack={(e) => props.onTrack?.(e, quest().id)}
+                  onLocate={(e) => props.onLocate?.(e, quest().id)}
+                />
+              );
+            }}
+          </Show>
+        )}
+      />
+    </View>
+  );
+}
+
+const press = () => {};
+
+export const fixtures: Record<string, Partial<QuestJournalProps>> = {
+  default: {
+    title: "Quest journal",
+    groups: [
+      { id: "main", label: "Main story", done: false },
+      { id: "side", label: "Side quests", done: false },
+      { id: "done", label: "Completed", done: true },
+    ],
+    quests: [
+      {
+        id: "beacon",
+        group: "main",
+        name: "Light the Coastal Beacons",
+        tracked: true,
+        fresh: false,
+        label: "Main quest · Chapter 3",
+        summary: "The sea fog grows thicker every dusk. Relight the ancient braziers along the cliff road to guide the harbor fleet safely past the shoals.",
+        objectives: [
+          { id: "o1", text: "Cross the flooded causeway", done: true, optional: false, step: 0 },
+          { id: "o2", text: "Ignite the cliffside braziers (2 / 3)", done: false, optional: false, step: 0 },
+          { id: "o2a", text: "Recover fire oil from the watchtower", done: true, optional: false, step: 1 },
+          { id: "o2b", text: "Reach the northern headland", done: false, optional: false, step: 1 },
+          { id: "o3", text: "Speak with Keeper Halden without alerting the patrol", done: false, optional: true, step: 0 },
+        ],
+        rewards: [
+          { id: "r1", icon: "coin", label: "1,200 Gold", detail: "" },
+          { id: "r2", icon: "sword", label: "Beacon Guard’s Saber", detail: "Unique relic" },
+          { id: "r3", icon: "star", label: "2,400 XP", detail: "" },
+        ],
+        canTrack: true,
+        canLocate: true,
+        scenery: 0,
+      },
+      {
+        id: "archive",
+        group: "side",
+        name: "Whispers in the Sunken Archive",
+        tracked: false,
+        fresh: true,
+        label: "Side quest · Exploration",
+        summary: "Archivist Velen believes three brass astrolabes survived the flood in the lower stacks.",
+        objectives: [
+          { id: "a1", text: "Retrieve brass astrolabes (1 / 3)", done: false, optional: false, step: 0 },
+          { id: "a2", text: "Return to Archivist Velen", done: false, optional: false, step: 0 },
+        ],
+        rewards: [
+          { id: "ar1", icon: "gem", label: "Moonstones ×5", detail: "" },
+          { id: "ar2", icon: "map", label: "Archive Key", detail: "Unlocks vault" },
+        ],
+        canTrack: true,
+        canLocate: true,
+        scenery: 0,
+      },
+      {
+        id: "ferry",
+        group: "done",
+        name: "Passage Across Ashbridge",
+        tracked: false,
+        fresh: false,
+        label: "Main quest · Completed",
+        summary: "You secured safe passage across the ruined bridge and reached Lantern Coast.",
+        objectives: [{ id: "f1", text: "Negotiate with the bridge watch", done: true, optional: false, step: 0 }],
+        rewards: [{ id: "fr1", icon: "coin", label: "500 Gold", detail: "" }],
+        canTrack: false,
+        canLocate: false,
+        scenery: 0,
+      },
+    ],
+    selected: "beacon",
+    onChoose: press,
+    onTrack: press,
+    onLocate: press,
+  },
+};
+
+export const actions = { details: "Track quest" } as const;

@@ -21,8 +21,8 @@ export interface ResultsScreenProps {
   xp?: number;
   /** XP gained. */
   gained?: number;
-  /** The rewards: { name, amount, texture, icon? }: texture the reward's picture filling its well; 0 shows icon (an atlas icon name, as a Shop price's) on the well's plate. */
-  rewards: ReadonlyArray<{ amount: number; id: string; name: string; texture: Texture | 0; icon?: string }>;
+  /** The rewards: { name, amount, texture, icon?, rarity? }. */
+  rewards: ReadonlyArray<{ amount: number; id: string; name: string; texture: Texture | 0; icon?: string; rarity?: string }>;
   /** summary, graphs or board. */
   tab: string;
   /** Content the caller supplies (was the celebration snippet). */
@@ -50,14 +50,14 @@ export function ResultsScreen(props: ResultsScreenProps) {
   const actions = (): ResultsStageProps["actions"] => [
     ...(props.onReplay ? [{ id: "replay", text: t("screen.results.replay"), onPress: (e: UiEvent) => props.onReplay?.(e) }] : []),
     ...(props.onAgain ? [{ id: "again", text: t("screen.results.again"), onPress: (e: UiEvent) => props.onAgain?.(e) }] : []),
-    ...(props.onContinue ? [{ id: "continue", name: "Continue", text: t("screen.results.continue"), variant: "primary" as const,
+    ...(props.onContinue ? [{ id: "continue", name: "Continue", text: t("screen.results.continue"), hint: "confirm", variant: "primary" as const,
       onPress: (e: UiEvent) => props.onContinue?.(e), onAction: { confirm: (e: UiEvent) => props.onContinue?.(e) } }] : []),
   ];
   return (
     <ScreenStage
       screen="results"
       measure="xl"
-      glass
+      veil="full"
       mood={props.won ? "victory" : "defeat"}
       class={props.class}
       sound={props.won ? "reward" : "error"}
@@ -88,7 +88,7 @@ export function ResultsScreen(props: ResultsScreenProps) {
 const press = () => {};
 
 export const fixtures: Record<string, Partial<ResultsScreenProps>> = {
-  default: {"gained":1240,"grade":"A","level":18,"rewards":[{"amount":320,"id":"item-0","name":"Gold","texture":0,"icon":"coin"},{"amount":1,"id":"item-1","name":"Crate","texture":0,"icon":"bag"}],"stats":[{"best":true,"count":true,"id":"item-0","name":"Score","value":48210},{"best":false,"id":"item-1","name":"Kills","value":14},{"best":false,"format":"percent","id":"item-2","name":"Accuracy","value":0.62}],"tab":"summary","title":"Victory","won":true,"xp":0.45,"onReplay":press,"onAgain":press,"onContinue":press},
+  default: {"gained":1240,"grade":"A","level":18,"rewards":[{"amount":320,"id":"item-0","name":"Gold","texture":0,"icon":"coin","rarity":"uncommon"},{"amount":1,"id":"item-1","name":"Relic Crate","texture":0,"icon":"bag","rarity":"epic"},{"amount":1,"id":"item-2","name":"Sun Shard","texture":0,"icon":"gem","rarity":"legendary"}],"stats":[{"best":true,"count":true,"id":"item-0","name":"Score","value":48210},{"best":false,"id":"item-1","name":"Kills","value":14},{"best":false,"format":"percent","id":"item-2","name":"Accuracy","value":0.62}],"tab":"summary","title":"Victory","won":true,"xp":0.45,"onReplay":press,"onAgain":press,"onContinue":press},
 };
 
 /** The input actions it answers, with the label a hint shows for each. */

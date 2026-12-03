@@ -7,8 +7,13 @@ export default file.strings({
     "screen.common.select": "Select",
     "screen.common.back": "Back",
     "screen.settings.apply": "Apply",
+    "screen.settings.currentValue": "Current value",
     "screen.settings.defaults": "Defaults",
+    "screen.settings.off": "Off",
+    "screen.settings.on": "On",
+    "screen.settings.pending": "Unsaved changes",
     "screen.settings.pressAKey": "Press a key",
+    "screen.settings.preview": "Setting details",
     "screen.settings.revert": "Revert",
     "screen.settings.title": "Settings"
   },
