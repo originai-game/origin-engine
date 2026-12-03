@@ -56,7 +56,7 @@ fn cover_make_dart(k: u32, slot: u32) -> vec4<u32> {
   let z = cell.y * i32(size) + i32(cover_mul_shr(cover_draw16(h, 2u), size, 16u));
   let area = cover_job.area;
   if (x < area.x || z < area.y || x >= area.z || z >= area.w) { return none; }
-  let ch = cover_chance(k, x, z, seed);
+  let ch = cover_chance(k, x, z);
   if (cover_draw16(seed, 3u) >= ch.x) { return none; }
   for (var e = 0u; e < k; e++) {
     let d = max(rule.rules.x, cover_job.rules[e].rules.x);

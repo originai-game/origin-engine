@@ -243,7 +243,7 @@ fn dart(
     if rule.exclude.iter().any(|e| e.holds(x, z)) {
         return none;
     }
-    let [keep, edge] = chance(rule, prep, cx.ground, cx.rasters, x, z, cell);
+    let [keep, edge] = chance(rule, prep, cx.ground, cx.rasters, x, z);
     // Rounds retry the position, not the cell's density draw. Retrying
     // both fills in a sparse fringe as if its density were nearly one.
     if draw16(cell, 3) >= keep {

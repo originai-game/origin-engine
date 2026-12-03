@@ -73,17 +73,25 @@ fn surface_reflection(at: ShadeAt, r: vec3<f32>, roughness: f32, gi: GiSample) -
 
 // The gather for a surface of `roughness` that reflects around `around`
 // (its normal; an anisotropic surface's bent normal; a leaf's own face),
-// its Fresnel taken at `facet` (its normal; a leaf's own face).
-fn surface_gather(at: ShadeAt, around: vec3<f32>, facet: vec3<f32>, roughness: f32) -> Gathered {
+// its Fresnel taken at `facet`. `cover` is the fraction shaded by a
+// porous canopy rather than screen horizons, and its premultiplied sky visibility.
+fn surface_gather(at: ShadeAt, around: vec3<f32>, facet: vec3<f32>, roughness: f32, cover: vec2<f32>) -> Gathered {
   var o: Gathered;
   o.occlusion = ScreenOcclusion(1.0, 1.0, vec3<f32>(0.0));
   var ambient_n = at.n;
   if (at.screen) {
     o.occlusion = screen_occlusion(at.frag);
-    ambient_n = ambient_normal(at.frag, at.n);
+    if (cover.x < 1.0) { ambient_n = ambient_normal(at.frag, at.n); }
     // A lightmapped surface's bake already holds the bounced light the
     // screen's rays found: it keeps the screen's occlusion, not its bounce.
     if (baked_lightmap.a > 0.5) { o.occlusion.bounce = vec3<f32>(0.0); }
+  }
+  if (cover.x > 0.0) {
+    // The porous blade layer admits sky around the floor normal; only
+    // the uncovered part sees it along the screen horizon's bent normal.
+    let visible = o.occlusion.ambient * (1.0 - cover.x) + cover.y;
+    if (cover.x < 1.0) { ambient_n = normalize(mix(ambient_n, at.n, cover.y / max(visible, 1e-8))); }
+    o.occlusion.ambient = visible;
   }
   // The field's one gather, for the diffuse light along the ambient
   // normal and the reflections' stand-in for the sky.
@@ -147,8 +155,12 @@ fn multi_scatter_ibl(f0: vec3<f32>, lut: vec2<f32>) -> vec3<f32> {
 // leaf's, whose light around it arrives along its canopy's normal
 // (foliage_canopy.wgsl `foliage_normal`) while its own face mirrors the
 // sky.
-fn surface_ambient(s: Surface, at: ShadeAt, facet: vec3<f32>) -> Ambient {
-  let g = surface_gather(at, facet, facet, s.roughness);
+fn surface_ambient(s: Surface, at: ShadeAt, facet: vec3<f32>, crown: f32) -> Ambient {
+  // A transmitting leaf gets its sky visibility from crown_ambient.
+  // The opaque depth horizon would count the crown twice; the screen's
+  // independent bounce and the author's whole-colour AO still apply.
+  let own_sky = f32(s.translucency > 0.0 && crown > 0.0);
+  let g = surface_gather(at, facet, facet, s.roughness, vec2<f32>(own_sky));
   return surface_ambient_from(s, at, facet, g);
 }
 
@@ -296,7 +308,7 @@ fn surface_direct(s: Surface, at: ShadeAt, sun: vec3<f32>, sunlit: f32) -> vec3<
 // darkness takes its share of the light around the surface as of the sun's.
 fn surface_shade(s: Surface, at: ShadeAt, sun: StyleSun, sunlit: f32, emissive: vec3<f32>, intensity: f32, keep: f32) -> Shaded {
   let direct = surface_direct(s, at, sun.direct, sunlit);
-  return surface_sum(s, direct, surface_ambient(s, at, at.n), emissive, intensity, keep * sun.keep);
+  return surface_sum(s, direct, surface_ambient(s, at, at.n, 0.0), emissive, intensity, keep * sun.keep);
 }
 
 // A matte body at `at` under `sun` (a lit particle, a puff of smoke): the

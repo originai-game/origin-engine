@@ -26,8 +26,8 @@ pub(crate) enum Reach {
 pub(crate) struct FieldCover {
     pub reach: Reach,
     pub rule: Rule,
-    /// Its mean albedo (linear) and how much of the ground (or the sky)
-    /// its growth hides where it grows (0..1).
+    /// Its mean albedo (linear) and covered fraction for blades, or
+    /// projected area per square metre before overlap for placed copies.
     pub color: Vec3,
     pub fill: f32,
     /// Diffuse sky visibility at the foot of this blade canopy.
@@ -211,7 +211,7 @@ fn cover_of(
         return Some(FieldCover {
             reach: Reach::Canopy,
             color: f.albedo,
-            fill: 1.0 - (-density * hidden).exp(),
+            fill: density * hidden,
             season: 1.0,
             height: look.top * scale,
             aspect: depth / radius.max(1e-3),
@@ -233,7 +233,7 @@ fn cover_of(
     }
     (seen > 0.0 && hidden > 0.0).then(|| FieldCover {
         color: tint / seen,
-        fill: 1.0 - (-density * hidden).exp(),
+        fill: density * hidden,
         handoff: far,
         ..base
     })
@@ -254,7 +254,7 @@ impl FieldCover {
     /// density map the job's `map`-th (`None`: none read).
     pub(crate) fn gpu(&self, k: usize, map: Option<usize>) -> CoverGpu {
         CoverGpu {
-            color: self.color.extend(self.fill.clamp(0.0, 1.0)).to_array(),
+            color: self.color.extend(self.fill).to_array(),
             dry: self.dry.extend(self.dryness).to_array(),
             shape: [
                 match self.reach {

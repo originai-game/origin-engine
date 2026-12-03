@@ -80,8 +80,7 @@ fn cover_water_level(x: i32, z: i32) -> i32 {
 }
 
 // Rule `k`'s (its place in the job) chance and edge at (x, z), Q16 both;
-// `h` the copy's own hash.
-fn cover_chance(k: u32, x: i32, z: i32, h: u32) -> vec2<u32> {
+fn cover_chance(k: u32, x: i32, z: i32) -> vec2<u32> {
   let rule = cover_job.rules[k];
   let hole = cover_job.ground.y;
   if (hole != COVER_NONE && cover_nearest(hole, x, z) != 0u) { return vec2<u32>(0u); }
@@ -98,15 +97,18 @@ fn cover_chance(k: u32, x: i32, z: i32, h: u32) -> vec2<u32> {
   let layers = rule.rules.z;
   if (layers != 0u) {
     let width = rule.edge.y;
-    let warp = cover_warp(rule.edge.x, rule.edge.z, rule.edge.w, width, x, z);
-    let half = i32(min(width / 2u, 1u << 15u));
-    let ox = ((i32(cover_draw16(h, 11u)) - 32768) * half) >> 15u;
-    let oz = ((i32(cover_draw16(h, 12u)) - 32768) * half) >> 15u;
-    let cx = x + warp.x;
-    let cz = z + warp.y;
-    let a = cover_presence(layers, cx + ox, cz + oz);
-    let b = cover_presence(layers, cx - ox, cz - oz);
-    edge = (a + b) >> 1u;
+    let warp = cover_warp(rule.edge.x, rule.edge.z, rule.edge.w, width / 2u, x, z);
+    let w = i32(clamp(width, 1u, 65536u));
+    let point = vec2<i32>(x, z) + warp;
+    let cell = vec2<i32>(w);
+    let f = ((point % cell) + cell) % cell;
+    let base = point - f;
+    let mid = base + select(vec2<i32>(0, w), vec2<i32>(w, 0), f.x >= f.y);
+    let a = i32(cover_presence(layers, base.x, base.y));
+    let b = i32(cover_presence(layers, mid.x, mid.y));
+    let c = i32(cover_presence(layers, base.x + w, base.y + w));
+    edge = u32(max(a + cover_smul_shr(b - a, i32(cover_linear(max(f.x, f.y), 0, w)), 16u)
+      + cover_smul_shr(c - b, i32(cover_linear(min(f.x, f.y), 0, w)), 16u), 0));
   }
   if ((rule.rules.w & 1u) != 0u) {
     let n = i32(cover_fbm(cover_mix(rule.edge.x, 0x632be5abu), rule.cluster.z, rule.cluster.w, x, z));

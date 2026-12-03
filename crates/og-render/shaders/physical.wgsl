@@ -941,7 +941,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
     bent = normalize(mix(across, n, w * w * w * w));
   }
   let at = ShadeAt(in.world_pos, n, geo_n, v, in.clip.xy, EFFECTS, !oit_pass && (mode & 4u) == 0u, styled);
-  let around = surface_gather(at, bent, n, s.roughness);
+  let around = surface_gather(at, bent, n, s.roughness, vec2<f32>(0.0));
   let irradiance = around.irradiance;
   let prefiltered = around.prefiltered;
   let env_brdf = multi_scatter_ibl(f0_ibl, around.lut);

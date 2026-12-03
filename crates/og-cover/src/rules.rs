@@ -4,7 +4,7 @@
 //! [`chance`], that the Matérn grid ([`crate::grid`]) and a blade field
 //! alike ask; `wgsl/rules.wgsl` `cover_chance` is the same to the bit.
 
-use crate::fixed::{NONE, ONE, band, draw16, hash, mix, mul_shr, qmul, ramp, smul_shr};
+use crate::fixed::{NONE, ONE, band, hash, linear, mix, mul_shr, qmul, ramp, smul_shr};
 use crate::grid::Area;
 use crate::noise::{self, Reciprocal};
 use crate::raster::{Raster, Rasters, steepness};
@@ -400,8 +400,8 @@ pub fn prepare(rule: &Rule, ground: &Ground, table: &[Raster]) -> Prepared {
 
 /// A rule's chance at `(x, z)` and its edge there (Q16 both): zero in a
 /// hole, a mask, a clearing or the water; else its layer's presence (read
-/// at two points either side of where an edge noise moves it, as far as
-/// the edge is wide, `h` the copy's own hash) times its cluster's, times
+/// on a triangular grid one edge width apart, at the warped point)
+/// times its cluster's, times
 /// its density. The edge is the presence times the cluster: a copy there
 /// grows that share of the way along its scale range.
 pub fn chance(
@@ -411,7 +411,6 @@ pub fn chance(
     r: &Rasters,
     x: i32,
     z: i32,
-    h: u32,
 ) -> [u32; 2] {
     if let Some(hole) = ground.hole
         && r.nearest(hole, x, z) != 0
@@ -438,26 +437,29 @@ pub fn chance(
     let mut edge = match rule.presence {
         None => ONE,
         Some(p) => {
-            let [wx, wz] = noise::warp(prep.seed, prep.warp, prep.width, x, z);
-            let half = (prep.width / 2).min(1 << 15) as i32;
-            let ox = ((draw16(h, 11) as i32 - 32768) * half) >> 15;
-            let oz = ((draw16(h, 12) as i32 - 32768) * half) >> 15;
+            // Interpolate the habitat, not the random draw. Two random
+            // samples of a painted step give each accepted tree either
+            // full size or one intermediate size, even at the fringe.
+            let w = prep.width.clamp(1, 1 << 16) as i32;
+            let [wx, wz] = noise::warp(prep.seed, prep.warp, prep.width / 2, x, z);
             let (cx, cz) = (x.wrapping_add(wx), z.wrapping_add(wz));
-            let a = presence(
-                ground,
-                r,
-                p.layers,
-                cx.wrapping_add(ox),
-                cz.wrapping_add(oz),
-            );
-            let b = presence(
-                ground,
-                r,
-                p.layers,
-                cx.wrapping_sub(ox),
-                cz.wrapping_sub(oz),
-            );
-            (a + b) >> 1
+            let (fx, fz) = (cx.rem_euclid(w), cz.rem_euclid(w));
+            let (bx, bz) = (cx.wrapping_sub(fx), cz.wrapping_sub(fz));
+            let read = |dx, dz| {
+                presence(
+                    ground,
+                    r,
+                    p.layers,
+                    bx.wrapping_add(dx),
+                    bz.wrapping_add(dz),
+                )
+            };
+            let a = read(0, 0) as i32;
+            let b = if fx >= fz { read(w, 0) } else { read(0, w) } as i32;
+            let c = read(w, w) as i32;
+            (a + smul_shr(b - a, linear(fx.max(fz), 0, w) as i32, 16)
+                + smul_shr(c - b, linear(fx.min(fz), 0, w) as i32, 16))
+            .max(0) as u32
         }
     };
     if let Some(c) = rule.cluster {

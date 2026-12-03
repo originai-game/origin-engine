@@ -266,7 +266,7 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
   let at = ShadeAt(in.world, n, n_geo, v, in.clip.xy, true, (mode & 4u) == 0u, styled);
   // The light around a leaf inside its crown (crown_ambient), as a model's.
   let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow);
-  var around = crown_ambient(surface_ambient(s, at, n), s, clamp(dot(n_geo, v), 1e-4, 1.0), in.crown.x);
+  var around = crown_ambient(surface_ambient(s, at, n, in.crown.x), s, clamp(dot(n_geo, v), 1e-4, 1.0), in.crown.x);
   let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));
   around.specular *= specular_horizon_occlusion(r_base, n_geo);
   let lit = surface_sum(s, direct, around, emissive + decaled.emissive, material.flags.z, keep * sun.keep);

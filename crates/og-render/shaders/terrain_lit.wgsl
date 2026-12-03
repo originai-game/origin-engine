@@ -219,10 +219,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
   // screen's occlusion: what stands on the ground darkens it round its foot.
   let at = ShadeAt(p, n, n_shadow, v, clip, true, true, true);
   let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow);
-  var gathered = surface_gather(at, n, n, s.roughness);
-  // Screen horizons treat each blade as a solid wall. Where the field
-  // covers the soil, use the same porous layer as the blades' roots.
-  gathered.occlusion.ambient = gathered.occlusion.ambient * (1.0 - cover.blades.x) + cover.blades.y;
+  let gathered = surface_gather(at, n, n, s.roughness, cover.blades);
   var around = surface_ambient_from(s, at, n, gathered);
   let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));
   around.specular *= specular_horizon_occlusion(r_base, n_geo);

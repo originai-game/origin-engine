@@ -547,7 +547,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   // blended surface lies over the one they were traced for).
   let n_dot_v = clamp(dot(n, v), 1e-4, 1.0);
   let at = ShadeAt(in.world_pos, n, geo_n, v, in.clip.xy, EFFECTS, !oit_pass && (mode & 4u) == 0u, false);
-  var around = surface_ambient(s, at, n);
+  var around = surface_ambient(s, at, n, in.crown.x);
   let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));
   around.specular *= specular_horizon_occlusion(r_base, geo_n);
   around = crown_ambient(around, s, n_dot_v, in.crown.x);

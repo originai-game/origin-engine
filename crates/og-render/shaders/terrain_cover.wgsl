@@ -88,7 +88,14 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
     let tan_view = min(across / max(eye.y - p.y, 0.05 * across + 1e-3), 20.0);
     let radius = max(0.25 * c.canopy_height, 1.5);
     let resolved = 1.0 - smoothstep(0.35 * radius, radius, footprint);
-    let relief = grad_noise2_deriv(at / radius, 0x2d7u);
+    // Sample stationary world grids. Dividing world position by a
+    // spatially varying radius winds the pattern into stripes wherever
+    // stand height changes, increasingly so away from the world origin.
+    let octave = floor(log2(radius));
+    let cell = exp2(octave);
+    let fine = grad_noise2_deriv(at / cell, 0x2d7u);
+    let coarse = grad_noise2_deriv(at / (2.0 * cell), 0x2d7u);
+    let relief = mix(fine, coarse, smoothstep(cell, 2.0 * cell, radius));
     let seen = cover_canopy_seen(c, tan_view);
     // While crowns span several pixels show crowns and gaps separately,
     // rather than colouring every point halfway between leaf and soil.

@@ -417,7 +417,7 @@ impl<'a> Kernel<'a> {
             return 0.0;
         }
         let prep = cover::prepare(r, &self.cover, &self.table);
-        let [keep, _] = cover::chance(r, &prep, &self.cover, &self.rasters(), ux, uz, 0);
+        let [keep, _] = cover::chance(r, &prep, &self.cover, &self.rasters(), ux, uz);
         keep as f32 / ONE as f32
     }
 

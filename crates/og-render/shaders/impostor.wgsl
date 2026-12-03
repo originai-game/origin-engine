@@ -442,7 +442,7 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   // pale band beside the meshes it hands off from.
   let crown = imp_crown(in, surface.world, n, l);
   let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow);
-  let around = crown_ambient(surface_ambient(s, at, n), s, clamp(dot(n, v), 1e-4, 1.0), crown);
+  let around = crown_ambient(surface_ambient(s, at, n, crown), s, clamp(dot(n, v), 1e-4, 1.0), crown);
   let lit = surface_sum(s, direct, around, emissive + decaled.emissive, material.flags.z, sun.keep);
   if (dbg > 0u) {
     return vec4<f32>(shaded_debug(lit, s.albedo, dbg), alpha);

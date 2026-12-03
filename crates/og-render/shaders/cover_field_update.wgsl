@@ -25,7 +25,7 @@ struct CoverFieldUpdate {
 
 // One cover as the field weighs it (field_inputs.rs CoverGpu).
 struct CoverFieldCover {
-  color: vec4<f32>,  // rgb: its mean albedo (linear), w: how much of the ground (or sky) its growth hides where it grows
+  color: vec4<f32>,  // rgb: mean linear albedo; w: blade cover or summed projected crown area per unit ground area
   dry: vec4<f32>,    // rgb: its cured colour, w: its dryness
   shape: vec4<f32>,  // x: 0 blades, 1 canopy, 2 copies on the ground; y: how far it follows the year (0..1); z: its height (m); w: its rule's place in the job
   far: vec4<f32>,    // x: its copies' reach (cover_field.wgsl cover_reach's code), y: a canopy's crowns' depth over radius, z: its density map's slot (-1: none)
@@ -116,8 +116,6 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
   let fine = tile_ref(0u, s).fade;
   let maps = terrain_maps_from(first, s, vec2<f32>(0.0), vec2<f32>(0.0), false);
   let units = vec2<i32>(floor((local + size * 0.5) * 256.0));
-  // The texel's own draw: where in the edge's spread it reads.
-  let own = hash_lowbias((bitcast<u32>(w.x) * 0x9e3779b1u) ^ (bitcast<u32>(w.y) * 0x85ebca77u) ^ 0x7f4a7c15u);
   let year = LeafYear(update.year[0], update.year[1]);
   // Damp and dry: slopes and ridges shed water, a canopy keeps the ground
   // under it damp, and the ground dries in patches of two sizes.
@@ -139,10 +137,16 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
   var dry_weight = 0.0;
   for (var i = 0u; i < update.rows.w; i++) {
     let c = field_covers.covers[i];
-    var chance = f32(cover_chance(u32(c.shape.w), units.x, units.y, own).x) / 65536.0;
+    let rule = u32(c.shape.w);
+    let habitat = cover_chance(rule, units.x, units.y);
+    var chance = f32(habitat.x) / 65536.0;
     if (c.far.z >= 0.0) { chance *= field_density(i32(c.far.z), uv, texel, size); }
-    let share = chance * c.color.w;
-    if (share <= 0.0) { continue; }
+    if (chance <= 0.0) { continue; }
+    let scale = cover_edge_scale(rule, habitat.y);
+    var share = chance * c.color.w;
+    // A placed copy shortens and narrows together. Apply its projected
+    // area at the actual density before accounting for overlapping crowns.
+    if (c.shape.x >= 0.5) { share = 1.0 - exp(-share * scale * scale); }
     if (c.shape.x < 0.5) {
       // Blades: cured by the year and, over a dry ground, by their own
       // dryness.
@@ -165,7 +169,7 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
       col = mix(vec3<f32>(0.09, 0.075, 0.06), col, s.kept);
       let a = share * bare * (1.0 - canopy.a);
       canopy = vec4<f32>(canopy.rgb + col * a, canopy.a + a);
-      tall += c.shape.z * a;
+      tall += c.shape.z * scale * a;
       // Placement needs the whole chunk, including the halo of its
       // competing covers, not just the ground under this field texel.
       var resident = fine;

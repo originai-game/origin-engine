@@ -124,11 +124,10 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
   // Where the field grows: the placement kernel's chance at the point
   // (og-cover rules.wgsl `cover_chance`: holes, clearings, water, the
   // layers' lead with its edge), in the cover frame (cover/ground.rs: the
-  // terrain's space from its corner, in 1/256 m). A clump's blades read
-  // its edge alike (the spread drawn from the clump's own hash).
+  // terrain's space from its corner, in 1/256 m).
   let clump_hash = pcg(bitcast<u32>(clump.x) ^ (bitcast<u32>(clump.y) * 0x9e3779b9u) ^ seed_bits);
   let at = vec2<i32>(floor(rel * 256.0));
-  let chance = cover_chance(0u, at.x, at.y, clump_hash);
+  let chance = cover_chance(0u, at.x, at.y);
   if (chance.x == 0u) { return none; }
   // Across the edge the field thins by clumps, not blades: a clump grows
   // where its own draw is under the edge there, with all its blades, so
