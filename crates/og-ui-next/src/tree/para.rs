@@ -319,8 +319,9 @@ impl Tree {
                     };
                     let mut run = *run;
                     // Apply per-span `text-transform` and `whitespace-nowrap`
-                    // (converting spaces/hyphens to non-breaking equivalents so
-                    // `nowrap` spans stay intact inside wrapping paragraphs).
+                    // (no-break spaces, and a word joiner after each hyphen,
+                    // so `nowrap` spans stay intact inside wrapping paragraphs
+                    // and draw the hyphen every face has, not U+2011).
                     let mut transformed = String::new();
                     let span_text: &str =
                         if crate::text::apply_transform(drawn, run.transform, &mut transformed) {
@@ -332,7 +333,7 @@ impl Tree {
                         for ch in span_text.chars() {
                             match ch {
                                 ' ' => text.push('\u{00A0}'),
-                                '-' => text.push('\u{2011}'),
+                                '-' => text.push_str("-\u{2060}"),
                                 c => text.push(c),
                             }
                         }
