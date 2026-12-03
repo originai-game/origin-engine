@@ -28,7 +28,8 @@ struct CoverFieldCover {
   color: vec4<f32>,  // rgb: mean linear albedo; w: blade cover or summed projected crown area per unit ground area
   dry: vec4<f32>,    // rgb: its cured colour, w: its dryness
   shape: vec4<f32>,  // x: 0 blades, 1 canopy, 2 copies on the ground; y: how far it follows the year (0..1); z: its height (m); w: its rule's place in the job
-  far: vec4<f32>,    // x: its copies' reach (cover_field.wgsl cover_reach's code), y: a canopy's crowns' depth over radius, z: its density map's slot (-1: none)
+  far: vec4<f32>,    // x: its copies' reach (cover_field.wgsl cover_reach's code), y: a canopy's crowns' depth over radius, z: its density map's slot (-1: none), w: the sky its blades leave their roots
+  look: vec4<f32>,   // blades: x: their patches' size (m), y: how much the patches' tone varies (0..1)
 };
 
 struct CoverFieldCovers {
@@ -148,12 +149,15 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
     // area at the actual density before accounting for overlapping crowns.
     if (c.shape.x >= 0.5) { share = 1.0 - exp(-share * scale * scale); }
     if (c.shape.x < 0.5) {
-      // Blades: cured by the year and, over a dry ground, by their own
-      // dryness.
+      // Blades: in their patches' tones (cover_blades.wgsl grass_color)
+      // while a texel resolves a patch, cured by the year and, over a dry
+      // ground, by their own dryness.
       let s = season_grass(0.5, place, c.shape.y, year);
       dry_sum += c.dry.w * share;
       dry_weight += share;
-      var col = mix(c.color.rgb, c.dry.rgb, s.turn);
+      let resolved = 1.0 - smoothstep(0.25, 1.0, texel / max(c.look.x, 0.1));
+      let tone = patch_tone(world + 0.5 * texel, c.look.x, c.look.y * resolved);
+      var col = mix(c.color.rgb * tone, c.dry.rgb, s.turn);
       col = mix(col, c.dry.rgb * vec3<f32>(0.72, 0.62, 0.52), s.brown);
       let open = share * (1.0 - ground.a);
       ground = vec4<f32>(ground.rgb + col * open, ground.a + open);

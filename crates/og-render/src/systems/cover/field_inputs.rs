@@ -35,6 +35,9 @@ pub(crate) struct FieldCover {
     /// Its cured colour and dryness (blades).
     pub dry: Vec3,
     pub dryness: f32,
+    /// Its patches' size (m) and how much their tone varies, 0..1 (blades:
+    /// [`crate::Grass::patch`], its colour variation).
+    pub tone: [f32; 2],
     /// How far it follows the year (0 evergreen, 1 every season).
     pub season: f32,
     /// Its height (m): a canopy's crowns' tops.
@@ -58,6 +61,7 @@ pub(crate) struct CoverGpu {
     pub dry: [f32; 4],
     pub shape: [f32; 4],
     pub far: [f32; 4],
+    pub look: [f32; 4],
 }
 
 /// The height (m) from which a leafy plant's crown is a canopy over the
@@ -124,6 +128,7 @@ pub(crate) fn covers_of(
             root_sky: (1.0 + 0.75 * extinction * height).powi(-2),
             dry: g.dry_color,
             dryness: g.dryness.clamp(0.0, 1.0),
+            tone: [g.patch(), g.color_variation.clamp(0.0, 1.0)],
             season: f32::from(u8::from(g.seasonal)),
             height: g.height,
             aspect: 0.0,
@@ -189,6 +194,7 @@ fn cover_of(
         root_sky: 1.0,
         dry: Vec3::ZERO,
         dryness: 0.0,
+        tone: [0.0; 2],
         season: 0.0,
         height: 0.0,
         aspect: 0.0,
@@ -281,6 +287,7 @@ impl FieldCover {
                 map.map_or(-1.0, |m| m as f32),
                 self.root_sky,
             ],
+            look: [self.tone[0], self.tone[1], 0.0, 0.0],
         }
     }
 }

@@ -64,11 +64,7 @@ fn grass_color(b: GrassBlade, t: f32) -> vec3<f32> {
   let shade = mix(1.0 - 0.35 * v, 1.0 + 0.25 * v, b.clump) * (1.0 + v * (0.2 * b.seed - 0.1));
   var c = mix(grass.base_color.rgb, grass.tip_color.rgb, pow(t, 0.7)) * shade;
   let world = b.root.xz + grass.wind.time.zw;
-  // Patches: the noise, turned so its lattice does not run along the world's axes.
-  let at = world / max(grass.variation.z, 0.1);
-  let patch_uv = vec2<f32>(at.x * 0.83 - at.y * 0.56, at.x * 0.56 + at.y * 0.83);
-  let patch_noise = wind_noise(patch_uv + vec2<f32>(91.0, 47.0));
-  c *= mix(1.0, mix(0.85, 1.12, patch_noise), v);
+  c *= patch_tone(world, grass.variation.z, v);
   // The year: the sward cures from the leaves' turn and lies dormant over
   // the winter, each clump on its own day, the meadow in patches.
   let year = season_grass(b.clump, foliage_tree(vec3<f32>(world.x, 0.0, world.y)), grass.canopy.w, LeafYear(frame.leaf_year[0], frame.leaf_year[1]));
@@ -104,15 +100,11 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   o.clip = frame.view_proj * vec4<f32>(v.world, 1.0);
   o.world = v.world;
   o.normal = v.normal;
-  // Far off, a blade eases towards the field's mean while preserving meadow
-  // patch variation so mid-range grass keeps its blade contrast and matches
-  // the synced cover-field floor past its draw distance.
+  // Far off, a blade eases towards the field's mean in its patch's tone:
+  // the ground's colour past the blades' reach (cover_field_update.wgsl).
   o.far = smoothstep(0.45, 0.92, distance(r.blade.root, grass.eye.xyz) / max(grass.variation.w, 1e-3));
   let world_xz = r.blade.root.xz + grass.wind.time.zw;
-  let patch_at = world_xz / 7.2;
-  let patch_uv = vec2<f32>(patch_at.x * 0.83 - patch_at.y * 0.56, patch_at.x * 0.56 + patch_at.y * 0.83);
-  let patch_tone = mix(0.88, 1.12, grad_noise2(patch_uv, 0x3b7u) * 0.5 + 0.5);
-  let average = mix(grass.base_color.rgb, grass.tip_color.rgb, 0.6) * patch_tone;
+  let average = mix(grass.base_color.rgb, grass.tip_color.rgb, 0.6) * patch_tone(world_xz, grass.variation.z, grass.variation.x);
   o.mean = vec2<f32>(0.85, 0.8);
   o.color = mix(grass_color(r.blade, v.t), average, 0.55 * o.far) * grass_gust_sheen(grass.wind, world_xz, GRASS_GUST_SHEEN);
   o.shading = vec3<f32>(grass_occlusion(max(v.world.y - r.blade.root.y, 0.0)), grass_sheen(v.t), v.t);

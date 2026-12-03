@@ -144,6 +144,18 @@ fn grad_noise2(p: vec2<f32>, seed: u32) -> f32 {
   return grad_noise2_periodic(p, vec2<i32>(0), seed);
 }
 
+// The tone of what grows at world point `at` (x, z): lighter or darker by
+// up to a third of `amount` in patches `size` metres across, the noise
+// turned so its lattice does not run along the world's axes. The blades
+// and the ground between and past them take it from here alike
+// (cover_blades.wgsl, cover_field_update.wgsl): a patch of one is the
+// other's.
+fn patch_tone(at: vec2<f32>, size: f32, amount: f32) -> f32 {
+  let q = at / max(size, 0.1);
+  let turned = vec2<f32>(q.x * 0.83 - q.y * 0.56, q.x * 0.56 + q.y * 0.83);
+  return 1.0 + 0.34 * amount * grad_noise2(turned, 0x3b7u);
+}
+
 // C2 2D gradient noise with analytic derivatives: vec3(value, dv/dx, dv/dy).
 fn grad_noise2_deriv(p: vec2<f32>, seed: u32) -> vec3<f32> {
   let fl = floor(p);

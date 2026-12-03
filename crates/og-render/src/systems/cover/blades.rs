@@ -236,6 +236,12 @@ impl Grass {
         (1.0 - (1.0 - tip) / 2.4) / pointed * if self.crossed { 1.4 } else { 1.0 }
     }
 
+    /// The size (m) of the patches its tone varies in: six clumps, as the
+    /// swales its blades' heights lie in (cover_blades_fill.wgsl).
+    pub(crate) fn patch(&self) -> f32 {
+        self.clump_size.max(0.05) * 6.0
+    }
+
     pub(crate) fn usable(&self) -> bool {
         self.density > 0.0 && self.height > 0.0 && self.width > 0.0 && self.density.is_finite()
     }

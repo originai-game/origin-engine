@@ -64,14 +64,11 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   let litter = COVER_LITTER * litter_noise;
   ground = mix(ground, litter, 0.42 * smoothstep(0.35, 0.85, c.canopy.a));
   // The low cover between and past its blades, and past its copies'
-  // reach: its mean colour, with meadow patch variation and tuft grain
-  // so bare floor between blades matches the grass's macro contrast.
+  // reach: its mean colour in its patches' tones (the field's), with the
+  // grain of its tufts while a pixel resolves it.
   let low = cover_ground_seen(dist, c);
   let grain = grad_noise2(at / 0.7, 0x9a3u) * (1.0 - smoothstep(0.3, 1.5, footprint));
-  let patch_at = at / 7.2;
-  let patch_uv = vec2<f32>(patch_at.x * 0.83 - patch_at.y * 0.56, patch_at.x * 0.56 + patch_at.y * 0.83);
-  let patch_tone = mix(0.88, 1.12, grad_noise2(patch_uv, 0x3b7u) * 0.5 + 0.5);
-  o.albedo = mix(ground, c.ground.rgb * patch_tone * (1.0 + 0.22 * grain), low);
+  o.albedo = mix(ground, c.ground.rgb * (1.0 + 0.22 * grain), low);
   // The blades shade their own floor; a closed tree canopy admits diffuse
   // skylight plus canopy-bounced indirect light (~42% under full closure),
   // never crushing the floor by single-leaf albedo (~9%).

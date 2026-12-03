@@ -76,7 +76,7 @@ pub(super) fn look_gpu(g: &Grass, distance: f32) -> [[f32; 4]; 4] {
         [
             g.color_variation.clamp(0.0, 1.0),
             g.dryness.clamp(0.0, 1.0),
-            g.clump_size.max(0.05) * 6.0,
+            g.patch(),
             distance,
         ],
     ]
