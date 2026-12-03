@@ -19,7 +19,10 @@
 // third_party/bevy-grass/LICENSE.
 
 struct GrassOut {
-  @builtin(position) clip: vec4<f32>,
+  // Invariant: the lit pass draws at the depth the prepass laid, and a
+  // position computed a bit apart in the two leaves a hole to the
+  // background the shape of the blade's triangle.
+  @invariant @builtin(position) clip: vec4<f32>,
   @location(0) world: vec3<f32>,
   @location(1) normal: vec3<f32>,
   @location(2) color: vec3<f32>,
@@ -44,7 +47,8 @@ struct GrassOut {
 // What the prepass takes of a blade: its lit draw needs no motion, and
 // the prepass no colour, so each builds only its own.
 struct GrassPrepassIn {
-  @builtin(position) clip: vec4<f32>,
+  // Invariant, as GrassOut's.
+  @invariant @builtin(position) clip: vec4<f32>,
   @location(0) world: vec3<f32>,
   @location(1) normal: vec3<f32>,
   // How much sheen shows here (GrassOut's shading.y).
