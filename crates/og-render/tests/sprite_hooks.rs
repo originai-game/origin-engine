@@ -13,11 +13,14 @@ use og_render::{
 const W: u32 = 64;
 const H: u32 = 32;
 
-/// A quad filling the frame's width over the default sky, its left half
-/// red and its right half green in the texture.
+/// A quad filling the frame's width, its left half red and its right half
+/// green in the texture, in the flat look: its colours come out as
+/// authored whatever else the frame shows (no meter, no tone curve), over
+/// the blank background.
 fn scene(shader: Option<MaterialShader>, cut: Option<f32>) -> RenderScene {
     let mut scene = RenderScene::new();
     scene.frame.camera = Camera::orthographic_2d(Vec2::ZERO, 1.0);
+    scene.flat();
     let mut rgba = Vec::new();
     for _y in 0..8 {
         for x in 0..8 {
@@ -99,9 +102,9 @@ fn red(c: [u8; 3]) -> bool {
 fn green(c: [u8; 3]) -> bool {
     c[1] > 150 && c[0] < 60
 }
-/// The sky behind the quad: a light grey, neither red nor green.
-fn sky(c: [u8; 3]) -> bool {
-    c.iter().all(|&v| v > 120) && c.iter().max().unwrap() - c.iter().min().unwrap() < 40
+/// The blank background behind the quad.
+fn blank(c: [u8; 3]) -> bool {
+    c.iter().all(|&v| v < 40)
 }
 
 #[test]
@@ -120,14 +123,14 @@ fn a_material_shader_dissolves_tints_and_distorts_a_sprite() {
         &scene(Some(dissolve(ShaderMode::Hooks, hooks)), None),
         &POINTS,
     );
-    assert!(red(cut[0]) && green(cut[1]) && sky(cut[2]), "{cut:?}");
+    assert!(red(cut[0]) && green(cut[1]) && blank(cut[2]), "{cut:?}");
 
     // The parameter set after: the cut moves to the middle.
     let half = at(
         &scene(Some(dissolve(ShaderMode::Hooks, hooks)), Some(0.5)),
         &POINTS,
     );
-    assert!(red(half[0]) && sky(half[1]) && sky(half[2]), "{half:?}");
+    assert!(red(half[0]) && blank(half[1]) && blank(half[2]), "{half:?}");
 
     // A sprite shader reads the texel half the quad to its left: the right
     // half shows red, the left half (reading outside the texture, clamped)

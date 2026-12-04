@@ -3,7 +3,8 @@
 use glam::{Mat4, Vec3};
 use og_render::meshlet::{Cluster, ClusterLevel, MeshClusters};
 use og_render::{
-    Camera, InstanceFx, Material, MeshData, RenderDesc, RenderScene, RenderTarget, Renderer, Vertex,
+    Camera, Exposure, InstanceFx, Material, MeshData, RenderDesc, RenderScene, RenderTarget,
+    Renderer, Vertex,
 };
 
 #[test]
@@ -58,9 +59,11 @@ fn equal_depth_meshlets_choose_the_same_triangle_across_frames() {
     };
     scene.lighting.light.cast_shadows = false;
     // Frames compared byte for byte: nothing that reads the frame before
-    // (TAA, screen-space reflections, GI).
+    // (TAA, screen-space reflections, GI, and the meter: a metered frame
+    // is pre-exposed by the exposure of the one before it).
     scene.look.post.ssr = None;
     scene.look.post.gi = None;
+    scene.frame.camera.exposure = Exposure::Manual { ev: 0.0 };
     let mut renderer = Renderer::new_blocking(&RenderDesc {
         width: 128,
         height: 128,
