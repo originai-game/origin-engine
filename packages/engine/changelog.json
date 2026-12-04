@@ -8,6 +8,106 @@
   },
   "versions": [
     {
+      "version": "0.1.1",
+      "date": "2026-12-04",
+      "kind": "patch",
+      "simulation": "unchanged",
+      "breaking": [
+        {
+          "member": "shape",
+          "change": "cone crown fitting, evergreen whorls, and crossed flower-preserving leaf cards",
+          "fix": "Recook models to keep up with the new procedural plant meshes and evergreen and leaf-card silhouettes; existing plant seeds look different."
+        },
+        {
+          "member": "render",
+          "change": "85th-percentile crown reach, outside-crown scattering probe, bark normal maps, and impostor shading/mip fixes",
+          "fix": "Recook models to pick up the new crown bounds and bark normals; default foliage, bark and impostor shading look different."
+        },
+        {
+          "member": "render",
+          "change": "canopy height threshold, dense-stand leaf litter, and a canopy's floor lit by the sky its crowns pass on",
+          "fix": "Expect default terrain cover shading and under-canopy leaf litter density to look different; nothing to rewrite."
+        },
+        {
+          "member": "render",
+          "change": "meadow swales, energy-conserving grass specular AA, and antialiased LOD2 strip coverage",
+          "fix": "Set CoverBlades fields explicitly to keep the previous density or blade dimensions; the defaults and grass shading changed."
+        },
+        {
+          "member": "cover",
+          "change": "replace CoverBladeKind with textured, variant-atlas, crossed CoverBlades",
+          "fix": "Write one entity per former CoverBladeKind, each with its own og.GroundCover and og.CoverBlades (shape in tipWidth, crossed and texture; place in GroundCover.densityMap, or patchSize and patchThreshold), instead of CoverBlades.types and typeMap."
+        },
+        {
+          "member": "cover",
+          "change": "blades gather into GroundCover's patches",
+          "fix": "Write GroundCover.patchThreshold: 0 for blades everywhere; a threshold above 0 now grows blades in patches."
+        },
+        {
+          "member": "render",
+          "change": "one patch tone for the blades and the ground past them",
+          "fix": "Write colorVariation: 0 for no patch tone; grass's patches now follow clumpSize and are stronger near the camera."
+        },
+        {
+          "member": "cover",
+          "change": "a cover grows by a range of the water's depth",
+          "fix": "Write og.GroundCover's waterDepthMin and waterDepthMax instead of avoidWater (avoidWater: 3 is waterDepthMax: -3)."
+        }
+      ],
+      "added": [
+        {
+          "member": "atmosphere",
+          "summary": "a game declares its own clouds and weathers in numbers"
+        },
+        {
+          "member": "cover",
+          "summary": "a cover grows by ranges of the canopy over a place and the ground's moisture"
+        },
+        {
+          "member": "cover",
+          "summary": "a cover the field or a placement leaves out is reported"
+        },
+        {
+          "member": "cover",
+          "summary": "a terrain says how damp its ground is"
+        }
+      ],
+      "fixed": [
+        {
+          "member": "release",
+          "summary": "pack and check on Windows with tsrs"
+        },
+        {
+          "member": "create",
+          "summary": "resolve project-output through knowledge.ts in packed installs"
+        },
+        {
+          "member": "looks",
+          "summary": "drop the look from project.ts for the default preview slot"
+        },
+        {
+          "member": "render",
+          "summary": "blades draw at the depth their prepass laid"
+        },
+        {
+          "member": "render",
+          "summary": "a frame that steps several ticks presses the cover where its pushers stood at each"
+        },
+        {
+          "member": "render",
+          "summary": "a scattered mesh's levels of detail switch by the vegetation budget's pixels"
+        },
+        {
+          "member": "render",
+          "summary": "keep depth writes on NVIDIA's Linux Vulkan driver"
+        },
+        {
+          "member": "cook",
+          "summary": "download pinned files without the system curl"
+        }
+      ]
+    },
+    {
       "version": "0.1.0",
       "date": "2026-12-03",
       "kind": "minor",
