@@ -132,6 +132,7 @@ pub fn snow_track(g: &mut GfxScene) -> Result<(), String> {
 fn snow_track_update(scene: &mut RenderScene, frame: u32) {
     scene.frame.tick = u64::from(frame) + 1;
     scene.atmosphere.grass_pushers = vec![og_render::GrassPusher {
+        entity: 1,
         position: snow_track_foot(frame),
         radius: 0.32,
         height: 1.8,

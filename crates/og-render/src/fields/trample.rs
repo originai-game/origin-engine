@@ -18,7 +18,7 @@
 use crate::fields::catch_up::catch_up;
 use crate::fields::window;
 use crate::gpu::copy::GpuCopy;
-use glam::{DVec2, IVec2, Vec3};
+use glam::{DVec2, DVec3, IVec2, Vec3};
 
 /// Cells a side, and a cell (m): 64 m across.
 pub const N: u32 = 256;
@@ -33,6 +33,10 @@ pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 /// standing at `position` (its bottom), in the scene's space.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GrassPusher {
+    /// What presses (og.CoverPusher's entity): a frame that steps several
+    /// ticks presses each where this one stood at it, between where the
+    /// last step left it and `position`.
+    pub entity: u64,
     pub position: Vec3,
     /// Its reach on the ground (m).
     pub radius: f32,
@@ -82,6 +86,7 @@ struct Gpu {
 pub(crate) struct TrampleSave {
     copy: Option<GpuCopy>,
     last: Option<(u64, IVec2)>,
+    stood: Vec<(u64, DVec3)>,
 }
 
 impl TrampleSave {
@@ -97,6 +102,8 @@ pub(crate) struct Trample {
     _texture: wgpu::Texture,
     pub(crate) view: wgpu::TextureView,
     last: Option<(u64, IVec2)>,
+    /// Where each pusher pressed at the last step (its entity, absolute).
+    stood: Vec<(u64, DVec3)>,
     steps: u32,
     /// This frame's map for the fields: its min corner from the scene's
     /// origin (x, z), cell, cells a side (0: nothing pressed).
@@ -121,6 +128,7 @@ impl Trample {
                 )
             }),
             last: self.last,
+            stood: self.stood.clone(),
         }
     }
 
@@ -140,6 +148,11 @@ impl Trample {
             (Some(_), None) => false,
         };
         self.last = if back { saved.last } else { None };
+        self.stood = if back {
+            saved.stood.clone()
+        } else {
+            Vec::new()
+        };
         back
     }
 
@@ -216,6 +229,7 @@ impl Trample {
             _texture: texture,
             view,
             last: None,
+            stood: Vec::new(),
             steps: 0,
             grid: [0.0; 4],
         }
@@ -340,6 +354,7 @@ impl Trample {
         if self.layout.is_none() || !wanted || !(vegetation || cover) {
             self.grid = [0.0; 4];
             self.last = None;
+            self.stood.clear();
             return;
         }
         self.step(device, queue, scene);
@@ -371,8 +386,23 @@ impl Trample {
             return;
         }
         let previous = last.map_or(cell, |l| l.1);
-        let pushers = pushers_gpu(scene, eye);
+        let pushers = nearest(scene, eye);
         let dt = 1.0 / scene.frame.tick_rate.max(1e-3);
+        // Where each stood at the last step, when it came here by a path:
+        // one new to the map, or gone further than anything runs, pressed
+        // nothing on the way.
+        let reach = FASTEST * f64::from(dt) * count as f64;
+        let from: Vec<DVec3> = pushers
+            .iter()
+            .map(|(p, at)| {
+                self.stood
+                    .iter()
+                    .find(|s| !restart && s.0 == p.entity)
+                    .map(|s| s.1)
+                    .filter(|was| was.distance(*at) <= reach)
+                    .unwrap_or(*at)
+            })
+            .collect();
         let mut bytes = vec![0u8; (SLOT * count) as usize];
         for k in 0..count {
             let d = if k == 0 { cell - previous } else { IVec2::ZERO };
@@ -384,8 +414,8 @@ impl Trample {
                     f32::from(u8::from(restart && k == 0)),
                     dt,
                 ],
-                count: [pushers.1 as f32, origin.y as f32, 0.0, 0.0],
-                pushers: pushers.0,
+                count: [pushers.len() as f32, origin.y as f32, 0.0, 0.0],
+                pushers: rows(&pushers, &from, (k + 1) as f64 / count as f64),
             };
             let at = (SLOT * k) as usize;
             bytes[at..at + std::mem::size_of::<TrampleGpu>()]
@@ -394,6 +424,7 @@ impl Trample {
         crate::traffic::write_buffer(queue, &uniform, 0, &bytes);
         self.steps = count as u32;
         self.last = Some((first + count - 1, cell));
+        self.stood = pushers.iter().map(|(p, at)| (p.entity, *at)).collect();
     }
 
     /// Records this frame's steps, before the grass generates.
@@ -416,25 +447,41 @@ impl Trample {
     }
 }
 
+/// The fastest a pusher comes by a path (m/s): one further from where the
+/// last step left it than this was put there, and pressed nothing between.
+const FASTEST: f64 = 100.0;
+
 /// The scene's pushers nearest the eye (world `eye`), at most
-/// [`MAX_PUSHERS`], as trample.wgsl's rows (absolute), and how many.
-fn pushers_gpu(
-    scene: &crate::RenderScene,
-    eye: glam::DVec3,
-) -> ([[f32; 4]; 2 * MAX_PUSHERS], usize) {
+/// [`MAX_PUSHERS`], each with where it stands (absolute).
+fn nearest(scene: &crate::RenderScene, eye: DVec3) -> Vec<(&GrassPusher, DVec3)> {
     let origin = scene.frame.origin.as_dvec3();
-    let mut near: Vec<&GrassPusher> = scene
+    let mut near: Vec<(&GrassPusher, DVec3)> = scene
         .atmosphere
         .grass_pushers
         .iter()
         .filter(|p| p.radius > 0.0 && p.strength > 0.0 && p.position.is_finite())
+        .map(|p| (p, p.position.as_dvec3() + origin))
         .collect();
-    let d = |p: &GrassPusher| (p.position.as_dvec3() + origin - eye).length_squared();
-    near.sort_by(|a, b| d(a).total_cmp(&d(b)));
+    near.sort_by(|a, b| {
+        a.1.distance_squared(eye)
+            .total_cmp(&b.1.distance_squared(eye))
+    });
+    near.truncate(MAX_PUSHERS);
+    near
+}
+
+/// `pushers` as trample.wgsl's rows, each `share` of the way from where
+/// the last step left it (`from`) to where it stands: a frame's steps
+/// press where the pushers stood at each tick, as frames drawn at every
+/// tick would have.
+fn rows(
+    pushers: &[(&GrassPusher, DVec3)],
+    from: &[DVec3],
+    share: f64,
+) -> [[f32; 4]; 2 * MAX_PUSHERS] {
     let mut rows = [[0.0; 4]; 2 * MAX_PUSHERS];
-    let n = near.len().min(MAX_PUSHERS);
-    for (i, p) in near.iter().take(n).enumerate() {
-        let at = p.position.as_dvec3() + origin;
+    for (i, ((p, to), from)) in pushers.iter().zip(from).enumerate() {
+        let at = from.lerp(*to, share);
         rows[2 * i] = [
             at.x as f32,
             at.z as f32,
@@ -443,5 +490,5 @@ fn pushers_gpu(
         ];
         rows[2 * i + 1] = [at.y as f32, at.y as f32 + p.height.max(0.0), 0.0, 0.0];
     }
-    (rows, n)
+    rows
 }

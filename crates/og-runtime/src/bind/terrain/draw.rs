@@ -353,6 +353,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             .atmosphere
             .grass_pushers
             .push(og_render::GrassPusher {
+                entity: e,
                 position: m.transform_point3(glam::Vec3::ZERO),
                 radius: v.radius,
                 height: v.height,
