@@ -1,8 +1,10 @@
-//! Weather: rain, snow, surface weather, lightning, dust, and the kinds of
-//! og.Weather at their defaults (overcast, drizzle, blizzard, sandstorm).
+//! Weather: rain, snow, surface weather, lightning, dust, the kinds of
+//! og.Weather at their defaults (overcast, drizzle, blizzard, sandstorm) and
+//! weathers a scene declares in numbers (hail, ash).
 
 use crate::registry::{SceneDef, Tier, Variant};
 
+mod declared;
 mod dust;
 mod ground;
 mod kinds;
@@ -22,4 +24,6 @@ pub const SCENES: &[SceneDef] = &[
     SceneDef::new("weather-drizzle", kinds::drizzle),
     SceneDef::new("weather-blizzard", kinds::blizzard),
     SceneDef::new("weather-sandstorm", dust::sandstorm),
+    SceneDef::new("weather-hail", declared::hail),
+    SceneDef::new("weather-ash", declared::ash),
 ];

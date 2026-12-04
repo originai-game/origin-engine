@@ -11,11 +11,18 @@ use og_render::{PhysicalAtmosphere, RenderScene, SurfaceWeather, WeatherKind};
 /// The colonnade at `hours` under `kind`, what lies on it `lying`, the
 /// camera low along the road with the deck in view.
 fn colonnade_under(kind: WeatherKind, hours: f32, lying: SurfaceWeather) -> RenderScene {
+    let mut scene = colonnade(hours, lying);
+    add_weather(&mut scene, kind, 1.0, Vec3::ZERO, 18.0);
+    scene
+}
+
+/// The colonnade at `hours`, what lies on it `lying`, the camera low along
+/// the road with the sky in view: no weather yet.
+pub(super) fn colonnade(hours: f32, lying: SurfaceWeather) -> RenderScene {
     let mut scene = physical_sky_scene(hours, PhysicalAtmosphere::EARTH, false);
     scene.atmosphere.surface_weather = Some(lying);
     scene.frame.camera.position = Vec3::new(1.5, 1.6, 4.0);
     scene.frame.camera.target = Vec3::new(-1.0, 5.0, -30.0);
-    add_weather(&mut scene, kind, 1.0, Vec3::ZERO, 18.0);
     scene
 }
 
