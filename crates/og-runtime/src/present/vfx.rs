@@ -171,11 +171,11 @@ fn collect_playing<'a>(
             .max(0.0);
         let ran = v.uint(&ran_s).unwrap_or(UNSET);
         let elapsed_now = if ran != UNSET && ran >= start {
-            let stored = v.num(&elapsed_s).map_or(0.0, |x| x as f32).max(0.0);
+            let stored = v.num(&elapsed_s).unwrap_or(0.0).max(0.0);
             let extra = tick.saturating_sub(ran + 1);
-            (f64::from(stored) + (extra as f64 * f64::from(time_scale)) / f64::from(rate)) as f32
+            stored + (extra as f64 * f64::from(time_scale)) / f64::from(rate)
         } else {
-            (((tick - start) as f64 * f64::from(time_scale)) / f64::from(rate)) as f32
+            ((tick - start) as f64 * f64::from(time_scale)) / f64::from(rate)
         };
         let seed = v.uint(&seed_s).map_or(0, |x| x as u32);
         let scale = v.num(&scale_s).map_or(1.0, |x| x as f32).max(0.0);

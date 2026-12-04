@@ -556,14 +556,14 @@ fn patch_vfx_state(
     vfx_s: &VfxSlots,
     mut out: Vec<u8>,
     tick: u64,
-    elapsed: f32,
+    elapsed: f64,
 ) -> og_core::Result<Vec<u8>> {
     if let (Some(ran_at), Some(el_at)) = (vfx_s.ran.offset(), vfx_s.elapsed.offset())
         && ran_at + 4 <= out.len()
-        && el_at + 4 <= out.len()
+        && el_at + 8 <= out.len()
     {
         out[ran_at..ran_at + 4].copy_from_slice(&(tick as u32).to_le_bytes());
-        out[el_at..el_at + 4].copy_from_slice(&elapsed.to_le_bytes());
+        out[el_at..el_at + 8].copy_from_slice(&elapsed.to_le_bytes());
         return Ok(out);
     }
     let mut v = vfx_l.decode(&out);
@@ -690,7 +690,7 @@ fn system(
         let time_scale = ctx.group_dt(groups.as_ref(), e, 1.0).max(0.0);
         if time_scale <= 0.0 {
             if !first_run {
-                let prev_elapsed = row.num(&vfx_s.elapsed).map_or(0.0, |x| x as f32).max(0.0);
+                let prev_elapsed = row.num(&vfx_s.elapsed).unwrap_or(0.0).max(0.0);
                 let out = patch_vfx_state(vfx_l, vfx_s, bytes, tick, prev_elapsed)?;
                 ctx.set_bytes(e, *vfx_id, &out)?;
             }
@@ -699,16 +699,14 @@ fn system(
         let prev_elapsed = if first_run {
             0.0
         } else {
-            row.num(&vfx_s.elapsed).map_or(0.0, |x| x as f32).max(0.0)
+            row.num(&vfx_s.elapsed).unwrap_or(0.0).max(0.0)
         };
         let steps = if first_run {
             (tick - start + 1).min(fx.length_ticks(rate) + 1)
         } else {
             (tick - ran).min(fx.length_ticks(rate) + 1)
         };
-        let next_elapsed = (f64::from(prev_elapsed)
-            + (steps as f64 * f64::from(time_scale)) / f64::from(rate))
-            as f32;
+        let next_elapsed = prev_elapsed + (steps as f64 * f64::from(time_scale)) / f64::from(rate);
         let seed = row.uint(&vfx_s.seed).map_or(0, |x| x as u32);
         let scale = row.num(&vfx_s.scale).map_or(1.0, |x| x as f32);
         let tint = Vec3::new(

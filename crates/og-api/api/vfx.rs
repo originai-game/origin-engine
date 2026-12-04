@@ -56,7 +56,7 @@ pub struct Vfx {
     /// Written by og.vfx: scaled seconds elapsed since startTick (advances with the entity's og.TimeGroup).
     #[og::unit(s)]
     #[og::readonly]
-    pub elapsed: f32,
+    pub elapsed: f64,
 }
 
 /// A composed effect reached one of its `event` lines (an `impact` line included, named `impact`): the frame a fireball lands, a slash connects, a spell resolves. Read in the tick after, like every event; a replay sends the same.

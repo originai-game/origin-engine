@@ -235,12 +235,12 @@ impl Vfx {
 
     /// Whether a non-looping instance is over after advancing to `next_elapsed`
     /// scaled seconds at tick rate `rate`.
-    pub fn ended_at(&self, next_elapsed: f32, rate: f32) -> bool {
+    pub fn ended_at(&self, next_elapsed: f64, rate: f32) -> bool {
         if self.looping {
             return false;
         }
         let len = self.length_ticks(rate);
-        let hi = (f64::from(next_elapsed) * f64::from(rate) - 1e-3).floor() as i64;
+        let hi = (next_elapsed * f64::from(rate) - 1e-3).floor() as i64;
         hi >= 0 && (hi as u64) >= len
     }
 
@@ -271,13 +271,13 @@ impl Vfx {
         &self,
         seed: u32,
         values: &[f32; MAX_PARAMS],
-        prev_elapsed: f32,
-        next_elapsed: f32,
+        prev_elapsed: f64,
+        next_elapsed: f64,
         rate: f32,
         clips: &[f32],
     ) -> Vec<VfxCue<'_>> {
-        let lo = (f64::from(prev_elapsed) * f64::from(rate) - 1e-3).floor() as i64 + 1;
-        let hi = (f64::from(next_elapsed) * f64::from(rate) - 1e-3).floor() as i64;
+        let lo = (prev_elapsed * f64::from(rate) - 1e-3).floor() as i64 + 1;
+        let hi = (next_elapsed * f64::from(rate) - 1e-3).floor() as i64;
         let lo = lo.max(0);
         if hi < lo {
             return Vec::new();
@@ -352,7 +352,7 @@ impl Vfx {
         if tick < start {
             return Vec::new();
         }
-        let elapsed = (tick - start) as f32 / rate;
+        let elapsed = (tick - start) as f64 / f64::from(rate);
         self.draws_at(at, elapsed, start, rate).2
     }
 
@@ -361,7 +361,7 @@ impl Vfx {
     pub fn draws_at(
         &self,
         at: &VfxInstance,
-        elapsed: f32,
+        elapsed: f64,
         start: u64,
         rate: f32,
     ) -> (u64, f32, Vec<VfxDraw>) {
@@ -372,14 +372,14 @@ impl Vfx {
         let cycle_len = len as f64 / f64::from(rate);
         let eps = 1e-4 / f64::from(rate);
         let (cycle_num, t) = if self.looping {
-            let n = ((f64::from(elapsed) + eps) / cycle_len).floor().max(0.0) as u64;
-            let rem = (f64::from(elapsed) - n as f64 * cycle_len).max(0.0) as f32;
+            let n = ((elapsed + eps) / cycle_len).floor().max(0.0) as u64;
+            let rem = (elapsed - n as f64 * cycle_len).max(0.0) as f32;
             (n, rem)
         } else {
-            if f64::from(elapsed) > cycle_len + eps {
+            if elapsed > cycle_len + eps {
                 return (0, 0.0, Vec::new());
             }
-            (0, elapsed)
+            (0, elapsed as f32)
         };
         let cycle = start + cycle_num * len;
         let (seed, scale, tint, hue, m) = (at.seed, at.scale, at.tint, at.hue, at.transform);
