@@ -1,14 +1,17 @@
 //! The island's woods from the ground and over them (its oaks and pines
 //! grown over its woodland layer, `crate::review::terrain::meadow`, a
 //! default og.Grass on its grass): `vegetation-woods` at a stand's edge,
-//! with `@under` inside the stand and `@canopy` over it.
+//! with `@under` inside the stand, `@canopy` over it and `@shore` by the
+//! lake, where each cover grows by its site.
 
 use crate::registry::GfxScene;
 use crate::review::terrain::island::camera_at;
 use crate::review::terrain::meadow::{MEADOW_EYE, View, island_view};
-use crate::stage::island::{WOODLAND, island_height};
+use crate::stage::island::{LAKE, LAKE_LEVEL, WOODLAND, grass_scatter, grass_tuft, island_height};
 use glam::{Mat4, Vec2, Vec3};
-use og_render::{Grass, GrassDraw, RenderScene, ScatterClearing};
+use og_render::{
+    Grass, GrassDraw, Material, RenderScene, ScatterClearing, ScatterDraw, TerrainScatter,
+};
 
 /// The woodland layer's weight on the island at world `p` (xz).
 fn woodland(scene: &RenderScene, p: Vec2) -> f32 {
@@ -103,5 +106,99 @@ pub fn canopy(g: &mut GfxScene) -> Result<(), String> {
     let (heart, edge) = stand(&g.scene)?;
     let out = (edge - heart).normalize();
     g.scene.frame.camera = camera_at(over(edge + out * 30.0, 40.0), over(heart, 0.0));
+    Ok(())
+}
+
+/// Where the lake's bank rises out of the water towards the meadow, and
+/// the way inland from there (xz).
+fn bank() -> (Vec2, Vec2) {
+    let inland = (MEADOW_EYE - LAKE).normalize();
+    let shore = (0..400)
+        .map(|m| LAKE + inland * m as f32)
+        .find(|p| island_height(p.x, p.y) > LAKE_LEVEL)
+        .unwrap_or(LAKE);
+    (shore, inland)
+}
+
+/// `vegetation-woods@shore`: the lake's bank, the meadow above it and the
+/// woods' edge beyond, each cover grown by its site (og-cover's `chance`).
+/// The sward grows on the meadow and on the woods' floor alike but under
+/// little canopy: it thins and shortens under the woods' edge and is gone
+/// under their crowns, where ferns that want the shade take the floor.
+/// Reeds grow from the bank's foot to half a metre of water and nowhere
+/// else, and the woods keep 0.3 m above the lake. From 9 m over the bank
+/// along the shore: the reeds a band on the waterline, the beach bare,
+/// the ferns coming in under the first trees with no bare ring round the
+/// woods, no tree standing in the lake.
+pub fn shore(g: &mut GfxScene) -> Result<(), String> {
+    let scene = &mut g.scene;
+    let (shore, inland) = bank();
+    let along = Vec2::new(-inland.y, inland.x);
+    // The woods keep 0.3 m above the lake.
+    for d in &mut scene.world.scatters {
+        d.scatter.water_depth[1] = -0.3;
+    }
+    let floor = 1 | 1 << WOODLAND;
+    scene.world.grass.clear();
+    scene.world.grass.push(GrassDraw {
+        terrain: 0,
+        grass: Grass {
+            layers: floor,
+            shade: [0.0, 0.3],
+            shade_fade: 0.4,
+            ..Default::default()
+        },
+    });
+    scene.world.grass.push(GrassDraw {
+        terrain: 0,
+        grass: Grass {
+            layers: 0,
+            density: 110.0,
+            height: 1.5,
+            height_variation: 0.35,
+            width: 0.028,
+            tip_width: 0.4,
+            crossed: true,
+            curve: 0.15,
+            lean: 0.12,
+            clump_size: 0.7,
+            tufts: 0.3,
+            base_color: Vec3::new(0.05, 0.09, 0.03),
+            tip_color: Vec3::new(0.33, 0.42, 0.17),
+            water_depth: [-0.3, 0.5],
+            seed: 7,
+            ..Default::default()
+        },
+    });
+    // Ferns: the island's tufts, broad and dark, under the canopy only.
+    let tuft = scene.add_mesh(grass_tuft());
+    let leaf = scene.add_material(Material {
+        base_color: [0.09, 0.2, 0.07, 1.0],
+        roughness: 0.8,
+        ..Default::default()
+    });
+    scene.world.scatters.push(ScatterDraw {
+        id: 0,
+        terrain: 0,
+        mesh: tuft,
+        material: leaf,
+        lod_materials: [None; 2],
+        instances: None,
+        impostor: None,
+        with: None,
+        lods: [None; 2],
+        scatter: TerrainScatter {
+            layers: floor,
+            density: 1.6,
+            scale: [1.6, 2.6],
+            shade: [0.45, 1.0],
+            shade_fade: 0.25,
+            seed: 5,
+            ..grass_scatter()
+        },
+    });
+    let eye = shore + inland * 8.0 - along * 10.0;
+    let look = shore + inland * 26.0 + along * 60.0;
+    scene.frame.camera = camera_at(over(eye, 9.0), over(look, 1.0));
     Ok(())
 }

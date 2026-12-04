@@ -25,6 +25,7 @@ pub const NATIVE: &[SceneDef] = &[
     SceneDef::new("vegetation-woods", woods::woods).variants(&[
         Variant::look("under", woods::under),
         Variant::look("canopy", woods::canopy),
+        Variant::look("shore", woods::shore),
     ]),
     SceneDef::new("vegetation-scatter", scatter::scatter)
         .variants(&[
