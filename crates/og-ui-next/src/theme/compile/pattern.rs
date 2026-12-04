@@ -12,7 +12,7 @@ pub(super) fn pattern(look: &Look, set: &mut impl FnMut(&str, String)) {
             );
             set(
                 "Screen.glow",
-                "bg-radial from-accent/26 via-accent/8 to-transparent to-85%".into(),
+                "bg-radial from-accent/26 via-accent/8 to-transparent to-85% animate-[breathe_9000ms]".into(),
             );
             set("Screen.texture", "surface-grain".into());
         }
@@ -23,7 +23,7 @@ pub(super) fn pattern(look: &Look, set: &mut impl FnMut(&str, String)) {
             );
             set(
                 "Screen.glow",
-                "bg-radial from-accent/24 via-gold/10 to-transparent to-85%".into(),
+                "bg-radial from-accent/24 via-gold/10 to-transparent to-85% animate-[breathe_9000ms]".into(),
             );
             set("Screen.texture", "surface-halftone".into());
         }
@@ -34,7 +34,7 @@ pub(super) fn pattern(look: &Look, set: &mut impl FnMut(&str, String)) {
             );
             set(
                 "Screen.glow",
-                "bg-radial from-gold/26 via-accent/10 to-transparent to-85%".into(),
+                "bg-radial from-gold/26 via-accent/10 to-transparent to-85% animate-[breathe_9000ms]".into(),
             );
             set("Screen.texture", "surface-halftone".into());
         }
@@ -45,7 +45,8 @@ pub(super) fn pattern(look: &Look, set: &mut impl FnMut(&str, String)) {
             );
             set(
                 "Screen.glow",
-                "bg-radial from-gold/22 via-gold/6 to-transparent to-80%".into(),
+                "bg-radial from-gold/22 via-gold/6 to-transparent to-80% animate-[breathe_9000ms]"
+                    .into(),
             );
             set("Screen.texture", "surface-grain".into());
         }
@@ -56,7 +57,7 @@ pub(super) fn pattern(look: &Look, set: &mut impl FnMut(&str, String)) {
             );
             set(
                 "Screen.glow",
-                "bg-radial from-accent/28 via-info/10 to-transparent to-85%".into(),
+                "bg-radial from-accent/28 via-info/10 to-transparent to-85% animate-[breathe_9000ms]".into(),
             );
             set("Screen.texture", "surface-scanlines".into());
         }
@@ -66,6 +67,9 @@ pub(super) fn pattern(look: &Look, set: &mut impl FnMut(&str, String)) {
             set("Screen.backdrop", "bg-stage-surface".into());
             set("Screen.glow", "hidden".into());
             set("Screen.texture", "surface-scanlines".into());
+            // No smooth motes or swells on a stepped stage either.
+            set("Screen.ambience", "emitter-none".into());
+            set("Screen.art", String::new());
             set("Screen.mood.neutral", "bg-transparent".into());
             set("Screen.mood.victory", "bg-gold/10".into());
             set("Screen.mood.defeat", "bg-danger/14".into());
@@ -78,7 +82,7 @@ pub(super) fn pattern(look: &Look, set: &mut impl FnMut(&str, String)) {
             );
             set(
                 "Screen.glow",
-                "bg-radial from-gold/22 via-accent/8 to-transparent to-80%".into(),
+                "bg-radial from-gold/22 via-accent/8 to-transparent to-80% animate-[breathe_9000ms]".into(),
             );
             set("Screen.texture", "surface-scanlines".into());
         }

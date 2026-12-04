@@ -41,8 +41,8 @@ export interface MainMenuScreenProps {
   newsIndex?: number | undefined;
   /** Optional top-right player identity strip (avatar, level, currencies). */
   player?: MainMenuPlayer | undefined;
-  /** The key art's texture behind the menu (og.load.texture; 0: the pack's designed backdrop, Screen.backdrop). */
-  keyArt: Texture | 0;
+  /** What the menu stands on: the key art's texture (og.load.texture), 0 for the pack's designed backdrop (Screen.backdrop), or "scene" for the running scene. */
+  keyArt: Texture | 0 | "scene";
   /** The game's logo texture (og.load.texture; 0: the name set as a wordmark). */
   logo: Texture | 0;
   /** The game's name, set as a wordmark where there is no logo (empty: the logo slot's placeholder). */

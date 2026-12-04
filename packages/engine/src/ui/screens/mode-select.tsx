@@ -14,8 +14,8 @@ export interface ModeSelectScreenProps {
   modes: ReadonlyArray<{ id: string; line: string; locked: boolean; name: string; reason: string; tag: string; texture: Texture | 0; icon?: string }>;
   /** The stable collection key selected now. */
   selected: string;
-  /** The key art's texture under the screen's veil (og.load.texture; 0: the style's dark ground). */
-  keyArt: Texture | 0;
+  /** What the screen stands on, under its veil: the key art's texture (og.load.texture), "scene" for the running scene under the pack's grade, or 0 for whatever is under the screen, veiled. */
+  keyArt: Texture | 0 | "scene";
   /** Content the caller supplies (was the detail snippet). */
   detail?: (() => JSX.Element) | undefined;
   /** The back event, with the row's key where it comes from a row. */

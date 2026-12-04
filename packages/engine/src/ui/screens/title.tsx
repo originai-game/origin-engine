@@ -13,8 +13,8 @@ export interface TitleScreenProps {
   version: string;
   /** The legal line at the foot (copyright, trademarks). */
   legal: string;
-  /** The key art's texture under the title (og.load.texture; 0: the style's dark ground). */
-  keyArt: Texture | 0;
+  /** What the title stands on: the key art's texture (og.load.texture), 0 for the pack's designed ground, or "scene" for the running scene. */
+  keyArt: Texture | 0 | "scene";
   /** The game's logo texture (og.load.texture; 0: the name set as a wordmark). */
   logo: Texture | 0;
   /** The game's name, set as a wordmark where there is no logo (empty: the logo slot's placeholder). */

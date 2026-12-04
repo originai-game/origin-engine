@@ -15,8 +15,8 @@ export interface ScreenStageProps {
   showAside?: boolean | undefined;
   /** Override whether the in-flow `footer` bar shows at the active breakpoint. */
   showFooter?: boolean | undefined;
-  /** Key art texture drawn behind the stage (`0` draws the pack's `Screen.backdrop` when `keyArt` is passed). */
-  keyArt?: Texture | 0 | undefined;
+  /** What the stage stands on: a key art texture, `0` for the pack's designed ground (`Screen.backdrop`), or `"scene"` for the running scene under the pack's grade (`Screen.scene`). Left out, nothing is drawn behind the stage. */
+  keyArt?: Texture | 0 | "scene" | undefined;
   /** Veil treatment drawn over key art or the paused game (`"none"`, `"full"`, `"side"`, `"foot"`). */
   veil?: "none" | "full" | "side" | "foot" | undefined;
   /** Draw a frosted glass backdrop wash (`bg-glass backdrop-blur-regular`) behind the stage. */

@@ -14,8 +14,8 @@ export interface CreditsScreenProps {
   sections: ReadonlyArray<{ id: string; names: ReadonlyArray<{ id: string; name: string; role: string }>; title: string }>;
   /** How far the roll has run, CSS px. */
   offset: number;
-  /** The key art's texture under the roll's veil (og.load.texture; 0: the style's dark ground). */
-  keyArt: Texture | 0;
+  /** What the roll stands on, under its veil: the key art's texture (og.load.texture), 0 for the pack's designed ground, or "scene" for the running scene. */
+  keyArt: Texture | 0 | "scene";
   /** The game's logo texture at the head of the roll (og.load.texture; 0: the name set as a wordmark). */
   logo: Texture | 0;
   /** The game's name, set as the pack's wordmark at the head of the roll where there is no logo. */

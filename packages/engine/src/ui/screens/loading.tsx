@@ -10,8 +10,8 @@ import "./loading.en.strings.ts";
 export interface LoadingScreenProps {
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
-  /** The key art's texture (og.load.texture; 0: the style's placeholder). */
-  keyArt: Texture | 0;
+  /** What it stands on: the key art's texture (og.load.texture), 0 for the pack's designed ground, or "scene" for the running scene (a level streaming in behind it). */
+  keyArt: Texture | 0 | "scene";
   /** Where the player is going. */
   place: string;
   /** A tip or a line of lore. */
@@ -111,6 +111,7 @@ export function LoadingScreen(props: LoadingScreenProps) {
             variant="primary"
             size="lg"
             class="gap-x-sm min-w-4xl animate-pop"
+            sound="unlock"
             onPress={(e) => props.onContinue?.(e)}
             onAction={{ confirm: (e) => props.onContinue?.(e) }}
             autofocus

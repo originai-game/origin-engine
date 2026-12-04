@@ -1,10 +1,10 @@
 import type { Texture } from "@origingame/engine";
-import { Show, View, packClass } from "@origingame/engine/ui";
+import { Particles, Show, View, packClass } from "@origingame/engine/ui";
 import { Art } from "./art";
 
 export interface BackdropProps {
-  /** The key art (og.load.texture, or the project's art slot); 0: the pack's own ground (Screen.backdrop), lit and vignetted. */
-  art: Texture | 0;
+  /** What it stands on. A texture: the key art (og.load.texture, or the project's art slot). 0: the pack's own ground (Screen.backdrop), lit, breathing and with the pack's ambience drifting over it. "scene": the running scene itself, graded for the words in front (Screen.scene), as a console game's menu stands over its world. */
+  art: Texture | 0 | "scene";
   /** The shade over it, for the words in front: `side` down the leading third (a main menu), `foot` along the foot (loading), `full` over all of it (pause, game over), `none`. */
   veil?: "none" | "side" | "foot" | "full" | undefined;
   /** It stands over the running game, not a picture of its own: with no art, only the veil is drawn and the game shows through it. */
@@ -14,23 +14,29 @@ export interface BackdropProps {
 }
 
 /**
- * What a full-screen built-in stands on: the key art cropped to the screen,
- * or, without art, the pack's designed ground (Screen.backdrop with its
- * glow and vignette), never a flat colour; then the veil its words need.
- * Over the running game (a pause menu) it draws the veil alone.
+ * What a full-screen built-in stands on: the running scene under the
+ * pack's grade, the key art cropped to the screen and slowly moving, or,
+ * with neither, the pack's designed ground (Screen.backdrop with its glow,
+ * its ambience and its vignette), never a flat colour or a still one; then
+ * the veil its words need. Over the running game (a pause menu) it draws
+ * the veil alone.
  */
 export function Backdrop(props: BackdropProps) {
   const veil = () => props.veil ?? "none";
+  const scene = () => props.art === "scene";
   return (
     <View class={`@container/backdrop absolute inset-0 pointer-events-none overflow-hidden ${props.class ?? ""}`}>
-      <Show when={props.art !== 0} fallback={
-        <Show when={!props.over}>
-          <View class={`absolute inset-0 ${packClass("Screen", "backdrop")}`} />
-          <View class={`absolute inset-0 ${packClass("Screen", "texture")}`} />
-          <View class={`absolute inset-0 ${packClass("Screen", "glow")}`} />
-        </Show>
-      }>
-        <Art class="absolute inset-0 size-full object-cover" kind="keyArt" src={props.art} />
+      <Show when={props.art === 0 && !props.over}>
+        <View class={`absolute inset-0 ${packClass("Screen", "backdrop")}`} />
+        <View class={`absolute inset-0 ${packClass("Screen", "texture")}`} />
+        <View class={`absolute inset-0 ${packClass("Screen", "glow")}`} />
+        <Particles class={`absolute inset-0 ${packClass("Screen", "ambience")}`} seed={7} />
+      </Show>
+      <Show when={scene()}>
+        <View class={`absolute inset-0 ${packClass("Screen", "scene")}`} />
+      </Show>
+      <Show when={props.art !== 0 && !scene()}>
+        <Art class={`absolute inset-0 size-full object-cover ${packClass("Screen", "art")}`} kind="keyArt" src={props.art as Texture} />
       </Show>
       <Show when={!props.over || props.art !== 0}>
         <View class={`absolute inset-0 ${packClass("Screen", "vignette")}`} />
@@ -51,4 +57,5 @@ export function Backdrop(props: BackdropProps) {
 export const fixtures: Record<string, Partial<BackdropProps>> = {
   default: { art: 0, veil: "none" },
   side: { art: 0, veil: "side" },
+  scene: { art: "scene", veil: "side" },
 };

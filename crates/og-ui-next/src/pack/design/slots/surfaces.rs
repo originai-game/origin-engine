@@ -309,7 +309,22 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Screen.glow",
         "a soft light over the backdrop (Screen.backdrop), so the empty ground reads as lit: a radial wash, warm in the default pack, in a pack's accent",
-        "bg-radial from-warn/30 via-warn/10 to-transparent to-90%",
+        "bg-radial from-warn/30 via-warn/10 to-transparent to-90% animate-[breathe_9000ms]",
+    ),
+    (
+        "Screen.ambience",
+        "what drifts over the backdrop (Screen.backdrop) so the empty ground is never still: the pack's ambience emitter in an ink of its palette (motes of light in the default pack; a pack may give embers, dust, snow or pixels, or `emitter-none`)",
+        "text-gold-hi/70 emitter-ambience",
+    ),
+    (
+        "Screen.art",
+        "the key art's own slow movement behind a full-screen built-in, so a picture is not a still: a long swell in the default pack",
+        "animate-[breathe_28000ms]",
+    ),
+    (
+        "Screen.scene",
+        "the grade over the running scene where a full-screen built-in stands on it in place of key art (a menu over its world): enough shade for the words to hold, the scene still read",
+        "bg-linear-to-b from-stage/35 via-stage/10 to-stage/45",
     ),
     (
         "Screen.texture",

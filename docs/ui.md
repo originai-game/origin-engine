@@ -140,7 +140,10 @@ Spatial topology is kept out of component TSX and skins:
   `og.ui.frameLayout` read the resolved layout.
 - **Primitives.** `useViewport()`, `useLayout()`, `useHudSlot(name)` and
   `useDockedHudSlot()` expose reactive layout state. `<ScreenStage>` arranges
-  full-screen UI with header, aside and footer slots. `<HudStage>` and
+  full-screen UI with header, aside and footer slots. Its `keyArt` is a
+  texture (`Screen.art` moves it), `"scene"` (the running world shows through
+  under `Screen.scene`) or nothing: the pack's own backdrop, which breathes
+  (`Screen.glow`) and drifts (`Screen.ambience`). `<HudStage>` and
   `<HudDock slot>` dock HUD widgets into nine zones plus `floating` and clear
   touch controls; `HudDock.onClose` reports dismissal and the game owns
   visibility. `<HudPlate>` is an in-play readout's ground, lighter than a

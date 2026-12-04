@@ -235,6 +235,7 @@ export function PauseScreen(props: PauseScreenProps) {
       stageClass="@container/pause-stage"
       screen="pause"
       veil="full"
+      sound="open"
       class={props.class}
       measure={centered() ? "xl" : undefined}
       onAction={{ back: (e) => props.onResume?.(e) }}
