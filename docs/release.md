@@ -34,8 +34,7 @@ RWSJfZkSrBHM9kOnWQNC0WoGXEFI+9NMCj8+Wy6WJDkYl9pgPGkoCoxt
 
 The secret `OG_ENGINE_MINISIGN_KEY` exists only on the coordinator orb.
 
-**Launcher.** The cook fetches on-demand files (a style pack's fonts) with
-the host's `curl`, which must be on PATH. Installers put `og` under `~/.origin/bin/`. It reads the
+**Launcher.** Installers put `og` under `~/.origin/bin/`. It reads the
 `og-project.json` engine pin without evaluating TS, verifies signed checksums
 and atomically installs the version under
 `$ORIGIN_ENGINE_CACHE/engines/<version>/<target>/` (default cache

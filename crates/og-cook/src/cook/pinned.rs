@@ -5,7 +5,6 @@
 //! error, never a cook that silently goes without.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// One pinned file.
@@ -75,31 +74,12 @@ impl Pin {
                     .map(|_| ())
                     .map_err(|e| format!("{from}: {e}"));
             }
-            let output = Command::new("curl")
-                .args([
-                    "--fail",
-                    "--location",
-                    "--silent",
-                    "--show-error",
-                    "--connect-timeout",
-                    "10",
-                    "--max-time",
-                    "120",
-                    "--max-filesize",
-                    &self.bytes.to_string(),
-                    "--output",
-                ])
-                .arg(&temporary)
-                .arg(from)
-                .output()
-                .map_err(|e| format!("cannot start curl: {e}"))?;
-            if !output.status.success() {
-                return Err(format!(
-                    "download {from} failed: {}",
-                    String::from_utf8_lossy(&output.stderr).trim()
-                ));
-            }
-            Ok(())
+            let bytes = og_net::http::get(&og_net::http::Request {
+                url: from,
+                integrity: None,
+            })
+            .map_err(|e| format!("download failed: {e}"))?;
+            std::fs::write(&temporary, bytes).map_err(|e| format!("{}: {e}", temporary.display()))
         };
         let download = || -> Result<(), String> {
             if !mirror

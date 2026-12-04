@@ -3513,6 +3513,7 @@ dependencies = [
  "og-generation",
  "og-i18n",
  "og-idl",
+ "og-net",
  "og-physics-data",
  "og-records",
  "og-render",
