@@ -94,6 +94,48 @@ pub struct Terrain {
     #[og::unit(m)]
     #[og::tunable]
     pub displacementDistance: f32,
+    /// How damp its open, level ground is, 0 dry to 1 wet: the moisture every og.GroundCover over it grows by (moistureMin, moistureMax) and its far look dries by. The five fields after this one shape it from there; where og.Water stands over the ground it is 1 whatever they say. Default 0.62. 0.3: a dry steppe, where a cover with moistureMin 0.75 grows only by the water and under the trees.
+    #[og::default(0.62)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub moisture: f32,
+    /// How much drier a slope is than level ground: this times one less the slope's cosine, so the default 0.55 takes 0.16 off at 45° and 0.55 off a wall. 0: slopes are as damp as the flat; 1: only hollows and flats stay damp.
+    #[og::default(0.55)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub moistureSlope: f32,
+    /// How much damper the ground is under a closed canopy (the trees og.GroundCover.shadeMin describes), in proportion under a thinner one. Default 0.35: open ground at 0.62 reaches 0.97 under a closed wood. 0: trees do not change it.
+    #[og::default(0.35)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub moistureCanopy: f32,
+    /// How far the ground's moisture wanders either way in smooth patches of moisturePatchSize, the same patches on every run. Default 0.15: open level ground lies between 0.47 and 0.77. 0: even everywhere; 0.4: damp hollows and dry rises a cover's moisture range plainly follows.
+    #[og::default(0.15)]
+    #[og::min(0)]
+    #[og::max(0.5)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub moisturePatches: f32,
+    /// The size of the patches moisturePatches varies it in. Default 96. 20: a mosaic of damp and dry within one glade; 400: whole valleys damper than their neighbours.
+    #[og::default(96)]
+    #[og::min(1)]
+    #[og::max(10000)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub moisturePatchSize: f32,
+    /// How high above an og.Water surface's resting level the ground is still wetted by it: 1 at the waterline, falling to the ground's own moisture at this height. Default 1. 0: only the ground under water is wet; 4: a broad marsh around a lake on gentle banks.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub moistureBank: f32,
 }
 
 /// Draws a mesh as part of a loaded terrain (a cliff, arch or overhang), placed by the entity's world transform. Within `blend` metres of the ground's surface it takes the ground's look and normal, so it meets it without a seam; past that its faces take the layers by their own slope and altitude rules (biplanar where steep), never a surfaceOnly layer under the ground, and they see only the sky the ground around them leaves (a cave is dark inside but by its openings). Drawn with the og.Terrain of the same data; carve the ground under it (og.terrain.stamp) and collide it with an og.Collider.

@@ -78,6 +78,11 @@ pub struct JobGpu {
     /// Height raster, hole raster (NONE: none), the sea's level (an i32's
     /// bits, [`crate::rules::DRY`]: none).
     pub ground: [u32; 4],
+    /// The ground's [`crate::rules::Moisture`]: open, slope, canopy and
+    /// the patches' swing.
+    pub moisture: [u32; 4],
+    /// Its patches' reciprocal (inv, shift) and the wet bank's height.
+    pub damp: [u32; 4],
     /// The water levels' raster.
     pub water: Raster,
     pub rules: [RuleGpu; MAX_RULES],
@@ -281,6 +286,18 @@ pub fn job(
             ground.height.unwrap_or(NONE),
             ground.hole.unwrap_or(NONE),
             water.sea as u32,
+            0,
+        ],
+        moisture: [
+            ground.moisture.open,
+            ground.moisture.slope,
+            ground.moisture.canopy,
+            ground.moisture.patches,
+        ],
+        damp: [
+            ground.moisture.patch.inv,
+            ground.moisture.patch.shift,
+            ground.moisture.bank as u32,
             0,
         ],
         water: water.raster,

@@ -366,8 +366,54 @@ impl Water {
     }
 }
 
+/// How damp a ground is, the terms of [`moisture`] (shares in Q16).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Moisture {
+    /// Open level ground's.
+    pub open: u32,
+    /// How much less a slope's is: this times one less its cosine.
+    pub slope: u32,
+    /// How much more it is under a closed canopy.
+    pub canopy: u32,
+    /// How far its patches swing it, from the driest to the dampest (twice
+    /// what they add or take either way).
+    pub patches: u32,
+    /// The patches' size.
+    pub patch: Reciprocal,
+    /// How far above a water's level the ground it wets reaches (height
+    /// units; 0: only where it stands).
+    pub bank: i32,
+}
+
+impl Moisture {
+    /// Of shares (0 to 1), the patches' size and the bank's height in
+    /// metres; `patches` is what they add or take either way.
+    pub fn of(open: f32, slope: f32, canopy: f32, patches: f32, patch: f32, bank: f32) -> Self {
+        let share = |v: f32, most: f64| (f64::from(v).clamp(0.0, most) * f64::from(ONE)).round();
+        Moisture {
+            open: share(open, 1.0) as u32,
+            slope: share(slope, 1.0) as u32,
+            canopy: share(canopy, 1.0) as u32,
+            patches: share(2.0 * patches, 1.0) as u32,
+            patch: Reciprocal::of(
+                (f64::from(patch).clamp(1.0, 100_000.0) * f64::from(crate::fixed::UNITS)).round()
+                    as u32,
+            ),
+            bank: crate::raster::height_of(bank.clamp(0.0, 1000.0)),
+        }
+    }
+}
+
+impl Default for Moisture {
+    /// 0.62 on open level ground, 0.55 less on a wall, 0.35 more under a
+    /// canopy, 0.15 either way in 96 m patches, a 1 m bank.
+    fn default() -> Self {
+        Moisture::of(0.62, 0.55, 0.35, 0.15, 96.0, 1.0)
+    }
+}
+
 /// What every rule stands on: the height field, holes, the terrain's
-/// layers, clearings and the water.
+/// layers, clearings, the water and how damp it is.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ground {
     pub height: Option<u32>,
@@ -376,6 +422,7 @@ pub struct Ground {
     /// Boxes no root grows in, any number.
     pub clearings: Vec<Box>,
     pub water: Water,
+    pub moisture: Moisture,
 }
 
 impl Ground {
@@ -526,18 +573,14 @@ pub fn canopy(placed: &[Placed], k: usize, ground: &Ground, r: &Rasters, x: i32,
     over
 }
 
-/// The moisture noise's seed and its patches (96 m; rules.wgsl
-/// `COVER_DAMP_INV` and `COVER_DAMP_SHIFT` are this reciprocal's terms).
+/// The moisture noise's seed.
 const DAMP_SEED: u32 = 0x6d2b_79f5;
-const DAMP_PATCH: Reciprocal = Reciprocal::of(96 * 256);
-/// How far above a water's level the ground it wets reaches (height units).
-const DAMP_BANK: i32 = 1024;
 
 /// How damp the ground at `(x, z)` is under a canopy of share `canopy`
-/// (Q16): 0.62 on open level ground, less on a slope (0.55 of one less
-/// its cosine: slopes shed water), up to 0.35 more under a canopy, 0.15
-/// either way in patches of 96 m; whole where water stands over it, the
-/// rest of the way to whole over the last metre above the water.
+/// (Q16), by the ground's [`Moisture`]: open level ground's, less on a
+/// slope (slopes shed water), more under a canopy, swung by a noise of
+/// its patches; whole where water stands over it, the rest of the way to
+/// whole over the bank above the water.
 pub fn moisture(ground: &Ground, r: &Rasters, x: i32, z: i32, canopy: u32) -> u32 {
     let (steep, y) = match ground.height {
         Some(h) => (steepness(r.gradient(h, x, z)), r.sample(h, x, z)),
@@ -545,14 +588,15 @@ pub fn moisture(ground: &Ground, r: &Rasters, x: i32, z: i32, canopy: u32) -> u3
     };
     // The slope's cosine from its tan²: 1 / √(1 + tan²), the root in Q8.
     let cos = (ONE << 8) / isqrt(ONE + (steep as u32).min(1 << 28));
-    let n = noise::fbm(DAMP_SEED, DAMP_PATCH, x, z);
-    let m = (40_632 + 9_830 + qmul(22_938, canopy)) as i32
-        - qmul(36_045, ONE - cos) as i32
-        - qmul(19_661, n) as i32;
+    let w = &ground.moisture;
+    let n = noise::fbm(DAMP_SEED, w.patch, x, z);
+    let m = (w.open + (w.patches >> 1) + qmul(w.canopy, canopy)) as i32
+        - qmul(w.slope, ONE - cos) as i32
+        - qmul(w.patches, n) as i32;
     let m = m.clamp(0, ONE as i32) as u32;
     match ground.water.depth(x, y, z) {
         DRY => m,
-        depth => m + qmul(ONE - m, linear(depth, -DAMP_BANK, 0)),
+        depth => m + qmul(ONE - m, linear(depth, -w.bank, 0)),
     }
 }
 

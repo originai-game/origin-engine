@@ -141,6 +141,14 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             visible: v.visible,
             horizon_shadows: v.horizon_shadows,
             displacement_distance: v.displacement_distance.max(0.0),
+            moisture: og_render::GroundMoisture::of(
+                v.moisture,
+                v.moisture_slope,
+                v.moisture_canopy,
+                v.moisture_patches,
+                v.moisture_patch_size,
+                v.moisture_bank,
+            ),
         });
         rs.ids.terrains.push(e);
         if t.cooked.is_some() && !t.edited {

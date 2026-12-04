@@ -28,6 +28,8 @@ pub(crate) use source::*;
 use crate::scene::TerrainHandle;
 use crate::terrain_tiles::{TERRAIN_TILE, TerrainLayout, TerrainTile};
 use glam::{Mat4, UVec2, Vec2, Vec3};
+/// How damp a terrain's ground is, as what grows over it reads it.
+pub use og_cover::rules::Moisture as GroundMoisture;
 pub use og_render_data::terrain::*;
 use std::sync::Arc;
 
@@ -61,6 +63,9 @@ pub struct Terrain {
     /// [`TerrainLayer::displacement`] displace the drawn ground, fading out
     /// over its last 40% (0: none).
     pub displacement_distance: f32,
+    /// How damp its ground is: what the covers over it grow by
+    /// (`TerrainScatter::moisture`) and the cover field stores.
+    pub moisture: GroundMoisture,
 }
 
 impl Terrain {
@@ -76,6 +81,7 @@ impl Terrain {
             visible: true,
             horizon_shadows: true,
             displacement_distance: DEFAULT_DISPLACEMENT_DISTANCE,
+            moisture: GroundMoisture::default(),
         }
     }
 

@@ -122,11 +122,8 @@ fn cover_grows(k: u32, x: i32, z: i32) -> vec2<u32> {
   return vec2<u32>(cover_qmul(edge, cover_share(rule.rules.y, x, z, COVER_ONE)), edge);
 }
 
-// rules.rs DAMP_SEED and DAMP_PATCH (96 m's reciprocal), DAMP_BANK.
+// rules.rs DAMP_SEED.
 const COVER_DAMP_SEED: u32 = 0x6d2b79f5u;
-const COVER_DAMP_INV: u32 = 715827882u;
-const COVER_DAMP_SHIFT: u32 = 36u;
-const COVER_DAMP_BANK: i32 = 1024;
 
 // How damp the ground at (x, z) is under a canopy of share `canopy`, Q16
 // (rules.rs `moisture`).
@@ -139,13 +136,15 @@ fn cover_moisture(x: i32, z: i32, canopy: u32) -> u32 {
     y = cover_sample(height, x, z);
   }
   let cos = (COVER_ONE << 8u) / cover_isqrt(COVER_ONE + min(u32(steep), 1u << 28u));
-  let n = cover_fbm(COVER_DAMP_SEED, COVER_DAMP_INV, COVER_DAMP_SHIFT, x, z);
-  let sum = i32(40632u + 9830u + cover_qmul(22938u, canopy))
-    - i32(cover_qmul(36045u, COVER_ONE - cos)) - i32(cover_qmul(19661u, n));
+  let w = cover_job.moisture;
+  let damp = cover_job.damp;
+  let n = cover_fbm(COVER_DAMP_SEED, damp.x, damp.y, x, z);
+  let sum = i32(w.x + (w.w >> 1u) + cover_qmul(w.z, canopy))
+    - i32(cover_qmul(w.y, COVER_ONE - cos)) - i32(cover_qmul(w.w, n));
   let m = u32(clamp(sum, 0, i32(COVER_ONE)));
   let level = cover_water_level(x, z);
   if (level == COVER_DRY) { return m; }
-  return m + cover_qmul(COVER_ONE - m, cover_linear(level - y, -COVER_DAMP_BANK, 0));
+  return m + cover_qmul(COVER_ONE - m, cover_linear(level - y, -i32(damp.z), 0));
 }
 
 // How the site at (x, z) suits rule `k` under a canopy of share `canopy`,

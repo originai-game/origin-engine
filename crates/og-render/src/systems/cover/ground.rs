@@ -47,7 +47,11 @@ pub(crate) struct CoverGround {
 }
 
 /// The ground of a terrain laid out as `layout` with `layers`.
-pub(crate) fn ground_of(layout: &TerrainLayout, layers: &[TerrainLayer]) -> CoverGround {
+pub(crate) fn ground_of(
+    layout: &TerrainLayout,
+    layers: &[TerrainLayer],
+    moisture: og_cover::rules::Moisture,
+) -> CoverGround {
     let size = layout.size.as_dvec2();
     let quads = [f64::from(layout.columns - 1), f64::from(layout.rows - 1)];
     let cell = [size.x / quads[0], size.y / quads[1]];
@@ -92,6 +96,7 @@ pub(crate) fn ground_of(layout: &TerrainLayout, layers: &[TerrainLayer]) -> Cove
         layers: Vec::with_capacity(layers.len()),
         clearings: Vec::new(),
         water: og_cover::rules::Water::default(),
+        moisture,
     };
     for (i, l) in layers.iter().enumerate() {
         let id = match map {

@@ -134,6 +134,7 @@ fn placed(scatter: &TerrainScatter, side: f32) -> Vec<Vec2> {
         layers: Vec::new(),
         clearings: Vec::new(),
         water: og_cover::rules::Water::default(),
+        moisture: og_cover::rules::Moisture::default(),
     };
     let own = Area {
         lo: [0, 0],

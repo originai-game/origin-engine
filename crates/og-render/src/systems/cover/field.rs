@@ -344,7 +344,7 @@ impl CoverField {
             for c in covers.iter().filter(|c| c.reach == Reach::Canopy) {
                 view.info[3] = view.info[3].min(c.handoff * (1.0 - FADE));
             }
-            let mut cg = ground_of(&layout, &t.layers);
+            let mut cg = ground_of(&layout, &t.layers, t.moisture);
             // What keeps every cover out (cover/clear.rs): the terrain's
             // clearings and water, as the copies and the blades read them.
             let clear = super::clear::of(scene, t.transform, layout.size, layout.cell());

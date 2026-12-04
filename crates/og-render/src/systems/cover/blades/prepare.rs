@@ -173,7 +173,7 @@ impl GrassRenderer {
             };
             // Where blades grow: the placement kernel's chance (og-cover),
             // the same rule the cover field weighs this field by.
-            let cover = crate::systems::cover::ground::ground_of(&tiles, &t.layers);
+            let cover = crate::systems::cover::ground::ground_of(&tiles, &t.layers, t.moisture);
             // The clearings and the water the fill keeps blades out of
             // (cover/clear.rs): a chunk keeps what it was filled with.
             let clear = crate::systems::cover::clear::of(scene, t.transform, size, tiles.cell());

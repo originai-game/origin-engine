@@ -67,7 +67,7 @@ pub struct GroundCover {
     #[og::unit(ratio)]
     #[og::tunable]
     pub shadeFade: f32,
-    /// The driest ground it grows on. The ground's moisture is 0.62 on open level ground, less on slopes (0.16 less at 45°), up to 0.35 more under a canopy, 0.15 either way in patches of about 100 m, and whole where og.Water stands over it, rising to that over the last metre above the water. 0.75: moss and ferns under the trees and by the water.
+    /// The driest ground it grows on. The ground's moisture is its og.Terrain's (moisture, moistureSlope, moistureCanopy, moisturePatches, moisturePatchSize, moistureBank): as that component leaves it, 0.62 on open level ground, less on slopes (0.16 less at 45°), up to 0.35 more under a canopy, 0.15 either way in patches of about 100 m, and whole where og.Water stands over it, rising to that over the last metre above the water. 0.75: moss and ferns under the trees and by the water.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]

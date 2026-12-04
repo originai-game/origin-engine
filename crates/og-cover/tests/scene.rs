@@ -88,6 +88,7 @@ impl Scene {
             u32::from((-12.0..-4.0).contains(&x) && (30.0..38.0).contains(&z))
         });
         let ground = Ground {
+            moisture: og_cover::rules::Moisture::of(0.5, 0.8, 0.45, 0.3, 37.0, 2.5),
             height: Some(height),
             hole: Some(hole),
             layers: vec![

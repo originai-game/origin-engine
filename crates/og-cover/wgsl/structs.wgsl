@@ -37,6 +37,8 @@ struct CoverJob {
   area: vec4<i32>,     // the candidates' area, half-open (units)
   own: vec4<i32>,      // the owned area; its lo is cover_shape's origin
   ground: vec4<u32>,   // height raster, hole raster, the sea's level (i32 bits, COVER_DRY: none)
+  moisture: vec4<u32>, // the ground's moisture: open, slope, canopy, the patches' swing (Q16)
+  damp: vec4<u32>,     // its patches' reciprocal (inv, shift), the wet bank's height
   water: CoverRaster,  // the water levels' raster
   rules: array<CoverRule, 8>,
   layers: array<CoverLayer, 16>,

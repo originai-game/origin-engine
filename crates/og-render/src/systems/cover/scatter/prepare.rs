@@ -442,6 +442,10 @@ impl ScatterRenderer {
                 params.extend([clear.key as u32, (clear.key >> 32) as u32]);
                 // So does the canopy the covers before it hold.
                 params.extend(&ctx.canopies);
+                // And how damp the ground is.
+                let damp = t.moisture;
+                params.extend([damp.open, damp.slope, damp.canopy, damp.patches]);
+                params.extend([damp.patch.inv, damp.patch.shift, damp.bank as u32]);
                 let transform = turned.to_cols_array().map(f32::to_bits);
                 let layers: Vec<u32> = t
                     .layers
@@ -504,7 +508,8 @@ impl ScatterRenderer {
                     let place = self.place.as_mut().expect("planned with it");
                     place.ready(device, terrain_layout);
                 }
-                let ground = super::super::super::cover::ground::ground_of(&layout, &t.layers);
+                let ground =
+                    super::super::super::cover::ground::ground_of(&layout, &t.layers, t.moisture);
                 let rules = ctx.rules(&s);
                 // How far around a point its decisions read the ground.
                 let margin = crate::systems::cover::edits::read_margin(
