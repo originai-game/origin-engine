@@ -18,8 +18,6 @@
 // The rules that need data later phases bring are listed in RULES with
 // status "not checkable yet" and the reason, never skipped silently.
 
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { decodePng, type Image } from "./png.ts";
 import { PICTURES, RULES, type Rect4, type UiCell, type UiDump, type UiElementDump, type UiFinding, type UiFrameSnapshot, type UiMeasure } from "./ui-check/schema.ts";
 import { padFindings, padGraph } from "./ui-check/navigation.ts";
@@ -544,6 +542,11 @@ export function measureScale(baseFrame: UiFrameSnapshot, scaledFrame: UiFrameSna
 }
 
 
+/** node:fs, reached when a frame is read rather than imported: a game type-checks its playtests, which import this module, without node's declarations (as png.ts reaches node:zlib). */
+function fs(): { existsSync(path: string): boolean; readFileSync(path: string): Uint8Array } {
+  return (globalThis as unknown as { process: { getBuiltinModule(id: string): ReturnType<typeof fs> } }).process.getBuiltinModule("node:fs");
+}
+
 /** What a playtest's run offers (PlaytestRun's members this reads). */
 interface RunFiles {
   readonly files: readonly string[];
@@ -568,8 +571,8 @@ export function checkUi(run: RunFiles, name: string, opts: { cell?: Partial<UiCe
  */
 export function measureUi(run: RunFiles, name: string, opts: { cell?: Partial<UiCell>; dir?: string } = {}): UiMeasure[] {
   const frame = run.json<UiFrameSnapshot>(`${name}.uiframe.json`);
-  const png = opts.dir ? join(opts.dir, `${name}.png`) : "";
-  const image = png && existsSync(png) ? decodePng(new Uint8Array(readFileSync(png))) : null;
+  const png = opts.dir ? `${opts.dir}/${name}.png` : "";
+  const image = png && fs().existsSync(png) ? decodePng(new Uint8Array(fs().readFileSync(png))) : null;
   const cell: UiCell = { screen: name, breakpoint: frame.viewport.breakpoint, locale: "", style: frame.style, scale: 100, highContrast: frame.viewport.highContrast, ...opts.cell };
   return measureFrame(frame, cell, { image });
 }
