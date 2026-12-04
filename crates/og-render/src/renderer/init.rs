@@ -186,6 +186,14 @@ impl Renderer {
         self.custom_posts.errors(scene.id())
     }
 
+    /// The covers of the last frame's scene that the renderer's bounds
+    /// left out of something, and of what: past the covers a terrain's far
+    /// field weighs or the density maps it reads, or past the rules one
+    /// placement holds.
+    pub fn cover_limits(&self) -> Vec<crate::CoverLimit> {
+        self.world.cover_field.limits().to_vec()
+    }
+
     /// The material shaders whose sprite pipelines failed to compile on
     /// this device, by shader index, with the device's message: their
     /// sprites draw plain (`sprite_hooks.rs`).

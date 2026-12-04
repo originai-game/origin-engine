@@ -175,6 +175,7 @@ pub(crate) struct CoverField {
     inputs: u64,
     update: Option<Update>,
     looks: MeshLooks,
+    limits: Vec<super::limits::CoverLimit>,
 }
 
 /// The field's texels: a layer a level.
@@ -239,6 +240,7 @@ impl CoverField {
             inputs: 0,
             update: None,
             looks: MeshLooks::default(),
+            limits: Vec::new(),
         };
         if compute {
             field.update = Some(Update::new(device, &field));
@@ -283,9 +285,18 @@ impl CoverField {
 
     /// The canopy each placing scatter of `scene` holds
     /// (`cover/canopy.rs`): what the covers placed after it and the
-    /// terrain's blades grow under.
+    /// terrain's blades grow under. Notes what the frame's bounds leave
+    /// out ([`Self::limits`]).
     pub(crate) fn canopies(&mut self, scene: &crate::RenderScene) -> Vec<u32> {
-        super::canopy::shares(scene, &mut self.looks)
+        let shares = super::canopy::shares(scene, &mut self.looks);
+        self.limits = super::limits::of(scene, &shares);
+        shares
+    }
+
+    /// The covers of the last frame's scene left out of something by the
+    /// renderer's bounds (`cover/limits.rs`).
+    pub(crate) fn limits(&self) -> &[super::limits::CoverLimit] {
+        &self.limits
     }
 
     /// Plans this frame's update over the drawn terrains `draws`, the

@@ -195,6 +195,8 @@ impl GrassRenderer {
             } else {
                 Vec::new()
             };
+            // A job's rules: the first canopies placed (`cover/limits.rs`
+            // names a field that grows under more).
             rules.truncate(og_cover::gpu::MAX_RULES - 1);
             rules.push(rule);
             let no_area = og_cover::grid::Area {

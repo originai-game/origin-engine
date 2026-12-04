@@ -211,6 +211,9 @@ impl RenderBackend for OffscreenBackend {
     fn sprite_shader_errors(&self) -> Vec<(usize, String)> {
         self.renderer.sprite_shader_errors()
     }
+    fn cover_limits(&self) -> Vec<og_render::CoverLimit> {
+        self.renderer.cover_limits()
+    }
     fn scatter_counts(&self) -> Option<og_render::ScatterCounts> {
         self.renderer.scatter_counts().cloned()
     }

@@ -420,6 +420,7 @@ pub use stylise::{
     MaterialStyle, MaterialSurface, OutlinePlace, Paint, Palette, PaletteHandle, PixelFit,
     PixelScale, PosterizeMode, Quantize, Retro3d, STYLISE_DRAWN, Stylise, StyliseSpace, Watercolor,
 };
+pub use systems::cover::limits::{CoverLimit, CoverRef};
 pub use targets::{RenderTargetDesc, RenderTargetHandle, TargetFormat, TargetKind, TargetTexture};
 pub use terrain::TerrainStampDraw;
 pub use terrain_tiles::{

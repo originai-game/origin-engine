@@ -66,7 +66,8 @@ pub(crate) struct Plan {
     pub reads: (Vec2, Vec2),
 }
 
-/// Plans `input`'s job (`None`: its chain is longer than a job holds). Its
+/// Plans `input`'s job (`None`: its chain is longer than a job holds, which
+/// `cover/limits.rs` names). Its
 /// ground holds only the clearings and the water's texels its area
 /// reaches, which decide it as the whole terrain's do.
 pub(crate) fn plan(input: &PlaceInput) -> Option<Plan> {

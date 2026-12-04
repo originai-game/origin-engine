@@ -357,6 +357,9 @@ impl RenderBackend for CanvasBackend {
     fn read_counts(&mut self) {
         self.renderer.request_culling_counts();
     }
+    fn cover_limits(&self) -> Vec<og_render::CoverLimit> {
+        self.renderer.cover_limits()
+    }
     fn scatter_counts(&self) -> Option<og_render::ScatterCounts> {
         self.renderer.scatter_counts().cloned()
     }

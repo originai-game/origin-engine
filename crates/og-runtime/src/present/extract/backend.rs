@@ -129,6 +129,11 @@ pub trait RenderBackend {
     fn sprite_shader_errors(&self) -> Vec<(usize, String)> {
         Vec::new()
     }
+    /// The covers of the last frame the renderer's bounds left out of
+    /// something (og-render's `Renderer::cover_limits`).
+    fn cover_limits(&self) -> Vec<og_render::CoverLimit> {
+        Vec::new()
+    }
     /// The main camera's scattered copies by og.GroundCover entity, as
     /// the GPU cull counted them a frame or two ago (og-render's
     /// `Renderer::scatter_counts`); `None` without the GPU cull.

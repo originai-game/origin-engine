@@ -583,6 +583,18 @@ fn render(
             passes = b.pass_timings();
             gpu = b.gpu_timings(false);
             frame = b.frame_stats();
+            // The og.GroundCover the renderer's bounds left out of
+            // something: a warning and the entity's probe (`scatterIssue`).
+            for limit in b.cover_limits() {
+                let e = match limit.cover {
+                    og_render::CoverRef::Blades(i) => rs.ids.grass.get(i).copied(),
+                    og_render::CoverRef::Copies(id) => Some(id),
+                };
+                let Some(e) = e else { continue };
+                rs.notes
+                    .push(format!("og.GroundCover on entity {e}: {}", limit.what));
+                rs.terrain.scatter_issues.entry(e).or_insert(limit.what);
+            }
             rs.display.surface_wait_ms = f64::from(frame.present_wait_us) / 1000.0;
             // The decoded models' pairs were started by this frame, and
             // stay asked for until a frame finds their pipelines made: a

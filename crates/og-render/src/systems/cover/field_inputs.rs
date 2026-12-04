@@ -4,6 +4,7 @@
 //! the field stands in for its copies).
 
 use super::field_mesh::{MeshLooks, material_color};
+use super::limits::Grown;
 use crate::fields::cover_field::{REACH_NEAR, REACH_OCTAVES};
 use glam::Vec3;
 use og_cover::fixed::{NONE, ONE, UNITS};
@@ -99,7 +100,8 @@ pub(crate) fn rule_of(layers: u32, edge: f32, spacing: f32, patch: (f32, f32), s
 /// its parts: a canopy where a part has leaves (its leaves' albedo and
 /// crown, `MeshFoliage`), else a ground cover (its parts' materials over
 /// their vertex colours). Copies from an instance set follow no rule and
-/// are left out.
+/// are left out, and so is what grows past the first [`MAX_COVERS`]
+/// (`cover/limits.rs` names those).
 pub(crate) fn covers_of(
     scene: &crate::RenderScene,
     terrain: usize,
@@ -108,11 +110,15 @@ pub(crate) fn covers_of(
 ) -> Vec<FieldCover> {
     let budget = super::budget::VegetationBudget::of(scene.frame.quality.vegetation);
     let mut out = Vec::new();
-    for d in scene.world.grass.iter().filter(|d| d.terrain == terrain) {
+    let grown: Vec<Grown> = super::limits::grown_on(scene, terrain)
+        .into_iter()
+        .take(MAX_COVERS)
+        .collect();
+    for d in grown.iter().filter_map(|g| match g {
+        Grown::Blades(i) => Some(&scene.world.grass[*i]),
+        Grown::Copies(_) => None,
+    }) {
         let g = &d.grass;
-        if !g.usable() {
-            continue;
-        }
         // The blades from afar: their tips over their roots, the ground
         // between them hidden as they thicken.
         let cover = g.density.max(0.0) * g.width.max(0.0) * g.area() * g.height.max(0.0);
@@ -136,7 +142,7 @@ pub(crate) fn covers_of(
     let all = &scene.world.scatters;
     let (placing, slots) = crate::scatter::ScatterDraw::placing(all);
     for (p, &(t, s)) in placing.iter().enumerate() {
-        if t != terrain {
+        if !grown.contains(&Grown::Copies(p)) {
             continue;
         }
         let parts: Vec<&crate::scatter::ScatterDraw> = all
@@ -164,7 +170,6 @@ pub(crate) fn covers_of(
             out.push(c);
         }
     }
-    out.truncate(MAX_COVERS);
     out
 }
 
