@@ -3,7 +3,7 @@
   "name": "cartoon",
   "version": "1.0.0",
   "description": "Flat cartoon effects: clean shapes in two to four flat tones with a 2 px dark warm contour, drawn smooth.",
-  "minEngine": "0.9.0",
+  "minEngine": "0.1.0",
   "tags": {
     "style": "stylised",
     "dim": "2d",

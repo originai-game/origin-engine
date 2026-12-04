@@ -3,7 +3,7 @@
   "name": "cinematic-realism",
   "version": "1.0.0",
   "description": "Realistic cinematic effects: explosions, fire and smoke, muzzle flashes, impacts and marks, ballistic sparks, steam, dust, fog, spray, motes and exhaust. Independent of any look.",
-  "minEngine": "0.9.0",
+  "minEngine": "0.1.0",
   "tags": {
     "style": "realistic",
     "dim": "3d",

@@ -9,7 +9,7 @@
 // catalog fields of extension.json (minEngine, tags, keywords) from a spec:
 //
 //   {
-//     "minEngine": "0.8.0",
+//     "minEngine": "0.1.0",
 //     "style": "pixel", "dim": "2d", "keywords": ["pixel"],
 //     "files": [                      // first match wins, globs over pack paths
 //       {"glob": "*.json", "licence": "custom", "licenceText": "...",

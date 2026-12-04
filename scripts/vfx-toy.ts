@@ -959,7 +959,7 @@ function write(v: Variant): { effects: number; files: number } {
     name: v.pack,
     version: "1.0.0",
     description: v.description,
-    minEngine: "0.9.0",
+    minEngine: "0.1.0",
     tags: { style: "stylised", dim: "3d", category: [...cats].sort(), element: [...elems].sort() },
     keywords: keywords(v),
   };
@@ -984,7 +984,7 @@ function manifestSpec(v: Variant) {
     ["trail", "Facet Trail", "ambient"],
   ];
   return {
-    minEngine: "0.9.0",
+    minEngine: "0.1.0",
     style: "stylised",
     dim: "3d",
     keywords: keywords(v),

@@ -3,7 +3,7 @@
   "name": "low-poly",
   "version": "1.0.0",
   "description": "Chunky low-poly effects: satin puffs, bevelled blocks, stars, coins and hearts in bright clean colour; smoke and dust pop up and shrink away instead of fading.",
-  "minEngine": "0.9.0",
+  "minEngine": "0.1.0",
   "tags": {
     "style": "stylised",
     "dim": "3d",

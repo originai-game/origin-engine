@@ -506,7 +506,7 @@ function write(pack: string, spec: Pack): number {
     name: pack,
     version: "1.0.0",
     description: spec.description,
-    minEngine: "0.9.0",
+    minEngine: "0.1.0",
     tags: { style: "stylised", dim: "2d", category: [...cats].sort(), element: [...elems].sort() },
     keywords: keywords(spec),
   };
@@ -517,7 +517,7 @@ function write(pack: string, spec: Pack): number {
 /** The `vfx-pack.ts manifest --spec` input for a pack. */
 function manifestSpec(spec: Pack) {
   return {
-    minEngine: "0.9.0",
+    minEngine: "0.1.0",
     style: "stylised",
     dim: "2d",
     keywords: keywords(spec),

@@ -3,7 +3,7 @@
   "name": "pixel-scenario",
   "version": "1.0.0",
   "description": "The Pixel VFX Forge library: 42 pixel-art effects (combat, magic, elements, feedback, ambient) as type vfx2d recipes",
-  "minEngine": "0.8.0",
+  "minEngine": "0.1.0",
   "tags": {
     "style": "pixel",
     "dim": "2d",
