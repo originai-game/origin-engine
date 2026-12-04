@@ -83,6 +83,21 @@ fn ensure_skinned_meshes<'a>(
     )
 }
 
+/// Frees the skinned copies of model `id`'s primitives: its meshes were
+/// swapped (a streaming group's model made resident or sent back to its
+/// stand-in), and the next posed draw copies the meshes in place now.
+pub(crate) fn forget_skinned(scene: &mut og_render::RenderScene, fx: &mut FxState, id: &str) {
+    let Some(skin) = fx.skins.get_mut(id) else {
+        return;
+    };
+    for h in skin.meshes.take().into_iter().flatten().flatten() {
+        scene.remove_mesh(h);
+    }
+    for h in skin.levels.drain(..).flatten() {
+        scene.remove_mesh(h);
+    }
+}
+
 /// The entities with og.Skeleton (to draw their models posed).
 pub(crate) fn skeletons(
     world: &World,

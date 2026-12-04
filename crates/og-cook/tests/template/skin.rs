@@ -160,3 +160,68 @@ fn skin_relax_is_explicit_local_and_deterministic() {
         "skin weights must not depend on accessor units"
     );
 }
+
+/// A skinned model streams: its meshes and textures go in the group's pack,
+/// while its `#anim` (skeleton, clips, skin streams) and its `#proxy` stay
+/// in the boot bundle, so what the skeleton drives never waits on a group.
+#[test]
+fn skinned_model_streams_with_its_skeleton_in_boot() {
+    use serde_json::json;
+    let root = crate::temp::TempDir::new("skin-stream");
+    crate::init_project(&root);
+    let assets = root.join("assets");
+    std::fs::create_dir_all(&assets).unwrap();
+    let positions: [[f32; 3]; 3] = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+    let joints = [[0u16; 4]; 3];
+    let weights = [[1.0f32, 0.0, 0.0, 0.0]; 3];
+    let mut bytes = Vec::new();
+    let mut views = Vec::new();
+    for data in [
+        bytemuck::cast_slice(&positions),
+        bytemuck::cast_slice(&joints),
+        bytemuck::cast_slice(&weights),
+    ] {
+        views.push(json!({"buffer":0,"byteOffset":bytes.len(),"byteLength":data.len()}));
+        bytes.extend_from_slice(data);
+    }
+    let source = json!({
+        "asset":{"version":"2.0"}, "buffers":[{"uri":"body.bin","byteLength":bytes.len()}],
+        "bufferViews":views,
+        "accessors":[
+            {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
+            {"bufferView":1,"componentType":5123,"count":3,"type":"VEC4"},
+            {"bufferView":2,"componentType":5126,"count":3,"type":"VEC4"}
+        ],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2}}]}],
+        "nodes":[{}, {"mesh":0,"skin":0}],
+        "skins":[{"joints":[0]}],
+        "scenes":[{"nodes":[0,1]}],"scene":0
+    });
+    std::fs::write(assets.join("body.bin"), &bytes).unwrap();
+    std::fs::write(assets.join("body.gltf"), source.to_string()).unwrap();
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(
+        root.join("content/body.ts"),
+        "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/body.gltf'});",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("content/scene.ts"),
+        "import {file,ref} from '@origingame/engine/author';export default file.scene({streams:{cast:{assets:[ref('base/body')]}}});",
+    )
+    .unwrap();
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    assert_eq!(bundle.manifest().streams[0].name, "cast");
+    assert_eq!(
+        bundle.output("base/body").unwrap().group.as_deref(),
+        Some("cast")
+    );
+    for boot in ["base/body#anim", "base/body#proxy"] {
+        assert!(
+            bundle.output(boot).unwrap().group.is_none(),
+            "{boot} is in boot"
+        );
+    }
+}

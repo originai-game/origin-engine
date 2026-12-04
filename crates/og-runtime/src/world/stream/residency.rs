@@ -386,6 +386,8 @@ pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
                     // The full model's cooked BVH replaces the proxy's.
                     super::geometry::adopt_cooked_bvh(&mut rs, *h, prim)?;
                 }
+                let r = &mut *rs;
+                crate::present::fx::forget_skinned(&mut r.scene, &mut r.fx, &model.id);
                 for (i, (h, _)) in materials.iter().enumerate().take(model.materials.len()) {
                     if model.materials[i].physical.present == 0 {
                         rs.scene.set_material(*h, model.material(i, textures));
@@ -567,11 +569,13 @@ fn put_stand_ins_back(eng: &Engine, group: &str) {
         }
         match slot {
             Slot::Model {
+                id,
                 meshes,
                 materials,
                 textures,
-                ..
             } => {
+                let r = &mut *rs;
+                crate::present::fx::forget_skinned(&mut r.scene, &mut r.fx, id);
                 for (h, m) in meshes.iter_mut() {
                     rs.scene.set_mesh(*h, std::mem::take(m));
                     // The full mesh's BVH can dwarf its stand-in. A later

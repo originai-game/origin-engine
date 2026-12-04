@@ -583,7 +583,8 @@ pub(crate) fn output_group(
 
 /// Every scene's streaming groups, checked across scenes: a group's name is
 /// taken once, an asset is in at most one group, and a group holds glTF
-/// models without skins or morph targets, textures and sounds (each swapped
+/// models (a skinned one's skeleton, clips and skin streams stay in the
+/// first group as its `#anim`), textures and sounds (each swapped
 /// in behind a stand-in's handle), and texture arrays, flipbooks (an `array
 /// true` sheet with its array and layers), environment maps, palettes,
 /// looks and LUTs (loaded once the group is resident, let go when it
@@ -691,23 +692,10 @@ pub(crate) fn plan_groups(
                 let Some(src) = sources.iter().find(|x| &x.rel == a) else {
                     continue;
                 };
-                // A skinned or morphed mesh cannot be swapped in place.
-                let skinned = src.gltf.as_ref().is_some_and(|m| {
-                    m.doc.skins().next().is_some()
-                        || m.doc
-                            .meshes()
-                            .any(|x| x.primitives().any(|p| p.morph_targets().next().is_some()))
-                });
-                let fits = src.kind.streams;
-                if !fits || skinned {
+                if !src.kind.streams {
                     refused = Some(format!(
-                        "stream \"{}\": {a} is {}; a group holds glTF models without skins or morph targets, textures, texture arrays, flipbooks, sounds, environment maps, palettes, looks, style packs and colour LUTs",
-                        g.name,
-                        if skinned {
-                            "a skinned or morphed model".to_string()
-                        } else {
-                            format!("a {}", src.kind.name)
-                        }
+                        "stream \"{}\": {a} is a {}; a group holds glTF models, textures, texture arrays, flipbooks, sounds, environment maps, palettes, looks, style packs and colour LUTs",
+                        g.name, src.kind.name
                     ));
                     break 'groups;
                 }

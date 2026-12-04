@@ -243,6 +243,19 @@ pub(crate) fn schedule(
                     let Some(out) = anim.output(e) else {
                         continue;
                     };
+                    // A streamed model's meshes are its proxy until its group
+                    // is resident: a rig welded from them would start at a
+                    // download's tick. Refused at every tick instead.
+                    if let Some(id) = rs.fx.models.get(&asset).map(|i| i.id.clone())
+                        && let Ok(assets) = eng.assets.try_borrow()
+                        && let Some(group) = assets.group_of(&id)
+                    {
+                        rs.notes.push(format!(
+                            "og.Garment on entity {}: {id} is in streaming group \"{group}\"; a garment's model loads with the boot bundle, not in a group",
+                            e.to_bits()
+                        ));
+                        continue;
+                    }
                     let Some(w) = welded(&mut rs.fx, &rs.scene, asset, g.mesh) else {
                         continue;
                     };

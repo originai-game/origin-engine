@@ -19,9 +19,12 @@
 //! group's cooked files are packed into `cooked/stream/<group>.ogb` (one
 //! download), the manifest lists the group with its trigger, pack and the
 //! memory its assets take once loaded, and every output of a grouped asset
-//! names its group. A grouped glTF without skins also gets a `#proxy`: its
-//! coarsest LOD without textures, in the boot bundle, drawn while the group
-//! is not resident. A grouped texture array, flipbook (an `array true`
+//! names its group. A grouped glTF also gets a `#proxy`: its coarsest LOD
+//! without textures, in the boot bundle, which physics collides with while
+//! the model stays hidden until the group is resident. A skinned or morphed
+//! glTF's `#anim` (its skeleton, clips and skin streams) stays in the boot
+//! bundle too, so what the skeleton drives in simulation never waits on a
+//! download; only its meshes and textures stream. A grouped texture array, flipbook (an `array true`
 //! sheet's array and layers come with it), environment map, palette, look
 //! or colour LUT (`.cube`) has no stand-in: the runtime loads it once its
 //! group is resident and lets it go when the group unloads (og-runtime's
