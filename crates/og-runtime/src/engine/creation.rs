@@ -223,8 +223,20 @@ pub(super) fn run_start(eng: &Engine) -> Result<(), String> {
     if let Some(start) = start {
         before_structural(eng);
         if let Err(e) = call(eng, DISPATCH_COMMAND, start, json!([])) {
-            let text =
-                format!("GameDesc.start threw, so the world is half-built and does not run: {e}");
+            // The scene or look the world started without is usually why
+            // start threw, and its warning never reaches a host once no tick
+            // runs: name it with the failure.
+            let before: String = eng
+                .state
+                .borrow()
+                .warnings
+                .iter()
+                .filter(|w| w.starts_with("GameDesc.scene") || w.starts_with("GameDesc.look"))
+                .map(|w| format!("\n  before it: {w}"))
+                .collect();
+            let text = format!(
+                "GameDesc.start threw, so the world is half-built and does not run: {e}{before}"
+            );
             eng.state.borrow_mut().start_failed = Some(text.clone());
             return Err(text);
         }
