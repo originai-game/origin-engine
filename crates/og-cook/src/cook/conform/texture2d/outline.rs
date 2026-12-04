@@ -9,7 +9,8 @@
 //! opaque (inside) and a texel of the other kind lies under the brush
 //! round it, the brush being a diamond, a circle or a square of the
 //! line's width; for the inside line the cell's edge counts as
-//! transparent, except in a tile, which continues into its neighbours:
+//! transparent, except in a tile, which continues into its neighbours,
+//! and in a cell with no transparent texel, which has no silhouette:
 //! there only the tile's own texels count, so a full tile takes no line
 //! and a seam never shows between two. The cell is the texture the shader saw, so a line never
 //! crosses into a neighbouring frame. The line's colour is opaque (the

@@ -354,11 +354,14 @@ fn cell_origins(cells: &[Rect], w: u32, h: u32) -> Vec<(u32, u32)> {
 }
 
 /// The texels of a cell that take the line: inside and outside widths,
-/// both from the shape before either is drawn.
+/// both from the shape before either is drawn. The cell's edge bounds a
+/// shape only when the cell has transparent texels: a fully opaque cell
+/// (a backdrop, a picture) has no silhouette, so its edge takes no line.
 fn draw_line(cell: &Rgba, inner: f64, outer: f64, brush: Brush, tile: bool) -> Vec<bool> {
     let alpha = |x: u32, y: u32| cell.at(x, y)[3];
-    let a = outline::mask(cell.w, cell.h, &alpha, inner, brush, true, !tile);
-    let b = outline::mask(cell.w, cell.h, &alpha, outer, brush, false, !tile);
+    let edge_clear = !tile && cell.px.iter().any(|p| p[3] == 0);
+    let a = outline::mask(cell.w, cell.h, &alpha, inner, brush, true, edge_clear);
+    let b = outline::mask(cell.w, cell.h, &alpha, outer, brush, false, edge_clear);
     a.into_iter().zip(b).map(|(a, b)| a || b).collect()
 }
 
