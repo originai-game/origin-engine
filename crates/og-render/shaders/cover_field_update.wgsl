@@ -134,10 +134,19 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
   var dry_sum = 0.0;
   var root_sky = 0.0;
   var dry_weight = 0.0;
-  for (var i = 0u; i < update.rows.w; i++) {
-    let c = field_covers.covers[i];
-    let rule = u32(c.shape.w);
-    let habitat = cover_chance(rule, units.x, units.y);
+  // One step past the covers reads the canopy of the job's every rule for
+  // the moisture: one call site of the rules (a driver inlines each one).
+  var over_all = 0u;
+  for (var i = 0u; i <= update.rows.w; i++) {
+    let last = i == update.rows.w;
+    let c = field_covers.covers[min(i, 7u)];
+    let rule = select(u32(c.shape.w), cover_job.counts.x, last);
+    let r = cover_rule(rule, units.x, units.y, last);
+    if (last) {
+      over_all = r.z;
+      break;
+    }
+    let habitat = r.xy;
     var chance = f32(habitat.x) / 65536.0;
     if (c.far.z >= 0.0) { chance *= field_density(i32(c.far.z), uv, texel, size); }
     if (chance <= 0.0) { continue; }
@@ -196,7 +205,7 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
       copies_reach += c.far.x * open;
     }
   }
-  let moisture = f32(cover_moisture(units.x, units.y, cover_canopy(cover_job.counts.x, units.x, units.y))) / 65536.0;
+  let moisture = f32(cover_moisture(units.x, units.y, over_all)) / 65536.0;
   let base_dry = select(0.0, dry_sum / dry_weight, dry_weight > 0.0);
   // The cover's dryness: its own, grown where the ground is dry and
   // patchy, none where it is damp.
