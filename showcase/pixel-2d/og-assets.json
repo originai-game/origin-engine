@@ -1,0 +1,268 @@
+{
+  "files": [
+    {
+      "path": "art/generated/ember.png",
+      "sha256": "02aa896b5f754cb74eb3308cab3c96437c596c20c8ee2963565c8b1c5e3ae08f",
+      "size": 967170,
+      "visibility": "public"
+    },
+    {
+      "path": "art/generated/forest.png",
+      "sha256": "12f13bfd7d7c65c5a3c0f36be84d5c1b9cd358a97cfd7f13cdc6d015b1df297c",
+      "size": 1743816,
+      "visibility": "public"
+    },
+    {
+      "path": "art/generated/golem.png",
+      "sha256": "53dd09c30cb9cae00f94313c263ad030a88a2ba6d28b14b5393837fb46411c9d",
+      "size": 1273561,
+      "visibility": "public"
+    },
+    {
+      "path": "art/generated/hero.png",
+      "sha256": "05db5aacd27c37537aa98f1e440e65977e06e5f2060563327363e6b7bccc3a0f",
+      "size": 1615327,
+      "visibility": "public"
+    },
+    {
+      "path": "art/generated/mountains.png",
+      "sha256": "e35b71dbde5287a2bdbb8d19d1192f714f857e7666114e2ec6720701dcbc46e6",
+      "size": 1032941,
+      "visibility": "public"
+    },
+    {
+      "path": "art/generated/props.png",
+      "sha256": "a6ba8df20b4bff916abf970e1406a922657af22952dddade36e4d76ce6709f63",
+      "size": 1521405,
+      "visibility": "public"
+    },
+    {
+      "path": "art/generated/ruins.png",
+      "sha256": "1ed4ddc2636d2519204c10c3943d370121e10a30d1d1ea5a9ca2786ff6908581",
+      "size": 1368574,
+      "visibility": "public"
+    },
+    {
+      "path": "art/generated/sky.png",
+      "sha256": "45d66465992839328e1f6e736d04ba058c5de7103da02a7cf87e376ae30e8315",
+      "size": 1374932,
+      "visibility": "public"
+    },
+    {
+      "path": "art/generated/slime.png",
+      "sha256": "83467c37db7053dfd0d44065d439e3f42b4f77eae81110940e138a3870dbb64e",
+      "size": 1084023,
+      "visibility": "public"
+    },
+    {
+      "path": "art/generated/wisp.png",
+      "sha256": "3ba14de1066436353338f8d525efdf66a3f6864f8133242a6bcc28a07b9a8b51",
+      "size": 1000779,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/backdrop/forest.png",
+      "sha256": "794daa257bd2601461e48476583d99016711ee25a8b87eb9a769e9bf8ed3b8cd",
+      "size": 4094167,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/backdrop/mountains.png",
+      "sha256": "f244132698e0c39122c009b52000368fbdd8e60f8d6b94d37a64f56356057d9a",
+      "size": 1452535,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/backdrop/ruins.png",
+      "sha256": "c37567413f8f17b4e0adc3fec4a4db2a6018a3c9a3337c0ca3a8953128bbab20",
+      "size": 2494277,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/backdrop/sky.png",
+      "sha256": "09a163b7412ccbb1390c214248cfe9c420026c3944d7cbf3f7de722db4f46e39",
+      "size": 2597040,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ember/spin.png",
+      "sha256": "e295a6198b1384daf0d69f7ae325ea2677a82a7e40dd3b3ccf37ae9b313f6aa5",
+      "size": 314423,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/golem/golem.png",
+      "sha256": "38bd475fdc8d5235e48f53232cd4b5edbcbe0aff7c765fcb27dd6fd5f8864960",
+      "size": 11693,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/hero/attack.png",
+      "sha256": "48f1928cf70a2ad66e9a99b533839273803f46c5e99c88aaf1c8ca4f7ae2c374",
+      "size": 364807,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/hero/fall.png",
+      "sha256": "b4afa51748db4f70a76f6e44b1bf5277c6ad7264259250a58068bc2397c489cb",
+      "size": 104435,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/hero/idle.png",
+      "sha256": "230d9edd2cd440a391d739734924786b7a0f8f7cc90a5e0f5749992594430e70",
+      "size": 353524,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/hero/land.png",
+      "sha256": "22586a779fbde3c8038f1510f4792f804d86f5b008da28042d849150c69d1064",
+      "size": 107969,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/hero/rise.png",
+      "sha256": "13804ab421b9edb7a6e1ab8f015c77922d15a0ba472472772beba341ac1fc97f",
+      "size": 99440,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/hero/run.png",
+      "sha256": "5324d20dcb8671ce359c52e5a759e18675c34e58c97d1c370c46cd6813f9ed55",
+      "size": 338101,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/boulder.png",
+      "sha256": "aba0e2d59a4c06ffe592c183af0eb8a97afddee1d4e103ebc520fda94037e5d6",
+      "size": 103167,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/crate.png",
+      "sha256": "13cb0b4c4f51ccc55f9b350456918a511b2d01feed67e48ce082da6e0a4a6845",
+      "size": 103044,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/fence.png",
+      "sha256": "53792578776f4a61e021b4a2aa45b3c7f7ae94e4132e268071dd630ec065d82d",
+      "size": 74520,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/ferns.png",
+      "sha256": "bdee25a883d664638e40f7721c601f09d1c77c3f990b22faa96071c79f402c09",
+      "size": 89387,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/flower-bush.png",
+      "sha256": "d917cd23cf423c35c013b726d79fe43015fef19ee26d9106e88a1417179b3e17",
+      "size": 106791,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/glowcaps.png",
+      "sha256": "8724794bf937aff41a18d9d613b6a706f8ba40555e4f07e34c3261d041f68ffd",
+      "size": 79508,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/grass.png",
+      "sha256": "6f98eebbda187822c5c0ee1d4220460ab041100633c6f4396f9dfec7419aa041",
+      "size": 85091,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/lamp-post.png",
+      "sha256": "8edc8c9fc16f14ab750e21a1f97463f64393c2f41d632436dd4748b66842b7c5",
+      "size": 84624,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/log.png",
+      "sha256": "243687eb2e04527b96c5f0e98a473ca648adbcc0e838b3a482e1f0a0d474371b",
+      "size": 90311,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/pillar.png",
+      "sha256": "1b0c1408411e3304659d5adb9004ca4a5b18909cc4231d306b5a3466896f0ea3",
+      "size": 104889,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/redcaps.png",
+      "sha256": "d8eb82a8e21a91c483c22a072399991d5bad53a675b158610a0638e9bc961725",
+      "size": 79320,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/rocks.png",
+      "sha256": "49d0c74893c216b02228d230c162770a19bdc21473b4a504bc65047e8d018330",
+      "size": 70229,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/shrine.png",
+      "sha256": "deaa2fcc3850712dceaba46c06dc0ad9f6f7dd4e5f885a84b28485bf01b234ad",
+      "size": 139422,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/signpost.png",
+      "sha256": "1a299225950d03b740c5c05799e2bc693aede9e128ca8c2b19f7dc67dcbfd313",
+      "size": 82853,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/stump.png",
+      "sha256": "d2fcf7860afcba0980780092944f6bb1d3a735ed62c451b99fce259c4d5072bc",
+      "size": 107097,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/props/vine.png",
+      "sha256": "41134ec7bd3d634a16602d465c271c85a70e49e2addb65d1580907b3d33f849e",
+      "size": 67883,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/slime/hop.png",
+      "sha256": "05fbd6ae292a94f5a3918f65f63f45c09ee8c3aa03b5e445541458f39956f933",
+      "size": 318848,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/slime/splat.png",
+      "sha256": "74da461f55cb1b2f526d014aa741fc0a163b3eadfe15eea79992224aa9493cce",
+      "size": 200477,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/tiles/terrain.png",
+      "sha256": "f585b0f8c92434500adf8ef35c4454f06faa1d8d470edbb12ba81bb211b614ef",
+      "size": 8832,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/pixel-scenario/assets.json",
+      "sha256": "d07dd1d5c74e9c2b79eea22e938682f79846b59731219c0aa31f488f044b2f32",
+      "size": 58318,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/vfx/pixel-scenario/extension.json",
+      "sha256": "f1f381d5c898736b6948e7b68959ce44dfffca3a475a901c08f7edd8f0779496",
+      "size": 840,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/wisp/fly.png",
+      "sha256": "f09d6c35f381c1c390a66bf0666603aeae7623a0a5a18de7055b69cb78ae3b19",
+      "size": 332959,
+      "visibility": "public"
+    }
+  ]
+}
