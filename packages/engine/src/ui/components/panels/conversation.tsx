@@ -73,14 +73,19 @@ export function RpgConversation(props: RpgConversationProps) {
 
   let revealedStart = -1;
   let revealedLine = "";
+  // The tick a line began: kept while the same text comes again (a store
+  // that rebuilds each tick re-reads it), so the reveal advances.
+  let startLine: string | null = null;
+  let startTick = 0;
   const start = createMemo(() => {
     const line = props.line;
-    const tick = untrack(clock).tick;
-    if (line !== revealedLine) {
+    if (line !== startLine) {
+      startLine = line;
+      startTick = untrack(clock).tick;
       revealedLine = "";
       revealedStart = -1;
     }
-    return { line, tick };
+    return { line, tick: startTick };
   });
 
   const shown = createMemo(() => {
@@ -126,7 +131,7 @@ export function RpgConversation(props: RpgConversationProps) {
     >
       <Show when={props.replies.length > 0}>
         <View
-          class={`self-end w-pane-lg max-w-full flex-col gap-sm ${packClass("List", "cascade")}`}
+          class={`self-end w-pane-lg max-w-full flex-col gap-sm ${props.speaker ? "mb-xxl" : ""} ${packClass("List", "cascade")}`}
           role="listbox"
           label={t("rpg.talk.replies")}
         >
