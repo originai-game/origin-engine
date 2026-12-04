@@ -1,0 +1,596 @@
+{
+  "files": [
+    {
+      "path": "assets/anim/idle.glb",
+      "sha256": "d7d7291aff8ec68e59d1baa53243049f76c162d7c9febd16ca8d93b6f08050b3",
+      "size": 337992,
+      "visibility": "public",
+      "source": "Tripo animation clips, via origin MCP assets",
+      "licence": "origin platform asset library"
+    },
+    {
+      "path": "assets/anim/walk.glb",
+      "sha256": "ffa462d8027f28ecc83b730950e09ccdb96382356f79e3a21139220c5d0d0a48",
+      "size": 75848,
+      "visibility": "public",
+      "source": "Tripo animation clips, via origin MCP assets",
+      "licence": "origin platform asset library"
+    },
+    {
+      "path": "assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf",
+      "sha256": "671bc639ada5e97c376490f374d49b1abe5409ecd1a80ab2881601593812bf3f",
+      "size": 2434928,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "OFL-1.1"
+    },
+    {
+      "path": "assets/fonts/latin/NotoSans-Latin.ttf",
+      "sha256": "91bd512f081c1f8fdd094cc5d3ce5379d6588d663cd93056f5c209adbc3d2f41",
+      "size": 125928,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "OFL-1.1"
+    },
+    {
+      "path": "assets/fonts/latin/af.hyph",
+      "sha256": "b97f20e0edf51c7d67992afb804bc0ae36a83c8c459cfc95952601a73dfa9975",
+      "size": 61243,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/ca.hyph",
+      "sha256": "27a70e94fb14d5c2df252a6df211f69e7df9f4d0de9a014e0466a2ca731ddf5a",
+      "size": 1727,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/cs.hyph",
+      "sha256": "1f7cb32555583658b8bc6daa35d213e856f28b69d47f44322eae2e11c2037557",
+      "size": 40726,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/da.hyph",
+      "sha256": "c69e3d5d43abe2697b2220848a95225a14b292cc4611bf86864a031150084f42",
+      "size": 5759,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/de.hyph",
+      "sha256": "dc057dc24e655a602c6a26ba0bd1532fd143d5d5057c4aec58ce4fe7b30bf96e",
+      "size": 206263,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/en.hyph",
+      "sha256": "be2bcb386cb777a191813f68b995d0c22fbf30783ac52a0ad2489c8ebd7fd354",
+      "size": 26947,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/es.hyph",
+      "sha256": "fdca79005c290d9de18d753df630e5accd78333a3c73f418b9eff4a78499fbff",
+      "size": 13649,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/et.hyph",
+      "sha256": "a1f09425ddead58160e88ae5f55971ee01e51ff3471d35eaad226a4935c4b83c",
+      "size": 18774,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/fi.hyph",
+      "sha256": "365d87c66398e2cdae80eee5114d9fcbf589131cea1b5701c63acb7306011f14",
+      "size": 636,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/fr.hyph",
+      "sha256": "64359f17aeb80371018144eaa1afb638da546dfeb594e17a7e819eb8a39c06c5",
+      "size": 6988,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/gl.hyph",
+      "sha256": "d5d81437dc1d2c91c8999738c6a5836bffc3a7beac4daa65606740e34f842b9d",
+      "size": 7344,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/hr.hyph",
+      "sha256": "813c099f16948243b6159e128cd804ae338d3fe1cab48ff3429fbc4efa20a738",
+      "size": 1990,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/hu.hyph",
+      "sha256": "764dd370cd4fef49a39211ff663adfc185c882ed7dea9bbdfcdf6b08432af372",
+      "size": 353883,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/is.hyph",
+      "sha256": "518be600272fa747b74ea2864644fb88fc95f6690a3816e4bf9420895fc63cca",
+      "size": 21074,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/it.hyph",
+      "sha256": "a9dc16dbaa585c43b6db52e345c8d49bedf3c71df234a487e5d318adea0c24e7",
+      "size": 1555,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/la.hyph",
+      "sha256": "2bdf1055591eaf17fbe9ab10eb7124cbbaf0f1077f911f061aeb6774972c2984",
+      "size": 1003,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/lt.hyph",
+      "sha256": "ec9248f34ce15a0c5e8489c883588880150010f4e2029211fccacadd58b7061e",
+      "size": 6565,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/nl.hyph",
+      "sha256": "1177ef126b31bbb30f080633680fc14cc4cd6f56d1597981c975389b861d978b",
+      "size": 64293,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/no.hyph",
+      "sha256": "5fbd731178eea686a75f4e2febb317bfc91de9a8f100c7696ae7017575f74c18",
+      "size": 156375,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/pl.hyph",
+      "sha256": "cf4e14e2cc9b030b8ef8a1cff037c82bc06ac104d30a3f5f5c58809b3cf30cbd",
+      "size": 15530,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/pt.hyph",
+      "sha256": "4d55b1babb909cd40dd6f359442ddc77350bbca705246b8b020ce81be6e043a3",
+      "size": 1065,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/sk.hyph",
+      "sha256": "312e0c7b01dd0b505c9bcbae436d2874ecad3b7ec7b4f2f635f758f39ca38478",
+      "size": 13069,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/sl.hyph",
+      "sha256": "150615c0734cf7f6366eda2145fee4eaddb8f0a709e4ae70e077e9dde9048b79",
+      "size": 5598,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/sq.hyph",
+      "sha256": "fbeb999c0bef17c1db1e5df0084ff1a0b8344909148e8d43668b2f0bfa051735",
+      "size": 1407,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/sv.hyph",
+      "sha256": "eb9a3be6acbcba9df573a3b1065b0cf8ea2b08da7c2897a965f7280cd1639419",
+      "size": 23595,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/tk.hyph",
+      "sha256": "058eeee13d23d0dd2eacd41fa088b066253a817fea8f0975d03f33883c21a384",
+      "size": 1386,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/fonts/latin/tr.hyph",
+      "sha256": "1661448a091060bdee0d923c5489f6b717dc3dd11f00e2eaed364c8e07889c13",
+      "size": 526,
+      "visibility": "public",
+      "source": "og create (engine package fonts)",
+      "licence": "see the directory licence"
+    },
+    {
+      "path": "assets/models/characters/Knight.glb",
+      "sha256": "e484370733824a0740683e7f6040aae0d20e5efd4107dde1175d6a2ad7e2f199",
+      "size": 341688,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/characters/Mage.glb",
+      "sha256": "1f7d891bde50b879c70965f155b7b765b166dc3f8518e5abb86c0002f191a26e",
+      "size": 352472,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/characters/Rogue_Hooded.glb",
+      "sha256": "e8f3233c6db190506fbef3ad855683e6cb8bd7350de637d923e14a08aef088dc",
+      "size": 381432,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/characters/Skeleton_Warrior.glb",
+      "sha256": "992d5cfd6beb5565c50f742587d492f2a2cfcdfb3ffe4435aa16461c6d0e54be",
+      "size": 367484,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/banner_brown.bin",
+      "sha256": "f81e12872e3672de01e30f867edf8693033582eb0fda91cecaef23ffcb1d5cc1",
+      "size": 6568,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/banner_brown.gltf",
+      "sha256": "1f41525d9642c31dc87315acd759aa6a7c0a262de822f9c80ae66e4febb1e53d",
+      "size": 3049,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_blacksmith_red.bin",
+      "sha256": "2b5f91972249f3b4acee5d293b0291769213f3bd6272bd3fdacbd2b113b82853",
+      "size": 123036,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_blacksmith_red.gltf",
+      "sha256": "5689a8f37fa59a956927b4deaeb6d8ee48228fe29c2c61b71048bec04a7b086f",
+      "size": 3100,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_church_red.bin",
+      "sha256": "f1609a2910972dd82f948b7265e65646a93cbe303d5deb7c69d5b3d6f4f50dda",
+      "size": 89736,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_church_red.gltf",
+      "sha256": "e4dc40472c3c0039c0dde205630ebb3a4e51da2ddf55109a3c2f9a8ba91ad2c3",
+      "size": 3086,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_home_A_red.bin",
+      "sha256": "31c30bc9d4fb9ac6182e20331f2501ec153131ca01a57d8412a6b8e6219c23fd",
+      "size": 55348,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_home_A_red.gltf",
+      "sha256": "158bcb4149f4d6db461774d7bd67d264262f30145762eddd0a8def8be292286c",
+      "size": 3087,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_home_B_red.bin",
+      "sha256": "a9736eef43b33d8963f1f54b709eb4395cd5069aa6317b09856687d4045059ca",
+      "size": 82120,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_home_B_red.gltf",
+      "sha256": "0c43594d4fd7eadf098de4189414764476b18cfbc6ea6c695c1dda01c768fffe",
+      "size": 3087,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_market_red.bin",
+      "sha256": "35713e17b24a26274ba38def66f17fe838987e4e8f803cf680140b3754676442",
+      "size": 152160,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_market_red.gltf",
+      "sha256": "d58ea12f4f1bdd052a9d3bf815be5aca2cf253627e6614ef26ee22fc4d5733b6",
+      "size": 3088,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_tavern_red.bin",
+      "sha256": "00a4f91c275d168a4fcaea5f35cd4839047b498232f5f807d29ec17aa9490fe9",
+      "size": 170848,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_tavern_red.gltf",
+      "sha256": "0c34d801a6c0583ec270ba76cff323188ad6b43b763bb67dc593327b63e06f7c",
+      "size": 3090,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_tower_A_red.bin",
+      "sha256": "5feb3e59e0a48d3bfaf852374c870b28452526c795ac54c344a23e57f4e5211d",
+      "size": 112860,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_tower_A_red.gltf",
+      "sha256": "9275233fb07f3906111f82da7ef43b5c81195922662396a2c4106095ea94bf27",
+      "size": 5042,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_well_red.bin",
+      "sha256": "5c50811c6666df2a9b43afc1a83ccccf19678c0f8e40c3ca0bf341722dc5133f",
+      "size": 42340,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_well_red.gltf",
+      "sha256": "ed5b51f67c15ee80e65a685ddae9f2b5809aef75d4f8d8691270353698041ed8",
+      "size": 3080,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_windmill_red.bin",
+      "sha256": "ced3ff9447703352a7d57e2beb5b5e6f0c661c4d6c623a5d4efc22740103f467",
+      "size": 141680,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/building_windmill_red.gltf",
+      "sha256": "0a32ab29ec4a424e0a272e4116d0d5c471336c6a32470fa5599928eb67944983",
+      "size": 7321,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/crate.bin",
+      "sha256": "252687039209b62a3283319d2836d0e0d6745dd638ea53e2315df981c75a6c07",
+      "size": 8984,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/crate.gltf",
+      "sha256": "f745014f6239147f2528ac24ef988a5833d048bd3aede81085f4c4fc879a8e16",
+      "size": 3017,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/crate_carrots.bin",
+      "sha256": "40e0bf2bced5f00d6d5af93ec3769a335a37291c47e6d6bab82db7fd940f1454",
+      "size": 63184,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/crate_carrots.gltf",
+      "sha256": "874ce9c535908dbc355b42c99c1b04dc8e5ba0e3b5b3c7687b21165dd09a2429",
+      "size": 3046,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/crate_lettuce.bin",
+      "sha256": "52646e26ffeff9b5ffc1e43ab04a02bc1f7be5f8fa979130d22fa6add086c208",
+      "size": 69416,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/crate_lettuce.gltf",
+      "sha256": "cdc567b305563ffc9d49020e5baddfce95b26a9d76f375e5652b7671addcd5ee",
+      "size": 3046,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/dungeon_texture.png",
+      "sha256": "ceb331d6ed53273da5e26808560bca8496f8f6ebc12d83b570c0e317560f1d03",
+      "size": 17047,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/fence_wood_straight.bin",
+      "sha256": "fa71b68019e2fe287621f3a5b06b7e18d1dcdd74a6f1c38af7888a8fb0c0078b",
+      "size": 15032,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/fence_wood_straight.gltf",
+      "sha256": "5a2af87c5a6b90875e3bc11f289a321a5d4b2459975dba52351edbc58b2132e3",
+      "size": 3061,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/flag_red.bin",
+      "sha256": "2ff9fa2caea9c02a2eda8092c203e378ef92dca7741d41110627740211fc03a7",
+      "size": 2464,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/flag_red.gltf",
+      "sha256": "c1f76b1ca3d47a30a868500ecbe2844e89b75b4bebc7283f41bd37561aa58c1f",
+      "size": 3020,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/hexagons_medieval.png",
+      "sha256": "5301a06866ba3be68dcc14cc429bd6d0f69004b72884283715d7e233f2e9782e",
+      "size": 15783,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/restaurantbits_texture.png",
+      "sha256": "1bfff8f880c5e5e1b793bc46fa1f91149b7f70766174a817b3d5962495c5e40f",
+      "size": 21070,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/torch_lit.bin",
+      "sha256": "1ac41275544c951d7db724b78452b5a27399718691b83de3c1ba727d8b9e5944",
+      "size": 11764,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/torch_lit.gltf",
+      "sha256": "2962691576e45f5b80debe2ce35f99d9f929f9d013ad9f7bc8e96341beef48e5",
+      "size": 3045,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/trees_A_medium.bin",
+      "sha256": "3cc6f0f007aa2dc0042583741f35d9b0b8e65496e7289b9e312626c3936ff8b2",
+      "size": 31680,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/trees_A_medium.gltf",
+      "sha256": "c330d7c775c50b7ccbc6ce7799e699fbdbbeb14a390315e85419dc0dfe5178a6",
+      "size": 3066,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/trees_B_medium.bin",
+      "sha256": "1e9220c141074ce2d530a14996cd1fc1d02dc49f76c1717cd4e55b8cd3cf1936",
+      "size": 37096,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    },
+    {
+      "path": "assets/models/village/trees_B_medium.gltf",
+      "sha256": "339abd58c47a5d7f2da2b30fe448c72452471a99b22007bc412d7439ef5384ca",
+      "size": 3066,
+      "visibility": "public",
+      "source": "KayKit (Kay Lousberg), via origin MCP assets",
+      "licence": "CC0-1.0"
+    }
+  ]
+}
