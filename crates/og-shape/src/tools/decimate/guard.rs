@@ -69,7 +69,9 @@ impl Grid {
             [q.x as i64, q.y as i64, q.z as i64]
         };
         let (a, b) = (c(lo), c(hi));
-        let n = (0..3).fold(1i64, |n, k| n.saturating_mul(b[k] - a[k] + 1));
+        let n = (0..3).fold(1i64, |n, k| {
+            n.saturating_mul(b[k].saturating_sub(a[k]).saturating_add(1))
+        });
         (n <= max).then_some((a, b))
     }
 
