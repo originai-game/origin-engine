@@ -87,6 +87,9 @@ impl Renderer {
             Some(t) => t,
             None => &NoGround,
         };
+        // The canopy each cover holds: the covers after it, the blades and
+        // the cover field grow by it.
+        let canopies = self.world.cover_field.canopies(scene);
         let scatter_batches = match self.world.scatter.get_mut() {
             Some(scatter) => {
                 let materials = &self.cache.materials;
@@ -116,6 +119,7 @@ impl Renderer {
                     |sh| scene.shaders()[sh].hooks_wgsl(),
                     (&card_inputs, &cpu_cards.1),
                     (ground, &terrain_draws),
+                    &canopies,
                 )
             }
             _ => scatter::ScatterBatches::default(),
@@ -153,6 +157,7 @@ impl Renderer {
                 },
                 view_frustum,
                 &|h| textures.get(h.index()).map(|t| &t.view),
+                &canopies,
             ),
             _ => blades::GrassFrame::default(),
         };

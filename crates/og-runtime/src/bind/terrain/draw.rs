@@ -262,6 +262,10 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                     seed: v.seed,
                     recovery: b.recovery,
                     water_depth: [v.water_depth_min, v.water_depth_max],
+                    shade: [v.shade_min, v.shade_max],
+                    shade_fade: v.shade_fade,
+                    moisture: [v.moisture_min, v.moisture_max],
+                    moisture_fade: v.moisture_fade,
                     texture: blade_tex,
                     variants: b.variants,
                     variant_by_clump: b.variant_by_clump,
@@ -448,6 +452,10 @@ fn cover_placement(
         footprint: v.footprint,
         priority: v.priority,
         water_depth: [v.water_depth_min, v.water_depth_max],
+        shade: [v.shade_min, v.shade_max],
+        shade_fade: v.shade_fade,
+        moisture: [v.moisture_min, v.moisture_max],
+        moisture_fade: v.moisture_fade,
         density_map,
     }
 }

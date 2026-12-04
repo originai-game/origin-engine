@@ -13,8 +13,8 @@ pub struct Reciprocal {
 
 impl Reciprocal {
     /// Of a size in units (at least 1).
-    pub fn of(size: u32) -> Self {
-        let size = u64::from(size.max(1));
+    pub const fn of(size: u32) -> Self {
+        let size = if size == 0 { 1 } else { size as u64 };
         let mut shift = 40u32;
         while shift > 0 && (1u64 << (shift + 8)) / size >= 1 << 31 {
             shift -= 1;

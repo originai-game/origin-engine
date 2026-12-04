@@ -110,6 +110,16 @@ pub struct TerrainScatter {
     /// stands above it (og-cover's `depths`: open from a million either
     /// way, the least then taking ground no water lies over).
     pub water_depth: [f32; 2],
+    /// The canopy it grows under, least and most (shares, 0 to 1), and
+    /// how far past them it fades out: the share of the sky the crowns of
+    /// the covers placed before it shut over a place (og-cover's
+    /// `canopy`). 0 to 1: any.
+    pub shade: [f32; 2],
+    pub shade_fade: f32,
+    /// The ground's moisture it grows on, likewise (og-cover's
+    /// `moisture`).
+    pub moisture: [f32; 2],
+    pub moisture_fade: f32,
     /// Thins the copies where its red channel is below 1, over the
     /// terrain's extent as its control map, by each copy's own hash (the
     /// GPU cull, `scatter_cull.rs`).
@@ -129,8 +139,12 @@ const PACKING: f32 = 0.7;
 pub struct ScatterContext {
     /// The scatters over the same terrain placed before it (a higher
     /// priority, or the same and earlier in the scene), first placed
-    /// first: its copies keep clear of their footprints.
+    /// first: its copies keep clear of their footprints and grow by the
+    /// canopy they hold.
     pub before: Vec<TerrainScatter>,
+    /// The share of the sky each of `before` shuts where its copies all
+    /// grow, then its own (Q16; `cover/canopy.rs`).
+    pub canopies: Vec<u32>,
 }
 
 /// A box nothing is scattered or grown in (og.CoverClearing): a floor, a
@@ -160,10 +174,16 @@ impl ScatterClearing {
 
 impl ScatterContext {
     /// The context of scatter `index` of `all` (each with its terrain's
-    /// data index): the usable scatters over the same data placed before
-    /// it.
-    pub fn of(all: &[(usize, TerrainScatter)], index: usize, layers: usize) -> ScatterContext {
+    /// data index, `canopies` the canopy of each): the usable scatters
+    /// over the same data placed before it.
+    pub fn of(
+        all: &[(usize, TerrainScatter)],
+        canopies: &[u32],
+        index: usize,
+        layers: usize,
+    ) -> ScatterContext {
         let (data, me) = all[index];
+        let canopy = |i: usize| canopies.get(i).copied().unwrap_or(0);
         let mut before: Vec<(u32, usize, TerrainScatter)> = all
             .iter()
             .enumerate()
@@ -177,8 +197,24 @@ impl ScatterContext {
             .collect();
         og_core::sort::sort_by(&mut before, |a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         ScatterContext {
+            canopies: before
+                .iter()
+                .map(|b| canopy(b.1))
+                .chain([canopy(index)])
+                .collect(),
             before: before.into_iter().map(|b| b.2).collect(),
         }
+    }
+
+    /// The kernel's rules that place `s`, whose context this is: those
+    /// placed before it, then its own, each with its canopy.
+    pub fn rules(&self, s: &TerrainScatter) -> Vec<og_cover::rules::Rule> {
+        self.before
+            .iter()
+            .chain([s])
+            .zip(&self.canopies)
+            .map(|(o, &canopy)| og_cover::rules::Rule { canopy, ..o.rule() })
+            .collect()
     }
 }
 
@@ -202,6 +238,10 @@ impl Default for TerrainScatter {
             footprint: 0.0,
             priority: 0,
             water_depth: [-og_cover::rules::OPEN_DEPTH, og_cover::rules::OPEN_DEPTH],
+            shade: [0.0, 1.0],
+            shade_fade: 0.0,
+            moisture: [0.0, 1.0],
+            moisture_fade: 0.0,
             density_map: None,
         }
     }
@@ -225,6 +265,12 @@ impl TerrainScatter {
             self.footprint,
             self.water_depth[0],
             self.water_depth[1],
+            self.shade[0],
+            self.shade[1],
+            self.shade_fade,
+            self.moisture[0],
+            self.moisture[1],
+            self.moisture_fade,
         ]
         .map(f32::to_bits)
         .to_vec();
@@ -256,7 +302,8 @@ impl TerrainScatter {
         self.spacing() * 46_340.0 / 65_536.0
     }
 
-    /// Its placement as the kernel's rule.
+    /// Its placement as the kernel's rule, less its canopy
+    /// ([`ScatterContext::rules`] gives it).
     pub fn rule(&self) -> og_cover::rules::Rule {
         use og_cover::fixed::{NONE, ONE};
         use og_cover::rules::{Cluster, MAX_DISTANCE, Presence, Rule, Shape};
@@ -280,6 +327,8 @@ impl TerrainScatter {
                 band: ONE / 10,
             }),
             depth: og_cover::rules::depths(self.water_depth),
+            shade: og_cover::rules::shares(self.shade, self.shade_fade),
+            moisture: og_cover::rules::shares(self.moisture, self.moisture_fade),
             shape: Shape {
                 scale: self.scale,
                 skew: (self.scale_skew.clamp(-4.0, 4.0) * 256.0) as i32,
@@ -379,6 +428,33 @@ impl ScatterDraw {
             slot[i] = slot[Self::placed_by(all, i)];
         }
         (placing, slot)
+    }
+
+    /// The rules of the scatters of `all` that hold a canopy over terrain
+    /// `terrain` (`canopies`: each placing scatter's, `cover/canopy.rs`),
+    /// in placement order: what the terrain's blades grow under.
+    pub(crate) fn canopy_rules(
+        all: &[ScatterDraw],
+        canopies: &[u32],
+        terrain: usize,
+        layers: usize,
+    ) -> Vec<og_cover::rules::Rule> {
+        let (placing, _) = Self::placing(all);
+        let mut held: Vec<(u32, usize)> = placing
+            .iter()
+            .enumerate()
+            .filter(|&(i, (t, s))| {
+                *t == terrain && s.usable(layers) && canopies.get(i).is_some_and(|&c| c > 0)
+            })
+            .map(|(i, (_, s))| (s.priority, i))
+            .collect();
+        og_core::sort::sort_by(&mut held, |a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        held.into_iter()
+            .map(|(_, i)| og_cover::rules::Rule {
+                canopy: canopies[i],
+                ..placing[i].1.rule()
+            })
+            .collect()
     }
 }
 

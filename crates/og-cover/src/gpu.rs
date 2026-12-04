@@ -28,7 +28,7 @@ pub struct RuleGpu {
     /// radius[0], radius[1], radius raster, cell (units).
     pub radius: [u32; 4],
     /// footprint, density raster, presence layer mask (0: none), flags
-    /// (1: cluster, 2: its depths bound it).
+    /// (1: cluster, 2: its depths bound it, 4: its shade, 8: its moisture).
     pub rules: [u32; 4],
     /// The prepared seed, edge width, edge wander's inv and shift.
     pub edge: [u32; 4],
@@ -38,11 +38,14 @@ pub struct RuleGpu {
     pub masks: [u32; 4],
     /// Its grid's first cell (x, z) and cells along x and z.
     pub grid: [i32; 4],
-    /// Its first cell in the cell buffer, then (from the third) its edge
-    /// scale (f32 bits).
+    /// Its first cell in the cell buffer, its canopy (Q16), its edge scale
+    /// (f32 bits).
     pub place: [u32; 4],
     /// The depths of water it grows in, least and most (height units).
     pub depth: [i32; 4],
+    /// The bands of the canopy and of the moisture it grows in (Q16).
+    pub shade: [i32; 4],
+    pub moisture: [i32; 4],
     /// Scale range, align, tilt.
     pub shape: [f32; 4],
     /// Skew (Q8, an i32's bits), grade raster, jitter (Q16), sink (f32 bits).
@@ -312,7 +315,10 @@ pub fn job(
         };
         let [m0, t0] = mask(0);
         let [m1, t1] = mask(1);
-        let flags = u32::from(r.cluster.is_some()) | (u32::from(r.depth != ANY_DEPTH) << 1);
+        let flags = u32::from(r.cluster.is_some())
+            | (u32::from(r.depth != ANY_DEPTH) << 1)
+            | (u32::from(r.shade.is_some()) << 2)
+            | (u32::from(r.moisture.is_some()) << 3);
         let cluster = r.cluster.map_or([0; 2], |c| [c.threshold, c.band]);
         gpu.rules[k] = RuleGpu {
             ident: [u32::from(r.kind), r.tags, rule_seed(r), r.rounds],
@@ -329,11 +335,13 @@ pub fn job(
             grid: [g.first[0], g.first[1], g.size[0] as i32, g.size[1] as i32],
             place: [
                 cells as u32,
-                0,
+                r.canopy.min(crate::fixed::ONE),
                 r.shape.edge_scale.clamp(0.0, 1.0).to_bits(),
                 0,
             ],
             depth: [r.depth[0], r.depth[1], 0, 0],
+            shade: r.shade.unwrap_or_default(),
+            moisture: r.moisture.unwrap_or_default(),
             shape: [
                 r.shape.scale[0],
                 r.shape.scale[1],

@@ -19,6 +19,7 @@ impl GrassRenderer {
         view: GrassView,
         frustum: &crate::frame::Frustum,
         textures: &dyn Fn(crate::TextureHandle) -> Option<&'t wgpu::TextureView>,
+        canopies: &[u32],
     ) -> GrassFrame {
         let mut frame = GrassFrame::default();
         let now_s = scene.frame.render_time_s();
@@ -181,19 +182,29 @@ impl GrassRenderer {
                 water: clear.water.clone(),
                 ..cover.ground.clone()
             };
+            // Its rule, the last placed: where it grows by shade or
+            // moisture, after the covers that hold a canopy over it.
             let rule = g.rule();
+            let mut rules = if rule.shade.is_some() || rule.moisture.is_some() {
+                crate::scatter::ScatterDraw::canopy_rules(
+                    &scene.world.scatters,
+                    canopies,
+                    d.terrain,
+                    t.layers.len(),
+                )
+            } else {
+                Vec::new()
+            };
+            rules.truncate(og_cover::gpu::MAX_RULES - 1);
+            rules.push(rule);
             let no_area = og_cover::grid::Area {
                 lo: [0, 0],
                 hi: [1, 1],
             };
             // How far from a blade the fill reads the ground: an edit of
             // the terrain refills the chunks within it of the edit.
-            let margin = crate::systems::cover::edits::read_margin(
-                std::slice::from_ref(&rule),
-                &ground,
-                &cover.rasters,
-            );
-            let Ok(job) = og_cover::gpu::job(&ground, &[rule], &cover.rasters, no_area, no_area)
+            let margin = crate::systems::cover::edits::read_margin(&rules, &ground, &cover.rasters);
+            let Ok(job) = og_cover::gpu::job(&ground, &rules, &cover.rasters, no_area, no_area)
             else {
                 continue;
             };

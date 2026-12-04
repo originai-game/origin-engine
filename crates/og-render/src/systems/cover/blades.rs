@@ -156,6 +156,14 @@ pub struct Grass {
     /// The depths of the scene's water (`RenderScene::water`) a blade grows
     /// in, least and most (m), as [`crate::TerrainScatter::water_depth`].
     pub water_depth: [f32; 2],
+    /// The canopy a blade grows under and the moisture it grows on, least
+    /// and most, and how far past them each fades out, as
+    /// [`crate::TerrainScatter::shade`] and `moisture`: every cover of the
+    /// terrain that holds a canopy is placed before the blades.
+    pub shade: [f32; 2],
+    pub shade_fade: f32,
+    pub moisture: [f32; 2],
+    pub moisture_fade: f32,
 }
 
 impl Default for Grass {
@@ -195,6 +203,10 @@ impl Default for Grass {
             density_map: None,
             height_map: None,
             water_depth: [-og_cover::rules::OPEN_DEPTH, og_cover::rules::OPEN_DEPTH],
+            shade: [0.0, 1.0],
+            shade_fade: 0.0,
+            moisture: [0.0, 1.0],
+            moisture_fade: 0.0,
         }
     }
 }
@@ -257,6 +269,8 @@ impl Grass {
             self.seed,
         );
         rule.depth = og_cover::rules::depths(self.water_depth);
+        rule.shade = og_cover::rules::shares(self.shade, self.shade_fade);
+        rule.moisture = og_cover::rules::shares(self.moisture, self.moisture_fade);
         rule.shape.edge_scale = EDGE_SCALE;
         rule
     }

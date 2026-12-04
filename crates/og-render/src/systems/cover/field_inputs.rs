@@ -65,10 +65,6 @@ pub(crate) struct CoverGpu {
     pub look: [f32; 4],
 }
 
-/// The height (m) from which a leafy plant's crown is a canopy over the
-/// ground and no longer cover on it.
-const CANOPY_HEIGHT: f32 = 3.0;
-
 /// Half the band of the cluster noise its patches thin out over (Q16).
 const CLUSTER_BAND: u32 = ONE / 10;
 
@@ -151,17 +147,15 @@ pub(crate) fn covers_of(
             .collect();
         if let Some(mut c) = cover_of(scene, &s, &parts, focal, &budget, looks) {
             if c.reach == Reach::Canopy {
+                // Its job's reach is its chain's radii and footprints,
+                // whatever canopies they hold.
                 let ctx = crate::scatter::ScatterContext::of(
                     &placing,
+                    &[],
                     p,
                     scene.world.terrains[t].layers.len(),
                 );
-                let rules = ctx
-                    .before
-                    .iter()
-                    .chain([&s])
-                    .map(|v| v.rule())
-                    .collect::<Vec<_>>();
+                let rules = ctx.rules(&s);
                 // A canopy has no cured colour. Its dry row describes
                 // the placement job's chunk and the ground it reads.
                 c.dry.x = s.cell() * super::place::CHUNK_CELLS as f32;
@@ -202,36 +196,21 @@ fn cover_of(
         handoff: 0.0,
         density_map: s.density_map,
     };
-    // A tree: a leafy plant [`CANOPY_HEIGHT`] tall, its crown standing in
-    // for the copies. Shrubs, ferns and flowers stay on the ground
-    // (`Reach::Ground`): they lay no litter and shut no sky.
-    let leaves = parts.iter().find_map(|d| {
-        let f = scene.mesh_foliage(d.mesh)?;
-        (f.leaves && f.albedo.max_element() > 0.0).then_some((d, f))
-    });
-    if let Some((d, f)) = leaves
-        && let Some(look) = looks.of(scene, d.mesh)
-        && look.top * scale >= CANOPY_HEIGHT
-    {
-        // The crown its leaves fill (their ellipsoid, else the mesh's box),
-        // as much of the sky as one hides: its disc, darkened through by
-        // its leaves along a mean path of 4/3 its half height.
-        let (radius, depth, opacity) = if f.crown.min_element() > 0.0 {
-            let r = (f.crown.x * f.crown.z).sqrt();
-            let tau = f.extinction.max(0.0) * f.crown.y * 4.0 / 3.0;
-            (r, f.crown.y, tau / (1.0 + tau))
-        } else {
-            (look.half.max_element(), look.top * 0.5, 1.0)
-        };
-        let hidden = std::f32::consts::PI * radius * radius * opacity * scale * scale;
+    // A tree (`cover/canopy.rs`): its crown stands in for the copies, and
+    // the rules placed after it grow by the canopy it holds.
+    if let Some(crown) = super::canopy::crown_of(scene, s, parts, looks) {
         return Some(FieldCover {
             reach: Reach::Canopy,
-            color: f.albedo,
-            fill: density * hidden,
+            rule: Rule {
+                canopy: crown.share(),
+                ..s.rule()
+            },
+            color: crown.albedo,
+            fill: crown.fill,
             season: 1.0,
-            height: look.top * scale,
-            aspect: depth / radius.max(1e-3),
-            handoff: reach(look.radius),
+            height: crown.height,
+            aspect: crown.aspect,
+            handoff: reach(crown.radius),
             ..base
         });
     }

@@ -165,6 +165,8 @@ impl Scene {
                     band: 6_554,
                 }),
                 depth: [DRY, -512],
+                // A wood: it shuts two thirds of the sky where it is whole.
+                canopy: 43_690,
                 shape: Shape {
                     scale: [0.8, 1.3],
                     skew: 256,
@@ -194,6 +196,11 @@ impl Scene {
                     threshold: 45_875,
                 }],
                 depth: [DRY, 0],
+                // An understorey: out from under the wood's closed canopy,
+                // on ground damp enough, with a little canopy of its own.
+                shade: Some([i32::MIN, i32::MIN, 13_107, 39_322]),
+                moisture: Some([29_491, 36_045, i32::MAX, i32::MAX]),
+                canopy: 9_830,
                 shape: Shape {
                     scale: [0.5, 0.9],
                     skew: -128,
@@ -214,6 +221,17 @@ impl Scene {
                     threshold: ONE / 2,
                     band: 3_277,
                 }),
+                // Herbs of the wood's floor: under some canopy only.
+                shade: Some([3_277, 16_384, i32::MAX, i32::MAX]),
+                ..Rule::default()
+            },
+            // Reeds: from half a metre up the pond's bank to 2 m deep.
+            Rule {
+                kind: 4,
+                seed: 11,
+                radius: [200, 200],
+                rounds: 2,
+                depth: [-512, 2048],
                 ..Rule::default()
             },
         ];

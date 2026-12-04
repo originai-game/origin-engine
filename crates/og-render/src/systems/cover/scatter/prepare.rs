@@ -167,6 +167,7 @@ impl ScatterRenderer {
         hooks_of: impl Fn(usize) -> String,
         (card_inputs, cpu_cards): (&[CardInput], &[crate::skin::SkinnedInstanceGpu]),
         (terrain, terrain_draws): (&dyn GroundGpu, &[impl GroundDraw]),
+        canopies: &[u32],
     ) -> ScatterBatches {
         self.frame += 1;
         self.built = 0;
@@ -428,7 +429,7 @@ impl ScatterRenderer {
                     (hi.x.max(0.0) as u32).min(nx),
                     (hi.y.max(0.0) as u32).min(nz),
                 );
-                let ctx = ScatterContext::of(&placing, slots[si], t.layers.len());
+                let ctx = ScatterContext::of(&placing, canopies, slots[si], t.layers.len());
                 // The terrain's water and clearings (cover/clear.rs).
                 let clear =
                     crate::systems::cover::clear::of(scene, model, layout.size, layout.cell());
@@ -439,6 +440,8 @@ impl ScatterRenderer {
                 // The water and the clearings move the copies: a changed one
                 // places the chunks again.
                 params.extend([clear.key as u32, (clear.key >> 32) as u32]);
+                // So does the canopy the covers before it hold.
+                params.extend(&ctx.canopies);
                 let transform = turned.to_cols_array().map(f32::to_bits);
                 let layers: Vec<u32> = t
                     .layers
@@ -502,10 +505,10 @@ impl ScatterRenderer {
                     place.ready(device, terrain_layout);
                 }
                 let ground = super::super::super::cover::ground::ground_of(&layout, &t.layers);
-                let chain: Vec<TerrainScatter> = ctx.before.iter().copied().chain([s]).collect();
+                let rules = ctx.rules(&s);
                 // How far around a point its decisions read the ground.
                 let margin = crate::systems::cover::edits::read_margin(
-                    &chain.iter().map(|c| c.rule()).collect::<Vec<_>>(),
+                    &rules,
                     &ground.ground,
                     &ground.rasters,
                 );
@@ -536,7 +539,7 @@ impl ScatterRenderer {
                         model: turned,
                         size: layout.size,
                         ground: &ground,
-                        chain: &chain,
+                        rules: &rules,
                         lo: a,
                         hi: b,
                         clear: &clear,

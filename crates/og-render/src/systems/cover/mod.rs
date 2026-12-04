@@ -17,6 +17,7 @@
 
 pub(crate) mod blades;
 pub(crate) mod budget;
+pub(crate) mod canopy;
 pub(crate) mod clear;
 pub(crate) mod edits;
 pub(crate) mod field;

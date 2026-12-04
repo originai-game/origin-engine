@@ -15,7 +15,7 @@
 
 use crate::fixed::{NONE, ONE, draw16, hash, mix, mul_shr, nearer};
 use crate::raster::Rasters;
-use crate::rules::{Ground, MAX_DISTANCE, Prepared, Rule, chance, prepare};
+use crate::rules::{Ground, MAX_DISTANCE, Placed, Rule, chance, prepare};
 
 /// A half-open rectangle of the world, in units.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,9 +160,13 @@ pub fn place_cells(
         check(r).map_err(|e| format!("rule {i}: {e}"))?;
     }
     let mut done: Vec<(usize, Grid, Vec<Slot>)> = Vec::new();
-    for li in order(rules) {
+    let order = order(rules);
+    let placed: Vec<Placed> = order
+        .iter()
+        .map(|&li| (&rules[li], prepare(&rules[li], ground, rasters.table)))
+        .collect();
+    for (k, &li) in order.iter().enumerate() {
         let rule = &rules[li];
-        let prep = prepare(rule, ground, rasters.table);
         let grid = Grid::of(rule, area);
         if grid.cells() > 1 << 24 {
             return Err(format!(
@@ -178,12 +182,12 @@ pub fn place_cells(
                     &Ctx {
                         ground,
                         rules,
+                        placed: &placed,
                         rasters,
                         done: &done,
                         area,
                     },
-                    rule,
-                    &prep,
+                    k,
                     &grid,
                     &cells,
                     round,
@@ -206,21 +210,17 @@ pub fn place_cells(
 struct Ctx<'a> {
     ground: &'a Ground,
     rules: &'a [Rule],
+    /// The rules in placement order.
+    placed: &'a [Placed<'a>],
     rasters: &'a Rasters<'a>,
     done: &'a [(usize, Grid, Vec<Slot>)],
     area: Area,
 }
 
-/// Cell `slot`'s dart in `round` (zero where none).
-fn dart(
-    cx: &Ctx,
-    rule: &Rule,
-    prep: &Prepared,
-    grid: &Grid,
-    cells: &[Slot],
-    round: u32,
-    slot: usize,
-) -> Slot {
+/// Cell `slot`'s dart in `round` of the `k`-th rule placed (zero where
+/// none).
+fn dart(cx: &Ctx, k: usize, grid: &Grid, cells: &[Slot], round: u32, slot: usize) -> Slot {
+    let rule = cx.placed[k].0;
     let none = [0u32; 4];
     if cells[slot][3] != 0 {
         return none;
@@ -243,7 +243,7 @@ fn dart(
     if rule.exclude.iter().any(|e| e.holds(x, z)) {
         return none;
     }
-    let [keep, edge] = chance(rule, prep, cx.ground, cx.rasters, x, z);
+    let [keep, edge] = chance(cx.placed, k, cx.ground, cx.rasters, x, z);
     // Rounds retry the position, not the cell's density draw. Retrying
     // both fills in a sparse fringe as if its density were nearly one.
     if draw16(cell, 3) >= keep {

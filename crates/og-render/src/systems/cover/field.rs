@@ -281,6 +281,13 @@ impl CoverField {
         }
     }
 
+    /// The canopy each placing scatter of `scene` holds
+    /// (`cover/canopy.rs`): what the covers placed after it and the
+    /// terrain's blades grow under.
+    pub(crate) fn canopies(&mut self, scene: &crate::RenderScene) -> Vec<u32> {
+        super::canopy::shares(scene, &mut self.looks)
+    }
+
     /// Plans this frame's update over the drawn terrains `draws`, the
     /// camera at `eye` (the frame's coordinates) with `focal` pixels per
     /// unit of tangent. `textures(t)`: texture `t`'s view and revision
@@ -332,7 +339,11 @@ impl CoverField {
             let clear = super::clear::of(scene, t.transform, layout.size, layout.cell());
             cg.ground.clearings = clear.clearings.clone();
             cg.ground.water = clear.water.clone();
-            let rules: Vec<_> = covers.iter().map(|c| c.rule.clone()).collect();
+            // The job's rules: the copies' in their order, then the
+            // blades', which grow by the canopy every copy cover holds.
+            let mut placed: Vec<usize> = (0..covers.len()).collect();
+            placed.sort_by_key(|&n| covers[n].reach == Reach::Blades);
+            let rules: Vec<_> = placed.iter().map(|&n| covers[n].rule.clone()).collect();
             let Ok(job) = og_cover::gpu::job(&cg.ground, &rules, &cg.rasters, NO_AREA, NO_AREA)
             else {
                 jobs.push(None);
@@ -355,7 +366,11 @@ impl CoverField {
                     views[at] = Some(view);
                     Some(at)
                 });
-                let k = job.order.iter().position(|o| *o == n).unwrap_or(n);
+                let k = placed
+                    .iter()
+                    .position(|&m| m == n)
+                    .and_then(|at| job.order.iter().position(|o| *o == at))
+                    .unwrap_or(n);
                 table[n] = c.gpu(k, map);
             }
             format!("{covers:?}{:?}{maps:?}", t.transform).hash(&mut hasher);

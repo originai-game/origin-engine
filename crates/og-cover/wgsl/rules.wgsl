@@ -79,8 +79,9 @@ fn cover_water_level(x: i32, z: i32) -> i32 {
   return max(sea, i32(cover_job.data[at + u32(r) * ra.size.x + u32(c)]));
 }
 
-// Rule `k`'s (its place in the job) chance and edge at (x, z), Q16 both;
-fn cover_chance(k: u32, x: i32, z: i32) -> vec2<u32> {
+// Where rule `k` (its place in the job) grows whatever its site: its
+// chance and edge at (x, z), Q16 both (rules.rs `grows`).
+fn cover_grows(k: u32, x: i32, z: i32) -> vec2<u32> {
   let rule = cover_job.rules[k];
   let hole = cover_job.ground.y;
   if (hole != COVER_NONE && cover_nearest(hole, x, z) != 0u) { return vec2<u32>(0u); }
@@ -119,4 +120,66 @@ fn cover_chance(k: u32, x: i32, z: i32) -> vec2<u32> {
     edge = cover_qmul(edge, cover_ramp(n, t - band, t + band));
   }
   return vec2<u32>(cover_qmul(edge, cover_share(rule.rules.y, x, z, COVER_ONE)), edge);
+}
+
+// rules.rs DAMP_SEED and DAMP_PATCH (96 m's reciprocal), DAMP_BANK.
+const COVER_DAMP_SEED: u32 = 0x6d2b79f5u;
+const COVER_DAMP_INV: u32 = 715827882u;
+const COVER_DAMP_SHIFT: u32 = 36u;
+const COVER_DAMP_BANK: i32 = 1024;
+
+// How damp the ground at (x, z) is under a canopy of share `canopy`, Q16
+// (rules.rs `moisture`).
+fn cover_moisture(x: i32, z: i32, canopy: u32) -> u32 {
+  var steep = 0;
+  var y = 0;
+  let height = cover_job.ground.x;
+  if (height != COVER_NONE) {
+    steep = cover_steepness(cover_gradient(height, x, z));
+    y = cover_sample(height, x, z);
+  }
+  let cos = (COVER_ONE << 8u) / cover_isqrt(COVER_ONE + min(u32(steep), 1u << 28u));
+  let n = cover_fbm(COVER_DAMP_SEED, COVER_DAMP_INV, COVER_DAMP_SHIFT, x, z);
+  let sum = i32(40632u + 9830u + cover_qmul(22938u, canopy))
+    - i32(cover_qmul(36045u, COVER_ONE - cos)) - i32(cover_qmul(19661u, n));
+  let m = u32(clamp(sum, 0, i32(COVER_ONE)));
+  let level = cover_water_level(x, z);
+  if (level == COVER_DRY) { return m; }
+  return m + cover_qmul(COVER_ONE - m, cover_linear(level - y, -COVER_DAMP_BANK, 0));
+}
+
+// How the site at (x, z) suits rule `k` under a canopy of share `canopy`,
+// Q16 (rules.rs `suits`).
+fn cover_suits(k: u32, x: i32, z: i32, canopy: u32) -> u32 {
+  let flags = cover_job.rules[k].rules.w;
+  var s = COVER_ONE;
+  if ((flags & 4u) != 0u) { s = cover_band(i32(canopy), cover_job.rules[k].shade); }
+  if ((flags & 8u) != 0u) {
+    s = cover_qmul(s, cover_band(i32(cover_moisture(x, z, canopy)), cover_job.rules[k].moisture));
+  }
+  return s;
+}
+
+// The share of the sky over (x, z) the job's first `k` rules shut, Q16
+// (rules.rs `canopy`).
+fn cover_canopy(k: u32, x: i32, z: i32) -> u32 {
+  var over = 0u;
+  for (var j = 0u; j < k; j++) {
+    let share = cover_job.rules[j].place.y;
+    if (share == 0u) { continue; }
+    var c = cover_grows(j, x, z).x;
+    if (c == 0u) { continue; }
+    if ((cover_job.rules[j].rules.w & 12u) != 0u) { c = cover_qmul(c, cover_suits(j, x, z, over)); }
+    over += cover_qmul(cover_qmul(c, share), COVER_ONE - over);
+  }
+  return over;
+}
+
+// Rule `k`'s (its place in the job) chance and edge at (x, z), Q16 both
+// (rules.rs `chance`).
+fn cover_chance(k: u32, x: i32, z: i32) -> vec2<u32> {
+  let base = cover_grows(k, x, z);
+  if (base.x == 0u || (cover_job.rules[k].rules.w & 12u) == 0u) { return base; }
+  let s = cover_suits(k, x, z, cover_canopy(k, x, z));
+  return vec2<u32>(cover_qmul(base.x, s), cover_qmul(base.y, s));
 }

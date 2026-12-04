@@ -99,11 +99,14 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
   let rank = (f32(point) + 0.5) / f32(GRASS_TILE_POINTS);
   // Where the field grows: the placement kernel's chance at the point
   // (og-cover rules.wgsl `cover_chance`: holes, clearings, water, the
-  // layers' lead with its edge), in the cover frame (cover/ground.rs: the
-  // terrain's space from its corner, in 1/256 m).
+  // layers' lead with its edge, its shade and moisture), in the cover
+  // frame (cover/ground.rs: the terrain's space from its corner, in
+  // 1/256 m). The field's rule is the job's last: the covers that hold a
+  // canopy over it are placed before it.
+  let rule = cover_job.counts.x - 1u;
   let clump_hash = pcg(bitcast<u32>(clump.x) ^ (bitcast<u32>(clump.y) * 0x9e3779b9u) ^ seed_bits);
   let at = vec2<i32>(floor(rel * 256.0));
-  let chance = cover_chance(0u, at.x, at.y);
+  let chance = cover_chance(rule, at.x, at.y);
   if (chance.x == 0u) { return none; }
   // Across the edge the field thins by clumps, not blades: a clump grows
   // where its own draw is under the edge there, with all its blades, so
@@ -127,7 +130,7 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
   let variant_hash = select(pcg(seed ^ 0x45u), pcg(clump_hash ^ 0x45u), fill.shape.w > 0.5);
   // Blades shorten towards the edge to the rule's edge scale, so the
   // fringe is short grass (og-cover copy.wgsl `cover_edge_scale`).
-  var scaled = fill.shape.x * cover_edge_scale(0u, chance.y);
+  var scaled = fill.shape.x * cover_edge_scale(rule, chance.y);
   if (fill.maps.y > 0.5) { scaled *= textureSampleLevel(grass_height_map, grass_map_sampler, uv, 0.0).r; }
   // What the height variation shortens a blade by: its own share, its
   // clump's, and the swales the field lies in (six clumps and two across),

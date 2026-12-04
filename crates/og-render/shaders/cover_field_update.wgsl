@@ -110,19 +110,17 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   cover_lod = u32(update.ground.x);
   let s = (local + size * 0.5) / update.ground.zw;
-  let first = resident_from(cover_lod, s);
   // Copies can only be placed on resident level-zero terrain. Where it
   // is absent the field is the canopy already, even within the nominal
   // draw radius. Keep the coarser terrain's growth rules and colours.
   let fine = tile_ref(0u, s).fade;
-  let maps = terrain_maps_from(first, s, vec2<f32>(0.0), vec2<f32>(0.0), false);
   let units = vec2<i32>(floor((local + size * 0.5) * 256.0));
   let year = LeafYear(update.year[0], update.year[1]);
-  // Damp and dry: slopes and ridges shed water, a canopy keeps the ground
-  // under it damp, and the ground dries in patches of two sizes.
+  // Damp and dry: the ground's moisture as the rules read it (og-cover
+  // rules.wgsl `cover_moisture`, under the canopy of every cover), and the
+  // ground dries in patches of two sizes.
   let world = vec2<f32>(w) * texel;
   let place = foliage_tree(vec3<f32>(world.x, 0.0, world.y));
-  let steep = 1.0 - clamp(maps.normal.y, 0.0, 1.0);
   let patches = 0.5 + 0.35 * grad_noise2(world / 160.0, 0x1d2c3b4au) + 0.2 * grad_noise2(world / 37.0, 0x5e6f7081u);
   let uv = (local + size * 0.5) / size;
   var ground = vec4<f32>(0.0);
@@ -198,7 +196,7 @@ fn cover_field_update(@builtin(global_invocation_id) id: vec3<u32>) {
       copies_reach += c.far.x * open;
     }
   }
-  let moisture = clamp(0.62 - 0.55 * steep + 0.35 * canopy.a - 0.3 * (patches - 0.5), 0.0, 1.0);
+  let moisture = f32(cover_moisture(units.x, units.y, cover_canopy(cover_job.counts.x, units.x, units.y))) / 65536.0;
   let base_dry = select(0.0, dry_sum / dry_weight, dry_weight > 0.0);
   // The cover's dryness: its own, grown where the ground is dry and
   // patchy, none where it is damp.

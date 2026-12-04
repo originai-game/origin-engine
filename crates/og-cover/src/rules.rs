@@ -1,11 +1,17 @@
 //! What decides whether a copy may grow at a point: its rule's chance
-//! there (the terrain layer it grows on, a density, a cluster, masks) and
+//! there (the terrain layer it grows on, a density, a cluster, masks),
 //! what clears the ground of it (holes, clearings, water deeper or
-//! shallower than it grows in). One function,
+//! shallower than it grows in) and the site: the canopy the rules placed
+//! before it hold over the point ([`canopy`]) and the ground's moisture
+//! ([`moisture`]), each a band a rule may grow in. One function,
 //! [`chance`], that the Matérn grid ([`crate::grid`]) and a blade field
 //! alike ask; `wgsl/rules.wgsl` `cover_chance` is the same to the bit.
+//!
+//! The site is read from the rules, never from what was placed: a rule's
+//! canopy at a point is its own chance there times the share of the sky
+//! its copies shut, so it is the same wherever and whenever it is asked.
 
-use crate::fixed::{NONE, ONE, band, hash, linear, mix, mul_shr, qmul, ramp, smul_shr};
+use crate::fixed::{NONE, ONE, band, hash, isqrt, linear, mix, mul_shr, qmul, ramp, smul_shr};
 use crate::grid::Area;
 use crate::noise::{self, Reciprocal};
 use crate::raster::{Raster, Rasters, steepness};
@@ -45,6 +51,16 @@ pub struct Rule {
     /// where the ground stands above it, [`DRY`] where no water lies over
     /// it. [`ANY_DEPTH`]: everywhere.
     pub depth: [i32; 2],
+    /// The canopy it grows under: a band ([`crate::fixed::band`]) of the
+    /// share of the sky the rules placed before it shut over the point
+    /// ([`canopy`], Q16). `None`: any.
+    pub shade: Option<[i32; 4]>,
+    /// The ground's moisture it grows on, a band of [`moisture`] (Q16).
+    /// `None`: any.
+    pub moisture: Option<[i32; 4]>,
+    /// The share of the sky its copies shut where its chance is whole
+    /// (Q16; 0: it holds no canopy over the rules placed after it).
+    pub canopy: u32,
     /// What shapes its copies ([`crate::copy`]).
     pub shape: Shape,
 }
@@ -157,9 +173,35 @@ impl Default for Rule {
             masks: Vec::new(),
             exclude: Vec::new(),
             depth: ANY_DEPTH,
+            shade: None,
+            moisture: None,
+            canopy: 0,
             shape: Shape::default(),
         }
     }
+}
+
+/// A range of shares (0 to 1) and how far past it its band fades, as a
+/// rule keeps it (the host's, once): `None` where it bounds nothing, an
+/// end at 0 or 1 open.
+pub fn shares(range: [f32; 2], fade: f32) -> Option<[i32; 4]> {
+    let [lo, hi] = range;
+    if lo <= 0.0 && hi >= 1.0 {
+        return None;
+    }
+    let q = |v: f32| (v.clamp(-1.0, 2.0) * ONE as f32) as i32;
+    let fade = fade.max(0.0);
+    let [a, b] = if lo <= 0.0 {
+        [i32::MIN; 2]
+    } else {
+        [q(lo - fade), q(lo)]
+    };
+    let [c, d] = if hi >= 1.0 {
+        [i32::MAX; 2]
+    } else {
+        [q(hi), q(hi + fade)]
+    };
+    Some([a, b, c, d])
 }
 
 /// A terrain layer as presence weighs it: its control raster (a share),
@@ -436,13 +478,104 @@ pub fn prepare(rule: &Rule, ground: &Ground, table: &[Raster]) -> Prepared {
     }
 }
 
-/// A rule's chance at `(x, z)` and its edge there (Q16 both): zero in a
-/// hole, a mask, a clearing or water outside its depths; else its layer's presence (read
-/// on a triangular grid one edge width apart, at the warped point)
-/// times its cluster's, times
-/// its density. The edge is the presence times the cluster: a copy there
-/// grows that share of the way along its scale range.
+/// A rule in placement order ([`crate::grid::order`]) with what it
+/// derives once.
+pub type Placed<'a> = (&'a Rule, Prepared);
+
+/// The chance at `(x, z)` of rule `k` of `placed` (the rules in placement
+/// order, `k` and those before it at least) and its edge there (Q16
+/// both): where it grows ([`grows`]) times how its site suits it, the
+/// bands of its shade and its moisture under the canopy of the rules
+/// before it.
 pub fn chance(
+    placed: &[Placed],
+    k: usize,
+    ground: &Ground,
+    r: &Rasters,
+    x: i32,
+    z: i32,
+) -> [u32; 2] {
+    let (rule, prep) = &placed[k];
+    let base = grows(rule, prep, ground, r, x, z);
+    if base[0] == 0 || (rule.shade.is_none() && rule.moisture.is_none()) {
+        return base;
+    }
+    let s = suits(rule, ground, r, x, z, canopy(placed, k, ground, r, x, z));
+    [qmul(base[0], s), qmul(base[1], s)]
+}
+
+/// The share of the sky over `(x, z)` the first `k` rules of `placed`
+/// shut (Q16): each one's chance there times its [`Rule::canopy`], one
+/// over another. A rule's site reads the canopy of those before it, so
+/// the rules are walked in order and none reads itself.
+pub fn canopy(placed: &[Placed], k: usize, ground: &Ground, r: &Rasters, x: i32, z: i32) -> u32 {
+    let mut over = 0u32;
+    for (rule, prep) in &placed[..k] {
+        if rule.canopy == 0 {
+            continue;
+        }
+        let mut c = grows(rule, prep, ground, r, x, z)[0];
+        if c == 0 {
+            continue;
+        }
+        if rule.shade.is_some() || rule.moisture.is_some() {
+            c = qmul(c, suits(rule, ground, r, x, z, over));
+        }
+        over += qmul(qmul(c, rule.canopy), ONE - over);
+    }
+    over
+}
+
+/// The moisture noise's seed and its patches (96 m; rules.wgsl
+/// `COVER_DAMP_INV` and `COVER_DAMP_SHIFT` are this reciprocal's terms).
+const DAMP_SEED: u32 = 0x6d2b_79f5;
+const DAMP_PATCH: Reciprocal = Reciprocal::of(96 * 256);
+/// How far above a water's level the ground it wets reaches (height units).
+const DAMP_BANK: i32 = 1024;
+
+/// How damp the ground at `(x, z)` is under a canopy of share `canopy`
+/// (Q16): 0.62 on open level ground, less on a slope (0.55 of one less
+/// its cosine: slopes shed water), up to 0.35 more under a canopy, 0.15
+/// either way in patches of 96 m; whole where water stands over it, the
+/// rest of the way to whole over the last metre above the water.
+pub fn moisture(ground: &Ground, r: &Rasters, x: i32, z: i32, canopy: u32) -> u32 {
+    let (steep, y) = match ground.height {
+        Some(h) => (steepness(r.gradient(h, x, z)), r.sample(h, x, z)),
+        None => (0, 0),
+    };
+    // The slope's cosine from its tan²: 1 / √(1 + tan²), the root in Q8.
+    let cos = (ONE << 8) / isqrt(ONE + (steep as u32).min(1 << 28));
+    let n = noise::fbm(DAMP_SEED, DAMP_PATCH, x, z);
+    let m = (40_632 + 9_830 + qmul(22_938, canopy)) as i32
+        - qmul(36_045, ONE - cos) as i32
+        - qmul(19_661, n) as i32;
+    let m = m.clamp(0, ONE as i32) as u32;
+    match ground.water.depth(x, y, z) {
+        DRY => m,
+        depth => m + qmul(ONE - m, linear(depth, -DAMP_BANK, 0)),
+    }
+}
+
+/// How the site at `(x, z)` suits `rule` under a canopy of share `canopy`
+/// (Q16): its shade's band of the canopy times its moisture's band.
+fn suits(rule: &Rule, ground: &Ground, r: &Rasters, x: i32, z: i32, canopy: u32) -> u32 {
+    let mut s = ONE;
+    if let Some(b) = rule.shade {
+        s = band(canopy as i32, b);
+    }
+    if let Some(b) = rule.moisture {
+        s = qmul(s, band(moisture(ground, r, x, z, canopy) as i32, b));
+    }
+    s
+}
+
+/// Where a rule grows whatever its site, its chance at `(x, z)` and its
+/// edge there (Q16 both): zero in a hole, a mask, a clearing or water
+/// outside its depths; else its layer's presence (read on a triangular
+/// grid one edge width apart, at the warped point) times its cluster's,
+/// times its density. The edge is the presence times the cluster: a copy
+/// there grows that share of the way along its scale range.
+pub fn grows(
     rule: &Rule,
     prep: &Prepared,
     ground: &Ground,

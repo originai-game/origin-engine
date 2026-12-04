@@ -2,7 +2,7 @@
 //! The renderer places every form by one kernel, the same bits on every device and after any camera path; it draws each from near detail out to the horizon (blades, then strips, then the ground's colour; a mesh, then its impostor, then the ground's colour; a tree, then its leaf cards, its impostor, the canopy and the ground's colour) by its size on screen and RenderQuality.vegetation, never by an authored distance. Wind (og.Wind), seasons (og.Season), pushers (og.CoverPusher) and clearings (og.CoverClearing) reach every form. Visual only: nothing in the simulation reads it; for copies that collide or are entities, place them with og.procgen.place (the same kernel) and draw that set here (`instances`).
 #![og::module(cover, split(world3d))]
 
-/// Grows over a loaded terrain where its layers show, by rules every form shares: on a grid fixed to the world, each copy kept with the chance of its layers' presence there, its density map and its patches, clear of holes, clearings, water deeper or shallower than it grows in (waterDepthMin, waterDepthMax) and the footprints of the covers placed before it. Across a layer's edge the cover thins out and its copies shrink towards minScale over `edge` spacings, in uneven tongues. What grows is its form on the same entity (og.CoverBlades, og.CoverMesh or og.CoverModel; none: the default blades). It grows over the og.Terrain drawing the same data, placed as it is, and the terrain takes its colour under and past it, so the cover meets the ground without a seam and reaches the horizon.
+/// Grows over a loaded terrain where its layers show, by rules every form shares: on a grid fixed to the world, each copy kept with the chance of its layers' presence there, its density map and its patches, clear of holes, clearings, water deeper or shallower than it grows in (waterDepthMin, waterDepthMax), within the canopy and the moisture it grows by (shadeMin to shadeMax, moistureMin to moistureMax) and clear of the footprints of the covers placed before it. Across a layer's edge the cover thins out and its copies shrink towards minScale over `edge` spacings, in uneven tongues. What grows is its form on the same entity (og.CoverBlades, og.CoverMesh or og.CoverModel; none: the default blades). It grows over the og.Terrain drawing the same data, placed as it is, and the terrain takes its colour under and past it, so the cover meets the ground without a seam and reaches the horizon.
 #[og::component]
 pub struct GroundCover {
     /// The terrain (og.terrain.load's TerrainInfo.data).
@@ -47,6 +47,46 @@ pub struct GroundCover {
     #[og::unit(m)]
     #[og::tunable]
     pub waterDepthMax: f32,
+    /// The least canopy it grows under: the share of the sky the crowns of the trees (og.CoverModel covers 3 m tall or more) placed before it over the same terrain shut over the place, 0 in the open to about 1 under a closed wood. The canopy is where those covers grow by their own rules, the same at every distance and on every device. Blades are placed after every such cover; copies after those of a higher priority. 0.4: ferns of the wood's floor.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub shadeMin: f32,
+    /// The most canopy it grows under, as shadeMin. 0.5 with shadeFade 0.3: a meadow that thins and shortens under the wood's edge and is gone under its closed canopy. 1: any.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub shadeMax: f32,
+    /// How far past shadeMin and shadeMax it fades out, thinning and its copies and blades shrinking as at a layer's edge.
+    #[og::default(0.2)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub shadeFade: f32,
+    /// The driest ground it grows on. The ground's moisture is 0.62 on open level ground, less on slopes (0.16 less at 45°), up to 0.35 more under a canopy, 0.15 either way in patches of about 100 m, and whole where og.Water stands over it, rising to that over the last metre above the water. 0.75: moss and ferns under the trees and by the water.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub moistureMin: f32,
+    /// The dampest ground it grows on, as moistureMin. 0.55: dry-ground herbs on the open slopes. 1: any.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub moistureMax: f32,
+    /// How far past moistureMin and moistureMax it fades out, as shadeFade.
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub moistureFade: f32,
     /// Multiplies its density over the terrain's extent (its red channel, the top row along the terrain's -z edge as the control map; loaded linear): black grows none, a path through the meadow. 0: none.
     pub densityMap: Texture,
     /// The smallest copy's uniform scale (copies of a mesh or model).

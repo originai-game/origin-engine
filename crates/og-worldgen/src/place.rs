@@ -258,6 +258,9 @@ fn rule(l: &Layer) -> cover::Rule {
             })
             .collect(),
         depth: cover::ANY_DEPTH,
+        shade: None,
+        moisture: None,
+        canopy: 0,
         shape: cover::Shape {
             scale: l.scale,
             skew: (l.scale_skew * 256.0).round() as i32,
@@ -417,7 +420,7 @@ impl<'a> Kernel<'a> {
             return 0.0;
         }
         let prep = cover::prepare(r, &self.cover, &self.table);
-        let [keep, _] = cover::chance(r, &prep, &self.cover, &self.rasters(), ux, uz);
+        let [keep, _] = cover::chance(&[(r, prep)], 0, &self.cover, &self.rasters(), ux, uz);
         keep as f32 / ONE as f32
     }
 

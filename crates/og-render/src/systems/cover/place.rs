@@ -47,8 +47,9 @@ pub(crate) struct PlaceInput<'a> {
     pub model: Mat4,
     pub size: Vec2,
     pub ground: &'a super::ground::CoverGround,
-    /// The covers placed before it, first placed first, then its own.
-    pub chain: &'a [TerrainScatter],
+    /// The rules of the covers placed before it, first placed first, then
+    /// its own (`ScatterContext::rules`).
+    pub rules: &'a [og_cover::rules::Rule],
     /// The chunk's rectangle in the terrain's space (metres).
     pub lo: Vec2,
     pub hi: Vec2,
@@ -69,14 +70,14 @@ pub(crate) struct Plan {
 /// ground holds only the clearings and the water's texels its area
 /// reaches, which decide it as the whole terrain's do.
 pub(crate) fn plan(input: &PlaceInput) -> Option<Plan> {
-    if input.chain.is_empty() || input.chain.len() > MAX_RULES {
+    let rules = input.rules;
+    if rules.is_empty() || rules.len() > MAX_RULES {
         return None;
     }
-    let rules: Vec<og_cover::rules::Rule> = input.chain.iter().map(|s| s.rule()).collect();
     let lo = super::ground::units(input.lo, input.size);
     let hi = super::ground::units(input.hi, input.size);
     let own = Area { lo, hi };
-    let reach = og_cover::grid::reach(&rules) as i32 + 1;
+    let reach = og_cover::grid::reach(rules) as i32 + 1;
     let area = own.grown(reach);
     let ground = og_cover::rules::Ground {
         clearings: input.clear.clearings.clone(),
@@ -84,7 +85,7 @@ pub(crate) fn plan(input: &PlaceInput) -> Option<Plan> {
         ..input.ground.ground.clone()
     }
     .crop(area);
-    let job = og_cover::gpu::job(&ground, &rules, &input.ground.rasters, area, own).ok()?;
+    let job = og_cover::gpu::job(&ground, rules, &input.ground.rasters, area, own).ok()?;
     let k = job.order.iter().position(|&i| i == rules.len() - 1)?;
     let cells = job.grids[k].cells() as u32;
     let metres =
