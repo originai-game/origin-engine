@@ -1166,6 +1166,24 @@ pub(crate) fn cook_primitive(
                     refacet = false;
                 }
             }
+            // A streaming proxy draws untextured: its UV seams bind nothing,
+            // so a level that misses its target welds across them.
+            if simplified.len() > target && coarsest {
+                let vertices = lod_vertices.as_ref().expect("target miss tried attributes");
+                let reduced = super::lod_bake::simplify_geometry(
+                    vertices,
+                    &lod0,
+                    target,
+                    opts.lod_max_error,
+                    foliage_locked.as_deref().unwrap_or(&[]),
+                    if flat { 0.0 } else { 0.5 },
+                );
+                if reduced.len() >= 3 && reduced.len() < simplified.len() {
+                    error = level_error(&pos, &lod0, &reduced);
+                    simplified = reduced;
+                    refacet = flat;
+                }
+            }
             if stalled(&simplified) {
                 break;
             }
