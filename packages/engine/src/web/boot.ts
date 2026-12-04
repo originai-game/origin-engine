@@ -282,9 +282,11 @@ async function preloadDirectory(
   // them, a streamed texture's whole chain (`#mips`) when it is big on screen.
   // A font pack's faces (`<id>.face.ogb`, docs/ui.md §3.4) when the
   // locale's chain or a frame's text first needs them, unless the cook's
-  // reference graph says the game may explicitly load them (before start).
+  // reference graph says the game may explicitly load them (before start);
+  // its word dictionaries (`<pack>.<dictionary>.words.ogb`) once the bundle
+  // is open.
   const preloads = new Set(decoded.preload);
-  const listed = decoded.outputs.filter((o) => o.group === undefined && o.type !== "og.SoundChunk" && o.type !== "og.VideoStream" && o.type !== "og.VideoChunk" && !o.id.endsWith("#mips") && (!o.file.endsWith(".face.ogb") || preloads.has(o.file)));
+  const listed = decoded.outputs.filter((o) => o.group === undefined && o.type !== "og.SoundChunk" && o.type !== "og.VideoStream" && o.type !== "og.VideoChunk" && !o.id.endsWith("#mips") && (!o.file.endsWith(".face.ogb") || preloads.has(o.file)) && !o.file.endsWith(".words.ogb"));
   const files = [...new Set(listed.map((o) => o.file))];
   let fetched = 0;
   let failed = 0;

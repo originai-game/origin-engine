@@ -30,6 +30,10 @@ pub(crate) struct State {
     pending: Vec<String>,
     /// The style pack's faces still being fetched, likewise.
     styling: Vec<String>,
+    /// The packs' ICU word dictionaries still being fetched, by dictionary
+    /// and output id (the web reads them after the boot): each is installed
+    /// as it lands, and text is laid out again with it.
+    words: Vec<(String, String)>,
     /// The characters the last UI frame drew that no loaded face has:
     /// while one is left and a face is pending, the first frame waits
     /// ([`fonts_pending`]).
@@ -295,6 +299,7 @@ pub(crate) fn apply(eng: &Engine) -> Result<(), String> {
 /// chain with them: the first UI frame of a game with packs installed
 /// draws in them with no call of its own. Cheap after the first time.
 pub(crate) fn ensure_packs(eng: &Engine) {
+    install_words(eng);
     if let Some(waiting) = with(eng.id, |s| {
         s.packs.as_ref().map(|_| {
             s.pending
@@ -345,52 +350,85 @@ pub(crate) fn ensure_packs(eng: &Engine) {
                 .assets
                 .iter()
                 .filter(|a| a.kind == "font-pack")
-                .flat_map(|a| a.outputs.iter().map(|o| o.id.clone()))
+                .flat_map(|a| &a.outputs)
+                .filter(|o| o.ty == "og.FontPack")
+                .map(|o| o.id.clone())
                 .collect(),
             _ => Vec::new(),
         };
         let mut packs = Vec::new();
         let mut dictionaries = Vec::new();
-        let mut segmentation = Vec::new();
-        for id in ids {
-            let read = assets.blob(&id).and_then(|(bytes, bundle)| {
+        let mut words = Vec::new();
+        for id in &ids {
+            let read = assets.blob(id).and_then(|(bytes, bundle)| {
                 let font = bundle
-                    .font_pack(&id, bytes.bytes())
+                    .font_pack(id, bytes.bytes())
                     .map_err(|e| e.to_string())?;
-                let pack = |kind| {
-                    bundle
-                        .font_pack_dictionaries(&id, bytes.bytes(), kind)
-                        .map_err(|e| e.to_string())
-                };
-                Ok((font, pack("hyphenation")?, pack("segmentation")?))
+                let hyphenation = bundle
+                    .font_pack_hyphenation(id, bytes.bytes())
+                    .map_err(|e| e.to_string())?;
+                Ok((font, hyphenation))
             });
             match read {
-                Ok((p, h, w)) => {
+                Ok((p, h)) => {
+                    words.extend(
+                        p.segmentation
+                            .iter()
+                            .map(|d| (d.clone(), og_i18n::font_pack::word_dictionary_id(id, d))),
+                    );
                     packs.push(p);
                     dictionaries.extend(h);
-                    segmentation.extend(w);
                 }
                 Err(e) => note(eng.id, format!("font pack {id}: {e}")),
             }
         }
-        (packs, dictionaries, segmentation)
+        (packs, dictionaries, words)
     };
-    let (packs, dictionaries, segmentation) = packs;
-    // The hyphenation and word dictionaries the cook shipped for the
-    // game's locales: a UI made later finds them installed.
+    let (packs, dictionaries, words) = packs;
+    // The hyphenation dictionaries the cook shipped for the game's
+    // locales: a UI made later finds them installed.
     for (language, bytes) in dictionaries {
         og_i18n::hyphenation::install(&language, bytes.into());
     }
-    for (attribute, bytes) in segmentation {
-        let added = og_text::text::add_segmentation(&attribute, &bytes);
-        if let Err(e) = added {
-            note(eng.id, format!("font packs: {e}"));
-        }
-    }
-    with(eng.id, |s| s.packs = Some(packs));
+    with(eng.id, |s| {
+        s.packs = Some(packs);
+        s.words = words;
+    });
+    // The word dictionaries are their own outputs, which the web fetches
+    // after the boot: until one lands its scripts break by the rules alone.
+    install_words(eng);
     if let Err(e) = apply(eng) {
         note(eng.id, format!("font packs: {e}"));
     }
+}
+
+/// Installs each word dictionary of the packs ([`State::words`]) that has
+/// landed; one still being fetched stays for a later call. Installing one
+/// moves every font collection's revision, so the text laid out before
+/// is laid out again with it (`og_text::text::add_segmentation`).
+fn install_words(eng: &Engine) {
+    let waiting = with(eng.id, |s| std::mem::take(&mut s.words));
+    if waiting.is_empty() {
+        return;
+    }
+    let mut left = Vec::new();
+    for (attribute, id) in waiting {
+        let assets = eng.assets.borrow();
+        if assets.pending(&id) {
+            left.push((attribute, id));
+            continue;
+        }
+        let added = assets.blob(&id).and_then(|(bytes, bundle)| {
+            let data = bundle
+                .word_dictionary(&id, bytes.bytes())
+                .map_err(|e| e.to_string())?;
+            og_text::text::add_segmentation(&attribute, data)
+        });
+        if let Err(e) = added {
+            note(eng.id, format!("font pack {id}: {e}"));
+        }
+    }
+    with(eng.id, |s| s.words = left);
 }
 
 /// Of the characters a frame drew that their faces lack, those an

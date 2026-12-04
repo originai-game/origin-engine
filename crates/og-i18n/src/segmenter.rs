@@ -3,11 +3,12 @@
 //! (`thaidict`, `laodict`, `khmerdict`, `burmesedict`, about 1 MB
 //! together), which UAX #14 and #29 leave to a dictionary because these
 //! scripts are written without spaces. The engine links none of them: the
-//! cook copies a dictionary out of ICU's compiled data ([`compiled`]) into a
-//! font pack's index for each shipped locale that needs it (docs/ui.md
-//! §3.4), and the runtime installs it from there ([`install`]). With none
-//! installed, these scripts break by the rules alone, as Parley does
-//! without its `complex-scripts` feature.
+//! cook copies a dictionary out of ICU's compiled data ([`compiled`]) into
+//! an output of a font pack (`<pack>#<dictionary>`, which its index lists)
+//! for each shipped locale that needs it (docs/ui.md §3.4), and the runtime
+//! installs it once it has landed ([`install`]): the web fetches it after
+//! the boot. With none installed, these scripts break by the rules alone,
+//! as Parley does without its `complex-scripts` feature.
 //!
 //! Every word and line segmenter here ([`word`], [`line`]) uses the
 //! installed dictionaries; og-text hands them to Parley

@@ -166,10 +166,11 @@ impl Collection {
         self.revision += 1;
     }
 
-    /// Moves whenever the faces a text may take change: a file added, a
-    /// generic family or a fallback list set.
+    /// Moves whenever the faces a text may take change (a file added, a
+    /// generic family or a fallback list set) or how it breaks does (a
+    /// word dictionary installed, [`crate::text::add_segmentation`]).
     pub fn revision(&self) -> u64 {
-        self.revision
+        self.revision + crate::text::segmentation_revision()
     }
 
     /// The file a laid-out run's font was registered from.

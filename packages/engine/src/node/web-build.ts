@@ -64,7 +64,7 @@ import { decoderSource } from "../web/audio-decoder.ts";
 import { av1WorkerSource } from "../web/video.ts";
 import { BRAND_DIR } from "../../shell/brand.ts";
 import { DEFAULT_PUBLISH, ENGINE_VERSION, settingsOf, type GameProfile, type ProjectSettings, type PublishSettings } from "./web-build-settings.ts";
-import { FONT_FACE, MOTION_MODEL, SOUND_CHUNK, TEXTURE_MIPS, VIDEO_STREAM, downloadLines, downloadsOf, preloadsOf, serviceWorkerLists, streamGroupsOf, type Downloads, type SizeRow } from "./web-build-downloads.ts";
+import { FONT_FACE, MOTION_MODEL, SOUND_CHUNK, TEXTURE_MIPS, VIDEO_STREAM, WORD_DICTIONARY, downloadLines, downloadsOf, preloadsOf, serviceWorkerLists, streamGroupsOf, type Downloads, type SizeRow } from "./web-build-downloads.ts";
 import { ENGINE_FACTS, buildTrace, engineFacts, integrityOf, probeOf, sha256, sizesOfFiles, walk } from "./web-build-facts.ts";
 import { INSTALL_SCRIPT, PLAYER_TRANSPORTS, SHELL_DIR, aspectRatio, headersFile, pageHtml, pngSize, shellCss } from "./web-build-shell.ts";
 
@@ -546,7 +546,7 @@ export async function webBuild(project: string, entry: string, out: string, publ
   const wasmBytes = statSync(join(out, served("origin-engine_bg.wasm"))).size;
   const firstGroup = walk(join(out, "cooked")).filter((f) => {
     const path = relative(out, f).split("\\").join("/");
-    return !packs.has(path) && !SOUND_CHUNK.test(path) && !TEXTURE_MIPS.test(path) && (!FONT_FACE.test(path) || preloads.has(path)) && !VIDEO_STREAM.test(path);
+    return !packs.has(path) && !SOUND_CHUNK.test(path) && !TEXTURE_MIPS.test(path) && (!FONT_FACE.test(path) || preloads.has(path)) && !WORD_DICTIONARY.test(path) && !VIDEO_STREAM.test(path);
   });
   const cookedBytes = firstGroup.filter((f) => basename(f) !== MANIFEST_FILE).reduce((n, f) => n + statSync(f).size, 0);
   // The build id a crash report names: the bundles whose stacks the maps resolve.

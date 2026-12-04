@@ -95,6 +95,12 @@ pub(crate) fn plan<'a>(
 fn planned<'a>(cx: &Cx<'a>, source: usize, (id, ty, stamp, work): Out<'a>) -> Planned<'a> {
     let file = if cx.pack_faces.contains(&id) {
         format!("{id}.{}", og_bundle::runtime::FONT_PACK_FACE)
+    } else if ty == crate::format::WordDictionary::NAME {
+        format!(
+            "{}.{}",
+            id.replace('#', "."),
+            og_bundle::runtime::WORD_DICTIONARY
+        )
     } else {
         output_file(&id)
     };

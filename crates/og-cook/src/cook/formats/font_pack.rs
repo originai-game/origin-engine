@@ -6,10 +6,12 @@
 //! cooked output. The index carries the pack's hyphenation dictionaries
 //! for the game's locales (`hyphenation:<language>`), only when its code
 //! writes a `hyphens-auto` class or its style sheets declare `hyphens:
-//! auto`, and ICU's word
-//! dictionary for a shipped locale of its languages that needs one
-//! (`segmentation:<dictionary>`, og-i18n's `segmenter`): Chinese and
-//! Japanese, Thai, Lao, Khmer and Burmese, once per game.
+//! auto`, and lists ICU's word dictionary for a shipped locale of its
+//! languages that needs one (`segmentation`, og-i18n's `segmenter`):
+//! Chinese and Japanese, Thai, Lao, Khmer and Burmese, once per game. Each
+//! dictionary is an output of its own (`<pack>#<dictionary>`, file
+//! `<pack>.<dictionary>.words.ogb`), which the web fetches after the boot as
+//! it does the faces; text breaks by the rules alone until it lands.
 
 use super::*;
 use super::{CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, stamp};
@@ -67,6 +69,7 @@ pub(crate) fn declaration(
                 .collect(),
             faces: input.faces.into_iter().map(|f| f.id).collect(),
             coverage: Vec::new(),
+            segmentation: Vec::new(),
         },
         hyphenation,
         face_hashes: String::new(),
@@ -300,6 +303,12 @@ pub(crate) fn cook(
     };
     let faces = rows(&pack.faces);
     let languages = rows(&pack.languages);
+    let words = rows(
+        &segmentation
+            .iter()
+            .map(|a| a.to_string())
+            .collect::<Vec<_>>(),
+    );
     let coverage: Vec<_> = pack
         .coverage
         .iter()
@@ -332,6 +341,11 @@ pub(crate) fn cook(
         &coverage,
         format::row_hash::<format::FontPackRangeRow>(),
     )
+    .table(
+        "segmentation",
+        &words,
+        format::row_hash::<format::FontPackStringRow>(),
+    )
     .raw("strings", strings.0, 16);
     for language in dictionaries {
         w.raw(
@@ -339,15 +353,6 @@ pub(crate) fn cook(
             m.hyphenation[language].clone(),
             16,
         );
-    }
-    for attr in segmentation {
-        let bytes = og_i18n::segmenter::compiled(attr).ok_or_else(|| {
-            CookError(format!(
-                "font pack '{}': no ICU dictionary '{attr}'",
-                pack.name
-            ))
-        })?;
-        w.raw(&format!("segmentation:{attr}"), bytes, 16);
     }
     let mut extra = String::new();
     if !dictionaries.is_empty() {
@@ -365,6 +370,26 @@ pub(crate) fn cook(
             pack.languages.join(" ")
         )],
     ))
+}
+
+/// Word dictionary `attr` of pack `s` (`og.WordDictionary`).
+fn cook_words(s: &Source, attr: &str, stamp: u64) -> Result<(Vec<u8>, Vec<String>), CookError> {
+    let bytes = og_i18n::segmenter::compiled(attr).ok_or_else(|| {
+        CookError(format!(
+            "font pack '{}': no ICU dictionary '{attr}'",
+            s.font_pack.as_ref().expect("prepared font pack").pack.name
+        ))
+    })?;
+    let mut w = BlobWriter::new(format::WordDictionary::type_hash(), stamp);
+    w.table(
+        "meta",
+        &[format::WordDictionaryMeta {
+            data_bytes: bytes.len() as u32,
+        }],
+        format::row_hash::<format::WordDictionaryMeta>(),
+    )
+    .raw("data", bytes, 16);
+    Ok((w.finish(), Vec::new()))
 }
 
 pub(crate) static FONT_PACK: KindDef = KindDef {
@@ -398,15 +423,6 @@ fn plan_font_pack<'a>(
         })
         .collect();
     let segmentation = segmentation(s, cx.sources);
-    let words: String = segmentation
-        .iter()
-        .map(|a| {
-            let h = og_i18n::segmenter::compiled(a)
-                .map(|b| super::hash_bytes(&b))
-                .unwrap_or(0);
-            format!("{a}={h:016x}\n")
-        })
-        .collect();
     let st = stamp(
         &[Area::Font],
         &[
@@ -414,9 +430,23 @@ fn plan_font_pack<'a>(
             &hash,
             m.face_hashes.as_bytes(),
             shipped.as_bytes(),
-            words.as_bytes(),
+            segmentation.join(",").as_bytes(),
         ],
     );
+    for &attr in &segmentation {
+        let h = og_i18n::segmenter::compiled(attr)
+            .map(|b| super::hash_bytes(&b))
+            .unwrap_or(0);
+        outs.push((
+            og_i18n::font_pack::word_dictionary_id(&s.rel, attr),
+            format::WordDictionary::NAME,
+            stamp(
+                &[Area::Font],
+                &[b"word-dictionary", attr.as_bytes(), &h.to_le_bytes()],
+            ),
+            Box::new(WordsJob(s, attr)),
+        ));
+    }
     outs.push((
         s.rel.clone(),
         format::FontPack::NAME,
@@ -425,12 +455,21 @@ fn plan_font_pack<'a>(
     ));
 }
 
-/// A font pack's one output, with the hyphenation and word dictionaries
-/// it ships.
+/// A font pack's index, with the hyphenation dictionaries it ships and the
+/// list of its word dictionaries.
 struct FontPackJob<'a>(&'a Source, Vec<String>, Vec<&'static str>);
 
 impl Job for FontPackJob<'_> {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         cook(self.0, &self.1, &self.2, p.stamp)
+    }
+}
+
+/// One of a font pack's word dictionaries.
+struct WordsJob<'a>(&'a Source, &'static str);
+
+impl Job for WordsJob<'_> {
+    fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
+        cook_words(self.0, self.1, p.stamp)
     }
 }

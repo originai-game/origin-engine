@@ -65,7 +65,7 @@ export interface Downloads {
     readonly chunks: DownloadSum;
     /** Streamed textures' whole chains (`<id>#mips`), fetched when a texture is big on screen. */
     readonly mips: DownloadSum;
-    /** Font packs' faces (`<id>.face.ogb`), fetched when the locale or a frame's text needs them. */
+    /** Font packs' faces (`<id>.face.ogb`), fetched when the locale or a frame's text needs them, and their word dictionaries (`<pack>.<dictionary>.words.ogb`), fetched once the bundle is open. */
     readonly fonts: DownloadSum;
     /** The AudioWorklet and the audio decoder's Worker, fetched once audio starts. */
     readonly worklet: DownloadSum;
@@ -109,7 +109,7 @@ export function downloadsOf(files: readonly SizeRow[], preloads: ReadonlySet<str
   const add = (...parts: DownloadSum[]): DownloadSum => parts.reduce((a, b) => ({ files: a.files + b.files, bytes: a.bytes + b.bytes, compressed: a.compressed + b.compressed }), { files: 0, bytes: 0, compressed: 0 });
   const isPack = (p: string) => delivery.has(p) || /^cooked\/(?:delivery\/[^/]+\/)?stream\/.+\.ogb$/.test(p) || p === MOTION_MODEL;
   const isVideo = (p: string) => !isPack(p) && p.startsWith("cooked/") && VIDEO_STREAM.test(p);
-  const cooked = sum((p) => p.startsWith("cooked/") && !isPack(p) && !SOUND_CHUNK.test(p) && !TEXTURE_MIPS.test(p) && (!FONT_FACE.test(p) || preloads.has(p)) && !isVideo(p));
+  const cooked = sum((p) => p.startsWith("cooked/") && !isPack(p) && !SOUND_CHUNK.test(p) && !TEXTURE_MIPS.test(p) && (!FONT_FACE.test(p) || preloads.has(p)) && !WORD_DICTIONARY.test(p) && !isVideo(p));
   const shell = sum((p) => /^(index\.html|shell\.css|install\.js|play\.js|game\.js)$/.test(p));
   const basis = sum((p) => /^basis\/basis_transcoder\.(js|wasm)$/.test(p));
   const page = (engine: DownloadSum): DownloadBoot => ({ ...add(engine, cooked, shell, basis), engine, cooked, shell, basis });
@@ -123,7 +123,7 @@ export function downloadsOf(files: readonly SizeRow[], preloads: ReadonlySet<str
       packs: sum(isPack),
       chunks: sum((p) => !isPack(p) && SOUND_CHUNK.test(p)),
       mips: sum((p) => !isPack(p) && TEXTURE_MIPS.test(p)),
-      fonts: sum((p) => !isPack(p) && FONT_FACE.test(p) && !preloads.has(p)),
+      fonts: sum((p) => !isPack(p) && ((FONT_FACE.test(p) && !preloads.has(p)) || WORD_DICTIONARY.test(p))),
       worklet: sum((p) => p === "audio-worklet.js" || p === "audio-decoder.js"),
       videos: sum(isVideo),
       av1: sum((p) => p.startsWith("av1/")),
@@ -144,11 +144,12 @@ export function downloadsOf(files: readonly SizeRow[], preloads: ReadonlySet<str
  * it is big on screen), a streamed video's index and chunks (a page fetches
  * the main stream or one rendition: HEVC or H.264 where WebCodecs decodes
  * no AV1, else the 720p one on the AV1 fallback; of it only the chunks its
- * players reach) and the fallback decoder. A CDN build's modules are no
+ * players reach), font packs' faces and word dictionaries and the
+ * fallback decoder. A CDN build's modules are no
  * file of the build: webBuild adds them by URL.
  */
 export function serviceWorkerLists(paths: readonly string[], packs: ReadonlySet<string>, preloads: ReadonlySet<string> = new Set()): { files: string[]; lazy: string[]; single: string[]; lanes: string[] } {
-  const onDemand = (f: string) => packs.has(f) || SOUND_CHUNK.test(f) || TEXTURE_MIPS.test(f) || (FONT_FACE.test(f) && !preloads.has(f)) || (f.startsWith("cooked/") && VIDEO_STREAM.test(f)) || f.startsWith("av1/");
+  const onDemand = (f: string) => packs.has(f) || SOUND_CHUNK.test(f) || TEXTURE_MIPS.test(f) || (FONT_FACE.test(f) && !preloads.has(f)) || WORD_DICTIONARY.test(f) || (f.startsWith("cooked/") && VIDEO_STREAM.test(f)) || f.startsWith("av1/");
   const precache = paths.filter((f) => !NOT_PRECACHED.test(f) && !onDemand(f));
   const isSingle = (f: string) => SINGLE_ENGINE.test(f) || (SPLIT_MODULE.test(f) && f.startsWith("modules/"));
   const isLanes = (f: string) => LANES_ENGINE.test(f) || (SPLIT_MODULE.test(f) && f.startsWith("modules-lanes/"));
@@ -173,7 +174,7 @@ export function downloadLines(d: Downloads, codec: SizeRow["codec"]): string {
     d.later.packs.files ? `${d.later.packs.files} streaming packs ${d.later.packs.compressed} B (as their groups load)` : "",
     d.later.chunks.files ? `${d.later.chunks.files} sound chunks ${d.later.chunks.compressed} B (ahead of their playheads)` : "",
     d.later.mips.files ? `${d.later.mips.files} texture mip chains ${d.later.mips.compressed} B (when big on screen)` : "",
-    d.later.fonts.files ? `${d.later.fonts.files} font-pack faces ${d.later.fonts.compressed} B (when the locale or its text needs them)` : "",
+    d.later.fonts.files ? `${d.later.fonts.files} font-pack faces and word dictionaries ${d.later.fonts.compressed} B (when the locale or its text needs them)` : "",
     d.later.worklet.files ? `the audio worklet and decoder ${d.later.worklet.compressed} B (once audio starts)` : "",
     d.later.pwa.files ? `the service worker and icons ${d.later.pwa.compressed} B` : "",
   ].filter(Boolean);
@@ -198,3 +199,5 @@ export const SOUND_CHUNK = /^cooked\/.*\.chunk\d+\.ogb$/;
 export const TEXTURE_MIPS = /^cooked\/.*[.#]mips\.ogb$/;
 /** A font pack's face (og-cook's `<id>.face.ogb`, docs/ui.md §3.4): fetched when the locale's chain or a frame's text first needs it, cached then. */
 export const FONT_FACE = /^cooked\/.*\.face\.ogb$/;
+/** A font pack's ICU word dictionary (og-cook's `<pack>.<dictionary>.words.ogb`): fetched once the bundle is open, never in the boot, cached then. */
+export const WORD_DICTIONARY = /^cooked\/.*\.words\.ogb$/;

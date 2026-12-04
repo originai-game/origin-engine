@@ -2,7 +2,8 @@
 //! script. A checked TS font-extension declaration cooks directly into
 //! this native index (`og.FontPack`): its name,
 //! the languages it is the face of, the asset ids of its faces and the code
-//! points they cover, read from their cmaps. og.i18n builds the font chain
+//! points they cover, read from their cmaps, and the ICU word dictionaries
+//! it ships. og.i18n builds the font chain
 //! from the indexes in the bundle: the pack of the active locale first,
 //! then any other installed pack, loaded only when a frame draws a
 //! character only it covers.
@@ -20,6 +21,15 @@ pub struct FontPack {
     pub faces: Vec<String>,
     /// The code points its faces draw, as sorted disjoint ranges.
     pub coverage: Vec<RangeInclusive<u32>>,
+    /// The ICU word dictionaries it ships (`cjdict`, [`crate::segmenter`]),
+    /// each its own output ([`word_dictionary_id`]), fetched after the boot.
+    pub segmentation: Vec<String>,
+}
+
+/// The output id of word dictionary `dictionary` (`cjdict`) of the font
+/// pack whose index is `pack`: `<pack>#<dictionary>`.
+pub fn word_dictionary_id(pack: &str, dictionary: &str) -> String {
+    format!("{pack}#{dictionary}")
 }
 
 impl FontPack {

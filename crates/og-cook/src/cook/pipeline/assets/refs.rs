@@ -48,6 +48,7 @@ pub(super) fn retained(
             | "og.UiMaterial"
             | "og.Vector"
             | "og.VideoChunk"
+            | "og.WordDictionary"
     ) {
         return Ok(out);
     }
@@ -217,7 +218,15 @@ pub(super) fn retained(
             &bundle.timeline(id, &bytes)?,
         )),
         "og.Strings" => out.extend(bundle.strings(id, &bytes)?.fonts),
-        "og.FontPack" => out.extend(bundle.font_pack(id, &bytes)?.faces),
+        "og.FontPack" => {
+            let pack = bundle.font_pack(id, &bytes)?;
+            out.extend(pack.faces);
+            out.extend(
+                pack.segmentation
+                    .iter()
+                    .map(|d| og_i18n::font_pack::word_dictionary_id(id, d)),
+            );
+        }
         "og.Dialogue" | "og.Quest" => {
             let blob = if output.ty == "og.Dialogue" {
                 bundle.blob::<format::Dialogue>(id, &bytes)?

@@ -514,6 +514,22 @@ impl BlobKind for FontPack {
     }
 }
 
+row!(
+    /// An ICU word dictionary a font pack ships (`<pack>#<dictionary>`);
+    /// its `data` section holds og-i18n's `segmenter` bytes.
+    WordDictionaryMeta, "og.WordDictionary" { data_bytes: u32 }
+);
+
+/// One of a font pack's ICU word dictionaries, its own output so that it
+/// is fetched after the boot.
+pub struct WordDictionary;
+impl BlobKind for WordDictionary {
+    const NAME: &'static str = "og.WordDictionary";
+    fn schemas() -> Vec<Schema> {
+        vec![WordDictionaryMeta::schema()]
+    }
+}
+
 // ── depth S2: timelines ──────────────────────────────────────────────────
 
 row!(

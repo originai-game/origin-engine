@@ -110,6 +110,7 @@ impl BundleFontPacks for Bundle {
             languages: list("languages")?,
             faces,
             coverage,
+            segmentation: list("segmentation")?,
         })
     }
 }

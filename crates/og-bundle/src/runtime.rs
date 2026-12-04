@@ -79,6 +79,11 @@ pub const MANIFEST: &str = "bundle.ogb";
 /// locale's chain or a frame's text first needs it.
 pub const FONT_PACK_FACE: &str = "face.ogb";
 
+/// The cooked file suffix of a font pack's ICU word dictionary
+/// (`<pack>.<dictionary>.words.ogb`, output `<pack>#<dictionary>`): the web
+/// boot leaves these out and the engine installs one once it has landed.
+pub const WORD_DICTIONARY: &str = "words.ogb";
+
 /// Why a load was refused. Converts into `og_core::Error` for the API.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoadError {
@@ -1115,26 +1120,30 @@ impl Bundle {
 // ── E6: string tables ────────────────────────────────────────────────────
 
 impl Bundle {
-    /// The dictionaries a font pack blob (`og.FontPack`) ships for the
-    /// game's locales, by name, of one `kind`: `hyphenation` (by language,
-    /// when the game declares `hyphens: auto`) or `segmentation` (ICU's
-    /// word dictionaries, by marker attribute such as `cjdict`).
-    pub fn font_pack_dictionaries(
+    /// The hyphenation dictionaries a font pack blob (`og.FontPack`) ships
+    /// for the game's locales (when it declares `hyphens: auto`), by
+    /// language.
+    pub fn font_pack_hyphenation(
         &self,
         id: &str,
         bytes: &[u8],
-        kind: &str,
     ) -> Result<Vec<(String, Vec<u8>)>, LoadError> {
         let blob = self.blob::<format::FontPack>(id, bytes)?;
-        let prefix = format!("{kind}:");
         Ok(blob
             .sections()
             .iter()
             .filter_map(|s| {
-                let language = s.name.strip_prefix(prefix.as_str())?;
+                let language = s.name.strip_prefix("hyphenation:")?;
                 let bytes = blob.raw(s.name).ok()?;
                 Some((language.to_string(), bytes.to_vec()))
             })
             .collect())
+    }
+
+    /// The bytes of a font pack's ICU word dictionary (`og.WordDictionary`,
+    /// `<pack>#<dictionary>`), as og-i18n's `segmenter` installs them.
+    pub fn word_dictionary<'b>(&self, id: &str, bytes: &'b [u8]) -> Result<&'b [u8], LoadError> {
+        let blob = self.blob::<format::WordDictionary>(id, bytes)?;
+        Ok(blob.raw("data")?)
     }
 }
