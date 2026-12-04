@@ -27,7 +27,7 @@
 //
 // A landed commit whose notes are malformed is corrected, never rewritten:
 // scripts/changelog-amendments.json maps its full SHA to footer lines read
-// as though they ended its message.
+// as though they ended its message, replacing its own footers of the same name.
 //
 //   bun scripts/changelog.ts notes [<version>]
 // No version: preserved unreleased notes plus commits; named: published JSON.
@@ -92,8 +92,13 @@ export function collect(root = ROOT): Entry {
     : {};
   const commits = git(root, "log", "--reverse", "--topo-order", "--format=%H", `${boundary}..HEAD`);
   for (const sha of commits.split("\n").filter(Boolean)) {
-    const footers = amendments[sha];
-    const message = git(root, "show", "-s", "--format=%B", sha) + (footers ? `\n\n${footers.join("\n")}` : "");
+    const footers = amendments[sha] ?? [];
+    const replaced = new Set(footers.map(line => line.slice(0, line.indexOf(":") + 1)));
+    const own = git(root, "show", "-s", "--format=%B", sha)
+      .split("\n")
+      .filter(line => ![...replaced].some(name => line.startsWith(name)))
+      .join("\n");
+    const message = footers.length ? `${own}\n\n${footers.join("\n")}` : own;
     try {
       appendCommit(entry, message);
     } catch (error) {

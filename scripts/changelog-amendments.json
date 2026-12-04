@@ -37,5 +37,29 @@
   ],
   "e56eec959c5d34646051f55ead6d15886bb3e2db": [
     "BREAKING CHANGE: Call og_cover::rules::chance without a hash; expect a seed to place copies differently at a layer's edge."
+  ],
+  "9c81893ae6b741d5b04aa9b5855f08387465d31a": [
+    "BREAKING CHANGE: Write og.GroundCover's waterDepthMin and waterDepthMax instead of avoidWater (avoidWater: 3 is waterDepthMax: -3)."
+  ],
+  "fcb6647eb1486ab6f6f6d2b40c1d8cacc29bb3fa": [
+    "BREAKING CHANGE: Recook models to keep up with the new procedural plant meshes and evergreen and leaf-card silhouettes; existing plant seeds look different."
+  ],
+  "30c3d8261c195f9970fe11479ed8811b60502870": [
+    "BREAKING CHANGE: Recook models to pick up the new crown bounds and bark normals; default foliage, bark and impostor shading look different."
+  ],
+  "8488de03fc4caf91e60ab0f191da36070fcb3fa9": [
+    "BREAKING CHANGE: Expect default terrain cover shading and under-canopy leaf litter density to look different; nothing to rewrite."
+  ],
+  "acac16f930c8b5df6f6333adde0ce095566d648d": [
+    "BREAKING CHANGE: Set CoverBlades fields explicitly to keep the previous density or blade dimensions; the defaults and grass shading changed."
+  ],
+  "ccf0e52f6e9922148ccb575a90b214f83853c729": [
+    "BREAKING CHANGE: Write one entity per former CoverBladeKind, each with its own og.GroundCover and og.CoverBlades (shape in tipWidth, crossed and texture; place in GroundCover.densityMap, or patchSize and patchThreshold), instead of CoverBlades.types and typeMap."
+  ],
+  "056966baf21550973a09243f20d44512603b35f7": [
+    "BREAKING CHANGE: Write GroundCover.patchThreshold: 0 for blades everywhere; a threshold above 0 now grows blades in patches."
+  ],
+  "ab9db59c3bab0f844cf2cc76286e378041f6a6d6": [
+    "BREAKING CHANGE: Write colorVariation: 0 for no patch tone; grass's patches now follow clumpSize and are stronger near the camera."
   ]
 }
