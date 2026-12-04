@@ -294,7 +294,8 @@ export function createProject(options: CreateOptions): Created {
     "shell.pause": "暂停", "shell.general": "通用", "shell.volume": "主音量", "shell.textScale": "文字大小",
     "shell.reducedMotion": "减少动态效果", "shell.language": "语言", "shell.saved": "进度已保存",
     "shell.failed": "未能完成请求，请重试。", "shell.busy": "请稍候…",
-    "shell.volume.about": "整个游戏的音量。", "shell.textScale.about": "放大所有菜单和字幕文字。",
+    "shell.volume.about": "整个游戏的音量。", "shell.music": "音乐音量", "shell.music.about": "音乐的音量。",
+    "shell.effects": "音效音量", "shell.effects.about": "音效和菜单提示音的音量。", "shell.textScale.about": "放大所有菜单和字幕文字。",
     "shell.reducedMotion.about": "缩短过渡并关闭游玩不需要的动态效果。", "shell.language.about": "菜单和文本使用的语言。",
     "shell.quitToMenu": "返回主菜单？", "shell.quitToMenu.about": "上次存档之后的进度将会丢失。", "shell.quitToMenu.confirm": "返回主菜单",
     "shell.cancel": "取消", "shell.tip": "在 content/strings 中修改这条提示。",
@@ -352,7 +353,7 @@ export function createProject(options: CreateOptions): Created {
   tick: 60,
   seed: 1,
   screens: ${JSON.stringify(Object.fromEntries(["title", "menu", "playing", "paused", "settings", "controls", "credits"].map(name => [name, `0:shell_show:${name}`])), null, 2)},
-${choices.look === undefined ? "" : `  look: ref(${JSON.stringify(`base/looks/${id}`)}),\n`}${Object.keys(ui).length ? `  ui: ${JSON.stringify(ui, null, 2)},\n` : ""}  publish: { probe: "player", out: "dist" },
+${choices.look === undefined ? "" : `  look: ref(${JSON.stringify(`base/looks/${id}`)}),\n`}${Object.keys(ui).length ? `  ui: ${JSON.stringify(ui, null, 2)},\n` : ""}  // The title screen is the game's own gate: its press starts play and unlocks the audio.\n  publish: { probe: "player", out: "dist", gate: "none" },
   create: ${JSON.stringify(choices, null, 2)},
 });\n`);
   const pkg = join(dir, "package.json");

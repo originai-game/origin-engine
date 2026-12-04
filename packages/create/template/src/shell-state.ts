@@ -1,13 +1,16 @@
 // Navigation only. Bind gameplay systems to state: "session", value: "playing".
 // UI callbacks record intents; only this system changes the session/world.
-import { og, defineEvent, defineSystem, str, type World, type Result, type WireValue, type SavedInputBindings } from "@origingame/engine";
+// The world keeps running behind the title and the main menu (its sky, water
+// and idle animation are what those screens stand on), so anything that must
+// wait for play belongs in a system bound to "playing".
+import { og, defineEvent, defineSystem, str, type World, type Result, type WireValue, type SavedInputBindings, type Sound } from "@origingame/engine";
 import { shellConfig } from "./shell-config.ts";
 import screenRoutes from "./shell-routes.tsx";
 
 export const ShellAction = defineEvent("ShellAction", { action: str(32), value: str(4096) });
 const builtinViews = ["title", "menu", "loading", "playing", "paused", "settings", "controls", "save", "load", "credits", "flowchart", "chapters", "gallery"];
 export const shellStates = [{ name: "session", values: [...builtinViews, ...Object.keys(screenRoutes)], initial: "title" }];
-const defaults = () => ({ volume: 1, textScale: 1, reducedMotion: false, language: shellConfig.lang[0]!, bindings: null as SavedInputBindings | null });
+const defaults = () => ({ volume: 1, music: 1, effects: 1, textScale: 1, reducedMotion: false, language: shellConfig.lang[0]!, bindings: null as SavedInputBindings | null });
 const emptyFlow = () => ({ dialogue: "", current: "", lastEnded: false, hasChapters: false, hasEndings: false, selectedNode: "", selectedChapter: "", selectedEnding: "", zoom: 1, panX: 0, panY: 0 });
 const emptyFlowProgress = () => ({
   seen: [] as string[],
@@ -37,8 +40,12 @@ export function shellStores(world: World) {
     played: scope.writable("played", 0),
     // The saved slot's meta, for Continue and the slot row.
     slot: scope.writable("slot", { played: 0 }),
-    // The menus' key art and logo from the art slots (SHELL_ART; 0: none, the pack's fallback).
+    // The menus' key art and logo from the art slots (SHELL_ART; 0: none, the running scene and the pack's wordmark).
     art: scope.writable("art", { keyArt: 0, logo: 0 }),
+    // The menus' music from the audio slots (SHELL_AUDIO; 0: none).
+    audio: scope.writable("audio", { music: 0 }),
+    // A game is under way: set on entering play, cleared at the title and the main menu.
+    session: scope.writable("session", false),
     // The question the Confirm dialog asks ("" closed, "quit-to-menu").
     confirm: scope.writable("confirm", ""),
     // The loading screen: seconds shown and the bundle's progress, 0 to 1.
@@ -68,9 +75,11 @@ function must<T>(result: Result<T>): T {
 /**
  * The shell's art slots: each a texture declared at its content path, which the
  * shell loads at start. Replace an image by replacing its file under assets/,
- * or point the declaration at another file. A slot with no declaration falls
- * back to the UI pack's designed backdrop (key art) or the game's name set as
- * the pack's wordmark (logo). `brief` is the art kind packages/knowledge's
+ * or point the declaration at another file. With no key art the title, the
+ * main menu and the credits stand on the running scene, graded by the UI
+ * pack (give them a view of their own with an og.VirtualCamera the game
+ * raises while "session" is not "playing"); with no logo the game's name is
+ * set as the pack's wordmark. `brief` is the art kind packages/knowledge's
  * artBrief takes for it.
  *
  *   keyArt  content/ui/key-art.ts  assets/ui/key-art.png  16:9 1920x1080 (9:16 1080x1920 for a phone)
@@ -85,6 +94,57 @@ export const SHELL_ART = {
 function shellArt(world: World) {
   const keyArt = og.load.texture(world, "base/ui/key-art"), logo = og.load.texture(world, "base/ui/logo");
   return { keyArt: keyArt.ok ? (keyArt.value as unknown as number) : 0, logo: logo.ok ? (logo.value as unknown as number) : 0 };
+}
+
+/**
+ * The shell's audio slots: each a sound declared at its content path, which
+ * the shell loads at start. A slot with no declaration is silent.
+ *
+ *   music  content/audio/menu-music.ts  assets/audio/menu-music.ogg  the loop under the title and the main menu
+ */
+export const SHELL_AUDIO = {
+  music: { id: "base/audio/menu-music" },
+} as const;
+
+/** A slot's sound, or 0 when the project declares none (a literal ID, so the build keeps exactly it). */
+function shellAudio(world: World) {
+  const music = og.load.sound(world, "base/audio/menu-music");
+  return { music: music.ok ? (music.value as unknown as number) : 0 };
+}
+
+// The mix while a game is paused: the music and the world's sounds drop and muffle behind the menu.
+const PAUSED_MIX = { fade: 0.25, volume: [1, 0.6, 0.4], lowpass: [0, 900, 700] };
+// Seconds the menu music takes to come in and go out.
+const MUSIC_FADE = 0.8;
+
+/**
+ * The shell's own sounds follow the view: the menu music plays at the title
+ * and the main menu and on their screens, and the paused mix holds while a
+ * game is paused. Both are found by name or made, so a restored world that
+ * lacks them gets them again.
+ */
+function syncAudio(world: World, view: string, session: boolean, music: number) {
+  const front = !session && view !== "playing" && view !== "loading";
+  if (music !== 0) {
+    const source = world.find("shell/menu-music");
+    if (source === null) {
+      const made = must(world.spawn({ name: "shell/menu-music", bare: true }));
+      must(world.insert(made, og.AudioSource, { sound: music as unknown as Sound, bus: "music", loop: true, playing: front, fade: MUSIC_FADE, priority: 250 }));
+    } else {
+      const now = world.get(source, og.AudioSource);
+      if (now.ok && now.value.playing !== front) must(world.set(source, og.AudioSource, { playing: front }));
+    }
+  }
+  const paused = session && view !== "playing";
+  const mix = world.find("shell/paused-mix");
+  if (mix === null) {
+    if (!paused) return;
+    const made = must(world.spawn({ name: "shell/paused-mix", bare: true }));
+    must(world.insert(made, og.AudioSnapshot, { ...PAUSED_MIX, active: true }));
+  } else {
+    const now = world.get(mix, og.AudioSnapshot);
+    if (now.ok && now.value.active !== paused) must(world.set(mix, og.AudioSnapshot, { active: paused }));
+  }
 }
 
 export function sendShell(world: World, action: string, value = "") {
@@ -109,8 +169,14 @@ export const shellCommands = {
 };
 
 function navigate(world: World, view: string) {
+  const s = shellStores(world);
   must(world.setState("session", view));
-  must(og.time.setScale(world, view === "playing" ? 1 : 0));
+  if (view === "playing") must(s.session.set(true));
+  else if (view === "title" || view === "menu") must(s.session.set(false));
+  // Time holds behind a paused game and while a level loads; before a game
+  // starts the world runs on, alive behind the title and the menus.
+  const live = view === "playing" || (!s.scope.get(s.session) && view !== "loading");
+  must(og.time.setScale(world, live ? 1 : 0));
   og.input.setActionMaps(world, view === "playing" ? ["shell", "gameplay"] : ["shell", "menu"]);
   if (view !== "playing") {
     const lock = world.resource(og.PointerLock);
@@ -118,7 +184,7 @@ function navigate(world: World, view: string) {
   }
   const flow = og.flow.current(world);
   if (flow !== null) must(view === "playing" ? og.flow.play(world, flow) : og.flow.pause(world, flow));
-  must(shellStores(world).view.set(view));
+  must(s.view.set(view));
 }
 
 function syncFlow(world: World, s: ReturnType<typeof shellStores>) {
@@ -198,7 +264,11 @@ function jumpFlowNode(world: World, s: ReturnType<typeof shellStores>, node: str
 function applySettings(world: World, value: ReturnType<typeof defaults>) {
   if (value.bindings !== null) must(og.input.loadBindings(world, value.bindings));
   else must(og.input.resetBindings(world));
-  must(world.resource(og.Audio)).master = value.volume;
+  const audio = must(world.resource(og.Audio));
+  audio.master = value.volume;
+  audio.music = value.music;
+  audio.sfx = value.effects;
+  audio.ui = value.effects;
   must(og.ui.configure(world, { textScale: value.textScale, reducedMotion: value.reducedMotion }));
   og.i18n.setLocale(world, value.language);
   must(shellStores(world).settings.set(value));
@@ -217,8 +287,10 @@ export function startShell(world: World) {
     bindings: shellConfig.input === "gamepad" ? [{ control: "pad.start" }, { control: "Escape" }] : [{ control: "Escape" }, { control: "pad.start" }] }));
   const s = shellStores(world);
   must(s.art.set(shellArt(world)));
+  must(s.audio.set(shellAudio(world)));
   syncFlow(world, s);
   navigate(world, "title");
+  syncAudio(world, "title", false, s.scope.get(s.audio).music);
   shellReset(world, must(world.snapshot()));
   must(s.preferences.set(og.platform.loadSettings(world)));
   const peek = og.platform.loadSlot(world, { slot: "progress", metaOnly: true });
@@ -226,10 +298,11 @@ export function startShell(world: World) {
 }
 
 export const Shell = defineSystem("Shell", {
-  reads: [ShellAction, og.WorldRestored], writes: [og.Audio, og.PointerLock],
+  reads: [ShellAction, og.WorldRestored], writes: [og.Audio, og.AudioSource, og.AudioSnapshot, og.PointerLock],
 }, (_q, time, world) => {
   const s = shellStores(world), get = s.scope.get.bind(s.scope);
   const view = () => get(s.view);
+  syncAudio(world, view(), get(s.session), get(s.audio).music);
   const request = (kind: string, answer: Result<number>) => {
     if (answer.ok) {
       must(s.pending.set({ request: answer.value, kind }));

@@ -33,6 +33,7 @@
     "template/src/shell-locales.ts",
     "template/content/strings/shell.en.ts",
     "template/tests/smoke.og.ts",
+    "template/tests/front.og.ts",
     "template/assets/.gitkeep",
     "template/package.json",
     "template/tsconfig.json",

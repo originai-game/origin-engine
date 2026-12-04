@@ -1,4 +1,4 @@
-// Customize copy in content/strings/; the menus' key art and logo are the art slots in shell-state.ts (SHELL_ART).
+// Customize copy in content/strings/; the menus' key art and logo are the art slots in shell-state.ts (SHELL_ART), their music its audio slot (SHELL_AUDIO).
 // Keep the built-in screens: they supply responsive layout, focus and input semantics.
 import { og, type World, type Texture } from "@origingame/engine";
 import { View, Text, Show, mount, useStore, t, formatDuration, type UiChild } from "@origingame/engine/ui";
@@ -58,7 +58,9 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
       pad: og.input.glyph(world, a.name, "xbox")?.text ?? "",
     }));
     const keyArt = () => art().keyArt as Texture | 0;
-    const identity = () => ({ keyArt: keyArt(), logo: art().logo as Texture | 0, name: shellConfig.name, version: "" });
+    // With no key art the menus stand on the running scene.
+    const backdrop = () => (keyArt() === 0 ? "scene" as const : keyArt() as Texture);
+    const identity = () => ({ keyArt: backdrop(), logo: art().logo as Texture | 0, name: shellConfig.name, version: "" });
     const hasFlow = () => flow().dialogue !== "";
     const labelFor = (key: string, fallback: string) => {
       if (key === "") return fallback;
@@ -212,6 +214,8 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
           <SettingsScreen note="" pages={[{ id: "general", name: t("shell.general") }]} page="general" pending={false}
             entries={[
               { id: "volume", page: "general", name: t("shell.volume"), description: t("shell.volume.about"), kind: "range", value: settings().volume, min: 0, max: 1, step: 0.05 },
+              { id: "music", page: "general", name: t("shell.music"), description: t("shell.music.about"), kind: "range", value: settings().music, min: 0, max: 1, step: 0.05 },
+              { id: "effects", page: "general", name: t("shell.effects"), description: t("shell.effects.about"), kind: "range", value: settings().effects, min: 0, max: 1, step: 0.05 },
               { id: "textScale", page: "general", name: t("shell.textScale"), description: t("shell.textScale.about"), kind: "range", value: settings().textScale, min: 1, max: 1.5, step: 0.1 },
               { id: "reducedMotion", page: "general", name: t("shell.reducedMotion"), description: t("shell.reducedMotion.about"), kind: "toggle", value: settings().reducedMotion },
               { id: "language", page: "general", name: t("shell.language"), description: t("shell.language.about"), kind: "select", value: names[settings().language] ?? settings().language, options: shellConfig.lang.map((l) => names[l] ?? l) },
@@ -233,7 +237,7 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
       </Show>
       <Show when={view() === "credits"}>
         <View class="absolute inset-0" modal>
-          <CreditsScreen sections={[]} offset={credits()} keyArt={keyArt()} logo={art().logo as Texture | 0}
+          <CreditsScreen sections={[]} offset={credits()} keyArt={backdrop()} logo={art().logo as Texture | 0}
             onFaster={() => send("faster")} onBack={() => send("back")} />
         </View>
       </Show>

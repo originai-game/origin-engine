@@ -23,7 +23,15 @@ The title, main menu, loading and credits screens read two art slots at start:
 - key art: `content/ui/key-art.ts` = `file.import({ kind: "texture", source: "assets/ui/key-art.png" })`, 16:9 at 1920x1080 (9:16 for a phone game); brief kind `keyArt`.
 - logo: `content/ui/logo.ts` = `file.import({ kind: "texture", source: "assets/ui/logo.png" })`, transparent, about 1200x500; brief kind `logo`.
 
-Replace an image by replacing its file. With no declaration the screens use the UI pack's backdrop and set the game's name as its wordmark; no code is needed either way.
+Replace an image by replacing its file. With no key art the title, main menu and credits stand on the running scene (the world runs behind them; gameplay systems are bound to the `session` state's `playing`), and the loading screen on the UI pack's backdrop; with no logo the game's name is set as the pack's wordmark. No code is needed either way.
+
+## Menu audio
+
+The shell plays one audio slot it loads at start:
+
+- menu music: `content/audio/menu-music.ts` = `file.import({ kind: "sound", source: "assets/audio/menu-music.ogg" })`, a seamless loop; it plays on the music bus at the title and the main menu and fades out into play.
+
+With no declaration the menus have only the UI pack's interaction sounds. A paused game's music and effects drop and muffle behind the pause menu; the settings screen has master, music and effects volumes.
 
 ## Finding the API
 
