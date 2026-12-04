@@ -18,9 +18,13 @@
 //!
 //! What, in order, per cell: the `Stylise` paint fields in texel space
 //! (painted styles); the pixel-art downscale to the contract's cell size
-//! (`ArtPixels.spriteSizes`, a tile set's tiles to `ArtPixels.unit`) and
-//! 1-bit alpha; the palette (`ArtPalette`); the line (`ArtLine`, inside
-//! the cell); the rotations (`ArtPixels.rotation prerotated`).
+//! (`ArtPixels.spriteSizes`; a tile set's tiles to `ArtPixels.unit` per
+//! metre of the width its maps draw a tile, their `unit`, the largest when
+//! they differ, else to `ArtPixels.unit`) and 1-bit alpha; the palette
+//! (`ArtPalette`); the line (`ArtLine`, inside the cell); the rotations
+//! (`ArtPixels.rotation prerotated`). A texture a tile set cuts is its
+//! tiles when every flip book that names it (a packed #sheet too) cuts it
+//! into the same cells or into blocks of whole tiles.
 
 mod art_layout;
 mod cleanedge;
@@ -33,7 +37,7 @@ mod resample;
 mod process;
 
 pub(in crate::cook) use art_layout::paint_of;
-use art_layout::{Art, Grid, Layout, grid_of, relayout};
+use art_layout::{Art, Grid, Layout, grid_of, relayout, whole_cells};
 use process::run;
 
 use super::super::{Kind, Source, flipbook, look, rig2d, tilemap, ui_packs};
@@ -135,6 +139,9 @@ pub(super) struct Use {
     kind: UseKind,
     off: bool,
     size: Option<u32>,
+    /// A tile set's: the widths in metres its maps draw a tile (their
+    /// `unit`), ascending; empty when no map names it.
+    metres: Vec<f32>,
 }
 
 #[derive(Clone, Debug)]
@@ -236,14 +243,39 @@ pub(super) fn uses(
     project_off: &ProjectConform,
 ) -> BTreeMap<String, Vec<Use>> {
     let mut uses: BTreeMap<String, Vec<Use>> = BTreeMap::new();
+    // An orthogonal tile fills its map's cell, `unit` wide
+    // (`TilemapAsset::tile_size`): the widths each tile set is drawn at.
+    let mut metres: BTreeMap<String, Vec<f32>> = BTreeMap::new();
+    for map in sources
+        .iter()
+        .filter(|s| s.error.is_none())
+        .filter_map(|s| s.tilemap.as_ref())
+    {
+        for t in &map.tilesets {
+            if let og_tilemap::TilesetRef::Asset(id) = t {
+                let m = metres
+                    .entry(crate::runtime::asset_id(id).to_string())
+                    .or_default();
+                if !m.contains(&map.unit) {
+                    m.push(map.unit);
+                    m.sort_by(f32::total_cmp);
+                }
+            }
+        }
+    }
     for (i, s) in sources.iter().enumerate() {
         if s.error.is_some() {
             continue;
         }
         let c = sheet_conform.get(&i);
+        let drawn = metres.get(&s.rel);
         let mut add = |id: String, kind: UseKind| {
             uses.entry(id).or_default().push(Use {
                 by: i,
+                metres: match kind {
+                    UseKind::Tileset(_) => drawn.cloned().unwrap_or_default(),
+                    _ => Vec::new(),
+                },
                 kind,
                 off: c.is_some_and(|c| c.off) || project_off.off_by(&s.rel).is_some(),
                 size: c.and_then(|c| c.size),
@@ -483,10 +515,15 @@ pub(in crate::cook) fn conform(
             .as_ref()
             .and_then(|c| c.size)
             .or_else(|| used.iter().find_map(|u| u.size));
+        let (size, clash) = match size {
+            Some(n) => (Some(n), None),
+            None => tile_texels(&art, &role, &used, sources),
+        };
         let done = run(&art, &img, &role, size);
         let changed = done.image != img || done.index.is_some() || done.rotations.is_some();
         let base = s.rel.clone();
         let mut what = done.what.clone();
+        what.extend(clash.clone());
         let png = Arc::new(done.image.png());
         // Sheets whose cells moved get their text again; every sheet of a
         // conformed texture reads the conformed image.
@@ -679,7 +716,10 @@ pub(in crate::cook) fn conform(
             what: if changed {
                 what.join("; ")
             } else {
-                "meets the contract as it is".into()
+                std::iter::once("meets the contract as it is".to_string())
+                    .chain(clash)
+                    .collect::<Vec<_>>()
+                    .join("; ")
             },
         });
     }
@@ -700,12 +740,55 @@ pub(in crate::cook) fn conform(
     Ok((entries, mesh))
 }
 
+/// A tile sheet's cell size at the contract's density, on the tile's long
+/// side: `ArtPixels.unit` texels per metre of the width its maps draw a
+/// tile (the largest, with a note, when they differ). `None` off a tile
+/// sheet, without `ArtPixels.unit`, or when no map draws it.
+fn tile_texels(
+    art: &Art,
+    role: &Role,
+    used: &[Use],
+    sources: &[Source],
+) -> (Option<u32>, Option<String>) {
+    if art.unit <= 0.0 || !matches!(role, Role::Sheet { tiles: true, .. }) {
+        return (None, None);
+    }
+    let Some((t, u)) = used.iter().find_map(|u| match &u.kind {
+        UseKind::Tileset(t) if t.tile_width > 0 && !u.metres.is_empty() => Some((t, u)),
+        _ => None,
+    }) else {
+        return (None, None);
+    };
+    let m = *u.metres.last().expect("not empty");
+    let long = f64::from(t.tile_width.max(t.tile_height)) / f64::from(t.tile_width);
+    let n = (art.unit * f64::from(m) * long).round().max(1.0) as u32;
+    let clash = (u.metres.len() > 1).then(|| {
+        format!(
+            "maps draw {}'s tiles {} m wide: its tiles take the widest, {m} m",
+            sources[u.by].rel,
+            u.metres
+                .iter()
+                .map(f32::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    });
+    (Some(n), clash)
+}
+
 /// A sheet texture's role: its cells when every sheet that names it agrees
-/// on them; a tile set's tiles; else the whole image as one fixed layout.
+/// on them, tiles when a tile set is among them (a flip book's frames may
+/// span whole tiles); else the whole image as one fixed layout.
 fn sheet_role(s: &Source, used: &[Use]) -> Option<Role> {
     let size = Rgba::decode(&s.bytes).ok().map(|i| (i.w, i.h))?;
     let mut cells: Option<(Vec<Rect>, Option<Grid>, bool)> = None;
-    for u in used {
+    // Tile sets first: the cells the others are held to.
+    let is_tiles = |u: &&Use| matches!(u.kind, UseKind::Tileset(_));
+    for u in used
+        .iter()
+        .filter(is_tiles)
+        .chain(used.iter().filter(|u| !is_tiles(u)))
+    {
         let these = match &u.kind {
             UseKind::Flipbook(sheet) => {
                 let mut v: Vec<Rect> = Vec::new();
@@ -755,6 +838,9 @@ fn sheet_role(s: &Source, used: &[Use]) -> Option<Role> {
         match &cells {
             None => cells = Some(these),
             Some(c) if c.0 == these.0 => {}
+            // A flip book whose frames are blocks of the tile set's whole
+            // tiles (a packed #sheet of one frame): the tiles.
+            Some(c) if c.2 && these.0.iter().all(|f| whole_cells(*f, &c.0)) => {}
             Some(_) => {
                 return Some(Role::Fixed(
                     "sheets that cut it into different cells".into(),

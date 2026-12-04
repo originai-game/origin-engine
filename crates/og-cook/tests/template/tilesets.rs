@@ -210,3 +210,111 @@ fn typed_tilesets_preserve_shapes_animation_terrain_and_import_bindings() {
         }
     }
 }
+
+/// A tile set's tiles conform to `ArtPixels.unit` texels per metre of the
+/// width its map draws a tile (the map's `unit`), the same whichever of a
+/// flipbook and a tile set cutting its texture alike sorts first.
+#[test]
+fn conformed_tiles_take_the_contract_density_at_their_maps_unit() {
+    for (sheet, tiles) in [("a_sheet", "z_tiles"), ("z_sheet", "a_tiles")] {
+        let root = crate::temp::TempDir::new("tile-density");
+        crate::init_project(&root);
+        let write = |file: &str, text: &str| {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(
+            "project.ts",
+            "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'Tiles',id:'tiles',entry:'src/main.ts',look:{$ogRef:'base/look'}});",
+        );
+        write(
+            "content/look.ts",
+            "import {file} from '@origingame/engine/author'; export default file.look({ArtPixels:{unit:2}});",
+        );
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        image::RgbaImage::from_fn(64, 16, |x, _| {
+            image::Rgba(if x < 32 {
+                [40, 160, 60, 255]
+            } else {
+                [120, 70, 40, 255]
+            })
+        })
+        .save(root.join("assets/ground.png"))
+        .unwrap();
+        crate::declare_import(&root, "ground", "texture", "assets/ground.png");
+        write(
+            &format!("content/{sheet}.ts"),
+            "import {file,ref} from '@origingame/engine/author';export default file.flipbook({texture:ref('base/ground'),grid:{size:[64,16]}});",
+        );
+        write(
+            &format!("content/{tiles}.ts"),
+            "import {file,ref} from '@origingame/engine/author';export default file.tileset({texture:ref('base/ground'),tileWidth:64,tileHeight:16,columns:1,rows:1});",
+        );
+        write(
+            "content/map.ts",
+            &format!(
+                "import {{file,ref}} from '@origingame/engine/author';export default file.tilemap({{width:2,height:1,tileWidth:64,tileHeight:16,unit:8,tilesets:[ref('base/{tiles}')],layers:[{{name:'ground',tileset:0,cells:[1,1]}}]}});"
+            ),
+        );
+        let report = cook_project(&root, &CookOptions::default()).unwrap();
+        assert!(report.ok(), "{:?}", report.errors());
+        let t = Bundle::open(&root.join("cooked"))
+            .unwrap()
+            .load_tileset(&format!("base/{tiles}"))
+            .unwrap();
+        // 2 texels a metre over an 8 m tile, 4:1.
+        assert_eq!(
+            (t.tile_width, t.tile_height),
+            (16, 4),
+            "{sheet} and {tiles}"
+        );
+    }
+    // A tile set reading a flip book's packed #sheet, one frame of two
+    // tiles, conforms the same.
+    let root = crate::temp::TempDir::new("tile-density-sheet");
+    crate::init_project(&root);
+    let write = |file: &str, text: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "project.ts",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'Tiles',id:'tiles',entry:'src/main.ts',look:{$ogRef:'base/look'}});",
+    );
+    write(
+        "content/look.ts",
+        "import {file} from '@origingame/engine/author'; export default file.look({ArtPixels:{unit:2}});",
+    );
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    image::RgbaImage::from_fn(64, 16, |x, _| {
+        image::Rgba(if x < 32 {
+            [40, 160, 60, 255]
+        } else {
+            [120, 70, 40, 255]
+        })
+    })
+    .save(root.join("assets/ground.png"))
+    .unwrap();
+    write(
+        "content/sheet.ts",
+        "import {file} from '@origingame/engine/author';export default file.flipbook({sources:[{source:'assets/ground.png',clip:'tiles'}],padding:0});",
+    );
+    write(
+        "content/tiles.ts",
+        "import {file,ref} from '@origingame/engine/author';export default file.tileset({texture:ref('base/sheet#sheet'),tileWidth:32,tileHeight:16,columns:2,rows:1});",
+    );
+    write(
+        "content/map.ts",
+        "import {file,ref} from '@origingame/engine/author';export default file.tilemap({width:2,height:1,tileWidth:32,tileHeight:16,unit:8,tilesets:[ref('base/tiles')],layers:[{name:'ground',tileset:0,cells:[1,2]}]});",
+    );
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let b = Bundle::open(&root.join("cooked")).unwrap();
+    let t = b.load_tileset("base/tiles").unwrap();
+    // 2 texels a metre over an 8 m tile, 2:1; the frame spans both tiles.
+    assert_eq!((t.tile_width, t.tile_height), (16, 8));
+    let sheet = og_anim::cooked::BundleAnim::load_flipbook(&b, "base/sheet").unwrap();
+    assert_eq!((sheet.size, sheet.frames[0].rect), ([32, 8], [0, 0, 32, 8]));
+}

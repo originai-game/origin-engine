@@ -267,9 +267,56 @@ impl Layout {
         }
     }
 
+    /// Where `old` went: its cell's new place, or the span of the new
+    /// places of the whole cells it is a block of.
     pub(super) fn moved(&self, old: Rect) -> Option<Rect> {
-        self.cells.iter().find(|(o, _)| *o == old).map(|(_, n)| *n)
+        if let Some((_, n)) = self.cells.iter().find(|(o, _)| *o == old) {
+            return Some(*n);
+        }
+        let olds: Vec<Rect> = self.cells.iter().map(|(o, _)| *o).collect();
+        if !whole_cells(old, &olds) {
+            return None;
+        }
+        span(
+            self.cells
+                .iter()
+                .filter(|(o, _)| inside(*o, old))
+                .map(|(_, n)| *n),
+        )
     }
+}
+
+/// Whether `frame` is a block of whole `cells`: those inside it span it
+/// and none crosses its edge.
+pub(super) fn whole_cells(frame: Rect, cells: &[Rect]) -> bool {
+    let crosses = |c: &Rect| {
+        !inside(*c, frame)
+            && c[0] < frame[0] + frame[2]
+            && frame[0] < c[0] + c[2]
+            && c[1] < frame[1] + frame[3]
+            && frame[1] < c[1] + c[3]
+    };
+    !cells.iter().any(crosses)
+        && span(cells.iter().copied().filter(|c| inside(*c, frame))) == Some(frame)
+}
+
+fn inside(c: Rect, f: Rect) -> bool {
+    c[0] >= f[0] && c[1] >= f[1] && c[0] + c[2] <= f[0] + f[2] && c[1] + c[3] <= f[1] + f[3]
+}
+
+/// The bounds of `rects`; `None` when there are none.
+fn span(rects: impl Iterator<Item = Rect>) -> Option<Rect> {
+    rects
+        .map(|r| [r[0], r[1], r[0] + r[2], r[1] + r[3]])
+        .reduce(|a, b| {
+            [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]
+        })
+        .map(|b| [b[0], b[1], b[2] - b[0], b[3] - b[1]])
 }
 
 /// `n` texels at the scale `t / long`, rounded, at least `min`.
