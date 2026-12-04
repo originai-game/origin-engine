@@ -410,7 +410,7 @@ try {
       // Chrome emulates DPR 3; Safari keeps the display's.
       const scale = Math.min(size.dpr, 2);
       check(size.w === 390 * scale && size.h === 844 * scale, `phone: drawn at DPR ${size.dpr} capped at 2 (${390 * scale}×${844 * scale})`, size);
-      check(!size.iso && size.button === (size.coarse ? "Tap to play" : "Play"), `phone: without isolation, a ${size.coarse ? "touch" : "pointer"} gate`, size);
+      check(!size.iso && size.button === (size.coarse ? "Tap to start" : "Click to start"), `phone: without isolation, a ${size.coarse ? "touch" : "pointer"} gate`, size);
       // A phone is no different (docs/web-export.md §The shell): where Chrome prompts, the hint
       // offers Install over the gate; where it does not, no hint (and this is not iOS Safari).
       const install = await page.until<Hint>(`${HINT}.then((h) => h.hidden !== h.prompted && h)`, 30_000).catch(() => page.eval<Hint>(HINT));

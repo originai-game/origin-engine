@@ -79,7 +79,7 @@ ${o.pwa ? `<link rel="manifest" href="./manifest.webmanifest">\n<script src="./$
 ${bootMark()}
 <div class="og-boot-label" id="og-boot-label" aria-live="polite"></div>
 </div>
-<div id="og-gate" class="og-layer" hidden><button type="button">Play</button></div>
+<div id="og-gate" class="og-layer" hidden><button type="button">Click to start</button></div>
 <div id="og-error" class="og-layer" role="alert" hidden>
 <div class="og-card">
 <h1></h1>

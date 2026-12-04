@@ -58,19 +58,29 @@ body { position: fixed; inset: 0; overflow: hidden; height: 100dvh; }
 .og-mark:not([data-motion="progress"]) :is([data-part="ghost"], [data-part="fill"]),
 .og-mark[data-motion="progress"] [data-part="arms"] { display: none; }
 .og-boot-label { min-height: 1.4em; color: var(--color-fg-muted); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
-#og-gate { background: rgb(20 22 27 / 0.55); cursor: pointer; }
+/* The play gate is a title card's call to start, not a web page's button: the
+   game's first frame under a vignette, and the words pulsing at its foot. */
+#og-gate {
+  background: radial-gradient(ellipse at 50% 45%, rgb(20 22 27 / 0.1) 0%, rgb(20 22 27 / 0.45) 60%, rgb(20 22 27 / 0.82) 100%);
+  cursor: pointer;
+  justify-content: flex-end;
+  padding-bottom: max(12dvh, env(safe-area-inset-bottom));
+}
 #og-gate button {
   appearance: none;
-  border: 1px solid rgb(255 255 255 / 0.28);
-  background: rgb(255 255 255 / 0.1);
+  border: 0;
+  background: none;
   color: var(--og-paper);
-  font: 600 16px/1 var(--font-sans);
-  padding: 14px 28px;
-  border-radius: var(--radius-button);
+  font: 700 clamp(15px, 2.4vmin, 24px)/1 var(--font-sans);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 14px rgb(0 0 0 / 0.75);
+  padding: 18px 32px;
   cursor: pointer;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  animation: og-gate-call 1800ms ease-in-out infinite;
 }
+@keyframes og-gate-call { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { #og-gate button { animation: none; } }
 #og-gate button:focus-visible { outline: 2px solid var(--og-paper); outline-offset: 3px; }
 #og-error { background: var(--og-ink); overflow: auto; justify-content: flex-start; padding-top: max(48px, env(safe-area-inset-top)); }
 .og-card {
