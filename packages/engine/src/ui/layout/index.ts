@@ -15,5 +15,5 @@ export {
   type ResultsStageProps,
 } from "./results-stage";
 export { ScreenFooter, ScreenHeader, type ScreenFooterProps, type ScreenHeaderProps } from "./screen-chrome";
-export { ScreenStage, type ScreenMood, type ScreenStageProps } from "./screen-stage";
+export { ScreenHold, ScreenStage, type ScreenMood, type ScreenStageProps } from "./screen-stage";
 export { defineScreenStack, type ScreenMix, type ScreenRule, type ScreenStack, type ScreenStackDesc } from "./screen-stack";

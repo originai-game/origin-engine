@@ -143,7 +143,19 @@ Spatial topology is kept out of component TSX and skins:
   full-screen UI with header, aside and footer slots. Its `keyArt` is a
   texture (`Screen.art` moves it), `"scene"` (the running world shows through
   under `Screen.scene`) or nothing: the pack's own backdrop, which breathes
-  (`Screen.glow`) and drifts (`Screen.ambience`). `<HudStage>` and
+  (`Screen.glow`) and drifts (`Screen.ambience`). Over the game its
+  `veil="full"` shades the picture and `glass` frosts it (`Screen.glass`).
+  `<ScreenHold>` is the held picture (`Screen.hold`: out of focus and
+  drained of colour): drawn once under the screens that stand over a game
+  they hold, so it stays held from one screen to the next.
+  A screen has no Back button: its way back is its `back` action, shown as
+  a pressable hint in its footer (`ScreenFooter` `hints`), which is the Back
+  control a mouse or a finger has. `defineScreenStack`
+  (`@origingame/engine/ui/layout/screen-stack.ts`) keeps a game's screens as
+  a stack in a saved store: `go`, `push` and `back` move it, a world state
+  follows its top, and each screen's rule says what holds while it is up
+  (the world's clock, the input maps, a music slot, an audio mix, the
+  pointer lock), a field left out taken from the screen under it. `<HudStage>` and
   `<HudDock slot>` dock HUD widgets into nine zones plus `floating` and clear
   touch controls; `HudDock.onClose` reports dismissal and the game owns
   visibility. `<HudPlate>` is an in-play readout's ground, lighter than a

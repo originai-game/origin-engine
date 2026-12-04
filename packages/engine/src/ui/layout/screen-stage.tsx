@@ -19,7 +19,7 @@ export interface ScreenStageProps {
   keyArt?: Texture | 0 | "scene" | undefined;
   /** Veil treatment drawn over key art or the paused game (`"none"`, `"full"`, `"side"`, `"foot"`). */
   veil?: "none" | "full" | "side" | "foot" | undefined;
-  /** Draw a frosted glass backdrop wash (`bg-glass backdrop-blur-regular`) behind the stage. */
+  /** Draw the pack's frosted wash (`Screen.glass`) behind the stage. */
   glass?: boolean | undefined;
   /** Atmospheric mood wash (`Screen.mood.*`) rendered behind stage content (`"neutral"`, `"victory"`, `"defeat"`, `"accent"`). */
   mood?: ScreenMood | undefined;
@@ -170,7 +170,7 @@ export function ScreenStage(props: ScreenStageProps) {
         <Backdrop art={0} over veil={props.veil} />
       </Show>
       <Show when={props.glass}>
-        <View class="absolute inset-0 pointer-events-none bg-glass backdrop-blur-regular" />
+        <View class={`absolute inset-0 pointer-events-none ${packClass("Screen", "glass")}`} />
       </Show>
       <Show when={props.mood !== undefined}>
         <View class={`absolute inset-0 pointer-events-none transition-opacity duration-slow ease-out starting:opacity-0 ${packClass("Screen", "mood", props.mood)}`} />
@@ -204,5 +204,22 @@ export function ScreenStage(props: ScreenStageProps) {
         </View>
       </View>
     </View>
+  );
+}
+
+/**
+ * The held picture: the frame behind the screens that stand over a game they
+ * hold (a pause menu and what opens from it), out of focus and drained of
+ * colour (`Screen.hold`). Draw it once, under those screens and for as long
+ * as any of them is up, not in each: the picture stays held while one screen
+ * gives way to the next, and the frame carries one backdrop, not one a
+ * screen. A screen that frosts the picture itself (`ScreenStage` `glass`)
+ * needs none under it.
+ */
+export function ScreenHold(): UiChild {
+  return (
+    <View
+      class={`absolute inset-0 pointer-events-none transition-opacity duration-control starting:opacity-0 exit:opacity-0 ${packClass("Screen", "hold")}`}
+    />
   );
 }

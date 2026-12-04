@@ -247,6 +247,16 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "bg-scrim",
     ),
     (
+        "Screen.hold",
+        "the held picture under the screens that stand over a game they hold (a pause menu and what opens from it): the frame itself goes out of focus and loses its colour, as a console game holds its world behind a pause. Drawn once under those screens (ScreenHold), each screen's own shade over it",
+        "backdrop-blur-regular backdrop-saturate-50",
+    ),
+    (
+        "Screen.glass",
+        "the frosted wash behind a full-screen built-in that browses things over the game (save slots, modes, a chart): the picture behind it blurred under the pack's glass",
+        "bg-glass backdrop-blur-regular",
+    ),
+    (
         "Screen.mood",
         "full-bleed atmospheric lighting wash behind a screen stage",
         "pointer-events-none",

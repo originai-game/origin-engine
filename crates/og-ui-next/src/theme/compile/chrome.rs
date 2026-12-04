@@ -130,6 +130,16 @@ pub(super) fn chrome(look: &Look, set: &mut impl FnMut(&str, String)) {
         );
     }
     set("Screen.veil.full", "bg-scrim".into());
+    // The held picture behind a pause: out of focus and drained. Pixel art
+    // is never blurred; it only loses its colour.
+    set(
+        "Screen.hold",
+        if look.is_pixel {
+            "backdrop-saturate-50".into()
+        } else {
+            "backdrop-blur-regular backdrop-saturate-50".into()
+        },
+    );
     let prompt_font = if look.heavy_display {
         "font-rounded"
     } else {
