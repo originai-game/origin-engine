@@ -320,7 +320,7 @@ pub struct ScatterDraw {
     /// The mesh's coarser levels of detail, finest first: each one's mesh
     /// and its error in the mesh's units (`og-cook`'s `Lod::error`). Where
     /// the copies are culled on the GPU, a copy draws the coarsest level
-    /// whose error is under [`crate::scatter_cull::LOD_PIXELS`] on screen;
+    /// whose error is under the vegetation budget's `lod_pixels` on screen;
     /// elsewhere the mesh. A level after a `None` is not drawn.
     pub lods: [Option<(MeshHandle, f32)>; crate::scatter_cull::SCATTER_LEVELS - 1],
     /// Reparameterised levels' materials, otherwise `material`.

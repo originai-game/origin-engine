@@ -10,11 +10,12 @@
 //!
 //! A scatter whose mesh has levels of detail or an impostor lists its
 //! copies by what they draw: a region of the list per level, chosen by the
-//! copy's distance against the level's error ([`LOD_PIXELS`]), then one
+//! copy's distance against the level's error (the vegetation budget's
+//! `lod_pixels`), then one
 //! for the copies that draw as the card, so a far copy costs no pass its
 //! mesh's vertices. Such a scatter also lists a second set, culled by the
 //! distance and the density map alone, which the shadow passes, the probe
-//! faces and the reflections draw (coarser, [`LOD_PIXELS_OFF_CAMERA`]);
+//! faces and the reflections draw (coarser, [`OFF_CAMERA_COARSER`]);
 //! any other keeps its chunks' whole lists there.
 //!
 //! The chunks' copies live in the pool's pages ([`ChunkPool`]), a slot a
@@ -40,20 +41,16 @@ const SET_WORDS: u64 = 20;
 const DRAW_WORDS: u64 = 2 * SET_WORDS;
 /// The levels of detail a scatter draws at most: the mesh and two coarser.
 pub const SCATTER_LEVELS: usize = 3;
-/// The error on screen, in pixels, a scattered copy's level of detail may
-/// have in the main camera's passes. Coarser than a model's one pixel
-/// (`lod.rs`): a level of thinned leaves keeps the canopy's cover, and its
-/// error is how far a leaf's corner moved, not a hole in the silhouette.
-pub const LOD_PIXELS: f32 = 2.0;
 /// How far past a level's switch its finer level still draws, as a share
 /// of the switch's distance, the two crossfaded by the dither
 /// (`scatter_cull.wgsl` CULL_LOD_FADE, `scatter_common.wgsl` scatter_cut)
 /// so a copy changes level without popping; the card's crossfade is the
 /// last tenth before its distance.
 pub const LOD_FADE: f32 = 0.15;
-/// [`LOD_PIXELS`] in the passes off the main camera (shadow maps, probe
-/// faces, reflections), whose texels are coarser than the frame's pixels.
-pub const LOD_PIXELS_OFF_CAMERA: f32 = 8.0;
+/// How much coarser than the main camera's a level's error may be in the
+/// passes off it (shadow maps, probe faces, reflections), whose texels are
+/// coarser than the frame's pixels.
+pub const OFF_CAMERA_COARSER: f32 = 4.0;
 /// Bytes a copy takes (instances.rs `GpuTransform`).
 pub(crate) const COPY_BYTES: u64 = std::mem::size_of::<crate::instances::GpuTransform>() as u64;
 /// A chunk's row in the items (`CullRow` in the shader): a dispatch's
@@ -915,7 +912,7 @@ impl ScatterCull {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         items: &[CullItem],
-        (view_proj, height, bias): (Mat4, u32, f32),
+        (view_proj, height, bias, pixels): (Mat4, u32, f32, f32),
     ) -> Vec<Culled> {
         self.frame.clear();
         self.dispatches.clear();
@@ -957,7 +954,7 @@ impl ScatterCull {
                 Self::draws_usage(),
             );
         }
-        self.lod = lod_distances(view_proj, height, bias);
+        self.lod = lod_distances(view_proj, height, bias, pixels);
         let bands: Vec<[Band; 2]> = items.iter().map(|i| i.bands(self.lod)).collect();
         let span = |k: usize| items[k].places() * (bands[k][0].regions() + bands[k][1].regions());
         let limit = page_copies(&device.limits());
@@ -1240,14 +1237,18 @@ impl ScatterCull {
 
 /// [`lod_distance`] over each set's pixels of error: the metres of
 /// distance per metre of a level's error past which the set draws it.
-/// `bias` is the scene's ([`crate::RenderScene::lod_bias`]): 2 keeps a
-/// level twice as far, 0 draws the mesh alone.
-fn lod_distances(view_proj: Mat4, height: u32, bias: f32) -> [f32; 2] {
+/// `pixels` is the error the main camera's passes may show (the
+/// vegetation budget's `lod_pixels`, as the impostor's switch), the
+/// passes off it [`OFF_CAMERA_COARSER`] times that. `bias` is the
+/// scene's ([`crate::RenderScene::lod_bias`]): 2 keeps a level twice as
+/// far, 0 draws the mesh alone.
+fn lod_distances(view_proj: Mat4, height: u32, bias: f32, pixels: f32) -> [f32; 2] {
     if bias <= 0.0 {
         return [1e30; 2];
     }
     let d = lod_distance(view_proj, height) * bias;
-    [d / LOD_PIXELS, d / LOD_PIXELS_OFF_CAMERA]
+    let pixels = pixels.max(1e-3);
+    [d / pixels, d / (pixels * OFF_CAMERA_COARSER)]
 }
 
 /// The distance, in metres per metre of error, at which an error covers

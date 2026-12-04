@@ -34,7 +34,11 @@ pub struct VegetationBudget {
     /// the cover field's colour takes it.
     pub min_pixels: f32,
     /// A mesh level's or an impostor's error on screen (pixels) the next
-    /// coarser representation may show.
+    /// coarser representation may show in the main camera's passes
+    /// (`scatter_cull.rs`: the passes off it take a coarser one). Coarser
+    /// than a model's one pixel (`lod.rs`) below the high row: a level of
+    /// thinned leaves keeps the canopy's cover, and its error is how far a
+    /// leaf's corner moved, not a hole in the silhouette.
     pub lod_pixels: f32,
     /// The most copies one cover places around the camera: past it its
     /// reach shrinks until its disc holds this many.

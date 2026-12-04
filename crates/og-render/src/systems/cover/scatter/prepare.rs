@@ -292,9 +292,11 @@ impl ScatterRenderer {
         // Per batch, per chunk, its item among `cull_items`.
         let mut planned: Vec<Vec<Option<usize>>> = Vec::new();
         let view = crate::frame::Frustum::from_view_proj(view_proj);
+        let vegetation = crate::VegetationBudget::of(scene.frame.quality.vegetation);
+        let lod = (view_proj, height, lod_bias, vegetation.lod_pixels);
         if scene.world.scatters.is_empty() {
             if let Some(cull) = &mut self.cull {
-                cull.prepare(device, queue, &[], (view_proj, height, lod_bias));
+                cull.prepare(device, queue, &[], lod);
             }
             let frame = self.frame;
             self.retain_chunks(|_, c| frame - c.used < KEEP_FRAMES);
@@ -313,7 +315,6 @@ impl ScatterRenderer {
             cull.start();
         }
         let (sources, revisions) = scene.terrain_sources();
-        let vegetation = crate::VegetationBudget::of(scene.frame.quality.vegetation);
         let focal = crate::scatter_cull::lod_distance(view_proj, height);
         let mut gpu_budget = GPU_CHUNKS_PER_FRAME;
         self.shared.resize(scene.world.scatters.len(), None);
@@ -860,7 +861,7 @@ impl ScatterRenderer {
         }
         // Where each culled chunk draws from, in the order planned.
         if let Some(cull) = &mut self.cull {
-            let places = cull.prepare(device, queue, &cull_items, (view_proj, height, lod_bias));
+            let places = cull.prepare(device, queue, &cull_items, lod);
             for (b, items) in batches.iter_mut().zip(planned) {
                 b.culled = items.into_iter().map(|i| i.map(|i| places[i])).collect();
             }
