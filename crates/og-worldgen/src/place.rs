@@ -257,7 +257,7 @@ fn rule(l: &Layer) -> cover::Rule {
                 }),
             })
             .collect(),
-        avoid_water: None,
+        depth: cover::ANY_DEPTH,
         shape: cover::Shape {
             scale: l.scale,
             skew: (l.scale_skew * 256.0).round() as i32,

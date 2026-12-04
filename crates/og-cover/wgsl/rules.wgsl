@@ -91,7 +91,9 @@ fn cover_chance(k: u32, x: i32, z: i32) -> vec2<u32> {
   if (cover_cleared(x, y, z)) { return vec2<u32>(0u); }
   if ((rule.rules.w & 2u) != 0u) {
     let level = cover_water_level(x, z);
-    if (level != COVER_DRY && y < level + i32(rule.place.y)) { return vec2<u32>(0u); }
+    var depth = COVER_DRY;
+    if (level != COVER_DRY) { depth = level - y; }
+    if (depth < rule.depth.x || depth > rule.depth.y) { return vec2<u32>(0u); }
   }
   var edge = COVER_ONE;
   let layers = rule.rules.z;

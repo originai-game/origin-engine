@@ -153,9 +153,9 @@ pub struct Grass {
     /// over the terrain's extent as its control map.
     pub density_map: Option<crate::TextureHandle>,
     pub height_map: Option<crate::TextureHandle>,
-    /// How far above the scene's water (`RenderScene::water`) the ground must
-    /// stand for a blade to grow (m); 0: anywhere.
-    pub avoid_water: f32,
+    /// The depths of the scene's water (`RenderScene::water`) a blade grows
+    /// in, least and most (m), as [`crate::TerrainScatter::water_depth`].
+    pub water_depth: [f32; 2],
 }
 
 impl Default for Grass {
@@ -194,7 +194,7 @@ impl Default for Grass {
             variant_by_clump: false,
             density_map: None,
             height_map: None,
-            avoid_water: 0.0,
+            water_depth: [-og_cover::rules::OPEN_DEPTH, og_cover::rules::OPEN_DEPTH],
         }
     }
 }
@@ -256,8 +256,7 @@ impl Grass {
             (self.noise_scale, self.noise_threshold),
             self.seed,
         );
-        rule.avoid_water =
-            (self.avoid_water > 0.0).then(|| og_cover::raster::height_of(self.avoid_water));
+        rule.depth = og_cover::rules::depths(self.water_depth);
         rule.shape.edge_scale = EDGE_SCALE;
         rule
     }

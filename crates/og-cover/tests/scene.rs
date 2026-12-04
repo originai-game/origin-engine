@@ -164,7 +164,7 @@ impl Scene {
                     threshold: 29_491,
                     band: 6_554,
                 }),
-                avoid_water: Some(512),
+                depth: [DRY, -512],
                 shape: Shape {
                     scale: [0.8, 1.3],
                     skew: 256,
@@ -193,7 +193,7 @@ impl Scene {
                     raster: mask,
                     threshold: 45_875,
                 }],
-                avoid_water: Some(0),
+                depth: [DRY, 0],
                 shape: Shape {
                     scale: [0.5, 0.9],
                     skew: -128,

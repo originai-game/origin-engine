@@ -1,6 +1,7 @@
 //! What decides whether a copy may grow at a point: its rule's chance
 //! there (the terrain layer it grows on, a density, a cluster, masks) and
-//! what clears the ground of it (holes, clearings, water). One function,
+//! what clears the ground of it (holes, clearings, water deeper or
+//! shallower than it grows in). One function,
 //! [`chance`], that the Matérn grid ([`crate::grid`]) and a blade field
 //! alike ask; `wgsl/rules.wgsl` `cover_chance` is the same to the bit.
 
@@ -39,9 +40,11 @@ pub struct Rule {
     pub masks: Vec<Mask>,
     /// Circles, polygons and paths it grows nowhere in (CPU only).
     pub exclude: Vec<Exclusion>,
-    /// How far above every water surface its ground must stand (height
-    /// units); `None`: water does not clear it.
-    pub avoid_water: Option<i32>,
+    /// The depths of water it grows in, least and most (height units): the
+    /// water's level over its ground less the ground's height, negative
+    /// where the ground stands above it, [`DRY`] where no water lies over
+    /// it. [`ANY_DEPTH`]: everywhere.
+    pub depth: [i32; 2],
     /// What shapes its copies ([`crate::copy`]).
     pub shape: Shape,
 }
@@ -153,7 +156,7 @@ impl Default for Rule {
             cluster: None,
             masks: Vec::new(),
             exclude: Vec::new(),
-            avoid_water: None,
+            depth: ANY_DEPTH,
             shape: Shape::default(),
         }
     }
@@ -222,8 +225,34 @@ impl Box {
     }
 }
 
-/// A height of the water raster or the sea where there is no water.
+/// A height of the water raster or the sea where there is no water, and
+/// the water's depth there: below every depth.
 pub const DRY: i32 = i32::MIN;
+
+/// The depth range of a rule the water does not bound.
+pub const ANY_DEPTH: [i32; 2] = [DRY, i32::MAX];
+
+/// The depth (m) a range given in metres is open from: a least depth of
+/// `-OPEN_DEPTH` or under takes dry ground too, a most of `OPEN_DEPTH` or
+/// over any depth.
+pub const OPEN_DEPTH: f32 = 1_000_000.0;
+
+/// A range of depths in metres as a rule keeps it (the host's, once).
+pub fn depths(metres: [f32; 2]) -> [i32; 2] {
+    let [lo, hi] = metres;
+    [
+        if lo > -OPEN_DEPTH {
+            crate::raster::height_of(lo)
+        } else {
+            DRY
+        },
+        if hi < OPEN_DEPTH {
+            crate::raster::height_of(hi)
+        } else {
+            i32::MAX
+        },
+    ]
+}
 
 /// The water over a ground: an endless sea's level and every other
 /// surface's resting level on a raster (height units at each texel, read
@@ -258,6 +287,15 @@ impl Water {
         let [c, r] = self.raster.under(x, z);
         self.sea
             .max(self.levels[(r * self.raster.size[0] + c) as usize])
+    }
+
+    /// How deep it stands over ground of height `y` at `(x, z)`: its level
+    /// less `y` ([`DRY`]: none lies over it).
+    pub fn depth(&self, x: i32, y: i32, z: i32) -> i32 {
+        match self.level(x, z) {
+            DRY => DRY,
+            level => level.wrapping_sub(y),
+        }
     }
 
     /// It over `area` alone: the texels a point there reads, the same
@@ -399,7 +437,7 @@ pub fn prepare(rule: &Rule, ground: &Ground, table: &[Raster]) -> Prepared {
 }
 
 /// A rule's chance at `(x, z)` and its edge there (Q16 both): zero in a
-/// hole, a mask, a clearing or the water; else its layer's presence (read
+/// hole, a mask, a clearing or water outside its depths; else its layer's presence (read
 /// on a triangular grid one edge width apart, at the warped point)
 /// times its cluster's, times
 /// its density. The edge is the presence times the cluster: a copy there
@@ -428,9 +466,9 @@ pub fn chance(
     if ground.clearings.iter().any(|b| b.clears(x, y, z)) {
         return [0, 0];
     }
-    if let Some(avoid) = rule.avoid_water {
-        let level = ground.water.level(x, z);
-        if level != DRY && y < level.wrapping_add(avoid) {
+    if rule.depth != ANY_DEPTH {
+        let depth = ground.water.depth(x, y, z);
+        if depth < rule.depth[0] || depth > rule.depth[1] {
             return [0, 0];
         }
     }

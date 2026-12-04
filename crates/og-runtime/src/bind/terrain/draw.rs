@@ -261,7 +261,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                     seasonal: v.seasonal,
                     seed: v.seed,
                     recovery: b.recovery,
-                    avoid_water: v.avoid_water,
+                    water_depth: [v.water_depth_min, v.water_depth_max],
                     texture: blade_tex,
                     variants: b.variants,
                     variant_by_clump: b.variant_by_clump,
@@ -447,7 +447,7 @@ fn cover_placement(
         noise_threshold: v.patch_threshold,
         footprint: v.footprint,
         priority: v.priority,
-        avoid_water: v.avoid_water,
+        water_depth: [v.water_depth_min, v.water_depth_max],
         density_map,
     }
 }

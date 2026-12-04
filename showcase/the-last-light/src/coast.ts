@@ -53,7 +53,7 @@ export function buildCoast(world: World): Coast {
   const grow = (name: string, path: string, density: number, patch: number, threshold: number, seed: number, scale: readonly [number, number] = [0.8, 1.25]) => {
     const e = must(world.spawn({ name }));
     must(world.insert(e, og.GroundCover, {
-      data: terrain.data, layers: 1, patchSize: patch, patchThreshold: threshold, seed, minScale: scale[0], maxScale: scale[1], avoidWater: 3,
+      data: terrain.data, layers: 1, patchSize: patch, patchThreshold: threshold, seed, minScale: scale[0], maxScale: scale[1], waterDepthMax: -3,
     }));
     must(world.insert(e, og.CoverModel, { model: must(og.load.gltf(world, path)), density, sway: 1 }));
   };

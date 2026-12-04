@@ -104,9 +104,12 @@ pub struct TerrainScatter {
     /// Placed before every cover of lower priority on the same terrain
     /// (equal: the scene's order), whose copies keep clear of its footprints.
     pub priority: u32,
-    /// How far above the scene's water ([`crate::RenderScene::water`])
-    /// the ground must stand for a copy to grow (m); 0: anywhere.
-    pub avoid_water: f32,
+    /// The depths of the scene's water ([`crate::RenderScene::water`]) a
+    /// copy grows in, least and most (m): the water's resting level over
+    /// its ground less the ground's height, negative where the ground
+    /// stands above it (og-cover's `depths`: open from a million either
+    /// way, the least then taking ground no water lies over).
+    pub water_depth: [f32; 2],
     /// Thins the copies where its red channel is below 1, over the
     /// terrain's extent as its control map, by each copy's own hash (the
     /// GPU cull, `scatter_cull.rs`).
@@ -198,7 +201,7 @@ impl Default for TerrainScatter {
             noise_threshold: 0.0,
             footprint: 0.0,
             priority: 0,
-            avoid_water: 0.0,
+            water_depth: [-og_cover::rules::OPEN_DEPTH, og_cover::rules::OPEN_DEPTH],
             density_map: None,
         }
     }
@@ -220,7 +223,8 @@ impl TerrainScatter {
             self.noise_scale,
             self.noise_threshold,
             self.footprint,
-            self.avoid_water,
+            self.water_depth[0],
+            self.water_depth[1],
         ]
         .map(f32::to_bits)
         .to_vec();
@@ -275,8 +279,7 @@ impl TerrainScatter {
                 threshold: q16(self.noise_threshold),
                 band: ONE / 10,
             }),
-            avoid_water: (self.avoid_water > 0.0)
-                .then(|| og_cover::raster::height_of(self.avoid_water)),
+            depth: og_cover::rules::depths(self.water_depth),
             shape: Shape {
                 scale: self.scale,
                 skew: (self.scale_skew.clamp(-4.0, 4.0) * 256.0) as i32,

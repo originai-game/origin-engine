@@ -2,7 +2,7 @@
 //! The renderer places every form by one kernel, the same bits on every device and after any camera path; it draws each from near detail out to the horizon (blades, then strips, then the ground's colour; a mesh, then its impostor, then the ground's colour; a tree, then its leaf cards, its impostor, the canopy and the ground's colour) by its size on screen and RenderQuality.vegetation, never by an authored distance. Wind (og.Wind), seasons (og.Season), pushers (og.CoverPusher) and clearings (og.CoverClearing) reach every form. Visual only: nothing in the simulation reads it; for copies that collide or are entities, place them with og.procgen.place (the same kernel) and draw that set here (`instances`).
 #![og::module(cover, split(world3d))]
 
-/// Grows over a loaded terrain where its layers show, by rules every form shares: on a grid fixed to the world, each copy kept with the chance of its layers' presence there, its density map and its patches, clear of holes, clearings, water and the footprints of the covers placed before it. Across a layer's edge the cover thins out and its copies shrink towards minScale over `edge` spacings, in uneven tongues. What grows is its form on the same entity (og.CoverBlades, og.CoverMesh or og.CoverModel; none: the default blades). It grows over the og.Terrain drawing the same data, placed as it is, and the terrain takes its colour under and past it, so the cover meets the ground without a seam and reaches the horizon.
+/// Grows over a loaded terrain where its layers show, by rules every form shares: on a grid fixed to the world, each copy kept with the chance of its layers' presence there, its density map and its patches, clear of holes, clearings, water deeper or shallower than it grows in (waterDepthMin, waterDepthMax) and the footprints of the covers placed before it. Across a layer's edge the cover thins out and its copies shrink towards minScale over `edge` spacings, in uneven tongues. What grows is its form on the same entity (og.CoverBlades, og.CoverMesh or og.CoverModel; none: the default blades). It grows over the og.Terrain drawing the same data, placed as it is, and the terrain takes its colour under and past it, so the cover meets the ground without a seam and reaches the horizon.
 #[og::component]
 pub struct GroundCover {
     /// The terrain (og.terrain.load's TerrainInfo.data).
@@ -37,12 +37,16 @@ pub struct GroundCover {
     pub footprint: f32,
     /// Covers of a higher priority over the same terrain are placed first, their footprints cleared in the ones after; equal priorities are placed in entity order.
     pub priority: u32,
-    /// Grows nothing whose ground stands less than this above an og.Water surface over it (an endless sea everywhere), nor under it: reeds stop short of the shore. 0: anywhere.
-    #[og::min(0)]
-    #[og::max(100)]
+    /// The shallowest water it grows in: the resting level of the og.Water surface over its ground (an endless sea everywhere) less the ground's height, negative where the ground stands above the water. -0.3 with waterDepthMax 0.5: reeds from the bank's foot into the shallows; 0.5 with waterDepthMax 4: a lake's bed. A cover in water stands on the ground under it. At -1000000 it has no least depth and grows on ground no water lies over too; above it, only by the water.
+    #[og::default(-1000000)]
     #[og::unit(m)]
     #[og::tunable]
-    pub avoidWater: f32,
+    pub waterDepthMin: f32,
+    /// The deepest water it grows in, as waterDepthMin. -3: only where the ground stands 3 m or more above the water, or where there is none; 0: nowhere under water. 1000000: any depth.
+    #[og::default(1000000)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub waterDepthMax: f32,
     /// Multiplies its density over the terrain's extent (its red channel, the top row along the terrain's -z edge as the control map; loaded linear): black grows none, a path through the meadow. 0: none.
     pub densityMap: Texture,
     /// The smallest copy's uniform scale (copies of a mesh or model).
