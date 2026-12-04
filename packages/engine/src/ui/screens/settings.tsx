@@ -26,6 +26,8 @@ export interface SettingsEntry {
   step?: number;
   options?: ReadonlyArray<string>;
   action?: string;
+  /** How a range's value reads (`(v) => `${v}°``); left out, as a percent of its span. A setting never shows its raw number. */
+  format?: ((value: number) => string) | undefined;
   /** Optional section header grouping consecutive entries (e.g. "Display", "Audio"). */
   section?: string;
   /** A picture of what the setting changes (og.load.texture), shown large in the details column; 0 or absent shows the value. */
@@ -63,6 +65,14 @@ export interface SettingsScreenProps {
   onRevert?: ((e: UiEvent, key?: string) => void) | undefined;
 }
 
+/** A range's value as the player reads it. */
+function rangeText(entry: SettingsEntry): string {
+  const min = entry.min ?? 0, max = entry.max ?? 100;
+  const v = typeof entry.value === "number" ? entry.value : min;
+  if (entry.format) return entry.format(v);
+  return `${max > min ? Math.round(Math.max(0, Math.min(1, (v - min) / (max - min))) * 100) : 0}%`;
+}
+
 function settingIcon(kind: string): string {
   if (kind === "range") return "sound";
   if (kind === "binding") return "gamepad";
@@ -71,11 +81,11 @@ function settingIcon(kind: string): string {
 }
 
 /**
- * Settings: grouped section rows on the left; on the right the focused
- * setting's preview filling the column (the game's picture of it, or a lit
- * medallion with the value in display type), its name and help,
- * mouse/touch-friendly Apply / Revert / Defaults buttons, and full input glyphs
- * including Revert (`cancel`).
+ * Settings: rows set straight on the stage, with the pages' tabs over them
+ * where there is more than one page; beside them the focused setting's
+ * preview (the game's picture of it, or a lit medallion with the value in
+ * display type), its name and help. Back, Defaults, Apply and Revert are
+ * the footer's hints, each pressable, with their glyphs.
  */
 export function SettingsScreen(props: SettingsScreenProps) {
   const listening = createSignal("");
@@ -122,10 +132,18 @@ export function SettingsScreen(props: SettingsScreenProps) {
     if (!listening() && props.pending) props.onRevert?.(e);
   };
 
+  const back = (e: UiEvent) => {
+    if (listening()) {
+      cancelBinding();
+      return;
+    }
+    props.onBack?.(e);
+  };
+
   const hints = (): HintEntry[] => [
     { action: "confirm", label: t("screen.common.select") },
-    { action: "back", label: t("screen.common.back") },
-    { action: "tabNext", label: t("screen.settings.page") },
+    { action: "back", label: t("screen.common.back"), onPress: back },
+    ...(props.pages.length > 1 ? [{ action: "tabNext", label: t("screen.settings.page") }] : []),
     ...(props.onDefaults ? [{ action: "rotate", label: t("screen.settings.defaults"), onPress: defaults }] : []),
     ...(props.pending && props.onRevert ? [{ action: "cancel", label: t("screen.settings.revert"), onPress: revert }] : []),
     ...(props.pending && props.onApply ? [{ action: "details", label: t("screen.settings.apply"), onPress: apply }] : []),
@@ -144,13 +162,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
       mainClass="@container/settings-body @Layout.fill grow-2 max-h-full gap-y-md phone-landscape:gap-y-xs transition duration-base ease-out starting:opacity-0 starting:translate-y-lg"
       asideClass="w-pane-sm max-w-full @max-md/settings-stage:hidden"
       onAction={{
-        back: (e) => {
-          if (listening()) {
-            cancelBinding();
-            return;
-          }
-          props.onBack?.(e);
-        },
+        back,
         cancel: revert,
         tabPrev: (e) => stepPage(e, -1),
         tabNext: (e) => stepPage(e, 1),
@@ -160,8 +172,6 @@ export function SettingsScreen(props: SettingsScreenProps) {
       header={() => (
         <ScreenHeader
           title={t("screen.settings.title")}
-          onBack={props.onBack}
-          backLabel={t("screen.common.back")}
           actions={
             props.pending
               ? () => (
@@ -174,7 +184,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
         />
       )}
       aside={() => (
-        <View class={`@Layout.fill flex-col p-lg gap-lg ${packClass("Panel", "frame")}`}>
+        <View class="@Layout.fill flex-col gap-lg">
           <View class="@Layout.fill min-h-0 flex-col gap-md">
 
             <Show when={inspected()}>
@@ -204,7 +214,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
                           </Text>
                         </Show>
                         <Show when={item().kind === "range"}>
-                          <Text class={`text-display-lg ${packClass("Settings", "value")} ${packClass("Count", "roll")}`}>{String(item().value)}</Text>
+                          <Text class={`text-display-lg ${packClass("Settings", "value")} ${packClass("Count", "roll")}`}>{rangeText(item())}</Text>
                           <Progress class="w-full" size="md" value={rangePercent()} label={item().name} />
                         </Show>
                         <Show when={item().kind === "select"}>
@@ -241,74 +251,17 @@ export function SettingsScreen(props: SettingsScreenProps) {
             </Show>
           </View>
 
-          <View class="flex-col gap-sm pt-md border-t border-border-muted">
-            <Show when={props.onApply}>
-              <Button
-                variant="primary"
-                size="lg"
-                class="w-full justify-center"
-                disabled={!props.pending}
-                onPress={apply}
-              >
-                <InputGlyph class="pointer-coarse:hidden" action="details" size="sm" />
-                <Text>{t("screen.settings.apply")}</Text>
-              </Button>
-            </Show>
-            <View class="flex-row items-center gap-sm w-full">
-              <Show when={props.onRevert}>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  class="@Layout.fill justify-center"
-                  disabled={!props.pending}
-                  onPress={revert}
-                >
-                  <InputGlyph class="pointer-coarse:hidden" action="cancel" size="sm" />
-                  <Text>{t("screen.settings.revert")}</Text>
-                </Button>
-              </Show>
-              <Show when={props.onDefaults}>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="@Layout.fill justify-center"
-                  onPress={defaults}
-                >
-                  <InputGlyph class="pointer-coarse:hidden" action="rotate" size="sm" />
-                  <Text>{t("screen.settings.defaults")}</Text>
-                </Button>
-              </Show>
-            </View>
-          </View>
         </View>
       )}
       footer={() => (
         <ScreenFooter
           hints={hints()}
-          actions={
-            props.pending && (props.onApply || props.onRevert)
-              ? () => (
-                  <View class="hidden @max-md/settings-stage:flex flex-row items-center gap-sm">
-                    <Show when={props.onRevert}>
-                      <Button variant="outline" size="sm" onPress={revert}>
-                        <Text>{t("screen.settings.revert")}</Text>
-                      </Button>
-                    </Show>
-                    <Show when={props.onApply}>
-                      <Button variant="primary" size="sm" onPress={apply}>
-                        <Text>{t("screen.settings.apply")}</Text>
-                      </Button>
-                    </Show>
-                  </View>
-                )
-              : undefined
-          }
         />
       )}
     >
-      <View class={`@Layout.fill flex-col gap-y-md phone-landscape:gap-y-xs ${packClass("Panel", "frame")}`}>
+      <View class="@Layout.fill flex-col gap-y-md phone-landscape:gap-y-xs">
         <Show when={props.page}>
-          <View class="flex-row items-center gap-x-sm @Layout.content border-b border-border-muted pb-xs">
+          <View class={`flex-row items-center gap-x-sm @Layout.content border-b border-border-muted pb-xs ${props.pages.length > 1 ? "" : "hidden"}`}>
             <InputGlyph class="@Layout.content pointer-coarse:hidden" action="tabPrev" size="md" />
             <View class="@Layout.fill">
               <Tabs
@@ -387,6 +340,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
                             max={entry().max}
                             step={entry().step}
                             label={entry().name}
+                            formatValue={() => rangeText(entry())}
                             onValueChange={(v, d) => change(d.event!, v)}
                           />
                         </Show>
