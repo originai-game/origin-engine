@@ -18,7 +18,7 @@ out="$OG_ROOT/tests/evidence/E6/audio/presets.json"
 rm -rf "$work"
 mkdir -p "$work/content/sfx" "$work/wav" "$work/src" "$(dirname "$out")"
 printf 'export default {};\n' > "$work/src/main.ts"
-printf '{"engine":"0.9.0"}\n' > "$work/og-project.json"
+printf '{"engine":"%s"}\n' "$("$og" --version | awk '{print $2}')" > "$work/og-project.json"
 printf 'import {defineProject} from "@origingame/engine/author";\nexport default defineProject({name:"Sound presets",id:"sound-presets",entry:"src/main.ts",create:{form:"2d"}});\n' > "$work/project.ts"
 presets="$("$og" api list --kind sfx --json | jq -ser 'last | .sfx | select(length > 0) | .[].name')"
 while IFS= read -r name; do

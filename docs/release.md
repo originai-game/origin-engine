@@ -108,7 +108,11 @@ packages/engine/scripts/build.sh`); shipping wasm uses the `wasm` profile
 through `og-repro-rustc`, so its bytes do not depend on the build host. The
 `perf` profile never ships.
 
-1. `release.sh check`, then `release.sh bump`: it picks the version from
+1. `release.sh check` (`release-bump.ts --check`): every version occurrence,
+   every tracked `og-project.json` pin among them, equals the checkout's; no
+   pack `minEngine` (extension.json, a vfx pack's assets.json
+   `engine.version`) and no `minEngine` or `engine` literal in `scripts/`
+   exceeds it. Then `release.sh bump`: it picks the version from
    commit notes (patch, breaking or not, so 0.1.9 is followed by 0.1.10; first `0.1.0`)
    and writes every version input and `packages/engine/changelog.json`
    (`bun scripts/release-bump.ts --next` previews). Commit the bump alone;
@@ -126,9 +130,18 @@ through `og-repro-rustc`, so its bytes do not depend on the build host. The
    and absent previews; the platform refuses different bytes at an existing
    version. This does not move `latest`.
 6. `verify <v>` runs the install test from the archives on the host and in a
-   container (`--instabox` adds a billed InstaBox run). Inspect native Vulkan
-   and WebGPU frames on a real GPU, then, with approval,
-   `promote <v> --frames <https-evidence-url>`. The platform writes
+   container (`--instabox` adds a billed InstaBox run), then the acceptance
+   games on the host from the same install
+   ([`tests/acceptance/run.ts`](../tests/acceptance/run.ts), whose header
+   lists its assertions; `--og <path>` runs it on a dev engine): a pixel
+   platformer's cooked tiles, ray-probed collision and layered og.Vfx, boot
+   budgets and CJK fonts of en and zh publish builds, `og add vfx` of every
+   pack, and `og check` and `og cook` of every showcase/ project. On a
+   [GPU host](ci.md#the-gpu-host), `bun tests/acceptance/frames.ts --from
+   dist/release/<v> --version <v>` writes the platformer's and
+   the-last-light's gameplay frames, Vulkan (`og run`) and WebGPU (`og test
+   --host web --capture`), into `dist/release/<v>/acceptance-frames/`. Review
+   them, then, with approval, `promote <v> --frames <https-evidence-url>`. The platform writes
    `verification.json` and points `latest` at the highest verified version.
 7. Check the public manifest and a fresh launcher install, create and test.
    Test locally before a development InstaBox install; production E2B

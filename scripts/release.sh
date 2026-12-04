@@ -5,7 +5,7 @@
 # and the publish: an upload to the platform, which origingame.ai/downloads/engine/
 # serves. Nothing goes to npm any more (the owner, 2026-11-05).
 #
-#   scripts/release.sh check                    every occurrence of the version equals packages/engine's
+#   scripts/release.sh check                    every occurrence of the version equals packages/engine's, no pack or script minEngine exceeds it
 #   scripts/release.sh bump                     bump patch, breaking or not (first: 0.1.0), and write everywhere (scripts/release-bump.ts,
 #                                               which collects commit notes into changelog.json), Cargo.lock through cargo update;
 #                                               commit the generated bump on its own before landing more changes (the next notes boundary)
@@ -37,9 +37,11 @@
 #                                               dist/release/<version>/, then `archive`
 #   scripts/release.sh verify [<version>] [--host-only] [--container-only] [--core] [--instabox]
 #                                               the install test (tests/install/run.ts) from the archives on this machine and in the
-#                                               linux-x64 container; --instabox runs it once more inside an InstaBox machine
-#                                               (tests/install/instabox.ts; INSTABOX_API_KEY, billed by the minute); --core runs the steps
-#                                               every version has (a backfill); records each pass in release.json
+#                                               linux-x64 container, then the acceptance games (tests/acceptance/run.ts) from them on
+#                                               this machine (not with --container-only or --core); --instabox runs the install test once
+#                                               more inside an InstaBox machine (tests/install/instabox.ts; INSTABOX_API_KEY, billed by the
+#                                               minute); --core runs the steps every version has (a backfill); records each install pass in
+#                                               release.json
 #   scripts/release.sh publish [<version>] [--dry-run]
 #                                               upload SHA256SUMS, its signature and every file it lists (the three archives, manifest.json,
 #                                               the version's install.sh and install.ps1) to the platform, then publish there
@@ -158,15 +160,19 @@ cmd_verify() {
   out="$(out_dir "$v")"
   case "${1:-}" in [0-9]*) shift ;; esac
   [ -f "$out/release.json" ] || { og_err "release: no ${out#"$OG_ROOT"/}/release.json; run scripts/release.sh pack first"; return 1; }
-  local instabox=0 rest=() key
+  local instabox=0 acceptance=1 rest=() key
   for a in "$@"; do
     case "$a" in
       --instabox) instabox=1 ;;
+      --container-only|--core) acceptance=0; rest+=("$a") ;;
       *) rest+=("$a") ;;
     esac
   done
   key="$(pinned_key 2>/dev/null || true)"
   bun tests/install/run.ts --from "$out" --version "$v" --record "$out/release.json" ${key:+--pubkey "$key"} "${rest[@]}" || return 1
+  if [ "$acceptance" -eq 1 ]; then
+    bun tests/acceptance/run.ts --from "$out" --version "$v" ${key:+--pubkey "$key"} || { og_err "release: the acceptance games failed (tests/acceptance/run.ts)"; return 1; }
+  fi
   if [ "$instabox" -eq 1 ]; then
     bun tests/install/instabox.ts --version "$v" --from "$out" --record "$out/release.json" ${key:+--pubkey "$key"} "${rest[@]}"
   fi
