@@ -390,12 +390,15 @@ taffy = { path = "third_party/taffy" }
 #   directly instead of looking ids up in the registry.
 # - Pending-write lifetimes move to submissions and abandoned queue writes
 #   are released on teardown, breaking Device/resource reference cycles.
-naga = { git = "https://github.com/originai-game/wgpu-flash", rev = "68f335b76b4bb9afcb9948d3de4da174367c0341" }
-naga-types = { git = "https://github.com/originai-game/wgpu-flash", rev = "68f335b76b4bb9afcb9948d3de4da174367c0341" }
-wgpu = { git = "https://github.com/originai-game/wgpu-flash", rev = "68f335b76b4bb9afcb9948d3de4da174367c0341" }
-wgpu-core = { git = "https://github.com/originai-game/wgpu-flash", rev = "68f335b76b4bb9afcb9948d3de4da174367c0341" }
-wgpu-core-deps-apple = { git = "https://github.com/originai-game/wgpu-flash", rev = "68f335b76b4bb9afcb9948d3de4da174367c0341" }
-wgpu-core-deps-windows-linux-android = { git = "https://github.com/originai-game/wgpu-flash", rev = "68f335b76b4bb9afcb9948d3de4da174367c0341" }
-wgpu-hal = { git = "https://github.com/originai-game/wgpu-flash", rev = "68f335b76b4bb9afcb9948d3de4da174367c0341" }
-wgpu-naga-bridge = { git = "https://github.com/originai-game/wgpu-flash", rev = "68f335b76b4bb9afcb9948d3de4da174367c0341" }
-wgpu-types = { git = "https://github.com/originai-game/wgpu-flash", rev = "68f335b76b4bb9afcb9948d3de4da174367c0341" }
+# - Vulkan on NVIDIA's proprietary Linux driver aligns depth images to
+#   64 KiB: at offsets it reports valid but not 64 KiB aligned, depth writes
+#   are lost and the sky covers the scene.
+naga = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }
+naga-types = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }
+wgpu = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }
+wgpu-core = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }
+wgpu-core-deps-apple = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }
+wgpu-core-deps-windows-linux-android = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }
+wgpu-hal = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }
+wgpu-naga-bridge = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }
+wgpu-types = { git = "https://github.com/originai-game/wgpu-flash", rev = "d809a09997452d2fa064436d73da28ec09308a40" }

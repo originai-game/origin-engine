@@ -135,7 +135,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
  "x11rb",
 ]
 
@@ -1008,7 +1008,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2547,7 +2547,7 @@ dependencies = [
 [[package]]
 name = "naga"
 version = "30.0.2"
-source = "git+https://github.com/originai-game/wgpu-flash?rev=68f335b76b4bb9afcb9948d3de4da174367c0341#68f335b76b4bb9afcb9948d3de4da174367c0341"
+source = "git+https://github.com/originai-game/wgpu-flash?rev=d809a09997452d2fa064436d73da28ec09308a40#d809a09997452d2fa064436d73da28ec09308a40"
 dependencies = [
  "arrayvec",
  "bit-set 0.10.0",
@@ -2572,7 +2572,7 @@ dependencies = [
 [[package]]
 name = "naga-types"
 version = "30.0.2"
-source = "git+https://github.com/originai-game/wgpu-flash?rev=68f335b76b4bb9afcb9948d3de4da174367c0341#68f335b76b4bb9afcb9948d3de4da174367c0341"
+source = "git+https://github.com/originai-game/wgpu-flash?rev=d809a09997452d2fa064436d73da28ec09308a40#d809a09997452d2fa064436d73da28ec09308a40"
 dependencies = [
  "hashbrown 0.17.1",
  "indexmap",
@@ -2816,7 +2816,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5115,7 +5115,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5610,7 +5610,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5668,7 +5668,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6375,7 +6375,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7123,7 +7123,7 @@ checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 [[package]]
 name = "wgpu"
 version = "30.0.2"
-source = "git+https://github.com/originai-game/wgpu-flash?rev=68f335b76b4bb9afcb9948d3de4da174367c0341#68f335b76b4bb9afcb9948d3de4da174367c0341"
+source = "git+https://github.com/originai-game/wgpu-flash?rev=d809a09997452d2fa064436d73da28ec09308a40#d809a09997452d2fa064436d73da28ec09308a40"
 dependencies = [
  "arrayvec",
  "bitflags 2.13.2",
@@ -7151,7 +7151,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core"
 version = "30.0.2"
-source = "git+https://github.com/originai-game/wgpu-flash?rev=68f335b76b4bb9afcb9948d3de4da174367c0341#68f335b76b4bb9afcb9948d3de4da174367c0341"
+source = "git+https://github.com/originai-game/wgpu-flash?rev=d809a09997452d2fa064436d73da28ec09308a40#d809a09997452d2fa064436d73da28ec09308a40"
 dependencies = [
  "arrayvec",
  "bit-set 0.10.0",
@@ -7183,7 +7183,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-apple"
 version = "30.0.2"
-source = "git+https://github.com/originai-game/wgpu-flash?rev=68f335b76b4bb9afcb9948d3de4da174367c0341#68f335b76b4bb9afcb9948d3de4da174367c0341"
+source = "git+https://github.com/originai-game/wgpu-flash?rev=d809a09997452d2fa064436d73da28ec09308a40#d809a09997452d2fa064436d73da28ec09308a40"
 dependencies = [
  "wgpu-hal",
 ]
@@ -7191,7 +7191,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-windows-linux-android"
 version = "30.0.2"
-source = "git+https://github.com/originai-game/wgpu-flash?rev=68f335b76b4bb9afcb9948d3de4da174367c0341#68f335b76b4bb9afcb9948d3de4da174367c0341"
+source = "git+https://github.com/originai-game/wgpu-flash?rev=d809a09997452d2fa064436d73da28ec09308a40#d809a09997452d2fa064436d73da28ec09308a40"
 dependencies = [
  "wgpu-hal",
 ]
@@ -7199,7 +7199,7 @@ dependencies = [
 [[package]]
 name = "wgpu-hal"
 version = "30.0.2"
-source = "git+https://github.com/originai-game/wgpu-flash?rev=68f335b76b4bb9afcb9948d3de4da174367c0341#68f335b76b4bb9afcb9948d3de4da174367c0341"
+source = "git+https://github.com/originai-game/wgpu-flash?rev=d809a09997452d2fa064436d73da28ec09308a40#d809a09997452d2fa064436d73da28ec09308a40"
 dependencies = [
  "android_system_properties",
  "arrayvec",
@@ -7246,7 +7246,7 @@ dependencies = [
 [[package]]
 name = "wgpu-naga-bridge"
 version = "30.0.2"
-source = "git+https://github.com/originai-game/wgpu-flash?rev=68f335b76b4bb9afcb9948d3de4da174367c0341#68f335b76b4bb9afcb9948d3de4da174367c0341"
+source = "git+https://github.com/originai-game/wgpu-flash?rev=d809a09997452d2fa064436d73da28ec09308a40#d809a09997452d2fa064436d73da28ec09308a40"
 dependencies = [
  "naga",
  "wgpu-types",
@@ -7255,7 +7255,7 @@ dependencies = [
 [[package]]
 name = "wgpu-types"
 version = "30.0.2"
-source = "git+https://github.com/originai-game/wgpu-flash?rev=68f335b76b4bb9afcb9948d3de4da174367c0341#68f335b76b4bb9afcb9948d3de4da174367c0341"
+source = "git+https://github.com/originai-game/wgpu-flash?rev=d809a09997452d2fa064436d73da28ec09308a40#d809a09997452d2fa064436d73da28ec09308a40"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
@@ -7293,7 +7293,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
