@@ -93,8 +93,10 @@ pub(super) struct Per {
     /// `hold`: seconds a press or `confirm` is held on it before it
     /// presses (0: it presses on release).
     pub hold: f32,
-    /// `autofocus`: it takes the focus once it shows.
-    pub autofocus: bool,
+    /// `autofocus`: it takes the focus once it shows. 0 is off; else its
+    /// value's hash, so the same ask set again is not a new one and
+    /// another (a focus request's fresh value) is.
+    pub autofocus: u32,
     /// `touchStick`, `touchPad` or `touchButton`: an on-screen control,
     /// its box an input source of the action named (og-input's zone),
     /// with `deadZone` a stick's dead zone.
@@ -403,6 +405,10 @@ pub struct Input {
     pub(super) modality: Modality,
     /// The open modals, innermost last, each with the focus it returns.
     pub(super) modals: Vec<(u32, u32)>,
+    /// The open modal that has yet to take its first focus: nothing in it
+    /// had shown when it opened (a screen enters after the one it replaces
+    /// has left).
+    pub(super) modal_wait: u32,
     /// The elements with `modal`.
     pub(super) modal_els: Vec<u32>,
     /// Tab stops, made on a Tab or a move, and a move's candidates.
@@ -609,6 +615,7 @@ impl Input {
     pub(super) fn new() -> Input {
         Input {
             focus: NONE,
+            modal_wait: NONE,
             capture: NONE,
             ..Input::default()
         }
@@ -663,6 +670,9 @@ impl Tree {
             inp.focus = NONE;
         }
         inp.modals.retain(|&(m, _)| m != e);
+        if inp.modal_wait == e {
+            inp.modal_wait = NONE;
+        }
         for (_, ret) in &mut inp.modals {
             if *ret == e {
                 *ret = NONE;

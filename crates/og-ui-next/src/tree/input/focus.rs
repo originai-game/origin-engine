@@ -621,7 +621,44 @@ impl Tree {
             }
             return true;
         }
+        // No one around the focus lists it and it pressed nothing: the
+        // first in the top modal that lists it hears it, so a screen's own
+        // `back` holds wherever the focus is in it, or with none.
+        if let Some(&(m, _)) = self.input.modals.last() {
+            self.order();
+            let heard = self.order.iter().copied().find(|&e| {
+                let el = &self.els[e as usize];
+                !el.dead
+                    && el.js != NONE
+                    && !self.shown.get(e as usize).is_some_and(|s| s.out)
+                    && lists(self.input.per(e))
+                    && self.within(e, m)
+            });
+            if let Some(e) = heard {
+                let mut ev = Fired::at(self.els[e as usize].js, OpEvent::Action, 0.0, 0.0);
+                ev.key = name.into();
+                self.events.push(ev);
+                if matches!(name, "confirm" | "back") {
+                    self.sound(e, name);
+                }
+                return true;
+            }
+        }
         false
+    }
+
+    /// The stop modal `m` first focuses, of the stops just made: the one it
+    /// last held where it remembers (`focusMemory`: a screen shown again
+    /// after the one over it closed returns to the row it was left on),
+    /// else its first.
+    fn modal_first(&self, m: u32) -> Option<u32> {
+        let stops = &self.input.stops;
+        self.input
+            .per(m)
+            .filter(|p| p.memory)
+            .and_then(|p| p.last)
+            .filter(|l| stops.contains(l) && self.within(*l, m))
+            .or_else(|| stops.first().copied())
     }
 
     /// An `autofocus` node takes the focus once it shows. Run before a
@@ -764,11 +801,23 @@ impl Tree {
             self.input.modals.pop();
             let inside = self.input.focus != NONE && self.within(self.input.focus, m);
             if inside || self.input.focus == NONE {
+                // A modal now showing that has yet to open takes the focus
+                // itself as it does (to what it remembers): the focus is
+                // not sent to the first stop on the way.
+                let opening = self
+                    .input
+                    .modal_els
+                    .iter()
+                    .any(|&o| live(self, o) && !self.input.modals.iter().any(|l| l.0 == o));
                 let back = if restore != NONE && self.focusable(restore) {
                     restore
-                } else if self.input.modality == Modality::Keyboard {
+                } else if self.input.modality == Modality::Keyboard && !opening {
                     self.tab_stops();
-                    self.input.stops.first().copied().unwrap_or(NONE)
+                    match self.input.modals.last() {
+                        Some(&(top, _)) => self.modal_first(top),
+                        None => self.input.stops.first().copied(),
+                    }
+                    .unwrap_or(NONE)
                 } else {
                     NONE
                 };
@@ -806,7 +855,7 @@ impl Tree {
             }
             self.input.capture = NONE;
             self.tab_stops();
-            let first = self.input.stops.first().copied().unwrap_or(m);
+            let first = self.modal_first(m).unwrap_or(m);
             if self.input.pad {
                 self.input.modality = Modality::Keyboard;
             }
@@ -814,6 +863,26 @@ impl Tree {
             let wants = self.input.autofocus.iter().any(|&a| self.within(a, m));
             if !wants {
                 self.focus(first);
+            }
+            self.input.modal_wait = m;
+        }
+        // The top modal's first focus: owed until a stop in it holds the
+        // focus. Its content may not have shown when it opened (a screen
+        // enters after the one it replaces has left), and a modal with no
+        // focus leaves a pad and the keys with nothing to act on.
+        let m = self.input.modal_wait;
+        if m != NONE {
+            let f = self.input.focus;
+            if self.input.modals.last().is_none_or(|l| l.0 != m)
+                || (f != NONE && f != m && self.within(f, m))
+            {
+                self.input.modal_wait = NONE;
+            } else if !self.input.autofocus.iter().any(|&a| self.within(a, m)) {
+                self.tab_stops();
+                if let Some(first) = self.modal_first(m) {
+                    self.input.modal_wait = NONE;
+                    self.focus(first);
+                }
             }
         }
     }

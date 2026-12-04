@@ -53,6 +53,9 @@ pub struct TreeCheckpoint {
     /// Open modal stack as `(modal_js_id, return_focus_js_id)`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modals: Vec<(u32, Option<u32>)>,
+    /// The open modal still owed its first focus, by renderer id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modal_wait: Option<u32>,
     /// `focusMemory` last-focused member per group: `(group_js_id, member_js_id)`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub group_last: Vec<(u32, u32)>,
@@ -131,6 +134,7 @@ impl Tree {
             .collect();
         let map = |id| before.get(&id).and_then(|key| after.get(key)).copied();
         cp.focus = cp.focus.and_then(map);
+        cp.modal_wait = cp.modal_wait.and_then(map);
         cp.modals = cp
             .modals
             .into_iter()
@@ -222,6 +226,9 @@ impl Tree {
             pad: self.input.pad,
             touch: self.input.touch,
             modals,
+            modal_wait: (self.input.modal_wait != NONE)
+                .then(|| self.js_of(self.input.modal_wait))
+                .flatten(),
             group_last,
             scrolls,
             inputs,
@@ -283,6 +290,10 @@ impl Tree {
                 per.last = Some(last);
             }
         }
+        self.input.modal_wait = cp
+            .modal_wait
+            .and_then(|id| self.el_of_js(id))
+            .unwrap_or(NONE);
         // Restore modal return-focus stack.
         self.input.modals = cp
             .modals

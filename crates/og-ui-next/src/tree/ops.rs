@@ -206,10 +206,26 @@ impl Tree {
                         "agentId" => self.input.per[e as usize].agent_id = value.trim().into(),
                         "keys" => self.input.per[e as usize].keys = value.trim().into(),
                         "autofocus" => {
+                            // Asked once per value: a retained renderer
+                            // sets the prop again whenever what it reads
+                            // changes, and the same value again is no new
+                            // ask (a screen shown again keeps the focus it
+                            // had); a different one (a focus request's
+                            // fresh value) is.
                             let on = !matches!(value, "" | "false" | "0" | "null");
-                            self.input.per[e as usize].autofocus = on;
-                            self.input.autofocus.retain(|&a| a != e);
-                            if on {
+                            let ask = if on {
+                                value
+                                    .bytes()
+                                    .fold(5381u32, |h, b| h.wrapping_mul(33) ^ u32::from(b))
+                                    | 1
+                            } else {
+                                0
+                            };
+                            let was =
+                                std::mem::replace(&mut self.input.per[e as usize].autofocus, ask);
+                            if !on {
+                                self.input.autofocus.retain(|&a| a != e);
+                            } else if was != ask && !self.input.autofocus.contains(&e) {
                                 self.input.autofocus.push(e);
                             }
                         }
