@@ -472,7 +472,7 @@ gpuTest("og render records its whole frame grid through New game's snapshot rewi
   const script = join(root, "render-commands.txt");
   writeFileSync(script, ['# Restore during the recording', '', '0.5:intent:ShellAction:{"action":"menu","value":""}',
     '1:intent:ShellAction:{"action":"new","value":""}', '  # Commands retain their original recording times',
-    '2:dump_world:after#\\;new.json;2.2:expect:ui:text:=Pause', '3:quit'].join("\n"));
+    '2:dump_world:after#\\;new.json', '3:quit'].join("\n"));
   const r = Bun.spawnSync([ogBin(), "render", project, "--commands-file", script,
     "--to", "2.5", "--fps", "30", "--size", "160x90", "--frames", "png", "--out", out, "--json"],
     { cwd: repo, env: { ...env, OG_RENDERER: process.env.OG_RENDERER ?? "hardware" } });

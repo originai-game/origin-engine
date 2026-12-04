@@ -33,6 +33,10 @@ The shell plays one audio slot it loads at start:
 
 With no declaration the menus have only the UI pack's interaction sounds. A paused game's music and effects drop and muffle behind the pause menu; the settings screen has master, music and effects volumes.
 
+## Screens
+
+`src/shell-state.ts` keeps the game's screens as a stack (`screens`, a `defineScreenStack`): the `session` state is the screen shown, and `screenRules` says what holds on each (the world's clock, the input maps, the music slot, the paused mix, the pointer lock); a screen with no rule of its own takes them from the screen it opened over. Open a screen with `sendShell(world, "show", name)`; Back closes it. In play a pad's Start or Escape pauses; the Pause button is shown to touch alone. A screen has no Back button: Back is a pressable hint in its footer.
+
 ## Finding the API
 
 Look things up when you need them instead of guessing:

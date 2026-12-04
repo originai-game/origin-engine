@@ -3,6 +3,7 @@
 import { og, type World, type Texture } from "@origingame/engine";
 import { View, Text, Show, mount, useStore, t, formatDuration, type UiChild } from "@origingame/engine/ui";
 import { HudDock, HudStage } from "@origingame/engine/ui/layout/hud-stage.tsx";
+import { ScreenHold } from "@origingame/engine/ui/layout/screen-stage.tsx";
 import { Button } from "@origingame/engine/ui/controls/button.tsx";
 import { MenuEntry } from "@origingame/engine/ui/controls/menu-list.tsx";
 import { ToastStack } from "@origingame/engine/ui/controls/toast.tsx";
@@ -29,18 +30,20 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
   // One registry owns the shell's Pause and every game HUD dock. Keep it on
   // the HUD layer; menus still sit above it and share the original stores.
   mount(world, () => {
-    const view = useStore(stores.view);
-    return <Show when={view() === "playing"}>
+    const stack = useStore(stores.stack);
+    return <Show when={stack().at(-1) === "playing"}>
       <HudStage touch={playingTouch}>
         <HudDock slot="pause" fallbackZone="top-end" order={-10}>
-          <Button onPress={() => sendShell(world, "pause")} label={t("shell.pause")}><Text>{t("shell.pause")}</Text></Button>
+          {/* A finger has no Start or Escape: the Pause button is touch's alone. */}
+          <Button class="hidden pointer-coarse:flex" onPress={() => sendShell(world, "pause")} label={t("shell.pause")}><Text>{t("shell.pause")}</Text></Button>
         </HudDock>
         {playingHud?.()}
       </HudStage>
     </Show>;
   }, {}, { layer: "hud" });
   mount(world, () => {
-    const view = useStore(stores.view), saved = useStore(stores.saved);
+    const stack = useStore(stores.stack), saved = useStore(stores.saved);
+    const view = () => stack().at(-1)!;
     const settings = useStore(stores.settings);
     const played = useStore(stores.played), slot = useStore(stores.slot);
     const flow = useStore(stores.flow), flowProgress = useStore(stores.flowProgress);
@@ -143,18 +146,29 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
       return rows;
     };
     // Only built-in screens and controls: each brings its own ground, motion
-    // and focus.
+    // and focus. Every screen on the stack stays mounted and only the top one
+    // shows: a screen come back to is as it was left, focus included.
+    const open = (name: string) => stack().includes(name);
+    const layer = (name: string) => (view() === name ? "absolute inset-0" : "hidden");
+    // The game held under a screen: its picture goes out of focus once, under
+    // them all, and stays so from one screen to the next. The screens that
+    // frost the picture themselves (ScreenStage's glass) need none.
+    const frosted = ["save", "load", "flowchart", "chapters", "gallery"];
+    const held = () => stack().includes("playing") && view() !== "playing" && !frosted.includes(view());
     return <View class="absolute inset-0 overflow-hidden" focusGroup="wrap" focusMemory label={shellConfig.name}>
-      {Object.entries(screenRoutes).map(([name, Screen]) => <Show when={view() === name}>
-        <View class="absolute inset-0" modal onAction={{ back: () => send("back") }}><Screen /></View>
+      <Show when={held()}>
+        <ScreenHold />
+      </Show>
+      {Object.entries(screenRoutes).map(([name, Screen]) => <Show when={open(name)}>
+        <View class={layer(name)} modal focusGroup="stop" focusMemory onAction={{ back: () => send("back") }}><Screen /></View>
       </Show>)}
-      <Show when={view() === "title"}>
-        <View class="absolute inset-0" modal>
+      <Show when={open("title")}>
+        <View class={layer("title")} modal focusGroup="stop" focusMemory>
           <TitleScreen {...identity()} legal="" onStart={() => send("menu")} />
         </View>
       </Show>
-      <Show when={view() === "menu"}>
-        <View class="absolute inset-0" modal>
+      <Show when={open("menu")}>
+        <View class={layer("menu")} modal focusGroup="stop" focusMemory>
           <MainMenuScreen {...identity()} canContinue={saved()} saveLine={t("screen.pause.Played", { played: formatDuration(slot().played) })} news=""
             onNewGame={() => send("new")} onContinue={() => send("load")}
             onSettings={() => send("settings")} onCredits={() => send("credits")}
@@ -171,8 +185,8 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
             ) : undefined} />
         </View>
       </Show>
-      <Show when={view() === "paused"}>
-        <View class="absolute inset-0" modal>
+      <Show when={open("paused")}>
+        <View class={layer("paused")} modal focusGroup="stop" focusMemory>
           <PauseScreen objective="" played={played()} canSave={og.platform.supports(world, "store.set")}
             rows={pauseFlowRows()} onRow={(_, key) => send(key)}
             onResume={() => send("resume")} onSettings={() => send("settings")}
@@ -183,8 +197,8 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
             onConfirm={() => send("confirm")} onCancel={() => send("cancel")} />
         </View>
       </Show>
-      <Show when={view() === "flowchart"}>
-        <View class="absolute inset-0" modal>
+      <Show when={open("flowchart")}>
+        <View class={layer("flowchart")} modal focusGroup="stop" focusMemory>
           <FlowChartScreen id="flow-chart"
             nodes={chartNodes()} links={chartLinks()} view={chartView()}
             zoom={flow().zoom} panX={flow().panX} panY={flow().panY}
@@ -195,28 +209,28 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
             onBack={() => send("back")} />
         </View>
       </Show>
-      <Show when={view() === "chapters"}>
-        <View class="absolute inset-0" modal>
+      <Show when={open("chapters")}>
+        <View class={layer("chapters")} modal focusGroup="stop" focusMemory>
           <FlowChaptersScreen chapters={chapterRows()} selected={flow().selectedChapter}
             onSelect={(_, key) => { if (key) send("flow-chapter", key); }}
             onBack={() => send("back")} />
         </View>
       </Show>
-      <Show when={view() === "gallery"}>
-        <View class="absolute inset-0" modal>
+      <Show when={open("gallery")}>
+        <View class={layer("gallery")} modal focusGroup="stop" focusMemory>
           <FlowGalleryScreen endings={endingRows()} selected={flow().selectedEnding}
             onSelect={(_, key) => { if (key) send("flow-ending", key); }}
             onBack={() => send("back")} />
         </View>
       </Show>
-      <Show when={view() === "settings"}>
-        <View class="absolute inset-0" modal>
+      <Show when={open("settings")}>
+        <View class={layer("settings")} modal focusGroup="stop" focusMemory>
           <SettingsScreen note="" pages={[{ id: "general", name: t("shell.general") }]} page="general" pending={false}
             entries={[
               { id: "volume", page: "general", name: t("shell.volume"), description: t("shell.volume.about"), kind: "range", value: settings().volume, min: 0, max: 1, step: 0.05 },
               { id: "music", page: "general", name: t("shell.music"), description: t("shell.music.about"), kind: "range", value: settings().music, min: 0, max: 1, step: 0.05 },
               { id: "effects", page: "general", name: t("shell.effects"), description: t("shell.effects.about"), kind: "range", value: settings().effects, min: 0, max: 1, step: 0.05 },
-              { id: "textScale", page: "general", name: t("shell.textScale"), description: t("shell.textScale.about"), kind: "range", value: settings().textScale, min: 1, max: 1.5, step: 0.1 },
+              { id: "textScale", page: "general", name: t("shell.textScale"), description: t("shell.textScale.about"), kind: "range", value: settings().textScale, min: 1, max: 1.5, step: 0.1, format: (v) => `${Math.round(v * 100)}%` },
               { id: "reducedMotion", page: "general", name: t("shell.reducedMotion"), description: t("shell.reducedMotion.about"), kind: "toggle", value: settings().reducedMotion },
               { id: "language", page: "general", name: t("shell.language"), description: t("shell.language.about"), kind: "select", value: names[settings().language] ?? settings().language, options: shellConfig.lang.map((l) => names[l] ?? l) },
             ]}
@@ -224,25 +238,25 @@ export function mountShell(world: World, playingHud?: () => UiChild, playingTouc
             onDefaults={() => send("defaults")} onBack={() => send("back")} />
         </View>
       </Show>
-      <Show when={view() === "loading"}>
-        <View class="absolute inset-0" modal>
+      <Show when={open("loading")}>
+        <View class={layer("loading")} modal focusGroup="stop" focusMemory>
           <LoadingScreen keyArt={keyArt()} place={shellConfig.name} tip={t("shell.tip")} progress={loading().progress} ready={loading().progress >= 1} />
         </View>
       </Show>
-      <Show when={view() === "controls"}>
-        <View class="absolute inset-0" modal>
+      <Show when={open("controls")}>
+        <View class={layer("controls")} modal focusGroup="stop" focusMemory>
           <ControlsScreen bindings={bindings()} listening={listening()} hidePad={shellConfig.input === "touch"}
             onRebind={(_, id, device) => send("rebind", `${id}:${device}`)} onReset={() => send("reset-bindings")} onBack={() => send("back")} />
         </View>
       </Show>
-      <Show when={view() === "credits"}>
-        <View class="absolute inset-0" modal>
+      <Show when={open("credits")}>
+        <View class={layer("credits")} modal focusGroup="stop" focusMemory>
           <CreditsScreen sections={[]} offset={credits()} keyArt={backdrop()} logo={art().logo as Texture | 0}
             onFaster={() => send("faster")} onBack={() => send("back")} />
         </View>
       </Show>
-      <Show when={view() === "save" || view() === "load"}>
-        <View class="absolute inset-0" modal>
+      <Show when={open("save") || open("load")}>
+        <View class={view() === "save" || view() === "load" ? "absolute inset-0" : "hidden"} modal focusGroup="stop" focusMemory>
           <SaveLoadScreen mode={view()} selected="progress"
             slots={[{ id: "progress", title: shellConfig.name, place: "", played: slot().played, date: "", auto: false, empty: !saved(), thumb: keyArt() }]}
             onBack={() => send("back")} onSelect={() => {}}

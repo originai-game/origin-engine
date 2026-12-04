@@ -72,16 +72,18 @@ fn create_scaffolds_from_an_installed_distribution_and_new_is_rejected() {
     let checked = og().arg("check").arg(dir.join(command)).output().unwrap();
     assert!(checked.status.success(), "{}", text(&checked));
     // One public creation path exercises the connected shell, including
-    // repeated New game restores and the first pause after the rewind.
+    // repeated New game restores and the first pause after the rewind. A
+    // pad sees no Pause button in play: Start pausing it shows play began,
+    // and Back from the settings opened over the pause returns to it.
     let run = og()
                 .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
                 .env("OG_RENDERER", "none")
                 .args(["run", dir.join(command).to_str().unwrap(), "--headless", "--json", "--commands",
-                    "0.1:key_down:Enter;0.12:key_up:Enter;0.4:expect:ui:text:=New game;0.5:gamepad:a;0.52:gamepad:-;0.8:expect:ui:text:=Now entering;1.6:expect:ui:text:=Pause;1.7:intent:ShellAction:{\"action\":\"menu\"};1.8:intent:ShellAction:{\"action\":\"new\"};2.9:gamepad:start;2.93:gamepad:-;3.2:expect:ui:text:=Paused;3.3:gamepad:a;3.33:gamepad:-;3.6:expect:ui:text:=Pause;3.7:gamepad:start;3.73:gamepad:-;4.1:gamepad:down;4.13:gamepad:-;4.3:gamepad:a;4.33:gamepad:-;4.6:expect:ui:text:=Settings;4.7:gamepad:b;4.73:gamepad:-;5:expect:ui:text:=Paused;5.1:quit"])
+                    "0.1:key_down:Enter;0.12:key_up:Enter;0.4:expect:ui:text:=New Game;0.5:gamepad:a;0.52:gamepad:-;0.8:expect:ui:text:=Now entering;1.7:intent:ShellAction:{\"action\":\"menu\"};1.8:intent:ShellAction:{\"action\":\"new\"};2.9:gamepad:start;2.93:gamepad:-;3.2:expect:ui:text:=Paused;3.3:gamepad:a;3.33:gamepad:-;3.7:gamepad:start;3.73:gamepad:-;4.1:gamepad:down;4.13:gamepad:-;4.3:gamepad:a;4.33:gamepad:-;4.6:expect:ui:text:=Settings;4.7:gamepad:b;4.73:gamepad:-;5:expect:ui:text:=Paused;5.1:quit"])
                 .output()
                 .unwrap();
     assert!(run.status.success(), "{}", text(&run));
-    assert!(text(&run).contains("\"passed\":7"), "{}", text(&run));
+    assert!(text(&run).contains("\"passed\":5"), "{}", text(&run));
     // A local --ticks budget counts executed steps, not the restored
     // world's clock. New game at 1s restores tick 0 in step 61;
     // after 120 steps the world is at tick 59, not tick 120.

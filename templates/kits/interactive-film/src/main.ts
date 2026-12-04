@@ -2,7 +2,7 @@ import { defineSystem, math, og, type Vector3, type World } from "@origingame/en
 import { kitForm } from "./kit-config.ts";
 import { playFilmCue, warmFilmAudio } from "./film-audio.ts";
 import { filmHudStore, renderFilmHud, type FilmToastTone } from "./kit-hud.tsx";
-import { Shell, sendShell, shellCommands, shellStates, shellStores, startShell } from "./shell-state.ts";
+import { Shell, screens, sendShell, shellCommands, shellStates, shellStores, startShell } from "./shell-state.ts";
 import { mountShell } from "./shell.tsx";
 
 const AMBIENT_INTERVAL_S = 3.4;
@@ -572,7 +572,7 @@ export default og.game({
       camera_y_cm: camRes.ok ? Math.round(camRes.value.position.y * 100) : 0,
       seen_count: progress.seen.length,
       endings_count: Object.keys(progress.endings).length,
-      shell_gallery: stores.scope.get(stores.view) === "gallery" ? 1 : 0,
+      shell_gallery: screens.top(world) === "gallery" ? 1 : 0,
     };
   },
 });
