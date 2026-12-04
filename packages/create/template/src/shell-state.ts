@@ -10,7 +10,8 @@ import screenRoutes from "./shell-routes.tsx";
 
 export const ShellAction = defineEvent("ShellAction", { action: str(32), value: str(4096) });
 const builtinViews = ["title", "menu", "loading", "playing", "paused", "settings", "controls", "save", "load", "credits", "flowchart", "chapters", "gallery"];
-const MENU_MAPS = ["shell", "menu"];
+// Menus run the menu map alone: shell.pause's Escape would mute the UI's back there.
+const MENU_MAPS = ["menu"];
 // What holds on each screen; one that leaves a field out (settings, a route of
 // shell-routes.tsx) takes it from the screen it opened over. The world runs
 // behind the title and the main menu and holds under what opens over play;
