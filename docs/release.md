@@ -109,7 +109,7 @@ through `og-repro-rustc`, so its bytes do not depend on the build host. The
 `perf` profile never ships.
 
 1. `release.sh check`, then `release.sh bump`: it picks the version from
-   commit notes (minor for a breaking change, else patch; first `0.1.0`)
+   commit notes (patch, breaking or not, so 0.1.9 is followed by 0.1.10; first `0.1.0`)
    and writes every version input and `packages/engine/changelog.json`
    (`bun scripts/release-bump.ts --next` previews). Commit the bump alone;
    every host packs that exact clean revision.

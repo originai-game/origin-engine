@@ -17,8 +17,9 @@
 //
 // packages/engine/changelog.json (the platform contract): collect commits since
 // its last committed checkpoint, append to preserved `unreleased`, then move
-// that entry into `versions`, dated today (UTC). Breaking changes bump minor;
-// other changes bump patch. Empty history starts at 0.1.0. Commit the generated
+// that entry into `versions`, dated today (UTC). Every release bumps patch,
+// breaking or not (0.1.9 is followed by 0.1.10); its notes carry the breaks.
+// Empty history starts at 0.1.0. Commit the generated
 // bump on its own before landing more changes; it is the next range boundary.
 
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -82,7 +83,7 @@ function nextVersion(log: Changelog): string {
   const previous = log.versions[0]?.version;
   if (!previous) return "0.1.0";
   const [major, minor, patch] = previous.split(".").map(Number) as [number, number, number];
-  return log.unreleased.breaking.length ? `${major}.${minor + 1}.0` : `${major}.${minor}.${patch + 1}`;
+  return `${major}.${minor}.${patch + 1}`;
 }
 
 /** The current version has a release entry once the first release is made. */
@@ -94,7 +95,7 @@ function changelogProblems(log: Changelog, version: string): string[] {
 
 /** Moves the unreleased entry into versions as `target`. */
 function releaseChangelog(log: Changelog, target: string): void {
-  const kind = !log.versions.length || log.unreleased.breaking.length ? "minor" : "patch";
+  const kind = log.versions.length ? "patch" : "minor";
   const entry: ChangeEntry = { version: target, date: new Date().toISOString().slice(0, 10), kind, ...log.unreleased };
   log.versions.unshift(entry);
   log.unreleased = { simulation: "unchanged", breaking: [], added: [], fixed: [] };

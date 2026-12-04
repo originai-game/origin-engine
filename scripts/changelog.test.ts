@@ -85,12 +85,12 @@ test("release collects commits once, preserves old notes, and refuses incomplete
     expect(readLog(root).versions[1]).toEqual(first);
     commit("chore: release 0.1.1");
     commit("refactor(og.next)!: replace next input\n\nBREAKING CHANGE: Write og.current instead.");
-    expect(bump("--next").stdout.trim()).toBe("0.2.0");
+    expect(bump("--next").stdout.trim()).toBe("0.1.2");
     expect(bump().status).toBe(0);
-    expect(readLog(root).versions[0]).toMatchObject({ version: "0.2.0", kind: "minor", simulation: "unchanged", added: [], fixed: [] });
-    expect(JSON.parse(readFileSync(join(root, "packages/engine/package.json"), "utf8")).version).toBe("0.2.0");
+    expect(readLog(root).versions[0]).toMatchObject({ version: "0.1.2", kind: "patch", simulation: "unchanged", added: [], fixed: [] });
+    expect(JSON.parse(readFileSync(join(root, "packages/engine/package.json"), "utf8")).version).toBe("0.1.2");
     expect(bump("--check").status).toBe(0);
-    commit("chore: release 0.2.0");
+    commit("chore: release 0.1.2");
 
     // A missing fix, a stray breaking footer, bad metadata, or an ambiguous
     // simulation flag fails the actual release before touching its public JSON.
@@ -113,7 +113,7 @@ test("release collects commits once, preserves old notes, and refuses incomplete
     // A landed commit missing its fix is corrected by SHA, not rewritten.
     git("-c", "commit.gpgsign=false", "commit", "--amend", "--allow-empty", "-m", invalid[0]!);
     writeFileSync(join(root, AMENDMENTS), JSON.stringify({ [git("rev-parse", "HEAD")]: ["BREAKING CHANGE: Write og.good instead."] }));
-    expect(bump("--next").stdout.trim()).toBe("0.3.0");
+    expect(bump("--next").stdout.trim()).toBe("0.1.3");
     expect(notes().stdout).toContain("**og.bad.** missing write-this-instead *Fix:* Write og.good instead.");
     rmSync(join(root, AMENDMENTS));
     const shallow = join(root, "shallow");

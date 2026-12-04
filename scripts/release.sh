@@ -6,7 +6,7 @@
 # serves. Nothing goes to npm any more (the owner, 2026-11-05).
 #
 #   scripts/release.sh check                    every occurrence of the version equals packages/engine's
-#   scripts/release.sh bump                     select minor for breaks, otherwise patch (first: 0.1.0), and write everywhere (scripts/release-bump.ts,
+#   scripts/release.sh bump                     bump patch, breaking or not (first: 0.1.0), and write everywhere (scripts/release-bump.ts,
 #                                               which collects commit notes into changelog.json), Cargo.lock through cargo update;
 #                                               commit the generated bump on its own before landing more changes (the next notes boundary)
 #   scripts/release.sh pack --target <target> [--dry-run]
