@@ -112,7 +112,7 @@ export function Shop(props: ShopProps) {
 
       <Show when={props.tabs.length}>
         <View class="flex-row items-center w-full gap-sm" onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
-          <View role="button" label={t("control.tabs.previous")} class={`@Layout.content ${packClass("Tab", "bumper")}`} onPress={(e) => props.onTabPrev?.(e)}>
+          <View role="button" tabIndex={-1} label={t("control.tabs.previous")} class={`@Layout.content ${packClass("Tab", "bumper")}`} onPress={(e) => props.onTabPrev?.(e)}>
             <InputGlyph action="tabPrev" size="lg" />
           </View>
           <View class="@Layout.fill">
@@ -129,7 +129,7 @@ export function Shop(props: ShopProps) {
               </For>
             </Tabs>
           </View>
-          <View role="button" label={t("control.tabs.next")} class={`@Layout.content ${packClass("Tab", "bumper")}`} onPress={(e) => props.onTabNext?.(e)}>
+          <View role="button" tabIndex={-1} label={t("control.tabs.next")} class={`@Layout.content ${packClass("Tab", "bumper")}`} onPress={(e) => props.onTabNext?.(e)}>
             <InputGlyph action="tabNext" size="lg" />
           </View>
         </View>
@@ -149,7 +149,7 @@ export function Shop(props: ShopProps) {
                   </View>
                 }
               >
-                <Scroll class="w-full @Layout.fill mask-scroll-y" contentClass="gap-sm pb-sm">
+                <Scroll class="w-full @Layout.fill mask-scroll-y" contentClass="w-full gap-sm pb-sm">
                   <View
                     class={`${packClass("List", "cascade")} @Layout.grid grid-cols-4 @max-lg/shop-body:grid-cols-3 @max-md/shop-body:grid-cols-2 @max-xs/shop-body:grid-cols-1 auto-rows-auto items-stretch content-start w-full p-xs gap-md`}
                     role="grid"
@@ -178,6 +178,8 @@ export function Shop(props: ShopProps) {
                             class={`${packClass("List", "item")} group/offer relative flex-col w-full min-w-0 data-featured:col-span-2 @max-xs/shop-body:data-featured:col-span-1 ${packClass("Shop", "offer")} focus-visible:@Focus.ring ${packClass("Shop", "offer-hover", buyable() ? "buyable" : undefined)} ${packClass("Plate", "frame", "tight")}`}
                             role="gridcell"
                             tabIndex={0}
+                            // The shop opens on its selected offer (else its first), not on the bar above it.
+                            autofocus={isSelected() || (activeSelected() === "" && o().id === props.offers[0]?.id)}
                             selected={isSelected()}
                             label={
                               buyable()

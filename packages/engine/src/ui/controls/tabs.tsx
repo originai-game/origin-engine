@@ -191,11 +191,11 @@ export function Tabs(props: TabsProps): UiChild {
         onAction={hasPanels() ? undefined : tabActions()}
         class={`flex-row items-center gap-sm max-w-full ${headerClass ?? ""}`}
       >
-        <View role="button" label={t("control.tabs.previous")} class={packClass("Tab", "bumper")} onPress={(e) => { apiRef?.step(-1, e); }}>
+        <View role="button" tabIndex={-1} label={t("control.tabs.previous")} class={packClass("Tab", "bumper")} onPress={(e) => { apiRef?.step(-1, e); }}>
           <InputGlyph action="tabPrev" size="lg" />
         </View>
         {strip("grow min-w-0")}
-        <View role="button" label={t("control.tabs.next")} class={packClass("Tab", "bumper")} onPress={(e) => { apiRef?.step(1, e); }}>
+        <View role="button" tabIndex={-1} label={t("control.tabs.next")} class={packClass("Tab", "bumper")} onPress={(e) => { apiRef?.step(1, e); }}>
           <InputGlyph action="tabNext" size="lg" />
         </View>
       </View>
