@@ -253,7 +253,7 @@ pub struct Season {
     pub day: f32,
 }
 
-/// The kind of cloud in one of og.Clouds' volumetric layers (low, middle): the shape its clouds take, whatever their cover. Any kind stands in either layer; the low ones belong low and the alto- kinds in the middle.
+/// A kind of cloud for one of og.Clouds' volumetric layers (low, middle): the shape its clouds take, whatever their cover. Each is a preset of og.CloudForm's numbers (og.atmosphere.cloudForm reads them); a layer takes an og.CloudForm entity in a kind's place. Any kind stands in either layer; the low ones belong low and the alto- kinds in the middle.
 pub enum CloudKind {
     /// Fair-weather heaps on a flat base, their tops domes of billows, standing apart at a low cover; each lives some minutes (og.Clouds.lifetime).
     cumulus,
@@ -277,7 +277,7 @@ pub enum CloudKind {
 #[og::column(array = Uint32Array, stride = 1, value = CloudKind)]
 pub struct CloudKind;
 
-/// The kind of cloud in og.Clouds' high sheet.
+/// A kind of cloud for og.Clouds' high sheet: a preset of og.CirrusForm's numbers (og.atmosphere.cirrusForm reads them); the sheet takes an og.CirrusForm entity in a kind's place.
 pub enum CirrusKind {
     /// Fibres drawn out along the wind.
     cirrus,
@@ -291,7 +291,164 @@ pub enum CirrusKind {
 #[og::column(array = Uint32Array, stride = 1, value = CirrusKind)]
 pub struct CirrusKind;
 
-/// Volumetric clouds in layers over any background, including an authored LDR or HDR Environment: a low layer and a middle layer, each of a kind of cloud with a second kind taking a share of it in patches (cumulus towering here and there, a sheet closing in), and a high sheet of cirrus, cirrostratus (its 22-degree halo) or cirrocumulus. Each layer has its own cover, heights, wind and shear; they shade and shadow one another and the world. Heaps grow, stand and dissolve over lifetime; rain falls from a layer in shafts. The same march works above, inside or below them. Lit by og.Sky's sun and moon (under an environment map, the DirectionalLight: aim it with og.load.environmentSun) and the clear sky's light. og.Wind carries them, faster the higher they are, and og.Weather closes the low layer into nimbostratus and rain. Cover dims scene lighting. RenderSettings.cloudStepScale, cloudLayers, cloudDetail and cloudTexel set their cost. Over a plain colour background (RenderSettings.sky off) they bring og.Sky with them. Visual only: the clock, the seed and these fields decide them.
+/// The form of the clouds in one of og.Clouds' volumetric layers, in numbers, on an entity of its own: the shape its clouds take, whatever their cover. og.Clouds.lowForm, lowMixForm, middleForm and middleMixForm take the entity in place of a CloudKind, and og.WeatherForm's deckForm, veilForm and towersForm likewise. Its defaults are cumulus; og.atmosphere.cloudForm gives any kind's numbers to start from. Change a field and the sky follows. Read by the renderer alone. Registered the first time a game names it: a world that never does keeps its type table and hash.
+#[og::aliases("custom cloud type, cloud shape parameters, retune a cloud, new kind of cloud")]
+#[og::component]
+pub struct CloudForm {
+    #[og::group("Profile", "How a cloud of it stands over the layer's base.")]
+    /// Its base over the layer's.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub lift: f32,
+    /// The tallest its clouds stand, never past the layer's top (cumulus 1200, congestus 4000, stratus 450, nimbostratus 3000, cumulonimbus 11000).
+    #[og::default(1200)]
+    #[og::min(1)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub height: f32,
+    /// How much a heap's vigour sets its height: 0 all as tall, 1 from a quarter of `height` to all of it.
+    #[og::default(0.8)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub vigour: f32,
+    /// The share of its height over which its base becomes whole: a cumulus's flat base 0.05, a sheet's ragged one 0.4.
+    #[og::default(0.05)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub foot: f32,
+    /// The power its top rounds off by: 2 a dome, more a tower with a flat top, 1 a sheet.
+    #[og::default(1.8)]
+    #[og::min(0.25)]
+    #[og::max(8)]
+    #[og::tunable]
+    pub crown: f32,
+    /// The share of its height where it is widest.
+    #[og::default(0.05)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub girth: f32,
+    /// How much it narrows from there down to its base.
+    #[og::default(0.35)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub taper: f32,
+    /// How far a tower spreads into an anvil under the layer's top, in halves of og.Clouds.scale (0: none; cumulonimbus 1.4). A form with an anvil stands its towers on the storm cells, some 12 km apart.
+    #[og::min(0)]
+    #[og::max(4)]
+    #[og::tunable]
+    pub anvil: f32,
+    #[og::group("Placing", "The weights of the fields that place it over the sky; their sum's share is each one's.")]
+    /// The broad decks: sheets tens of kilometres across (stratus, nimbostratus).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub decks: f32,
+    /// The heaps, a fifteenth of og.Clouds.scale to a sixth across (cumulus).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub heaps: f32,
+    /// The rolls and patches with gaps between them (stratocumulus).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub rolls: f32,
+    /// The great heaps, half of og.Clouds.scale across (congestus; with an anvil, the storm cells).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub towers: f32,
+    #[og::group("Surface")]
+    /// How much of the field its side takes from its edge to its core: low a hard-sided heap, high a soft one.
+    #[og::default(0.8)]
+    #[og::min(0.01)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub edge: f32,
+    /// How deep the billows erode it (og.Clouds.detail scales it).
+    #[og::default(0.9)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub billows: f32,
+    /// Its density, a multiplier on the layer's (a storm tower's 1.4, a veil's 0.45).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(4)]
+    #[og::tunable]
+    pub density: f32,
+    /// The billows' frequency, a multiplier on og.Clouds.scale's: a power of two (0.5, 1, 2), so the noise repeats with the field.
+    #[og::default(2)]
+    #[og::min(0.25)]
+    #[og::max(8)]
+    pub billowFrequency: f32,
+    /// How wispy its base is.
+    #[og::default(0.2)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub wisps: f32,
+    /// How much its billows are drawn into bands across the wind.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub waves: f32,
+    /// The weight of the small cells: altocumulus' cloudlets.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub cloudlets: f32,
+    /// How much its heaps live and die over og.Clouds.lifetime.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub life: f32,
+}
+
+/// The form of the cloud in og.Clouds' high sheet, in numbers, on an entity of its own: og.Clouds.highForm and highMixForm take the entity in place of a CirrusKind. Its defaults are cirrus; og.atmosphere.cirrusForm gives any kind's numbers. Read by the renderer alone. Registered the first time a game names it: a world that never does keeps its type table and hash.
+#[og::component]
+pub struct CirrusForm {
+    /// The weight of fibres drawn out along the wind (cirrus).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub fibres: f32,
+    /// The weight of an even veil (cirrostratus).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub veil: f32,
+    /// The weight of small grains in rows across the wind (cirrocumulus).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub ripples: f32,
+    /// How bright its ice's halo stands round the sun, 22 degrees out (0: none, 1: cirrostratus').
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub halo: f32,
+}
+
+/// Volumetric clouds in layers over any background, including an authored LDR or HDR Environment: a low layer and a middle layer, each of a kind of cloud with a second kind taking a share of it in patches (cumulus towering here and there, a sheet closing in), and a high sheet of cirrus, cirrostratus (its 22-degree halo) or cirrocumulus. A kind is a preset: each takes a form of the game's own in its place (an og.CloudForm or og.CirrusForm entity). Each layer has its own cover, heights, wind and shear; they shade and shadow one another and the world. Heaps grow, stand and dissolve over lifetime; rain falls from a layer in shafts. The same march works above, inside or below them. Lit by og.Sky's sun and moon (under an environment map, the DirectionalLight: aim it with og.load.environmentSun) and the clear sky's light. og.Wind carries them, faster the higher they are, and og.Weather closes the low layer into nimbostratus and rain. Cover dims scene lighting. RenderSettings.cloudStepScale, cloudLayers, cloudDetail and cloudTexel set their cost. Over a plain colour background (RenderSettings.sky off) they bring og.Sky with them. Visual only: the clock, the seed and these fields decide them.
 #[og::resource]
 pub struct Clouds {
     /// Draw the clouds.
@@ -332,9 +489,13 @@ pub struct Clouds {
     #[og::group("Low", "The low volumetric layer: cumulus, stratocumulus, stratus, rain and storm clouds.")]
     /// The low layer's kind of cloud.
     pub lowKind: CloudKind,
+    /// An entity with an og.CloudForm: its form of cloud in place of lowKind (0: lowKind's).
+    pub lowForm: Entity,
     /// A second kind that takes lowMix of the layer, in patches some kilometres across.
     #[og::default(congestus)]
     pub lowMixKind: CloudKind,
+    /// An entity with an og.CloudForm: its form of cloud in place of lowMixKind (0: lowMixKind's).
+    pub lowMixForm: Entity,
     /// How much of the layer lowMixKind takes (0: none, 1: all of it).
     #[og::default(0.15)]
     #[og::min(0)]
@@ -386,9 +547,13 @@ pub struct Clouds {
     /// The middle layer's kind of cloud.
     #[og::default(altocumulus)]
     pub middleKind: CloudKind,
+    /// An entity with an og.CloudForm: its form of cloud in place of middleKind (0: middleKind's).
+    pub middleForm: Entity,
     /// A second kind that takes middleMix of the layer, in patches.
     #[og::default(altostratus)]
     pub middleMixKind: CloudKind,
+    /// An entity with an og.CloudForm: its form of cloud in place of middleMixKind (0: middleMixKind's).
+    pub middleMixForm: Entity,
     /// How much of the layer middleMixKind takes.
     #[og::default(0.25)]
     #[og::min(0)]
@@ -438,9 +603,13 @@ pub struct Clouds {
     #[og::group("High", "The high sheet of ice cloud.")]
     /// The high sheet's kind of cloud.
     pub highKind: CirrusKind,
+    /// An entity with an og.CirrusForm: its form of cloud in place of highKind (0: highKind's).
+    pub highForm: Entity,
     /// A second kind that takes highMix of the sheet, in patches.
     #[og::default(cirrostratus)]
     pub highMixKind: CirrusKind,
+    /// An entity with an og.CirrusForm: its form of cloud in place of highMixKind (0: highMixKind's).
+    pub highMixForm: Entity,
     /// How much of the sheet highMixKind takes.
     #[og::default(0.3)]
     #[og::min(0)]
@@ -679,7 +848,7 @@ pub struct LightningStrike {
     pub thunderDelay: f32,
 }
 
-/// A kind of weather (og.Weather.kind): each is a set of physical facts (og.Weather's drawn fields) and the look they make.
+/// A kind of weather (og.Weather.kind): each is a set of physical facts (og.Weather's drawn fields) and the look they make, a preset of og.WeatherForm's numbers (og.atmosphere.weatherForm reads them). og.Weather.form takes a weather of the game's own in a kind's place.
 pub enum WeatherKind {
     /// Clear air: no cloud of its own (og.Clouds as declared), some 40 km to see.
     clear,
@@ -711,12 +880,258 @@ pub enum WeatherKind {
 #[og::column(array = Uint32Array, stride = 1, value = WeatherKind)]
 pub struct WeatherKind;
 
-/// The weather around the camera: a kind at an intensity, which sets the clouds (og.Clouds' low layer closed to its cover and turned towards its kind of cloud, its base lowered, rain shafts under it, cumulonimbus towers where it has lightning; or a deck of the weather's own, over og.Sky or an environment map alike), how far one sees (a fog added to og.Fog as one lit medium, lying low in fog, dust and sand), the wind (added to og.Wind's: vegetation, clouds, the sea, ropes and bodies all take it), what falls (drizzle, rain, snow and blown dust as particles, as dense, as large and as fast as the precipitation makes them) and the lightning. The light under it dims only through its clouds and its air. Each fact can be overridden; the weather drawn follows the game's over `change`, every fact on its own, and gameplay and audio read it from the drawn fields. Particles are simulated by the renderer from the tick, so they look the same on every run; they never touch the simulation.
+/// A weather in numbers, on an entity of its own: og.Weather.form takes the entity in place of a WeatherKind. What the weather is at intensity 1: its physical facts and how they grow with og.Weather.intensity, the deck its clouds close into, the stuff of its air, and what falls or blows in it as particles. Its defaults are clear air; og.atmosphere.weatherForm gives any kind's numbers to start from (hail is rain with fewer, larger, faster, round stones; ash a dust that falls). Change a field and the weather drawn follows. Registered the first time a game names it: a world that never does keeps its type table and hash.
+#[og::aliases("custom weather, new weather type, hail, ash fall, acid rain, coloured haze, define a weather")]
+#[og::component]
+pub struct WeatherForm {
+    #[og::group("Facts", "What it is at og.Weather.intensity 1; og.Weather's overrides stand in their place.")]
+    /// The share of the sky its low clouds cover; it closes over the first half of the intensity.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub cover: f32,
+    /// How much its air hides per kilometre at any intensity, over clear air's 0.075: one sees 3 km over the sum (an overcast's 0.225: 10 km).
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::tunable]
+    pub haze: f32,
+    /// How much more its air hides per kilometre for each unit of intensity (a fog's 20: 150 m to see; blown sand's 14.6).
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::tunable]
+    pub murk: f32,
+    /// What falls, in millimetres of water an hour.
+    #[og::min(0)]
+    #[og::max(200)]
+    #[og::tunable]
+    pub precipitation: f32,
+    /// The power of the intensity the precipitation grows by: 1, or rain's 2 (a quarter of the rate at intensity 0.5, four times at 2).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(4)]
+    pub precipitationGrowth: f32,
+    /// The wind it brings, growing with the intensity.
+    #[og::min(0)]
+    #[og::max(50)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub wind: f32,
+    /// How gusty its wind is.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub gust: f32,
+    /// Lightning strikes a minute, growing with the intensity.
+    #[og::min(0)]
+    #[og::max(600)]
+    #[og::tunable]
+    pub lightning: f32,
+    #[og::group("Deck", "The clouds it closes og.Clouds' low layer into as its cover builds (a deck of its own where the game declares no og.Clouds).")]
+    /// The room the deck stands in: the low layer's thickness is at least this. 0: no deck, for what hangs in the air under any sky (dust, sand, smoke).
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub deckThickness: f32,
+    /// The deck's kind of cloud.
+    #[og::default(stratus)]
+    pub deckKind: CloudKind,
+    /// An entity with an og.CloudForm: the deck's form in place of deckKind (0: deckKind's).
+    pub deckForm: Entity,
+    /// The deck's base, world y in metres: the low layer's lowers to it.
+    #[og::default(600)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub deckBase: f32,
+    /// The deck's clouds' density per metre, at least (as og.Clouds.lowDensity; a stratus deck's 0.08 hides the sun in a few hundred metres).
+    #[og::default(0.04)]
+    #[og::min(0)]
+    #[og::max(0.5)]
+    #[og::tunable]
+    pub deckDensity: f32,
+    /// The middle layer thickens into a veil over the deck, over four fifths of the cover (rain's and snow's altostratus).
+    pub veil: bool,
+    /// The veil's kind of cloud.
+    #[og::default(altostratus)]
+    pub veilKind: CloudKind,
+    /// An entity with an og.CloudForm: the veil's form in place of veilKind (0: veilKind's).
+    pub veilForm: Entity,
+    /// The kind of cloud its lightning builds into the low layer, in towers, the layer given the room they stand in.
+    #[og::default(cumulonimbus)]
+    pub towersKind: CloudKind,
+    /// An entity with an og.CloudForm: the towers' form in place of towersKind (0: towersKind's).
+    pub towersForm: Entity,
+    #[og::group("Air", "The stuff of its air: what the fog it adds is made of.")]
+    /// Its scattering albedo (linear): water droplets and ice send on nearly all they take, dust and sand take some of the blue, smoke and ash most of it.
+    #[og::default(0.9, 0.92, 0.95)]
+    pub airColor: Color,
+    /// Which way it scatters (Henyey–Greenstein g, as og.Fog.anisotropy): forward the more the larger its droplets.
+    #[og::default(0.6)]
+    #[og::min(-0.95)]
+    #[og::max(0.95)]
+    #[og::tunable]
+    pub airAnisotropy: f32,
+    /// The share of what its air hides that lies low, thinning upwards over airDepth (a fog's 0.85, blown sand's 0.6); the rest fills the air evenly.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub airLow: f32,
+    /// The depth the low share thins over.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub airDepth: f32,
+    /// How much of the sky its air covers (as og.Fog.sky).
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub airSky: f32,
+    #[og::group("Fall", "What falls or blows in it as particles round the camera, as they are at intensity 1. Each Growth is the power of the amount drawn (over the amount at intensity 1) its number multiplies by; the amount is the precipitation, or for a weather with no precipitation how thick its air is.")]
+    /// Particles a cubic metre. 0: nothing falls, its look is its clouds and its air.
+    #[og::min(0)]
+    #[og::max(1000)]
+    #[og::tunable]
+    pub fallCount: f32,
+    /// The power of the amount the count grows by (1: twice the rain, twice the drops; rain's 0.7, larger drops carrying the rest).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(4)]
+    pub fallCountGrowth: f32,
+    /// How far from the camera they are drawn at most: farther, they are thinner than a pixel and the weather's fog draws them (rain 10, drizzle 4). 0: as far as og.Weather.radius.
+    #[og::min(0)]
+    #[og::max(200)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub fallReach: f32,
+    /// How fast they fall. 0: they blow level, in a slab over the ground fallSlab thick either way.
+    #[og::min(0)]
+    #[og::max(60)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub fallSpeed: f32,
+    /// The power of the amount the fall speed grows by (rain's 0.16: larger drops fall faster).
+    #[og::min(0)]
+    #[og::max(4)]
+    pub fallSpeedGrowth: f32,
+    /// The half height of the slab what does not fall blows in (dust 1.5, a sandstorm's wall 5).
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub fallSlab: f32,
+    /// How soon they take the wind's speed (1 a raindrop, 0.6 a puff of dust).
+    #[og::default(1)]
+    #[og::min(0.05)]
+    #[og::max(10)]
+    #[og::tunable]
+    pub fallDrag: f32,
+    /// Their width, from x to y (a raindrop's streak 0.0008 to 0.0015, a snowflake 0.07 to 0.11, a puff of sand 0.4 to 1.2).
+    #[og::default(0.001, 0.002)]
+    #[og::unit(m)]
+    pub fallSize: Vector2,
+    /// The power of the amount their width grows by (rain's 0.21, snow's 0.3).
+    #[og::min(0)]
+    #[og::max(4)]
+    pub fallSizeGrowth: f32,
+    /// Their colour (linear). They are lit where they fall, as the fog is: grey under the deck, dark at night, lamplit by a lamp.
+    #[og::default(0.85, 0.88, 0.95)]
+    pub fallColor: Color,
+    /// How opaque each is.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub fallOpacity: f32,
+    /// The share of its life a particle fades in over.
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub fallFadeIn: f32,
+    /// The share of its life after which it fades out.
+    #[og::default(0.85)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub fallFadeOut: f32,
+    /// How hard the air's eddies carry them (0: none; drizzle 0.6, snow 1.4, a blizzard 3).
+    #[og::min(0)]
+    #[og::max(20)]
+    #[og::tunable]
+    pub fallTurbulence: f32,
+    /// The eddies' frequency per metre.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::tunable]
+    pub fallTurbulenceFrequency: f32,
+    /// How fast the eddies drift.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::tunable]
+    pub fallTurbulenceScroll: f32,
+    /// Which way they scatter the light they stand in (Henyey–Greenstein g: a drop's 0.8, a flake's 0.3).
+    #[og::default(0.3)]
+    #[og::min(-0.95)]
+    #[og::max(0.95)]
+    #[og::tunable]
+    pub fallAnisotropy: f32,
+    /// The streak a camera's exposure draws of each along its fall (a film camera's 1/48 s). 0: a round particle, turning as it falls.
+    #[og::min(0)]
+    #[og::max(0.2)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub fallStreak: f32,
+    /// How long one lives at most (it lives no longer than it takes to fall through the region or to blow across it).
+    #[og::default(4)]
+    #[og::min(0.3)]
+    #[og::max(60)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub fallLife: f32,
+    /// How much what falls hides per kilometre at 1 mm an hour, added to the air's (rain 0.4, snow 3: many times rain's for the same water).
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::tunable]
+    pub fallVeil: f32,
+    /// The power of the rate that grows by (rain's 0.7, snow's 1).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(4)]
+    pub fallVeilGrowth: f32,
+    /// The share of what falls that wets the ground and fills og.WeatherState's puddles (rain, drizzle, hail that melts: 1); it falls from the clouds in shafts.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub fallWet: f32,
+    /// The share of it that lies as og.WeatherState's snow.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub fallSnow: f32,
+    /// The share of it that settles as og.WeatherState's dust, as fast as the air is thick (dust, sand, ash: og.WeatherState.dustColor colours it).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub fallDust: f32,
+}
+
+/// The weather around the camera: a kind (or a weather of the game's own, `form`) at an intensity, which sets the clouds (og.Clouds' low layer closed to its cover and turned towards its kind of cloud, its base lowered, rain shafts under it, cumulonimbus towers where it has lightning; or a deck of the weather's own, over og.Sky or an environment map alike), how far one sees (a fog added to og.Fog as one lit medium, lying low in fog, dust and sand), the wind (added to og.Wind's: vegetation, clouds, the sea, ropes and bodies all take it), what falls (drizzle, rain, snow and blown dust as particles, as dense, as large and as fast as the precipitation makes them) and the lightning. The light under it dims only through its clouds and its air. Each fact can be overridden; the weather drawn follows the game's over `change`, every fact on its own, and gameplay and audio read it from the drawn fields. Particles are simulated by the renderer from the tick, so they look the same on every run; they never touch the simulation.
 #[og::resource]
 pub struct Weather {
     /// The kind of weather.
     #[og::label("Kind")]
     pub kind: WeatherKind,
+    /// An entity with an og.WeatherForm: the weather it declares in place of kind (0: kind's).
+    pub form: Entity,
     /// How heavy, 0 clear air to 2: 1 is the kind as named. Rain's rate grows as its square, cover closes over the first half.
     #[og::default(1)]
     #[og::min(0)]
@@ -730,7 +1145,7 @@ pub struct Weather {
     #[og::unit(s)]
     #[og::tunable]
     pub change: f32,
-    #[og::group("Overrides", "Each in place of the kind's at its intensity; 0 takes the kind's.")]
+    #[og::group("Overrides", "Each in place of the weather's own at its intensity; 0 takes the weather's.")]
     /// The share of the sky the low clouds cover.
     #[og::min(0)]
     #[og::max(1)]
@@ -777,16 +1192,24 @@ pub struct Weather {
     #[og::default(50)]
     pub layer: i32,
     #[og::group("Drawn", "Written by og.weather each tick; read them, never write them.")]
-    /// The kind drawn now, which follows `kind`.
+    /// The kind drawn now, which follows `kind` (clear while an og.WeatherForm is drawn: drawnForm).
     #[og::readonly]
     pub drawnKind: WeatherKind,
+    /// The og.WeatherForm entity drawn now, which follows `form` (0: drawnKind is drawn).
+    #[og::readonly]
+    #[og::weak]
+    pub drawnForm: Entity,
     /// The intensity drawn now, which follows `intensity` over `change`; -1 before the first tick.
     #[og::default(-1)]
     #[og::readonly]
     pub drawnIntensity: f32,
-    /// The kind thinning out after a switch, clear when none is.
+    /// The kind thinning out after a switch, clear when none is (or an og.WeatherForm is: fadingForm).
     #[og::readonly]
     pub fadingKind: WeatherKind,
+    /// The og.WeatherForm entity thinning out after a switch (0: fadingKind is).
+    #[og::readonly]
+    #[og::weak]
+    pub fadingForm: Entity,
     /// How much of fadingKind is still drawn.
     #[og::readonly]
     pub fadingIntensity: f32,
@@ -935,4 +1358,27 @@ pub fn season(
     /// The world.
     world: World,
 ) -> SeasonInfo {
+}
+
+/// A kind of cloud's numbers: the og.CloudForm that draws as og.Clouds draws `kind`. Put them on an entity (`world.spawn(og.CloudForm, og.atmosphere.cloudForm("stratus"))`), change what should differ, and give the entity to og.Clouds.lowForm or an og.WeatherForm's deckForm.
+#[og::aliases("cloud preset values, cloud kind parameters")]
+pub fn cloudForm(
+    /// The kind.
+    kind: CloudKind,
+) -> CloudForm {
+}
+
+/// A kind of high cloud's numbers: the og.CirrusForm that draws as og.Clouds draws `kind` in its high sheet.
+pub fn cirrusForm(
+    /// The kind.
+    kind: CirrusKind,
+) -> CirrusForm {
+}
+
+/// A kind of weather's numbers: the og.WeatherForm that draws and simulates as og.Weather does `kind`. Put them on an entity, change what should differ (hail: rain's with fallCount 6, fallSize 0.008 to 0.016, fallSpeed 11 and fallStreak 0.004), and give the entity to og.Weather.form.
+#[og::aliases("weather preset values, weather kind parameters, start a custom weather from rain")]
+pub fn weatherForm(
+    /// The kind.
+    kind: WeatherKind,
+) -> WeatherForm {
 }

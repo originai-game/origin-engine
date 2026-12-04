@@ -5,6 +5,7 @@
 //! stands for.
 
 use super::{AtmoLayouts, rgb};
+use crate::bind::forms;
 use crate::bind::season::Now as SeasonNow;
 use crate::bind::wind::WorldWind;
 use crate::engine::engine;
@@ -141,10 +142,18 @@ pub(super) fn extract(
             let aloft = world_wind.aloft();
             let carried =
                 |own: glam::Vec2, times: f32| own + glam::Vec2::new(aloft.x, aloft.z) * times;
+            // Each form is the game's own (an og.CloudForm or og.CirrusForm
+            // entity) or its kind's.
+            let cloud = |form: u64, kind: wire::CloudKind| {
+                forms::cloud_of(world, layouts.cloud_form.as_ref(), form, kind)
+            };
+            let cirrus = |form: u64, kind: wire::CirrusKind| {
+                forms::cirrus_of(world, layouts.cirrus_form.as_ref(), form, kind)
+            };
             og_render::Clouds {
                 low: og_render::CloudLayer {
-                    form: cloud_kind(c.low_kind).form(),
-                    mix_form: cloud_kind(c.low_mix_kind).form(),
+                    form: cloud(c.low_form, c.low_kind),
+                    mix_form: cloud(c.low_mix_form, c.low_mix_kind),
                     mix: c.low_mix,
                     coverage: c.low_coverage,
                     density: c.low_density,
@@ -155,8 +164,8 @@ pub(super) fn extract(
                     rain: c.low_rain,
                 },
                 middle: og_render::CloudLayer {
-                    form: cloud_kind(c.middle_kind).form(),
-                    mix_form: cloud_kind(c.middle_mix_kind).form(),
+                    form: cloud(c.middle_form, c.middle_kind),
+                    mix_form: cloud(c.middle_mix_form, c.middle_mix_kind),
                     mix: c.middle_mix,
                     coverage: c.middle_coverage,
                     density: c.middle_density,
@@ -167,8 +176,8 @@ pub(super) fn extract(
                     rain: c.middle_rain,
                 },
                 high: og_render::CirrusLayer {
-                    form: cirrus_kind(c.high_kind).form(),
-                    mix_form: cirrus_kind(c.high_mix_kind).form(),
+                    form: cirrus(c.high_form, c.high_kind),
+                    mix_form: cirrus(c.high_mix_form, c.high_mix_kind),
                     mix: c.high_mix,
                     coverage: c.high_coverage,
                     opacity: c.high_opacity,
@@ -357,27 +366,4 @@ pub fn og_atmosphere_time_of_day(world: u32) -> f64 {
     };
     let time = w.time();
     read_resource::<record::DayNight>(w, Some(&layout)).map_or(9.0, |d| hours(&d, &time))
-}
-
-/// og.Clouds' kind of cloud as the renderer's.
-fn cloud_kind(kind: wire::CloudKind) -> og_render::CloudKind {
-    match kind {
-        wire::CloudKind::Cumulus => og_render::CloudKind::Cumulus,
-        wire::CloudKind::Congestus => og_render::CloudKind::Congestus,
-        wire::CloudKind::Stratocumulus => og_render::CloudKind::Stratocumulus,
-        wire::CloudKind::Stratus => og_render::CloudKind::Stratus,
-        wire::CloudKind::Nimbostratus => og_render::CloudKind::Nimbostratus,
-        wire::CloudKind::Cumulonimbus => og_render::CloudKind::Cumulonimbus,
-        wire::CloudKind::Altocumulus => og_render::CloudKind::Altocumulus,
-        wire::CloudKind::Altostratus => og_render::CloudKind::Altostratus,
-    }
-}
-
-/// og.Clouds' kind of high cloud as the renderer's.
-fn cirrus_kind(kind: wire::CirrusKind) -> og_render::CirrusKind {
-    match kind {
-        wire::CirrusKind::Cirrus => og_render::CirrusKind::Cirrus,
-        wire::CirrusKind::Cirrostratus => og_render::CirrusKind::Cirrostratus,
-        wire::CirrusKind::Cirrocumulus => og_render::CirrusKind::Cirrocumulus,
-    }
 }

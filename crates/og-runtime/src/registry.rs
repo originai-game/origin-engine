@@ -538,6 +538,20 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: crate::bind::weather::STRIKE,
         enable: |w, _| crate::bind::weather::enable(w, crate::bind::weather::STRIKE),
     },
+    // The forms of cloud and the weathers a game declares in numbers: the
+    // renderer reads the clouds', og.weather the weather's.
+    Lazy {
+        name: crate::bind::forms::CLOUD,
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: crate::bind::forms::CIRRUS,
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: crate::bind::forms::WEATHER,
+        enable: |w, _| crate::bind::weather::enable(w, crate::bind::forms::WEATHER),
+    },
     // The time of year; og.season writes the date it draws and reads.
     Lazy {
         name: crate::bind::season::STATE,

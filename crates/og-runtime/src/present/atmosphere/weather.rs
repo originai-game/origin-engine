@@ -5,8 +5,9 @@
 //! in the world's (`crate::bind::wind::WorldWind::of`).
 
 use super::{AtmoLayouts, AtmoState, rgb};
+use crate::bind::forms;
 use crate::bind::wind::WorldWind;
-use crate::host::wire::record;
+use crate::host::wire::{self, record};
 use crate::present::extract::read_resource;
 use glam::{Mat4, Vec3};
 use og_ecs::World;
@@ -53,13 +54,27 @@ pub(super) fn extract(
     };
     // The weather drawn (og.Weather's drawn fields): after a switch, the
     // new kind building and the one before thinning out.
-    let drawn = crate::bind::weather::drawn(&w);
+    let form =
+        |bits: u64| forms::on::<record::WeatherForm>(world, layouts.weather_form.as_ref(), bits);
+    let drawn = crate::bind::weather::drawn(&w, &form);
     let layer = orthographic.then_some(w.layer);
     let eye = scene.frame.camera.position;
-    let body = |form: &og_render::WeatherForm| {
-        og_render::WeatherBody::of(og_render::WeatherKind::ALL[form.id as usize])
+    // What each is made of: its og.WeatherForm's, its clouds the forms it
+    // names or their kinds'; else its kind's.
+    let body = |bits: u64, kind: wire::WeatherKind| match form(bits) {
+        Some(r) => forms::body(&r, |cloud, kind| {
+            forms::cloud_of(world, layouts.cloud_form.as_ref(), cloud, kind)
+        }),
+        None => og_render::WeatherBody::of(forms::weather_kind(kind)),
     };
-    let bodies = [body(&drawn.kind), body(&drawn.fading_kind)];
+    let bodies = if w.drawn_intensity < 0.0 {
+        [body(w.form, w.kind), og_render::WeatherBody::CLEAR]
+    } else {
+        [
+            body(w.drawn_form, w.drawn_kind),
+            body(w.fading_form, w.fading_kind),
+        ]
+    };
     let look = og_render::weather(
         &drawn,
         [&bodies[0], &bodies[1]],

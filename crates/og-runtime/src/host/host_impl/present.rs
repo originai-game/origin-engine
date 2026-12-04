@@ -487,6 +487,15 @@ macro_rules! __og_host_bindings_present {
             fn og_atmosphere_season(&self, world: u32) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::og_atmosphere_season(world))
             }
+            fn og_atmosphere_cloud_form(&self, kind: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_atmosphere_cloud_form(kind))
+            }
+            fn og_atmosphere_cirrus_form(&self, kind: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_atmosphere_cirrus_form(kind))
+            }
+            fn og_atmosphere_weather_form(&self, kind: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_atmosphere_weather_form(kind))
+            }
         }
 
         impl $crate::host_impl::api::TerrainApi for $host {

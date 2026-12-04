@@ -51,7 +51,7 @@ impl WorldWind {
     /// og.Wind's direction (+x, with og.Wind's defaults, without one), its
     /// gust raising og.Wind's. Still without either.
     pub(crate) fn of(wind: Option<&record::Wind>, weather: Option<&record::Weather>) -> WorldWind {
-        let added = weather.map(|w| crate::bind::weather::drawn(w).facts);
+        let added = weather.map(crate::bind::weather::facts);
         let blows = added.is_some_and(|f| f.wind > 0.0);
         let base = match wind {
             Some(w) => w.clone(),

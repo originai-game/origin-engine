@@ -10,7 +10,10 @@
 //! alike, each strike telling how far from og.Camera it landed and how late
 //! its thunder comes. og.WeatherState and og.LightningStrike are lazy
 //! (crate::engine::lazy): until a game names one, this system draws the
-//! weather alone and the world keeps its type table. The records are
+//! weather alone and the world keeps its type table. A weather of the game's
+//! own (og.Weather.form: an og.WeatherForm on an entity, lazy as well) is
+//! drawn in a kind's place, as the weather after the kinds' by its entity's
+//! index. The records are
 //! written field by field in their packed bytes. Plain f32 arithmetic and
 //! og-core's deterministic functions only, so every host computes the same
 //! bits.
@@ -18,9 +21,9 @@
 use crate::host::codec::{Kind, Layout};
 use crate::host::wire::{self, record};
 use glam::Vec3;
-use og_ecs::{SchemaId, SystemContext, SystemDesc, World};
+use og_ecs::{Entity, SchemaId, SystemContext, SystemDesc, World};
 use og_env::weather::{
-    DrawnWeather, Ground, Rates, WeatherFacts, WeatherKind, disc, step, thunder_delay,
+    DrawnWeather, Ground, Rates, WeatherFacts, WeatherForm, WeatherKind, disc, step, thunder_delay,
 };
 use std::collections::BTreeMap;
 
@@ -47,21 +50,22 @@ fn rates(state: &record::WeatherState) -> Rates {
     }
 }
 
-/// og.Weather.kind as the weather's.
-pub(crate) fn kind(k: wire::WeatherKind) -> WeatherKind {
-    match k {
-        wire::WeatherKind::Clear => WeatherKind::Clear,
-        wire::WeatherKind::Fair => WeatherKind::Fair,
-        wire::WeatherKind::Cloudy => WeatherKind::Cloudy,
-        wire::WeatherKind::Overcast => WeatherKind::Overcast,
-        wire::WeatherKind::Fog => WeatherKind::Fog,
-        wire::WeatherKind::Drizzle => WeatherKind::Drizzle,
-        wire::WeatherKind::Rain => WeatherKind::Rain,
-        wire::WeatherKind::Storm => WeatherKind::Storm,
-        wire::WeatherKind::Snow => WeatherKind::Snow,
-        wire::WeatherKind::Blizzard => WeatherKind::Blizzard,
-        wire::WeatherKind::Dust => WeatherKind::Dust,
-        wire::WeatherKind::Sandstorm => WeatherKind::Sandstorm,
+/// The id of the weather the og.WeatherForm on entity `bits` declares:
+/// after the kinds', by the entity's index.
+fn form_id(bits: u64) -> u32 {
+    (WeatherKind::ALL.len() as u32).wrapping_add(Entity::from_bits(bits).index())
+}
+
+/// The weather og.Weather names: the og.WeatherForm on `form` (`forms`
+/// reads it; none for no entity or one without it), or `kind`'s.
+fn named(
+    kind: wire::WeatherKind,
+    form: u64,
+    forms: &dyn Fn(u64) -> Option<record::WeatherForm>,
+) -> WeatherForm {
+    match forms(form) {
+        Some(r) => crate::bind::forms::weather(&r, form_id(form)),
+        None => crate::bind::forms::weather_kind(kind).form(),
     }
 }
 
@@ -77,26 +81,41 @@ fn overrides(w: &record::Weather) -> WeatherFacts {
     }
 }
 
-/// The weather og.Weather draws: its readonly fields, or before the first
-/// tick wrote them, the game's weather as it is.
-pub(crate) fn drawn(w: &record::Weather) -> DrawnWeather {
+/// The facts og.Weather draws: its readonly fields, or before the first
+/// tick wrote them, its kind's as they are (a form's are drawn from the
+/// first tick).
+pub(crate) fn facts(w: &record::Weather) -> WeatherFacts {
     if w.drawn_intensity < 0.0 {
-        return DrawnWeather::now(&kind(w.kind).form(), w.intensity, &overrides(w));
+        let kind = crate::bind::forms::weather_kind(w.kind).form();
+        return DrawnWeather::now(&kind, w.intensity, &overrides(w)).facts;
+    }
+    WeatherFacts {
+        cover: w.drawn_cover,
+        visibility: w.drawn_visibility,
+        precipitation: w.drawn_precipitation,
+        wind: w.drawn_wind,
+        gust: w.drawn_gust,
+        lightning: w.drawn_lightning,
+    }
+}
+
+/// The weather og.Weather draws: its readonly fields, or before the first
+/// tick wrote them, the game's weather as it is. `forms` reads the
+/// og.WeatherForm on an entity.
+pub(crate) fn drawn(
+    w: &record::Weather,
+    forms: &dyn Fn(u64) -> Option<record::WeatherForm>,
+) -> DrawnWeather {
+    if w.drawn_intensity < 0.0 {
+        return DrawnWeather::now(&named(w.kind, w.form, forms), w.intensity, &overrides(w));
     }
     DrawnWeather {
-        kind: kind(w.drawn_kind).form(),
+        kind: named(w.drawn_kind, w.drawn_form, forms),
         intensity: w.drawn_intensity,
-        fading_kind: kind(w.fading_kind).form(),
+        fading_kind: named(w.fading_kind, w.fading_form, forms),
         fading_intensity: w.fading_intensity,
         settling: w.settling,
-        facts: WeatherFacts {
-            cover: w.drawn_cover,
-            visibility: w.drawn_visibility,
-            precipitation: w.drawn_precipitation,
-            wind: w.drawn_wind,
-            gust: w.drawn_gust,
-            lightning: w.drawn_lightning,
-        },
+        facts: facts(w),
     }
 }
 
@@ -126,8 +145,10 @@ fn vec3(v: Vec3) -> [u32; 3] {
 /// og.Weather's drawn fields' offsets.
 struct WeatherSlots {
     drawn_kind: usize,
+    drawn_form: usize,
     drawn_intensity: usize,
     fading_kind: usize,
+    fading_form: usize,
     fading_intensity: usize,
     settling: usize,
     cover: usize,
@@ -142,8 +163,10 @@ impl WeatherSlots {
     fn of(l: &Layout) -> Result<WeatherSlots, String> {
         Ok(WeatherSlots {
             drawn_kind: offset(l, "drawnKind", Kind::Enum)?,
+            drawn_form: offset(l, "drawnForm", Kind::Entity)?,
             drawn_intensity: offset(l, "drawnIntensity", Kind::F32)?,
             fading_kind: offset(l, "fadingKind", Kind::Enum)?,
+            fading_form: offset(l, "fadingForm", Kind::Entity)?,
             fading_intensity: offset(l, "fadingIntensity", Kind::F32)?,
             settling: offset(l, "settling", Kind::F32)?,
             cover: offset(l, "drawnCover", Kind::F32)?,
@@ -155,11 +178,24 @@ impl WeatherSlots {
         })
     }
 
-    fn write(&self, bytes: &mut [u8], d: &DrawnWeather) {
+    /// `d` into og.Weather's drawn fields. A weather is written as its
+    /// kind, or as the entity among `forms` (og.Weather's form, drawnForm
+    /// and fadingForm) that declares it, its kind then clear.
+    fn write(&self, bytes: &mut [u8], d: &DrawnWeather, forms: [u64; 3]) {
         let f = |x: f32| [x.to_bits()];
-        put(bytes, self.drawn_kind, &[d.kind.id]);
+        let name = |id: u32| match forms.iter().find(|e| **e != 0 && form_id(**e) == id) {
+            Some(e) => (0, *e),
+            None if (id as usize) < WeatherKind::ALL.len() => (id, 0),
+            None => (0, 0),
+        };
+        let entity = |e: u64| [e as u32, (e >> 32) as u32];
+        let (kind, form) = name(d.kind.id);
+        put(bytes, self.drawn_kind, &[kind]);
+        put(bytes, self.drawn_form, &entity(form));
         put(bytes, self.drawn_intensity, &f(d.intensity));
-        put(bytes, self.fading_kind, &[d.fading_kind.id]);
+        let (kind, form) = name(d.fading_kind.id);
+        put(bytes, self.fading_kind, &[kind]);
+        put(bytes, self.fading_form, &entity(form));
         put(bytes, self.fading_intensity, &f(d.fading_intensity));
         put(bytes, self.settling, &f(d.settling));
         put(bytes, self.cover, &f(d.facts.cover));
@@ -224,6 +260,8 @@ impl StrikeSlots {
 /// resolved once.
 struct Records {
     weather: (SchemaId, Layout, WeatherSlots),
+    /// og.WeatherForm's, read once a game names it.
+    form: Option<Layout>,
     state: (Layout, StateSlots),
     strike: StrikeSlots,
     camera: Option<Layout>,
@@ -233,8 +271,8 @@ struct Records {
 /// them): the weather they set this tick is drawn from it, the first tick
 /// taking it as it is, and they read the state and strikes it left. It
 /// writes og.Weather's drawn fields, reads og.Camera where a strike is
-/// heard, and is granted og.WeatherState and og.LightningStrike when a
-/// game names them ([`enable`]).
+/// heard, and is granted og.WeatherState, og.LightningStrike and
+/// og.WeatherForm when a game names them ([`enable`]).
 pub(crate) fn install(world: &mut World, layouts: &BTreeMap<String, Layout>) -> Result<(), String> {
     let (Some(state), Some(strike), Some(weather)) = (
         layouts.get(STATE).cloned(),
@@ -260,6 +298,7 @@ pub(crate) fn install(world: &mut World, layouts: &BTreeMap<String, Layout>) -> 
         .flatten();
     let records = Records {
         weather: (weather_id, weather.clone(), WeatherSlots::of(&weather)?),
+        form: layouts.get(crate::bind::forms::WEATHER).cloned(),
         state: (state.clone(), StateSlots::of(&state)?),
         strike: StrikeSlots::of(&strike)?,
         camera,
@@ -277,7 +316,8 @@ pub(crate) fn install(world: &mut World, layouts: &BTreeMap<String, Layout>) -> 
         .map_err(|e| e.reason().to_string())
 }
 
-/// The lazy records' grant: og.weather writes the state and sends strikes.
+/// The lazy records' grant: og.weather writes the state, sends strikes and
+/// reads the weathers a game declares.
 pub(crate) fn enable(world: &mut World, name: &str) -> og_core::Result<()> {
     world.grant(SYSTEM, &[name])
 }
@@ -288,12 +328,23 @@ fn draw(ctx: &mut SystemContext<'_>, records: &Records, dt: f32) -> Result<Drawn
     let (id, layout, slots) = &records.weather;
     let mut bytes = ctx.resource_bytes(*id).map_err(|e| e.to_string())?;
     let w: record::Weather = layout.read(&bytes)?;
-    let was = drawn(&w);
+    // The og.WeatherForm on an entity, once a game has named the component
+    // (og.weather is granted it then).
+    let forms = |bits: u64| {
+        if bits == 0 {
+            return None;
+        }
+        let form = records.form.as_ref()?;
+        let id = ctx.id_by_name(crate::bind::forms::WEATHER).ok()?;
+        let bytes = ctx.get_bytes(Entity::from_bits(bits), id).ok()?;
+        form.read::<record::WeatherForm>(&bytes).ok()
+    };
+    let was = drawn(&w, &forms);
     let next = if w.drawn_intensity < 0.0 {
         was
     } else {
         was.follow(
-            &kind(w.kind).form(),
+            &named(w.kind, w.form, &forms),
             w.intensity,
             &overrides(&w),
             w.change,
@@ -303,7 +354,7 @@ fn draw(ctx: &mut SystemContext<'_>, records: &Records, dt: f32) -> Result<Drawn
     if w.drawn_intensity >= 0.0 && next == was {
         return Ok(next);
     }
-    slots.write(&mut bytes, &next);
+    slots.write(&mut bytes, &next, [w.form, w.drawn_form, w.fading_form]);
     ctx.set_resource_bytes(*id, &bytes)
         .map_err(|e| e.to_string())?;
     Ok(next)

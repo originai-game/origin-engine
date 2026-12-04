@@ -11,6 +11,7 @@ pub(crate) mod destruction;
 pub(crate) mod destruction2d;
 pub(crate) mod flow;
 pub(crate) mod forces;
+pub(crate) mod forms;
 pub(crate) mod garment;
 pub(crate) mod i18n;
 pub(crate) mod modules;
@@ -61,6 +62,9 @@ pub mod exports {
         og_flow_gesture, og_flow_history, og_flow_inspect, og_flow_jump, og_flow_load,
         og_flow_pause, og_flow_play, og_flow_seek, og_flow_set_fit, og_flow_set_music,
         og_flow_set_speed, og_flow_skip, og_flow_start, og_flow_stop, og_flow_view,
+    };
+    pub use super::forms::{
+        og_atmosphere_cirrus_form, og_atmosphere_cloud_form, og_atmosphere_weather_form,
     };
     pub use super::i18n::{
         fonts_pending, og_i18n_format_compact, og_i18n_format_currency, og_i18n_format_date,

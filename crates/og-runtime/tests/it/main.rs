@@ -24,6 +24,8 @@ fn init_project(root: &std::path::Path) {
     }
 }
 
+#[path = "../declared_weather.rs"]
+mod declared_weather;
 #[path = "../default_look.rs"]
 mod default_look;
 #[path = "../flow_acceptance.rs"]
