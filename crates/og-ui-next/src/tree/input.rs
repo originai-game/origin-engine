@@ -432,6 +432,10 @@ pub struct Input {
     /// The player used a pad last: focus a node takes by itself
     /// (`autofocus`, a modal opening) shows its ring.
     pub(super) pad: bool,
+    /// The pointer sleeps: the keys or a pad moved the focus, so it hovers
+    /// nothing until it moves or presses. One control is lit at a time,
+    /// the one the player's last device chose.
+    pub(super) asleep: bool,
     /// `autofocus` nodes waiting to show.
     pub(super) autofocus: Vec<u32>,
     /// The elements that are on-screen controls, and the zones last
@@ -616,6 +620,7 @@ impl Input {
         Input {
             focus: NONE,
             modal_wait: NONE,
+            asleep: false,
             capture: NONE,
             ..Input::default()
         }

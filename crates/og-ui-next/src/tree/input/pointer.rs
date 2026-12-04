@@ -158,7 +158,7 @@ impl Tree {
     /// in (NSH's `hover_changes`), and the innermost that listens hears
     /// the move. A held press is inside its element while the pointer is
     /// within NSH's press retention around it.
-    fn hover_to(&mut self, x: f32, y: f32) -> u32 {
+    pub(super) fn hover_to(&mut self, x: f32, y: f32) -> u32 {
         // CSS's `cursor`: the innermost element under the pointer that
         // names one, listening or not.
         let mut e = self.topmost(x, y, |_| true, false);
@@ -176,7 +176,12 @@ impl Tree {
         next.clear();
         // A finger hovers nothing: `hover:` is the mouse's, so a tapped
         // control is not left lit after the finger lifts (sticky hover).
-        let mut e = if self.input.touch { NONE } else { top };
+        // Nor does a pointer the keys or a pad put to sleep.
+        let mut e = if self.input.touch || self.input.asleep {
+            NONE
+        } else {
+            top
+        };
         while e != NONE {
             if self.els[e as usize].js != NONE && !self.disabled(e) {
                 next.push(e);
@@ -202,6 +207,31 @@ impl Tree {
         }
         if control != NONE && !self.input.touch {
             self.sound(control, "hover");
+            // In a modal (a menu, a dialog) the control the pointer comes
+            // over takes the focus, without its ring: the keys and a pad go
+            // on from where the pointer was, and one control is lit, not
+            // one under the pointer and one under the focus. A field being
+            // typed in keeps it, as does a press or a hold under way.
+            let f = self.input.focus;
+            let typing = f != NONE && self.input.per(f).is_some_and(|p| p.input);
+            // What only a press focuses (a negative `tabIndex`: a pointer's
+            // own button) is no place for the keys to go on from.
+            let to = self.focusable_up(control);
+            let stop = to != NONE
+                && self
+                    .input
+                    .per(to)
+                    .is_none_or(|p| p.tab >= 0 || p.tab == NO_TAB);
+            if !self.input.modals.is_empty()
+                && stop
+                && to != f
+                && !typing
+                && self.input.held.is_none()
+                && self.input.holding.is_none()
+            {
+                self.input.modality = Modality::Pointer;
+                self.focus(to);
+            }
         }
         self.input.hover = next;
         self.input.next = hover;
@@ -287,6 +317,9 @@ impl Tree {
         released: bool,
     ) -> bool {
         self.sync_modals();
+        if moved || pressed || released {
+            self.input.asleep = false;
+        }
         let under = self.hover_to(x, y);
         // While a pointerdown holds it, the moves go to its listener.
         let to = match self.input.capture {

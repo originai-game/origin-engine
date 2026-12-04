@@ -168,7 +168,14 @@ match (OG91xx).
 
 The control the keys or a pad focus reads as hovered: `hover:` rules and a
 group's hover apply to it, so a menu lights the same under a pointer and a
-pad. A pack sounds its controls by event: `hover` as the pointer comes over
+pad. One control is lit at a time, the one the player's last device chose:
+in a modal the control the pointer comes over takes the focus (without its
+ring; a field being typed in keeps it), and a focus move by the keys or a
+pad puts the pointer to sleep, hovering nothing until it moves or presses.
+A modal takes its first focus as soon as a stop in it shows, and an input
+action no one around the focus lists goes to the first node in the top
+modal that lists it, so a screen's `back` holds wherever the focus is. A
+pack sounds its controls by event: `hover` as the pointer comes over
 one, `focus` as the keys or a pad move to one (a pack without `focus` plays
 its `hover`), `press`, and `error` for a press a disabled control refuses.
 

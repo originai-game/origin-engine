@@ -125,6 +125,12 @@ impl Tree {
         if e != NONE && e != old {
             self.sound(e, "focus");
         }
+        // What the pointer rests on is lit no longer: the focus is.
+        if !self.input.asleep {
+            self.input.asleep = true;
+            let (x, y, _) = self.last_pointer;
+            self.hover_to(x, y);
+        }
     }
 
     /// Restores focus state bits for checkpoint restore without firing JS
