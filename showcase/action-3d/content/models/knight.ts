@@ -1,0 +1,20 @@
+import { file } from "@origingame/engine/author";
+
+// The knight: a 24-joint skin with its sword-and-shield clips. The markers are
+// footfalls (where each foot is lowest), which the game turns into steps.
+export default file.import({
+  kind: "model",
+  source: "assets/characters/knight.glb",
+  streamTextures: true,
+  // A far level of a few hundred triangles: what the courtyard's far side draws, and the physics stand-in while the character streams.
+  lods: [1, 0.5, 0.25, 0.04],
+  animation: {
+    compress: true,
+    events: [
+      { clip: "Walk_Fight_Forward", marker: "step", time: 0.85 },
+      { clip: "Walk_Fight_Forward", marker: "step", time: 1.68 },
+      { clip: "Run_02", marker: "step", time: 0.03 },
+      { clip: "Run_02", marker: "step", time: 0.41 },
+    ],
+  },
+});
