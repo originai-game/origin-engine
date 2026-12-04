@@ -323,7 +323,27 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
             _ => false,
         };
         let asset = d.asset as f64;
-        loaded(world, asset)?;
+        let l = loaded(world, asset)?;
+        if d.layered {
+            // A layered effect draws in the 2D sprite order: every node
+            // needs a 2D draw, none silently stays 3D.
+            let eng = crate::engine::engine(world)?;
+            let rs = eng.render.borrow();
+            if let Some((i, e)) =
+                l.vfx.elements.iter().enumerate().find(|(i, e)| {
+                    !crate::present::vfx::layered_draw(&e.kind, &rs.scene, &l.links[*i])
+                })
+            {
+                let what = match e.kind {
+                    VfxKind::Emitter { .. } => "an emitter that is not sprite mode (render sprite)",
+                    _ => e.kind.name(),
+                };
+                return Err(format!(
+                    "{}: element {i} is {what}, which has no 2D draw; desc.layered draws every element in the sprite order",
+                    l.id
+                ));
+            }
+        }
         if d.params.len() > og_bundle::vfx::MAX_PARAMS {
             return Err(format!(
                 "desc.params has {} values; an effect has at most {} params",
@@ -377,6 +397,10 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         if given("layers") {
             v["layers"] = json!(d.layers);
         }
+        if d.layered {
+            v["layered"] = json!(true);
+            v["layer"] = json!(d.layer);
+        }
         let v_bytes = crate::host::wire::encode_value(&WireValue::from(v));
         crate::host::api::og_world_insert(world, bits as f64, COMPONENT.into(), Some(&v_bytes))?;
         Ok(e)
@@ -395,6 +419,8 @@ struct VfxSlots {
     params: Slot,
     despawn: Slot,
     layers: Slot,
+    layered: Slot,
+    layer: Slot,
     ran: Slot,
     elapsed: Slot,
 }
@@ -449,6 +475,8 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         params: Slot::of(&vfx_l, "params"),
         despawn: Slot::of(&vfx_l, "despawn"),
         layers: Slot::of(&vfx_l, "layers"),
+        layered: Slot::of(&vfx_l, "layered"),
+        layer: Slot::of(&vfx_l, "layer"),
         ran: Slot::of(&vfx_l, "ran"),
         elapsed: Slot::of(&vfx_l, "elapsed"),
     };
@@ -692,6 +720,11 @@ fn system(
         let hue = if hue.is_finite() { hue } else { 0.0 };
         let despawn = row.flag(&vfx_s.despawn).unwrap_or(true);
         let layers = row.uint(&vfx_s.layers).map_or(1, |x| x as u32);
+        // Layered: its flipbooks are flat sprites at its layer.
+        let layer = row
+            .flag(&vfx_s.layered)
+            .unwrap_or(false)
+            .then(|| row.int(&vfx_s.layer).map_or(0, |x| x as i32));
         row.list_f32(&vfx_s.params, &mut params_buf);
         let values = fx.values(&params_buf);
         for cue in fx.cues_timed(seed, &values, prev_elapsed, next_elapsed, rate, &l.clips) {
@@ -786,16 +819,19 @@ fn system(
                         hue,
                     );
                     let size = size * scale * fx.amount(element, &values);
-                    let sprite = json!({
+                    let mut sprite = json!({
                         "texture": texture,
                         "width": size * aspect,
                         "height": size,
-                        "facing": "camera",
+                        "facing": if layer.is_some() { "none" } else { "camera" },
                         "color": { "r": c.x, "g": c.y, "b": c.z },
                         "opacity": color[3],
                         "blend": if matches!(look, FxLook::Emissive { opacity, .. } if *opacity < 0.5) { "additive" } else { "alpha" },
                         "layers": layers,
                     });
+                    if let Some(layer) = layer {
+                        sprite["layer"] = json!(layer);
+                    }
                     let at = json!({ "position": { "x": o.x, "y": o.y, "z": o.z } });
                     ctx.spawn_bytes(vec![
                         (

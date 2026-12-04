@@ -339,8 +339,15 @@ impl Renderer {
                     stats.draw_calls += n;
                     pass.set_bind_group(0, &face_groups[k], &[]);
                 }
-                stats.draw_calls +=
-                    ctx.draw_sprites(&mut pass, &face_sprites[k], glow_fx_group, &[], true, false);
+                stats.draw_calls += ctx.draw_sprites(
+                    &mut pass,
+                    &face_sprites[k],
+                    glow_fx_group,
+                    &[],
+                    None,
+                    true,
+                    false,
+                );
             }
             // Its capture filtered into its layer of the reflection atlas.
             self.lights.ibl.record_probe_filter(

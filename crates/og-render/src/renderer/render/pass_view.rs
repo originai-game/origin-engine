@@ -229,6 +229,9 @@ impl Renderer {
                 &view_sprites[i],
                 &view_sprite_fx[i],
                 &view_fields[i],
+                view_particle_groups[i]
+                    .as_ref()
+                    .map(|g| (g, &particle_frame.effect_meshes)),
                 true,
                 false,
             );

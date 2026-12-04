@@ -432,6 +432,7 @@ fn system(
             tint,
             emission,
             hue,
+            layer: None,
         };
         let sub_collides = def.subs.iter().flatten().any(|ce| ce.collision.is_some());
         let colliders: &[SceneCollider] =

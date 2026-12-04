@@ -1049,6 +1049,9 @@ impl Renderer {
             &sprite_frame.runs,
             sprite_fx_group,
             metaball_groups,
+            particle_group
+                .as_ref()
+                .map(|g| (g, &particle_frame.effect_meshes)),
             false,
             marked,
         );

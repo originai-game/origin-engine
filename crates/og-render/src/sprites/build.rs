@@ -936,7 +936,10 @@ pub(crate) fn select(
             Some(run)
                 if run.source == source
                     && run.tone_mapped == tone_mapped
-                    && !matches!(source, RunSource::Strip(..) | RunSource::Metaballs(_))
+                    && !matches!(
+                        source,
+                        RunSource::Strip(..) | RunSource::Metaballs(_) | RunSource::EffectMesh(_)
+                    )
                     && run.first + run.count == first =>
             {
                 run.count += count
@@ -1136,4 +1139,64 @@ pub(crate) fn select(
         billboards,
         billboard_shadows,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A layered effect node (a composed effect's glow or mesh at a sprite
+    /// layer) draws in the sprite order: after a backdrop sprite of a
+    /// lower layer, before a sprite of its own layer and above.
+    #[test]
+    fn layered_effect_mesh_sorts_with_sprites_by_layer() {
+        let mut scene = RenderScene::new();
+        for (layer, z) in [(-40, -3.0), (10, 0.0), (20, 0.0)] {
+            scene.sprite.sprites.push(crate::Sprite {
+                position: Vec3::new(0.0, 0.0, z),
+                size: glam::Vec2::ONE,
+                layer,
+                ..Default::default()
+            });
+        }
+        let mut instances = Vec::new();
+        let set = prepare(&scene, 0, |_| None, &[], 0, |_, _| 0.0, &mut instances).unwrap();
+        let layered = [LayeredStrip {
+            layer: 10,
+            source: RunSource::EffectMesh(0),
+            first: 0,
+            count: 1,
+        }];
+        let mut gpu = GpuSprites::default();
+        let frame = select(
+            &set,
+            &scene,
+            |_| None,
+            (&[], &mut gpu),
+            |_, _| 0.0,
+            None,
+            &layered,
+            u32::MAX,
+            &SpriteEye {
+                position: Vec3::new(0.0, 0.0, 10.0),
+                forward: Some(Vec3::NEG_Z),
+                frustum: None,
+            },
+            None,
+            &mut instances,
+        )
+        .unwrap();
+        // The backdrop, the effect node, then the two sprites above it.
+        let order: Vec<Option<i32>> = frame
+            .runs
+            .iter()
+            .flat_map(|r| match r.source {
+                RunSource::EffectMesh(_) => vec![None],
+                _ => (r.first..r.first + r.count)
+                    .map(|i| Some(scene.sprite.sprites[i as usize].layer))
+                    .collect(),
+            })
+            .collect();
+        assert_eq!(order, [Some(-40), None, Some(10), Some(20)]);
+    }
 }

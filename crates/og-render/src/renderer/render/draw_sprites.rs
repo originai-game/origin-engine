@@ -5,7 +5,9 @@ use super::*;
 impl Renderer {
     /// Draws `runs` in order; `marked`: in the main pass's part with the
     /// reactive target (post/reactive.rs), with each pipeline's twin that
-    /// has it.
+    /// has it. `effects`: the camera's particle group and the frame's
+    /// effect meshes, which its layered ones (`RunSource::EffectMesh`)
+    /// draw with; without it they are not drawn.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn frame_draw_sprites(
         &self,
@@ -13,6 +15,10 @@ impl Renderer {
         runs: &[sprites::SpriteRun],
         fx: &wgpu::BindGroup,
         fields: &[wgpu::BindGroup],
+        effects: Option<(
+            &wgpu::BindGroup,
+            &crate::particles::effect_mesh::EffectMeshFrame,
+        )>,
         view: bool,
         scene: &RenderScene,
         marked: bool,
@@ -64,6 +70,36 @@ impl Renderer {
                 // The sprite pipeline and its groups again.
                 pass.set_bind_group(2, fx, &[]);
                 current = None;
+                continue;
+            }
+            if let RunSource::EffectMesh(i) = source {
+                if let Some((group, frame)) = effects {
+                    let samples = if marked {
+                        self.marking.samples(self.samples)
+                    } else {
+                        self.samples
+                    };
+                    let gpu = &self.particles.gpu;
+                    draws += gpu.effect_meshes.draw_layered(
+                        pass,
+                        frame,
+                        i,
+                        samples,
+                        group,
+                        &self.sprite.white_sprite_group,
+                        &gpu.effects,
+                        &|m: crate::MeshHandle| {
+                            self.cache
+                                .meshes
+                                .get(m.index())
+                                .filter(|g| g.full)
+                                .map(|g| (g.vertex_slice(false), &g.indices, g.index_count))
+                        },
+                    );
+                    // The sprite pipeline and its groups again.
+                    pass.set_bind_group(2, fx, &[]);
+                    current = None;
+                }
                 continue;
             }
             if let RunSource::Tiles(i) = source {
@@ -241,6 +277,7 @@ impl Renderer {
                 | RunSource::Metaballs(_)
                 | RunSource::Mesh(_)
                 | RunSource::Tiles(_)
+                | RunSource::EffectMesh(_)
                 | RunSource::Array(..)
                 | RunSource::Shaded(..)
                 | RunSource::Particles(_) => {

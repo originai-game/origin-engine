@@ -350,7 +350,7 @@ impl ParticleRenderer {
             };
             let sprite = match e.render {
                 ParticleRender::Sprite { layer } => Some((
-                    layer,
+                    sys.layer.unwrap_or(layer),
                     match e.array {
                         Some(a) => {
                             let n_layers = scene.texture_array(a).map(|d| d.layers.len() as u32);

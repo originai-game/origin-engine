@@ -380,6 +380,10 @@ pub struct EffectMesh {
     /// z towards the eye) about its position, so a ring in its xy plane
     /// faces the eye whichever way the camera looks.
     pub billboard: bool,
+    /// Drawn in the 2D sprite order at this sprite layer, before that
+    /// layer's sprites (as a layered trail, `effects.trail_layers`),
+    /// instead of with the 3D scene's particles.
+    pub layer: Option<i32>,
 }
 
 /// An effect ring with its own shape (a `type vfx` mesh element's `mesh

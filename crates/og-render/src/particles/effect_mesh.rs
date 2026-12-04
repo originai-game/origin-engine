@@ -91,14 +91,19 @@ pub(crate) struct EffectMeshBatch {
     pub double_sided: bool,
     pub hook: Option<usize>,
     pub layers: u32,
+    /// A layered effect mesh's sprite layer ([`crate::EffectMesh::layer`]):
+    /// a batch of its own, drawn among the sprites (`RunSource::EffectMesh`)
+    /// rather than with the particles.
+    pub layer: Option<i32>,
     pub depth: f32,
     pub first: u32,
     pub count: u32,
 }
 
 impl EffectMeshBatch {
+    /// Drawn by the OIT pass under OIT (an ordered look, not layered).
     pub(crate) fn in_oit(&self) -> bool {
-        self.blend == FxBlend::Ordered
+        self.blend == FxBlend::Ordered && self.layer.is_none()
     }
 
     pub(crate) fn oit_source(&self) -> crate::oit::Source {
@@ -229,6 +234,8 @@ impl EffectMeshRenderer {
         let soft_quality = scene.frame.quality.soft_particles;
         let mut items: Vec<(BatchKey, bool, f32, EffectMeshInstance)> =
             Vec::with_capacity(src.len());
+        // The layered ones, in submission order (the sprite order keeps it).
+        let mut layered: Vec<(BatchKey, i32, f32, EffectMeshInstance)> = Vec::new();
 
         for (i, m) in src.iter().enumerate() {
             let material = scene.effect_material(m.material).ok_or_else(|| {
@@ -286,7 +293,10 @@ impl EffectMeshRenderer {
                     look[2].to_bits(),
                 ],
             };
-            items.push((key, order_sensitive, depth, inst));
+            match m.layer {
+                Some(layer) => layered.push((key, layer, depth, inst)),
+                None => items.push((key, order_sensitive, depth, inst)),
+            }
         }
 
         // Order-independent batches (multiply, subtract, and the ordered
@@ -324,11 +334,28 @@ impl EffectMeshRenderer {
                     double_sided: key.double_sided,
                     hook: key.hook,
                     layers: key.layers,
+                    layer: None,
                     depth,
                     first: idx,
                     count: 1,
                 }),
             }
+        }
+        // Each layered one a batch of its own, placed in the sprite order.
+        for (key, layer, depth, inst) in layered {
+            batches.push(EffectMeshBatch {
+                mesh: crate::MeshHandle::from_index(key.mesh),
+                material: crate::EffectMaterialHandle(key.material as u32),
+                blend: blend_from_order(key.blend),
+                double_sided: key.double_sided,
+                hook: key.hook,
+                layers: key.layers,
+                layer: Some(layer),
+                depth,
+                first: self.scratch.len() as u32,
+                count: 1,
+            });
+            self.scratch.push(inst);
         }
 
         let bytes: &[u8] = bytemuck::cast_slice(&self.scratch);
@@ -493,11 +520,13 @@ impl EffectMeshRenderer {
             if b.layers & mask == 0 {
                 continue;
             }
+            // A layered one draws among the sprites (`draw_layered`); the
+            // reactive mark, which has no order, marks it here.
             let wants = match part {
-                ParticlePart::All | ParticlePart::Main { .. } => true,
+                ParticlePart::All | ParticlePart::Main { .. } => b.layer.is_none(),
                 ParticlePart::Before | ParticlePart::Half | ParticlePart::Distort => false,
                 ParticlePart::Oit => b.in_oit(),
-                ParticlePart::After { .. } => !b.in_oit(),
+                ParticlePart::After { .. } => !b.in_oit() && b.layer.is_none(),
                 ParticlePart::Reactive { oit, .. } => !(oit && b.in_oit()),
             };
             if !wants {
@@ -536,6 +565,48 @@ impl EffectMeshRenderer {
             draws += 1;
         }
         draws
+    }
+
+    /// Batch `i` of `frame`, a layered one (`RunSource::EffectMesh`), in
+    /// the open sprite pass whose group 0 is the camera's: drawn as
+    /// [`Self::draw`] draws it with the particles, `group` the camera's
+    /// particle group. Leaves groups 1 to 3 and the pipeline changed;
+    /// answers the draws made.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_layered<'b>(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        frame: &EffectMeshFrame,
+        i: u32,
+        samples: u32,
+        group: &wgpu::BindGroup,
+        white_sprite: &'b wgpu::BindGroup,
+        effects: &crate::effect::EffectRenderer,
+        mesh: &impl Fn(crate::MeshHandle) -> Option<(wgpu::BufferSlice<'b>, &'b wgpu::Buffer, u32)>,
+    ) -> u32 {
+        let Some(b) = frame.batches.get(i as usize) else {
+            return 0;
+        };
+        let Some((vertices, indices, index_count)) = mesh(b.mesh) else {
+            return 0;
+        };
+        let Some(pipeline) = self
+            .pipelines
+            .get(&(b.blend, samples, b.double_sided, b.hook))
+            .and_then(|p| p.get())
+        else {
+            return 0;
+        };
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(1, white_sprite, &[]);
+        pass.set_bind_group(2, group, &[0]);
+        let (fx_group, offset) = effects.bind(Some(b.material));
+        pass.set_bind_group(3, fx_group, &[offset]);
+        pass.set_vertex_buffer(0, self.instances.slice(..));
+        pass.set_vertex_buffer(1, vertices);
+        pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..index_count, 0, b.first..b.first + b.count);
+        1
     }
 }
 

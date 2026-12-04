@@ -204,10 +204,14 @@ pub(crate) enum RunSource {
     Mesh(u32),
     /// A persistent tile chunk and its per-view placement.
     Tiles(u32),
+    /// A layered effect mesh: batch `n` of the frame's effect meshes
+    /// ([`crate::EffectMesh::layer`]), drawn with their pipeline.
+    EffectMesh(u32),
 }
 
-/// A ribbon run drawn in the sprite order at `layer` (a 2D trail, a 2D
-/// water body, a fluid's metaball composite).
+/// A run drawn in the sprite order at `layer`, before that layer's sprites
+/// (a 2D trail, a 2D water body, a fluid's metaball composite, a layered
+/// effect mesh).
 pub(crate) struct LayeredStrip {
     pub layer: i32,
     pub source: RunSource,

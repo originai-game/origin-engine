@@ -149,8 +149,16 @@ impl<'f> DrawCtx<'f> {
                 if runs.is_empty() {
                     return 0;
                 }
-                let n =
-                    r.frame_draw_sprites(pass, &runs, sprite_fx_group, &[], false, scene, marked);
+                let n = r.frame_draw_sprites(
+                    pass,
+                    &runs,
+                    sprite_fx_group,
+                    &[],
+                    None,
+                    false,
+                    scene,
+                    marked,
+                );
                 pass.set_bind_group(2, fx_group, &[]);
                 return n;
             }
@@ -330,19 +338,25 @@ impl<'f> DrawCtx<'f> {
 
     /// Sprites and text over a camera's scene, in sorted order: the main
     /// camera's runs with its effect group and metaball fields, or a
-    /// view's (`view`: every run tone mapped, no HDR alpha cover).
+    /// view's (`view`: every run tone mapped, no HDR alpha cover), its
+    /// layered effect meshes with `effects` ([`Renderer::frame_draw_sprites`]).
     /// Answers the draws made.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_sprites(
         &self,
         pass: &mut wgpu::RenderPass,
         runs: &[sprites::SpriteRun],
         fx: &wgpu::BindGroup,
         fields: &[wgpu::BindGroup],
+        effects: Option<(
+            &wgpu::BindGroup,
+            &crate::particles::effect_mesh::EffectMeshFrame,
+        )>,
         view: bool,
         marked: bool,
     ) -> u32 {
         self.r
-            .frame_draw_sprites(pass, runs, fx, fields, view, self.scene, marked)
+            .frame_draw_sprites(pass, runs, fx, fields, effects, view, self.scene, marked)
     }
 
     /// The transparent meshes of `list` and the billboards sorted among
@@ -367,7 +381,7 @@ impl<'f> DrawCtx<'f> {
             return list.ranges.len() as u32;
         }
         let billboards = |pass: &mut wgpu::RenderPass, runs: &[sprites::SpriteRun]| {
-            let n = self.draw_sprites(pass, runs, sprite_fx, &[], view, marked);
+            let n = self.draw_sprites(pass, runs, sprite_fx, &[], None, view, marked);
             pass.set_bind_group(2, fx, &[]);
             n
         };

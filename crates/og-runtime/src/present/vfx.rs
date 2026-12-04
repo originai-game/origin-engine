@@ -31,6 +31,8 @@ struct Playing<'a> {
     t_in_cycle: f32,
     time_scale: f32,
     layers: u32,
+    /// og.Vfx.layer when og.Vfx.layered: its nodes in the 2D sprite order.
+    layer: Option<i32>,
     tint: Vec3,
     emission: f32,
     hue: f32,
@@ -147,6 +149,8 @@ fn collect_playing<'a>(
     let hue_s = Slot::of(layout, "hue");
     let params_s = Slot::of(layout, "params");
     let layers_s = Slot::of(layout, "layers");
+    let layered_s = Slot::of(layout, "layered");
+    let layer_s = Slot::of(layout, "layer");
     let ran_s = Slot::of(layout, "ran");
     let elapsed_s = Slot::of(layout, "elapsed");
     let interpolated = separate_sim_transforms && h.frame_alpha().is_some();
@@ -176,6 +180,10 @@ fn collect_playing<'a>(
         let seed = v.uint(&seed_s).map_or(0, |x| x as u32);
         let scale = v.num(&scale_s).map_or(1.0, |x| x as f32).max(0.0);
         let layers = v.uint(&layers_s).map_or(1, |x| x as u32);
+        let layer = v
+            .flag(&layered_s)
+            .unwrap_or(false)
+            .then(|| v.int(&layer_s).map_or(0, |x| x as i32));
         let tint = Vec3::new(
             v.lane(&tint_s, "r").map_or(1.0, |x| x as f32),
             v.lane(&tint_s, "g").map_or(1.0, |x| x as f32),
@@ -273,6 +281,7 @@ fn collect_playing<'a>(
             t_in_cycle,
             time_scale,
             layers,
+            layer,
             tint,
             emission,
             hue,
@@ -325,6 +334,7 @@ pub(crate) fn extract_particles(
             cycle_num,
             t_in_cycle,
             time_scale,
+            layer,
             tint,
             emission,
             hue,
@@ -374,6 +384,7 @@ pub(crate) fn extract_particles(
                     tint,
                     emission: (emission * amount).clamp(0.0, 1.0),
                     hue,
+                    layer,
                     ..ParticleSystem::new(d.id, *handle, transform, seed, tick)
                 });
             }
@@ -421,6 +432,7 @@ pub(crate) fn extract(
             t_in_cycle,
             time_scale,
             layers,
+            layer,
             tint,
             emission,
             hue,
@@ -432,6 +444,17 @@ pub(crate) fn extract(
         for (k, d) in draws.into_iter().enumerate() {
             let id = d.id;
             let moved = drawn.get(k).copied().unwrap_or(Mat4::IDENTITY);
+            // A layered effect draws only what has a 2D draw (og.vfx.spawn
+            // refuses the rest; an og.Vfx written directly leaves it out).
+            if layer.is_some()
+                && !layered_draw(
+                    &l.vfx.elements[d.element].kind,
+                    &rs.scene,
+                    &l.links[d.element],
+                )
+            {
+                continue;
+            }
             match (d.kind, &l.links[d.element]) {
                 (
                     VfxDrawKind::Emitter {
@@ -484,6 +507,7 @@ pub(crate) fn extract(
                         tint,
                         emission: (emission * amount).clamp(0.0, 1.0),
                         hue,
+                        layer,
                         ..ParticleSystem::new(id, *handle, transform, seed, tick)
                     });
                 }
@@ -510,6 +534,7 @@ pub(crate) fn extract(
                         layers,
                         hue,
                         billboard,
+                        layer,
                     });
                 }
                 (
@@ -532,6 +557,9 @@ pub(crate) fn extract(
                         ..Default::default()
                     };
                     let handle = rs.fx.trail_style(&mut rs.scene, id, style);
+                    if let Some(layer) = layer {
+                        rs.scene.effects.trail_layers.push((id, layer));
+                    }
                     rs.scene.effects.trails.push(Trail {
                         id,
                         style: handle,
@@ -617,4 +645,32 @@ pub(crate) fn extract(
         }
     }
     rs.fx.vfx_emitters.retain(|id, _| live_ids.contains(id));
+}
+
+/// Whether element `kind`, linked as `link`, has a draw in the 2D sprite
+/// order (a layered og.Vfx's): glows, meshes, trails, sprite-mode
+/// emitters, and what draws nothing or draws as a sprite of its own
+/// (flipbooks, sounds, shakes). Beams, lights, decals and billboard or
+/// mesh emitters have none.
+pub(crate) fn layered_draw(
+    kind: &og_bundle::vfx::VfxKind,
+    scene: &og_render::RenderScene,
+    link: &Link,
+) -> bool {
+    use og_bundle::vfx::VfxKind;
+    match kind {
+        VfxKind::Emitter { .. } => matches!(
+            link,
+            Link::Emitter(_, h) if scene
+                .emitter(*h)
+                .is_some_and(|e| matches!(e.render, og_render::ParticleRender::Sprite { .. }))
+        ),
+        VfxKind::Beam { .. } | VfxKind::Light { .. } | VfxKind::Decal { .. } => false,
+        VfxKind::Mesh { .. }
+        | VfxKind::Glow { .. }
+        | VfxKind::Trail { .. }
+        | VfxKind::Flipbook { .. }
+        | VfxKind::Sound { .. }
+        | VfxKind::Shake { .. } => true,
+    }
 }

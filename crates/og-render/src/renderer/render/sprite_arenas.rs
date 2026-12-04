@@ -172,6 +172,24 @@ impl Renderer {
                     count: 1,
                 }),
         );
+        // The layered effect meshes on a camera's layers, placed as the
+        // layered strips are (`RunSource::EffectMesh`).
+        let layered_meshes = |mask: u32| {
+            particle_frame
+                .effect_meshes
+                .batches
+                .iter()
+                .enumerate()
+                .filter_map(move |(i, b)| {
+                    Some(sprites::LayeredStrip {
+                        layer: b.layer.filter(|_| b.layers & mask != 0)?,
+                        source: RunSource::EffectMesh(i as u32),
+                        first: 0,
+                        count: 1,
+                    })
+                })
+        };
+        layered.extend(layered_meshes(scene.frame.camera_layers));
         let arrays = &self.cache.texture_arrays;
         let array_layers = |a: TextureArrayHandle| {
             scene
@@ -256,6 +274,7 @@ impl Renderer {
                             count: s.count,
                         }),
                 )
+                .chain(layered_meshes(p.layers))
                 .collect();
             let f = sprites::select(
                 &shared,

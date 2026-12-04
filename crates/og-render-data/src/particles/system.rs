@@ -46,6 +46,10 @@ pub struct ParticleSystem {
     /// axis (the WGSL library's `hue_rotate`): a composed effect
     /// instance's hue. 0 draws it as it is.
     pub hue: f32,
+    /// A sprite-mode emitter's ([`ParticleRender::Sprite`]) layer in the
+    /// 2D sprite order instead of its own (a layered composed effect's);
+    /// `None` keeps the emitter's. Its sub-emitters keep theirs.
+    pub layer: Option<i32>,
 }
 
 impl ParticleSystem {
@@ -65,6 +69,7 @@ impl ParticleSystem {
             tint: Vec3::ONE,
             emission: 1.0,
             hue: 0.0,
+            layer: None,
         }
     }
 

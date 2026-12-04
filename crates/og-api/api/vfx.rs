@@ -44,6 +44,10 @@ pub struct Vfx {
     /// Three.js layers, as Mesh.layers: its emitters and effect meshes are drawn by cameras whose masks share a bit with it.
     #[og::default(1)]
     pub layers: u32,
+    /// Draw it in the 2D sprite order at `layer` (a hit spark over a tile background) instead of with the 3D scene: its flipbooks become flat sprites, its glows and meshes, trails and sprite-mode emitters draw at that layer. Spawning one with a beam, light, decal or a billboard or mesh emitter is refused (og.vfx.spawn), as those have no 2D draw.
+    pub layered: bool,
+    /// With layered: the sprite layer it is drawn in, before that layer's sprites.
+    pub layer: i32,
     /// Written by og.vfx: the last tick it ran this effect through (its events, shakes and sounds up to there are sent). Writing startTick again plays it from the start.
     #[og::default(4294967295)]
     #[og::unit(tick)]
@@ -107,6 +111,10 @@ pub struct VfxSpawnDesc {
     /// Three.js layer mask (og.Vfx.layers).
     #[og::default(1)]
     pub layers: u32,
+    /// Draw it in the 2D sprite order at `layer` instead of with the 3D scene (og.Vfx.layered).
+    pub layered: bool,
+    /// With layered: the sprite layer it is drawn in, before that layer's sprites (og.Vfx.layer).
+    pub layer: i32,
 }
 
 /// A loaded composed effect.

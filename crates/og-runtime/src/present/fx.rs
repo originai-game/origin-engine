@@ -577,6 +577,7 @@ pub(crate) fn extract_particles(
             tint,
             emission,
             hue,
+            layer: None,
         });
     }
 }
@@ -829,6 +830,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                     tint,
                     emission,
                     hue,
+                    layer: None,
                 });
             }
         }
@@ -1005,6 +1007,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                     layers: 1,
                     hue: 0.0,
                     billboard: v.flag(&billboard_s).unwrap_or(false),
+                    layer: None,
                 });
             }
         }
