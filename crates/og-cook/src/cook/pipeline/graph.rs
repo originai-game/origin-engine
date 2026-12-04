@@ -85,10 +85,15 @@ impl CodeGraph {
         let mut graph = CodeGraph::default();
         for file in reached.files {
             if let Ok(rel) = file.strip_prefix(&ui) {
+                // A table alone (the development inspector's) draws nothing;
+                // the component importing it does.
+                if rel.to_string_lossy().ends_with(".strings.ts") {
+                    let id = format!("{TABLE_PREFIX}{}", rel.to_string_lossy().replace('\\', "/"));
+                    graph.tables.insert(id, file);
+                    continue;
+                }
                 graph.tsx = true;
-                if rel.to_string_lossy().ends_with(".strings.ts")
-                    || rel.to_string_lossy().ends_with(".particles.ts")
-                {
+                if rel.to_string_lossy().ends_with(".particles.ts") {
                     let id = format!("{TABLE_PREFIX}{}", rel.to_string_lossy().replace('\\', "/"));
                     graph.tables.insert(id, file);
                 } else if rel.extension().is_some_and(|e| e == "tsx" || e == "ts")

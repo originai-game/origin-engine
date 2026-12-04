@@ -197,22 +197,30 @@ const ADOPT_SITES = `{
  * every engine module and string table it imports, by absolute path, with
  * the engine package's root, from each of `roots`: the entry, and the
  * built-in FlowScreen a project's `flow` line mounts. What else the bundle
- * adds beside the entry (the development inspector) is not the game's. The cook reads it to know
+ * adds beside the entry (`tools`: the development inspector) is not the
+ * game's, but the string tables it imports register at run time all the
+ * same, so they join the files. The cook reads it to know
  * which built-in UI, string tables and raycast BVHs the code needs
  * (og-cook's `CodeGraph`).
  */
-export function reached(meta: Metafile, roots: readonly string[]): { engine: string; files: string[] } {
+export function reached(meta: Metafile, roots: readonly string[], tools: readonly string[] = []): { engine: string; files: string[] } {
   const abs = (p: string) => (/^[a-z][\w+.-]*:/i.test(p) ? p : resolve(process.cwd(), p));
   const inputs = new Map(Object.entries(meta.inputs).map(([k, v]) => [abs(k), v]));
-  const seen = new Set<string>();
-  const stack = [...roots];
-  while (stack.length > 0) {
-    const file = stack.pop()!;
-    if (seen.has(file)) continue;
-    seen.add(file);
-    for (const i of inputs.get(file)?.imports ?? []) stack.push(abs(i.path));
-  }
-  return { engine: ENGINE_ROOT, files: [...seen].filter((f) => isAbsolute(f)).sort() };
+  const walk = (from: readonly string[]) => {
+    const seen = new Set<string>();
+    const stack = [...from];
+    while (stack.length > 0) {
+      const file = stack.pop()!;
+      if (seen.has(file)) continue;
+      seen.add(file);
+      for (const i of inputs.get(file)?.imports ?? []) stack.push(abs(i.path));
+    }
+    return seen;
+  };
+  const files = walk(roots);
+  // The string tables the bundle's tools import register like the game's, so the cook bundles them too.
+  for (const f of walk(tools)) if (f.endsWith(".strings.ts")) files.add(f);
+  return { engine: ENGINE_ROOT, files: [...files].filter((f) => isAbsolute(f)).sort() };
 }
 
 /** Bundle `entry` (whose default export is `og.game(...)`) into `out`, its source map into `<out>.map`. */
@@ -485,7 +493,7 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
     if (maps.link !== false) text = `${text.replace(/\n*$/, "\n")}//# sourceMappingURL=${basename(mapFile)}\n`;
   } else rmSync(mapFile, { force: true });
   await Bun.write(out, text);
-  if (r.metafile) writeFileSync(`${out}.graph.json`, JSON.stringify(reached(r.metafile, flowScreen ? [absEntry, flowScreen] : [absEntry])));
+  if (r.metafile) writeFileSync(`${out}.graph.json`, JSON.stringify(reached(r.metafile, flowScreen ? [absEntry, flowScreen] : [absEntry], minify ? [] : [join(ENGINE_ROOT, "src/ui/inspector.tsx")])));
   const ms = +(performance.now() - t0).toFixed(1);
   bundleTrace("bundle-end", { ok: true, ms, bytes: new TextEncoder().encode(text).length, bundlerMs, jsxMs: +jsxMs.toFixed(1), jsxCount, cacheable });
   return { ok: true, out, bytes: new TextEncoder().encode(text).length, ms, ...(sourcemap ? { map: mapFile } : {}), ...(cacheInputs ? { cacheable } : {}) };
