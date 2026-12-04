@@ -38,7 +38,7 @@ pub use locale::{Direction, direction_of_locale, negotiate};
 pub use localization::{Authored, Localization};
 pub use message::{Arg, Message, MessageError};
 pub use plural::{PluralCategory, format_ordinal, plural_category};
-pub use table::{Catalog, MissingKey, StringTable, base_table, check_tables};
+pub use table::{Catalog, MissingKey, StringTable, base_table, check_tables, merge_locales};
 pub use text::{
     WordKind, WordSegment, graphemes, is_bidi_control, is_rtl_char, needs_shaping,
     paragraph_direction, takes_emphasis, word_per_character, word_segments,

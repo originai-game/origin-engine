@@ -97,8 +97,29 @@ where
         .or_else(|| all.next())
 }
 
+/// A project's tables one per locale: the files of one locale (a game's
+/// `shell.zh` and `kit.zh`) are fragments of its table, merged in the
+/// order given (a later fragment's entry wins), the locale first seen first.
+pub fn merge_locales<'a>(fragments: impl IntoIterator<Item = &'a StringTable>) -> Vec<StringTable> {
+    let mut out: Vec<StringTable> = Vec::new();
+    for f in fragments {
+        match out.iter_mut().find(|t| t.locale == f.locale) {
+            Some(t) => {
+                t.base |= f.base;
+                if f.fallback.is_some() {
+                    t.fallback.clone_from(&f.fallback);
+                }
+                t.entries.extend(f.entries.clone());
+            }
+            None => out.push(f.clone()),
+        }
+    }
+    out
+}
+
 /// Every key the base table has that another lacks (or takes other
-/// arguments for), and every key another has that the base lacks.
+/// arguments for), and every key another has that the base lacks: one
+/// table per locale ([`merge_locales`]).
 pub fn check_tables(tables: &[StringTable]) -> Vec<MissingKey> {
     let Some(base) = base_of(tables) else {
         return Vec::new();

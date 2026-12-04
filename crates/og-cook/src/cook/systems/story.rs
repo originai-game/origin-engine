@@ -62,8 +62,8 @@ pub(crate) fn check_story_keys(
     tables: &[(&str, &og_i18n::StringTable)],
     stories: &[(&str, &og_story::asset::Asset)],
 ) -> Vec<(String, String)> {
-    let parsed: Vec<og_i18n::StringTable> =
-        tables.iter().map(|(_, table)| (*table).clone()).collect();
+    // A locale's files are fragments of its one table.
+    let parsed = og_i18n::merge_locales(tables.iter().map(|(_, table)| *table));
     let Some(base) = og_i18n::base_table(&parsed) else {
         return Vec::new();
     };

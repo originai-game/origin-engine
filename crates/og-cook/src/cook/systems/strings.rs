@@ -92,16 +92,24 @@ pub(crate) fn cook_strings(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<Strin
 /// (`@ui/…`) belongs to its component's catalogue, not the project's, and
 /// the engine's own test keeps its locales in step.
 pub(crate) fn check_strings(sources: &[(&str, &og_i18n::StringTable)]) -> Vec<(String, String)> {
-    let tables: Vec<(String, og_i18n::StringTable)> = sources
+    let own: Vec<(&str, &og_i18n::StringTable)> = sources
         .iter()
         .filter(|(rel, _)| !rel.starts_with('@'))
-        .map(|(rel, table)| (rel.to_string(), (*table).clone()))
+        .copied()
         .collect();
-    let only: Vec<og_i18n::StringTable> = tables.iter().map(|(_, t)| t.clone()).collect();
-    og_i18n::check_tables(&only)
+    // A locale's files are fragments of its one table.
+    let merged = og_i18n::merge_locales(own.iter().map(|(_, t)| *t));
+    og_i18n::check_tables(&merged)
         .into_iter()
         .filter_map(|g| {
-            let rel = tables.iter().find(|(_, t)| t.locale == g.locale)?.0.clone();
+            // The fragment that holds the key, else the locale's first.
+            let mut of_locale = own.iter().filter(|(_, t)| t.locale == g.locale);
+            let rel = of_locale
+                .clone()
+                .find(|(_, t)| t.entries.contains_key(&g.key))
+                .or_else(|| of_locale.next())?
+                .0
+                .to_string();
             let what = match g.problem {
                 "missing" => format!("missing key '{}' ({})", g.key, g.detail),
                 "arguments" => format!("key '{}' takes other arguments ({})", g.key, g.detail),

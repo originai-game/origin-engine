@@ -145,24 +145,14 @@ impl Extract {
             .iter()
             .find(|(_, t)| Some(t) == base)
             .map(|(path, _)| path);
-        let mut merged: BTreeMap<String, og_i18n::StringTable> = BTreeMap::new();
-        for (_, fragment) in tables {
-            let table = merged
-                .entry(fragment.locale.clone())
-                .or_insert_with(|| fragment.clone());
-            table.base |= fragment.base;
-            if fragment.fallback.is_some() {
-                table.fallback.clone_from(&fragment.fallback);
-            }
-            table.entries.extend(fragment.entries.clone());
-        }
+        let merged = og_i18n::merge_locales(tables.iter().map(|(_, t)| t));
         let mut locales: BTreeSet<_> = locales
             .into_iter()
             .map(|l| og_i18n::locale::canonical(&l))
             .collect();
-        locales.extend(merged.keys().cloned());
+        locales.extend(merged.iter().map(|t| t.locale.clone()));
         let mut catalog = og_i18n::Catalog::default();
-        for table in merged.into_values() {
+        for table in merged {
             catalog.insert(table);
         }
         // Dialogue and data-table base text is registered by the runtime too.
