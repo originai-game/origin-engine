@@ -588,7 +588,7 @@ pub(crate) fn output_group(
 /// in behind a stand-in's handle), and texture arrays, flipbooks (an `array
 /// true` sheet with its array and layers), environment maps, palettes,
 /// looks and LUTs (loaded once the group is resident, let go when it
-/// unloads). A refusal is
+/// unloads), and terrains (og.terrain.load once the group is resident). A refusal is
 /// the scene's error, and its scene adds none of its groups.
 pub(crate) fn plan_groups(
     sources: &[Source],
@@ -694,7 +694,7 @@ pub(crate) fn plan_groups(
                 };
                 if !src.kind.streams {
                     refused = Some(format!(
-                        "stream \"{}\": {a} is a {}; a group holds glTF models, textures, texture arrays, flipbooks, sounds, environment maps, palettes, looks, style packs and colour LUTs",
+                        "stream \"{}\": {a} is a {}; a group holds glTF models, textures, texture arrays, flipbooks, sounds, environment maps, palettes, looks, style packs, colour LUTs and terrains",
                         g.name, src.kind.name
                     ));
                     break 'groups;

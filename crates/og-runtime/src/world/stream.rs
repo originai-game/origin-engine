@@ -19,6 +19,10 @@
 //!   times it exactly as the real one), then its samples behind the same
 //!   handle.
 //!
+//! A terrain in a group loads by og.terrain.load once the group is
+//! resident, which reads the whole terrain, so the group unloading leaves
+//! it loaded.
+//!
 //! An unloaded group puts its stand-ins back and frees what its assets took
 //! on the GPU and in the audio bank. The environment maps, texture arrays,
 //! palettes, looks and colour LUTs loaded from its pack have no stand-in:

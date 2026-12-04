@@ -28,7 +28,8 @@
 //! sheet's array and layers come with it), environment map, palette, look
 //! or colour LUT (`.cube`) has no stand-in: the runtime loads it once its
 //! group is resident and lets it go when the group unloads (og-runtime's
-//! `stream`). Assets in
+//! `stream`). A grouped terrain is game code's to load: og.terrain.load
+//! reads it once its group is resident and keeps it. Assets in
 //! no group are the first group: what a page downloads and precaches
 //! before the game starts.
 

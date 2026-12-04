@@ -1699,7 +1699,7 @@ pub(crate) static TERRAIN: KindDef = KindDef {
     name: "terrain",
     extensions: &[],
     by_content: true,
-    streams: false,
+    streams: true,
     plan: plan_terrain,
 };
 

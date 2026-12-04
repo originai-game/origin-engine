@@ -481,9 +481,9 @@ pub struct TerrainCreateDesc {
     pub castShadows: bool,
 }
 
-/// Load a cooked TS file.terrain output by canonical module/content ID and its layers' textures (kept resident while it is loaded), and register its height field with physics under TerrainInfo.geometry. Loading the same ID again answers the same terrain. A runtime bundle's terrain is freed with the bundle (og.load.release).
+/// Load a cooked TS file.terrain output by canonical module/content ID and its layers' textures (kept resident while it is loaded), and register its height field with physics under TerrainInfo.geometry. Loading the same ID again answers the same terrain. A runtime bundle's terrain is freed with the bundle (og.load.release). A terrain in a streaming group (a scene's `streams`) loads once the group is resident and stays loaded after it unloads.
 #[og::returns(
-    "Refused for a path that is not a cooked terrain, or a layer texture that does not load."
+    "Refused for a path that is not a cooked terrain, one whose streaming group is not resident yet, or a layer texture that does not load."
 )]
 pub fn load(
     /// The world.
