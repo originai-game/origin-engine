@@ -112,11 +112,31 @@ fn literal(expr: &Expression<'_>) -> Option<String> {
     }
 }
 
+/// A path that is one of its literals (`a ? "x" : "y"`): its literals are
+/// its references, and it loads nothing else.
+fn literals_only(expr: &Expression<'_>) -> bool {
+    match expr.get_inner_expression() {
+        Expression::ConditionalExpression(c) => {
+            literals_only(&c.consequent) && literals_only(&c.alternate)
+        }
+        e => literal(e).is_some(),
+    }
+}
+
 fn prefix(expr: &Expression<'_>) -> String {
     if let Some(value) = literal(expr) {
         return value;
     }
     match expr.get_inner_expression() {
+        Expression::ConditionalExpression(c) => {
+            let (a, b) = (prefix(&c.consequent), prefix(&c.alternate));
+            let common = a
+                .char_indices()
+                .zip(b.chars())
+                .find(|((_, x), y)| x != y)
+                .map_or(a.len().min(b.len()), |((i, _), _)| i);
+            a[..common].to_string()
+        }
         Expression::TemplateLiteral(t) => t
             .quasis
             .first()
@@ -270,7 +290,7 @@ impl<'a> Visit<'a> for Visitor<'_> {
         }
         if let Some(Some(argument)) = known {
             let path = call.arguments.get(argument).and_then(|a| a.as_expression());
-            if path.is_none_or(|e| literal(e).is_none()) {
+            if path.is_none_or(|e| !literals_only(e)) {
                 let start = path.map_or(call.span.start, |e| e.span().start) as usize;
                 self.refs.computed.push(Computed {
                     prefix: path.map(prefix).unwrap_or_default(),
