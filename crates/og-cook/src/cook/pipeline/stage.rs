@@ -217,7 +217,8 @@ pub(crate) fn reachable_sources(
                 }
             }
         }
-        if code.tables.contains_key(&source.rel) || source.rel.starts_with("@fonts/") {
+        // The host registers the tables and every font pack without a load.
+        if code.tables.contains_key(&source.rel) || source.kind == &font_pack::FONT_PACK {
             roots.insert(source.rel.clone());
         }
     }

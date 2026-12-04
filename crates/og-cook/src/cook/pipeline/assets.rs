@@ -538,6 +538,12 @@ pub(crate) fn build(
     }
     let mut index = Index::default();
     for source in &manifest.assets {
+        if source.kind == "font-pack" {
+            // The host registers every font pack of the bundle by kind.
+            index
+                .roots
+                .extend(source.outputs.iter().map(|o| o.id.clone()));
+        }
         if source.kind == super::probes::KIND {
             // Probe ids derive from runtime placement rather than source literals.
             index
@@ -604,6 +610,18 @@ pub(crate) fn build(
                 *value = output.asset.clone();
             }
         }
+        // project.ts's built-in UI pack and layout are engine IDs, not refs.
+        let ui = project.input.ui.as_ref();
+        if let Some(crate::cook::source_schemas::procedural::UiPack::Builtin(id)) =
+            ui.and_then(|ui| ui.pack.as_ref())
+        {
+            values.push(id.clone());
+        }
+        if let Some(crate::cook::source_schemas::procedural::UiLayout::Builtin(id)) =
+            ui.and_then(|ui| ui.layout.as_ref())
+        {
+            values.push(id.clone());
+        }
         let refs: BTreeSet<_> = values.into_iter().collect();
         index.roots.extend(refs.iter().cloned());
         index.users.insert("project.ts".into(), refs);
@@ -632,20 +650,13 @@ pub(crate) fn add_code(
             .cloned(),
     );
     // These are implicit references from modules the bundler retained, not
-    // every asset in the engine install. The host registers the tables and
-    // discovers the automatic font extension without a game-side load call.
+    // every asset in the engine install. The host registers the tables
+    // without a game-side load call.
     index.roots.extend(
         code.tables
             .keys()
             .filter(|id| known.contains_key(*id))
             .cloned(),
-    );
-    index.roots.extend(
-        index
-            .assets
-            .iter()
-            .filter(|a| a.kind == "fontpack" && a.id.starts_with("@fonts/"))
-            .map(|a| a.id.clone()),
     );
     if code.tsx {
         index.roots.extend(

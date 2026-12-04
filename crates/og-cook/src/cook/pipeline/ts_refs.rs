@@ -161,20 +161,23 @@ impl Visitor<'_> {
             })
     }
 
-    fn load_path_argument(&self, expr: &Expression<'_>) -> Option<usize> {
+    /// A call of a known og.load function: the index of its local asset
+    /// path argument, or `None` for one that names no local asset
+    /// (`progress`, `defaultBundle`, an external `bundle`).
+    fn load_call(&self, expr: &Expression<'_>) -> Option<Option<usize>> {
         let method = expr.get_inner_expression().as_member_expression()?;
         if !self.load_namespace(method.object()) {
             return None;
         }
         let Some(name) = method.static_property_name() else {
-            return Some(1);
+            return Some(Some(1));
         };
         let name = name.as_str()?;
         // bundle's path names an external cooked directory, not a local asset.
         if name == "bundle" {
-            return None;
+            return Some(None);
         }
-        og_records::LOAD_PATH_PARAMS
+        og_records::LOAD_FUNCTIONS
             .iter()
             .find_map(|&(method, position)| (method == name).then_some(position))
     }
@@ -255,13 +258,9 @@ impl<'a> Visit<'a> for Visitor<'_> {
     }
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        let argument = self.load_path_argument(&call.callee);
+        let known = self.load_call(&call.callee);
         if let Some(method) = call.callee.get_inner_expression().as_member_expression()
-            && self.load_namespace(method.object())
-            && (argument.is_some()
-                || method
-                    .static_property_name()
-                    .is_some_and(|name| name == "bundle"))
+            && known.is_some()
         {
             // Only a known direct call consumes the loader namespace. Unknown
             // methods retain the escaped-loader fallback instead of claiming
@@ -269,7 +268,7 @@ impl<'a> Visit<'a> for Visitor<'_> {
             self.handled
                 .insert(method.object().get_inner_expression().span().start);
         }
-        if let Some(argument) = argument {
+        if let Some(Some(argument)) = known {
             let path = call.arguments.get(argument).and_then(|a| a.as_expression());
             if path.is_none_or(|e| literal(e).is_none()) {
                 let start = path.map_or(call.span.start, |e| e.span().start) as usize;
