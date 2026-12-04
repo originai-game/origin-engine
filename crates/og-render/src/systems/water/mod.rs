@@ -64,10 +64,10 @@ pub(crate) use extent::{seconds, surface};
 pub(crate) use prepare::{Face, WaterFrame, WaterRenderer};
 pub(crate) use quality::WaterQuality;
 pub(crate) use reflection::{asks_planar, mirrored_camera, oblique, planar_auto};
-pub(crate) use shore::{SHORES, shore_wet_mask, shores};
+pub(crate) use shore::{shore_wet_mask, shores};
 pub(crate) use two_d::water_2d_strips;
-pub(crate) use under_depth::{FORMAT as UNDER_DEPTH_FORMAT, UnderDepth};
-pub(crate) use underwater::{DIFFUSE_SHARE, Underwater, underwater, waterline};
+pub(crate) use under_depth::UnderDepth;
+pub(crate) use underwater::{Underwater, underwater, waterline};
 
 /// The lit features the scene's water asks for (`pipeline_features.rs`):
 /// the wetness of the shores it laps (all but a river's) and the caustics

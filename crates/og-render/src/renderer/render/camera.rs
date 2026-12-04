@@ -129,7 +129,7 @@ impl Renderer {
         };
         // The volume draws the scene's fog in place of its closed form;
         // fog volumes alone lie over it. Under water the water is the fog
-        // (AtmosphereGpu::underwater).
+        // (water::Underwater::fog).
         let frame_fog = match under {
             Some(_) => None,
             None if volume => None,

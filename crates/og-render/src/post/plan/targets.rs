@@ -87,10 +87,7 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
     // main pass's depth (systems/water/under_depth.rs).
     let water_reads_depth = cfg.water_bodies && !cx.has(FramePass::WaterPrepass);
     if cfg.fog_depth {
-        g.transient(
-            "fog-depth",
-            desc(w, h, crate::water::UNDER_DEPTH_FORMAT, 1, ATTACH_BIND),
-        );
+        g.transient("fog-depth", desc(w, h, VIEW_DEPTH_FORMAT, 1, ATTACH_BIND));
     }
     let mut depth_usage = if ((cfg.taa || smaa_t2x) && !msaa)
         || cfg.oit == Some(true)
@@ -524,10 +521,7 @@ fn under_depth(g: &mut RenderGraph, cx: &PlanCx) {
     let (format, usage) = if cx.has(FramePass::WaterPrepass) {
         (LINDEPTH_FORMAT, wgpu::TextureUsages::COPY_DST)
     } else if cfg.water_bodies {
-        (
-            crate::water::UNDER_DEPTH_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
-        )
+        (VIEW_DEPTH_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT)
     } else {
         return;
     };

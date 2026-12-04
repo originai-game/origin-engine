@@ -226,7 +226,7 @@ impl Renderer {
             exposure: frame::UNEXPOSED,
         };
         if let Some(water) = &underwater {
-            uniform.atmosphere.underwater(water);
+            water.fog(&mut uniform.atmosphere);
         }
         uniform.atmosphere.time[3] = self
             .history

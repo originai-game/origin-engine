@@ -73,8 +73,7 @@ pub(super) fn shore_texture(
     t.create_view(&Default::default())
 }
 
-/// How many shores the frame wets ([`shores`]).
-pub(crate) const SHORES: usize = 4;
+use crate::frame::SHORES;
 
 /// How a shore entry is gated: by the seabed sea's mask, or by its
 /// rectangle alone (weather_surface.wgsl `shore_wetness`).

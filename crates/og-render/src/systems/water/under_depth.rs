@@ -10,9 +10,6 @@
 
 use std::sync::OnceLock;
 
-/// `under-depth`'s format here: one 32-bit channel, drawn into.
-pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
-
 /// The pass's layout (the frame's group, the scene's depth) and its
 /// pipelines over a single-sampled and a multisampled depth, each made
 /// the first time a frame draws with it.
@@ -101,7 +98,7 @@ impl UnderDepth {
                         entry_point: Some("fs"),
                         compilation_options: Default::default(),
                         targets: &[Some(wgpu::ColorTargetState {
-                            format: FORMAT,
+                            format: crate::post::VIEW_DEPTH_FORMAT,
                             blend: None,
                             write_mask: wgpu::ColorWrites::ALL,
                         })],

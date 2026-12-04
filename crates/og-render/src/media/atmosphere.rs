@@ -106,15 +106,15 @@ impl Fog {
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct AtmosphereGpu {
-    /// rgb: colour, w: 1 when fog is on, 2 under water
-    /// ([`AtmosphereGpu::underwater`]).
+    /// rgb: colour, w: 1 when fog is on, 2 under water (the water's
+    /// `Underwater::fog`).
     pub fog_color: [f32; 4],
     /// x: density, y: start, z: end, w: max opacity.
     pub fog_distance: [f32; 4],
     /// x: height, y: falloff, z: height density, w: sky amount.
     pub fog_height: [f32; 4],
     /// x: the phase's g (Henyey-Greenstein); under water the water's
-    /// ([`AtmosphereGpu::underwater`]).
+    /// (`Underwater::fog`).
     pub fog_sun: [f32; 4],
     /// The sky ([`crate::ProceduralSky::gpu`]; zero: none drawn): towards
     /// the sun (w 1: the sky pass draws it), the sun's light above the air
@@ -244,20 +244,6 @@ impl AtmosphereGpu {
         let seconds = render_time_s.rem_euclid(3600.0) as f32;
         a.time = [seconds, tick as f32, rate, 0.0];
         a
-    }
-
-    /// Makes the fog the water the eye is under (media.wgsl
-    /// `underwater_*`): fog_color its scattering per metre (w 2),
-    /// fog_distance x its extinction as the eye sees it (what reads one
-    /// rate: the volume, [`AtmosphereGpu::fog_clear`]), fog_height x the
-    /// surface's height and y the daylight's diffuse attenuation over the
-    /// extinction, fog_sun its extinction per metre (rgb) and the share of
-    /// the sun's light the volume draws as shafts (w).
-    pub(crate) fn underwater(&mut self, water: &crate::water::Underwater) {
-        self.fog_color = water.scattering.extend(2.0).to_array();
-        self.fog_distance = [water.seen, 0.0, 0.0, 1.0];
-        self.fog_height = [water.surface, crate::water::DIFFUSE_SHARE, 0.0, 0.0];
-        self.fog_sun = water.extinction.extend(water.shafts).to_array();
     }
 
     /// The share of `p`'s light the fog lets through to a perspective eye at

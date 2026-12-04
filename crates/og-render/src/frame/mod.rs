@@ -19,6 +19,9 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 /// The most cascades of the directional light's shadow map (the uniform's array size).
 pub(crate) const CASCADES: usize = 4;
 
+/// How many shores the frame wets ([`FrameUniform::shores`]).
+pub(crate) const SHORES: usize = 4;
+
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct LightGpu {
@@ -63,7 +66,7 @@ pub(crate) struct FrameUniform {
     pub caustics: [[f32; 4]; 4],
     /// The shores the water wets (`water::shores`, weather_surface.wgsl
     /// `shore_wetness`): two rows each, for the bodies nearest the eye.
-    pub shores: [[f32; 4]; 2 * crate::systems::water::SHORES],
+    pub shores: [[f32; 4]; 2 * SHORES],
     /// x: the tangent of the sun's angular radius (0: a point), y: the lit
     /// surfaces' shadow filter (`ShadowFilter`: 0 hard, 1 soft, 2 contact),
     /// z: how much of the sun's shadow a cover scattered away, w: 1 + the

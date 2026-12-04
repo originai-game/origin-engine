@@ -91,6 +91,10 @@ pub(crate) const GBUFFER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba
 /// r: view depth; g: the surface's reflectivity for screen-space
 /// reflections (`ssr.rs`; the prepass's own, 0 elsewhere).
 pub(crate) const LINDEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg32Float;
+/// The view depth a frame without a prepass draws from the main pass's
+/// depth (`under-depth` for the water, `fog-depth` for the fog): one
+/// 32-bit channel, drawn into.
+pub(crate) const VIEW_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 pub(crate) const OUTLINE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The motion sample's previous window depth, before this frame's depth copy.
 pub(crate) const MOTION_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
