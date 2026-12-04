@@ -3,7 +3,7 @@ import type { Texture } from "@origingame/engine";
 import { EmptyState } from "../components/base/empty-state";
 import { Art } from "../controls/art";
 import { Button } from "../controls/button";
-import { ScreenHeader } from "../layout/screen-chrome";
+import { ScreenFooter, ScreenHeader } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./flow-chapters.en.strings.ts";
 
@@ -37,10 +37,9 @@ export function FlowChaptersScreen(props: FlowChaptersScreenProps) {
       header={() => (
         <ScreenHeader
           title={t("screen.flow-chapters.title")}
-          onBack={props.onBack}
-          backLabel={t("screen.common.back")}
         />
       )}
+      footer={() => <ScreenFooter hints={[{ action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) }]} />}
     >
       <Scroll class="@Layout.fill p-md -m-md mask-scroll-y">
         <Show when={props.chapters.length} fallback={<EmptyState icon="map" title={t("screen.flow-chapters.title")} />}>

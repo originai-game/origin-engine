@@ -22,7 +22,8 @@ export interface HintBarProps {
  * The footer of input hints a full-screen built-in shows (A Select · B
  * Back), dressed by `HintBar.frame` and `Hint.item`. A hint with `onPress`
  * is also a button (`HintBar.action`: the same at rest, lit while hovered
- * or pressed). On touch only those stay, without their glyph; a bar with
+ * or pressed) for a mouse or a finger alone: the keys and a pad have the
+ * action itself, so it is no stop of theirs. On touch only those stay, without their glyph; a bar with
  * none hides.
  */
 export function HintBar(props: HintBarProps) {
@@ -44,6 +45,7 @@ export function HintBar(props: HintBarProps) {
           >
             <View
               role="button"
+              tabIndex={-1}
               label={h().label}
               class={`pointer-events-auto ${packClass("Hint", "item")} ${packClass("HintBar", "action")}`}
               onPress={(e) => h().onPress?.(e)}

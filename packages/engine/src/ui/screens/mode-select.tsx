@@ -49,20 +49,17 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
       header={() => (
         <ScreenHeader
           title={t("screen.mode-select.title")}
-          onBack={props.onBack}
-          backLabel={t("screen.common.back")}
           divider
         />
       )}
-      footer={
-        props.onPlay
-          ? () => (
+      footer={() => (
               <ScreenFooter
                 hints={[
-                  { action: "confirm", label: t("screen.mode-select.play") },
-                  { action: "back", label: t("screen.common.back") },
+                  ...(props.onPlay ? [{ action: "confirm", label: t("screen.mode-select.play") }] : []),
+                  { action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) },
                 ]}
-                actions={() => (
+                actions={props.onPlay ? () => (
+                  
                   <Button
                     variant="primary"
                     size="lg"
@@ -74,11 +71,9 @@ export function ModeSelectScreen(props: ModeSelectScreenProps) {
                   >
                     <Text>{t("screen.mode-select.play")}</Text>
                   </Button>
-                )}
+                ) : undefined}
               />
-            )
-          : undefined
-      }
+      )}
     >
       <Scroll class="p-2 -m-2 mask-scroll-y @max-reflow/mode-select-body:pb-6">
         <View

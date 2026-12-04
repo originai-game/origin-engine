@@ -63,8 +63,6 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
       header={() => (
         <ScreenHeader
           title={props.mode === "save" ? t("screen.save-load.saveTitle") : t("screen.save-load.loadTitle")}
-          onBack={props.onBack}
-          backLabel={t("screen.common.back")}
           divider
         />
       )}
@@ -72,7 +70,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
         <ScreenFooter
           hints={[
             { action: "confirm", label: loading() && selectedFull() ? t("screen.save-load.load") : t("screen.common.select") },
-            { action: "back", label: t("screen.common.back") },
+            { action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) },
             ...(props.onDelete && selectedFull() ? [{ action: "details", label: t("screen.save-load.delete"), onPress: remove }] : []),
           ]}
         />

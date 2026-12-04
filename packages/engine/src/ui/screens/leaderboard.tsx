@@ -5,7 +5,7 @@ import { Art } from "../controls/art";
 import { Button } from "../controls/button";
 import { ListWindow } from "../controls/list";
 import { Tab, Tabs } from "../controls/tabs";
-import { ScreenHeader } from "../layout/screen-chrome";
+import { ScreenFooter, ScreenHeader } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./leaderboard.en.strings.ts";
 
@@ -93,8 +93,6 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
         <ScreenHeader
           class="w-full max-w-pane-xl mx-auto"
           title={t("screen.leaderboard.title")}
-          onBack={props.onBack}
-          backLabel={t("screen.common.back")}
           actions={
             props.period !== ""
               ? () => (
@@ -107,6 +105,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
         />
       )}
       footer={() => (
+        <View class="flex-col w-full gap-sm">
         <Show when={props.me.rank > 0}>
           <View
             class={`w-full max-w-pane-xl flex-row items-center mx-auto gap-lg px-lg py-sm corner-cut ${packClass("Leaderboard", "me")}`}
@@ -124,6 +123,8 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
             </Text>
           </View>
         </Show>
+        <ScreenFooter class="max-w-pane-xl mx-auto" hints={[{ action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) }]} />
+        </View>
       )}
     >
       <Tabs

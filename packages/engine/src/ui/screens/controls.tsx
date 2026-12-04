@@ -5,7 +5,7 @@ import { KeybindCapture } from "../controls/keybind-capture";
 import { Panel } from "../controls/panel";
 import { Tab, Tabs } from "../controls/tabs";
 import { EmptyState } from "../components/base/empty-state";
-import { ScreenHeader } from "../layout/screen-chrome";
+import { ScreenFooter, ScreenHeader } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./controls.en.strings.ts";
 
@@ -109,8 +109,6 @@ export function ControlsScreen(props: ControlsScreenProps) {
       header={() => (
         <ScreenHeader
           title={t("screen.controls.title")}
-          onBack={props.onBack}
-          backLabel={t("screen.common.back")}
           divider
           actions={props.onReset ? () => (
             <Button size="md" variant="neutral" action="details" leadingIcon="refresh" onPress={(e) => props.onReset?.(e)}>
@@ -119,6 +117,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
           ) : undefined}
         />
       )}
+      footer={() => <ScreenFooter hints={[{ action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) }]} />}
     >
       <Panel variant="tight" class="@Layout.fill min-h-0" bodyClass="gap-y-3">
         <View class="@Layout.content flex-row flex-wrap items-end gap-x-4 gap-y-2">

@@ -1,8 +1,7 @@
-import { Icon, Show, Text, View, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Show, Text, View, packClass, type UiChild } from "@origingame/engine/ui";
 import { Button } from "../controls/button";
 import { Divider } from "../controls/divider";
 import { HintBar, type HintEntry } from "../controls/hint-bar";
-import { IconButton } from "../controls/icon-button";
 
 export interface ScreenHeaderProps {
   /** Primary screen title. */
@@ -11,12 +10,6 @@ export interface ScreenHeaderProps {
   subtitle?: string | undefined;
   /** Optional small uppercase eyebrow label above the title. */
   eyebrow?: string | undefined;
-  /** Back action callback; shows a leading back control when provided. */
-  onBack?: ((e: UiEvent) => void) | undefined;
-  /** Visible back button text; omit for a compact icon-only back button. */
-  backLabel?: string | undefined;
-  /** Atlas icon name for the back button (default `"chevronLeft"`). */
-  backIcon?: string | undefined;
   /** Trailing action controls (filters, search, currency, secondary buttons). */
   actions?: UiChild | (() => UiChild) | undefined;
   /** Draw a subtle divider line beneath the header. */
@@ -32,39 +25,15 @@ function renderSlot(slot: UiChild | (() => UiChild) | undefined): UiChild {
 }
 
 /**
- * Canonical full-screen header: optional leading back button, eyebrow/title/subtitle
- * stack that truncates safely, trailing action cluster, and optional divider.
+ * Canonical full-screen header: eyebrow/title/subtitle stack that truncates
+ * safely, trailing action cluster, and optional divider. It carries no Back
+ * control: a screen's way back is its `back` action, shown as a pressable
+ * hint in its footer (`ScreenFooter` `hints`).
  */
 export function ScreenHeader(props: ScreenHeaderProps): UiChild {
   return (
     <View class={`flex-col w-full gap-sm ${packClass("Screen", "header")} ${props.class ?? ""}`}>
       <View class="flex-row items-center gap-md w-full min-w-0">
-        <Show when={props.onBack}>
-          <Show
-            when={props.backLabel}
-            fallback={
-              <IconButton
-                variant="ghost"
-                size="sm"
-                icon={props.backIcon ?? "chevronLeft"}
-                label="Back"
-                class="bg-none bg-stage-surface/85 border border-stage-border text-stage-fg hover:bg-stage-surface rtl:-scale-x-100"
-                onPress={props.onBack}
-              />
-            }
-          >
-            <Button
-              variant="ghost"
-              size="sm"
-              class="bg-none bg-stage-surface/85 border border-stage-border text-stage-fg hover:bg-stage-surface"
-              onPress={props.onBack}
-              label={props.backLabel}
-            >
-              <Icon name={props.backIcon ?? "chevronLeft"} class="size-icon-sm text-stage-fg @Layout.content rtl:-scale-x-100" />
-              <Text class="phone-portrait:hidden text-stage-fg whitespace-nowrap">{props.backLabel}</Text>
-            </Button>
-          </Show>
-        </Show>
         <View class="flex-col @Layout.viewport min-w-0 gap-xxs">
           <Show when={props.eyebrow}>
             <Text class="text-sm font-bold text-stage-muted truncate">
@@ -96,7 +65,7 @@ export function ScreenHeader(props: ScreenHeaderProps): UiChild {
 }
 
 export interface ScreenFooterProps {
-  /** Input hints rendered via `HintBar` (on coarse touch pointers only the pressable ones show). */
+  /** Input hints rendered via `HintBar` (on coarse touch pointers only the pressable ones show). A screen with a way back gives its `back` hint an `onPress`: that hint is the only Back control a pointer has. */
   hints?: ReadonlyArray<HintEntry> | undefined;
   /** Secondary metadata (version, build tag, count) on the leading/middle side. */
   meta?: UiChild | (() => UiChild) | undefined;
@@ -156,8 +125,6 @@ export const fixtures: Record<string, Partial<ScreenHeaderProps>> = {
     eyebrow: "Campaign",
     title: "Settings",
     subtitle: "Audio, graphics and controls",
-    backLabel: "Back",
-    onBack: press,
     divider: true,
     actions: () => <Button variant="outline" size="sm" onPress={press}><Text>Reset</Text></Button>,
   },

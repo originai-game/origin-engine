@@ -1,7 +1,7 @@
-import { Text, type UiEvent, type ViewportValue, View, packClass, t } from "@origingame/engine/ui";
+import { Show, Text, type UiEvent, type ViewportValue, View, packClass, t } from "@origingame/engine/ui";
 import { NodeGraph } from "../components/panels/node-graph";
 import { Button } from "../controls/button";
-import { ScreenHeader } from "../layout/screen-chrome";
+import { ScreenFooter, ScreenHeader } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import "./flow-chart.en.strings.ts";
 
@@ -59,11 +59,11 @@ export function FlowChartScreen(props: FlowChartScreenProps) {
       header={() => (
         <ScreenHeader
           title={t("screen.flow-chart.title")}
-          onBack={props.onBack}
-          backLabel={t("screen.common.back")}
         />
       )}
-      footer={props.detail !== "" ? () => (
+      footer={() => (
+        <View class="flex-col w-full gap-sm">
+        <Show when={props.detail !== ""}>
         <View class={`flex-row flex-wrap items-center gap-x-lg gap-y-sm @Layout.content ${packClass("Plate", "frame")}`}>
           <View class="@Layout.viewport w-4xl gap-y-0.5">
             <Text class="text-sm font-bold text-accent-ink">{t("screen.flow-chart.selected")}</Text>
@@ -73,7 +73,10 @@ export function FlowChartScreen(props: FlowChartScreenProps) {
             <Text>{t("screen.flow-chart.play")}</Text>
           </Button>
         </View>
-      ) : undefined}
+        </Show>
+        <ScreenFooter hints={[{ action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) }]} />
+        </View>
+      )}
     >
       <NodeGraph
         id={props.id}

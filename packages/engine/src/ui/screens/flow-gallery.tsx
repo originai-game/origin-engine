@@ -3,7 +3,7 @@ import type { Texture } from "@origingame/engine";
 import { EmptyState } from "../components/base/empty-state";
 import { Art } from "../controls/art";
 import { Button } from "../controls/button";
-import { ScreenHeader } from "../layout/screen-chrome";
+import { ScreenFooter, ScreenHeader } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import { FlowCardArt } from "./flow-chapters";
 import "./flow-gallery.en.strings.ts";
@@ -38,10 +38,9 @@ export function FlowGalleryScreen(props: FlowGalleryScreenProps) {
       header={() => (
         <ScreenHeader
           title={t("screen.flow-gallery.title")}
-          onBack={props.onBack}
-          backLabel={t("screen.common.back")}
         />
       )}
+      footer={() => <ScreenFooter hints={[{ action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) }]} />}
     >
       <Scroll class="@Layout.fill p-md -m-md mask-scroll-y">
         <Show when={props.endings.length} fallback={<EmptyState icon="crown" title={t("screen.flow-gallery.title")} />}>

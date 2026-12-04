@@ -1,7 +1,6 @@
-import {For, Icon, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
+import {For, Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import { Art } from "../controls/art";
-import { Button } from "../controls/button";
 import { ScreenFooter } from "../layout/screen-chrome";
 import { ScreenStage } from "../layout/screen-stage";
 import { engineCredits } from "./engine-credits";
@@ -46,20 +45,12 @@ export function CreditsScreen(props: CreditsScreenProps) {
       veil="full"
       class={props.class}
       mainClass="@container/credits-body @Layout.fill"
-      headerClass="hidden pointer-coarse:flex flex-row justify-start"
       onPress={(e) => props.onFaster?.(e)}
       onAction={{ confirm: (e) => props.onFaster?.(e), back: (e) => props.onBack?.(e) }}
-      header={() => (
-        <Button size="sm" onPress={(e) => props.onBack?.(e)}>
-          <Icon class="size-icon-sm rtl:-scale-x-100 rtl:scale-y-100" name="chevronLeft" />
-          <Text>{t("screen.common.back")}</Text>
-        </Button>
-      )}
       footer={() => (
         <ScreenFooter
-          class="pointer-events-none"
           hints={[
-            { action: "back", label: t("screen.common.back") },
+            { action: "back", label: t("screen.common.back"), onPress: (e) => props.onBack?.(e) },
             { action: "confirm", label: t("screen.credits.faster") },
           ]}
         />
