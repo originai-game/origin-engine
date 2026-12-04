@@ -1,14 +1,16 @@
 //! Clouds: two volumetric layers raymarched in the sky pass over curved
 //! shells around the planet, and a high sheet over them, every one with
-//! its own cover, heights, wind and kinds of cloud ([`Clouds`]).
+//! its own cover, heights, wind and forms of cloud ([`Clouds`]).
 //!
 //! The layers ([`CloudLayer`]: the low one and the middle one; the high
-//! sheet a [`CirrusLayer`]) each hold two kinds of cloud ([`CloudKind`],
-//! [`CirrusKind`]) and how much of the second: a column of the layer takes
-//! the second kind where the map's kinds field is under that share, its
-//! kind's numbers mixed over the patches' soft edges, so cumulus grow
-//! towers in patches and a broken sky closes into a sheet. A kind is a
-//! height-density profile and a shape (clouds/kinds.rs): where its base and
+//! sheet a [`CirrusLayer`]) each hold two forms of cloud ([`CloudForm`],
+//! [`CirrusForm`]: numbers a scene writes, the kinds the renderer names
+//! presets of them, [`CloudKind`], [`CirrusKind`]) and how much of the
+//! second: a column of the layer takes the second form where the map's
+//! kinds field is under that share, its form's numbers mixed over the
+//! patches' soft edges, so cumulus grow towers in patches and a broken sky
+//! closes into a sheet. A form is a height-density profile and a shape
+//! (clouds/kinds.rs): where its base and
 //! its tallest tops stand over the layer's base, how its envelope rounds,
 //! whether a tower spreads into an anvil under the layer's top, which of
 //! the map's fields place it (broad decks, heaps, great heaps, rolls, the
@@ -17,8 +19,8 @@
 //! Their shape is a dimensional profile eroded by noise, after Schneider's
 //! "Nubis, Evolved" and "Nubis³" (`third_party/nubis-clouds.md`): a baked
 //! map of three layers (`clouds_noise.wgsl`) says how far inside a cloud each
-//! column of a layer stands, how tall the cloud is there, its kinds' share,
-//! where its heap is in its life and where rain falls from it; the kind's
+//! column of a layer stands, how tall the cloud is there, its forms' share,
+//! where its heap is in its life and where rain falls from it; the form's
 //! numbers stand it on a flat base and round its top into a crowd of
 //! turrets of their own heights, the column read moved by the shape noise
 //! as it rises so a tall cloud swells in lobes, and two tiling noise
@@ -76,7 +78,7 @@
 //! themselves; [`Clouds::light`] is how much a cover dims the sun and the
 //! sky's light under it, which the runtime applies.
 //!
-//! Here: the layers (clouds/layers.rs) and their kinds' numbers
+//! Here: the layers (clouds/layers.rs) and their forms' numbers
 //! (clouds/kinds.rs), the frame uniform's block (clouds/block.rs), what the
 //! cover does to the scene's light (clouds/cover.rs), the baked fields
 //! (clouds/noise.rs), the shadows and skies (clouds/shadow.rs), the bounds
@@ -101,7 +103,7 @@ pub(crate) use block::{
     shift_viewer_xz, still,
 };
 pub(crate) use bounds::BOUNDS_WGSL;
-pub use kinds::{CirrusKind, CloudKind};
+pub use kinds::{CirrusForm, CirrusKind, CloudForm, CloudKind};
 pub use layers::{CirrusLayer, CloudLayer, Clouds};
 pub(crate) use low::{CloudsDraw, CloudsLow, cloud_depth_format, low_size, quarter_size, texel_of};
 pub(crate) use noise::{CloudNoise, NOISE_WGSL};

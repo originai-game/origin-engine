@@ -6,7 +6,7 @@
 
 use super::precipitation::{Precipitation, precipitation, settling};
 use super::preset::{self, Deck};
-use crate::{Background, CirrusLayer, CloudKind, CloudLayer, Clouds, Fog};
+use crate::{Background, CirrusLayer, CloudForm, CloudKind, CloudLayer, Clouds, Fog};
 use glam::Vec3;
 use og_env::weather::{CLEAR_VISIBILITY, DrawnWeather, Fall, RAIN_RATE};
 
@@ -188,7 +188,7 @@ impl WeatherLook {
             low.coverage = low.coverage.max(cover);
             let share = ((cover - 0.3) / 0.6).clamp(0.0, 1.0);
             let share = share * share * (3.0 - 2.0 * share);
-            turn(low, deck.kind, share);
+            turn(low, deck.kind.form(), share);
             low.base = low.base.min(low.base + (deck.base - low.base) * share);
             low.thickness = low.thickness.max(deck.thickness);
             low.density = low.density.max(deck.density);
@@ -196,21 +196,21 @@ impl WeatherLook {
             if deck.veil {
                 let middle = &mut clouds.middle;
                 middle.coverage = middle.coverage.max(0.8 * cover);
-                turn(middle, CloudKind::Altostratus, share);
+                turn(middle, CloudKind::Altostratus.form(), share);
             }
         }
-        clouds.storm(self.storm);
+        clouds.storm(self.storm, &CloudKind::Cumulonimbus.form());
     }
 }
 
-/// `layer` turned towards `kind` by `share`: its second kind becomes
-/// `kind` (from none of it), taking at least `share` of the layer.
-fn turn(layer: &mut CloudLayer, kind: CloudKind, share: f32) {
-    if layer.kind == kind {
+/// `layer` turned towards `form` by `share`: its second form becomes
+/// `form` (from none of it), taking at least `share` of the layer.
+fn turn(layer: &mut CloudLayer, form: CloudForm, share: f32) {
+    if layer.form == form {
         return;
     }
-    if layer.mix_kind != kind {
-        layer.mix_kind = kind;
+    if layer.mix_form != form {
+        layer.mix_form = form;
         layer.mix = 0.0;
     }
     layer.mix = layer.mix.max(share);

@@ -1,23 +1,23 @@
 //! What the clouds are: the low and the middle volumetric layer, the high
 //! sheet and what they share ([`Clouds`]), and how a storm turns them.
 
-use super::kinds::{CirrusKind, CloudKind};
+use super::kinds::{CirrusForm, CirrusKind, CloudForm, CloudKind};
 use glam::{Vec2, Vec3};
 
 /// A volumetric layer of clouds. See the module documentation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CloudLayer {
-    /// Its kind, and a second kind that takes `mix` of the layer in patches.
-    pub kind: CloudKind,
-    pub mix_kind: CloudKind,
+    /// Its form, and a second form that takes `mix` of the layer in patches.
+    pub form: CloudForm,
+    pub mix_form: CloudForm,
     pub mix: f32,
     /// How much of the sky it covers (0: none, 1: overcast).
     pub coverage: f32,
-    /// The extinction per metre of a cloud's body (0.04 for cumulus; a kind
+    /// The extinction per metre of a cloud's body (0.04 for cumulus; a form
     /// scales it: a storm's denser, a veil's thinner).
     pub density: f32,
     /// Its base and how tall it may grow, in metres above the world's y 0:
-    /// a kind's clouds stand as tall as the kind does, never past the top
+    /// a form's clouds stand as tall as the form does, never past the top
     /// (where a storm's tower spreads into its anvil).
     pub base: f32,
     pub thickness: f32,
@@ -33,9 +33,9 @@ pub struct CloudLayer {
 /// The high sheet: cirrus, cirrostratus, cirrocumulus.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CirrusLayer {
-    /// Its kind, and a second kind that takes `mix` of it in patches.
-    pub kind: CirrusKind,
-    pub mix_kind: CirrusKind,
+    /// Its form, and a second form that takes `mix` of it in patches.
+    pub form: CirrusForm,
+    pub mix_form: CirrusForm,
     pub mix: f32,
     /// How much of the sky it covers.
     pub coverage: f32,
@@ -82,8 +82,8 @@ impl Default for CloudLayer {
     /// Fair-weather cumulus two fifths over the sky, a few of them towering.
     fn default() -> Self {
         CloudLayer {
-            kind: CloudKind::Cumulus,
-            mix_kind: CloudKind::Congestus,
+            form: CloudKind::Cumulus.form(),
+            mix_form: CloudKind::Congestus.form(),
             mix: 0.15,
             coverage: 0.4,
             density: 0.04,
@@ -101,8 +101,8 @@ impl CloudLayer {
     /// of altostratus here and there.
     pub fn middle() -> CloudLayer {
         CloudLayer {
-            kind: CloudKind::Altocumulus,
-            mix_kind: CloudKind::Altostratus,
+            form: CloudKind::Altocumulus.form(),
+            mix_form: CloudKind::Altostratus.form(),
             mix: 0.25,
             coverage: 0.25,
             density: 0.03,
@@ -119,10 +119,10 @@ impl CloudLayer {
         self.coverage > 0.0 && self.density > 0.0 && self.thickness > 0.0
     }
 
-    /// The share of its second kind a column can take: none when the layer
-    /// holds one kind.
+    /// The share of its second form a column can take: none when the layer
+    /// holds one form.
     pub(super) fn second(&self) -> f32 {
-        if self.mix_kind == self.kind {
+        if self.mix_form == self.form {
             0.0
         } else {
             self.mix.clamp(0.0, 1.0)
@@ -133,8 +133,8 @@ impl CloudLayer {
     pub fn height(&self) -> f32 {
         let room = self.thickness.max(1.0);
         let second = self.second();
-        let a = self.kind.shape().top(room);
-        let b = self.mix_kind.shape().top(room);
+        let a = self.form.top(room);
+        let b = self.mix_form.top(room);
         if second <= 0.0 {
             a
         } else if second >= 1.0 {
@@ -155,8 +155,8 @@ impl Default for CirrusLayer {
     /// A few streaks of cirrus, a veil of cirrostratus in patches.
     fn default() -> Self {
         CirrusLayer {
-            kind: CirrusKind::Cirrus,
-            mix_kind: CirrusKind::Cirrostratus,
+            form: CirrusKind::Cirrus.form(),
+            mix_form: CirrusKind::Cirrostratus.form(),
             mix: 0.3,
             coverage: 0.3,
             opacity: 0.35,
@@ -230,24 +230,26 @@ impl Clouds {
 
 impl Clouds {
     /// A storm `share` strong (0 none, 1 and more a full storm): the low
-    /// layer's second kind turns to cumulonimbus, towers up to 11 km in
-    /// that share of it (a deck rain closed into nimbostratus taking the
-    /// first place), their tops spreading into anvils.
-    pub fn storm(&mut self, share: f32) {
+    /// layer's second form turns to `towers` (cumulonimbus: up to 11 km,
+    /// their tops spreading into anvils) in that share of it, the layer
+    /// given the room they stand in. A second form that had taken half
+    /// the layer or more (a deck rain closed into nimbostratus) takes the
+    /// first place.
+    pub fn storm(&mut self, share: f32, towers: &CloudForm) {
         let share = share.clamp(0.0, 1.0);
         if share <= 0.0 {
             return;
         }
         let low = &mut self.low;
-        if low.mix_kind == CloudKind::Nimbostratus && low.mix >= 0.5 {
-            low.kind = CloudKind::Nimbostratus;
-        }
-        if low.mix_kind != CloudKind::Cumulonimbus {
-            low.mix_kind = CloudKind::Cumulonimbus;
+        if low.mix_form != *towers {
+            if low.mix >= 0.5 {
+                low.form = low.mix_form;
+            }
+            low.mix_form = *towers;
             low.mix = 0.0;
         }
         low.mix = low.mix.max(0.25 + 0.5 * share);
-        low.thickness = low.thickness.max(11_000.0);
+        low.thickness = low.thickness.max(towers.lift + towers.height);
         low.coverage = low.coverage.max(0.35 + 0.3 * share);
     }
 }

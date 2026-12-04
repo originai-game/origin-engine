@@ -3,7 +3,7 @@
 //! marches, the last frame's clouds reprojected by each layer's own wind,
 //! and what breaks the history.
 
-use super::kinds::{CirrusKind, CloudKind};
+use super::kinds::{CirrusForm, CloudForm};
 use super::layers::{CloudLayer, Clouds};
 use super::low::low_size;
 use glam::Vec3;
@@ -36,13 +36,13 @@ fn dither_turn(phase: u64) -> f32 {
 }
 
 /// Snapshot of cloud lighting/shape parameters to detect discontinuous jumps
-/// that must invalidate temporal history (seed or kinds changed, a cover or a
+/// that must invalidate temporal history (seed or forms changed, a cover or a
 /// height jumped, a lightning flash's onset, a sun jump). The clouds' life
 /// is continuous and keeps the history.
 #[derive(Clone, Copy, PartialEq)]
 struct CloudTemporalKey {
-    kinds: [CloudKind; 4],
-    high: [CirrusKind; 2],
+    forms: [CloudForm; 4],
+    high: [CirrusForm; 2],
     seed: u32,
     flash_on: bool,
     /// Each layer's (low, middle, high) cover, density, base, thickness.
@@ -56,8 +56,8 @@ impl CloudTemporalKey {
     fn of(c: &Clouds, sun_dir: Vec3) -> Self {
         let layer = |l: &CloudLayer| [l.coverage, l.density, l.base, l.thickness];
         Self {
-            kinds: [c.low.kind, c.low.mix_kind, c.middle.kind, c.middle.mix_kind],
-            high: [c.high.kind, c.high.mix_kind],
+            forms: [c.low.form, c.low.mix_form, c.middle.form, c.middle.mix_form],
+            high: [c.high.form, c.high.mix_form],
             seed: c.seed,
             flash_on: c.flash.w > 0.0,
             layers: [
@@ -78,7 +78,7 @@ impl CloudTemporalKey {
                 && (a[2] - b[2]).abs() <= 100.0
                 && (a[3] - b[3]).abs() <= 200.0
         };
-        self.kinds == prev.kinds
+        self.forms == prev.forms
             && self.high == prev.high
             && self.seed == prev.seed
             && self.flash_on == prev.flash_on

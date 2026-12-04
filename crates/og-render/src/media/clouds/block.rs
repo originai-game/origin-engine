@@ -3,7 +3,6 @@
 //! under the eye and their drift with the clock, packed as the shaders read
 //! them at the quality the frame draws them at.
 
-use super::kinds::CloudKind;
 use super::layers::Clouds;
 use glam::{Vec2, Vec3};
 
@@ -242,9 +241,8 @@ impl Clouds {
             ];
             b[at + 3] = [base + layer.height(), fall.x, fall.y, 0.0];
             b[at + 4] = [waves.x, waves.y, 0.0, 0.0];
-            let rows = |kind: CloudKind| kind.shape().rows();
-            b[at + 5..at + 10].copy_from_slice(&rows(layer.kind));
-            b[at + 10..at + 15].copy_from_slice(&rows(layer.mix_kind));
+            b[at + 5..at + 10].copy_from_slice(&layer.form.rows());
+            b[at + 10..at + 15].copy_from_slice(&layer.mix_form.rows());
         }
         let high = &self.high;
         let top = [
@@ -268,7 +266,7 @@ impl Clouds {
             high.coverage.clamp(0.0, 1.0),
             -(1.0 - opacity).ln(),
             high.altitude.max(top + 500.0),
-            if high.mix_kind == high.kind {
+            if high.mix_form == high.form {
                 0.0
             } else {
                 high.mix.clamp(0.0, 1.0)
@@ -276,8 +274,8 @@ impl Clouds {
         ];
         b[ROW_HIGH + 1] = place(drifts[2]);
         b[ROW_HIGH + 2] = [turn.x, turn.y, 0.0, 0.0];
-        b[ROW_HIGH + 3] = high.kind.shape();
-        b[ROW_HIGH + 4] = high.mix_kind.shape();
+        b[ROW_HIGH + 3] = high.form.row();
+        b[ROW_HIGH + 4] = high.mix_form.row();
         b[ROW_LIGHT] = light_samples(quality.step_scale, scale);
         b
     }

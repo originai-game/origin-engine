@@ -85,7 +85,7 @@ pub(super) fn nimbostratus(g: &mut GfxScene) -> Result<(), String> {
         physical_sky_scene(14.0, PhysicalAtmosphere::EARTH, true),
         Clouds {
             low: CloudLayer {
-                kind: CloudKind::Nimbostratus,
+                form: CloudKind::Nimbostratus.form(),
                 coverage: 0.85,
                 wind: Vec2::new(6.0, 2.0),
                 rain: 0.8,
@@ -103,7 +103,7 @@ pub(super) fn nimbostratus(g: &mut GfxScene) -> Result<(), String> {
 pub(super) fn storm_clouds() -> Clouds {
     Clouds {
         low: CloudLayer {
-            mix_kind: CloudKind::Cumulonimbus,
+            mix_form: CloudKind::Cumulonimbus.form(),
             mix: 0.45,
             coverage: 0.3,
             wind: Vec2::new(8.0, 3.0),

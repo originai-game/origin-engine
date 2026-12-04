@@ -52,7 +52,7 @@ fn cloud_period() -> f32 {
   return 4.0 * frame.clouds[CLOUD_FIELD].x;
 }
 
-// A kind of cloud's numbers (clouds.rs `KindShape`), four rows of five.
+// A form of cloud's numbers (clouds/kinds.rs `CloudForm`), five rows of four.
 struct CloudKind {
   // x: its base over the layer's (m), y: the tallest it stands (m), z: how
   // much a heap's vigour sets its height, w: the share of its height over

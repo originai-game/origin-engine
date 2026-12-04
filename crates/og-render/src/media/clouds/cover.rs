@@ -53,8 +53,7 @@ impl Clouds {
         let mut under = 1.0;
         for layer in [&self.low, &self.middle] {
             if layer.drawn() {
-                let depth =
-                    layer.density.max(0.0) * layer.height() * 0.7 * layer.kind.shape().erode[2];
+                let depth = layer.density.max(0.0) * layer.height() * 0.7 * layer.form.density;
                 let through = 1.0 / (1.0 + 0.1125 * depth);
                 under *= 1.0 - layer.coverage.clamp(0.0, 1.0) * (1.0 - through);
             }

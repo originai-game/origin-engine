@@ -326,7 +326,7 @@ pub use blades::{DistanceLod, Grass, GrassDraw};
 pub use capture::{
     BACKLOG_TIMEOUT, CAPTURE_TIMEOUT, CaptureRequest, capture_timeouts, png, png_best,
 };
-pub use clouds::{CirrusKind, CirrusLayer, CloudKind, CloudLayer, Clouds};
+pub use clouds::{CirrusForm, CirrusKind, CirrusLayer, CloudForm, CloudKind, CloudLayer, Clouds};
 pub use clusters::{CLUSTER_GRID, MAX_CLUSTER_LIGHTS};
 pub use custom::{FULL_SHADER_ENTRIES, example as example_full_shader};
 pub use debris::{

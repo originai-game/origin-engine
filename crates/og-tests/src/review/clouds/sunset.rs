@@ -25,8 +25,8 @@ pub(super) fn sunset(g: &mut GfxScene) -> Result<(), String> {
                 ..CloudLayer::middle()
             },
             high: CirrusLayer {
-                kind: CirrusKind::Cirrostratus,
-                mix_kind: CirrusKind::Cirrus,
+                form: CirrusKind::Cirrostratus.form(),
+                mix_form: CirrusKind::Cirrus.form(),
                 coverage: 0.8,
                 ..CirrusLayer::default()
             },

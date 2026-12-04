@@ -143,8 +143,8 @@ pub(super) fn extract(
                 |own: glam::Vec2, times: f32| own + glam::Vec2::new(aloft.x, aloft.z) * times;
             og_render::Clouds {
                 low: og_render::CloudLayer {
-                    kind: cloud_kind(c.low_kind),
-                    mix_kind: cloud_kind(c.low_mix_kind),
+                    form: cloud_kind(c.low_kind).form(),
+                    mix_form: cloud_kind(c.low_mix_kind).form(),
                     mix: c.low_mix,
                     coverage: c.low_coverage,
                     density: c.low_density,
@@ -155,8 +155,8 @@ pub(super) fn extract(
                     rain: c.low_rain,
                 },
                 middle: og_render::CloudLayer {
-                    kind: cloud_kind(c.middle_kind),
-                    mix_kind: cloud_kind(c.middle_mix_kind),
+                    form: cloud_kind(c.middle_kind).form(),
+                    mix_form: cloud_kind(c.middle_mix_kind).form(),
                     mix: c.middle_mix,
                     coverage: c.middle_coverage,
                     density: c.middle_density,
@@ -167,8 +167,8 @@ pub(super) fn extract(
                     rain: c.middle_rain,
                 },
                 high: og_render::CirrusLayer {
-                    kind: cirrus_kind(c.high_kind),
-                    mix_kind: cirrus_kind(c.high_mix_kind),
+                    form: cirrus_kind(c.high_kind).form(),
+                    mix_form: cirrus_kind(c.high_mix_kind).form(),
                     mix: c.high_mix,
                     coverage: c.high_coverage,
                     opacity: c.high_opacity,

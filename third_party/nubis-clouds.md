@@ -39,7 +39,7 @@ What Origin takes from them:
   grid).
 
 What differs: the 2D fields are procedural and baked on the GPU, not
-authored; a type's shape is ten numbers per `CloudKind`, not a lookup
+authored; a type's shape is twenty numbers (a `CloudForm`), not a lookup
 texture or a modelled voxel field; the noise is Origin's own recipe of
 Worley's F1 and gradient noise in two volumes, not Guerrilla's curly
 alligator noise; the summed density towards the sun is a 2D Beer shadow

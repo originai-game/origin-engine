@@ -17,7 +17,7 @@ pub(super) fn aloft(g: &mut GfxScene) -> Result<(), String> {
         clouded(
             physical_sky_scene(15.0, PhysicalAtmosphere::EARTH, false),
             low(CloudLayer {
-                mix_kind: CloudKind::Stratus,
+                mix_form: CloudKind::Stratus.form(),
                 mix: 0.5,
                 coverage: 0.6,
                 ..CloudLayer::default()
@@ -39,7 +39,7 @@ pub(super) fn inside(g: &mut GfxScene) -> Result<(), String> {
         clouded(
             physical_sky_scene(14.0, PhysicalAtmosphere::EARTH, false),
             low(CloudLayer {
-                kind: CloudKind::Congestus,
+                form: CloudKind::Congestus.form(),
                 ..CloudLayer::default()
             }),
         ),

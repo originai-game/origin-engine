@@ -53,7 +53,7 @@ pub fn low_clouds(low: CloudLayer) -> Clouds {
 /// up: dark cores and light seams under it.
 pub fn deck_of(coverage: f32, base: f32) -> Clouds {
     low_clouds(CloudLayer {
-        kind: CloudKind::Stratocumulus,
+        form: CloudKind::Stratocumulus.form(),
         mix: 0.0,
         coverage,
         base,
