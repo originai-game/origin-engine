@@ -527,6 +527,10 @@ pub(in crate::cook) fn conform(
                                     *y = f(*y, t.tile_height, g.h);
                                     *h = f(*h, t.tile_height, g.h);
                                 }
+                                for p in d.polygons.iter_mut().flatten() {
+                                    p[0] = f(p[0], t.tile_width, g.w);
+                                    p[1] = f(p[1], t.tile_height, g.h);
+                                }
                             }
                             t.tile_width = g.w;
                             t.tile_height = g.h;

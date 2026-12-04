@@ -37,10 +37,18 @@ pub fn chunk_polygons(state: &MapState, layer: usize, cx: u32, cy: u32) -> Vec<(
     let size = state.asset.tile_size();
     let px = state.asset.unit / state.asset.tile_width_px.max(1) as f32;
     let (tw, th) = (ts.tile_width as f32, ts.tile_height as f32);
+    let ortho = state.asset.orientation == Orientation::Orthogonal;
+    // Tileset pixels to world: an orthogonal tile fills its cell, as
+    // chunk_quads draws it and collision_rects merges it, whatever its
+    // pixel size (a conformed atlas has fewer); off the grid, map pixels.
+    let scale = if ortho {
+        size / Vec2::new(tw.max(1.0), th.max(1.0))
+    } else {
+        Vec2::splat(px)
+    };
     let mut polys = Vec::new();
     // Tiled allows overhangs. Derive the halo from authored bounds instead
     // of scanning the map or assuming every polygon fits within its tile.
-    let ortho = state.asset.orientation == Orientation::Orthogonal;
     let halo = ts.collision_halo() * if ortho { 1 } else { 2 };
     let (hx, hy) = (halo, halo);
     for y in (cy * CHUNK).saturating_sub(hy)..((cy + 1) * CHUNK + hy).min(state.asset.height) {
@@ -110,7 +118,7 @@ pub fn chunk_polygons(state: &MapState, layer: usize, cx: u32, cy: u32) -> Vec<(
                         } else {
                             centre + Vec2::new(-tw * px * 0.5, -size.y * 0.5 + th * px)
                         };
-                        top_left + Vec2::new(rx, -ry) * px
+                        top_left + Vec2::new(rx, -ry) * scale
                     })
                     .collect();
                 polys.push((owned, polygon));
