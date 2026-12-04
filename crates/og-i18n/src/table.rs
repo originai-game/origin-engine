@@ -323,16 +323,10 @@ impl Catalog {
             out.push(t);
             next = t.fallback.as_deref();
         }
-        // The base table, borrowed: copying every table on each lookup was
-        // most of a tick's og.i18n.t (perf-games, kestrel-stair).
-        if let Some(b) = self.base()
-            && !out.iter().any(|t| t.locale == b.locale)
-        {
-            out.push(b);
-        }
         // A built-in component's key the game's tables lack: the engine UI's
         // table of the active language (zh-CN for a game in zh), then its
-        // English.
+        // English. Before the base: the engine's English joins a game's own
+        // English table, which would otherwise answer a game in zh.
         if let Some(active) = self.active.as_deref() {
             let lang = language(active);
             let ui = |t: &&StringTable| self.ui.contains(&t.locale);
@@ -347,6 +341,13 @@ impl Catalog {
             {
                 out.push(t);
             }
+        }
+        // The base table, borrowed: copying every table on each lookup was
+        // most of a tick's og.i18n.t (perf-games, kestrel-stair).
+        if let Some(b) = self.base()
+            && !out.iter().any(|t| t.locale == b.locale)
+        {
+            out.push(b);
         }
         out
     }
