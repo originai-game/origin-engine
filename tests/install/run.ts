@@ -261,20 +261,23 @@ function host(): void {
       if (checked.findings.some((f) => !Array.isArray(f.at))) step.fail("og inspect ui --json: a finding without its places (at)");
       log(`   og inspect ui: ${checked.cells} cell(s), ${checked.findings.length} finding(s)`);
       // The reviewer's other two: og inspect art at desktop and phone size (labelled frames with their tier), and a region
-      // of one of them measured by og inspect frame.
-      const style = run(step, [...ogCmd, "inspect", "art", "--project", ".", "--title", "0.5:screenshot", "--sizes", "desktop,phone", "--json"], demo, { allowFail: true });
+      // of one of them measured by og inspect frame. The default skeleton names no look, so it has no art contract:
+      // a game created with one has.
+      const looked = scaffold(step, work, "demo-look", "--name", "Demo Look", "--look", "low-poly");
+      const style = run(step, [...ogCmd, "inspect", "art", "--project", ".", "--title", "0.5:screenshot", "--sizes", "desktop,phone", "--json"], looked, { allowFail: true });
       const styled = JSON.parse(style.stdout.trim().split("\n").at(-1)!) as { frames: Array<{ label: string; path: string; size: number[] }>; frameErrors?: string[] };
       if (renderer?.[1] === "none") {
         // No GPU (the container, OG_RENDERER=none): og inspect art has no frame to judge, and must say so
         // rather than pass on nothing; og inspect frame has no frame to read.
         const said = (styled.frameErrors ?? []).filter((e) => e.includes("no renderer"));
-        if (style.status !== 1 || styled.frames.length !== 0 || said.length !== 2) step.fail(`og inspect art without a renderer exited ${style.status}, framed ${styled.frames.length}, frameErrors ${JSON.stringify(styled.frameErrors)}`);
+        // Every frame it would take (the --title shot and each of project.ts's screens, at both sizes) is refused.
+        if (style.status !== 1 || styled.frames.length !== 0 || said.length < 2 || said.length !== (styled.frameErrors ?? []).length) step.fail(`og inspect art without a renderer exited ${style.status}, framed ${styled.frames.length}, frameErrors ${JSON.stringify(styled.frameErrors)}`);
         log(`   og inspect art without a renderer: refused, ${said.length} frame errors naming it`);
       } else {
         if (style.status !== 0) step.fail(`og inspect art exited ${style.status}\n${style.stderr.slice(-2000)}`);
         const labels = styled.frames.map((f) => f.label).sort();
-        if (labels.join(",") !== "title@desktop,title@phoneLandscape") step.fail(`og inspect art --sizes framed ${labels.join(", ")}`);
-        const measured = og(step, demo, "inspect", "frame", styled.frames[0]!.path, "--units", "fraction", "--region", "0,0,0.5,0.5", "--json");
+        if (!labels.includes("title@desktop") || !labels.includes("title@phoneLandscape")) step.fail(`og inspect art --sizes framed ${labels.join(", ")}`);
+        const measured = og(step, looked, "inspect", "frame", styled.frames[0]!.path, "--units", "fraction", "--region", "0,0,0.5,0.5", "--json");
         const ratio = (JSON.parse(measured.stdout.trim().split("\n").at(-1)!) as { metrics: { contrast: { ratio: number } } }).metrics.contrast.ratio;
         if (!(ratio >= 1)) step.fail(`og inspect frame printed ${measured.stdout.slice(0, 200)}`);
       }
@@ -399,11 +402,11 @@ function host(): void {
         join(styledGame, "src", "main.ts"),
         `import { og } from "@origingame/engine";
 import { mount } from "@origingame/engine/ui";
-import { PauseScreen, fixtures } from "@origingame/engine/ui/screens/pause.tsx";
+import { PauseScreen, fixtures, type PauseScreenProps } from "@origingame/engine/ui/screens/pause.tsx";
 
 export default og.game({
   ui(world) {
-    mount(world, () => PauseScreen({ ...fixtures.default }), {}, { layer: "menu" });
+    mount(world, () => PauseScreen(fixtures.default as PauseScreenProps), {}, { layer: "menu" });
   },
 });
 `,

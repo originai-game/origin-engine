@@ -3,5 +3,5 @@
   "name": "spark-pack",
   "version": "1.0.0",
   "description": "Release fixture: two tiny effects and one texture, for og add vfx's download and the release's vfx archives",
-  "minEngine": "0.7.0"
+  "minEngine": "0.1.0"
 }
