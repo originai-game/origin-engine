@@ -1,6 +1,7 @@
-//! Mesh forms and vertex-stage deformation: the compact encoding, skinning, foliage in the wind, lines, points, glTF import.
+//! Mesh forms and vertex-stage deformation: the compact encoding, skinning, foliage in the wind, lines, points, glTF import; and a crowd's impostor cards as the scatter renderer draws them.
 
 pub(crate) mod compact;
+pub(crate) mod crowd_card;
 pub mod foliage;
 #[cfg(feature = "gltf")]
 pub mod gltf;
