@@ -278,6 +278,11 @@ impl ActionMap {
                 s.held = tick.saturating_sub(rt.since) >= need;
             }
             rt.state = s;
+            // Outside the live action maps: a control still held when its
+            // map comes back (the Escape that closed a panel) is no press.
+            if rank.is_none() {
+                rt.suppressed = true;
+            }
         }
         if capturing && self.capture.is_none() {
             // The capture ended: what the player pressed for it moves no
