@@ -1,20 +1,21 @@
 //! The weather drawn, as a frame takes it: its physical facts
-//! (`og_env::weather::DrawnWeather`) turned into the clouds it closes, the
-//! fog it puts in the air, the particles that fall in it, the sun its air
-//! takes and the rain on the surfaces. A pure function of the drawn
-//! weather, the wind and the camera's region.
+//! (`og_env::weather::DrawnWeather`) and what its weathers are made of
+//! ([`WeatherBody`]) turned into the clouds it closes, the fog it puts in
+//! the air, the particles that fall in it, the sun its air takes and the
+//! rain on the surfaces. A pure function of the drawn weather, the wind and
+//! the camera's region.
 
 use super::precipitation::{Precipitation, precipitation, settling};
-use super::preset::{self, Deck};
-use crate::{Background, CirrusLayer, CloudForm, CloudKind, CloudLayer, Clouds, Fog};
+use super::preset::{Air, Deck, WeatherBody};
+use crate::{Background, CirrusLayer, CloudForm, CloudLayer, Clouds, Fog};
 use glam::Vec3;
-use og_env::weather::{CLEAR_VISIBILITY, DrawnWeather, Fall, RAIN_RATE};
+use og_env::weather::{CLEAR_VISIBILITY, DrawnWeather, RAIN_RATE};
 
 /// What the weather drawn adds to a frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WeatherLook {
-    /// The particles of each drawn kind that has any (the kind building and
-    /// the one fading), each from its kind's own emitter.
+    /// The particles of each drawn weather that has any (the one building
+    /// and the one fading), each from its weather's own emitter.
     pub precipitation: Vec<Precipitation>,
     /// Its fog: as far as one sees in it, beyond what clear air hides (the
     /// sky's own air draws that), lit as the scene is (added to a declared
@@ -22,11 +23,12 @@ pub struct WeatherLook {
     pub fog: Option<Fog>,
     /// The share of the sky its clouds cover.
     pub cover: f32,
-    /// The deck its clouds close into, its rain shafts and how far it has
-    /// grown storm towers (0..1, by the lightning).
+    /// The deck its clouds close into, its rain shafts, how far it has
+    /// grown storm towers (0..1, by the lightning) and their form.
     deck: Option<Deck>,
     shafts: f32,
     storm: f32,
+    towers: Option<CloudForm>,
     /// How hard it rains (the rate against a moderate rain's 4 mm an hour;
     /// 0 for every other weather): what ripples the puddles under it
     /// ([`crate::SurfaceWeather::under`]).
@@ -38,11 +40,13 @@ pub struct WeatherLook {
     pub fall: Vec3,
 }
 
-/// The weather `drawn` blown by `wind` (the world's, m/s), its particles
-/// filling `radius` metres round a camera at `eye`; `sprite_layer` draws
-/// them as 2D sprites in that layer (an orthographic camera).
+/// The weather `drawn`, made of `bodies` (the building weather's and the
+/// fading one's), blown by `wind` (the world's, m/s), its particles filling
+/// `radius` metres round a camera at `eye`; `sprite_layer` draws them as 2D
+/// sprites in that layer (an orthographic camera).
 pub fn weather(
     drawn: &DrawnWeather,
+    bodies: [&WeatherBody; 2],
     wind: Vec3,
     eye: Vec3,
     radius: f32,
@@ -50,35 +54,40 @@ pub fn weather(
 ) -> WeatherLook {
     let facts = drawn.facts;
     let w = drawn.weight();
-    let kinds = [
-        (drawn.kind, drawn.intensity, w),
-        (drawn.fading_kind, drawn.fading_intensity, 1.0 - w),
-    ];
-    // Each drawn kind's particles take its share of what falls; dust its
-    // share of how thick the air is past a kilometre's visibility.
-    let precipitation = kinds
-        .iter()
-        .filter(|(kind, ..)| kind.fall() != Fall::Nothing)
-        .filter_map(|&(kind, ..)| {
-            let share = drawn.share_of(kind);
-            let heaviest = kind.facts(2.0);
-            let (amount, most) = if kind.fall() == Fall::Dust {
-                (
-                    share * 1000.0 / facts.visibility.max(1.0),
-                    1000.0 / heaviest.visibility.max(1.0),
-                )
-            } else {
-                (share * facts.precipitation, heaviest.precipitation)
-            };
-            precipitation(kind, amount, most, wind, radius, sprite_layer)
+    let shares = drawn.shares();
+    // Each drawn weather's particles take its share of what falls, or for
+    // one with no precipitation of its own, of how thick the air is.
+    let falls: Vec<_> = [&drawn.kind, &drawn.fading_kind]
+        .into_iter()
+        .zip(bodies)
+        .zip(shares)
+        .filter_map(|((form, body), share)| {
+            let fall = body.fall.as_ref().filter(|_| form.fall.is_some())?;
+            Some((form, fall, share, form.amount(&form.facts(1.0))))
         })
         .collect();
-    // The air: what it hides beyond clear air's, of the drawn kinds' stuff
-    // by their shares, the share lying low anchored at the eye (so the
-    // visibility drawn is the eye's).
-    let airs = kinds.map(|(kind, _, share)| (preset::air(kind), share));
-    let mix =
-        |f: &dyn Fn(&preset::Air) -> f32| airs[0].1 * f(&airs[0].0) + airs[1].1 * f(&airs[1].0);
+    let precipitation = falls
+        .iter()
+        .map(|&(form, fall, share, unit)| {
+            let amount = share * form.amount(&facts);
+            let most = form.amount(&form.facts(2.0));
+            precipitation(
+                form.id,
+                fall,
+                amount,
+                unit,
+                most,
+                wind,
+                radius,
+                sprite_layer,
+            )
+        })
+        .collect();
+    // The air: what it hides beyond clear air's, of the drawn weathers'
+    // stuff by their shares, the share lying low anchored at the eye (so
+    // the visibility drawn is the eye's).
+    let airs = [(bodies[0].air, w), (bodies[1].air, 1.0 - w)];
+    let mix = |f: &dyn Fn(&Air) -> f32| airs[0].1 * f(&airs[0].0) + airs[1].1 * f(&airs[1].0);
     let extinction = (facts.extinction() - 3.0 / CLEAR_VISIBILITY).max(0.0);
     let ground = mix(&|a| a.ground);
     let depth = mix(&|a| a.depth).max(1.0);
@@ -92,14 +101,16 @@ pub fn weather(
         anisotropy: mix(&|a| a.phase),
         ..Fog::default()
     });
-    // The deck: the building kind's, else the fading one's.
-    let deck = preset::deck(drawn.kind).or_else(|| preset::deck(drawn.fading_kind));
-    let liquid = facts.precipitation * (drawn.share(Fall::Rain) + drawn.share(Fall::Drizzle));
-    // What falls settles as the drawn kinds' particles do, by their shares.
-    let fall = kinds
+    // The deck and the towers: the building weather's, else the fading
+    // one's.
+    let deck = bodies[0].deck.or(bodies[1].deck);
+    let towers = bodies[0].towers.or(bodies[1].towers);
+    let liquid = facts.precipitation * drawn.fall(|f| f.wet);
+    // What falls settles as the drawn weathers' particles do, by their
+    // shares.
+    let fall = falls
         .iter()
-        .filter(|(kind, ..)| kind.fall() != Fall::Nothing)
-        .map(|&(kind, ..)| settling(kind, facts.precipitation, wind) * drawn.share_of(kind))
+        .map(|&(form, fall, share, unit)| settling(fall, form.amount(&facts), unit, wind) * share)
         .fold(Vec3::ZERO, |a, b| a + b);
     WeatherLook {
         precipitation,
@@ -108,6 +119,7 @@ pub fn weather(
         deck,
         shafts: (liquid / 8.0).clamp(0.0, 1.0),
         storm: (facts.lightning / 6.0).clamp(0.0, 1.0),
+        towers,
         rain: liquid / RAIN_RATE,
         fall: if fall == Vec3::ZERO {
             Vec3::NEG_Y
@@ -172,15 +184,15 @@ impl WeatherLook {
     }
 
     /// The sky closing over this weather: the low layer covers at least
-    /// [`WeatherLook::cover`], and as it closes it turns to the kind of the
+    /// [`WeatherLook::cover`], and as it closes it turns to the form of the
     /// weather's deck (fair cumulus, broken stratocumulus, a stratus
     /// overcast, the dark, ragged nimbostratus that rain and snow fall
-    /// from: its second kind, in patches, then everywhere), its base
+    /// from: its second form, in patches, then everywhere), its base
     /// lowering to the deck's; rain falls from it in shafts as hard as it
-    /// rains; over a rain or snow deck the middle layer thickens into a
-    /// veil of altostratus; lightning builds cumulonimbus towers into it
-    /// ([`Clouds::storm`]). The clouds keep their albedo: a rain cloud is
-    /// dark by its depth.
+    /// rains; under a deck with a veil the middle layer thickens into it
+    /// (altostratus over rain and snow); lightning builds the weather's
+    /// towers into it ([`Clouds::storm`]: cumulonimbus). The clouds keep
+    /// their albedo: a rain cloud is dark by its depth.
     pub fn close(&self, clouds: &mut Clouds) {
         let cover = self.cover.clamp(0.0, 1.0);
         if let Some(deck) = self.deck.filter(|_| cover > 0.0) {
@@ -188,18 +200,20 @@ impl WeatherLook {
             low.coverage = low.coverage.max(cover);
             let share = ((cover - 0.3) / 0.6).clamp(0.0, 1.0);
             let share = share * share * (3.0 - 2.0 * share);
-            turn(low, deck.kind.form(), share);
+            turn(low, deck.form, share);
             low.base = low.base.min(low.base + (deck.base - low.base) * share);
             low.thickness = low.thickness.max(deck.thickness);
             low.density = low.density.max(deck.density);
             low.rain = low.rain.max(self.shafts * share);
-            if deck.veil {
+            if let Some(veil) = deck.veil {
                 let middle = &mut clouds.middle;
                 middle.coverage = middle.coverage.max(0.8 * cover);
-                turn(middle, CloudKind::Altostratus.form(), share);
+                turn(middle, veil, share);
             }
         }
-        clouds.storm(self.storm, &CloudKind::Cumulonimbus.form());
+        if let Some(towers) = &self.towers {
+            clouds.storm(self.storm, towers);
+        }
     }
 }
 

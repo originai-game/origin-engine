@@ -1,7 +1,6 @@
 //! What the weather leaves on the ground: wetness, puddles, snow and dust.
 
 use super::drawn::DrawnWeather;
-use super::kind::Fall;
 
 /// What the weather has left on the ground (og.WeatherState's numbers).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -38,13 +37,14 @@ pub const DUST_VISIBILITY: f32 = 1000.0;
 
 /// How hard it rains, snows and blows dust in `drawn`, against the rates
 /// the ground's settings are for ([`RAIN_RATE`], [`SNOW_RATE`],
-/// [`DUST_VISIBILITY`]): drizzle and rain, snow, and dust as thick as one
-/// sees through it.
+/// [`DUST_VISIBILITY`]): the share of what falls that wets the ground
+/// (drizzle, rain), the share that lies as snow, and the share that settles
+/// as dust, as thick as one sees through it.
 pub fn falling(drawn: &DrawnWeather) -> (f32, f32, f32) {
     let p = drawn.facts.precipitation.max(0.0);
-    let rain = p * (drawn.share(Fall::Rain) + drawn.share(Fall::Drizzle)) / RAIN_RATE;
-    let snow = p * drawn.share(Fall::Snow) / SNOW_RATE;
-    let dust = drawn.share(Fall::Dust) * DUST_VISIBILITY / drawn.facts.visibility.max(1.0);
+    let rain = p * drawn.fall(|f| f.wet) / RAIN_RATE;
+    let snow = p * drawn.fall(|f| f.snow) / SNOW_RATE;
+    let dust = drawn.fall(|f| f.dust) * DUST_VISIBILITY / drawn.facts.visibility.max(1.0);
     (rain, snow, dust)
 }
 

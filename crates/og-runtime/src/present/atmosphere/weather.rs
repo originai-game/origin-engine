@@ -12,7 +12,7 @@ use glam::{Mat4, Vec3};
 use og_ecs::World;
 use og_render::{Fog, ParticleSystem, Projection};
 
-/// The particle system id of the weather, less its kind's index (no
+/// The particle system id of the weather, less its weather's id (no
 /// entity has it).
 const WEATHER_ID: u64 = u64::MAX - 0x5745;
 
@@ -56,7 +56,18 @@ pub(super) fn extract(
     let drawn = crate::bind::weather::drawn(&w);
     let layer = orthographic.then_some(w.layer);
     let eye = scene.frame.camera.position;
-    let look = og_render::weather(&drawn, world_wind.velocity, eye, w.radius, layer);
+    let body = |form: &og_render::WeatherForm| {
+        og_render::WeatherBody::of(og_render::WeatherKind::ALL[form.id as usize])
+    };
+    let bodies = [body(&drawn.kind), body(&drawn.fading_kind)];
+    let look = og_render::weather(
+        &drawn,
+        [&bodies[0], &bodies[1]],
+        world_wind.velocity,
+        eye,
+        w.radius,
+        layer,
+    );
     // The sky closes to the weather's cover and the light dims under it
     // and through its air; a deck the weather brought drifts on the
     // world's wind.
@@ -75,12 +86,12 @@ pub(super) fn extract(
             None => fog,
         });
     }
-    // Each kind's particles from its own emitter, so the ones in the air
-    // stay through a switch and the faded kind's fall out; the emitter is
+    // Each weather's particles from its own emitter, so the ones in the air
+    // stay through a switch and the faded weather's fall out; the emitter is
     // set again only when it changes (its capacity never does, so the
     // particles in the air stay).
     for p in &look.precipitation {
-        let handle = match atmo.weather.iter_mut().find(|(k, ..)| *k == p.kind) {
+        let handle = match atmo.weather.iter_mut().find(|(id, ..)| *id == p.id) {
             Some((_, was, handle)) => {
                 if *was != p.emitter {
                     scene.set_emitter(*handle, p.emitter.clone());
@@ -90,7 +101,7 @@ pub(super) fn extract(
             }
             None => {
                 let handle = scene.add_emitter(p.emitter.clone());
-                atmo.weather.push((p.kind, p.emitter.clone(), handle));
+                atmo.weather.push((p.id, p.emitter.clone(), handle));
                 handle
             }
         };
@@ -101,7 +112,7 @@ pub(super) fn extract(
             p.origin(cam.position, cam.target - cam.position)
         };
         scene.effects.particles.push(ParticleSystem::new(
-            WEATHER_ID - u64::from(p.kind.index()),
+            WEATHER_ID - u64::from(p.id),
             handle,
             Mat4::from_translation(at),
             1,

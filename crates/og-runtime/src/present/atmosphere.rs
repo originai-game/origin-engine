@@ -120,15 +120,11 @@ impl AtmoLayouts {
     }
 }
 
-/// What this module keeps between frames: the weather's emitters by kind, the
+/// What this module keeps between frames: the weather's emitters by weather, the
 /// cloths' meshes, the loaded shaders and the shader materials.
 #[derive(Default)]
 pub(crate) struct AtmoState {
-    weather: Vec<(
-        og_render::WeatherKind,
-        og_render::ParticleEmitter,
-        og_render::EmitterHandle,
-    )>,
+    weather: Vec<(u32, og_render::ParticleEmitter, og_render::EmitterHandle)>,
     cloths: IdMap<u64, MeshHandle>,
     cloth_material: Option<MaterialHandle>,
     softs: IdMap<u64, MeshHandle>,

@@ -81,12 +81,12 @@ fn overrides(w: &record::Weather) -> WeatherFacts {
 /// tick wrote them, the game's weather as it is.
 pub(crate) fn drawn(w: &record::Weather) -> DrawnWeather {
     if w.drawn_intensity < 0.0 {
-        return DrawnWeather::now(kind(w.kind), w.intensity, &overrides(w));
+        return DrawnWeather::now(&kind(w.kind).form(), w.intensity, &overrides(w));
     }
     DrawnWeather {
-        kind: kind(w.drawn_kind),
+        kind: kind(w.drawn_kind).form(),
         intensity: w.drawn_intensity,
-        fading_kind: kind(w.fading_kind),
+        fading_kind: kind(w.fading_kind).form(),
         fading_intensity: w.fading_intensity,
         settling: w.settling,
         facts: WeatherFacts {
@@ -157,9 +157,9 @@ impl WeatherSlots {
 
     fn write(&self, bytes: &mut [u8], d: &DrawnWeather) {
         let f = |x: f32| [x.to_bits()];
-        put(bytes, self.drawn_kind, &[d.kind.index()]);
+        put(bytes, self.drawn_kind, &[d.kind.id]);
         put(bytes, self.drawn_intensity, &f(d.intensity));
-        put(bytes, self.fading_kind, &[d.fading_kind.index()]);
+        put(bytes, self.fading_kind, &[d.fading_kind.id]);
         put(bytes, self.fading_intensity, &f(d.fading_intensity));
         put(bytes, self.settling, &f(d.settling));
         put(bytes, self.cover, &f(d.facts.cover));
@@ -292,7 +292,13 @@ fn draw(ctx: &mut SystemContext<'_>, records: &Records, dt: f32) -> Result<Drawn
     let next = if w.drawn_intensity < 0.0 {
         was
     } else {
-        was.follow(kind(w.kind), w.intensity, &overrides(&w), w.change, dt)
+        was.follow(
+            &kind(w.kind).form(),
+            w.intensity,
+            &overrides(&w),
+            w.change,
+            dt,
+        )
     };
     if w.drawn_intensity >= 0.0 && next == was {
         return Ok(next);

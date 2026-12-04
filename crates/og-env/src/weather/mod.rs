@@ -1,6 +1,8 @@
-//! The weather as one rule of the tick: what each kind of weather is in
-//! physical facts ([`WeatherFacts`]: cloud cover, visibility, precipitation,
-//! wind, gusts, lightning), the weather drawn following the game's over
+//! The weather as one rule of the tick: what a weather is in numbers a game
+//! writes ([`WeatherForm`]; the weathers the engine names, [`WeatherKind`],
+//! are presets of it), its physical facts at an intensity ([`WeatherFacts`]:
+//! cloud cover, visibility, precipitation, wind, gusts, lightning), the
+//! weather drawn following the game's over
 //! og.Weather.change ([`DrawnWeather`]), what it leaves on the ground
 //! ([`step`]: wetness, puddles, lying snow, dust) and where its lightning
 //! lands and how late its thunder comes ([`disc`], [`thunder_delay`]). The

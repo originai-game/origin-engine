@@ -87,13 +87,28 @@ pub fn add_weather(
     wind: Vec3,
     radius: f32,
 ) -> og_render::WeatherLook {
-    let drawn = DrawnWeather::now(kind, intensity, &WeatherFacts::PRESET);
+    let body = og_render::WeatherBody::of(kind);
+    add_weather_of(scene, &kind.form(), &body, intensity, wind, radius)
+}
+
+/// [`add_weather`] for a weather a scene declares: its facts `form` and
+/// what it is made of, `body`.
+pub fn add_weather_of(
+    scene: &mut RenderScene,
+    form: &og_render::WeatherForm,
+    body: &og_render::WeatherBody,
+    intensity: f32,
+    wind: Vec3,
+    radius: f32,
+) -> og_render::WeatherLook {
+    let drawn = DrawnWeather::now(form, intensity, &WeatherFacts::PRESET);
     let along = Vec3::new(wind.x, 0.0, wind.z)
         .try_normalize()
         .unwrap_or(Vec3::X);
     let wind = wind + along * drawn.facts.wind;
     let eye = scene.frame.camera.position;
-    let look = og_render::weather(&drawn, wind, eye, radius, None);
+    let clear = og_render::WeatherBody::CLEAR;
+    let look = og_render::weather(&drawn, [body, &clear], wind, eye, radius, None);
     look.light_scene(scene);
     if let Some(fog) = look.fog {
         scene.atmosphere.fog = Some(match scene.atmosphere.fog {
