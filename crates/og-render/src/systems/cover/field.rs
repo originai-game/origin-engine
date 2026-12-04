@@ -28,9 +28,10 @@
 //! readers' sampled-texture slots (16 a stage on the compatibility floor)
 //! are spent.
 //!
-//! **Readers** bind it in their own group ([`CoverField::reader_entries`],
-//! [`reader_layout_entries`], [`reader_wgsl`]); without compute, or with
-//! nothing growing, the field holds no level and `cover_at` answers 0.
+//! **Readers** bind it in their own group through the fields' contract
+//! ([`crate::fields::cover_field`]: [`CoverField::reader`]); without
+//! compute, or with nothing growing, the field holds no level and
+//! `cover_at` answers 0.
 //!
 //! **The far canopy** (`cover_canopy_far`): past the distance a tree
 //! cover's copies end ([`FieldCover::handoff`], the copies' own reach),
@@ -46,6 +47,7 @@ use super::field_inputs::{
 };
 use super::field_mesh::MeshLooks;
 use super::ground::ground_of;
+use crate::fields::cover_field::{CoverRead, FADE, FORMAT, TALLEST};
 use crate::ground::{GroundDraw, GroundGpu};
 use glam::{Mat4, Vec3};
 use std::hash::{Hash, Hasher};
@@ -54,9 +56,6 @@ use std::hash::{Hash, Hasher};
 pub(crate) const MAX_LEVELS: usize = 4;
 /// Rows of each level rewritten every frame.
 const BAND_ROWS: u32 = 32;
-/// The tallest canopy the field holds (m): its height byte's whole
-/// (`COVER_TALLEST` in the writer's and readers' WGSL).
-const TALLEST: f32 = 64.0;
 /// Where the far canopy starts with no tree to hand over from (m).
 const NEVER: f32 = 1e30;
 /// The update's uniform slot (the dynamic offset's alignment).
@@ -201,57 +200,6 @@ fn texture(device: &wgpu::Device, size: FieldSize) -> wgpu::TextureView {
     })
 }
 
-/// The texels' format.
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Uint;
-
-/// The reader's bindings `first` (the view) and `first + 1` (the
-/// texels), visible to `stages`.
-pub(crate) fn reader_layout_entries(
-    first: u32,
-    stages: wgpu::ShaderStages,
-) -> [wgpu::BindGroupLayoutEntry; 2] {
-    [
-        wgpu::BindGroupLayoutEntry {
-            binding: first,
-            visibility: stages,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        },
-        wgpu::BindGroupLayoutEntry {
-            binding: first + 1,
-            visibility: stages,
-            ty: wgpu::BindingType::StorageTexture {
-                access: wgpu::StorageTextureAccess::ReadOnly,
-                format: FORMAT,
-                view_dimension: wgpu::TextureViewDimension::D2Array,
-            },
-            count: None,
-        },
-    ]
-}
-
-/// The reader's declarations at `group`, bindings `first` on, and
-/// cover_field.wgsl.
-pub(crate) fn reader_wgsl(group: u32, first: u32) -> String {
-    format!(
-        "const COVER_TALLEST: f32 = {TALLEST:?};\n\
-         const COVER_REACH_NEAR: f32 = {:?};\n\
-         const COVER_REACH_OCTAVES: f32 = {:?};\n\
-         const COVER_FADE: f32 = {:?};\n\
-         @group({group}) @binding({first}) var<uniform> cover_view: CoverFieldView;\n\
-         @group({group}) @binding({}) var cover_field: texture_storage_2d_array<rgba32uint, read>;\n{}",
-        super::field_inputs::REACH_NEAR,
-        super::field_inputs::REACH_OCTAVES,
-        super::place::FADE,
-        first + 1,
-        wgsl!("cover_field.wgsl"),
-    )
-}
-
 /// The update's module (cover_field_update.wgsl and what it reads).
 pub(crate) fn update_source() -> String {
     [
@@ -299,23 +247,17 @@ impl CoverField {
     }
 
     /// Bumped whenever the textures are made again: a reader's group
-    /// made with [`Self::reader_entries`] is stale past it.
+    /// made from [`Self::reader`] is stale past it.
     pub(crate) fn revision(&self) -> u64 {
         self.revision
     }
 
-    /// The reader's group entries `first` and `first + 1`.
-    pub(crate) fn reader_entries(&self, first: u32) -> [wgpu::BindGroupEntry<'_>; 2] {
-        [
-            wgpu::BindGroupEntry {
-                binding: first,
-                resource: self.view.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: first + 1,
-                resource: wgpu::BindingResource::TextureView(&self.texels),
-            },
-        ]
+    /// It as a reader binds it.
+    pub(crate) fn reader(&self) -> CoverRead<'_> {
+        CoverRead {
+            view: &self.view,
+            texels: &self.texels,
+        }
     }
 
     /// Sizes the field for `scene` (before its readers bind it: a new size
@@ -382,7 +324,7 @@ impl CoverField {
             };
             let covers: Vec<FieldCover> = covers_of(scene, d.terrain(), focal, &mut self.looks);
             for c in covers.iter().filter(|c| c.reach == Reach::Canopy) {
-                view.info[3] = view.info[3].min(c.handoff * (1.0 - super::place::FADE));
+                view.info[3] = view.info[3].min(c.handoff * (1.0 - FADE));
             }
             let mut cg = ground_of(&layout, &t.layers);
             // What keeps every cover out (cover/clear.rs): the terrain's

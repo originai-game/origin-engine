@@ -42,7 +42,7 @@ impl Renderer {
                     sampler: &self.trilinear_sampler,
                     records: &self.lights.decal_buffers,
                     trample: &self.world.trample.view,
-                    cover: &self.world.cover_field,
+                    cover: self.world.cover_field.reader(),
                 },
             );
             // This frame's planar reflection, for the material shaders that

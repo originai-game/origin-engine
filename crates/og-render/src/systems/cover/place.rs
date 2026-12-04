@@ -519,8 +519,7 @@ pub(crate) fn reach(
     budget.reach(radius * s.scale[0].max(s.scale[1]), focal, s.density)
 }
 
-/// The share of its reach past which a cover's copies dither out.
-pub(crate) const FADE: f32 = 0.15;
+pub(crate) use crate::fields::cover_field::FADE;
 
 /// The cover frame's distance of `metres` (units).
 pub(crate) fn units(metres: f32) -> u32 {

@@ -160,7 +160,7 @@ pub(crate) fn terrain_lit_source(vertex_storage: bool) -> String {
             wgsl!("terrain_weather.wgsl"),
             wgsl!("terrain_look.wgsl"),
             wgsl!("terrain_far.wgsl"),
-            &crate::systems::cover::field::reader_wgsl(3, crate::terrain::fx::COVER_BINDING),
+            &crate::fields::cover_field::reader_wgsl(3, crate::terrain::fx::COVER_BINDING),
             wgsl!("terrain_cover.wgsl"),
             canopy_lift_wgsl(vertex_storage),
             wgsl!("terrain_debug.wgsl"),

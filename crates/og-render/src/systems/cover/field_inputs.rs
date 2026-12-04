@@ -4,6 +4,7 @@
 //! the field stands in for its copies).
 
 use super::field_mesh::{MeshLooks, material_color};
+use crate::fields::cover_field::{REACH_NEAR, REACH_OCTAVES};
 use glam::Vec3;
 use og_cover::fixed::{NONE, ONE, UNITS};
 use og_cover::rules::{Cluster, Presence, Rule};
@@ -259,10 +260,6 @@ fn cover_of(
 pub(crate) fn reach_code(metres: f32) -> f32 {
     ((metres.max(REACH_NEAR) / REACH_NEAR).log2() / REACH_OCTAVES).min(1.0)
 }
-
-/// The nearest reach a texel tells (m) and the octaves past it.
-pub(crate) const REACH_NEAR: f32 = 16.0;
-pub(crate) const REACH_OCTAVES: f32 = 12.0;
 
 impl FieldCover {
     /// It as the update reads it, its rule `k`-th in the job and its

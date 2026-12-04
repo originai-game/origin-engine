@@ -2,7 +2,7 @@
 //! effects uniform, the screen AO, the decals' atlas, sampler, records and
 //! clusters), then the trample map its lying snow and sand keep tracks by,
 //! read-only storage (the stage's sixteen texture slots are taken), and
-//! the map's grid; then the cover field (cover/field.rs, read-only
+//! the map's grid; then the cover field (fields/cover_field.rs, read-only
 //! storage likewise) at [`COVER_BINDING`], shown to the vertex stage too
 //! where it reads storage (the far canopy's lift, terrain_cover.wgsl).
 use crate::frame::fx::FxUniform;
@@ -32,7 +32,7 @@ pub(crate) struct TerrainFxBinds<'a> {
     pub sampler: &'a wgpu::Sampler,
     pub records: &'a crate::decals::DecalBuffers,
     pub trample: &'a wgpu::TextureView,
-    pub cover: &'a crate::systems::cover::field::CoverField,
+    pub cover: crate::fields::cover_field::CoverRead<'a>,
 }
 
 impl TerrainFx {
@@ -56,7 +56,7 @@ impl TerrainFx {
         } else {
             wgpu::ShaderStages::FRAGMENT
         };
-        entries.extend(crate::systems::cover::field::reader_layout_entries(
+        entries.extend(crate::fields::cover_field::reader_layout_entries(
             COVER_BINDING,
             cover_stages,
         ));
@@ -128,7 +128,7 @@ impl TerrainFx {
                 binding: 8,
                 resource: self.trample.as_entire_binding(),
             });
-            entries.extend(b.cover.reader_entries(COVER_BINDING));
+            entries.extend(b.cover.entries(COVER_BINDING));
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(label),
                 layout: &self.layout,
