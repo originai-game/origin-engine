@@ -39,9 +39,10 @@ pub const SEEDS: [&str; 9] = [
 ];
 
 /// The interaction events a pack gives sounds for.
-pub const SOUND_EVENTS: [&str; 20] = [
+pub const SOUND_EVENTS: [&str; 21] = [
     "press",
     "hover",
+    "focus",
     "select",
     "confirm",
     "cancel",
@@ -66,6 +67,7 @@ pub const SOUND_EVENTS: [&str; 20] = [
 /// it: the nearest one a pack without its own clips already has.
 pub fn sound_fallback(event: &str) -> Option<&'static str> {
     Some(match event {
+        "focus" => "hover",
         "confirm" | "back" | "countdown" => "press",
         "toggle" | "tab" => "select",
         "purchase" => "confirm",

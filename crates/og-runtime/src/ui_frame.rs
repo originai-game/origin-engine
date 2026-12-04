@@ -9,10 +9,12 @@ pub fn ui_frame(engine: u32) -> Result<NativeUiFrame, String> {
     }
     let (vp, sounds) = crate::ui_surface(engine).ok_or("this engine has no UI")?;
     let theme = crate::og_ui_theme(engine);
-    let sounds = ["hover", "press", "open", "close", "success", "error"]
-        .iter()
-        .map(|e| (e.to_string(), sounds.iter().any(|s| s == e)))
-        .collect();
+    let sounds = [
+        "hover", "focus", "press", "open", "close", "success", "error",
+    ]
+    .iter()
+    .map(|e| (e.to_string(), sounds.iter().any(|s| s == e)))
+    .collect();
     let (elements, focus_order, warnings) = crate::ui_next_dump(engine);
     let paint = crate::ui_next_check_paint(engine);
     let c = vp.covered;

@@ -340,8 +340,10 @@ pub struct UiSeeds {
 /// Sounds the UI plays through og-audio (the ui bus) on its events; null is silent.
 #[og::desc]
 pub struct UiSounds {
-    /// The pointer reaches a control, or keyboard or gamepad focus moves to one.
+    /// The pointer comes over a control.
     pub hover: Option<Sound>,
+    /// Keyboard or gamepad focus moves to a control; null plays `hover`'s.
+    pub focus: Option<Sound>,
     /// A control is pressed: by the pointer, Enter, Space or the gamepad's A.
     pub press: Option<Sound>,
     /// A dialog opens.

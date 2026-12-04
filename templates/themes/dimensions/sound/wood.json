@@ -24,6 +24,16 @@
         1.26
       ]
     },
+    "focus": {
+      "clips": [
+        "@styles/shared/sfx/wood/tap.ogg"
+      ],
+      "volume": 0.26,
+      "pitch": [
+        1.08,
+        1.14
+      ]
+    },
     "select": {
       "clips": [
         "@styles/shared/sfx/wood/tab.ogg"

@@ -116,6 +116,17 @@ impl Tree {
         }
     }
 
+    /// The keys or a pad move the focus to `e`: it takes it and, where it
+    /// moved, sounds `focus`, as the control the pointer comes over sounds
+    /// `hover`.
+    fn move_focus(&mut self, e: u32) {
+        let old = self.input.focus;
+        self.focus(e);
+        if e != NONE && e != old {
+            self.sound(e, "focus");
+        }
+    }
+
     /// Restores focus state bits for checkpoint restore without firing JS
     /// `focus` or `blur` events or mutating focus-memory groups.
     pub(in crate::tree) fn set_focus_silent(&mut self, e: u32, visible: bool) {
@@ -178,7 +189,7 @@ impl Tree {
         let next = nsh::tab_stop(current, stops.len(), back, true);
         let e = next.map_or(NONE, |i| stops[i]);
         self.input.modality = Modality::Keyboard;
-        self.focus(e);
+        self.move_focus(e);
     }
 
     /// Keeps one stop of each roving group (`focusRoving`) among the Tab
@@ -289,7 +300,7 @@ impl Tree {
         self.input.modality = Modality::Keyboard;
         let f = self.input.focus;
         if f == NONE || !self.input.stops.contains(&f) {
-            self.focus(first);
+            self.move_focus(first);
             return true;
         }
         if matches!(
@@ -310,7 +321,7 @@ impl Tree {
         }
         let to = self.step(f, dir);
         match to {
-            Some(e) => self.focus(e),
+            Some(e) => self.move_focus(e),
             None => self.set_state(f, FOCUS_VISIBLE, true),
         }
         true

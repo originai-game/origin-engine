@@ -366,11 +366,15 @@ export function checkFrame(frame: UiFrameSnapshot, cell: UiCell, opts: CheckOpti
   }
 
   // Feedback: sounds in a styled game; states on custom interactive containers.
-  if (f.style !== "") for (const ev of ["hover", "press"]) if (!f.sounds[ev]) add("feedback", {
+  // A focus move sounds `focus`, else `hover`: one of them is enough for it.
+  const heard = (ev: string) => f.sounds[ev] === true || (ev === "focus" && f.sounds.hover === true);
+  if (f.style !== "") for (const ev of ["hover", "focus", "press"]) if (!heard(ev)) add("feedback", {
     paths: ["(style)"],
-    measured: `the style ${f.style} has no ${ev} sound`,
+    measured: ev === "focus"
+      ? `the style ${f.style} has no focus sound: the keys and a pad move through its menus in silence`
+      : `the style ${f.style} has no ${ev} sound`,
     prop: `the style's \`sounds ${ev}\` (or og.ui.configure({ sounds: { ${ev} } }))`,
-    fix: "give the style its hover and press sounds",
+    fix: "give the style its hover, focus and press sounds",
   });
   const stated = new Set(f.motion.filter((m) => m.states.length > 0).map((m) => m.path));
   for (const [i, e] of f.elements.entries()) {

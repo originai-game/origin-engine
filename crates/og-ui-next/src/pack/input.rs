@@ -315,6 +315,7 @@ pub struct Sound<R = String> {
 pub struct Events<T> {
     pub press: Option<T>,
     pub hover: Option<T>,
+    pub focus: Option<T>,
     pub select: Option<T>,
     pub confirm: Option<T>,
     pub cancel: Option<T>,
@@ -566,6 +567,7 @@ impl<T> Events<T> {
         [
             ("press", self.press),
             ("hover", self.hover),
+            ("focus", self.focus),
             ("select", self.select),
             ("confirm", self.confirm),
             ("cancel", self.cancel),

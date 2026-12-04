@@ -7,6 +7,9 @@
     "hover": {
       "volume": 0
     },
+    "focus": {
+      "volume": 0
+    },
     "select": {
       "volume": 0
     },

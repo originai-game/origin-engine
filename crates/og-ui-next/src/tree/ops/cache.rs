@@ -24,6 +24,18 @@ pub(in crate::tree) const INTERACTION: [u16; 13] = [
     INVALID,
 ];
 
+/// The states an element's classes read. The control the keys or a pad
+/// hold is lit as the pointer lights one: `hover:` (and its group's
+/// `group-hover:`) reads on it, so a pad's selection lifts and glows as a
+/// mouse's does. A disabled control is not lit.
+pub(in crate::tree) fn lit(states: u16) -> u16 {
+    if states & FOCUS_VISIBLE != 0 && states & DISABLED == 0 {
+        states | HOVERED
+    } else {
+        states
+    }
+}
+
 /// The states a group's descendants read (`group-hover:`,
 /// `group-checked:`): all of [`INTERACTION`].
 pub(in crate::tree) const GROUP_STATES: u16 = {
@@ -564,7 +576,7 @@ impl Tree {
 
     pub(in crate::tree) fn restyle(&mut self, e: u32) {
         let class = self.els[e as usize].class;
-        let states = self.input.per(e).map_or(0, |p| p.states);
+        let states = lit(self.input.per(e).map_or(0, |p| p.states));
         let data = self.els[e as usize].data;
         let mut record = self.classes.record(class, states, data).clone();
         // The focus ring every control shows while the keyboard or a pad
@@ -931,7 +943,7 @@ impl Tree {
             buf.push(' ');
         }
         for (g, p) in &ctx.groups {
-            let st = self.input.per(*p).map_or(0, |pp| pp.states) & GROUP_STATES;
+            let st = lit(self.input.per(*p).map_or(0, |pp| pp.states)) & GROUP_STATES;
             if st != 0 {
                 use std::fmt::Write;
                 let _ = write!(buf, "{g}/@{st} ");

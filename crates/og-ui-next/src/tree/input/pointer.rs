@@ -434,6 +434,14 @@ impl Tree {
                     self.click(h.e, x, y, h.second);
                     self.input.first = (!h.moved && !h.second).then_some((h.e, self.time, h.at));
                 } else {
+                    // A press a disabled control refuses sounds `error`.
+                    if !el.dead
+                        && el.clickable
+                        && self.disabled(h.e)
+                        && self.inside_as(h.e, x, y, h.xf)
+                    {
+                        self.sound(h.e, "error");
+                    }
                     self.input.first = None;
                 }
             }

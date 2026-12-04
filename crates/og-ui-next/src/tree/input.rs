@@ -742,7 +742,9 @@ impl Tree {
     /// back along [`crate::pack::sound_fallback`] (`purchase` to
     /// `confirm`, then `press`). Also emits its haptic pattern (explicit
     /// `haptic` prop, else pack `haptics` by scope, else
-    /// [`og_ui_model::event_haptic`], skipping `hover` and `tick` defaults).
+    /// [`og_ui_model::event_haptic`], skipping `hover`, `focus` and `tick`
+    /// defaults: coming over a control or moving the focus to one is felt
+    /// only where the pack says so).
     pub(super) fn sound(&mut self, e: u32, event: &str) {
         let per = self.input.per.get(e as usize);
         let slot = per.map_or("", |p| &*p.slot);
@@ -759,7 +761,7 @@ impl Tree {
                 self.input.plays.push(play);
             }
         }
-        let override_haptic = if event != "hover" {
+        let override_haptic = if !matches!(event, "hover" | "focus") {
             per.map(|p| &*p.haptic)
                 .filter(|h| !h.is_empty())
                 .and_then(crate::pack::parse_haptic)
@@ -784,7 +786,7 @@ impl Tree {
                 })
             };
             from_pack.unwrap_or_else(|| {
-                if matches!(event, "hover" | "tick") {
+                if matches!(event, "hover" | "focus" | "tick") {
                     og_ui_model::Haptic::NONE
                 } else {
                     std::iter::successors(Some(event), |ev| crate::pack::sound_fallback(ev))

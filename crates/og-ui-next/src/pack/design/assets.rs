@@ -383,6 +383,11 @@ pub(super) fn sounds() -> Value {
         out.insert(event.into(), sound(clip, volume, pitch));
     }
     out.insert("hover".into(), hover.clone());
+    // The keys or a pad moving the focus: the same tap, meant and so louder.
+    out.insert(
+        "focus".into(),
+        sound("tap", json!(0.26), Some([1.08, 1.14])),
+    );
     out.insert("Button.plate".into(), json!({ "hover": hover }));
     out.insert(
         "Button.plate.primary".into(),

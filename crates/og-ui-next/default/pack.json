@@ -393,6 +393,16 @@
       ],
       "volume": 0.5
     },
+    "focus": {
+      "clips": [
+        "@styles/shared/sfx/default/tap.ogg"
+      ],
+      "pitch": [
+        1.0800000429153442,
+        1.1399999856948853
+      ],
+      "volume": 0.26
+    },
     "hover": {
       "clips": [
         "@styles/shared/sfx/default/tap.ogg"

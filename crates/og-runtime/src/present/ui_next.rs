@@ -395,7 +395,7 @@ impl Next {
         })
         .find_map(|ev| h_table?.get(ev).copied())
         .unwrap_or_else(|| {
-            if matches!(event, "hover" | "tick") {
+            if matches!(event, "hover" | "focus" | "tick") {
                 og_ui_model::Haptic::NONE
             } else {
                 std::iter::successors(Some(event), |ev| og_ui_next::pack::sound_fallback(ev))

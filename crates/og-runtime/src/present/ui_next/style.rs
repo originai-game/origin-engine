@@ -183,8 +183,16 @@ pub(crate) fn pack_images(engine: u32) {
     }
     // og.ui.configure's sounds win over the pack's own for their events.
     let configured = given.clone().unwrap_or_default();
+    // A configured hover without a focus sounds the focus moves too.
+    if configured.hover.is_some_and(|h| h != 0)
+        && !configured.focus.is_some_and(|h| h != 0)
+        && let Some(wide) = sounds.get_mut("")
+    {
+        wide.remove("focus");
+    }
     for (event, handle) in [
         ("hover", configured.hover),
+        ("focus", configured.focus),
         ("press", configured.press),
         ("open", configured.open),
         ("close", configured.close),

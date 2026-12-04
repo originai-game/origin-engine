@@ -163,6 +163,12 @@ active pack. State uses props, `data-*`, `classList` and variants such as
 utilities, unsupported inline style properties and data variants that cannot
 match (OG91xx).
 
+The control the keys or a pad focus reads as hovered: `hover:` rules and a
+group's hover apply to it, so a menu lights the same under a pointer and a
+pad. A pack sounds its controls by event: `hover` as the pointer comes over
+one, `focus` as the keys or a pad move to one (a pack without `focus` plays
+its `hover`), `press`, and `error` for a press a disabled control refuses.
+
 Built-in components use named theme steps and roles for colour, type,
 spacing, shape, shadow, motion, sound and haptics, never raw lengths.
 `packClass(component, slot, variant?)` adds pack art and feedback after
