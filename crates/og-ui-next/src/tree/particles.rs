@@ -42,9 +42,11 @@ use og_render_data::{
     trail_newest,
 };
 
-/// A halo's size over its particle's, and its alpha at one stop past white.
-const HALO_SIZE: f32 = 2.6;
-const HALO_ALPHA: f32 = 0.3;
+/// A halo's core and its blur over its particle's width, and its alpha at
+/// one stop past white.
+const HALO_CORE: f32 = 0.5;
+const HALO_BLUR: f32 = 0.45;
+const HALO_ALPHA: f32 = 0.45;
 
 /// A `<Particles>` node's props and its running system.
 #[derive(Debug)]
@@ -428,15 +430,18 @@ impl Layer {
                 None => {}
             }
             if over > 0.0 && (texture.is_some() || e.round) {
-                let (gw, gh) = (w * HALO_SIZE, h * HALO_SIZE);
+                // A soft round glow about the particle, never a copy of its
+                // drawing: a core of the particle's width blurred past it.
+                let core = w.min(h) * HALO_CORE;
                 p.quads.push(PaintQuad {
-                    rect: [x - gw * 0.5, y - gh * 0.5, gw, gh],
+                    rect: [x - core * 0.5, y - core * 0.5, core, core],
                     color: [color[0], color[1], color[2], color[3] * over * HALO_ALPHA],
-                    radius: if texture.is_some() {
-                        [0.0; 4]
-                    } else {
-                        [gw.min(gh) / 2.0; 4]
-                    },
+                    radius: [core / 2.0; 4],
+                    p: [0.0, 0.0, w.min(h) * HALO_BLUR, 0.0],
+                    kind: PaintKind::Shadow as u32,
+                    a: 0,
+                    b: 0,
+                    uv: [0.0; 4],
                     blend: PaintBlend::Add as u32,
                     ..quad
                 });
