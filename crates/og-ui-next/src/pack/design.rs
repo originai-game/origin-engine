@@ -377,6 +377,8 @@ pub fn default_pack_json() -> String {
             "motes", "rays", "rise", "shards", "shock-ring", "twinkle", "wash",
         ].map(|name| {
             (format!("flourish-{name}"), json!(format!("@styles/shared/fx/flourish/{name}.particles.ts")))
+        })).chain(["flash", "motes", "ring", "shards", "sparks", "streaks"].map(|name| {
+            (format!("hit-{name}"), json!(format!("@styles/shared/fx/hit/{name}.particles.ts")))
         })).collect::<Map<_, _>>()),
         "icons": icons(),
         "iconSet": "@styles/shared/icons/game.ts",

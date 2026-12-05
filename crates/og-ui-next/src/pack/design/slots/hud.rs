@@ -468,28 +468,20 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Damage.number",
-        "a damage number over the scene: one text node, heavy condensed figures in a thick dark outline and drop shadow so they read on a bright sky, popping in past full size, then rising and fading (animate-float)",
-        "@Type.figure @Type.stage text-6xl text-stroke-4 animate-float",
+        "a damage number over the scene: one text node, heavy condensed figures in a thick dark outline and drop shadow so they read on a bright sky; data-heavy: is a hit the game calls heavy, larger",
+        "@Type.figure @Type.stage text-6xl text-stroke-4 data-heavy:text-8xl",
     ),
     (
         "Damage.number.crit",
-        "a critical hit's number: much larger, gold, tilted like a stamp and held a little longer",
-        "text-display-2xl text-stage-gold -rotate-6 animate-[float_1200ms]",
+        "a critical hit's number: much larger and tilted like a stamp",
+        "text-display-2xl text-stroke-5 -rotate-6 data-heavy:text-display-2xl",
     ),
-    (
-        "Damage.number.heal",
-        "a heal's number, rising in green",
-        "text-5xl text-stage-success",
-    ),
-    (
-        "Damage.number.shield",
-        "damage the shield took",
-        "text-5xl text-stage-info",
-    ),
+    ("Damage.number.heal", "a heal's number", "text-5xl"),
+    ("Damage.number.shield", "damage the shield took", "text-5xl"),
     (
         "Damage.number.weak",
-        "a hit on a weakness: large, in warning amber",
-        "text-7xl text-stage-warn",
+        "a hit on a weakness: large",
+        "text-7xl",
     ),
     (
         "Damage.number.miss",
@@ -497,14 +489,120 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-4xl text-stage-muted",
     ),
     (
+        "Damage.fill",
+        "a number's fill when the game gives it no colour: lit from above, bright at the top of the figures and its kind's colour at their feet",
+        "bg-clip-text bg-linear-to-b from-white from-35% to-stage-muted",
+    ),
+    (
+        "Damage.fill.crit",
+        "a critical hit's fill: white-hot gold down to amber",
+        "from-gold-hi from-25% via-stage-gold to-stage-warn",
+    ),
+    (
+        "Damage.fill.heal",
+        "a heal's fill, green",
+        "from-success-hi from-25% to-stage-success",
+    ),
+    (
+        "Damage.fill.shield",
+        "shield damage's fill, blue",
+        "from-info-hi from-25% to-stage-info",
+    ),
+    (
+        "Damage.fill.weak",
+        "a weakness hit's fill: amber down to red",
+        "from-warn-hi from-25% to-stage-danger",
+    ),
+    (
+        "Damage.fill.miss",
+        "a miss's fill: none, its quiet ink alone",
+        "bg-none",
+    ),
+    (
+        "Damage.throw",
+        "how a number leaves the point hit: it bursts in past its size, is thrown up and falls away fading; the variants are the ways one of several at a point is thrown, so they spread",
+        "",
+    ),
+    ("Damage.throw.up", "thrown straight up", "animate-toss"),
+    (
+        "Damage.throw.left",
+        "thrown up and left",
+        "animate-toss-left",
+    ),
+    (
+        "Damage.throw.right",
+        "thrown up and right",
+        "animate-toss-right",
+    ),
+    (
+        "Damage.throw.crit",
+        "a critical hit's throw: straight up and held longer",
+        "animate-[toss_1400ms]",
+    ),
+    (
+        "Damage.throw.miss",
+        "a miss's leave: it only rises and fades",
+        "animate-float",
+    ),
+    (
         "Damage.burst",
-        "what a number of a kind is thrown off with, at the point hit: a kind's variant names its emitter and ink; none without one",
+        "the particles a number of a kind is thrown off with, at the point hit: a kind's variant names its emitter and ink; none without one",
         "size-0",
     ),
     (
+        "Damage.burst.normal",
+        "a hit's burst: short white streaks",
+        "text-stage-fg emitter-hit-streaks",
+    ),
+    (
         "Damage.burst.crit",
-        "a critical hit's burst of sparks",
-        "text-stage-gold emitter-sparks",
+        "a critical hit's burst: gold sparks that arc and fall",
+        "text-stage-gold emitter-hit-sparks",
+    ),
+    (
+        "Damage.burst.heal",
+        "a heal's burst: green motes rising",
+        "text-stage-success emitter-hit-motes",
+    ),
+    (
+        "Damage.burst.shield",
+        "shield damage's burst: blue shards",
+        "text-stage-info emitter-hit-shards",
+    ),
+    (
+        "Damage.burst.weak",
+        "a weakness hit's burst: amber streaks",
+        "text-stage-warn emitter-hit-streaks",
+    ),
+    (
+        "Damage.ring",
+        "the shock ring a kind's hit throws out, under its number; none without a kind's variant",
+        "size-0",
+    ),
+    (
+        "Damage.ring.crit",
+        "a critical hit's shock ring, gold",
+        "text-stage-gold emitter-hit-ring",
+    ),
+    (
+        "Damage.ring.shield",
+        "shield damage's ring, blue",
+        "text-stage-info emitter-hit-ring",
+    ),
+    (
+        "Damage.flash",
+        "the flash at the instant of a kind's hit, under its number; none without a kind's variant",
+        "size-0",
+    ),
+    (
+        "Damage.flash.crit",
+        "a critical hit's flash, white-gold",
+        "text-gold-hi emitter-hit-flash",
+    ),
+    (
+        "Damage.flash.weak",
+        "a weakness hit's flash, amber",
+        "text-warn-hi emitter-hit-flash",
     ),
     (
         "Collect.token",

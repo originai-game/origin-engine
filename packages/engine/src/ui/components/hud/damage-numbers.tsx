@@ -13,7 +13,7 @@ export interface DamageHit {
   amount: number;
   /** The number's ink as #rrggbb (empty: its kind's). */
   color?: string;
-  /** normal (empty), crit (much larger, gold, tilted, with a burst), heal (green, +), shield, weak (amber) or miss: the pack's look for each (Damage.number.*, Damage.burst.*); any other value is normal. */
+  /** normal (empty), crit (much larger, gold, tilted, with a flash, a ring and sparks), heal (green, +), shield, weak (amber) or miss: the pack's look for each (Damage.number.*, Damage.fill.*, Damage.burst.*); any other value is normal. */
   kind?: string;
 }
 
@@ -27,8 +27,10 @@ export interface DamageNumbersProps {
   class?: string;
   /** The hits to show, as the game has them now: this tick's, or a list it keeps. Each id is shown once, from when it first appears; a hit the game drops keeps rising until its life ends. */
   hits?: ReadonlyArray<DamageHit>;
-  /** Seconds each number stays: at least the pack's rise and fade (Damage.number's animation), which hides it when it ends. Default 1.25. */
+  /** Seconds each number stays: at least the pack's longest throw (Damage.throw.*), which hides it when it ends. Default 1.5. */
   life?: number;
+  /** A hit of at least this much is heavy: drawn larger, with a larger burst. Left out, none is. */
+  heavy?: number;
   /** The most numbers shown at once; past it the oldest go. Default 64. */
   max?: number;
 }
@@ -53,6 +55,14 @@ export function readWorldPoint(at: string | { readonly x: number; readonly y: nu
   ];
 }
 
+/** Which way a hit's number is thrown (Damage.throw.*): a crit's and a miss's own, the others spread by their ids. */
+function thrown(hit: DamageHit): string {
+  if (hit.kind === "crit" || hit.kind === "miss") return hit.kind;
+  let h = 0;
+  for (let i = 0; i < hit.id.length; i++) h = (h * 31 + hit.id.charCodeAt(i)) >>> 0;
+  return ["up", "left", "right"][h % 3]!;
+}
+
 function formatHit(hit: DamageHit): string {
   if (hit.kind === "miss") return t("hud.damage.miss");
   const num = formatNumber(hit.amount);
@@ -63,17 +73,20 @@ function formatHit(hit: DamageHit): string {
 
 /**
  * Shows the player the damage, heals, crits and misses each hit dealt, as
- * numbers rising from where the unit stood or the world point hit, from the
+ * numbers thrown from where the unit stood or the world point hit, from the
  * hits the game passes. The game only names each hit once: the component
- * keeps a number for `life` seconds of the world's clock and drops it, so no
- * system ages a list. Each is one text node anchored in the world and pinned
- * where the hit landed (it does not follow the unit, and a killing blow's
- * number still shows), in heavy condensed figures inside a thick dark
- * outline that read on a bright sky; it pops in past full size, then rises
- * and fades (the pack's `Damage.number`). Crits are much larger, gold,
- * tilted, marked with a bang and thrown off with a burst of sparks
- * (`Damage.burst.crit`'s emitter); heals are green with a plus; weak hits
- * amber; misses small and quiet. Read only.
+ * keeps a number for `life` seconds and drops it, so no system ages a list.
+ * Each number is pinned where the hit landed (it does not follow the unit,
+ * and a killing blow's still shows): heavy condensed figures filled from
+ * bright at the top to their kind's colour, inside a thick dark outline.
+ * It bursts in past its size, is thrown up and to a side so several at one
+ * point spread, and falls away fading (the pack's `Damage.throw`). Under
+ * and over it the hit throws particles at the point: a flash, a shock ring
+ * and a burst, each the emitter its kind's slot names (`Damage.flash`,
+ * `Damage.ring`, `Damage.burst`): white streaks for a hit; a flash, a ring
+ * and falling gold sparks for a crit; rising green motes for a heal; blue
+ * shards for a shield; amber streaks for a weakness; nothing for a miss. A
+ * hit of at least `heavy` is larger. Read only.
  *
  * Also known as: floating damage, damage popups, floating text, combat text, hit numbers, damage text, scrolling combat text.
  */
@@ -91,7 +104,7 @@ export function DamageNumbers(props: DamageNumbersProps) {
       tick = c.tick;
       now += c.dt;
     }
-    const life = Math.max(0.05, props.life ?? 1.25);
+    const life = Math.max(0.05, props.life ?? 1.5);
     const max = Math.max(1, props.max ?? 64);
     const before = untrack(shown);
     let next = before.filter((s) => now - s.born < life);
@@ -107,28 +120,34 @@ export function DamageNumbers(props: DamageNumbersProps) {
     if (next.length !== before.length || next.some((s, i) => s !== before[i])) shown.set(next);
   });
   const anchor = (h: DamageHit) => (h.entity ? (h.entity as Entity) : readWorldPoint(h.at));
-  const kind = (h: DamageHit) => (KINDS.includes(h.kind ?? "") ? h.kind : undefined);
+  const look = (h: DamageHit) => (KINDS.includes(h.kind ?? "") ? h.kind! : "normal");
+  const heavy = (h: DamageHit) => props.heavy !== undefined && h.kind !== "miss" && Math.abs(h.amount) >= props.heavy;
+  // A layer of a hit's particles: the pack's slot names its emitter and ink.
+  const layer = (h: DamageHit, slot: "flash" | "ring" | "burst") => (
+    <Particles
+      anchor={anchor(h)}
+      anchorPin
+      unit={(look(h) === "crit" ? 1 : 0.6) * (heavy(h) ? 1.3 : 1)}
+      class={`pointer-events-none ${packClass("Damage", slot)} ${packClass("Damage", slot, look(h))}`}
+      style={{ color: h.color || undefined }}
+    />
+  );
   return (
     <For each={shown()} key={(s) => s.hit.id}>
       {(s) => (
         <>
+          {layer(s().hit, "flash")}
+          {layer(s().hit, "ring")}
           <Text
             anchor={anchor(s().hit)}
             anchorPin
-            declutter="stack"
-            class={`-translate-x-1/2 pointer-events-none whitespace-nowrap ${packClass("Damage", "number")} ${kind(s().hit) ? packClass("Damage", "number", kind(s().hit)) : ""} ${props.class ?? ""}`}
+            data-heavy={heavy(s().hit)}
+            class={`-translate-x-1/2 -translate-y-1/2 pointer-events-none whitespace-nowrap ${packClass("Damage", "number")} ${packClass("Damage", "number", look(s().hit))} ${s().hit.color ? "" : `${packClass("Damage", "fill")} ${packClass("Damage", "fill", look(s().hit))}`} ${packClass("Damage", "throw", thrown(s().hit))} ${props.class ?? ""}`}
             style={{ color: s().hit.color || undefined }}
           >
             {formatHit(s().hit)}
           </Text>
-          <Show when={kind(s().hit)}>
-            <Particles
-              anchor={anchor(s().hit)}
-              anchorPin
-              class={`pointer-events-none ${packClass("Damage", "burst")} ${packClass("Damage", "burst", kind(s().hit))}`}
-              style={{ color: s().hit.color || undefined }}
-            />
-          </Show>
+          {layer(s().hit, "burst")}
         </>
       )}
     </For>
@@ -145,5 +164,6 @@ export const fixtures: Record<string, Partial<DamageNumbersProps>> = {
     {"id":"6","at":"-1.8 2.6 0","amount":0,"kind":"miss"},
   ]},
   crit: {"hits":[{"id":"c","at":"0 2 0","amount":98765,"kind":"crit"}]},
+  heavy: {"heavy":1000,"hits":[{"id":"a","at":"-0.8 2 0","amount":2400},{"id":"b","at":"0.9 2.1 0","amount":180},{"id":"c","at":"0 1.2 0","amount":5200,"kind":"weak"}]},
   tinted: {"hits":[{"id":"p","at":"0 2 0","amount":77,"color":"#9be15d"},{"id":"f","at":"0.8 2.2 0","amount":212,"color":"#ff8a3d"}]},
 };
