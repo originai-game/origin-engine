@@ -88,3 +88,105 @@ fn equal_depth_meshlets_choose_the_same_triangle_across_frames() {
         previous = Some(image.pixels);
     }
 }
+
+#[test]
+#[ignore = "requires GPU"]
+fn foliage_motion_follows_shown_frames_across_restore() {
+    let mut scene = RenderScene::new();
+    let mut tree = MeshData::default();
+    for position in [[-0.5, 0.0, 0.0], [0.5, 0.0, 0.0], [0.0, 2.0, 0.0]] {
+        tree.vertices.push(Vertex {
+            position,
+            normal: [0.0, 0.0, 1.0],
+            ..Default::default()
+        });
+    }
+    tree.indices = vec![0, 1, 2];
+    let mesh = scene.add_mesh(tree);
+    assert!(scene.set_mesh_clusters(
+        mesh,
+        Some(MeshClusters {
+            indices: vec![0, 1, 2],
+            levels: vec![ClusterLevel {
+                count: 3,
+                clusters: 0..1,
+                ..Default::default()
+            }],
+            clusters: vec![Cluster {
+                triangles: 1,
+                radius: 2.0,
+                cone_cutoff: 1.0,
+                ..Default::default()
+            }],
+        })
+    ));
+    assert!(scene.set_mesh_foliage(
+        mesh,
+        Some(og_render::meshlet::MeshFoliage {
+            vertices: vec![
+                og_render::foliage::FoliageVertex {
+                    branch: [0.0, 0.0, 0.0, 1.0],
+                    leaf: [0.0; 4]
+                };
+                3
+            ],
+            top: 2.0,
+            ..Default::default()
+        })
+    ));
+    let material = scene.add_material(Material::default());
+    scene.add_instance(mesh, material, Mat4::IDENTITY);
+    scene.objects.instances[0].sway = 1.0;
+    scene.atmosphere.wind = Some(og_render::Wind {
+        strength: 0.5,
+        ..Default::default()
+    });
+    scene.frame.camera.position = Vec3::new(0.0, 1.0, 4.0);
+    scene.frame.camera.target = Vec3::Y;
+    scene.frame.camera.exposure = Exposure::Manual { ev: 0.0 };
+    scene.look.post.bloom = None;
+    let vectors = scene.add_post(og_render::PostShader {
+        name: "foliage motion".into(), params: vec![],
+        code: "fn post(f: PostInput, p: Params) -> vec4f { let v = textureLoad(gbuffer_tex, texel_of(f.uv), 0).zw; return vec4f(select(0.0, 1.0, length(v) > 0.00001), 0.0, 0.0, 1.0); }".into(),
+    });
+    scene.look.custom_post.push(vectors);
+    scene.frame.tick_rate = 30.0;
+    scene.frame.tick = 30;
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 128,
+        height: 128,
+        antialias: og_render::Antialias::Off,
+        ..Default::default()
+    })
+    .unwrap();
+    let draw = |r: &mut Renderer, s: &RenderScene| {
+        r.render(s, &RenderTarget::Offscreen).unwrap();
+        r.read_offscreen().unwrap().pixels
+    };
+    draw(&mut renderer, &scene);
+    scene.frame.tick += 1;
+    scene.frame.interpolation = Some(0.5);
+    let half = draw(&mut renderer, &scene);
+    let saved = renderer.save_state();
+    scene.frame.interpolation = Some(1.0);
+    let full = draw(&mut renderer, &scene);
+    let moving = |image: &[u8]| {
+        image
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[0] > 100 && p[1] < 32)
+            .count()
+    };
+    assert!(
+        moving(&half) > 0 && moving(&full) > 0,
+        "both half-ticks move"
+    );
+    assert_eq!(moving(&draw(&mut renderer, &scene)), 0, "frozen frame");
+    assert_eq!(renderer.restore_state(saved), og_render::Restored::Whole);
+    assert_eq!(
+        draw(&mut renderer, &scene),
+        full,
+        "replayed second half-tick"
+    );
+}
