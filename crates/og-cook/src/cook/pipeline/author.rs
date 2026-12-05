@@ -754,6 +754,37 @@ pub(crate) fn sources(
         source.flipbook = Some(sheet);
         source.conformed = Some(bytes);
     }
+    // The engine's own sheets (a built-in style's): the same declaration,
+    // over the built-in texture it names.
+    for at in 0..sources.len() {
+        let source = &sources[at];
+        if !source.rel.starts_with('@')
+            || !std::ptr::eq(source.kind, &flipbook::FLIPBOOK)
+            || source.flipbook.is_some()
+        {
+            continue;
+        }
+        let id = source.rel.clone();
+        let source_schemas::media::clips::Flipbook::Texture(input) = source
+            .input()
+            .map_err(|e| CookError(format!("{id}: {e}")))?
+        else {
+            return Err(CookError(format!(
+                "{id}: a built-in flipbook is a sheet over a texture"
+            )));
+        };
+        let texture = input.texture.id.clone();
+        let bytes = sources
+            .iter()
+            .find(|s| s.rel == texture)
+            .ok_or_else(|| CookError(format!("{id}: texture '{texture}' has no prepared image")))?
+            .bytes
+            .clone();
+        let sheet = flipbook::declaration(input, texture, &bytes)
+            .map_err(|e| CookError(format!("{id}: {e}")))?;
+        sources[at].flipbook = Some(sheet);
+        sources[at].conformed = Some(std::sync::Arc::new(bytes));
+    }
     // Terrains before districts: a district's streets join its terrain's
     // surface, and the district lies on the ground they leave.
     field::bind(sources, fields);
