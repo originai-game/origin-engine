@@ -333,6 +333,7 @@ pub(super) fn plan_cpu_system(
     let parent_bound = stepped.then(|| {
         swept_bound(
             e,
+            cx.subs,
             sys,
             cx.tick_rate,
             &state.cpu.clock,
@@ -386,7 +387,7 @@ pub(super) fn plan_cpu_system(
             child: None,
             slots,
             source: VertexSource::Cpu(packed),
-            bound: parent_bound.map(|b| drawn_bound(e, sys, cx.drawn, b)),
+            bound: parent_bound.map(|b| drawn_bound(e, sys, cx.drawn, b.bound)),
             kind: cx.kind,
             mesh: cx.mesh,
             effect: cx.effect,
@@ -414,6 +415,7 @@ pub(super) fn plan_cpu_system(
             ce,
             sys,
             parent_bound,
+            e.sub_emitters[k].inherit_velocity,
             parent_scale,
             cx.tick_rate,
             cx.force_fields_peak,

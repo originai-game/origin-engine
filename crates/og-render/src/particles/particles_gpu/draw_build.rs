@@ -155,23 +155,26 @@ pub(super) fn newest_sample(entry: &mut EmitterDrawGpu, interval: Option<f32>, t
     }
 }
 
-/// World-space AABB enclosing a sub-emitter child's particles spawned anywhere
-/// inside `parent_bound`.
+/// World-space AABB enclosing a sub-emitter child's particles born anywhere
+/// its parent's were over the child's lifetime (`parent`), each inheriting
+/// `inherit` of its parent's velocity.
 pub(super) fn child_bound(
     ce: &ParticleEmitter,
     sys: &ParticleSystem,
-    parent_bound: Option<(Vec3, Vec3)>,
+    parent: Option<Swept>,
+    inherit: f32,
     parent_scale: f32,
     tick_rate: f32,
     force_fields_peak: f32,
 ) -> Option<(Vec3, Vec3)> {
-    let (plo, phi) = parent_bound?;
-    let (clo, chi) = reach(
+    let parent = parent?;
+    let (plo, phi) = parent.births;
+    let (clo, chi, _) = reach(
         ce,
         Mat4::from_scale(Vec3::splat(parent_scale)),
         tick_rate,
         0.0,
-        0.0,
+        parent.speed * inherit.abs(),
     );
     let life = ce.max_lifetime() + 2.0 / tick_rate.max(1e-3);
     let c_pull = ce.force_fields.abs() * force_fields_peak;

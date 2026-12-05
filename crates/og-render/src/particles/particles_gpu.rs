@@ -746,14 +746,17 @@ fn collider_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     )
 }
 
-/// The box a system's particles can reach in their longest life.
+/// The box a system's particles can reach in their longest life, in the
+/// world: a local-space system's pulls act in its own units, which its
+/// transform scales as a world-space system's are scaled at the step.
+/// Also the fastest they move then (world m/s).
 fn reach(
     e: &ParticleEmitter,
     transform: Mat4,
     tick_rate: f32,
     shape_radius: f32,
     inherit_speed: f32,
-) -> (Vec3, Vec3) {
+) -> (Vec3, Vec3, f32) {
     let scale = transform
         .to_scale_rotation_translation()
         .0
@@ -789,7 +792,7 @@ fn reach(
             .iter()
             .map(|a| a.strength.abs() + a.swirl.abs())
             .sum::<f32>())
-        * crate::particles::force_scale(e, transform)
+        * scale
         * speed_mul;
     let side = e.size[0].abs().max(e.size[1].abs())
         * peak(&e.size_over_life).max(e.height_over_life.as_ref().map_or(0.0, peak));
@@ -801,21 +804,45 @@ fn reach(
     let extent = (pivot_pad * (side + stretch) * scale).max(0.5);
     let r = (shape + speed * life + 0.5 * pull * life * life + extent).min(500.0);
     let at = transform.w_axis.truncate();
-    (at - Vec3::splat(r), at + Vec3::splat(r))
+    (
+        at - Vec3::splat(r),
+        at + Vec3::splat(r),
+        speed + pull * life,
+    )
 }
 
-/// The box a system's particles stay inside after its tick.
+/// Where a system's particles are after its tick, and where its
+/// sub-emitters' living particles were born.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Swept {
+    /// The box its own particles stay inside.
+    pub bound: (Vec3, Vec3),
+    /// The box its particles were inside over the longest of its
+    /// sub-emitters' lifetimes too: where a child still alive was born
+    /// (one outlives the parent that fired it, wherever the emitter was).
+    pub births: (Vec3, Vec3),
+    /// The fastest its particles move (world m/s): the most a child
+    /// inherits.
+    pub speed: f32,
+}
+
+/// Where a system's particles (and its sub-emitters', `subs`) can be
+/// after its tick; `path`: the emitter's recent places, kept across ticks.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn swept_bound(
     e: &ParticleEmitter,
+    subs: &[Option<&ParticleEmitter>],
     sys: &crate::particles::ParticleSystem,
     tick_rate: f32,
     clock: &crate::particles::ParticleClock,
     path: &mut std::collections::VecDeque<(f64, Vec3)>,
     pull: f32,
     shape_radius: f32,
-) -> (Vec3, Vec3) {
+) -> Swept {
     let at = sys.transform.w_axis.truncate();
-    let life = f64::from(e.max_lifetime()) + 2.0 / f64::from(tick_rate.max(1e-3));
+    let pad = 2.0 / f64::from(tick_rate.max(1e-3));
+    let life = f64::from(e.max_lifetime()) + pad;
+    let family = f64::from(crate::particles::family_lifetime(e, subs)) + pad;
     let inherit_speed = if e.space == SimulationSpace::World && e.inherit_velocity.abs() > 0.0 {
         let now = clock.at(sys.tick + 1, 1.0 / f64::from(tick_rate.max(1e-3)));
         path.back().map_or(0.0, |&(pt, pp)| {
@@ -829,29 +856,43 @@ pub(crate) fn swept_bound(
     } else {
         0.0
     };
-    let (lo, hi) = reach(e, sys.transform, tick_rate, shape_radius, inherit_speed);
-    let air = (crate::particles::carrying_air(e, sys.air, None).length() * life as f32
-        + 0.5 * pull * (life * life) as f32)
-        .min(500.0);
-    let (mut lo, mut hi) = (lo - Vec3::splat(air), hi + Vec3::splat(air));
-    if e.space == SimulationSpace::World {
-        let now = clock.at(sys.tick + 1, 1.0 / f64::from(tick_rate.max(1e-3)));
-        if path.back().is_some_and(|p| p.0 > now) {
-            path.clear();
-        }
-        if path.back().is_none_or(|p| p.1 != at) {
-            path.push_back((now, at));
-        }
-        while path.len() > 1 && path[1].0 <= now - life {
-            path.pop_front();
-        }
-        let (below, above) = (at - lo, hi - at);
-        for &(_, p) in path.iter() {
-            lo = lo.min(p - below);
-            hi = hi.max(p + above);
-        }
+    let (lo, hi, speed) = reach(e, sys.transform, tick_rate, shape_radius, inherit_speed);
+    let air_speed = crate::particles::carrying_air(e, sys.air, None).length();
+    let air = (air_speed * life as f32 + 0.5 * pull * (life * life) as f32).min(500.0);
+    let (lo, hi) = (lo - Vec3::splat(air), hi + Vec3::splat(air));
+    // The emitter's places over the family's lifetime: a world-space
+    // system's particles stay where they were born, and every child does.
+    let now = clock.at(sys.tick + 1, 1.0 / f64::from(tick_rate.max(1e-3)));
+    if path.back().is_some_and(|p| p.0 > now) {
+        path.clear();
     }
-    (lo, hi)
+    if path.back().is_none_or(|p| p.1 != at) {
+        path.push_back((now, at));
+    }
+    while path.len() > 1 && path[1].0 <= now - family.max(life) {
+        path.pop_front();
+    }
+    let (below, above) = (at - lo, hi - at);
+    // The places since `since` seconds ago (and the one the emitter was at then).
+    let over = |since: f64| {
+        let (mut l, mut h) = (lo, hi);
+        for (i, &(_, p)) in path.iter().enumerate() {
+            if path.get(i + 1).is_none_or(|n| n.0 > now - since) {
+                l = l.min(p - below);
+                h = h.max(p + above);
+            }
+        }
+        (l, h)
+    };
+    let bound = match e.space {
+        SimulationSpace::World => over(life),
+        SimulationSpace::Local => (lo, hi),
+    };
+    Swept {
+        bound,
+        births: over(family),
+        speed: speed + air_speed + pull * life as f32,
+    }
 }
 
 /// The particle draw module after the frame group, the light tables and

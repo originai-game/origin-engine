@@ -322,8 +322,9 @@ pub(super) fn plan_gpu_system(
         && !any_spawn
         && children_finished;
 
-    let bound = swept_bound(
+    let swept = swept_bound(
         e,
+        cx.subs,
         sys,
         cx.tick_rate,
         &next_clock,
@@ -331,6 +332,7 @@ pub(super) fn plan_gpu_system(
         cx.pull,
         cx.shape_radius,
     );
+    let bound = swept.bound;
 
     if dormant_empty {
         g.last_tick = Some(sys.tick);
@@ -523,7 +525,8 @@ pub(super) fn plan_gpu_system(
             && let Some(cb) = child_bound(
                 ce,
                 sys,
-                Some(bound),
+                Some(swept),
+                e.sub_emitters[k].inherit_velocity,
                 parent_scale,
                 cx.tick_rate,
                 cx.force_fields_peak,
@@ -735,7 +738,8 @@ pub(super) fn plan_gpu_system(
         let cbound = child_bound(
             ce,
             sys,
-            Some(bound),
+            Some(swept),
+            e.sub_emitters[k].inherit_velocity,
             parent_scale,
             cx.tick_rate,
             cx.force_fields_peak,
