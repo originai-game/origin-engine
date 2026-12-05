@@ -1,0 +1,23 @@
+{
+  "about": "Machined brushed alloy plates with corner brackets, telemetry ticks and crisp hairline edges (tactical, military).",
+  "variants": {
+    "Surface.window": "rounded-panel bg-linear-to-b from-glass-hi to-glass-lo surface-brushed surface-brackets text-fg shadow-panel border-hairline border-edge",
+    "Surface.band": "bg-layer-3 surface-brushed surface-ticks border-b border-outline",
+    "Surface.plate": "rounded-card bg-layer-2 surface-brushed text-fg shadow-plate",
+    "Surface.face": "rounded-button bg-linear-to-b from-raised-hi to-raised-lo surface-brushed text-fg shadow-raise",
+    "Surface.slot": "rounded-card bg-tile text-fg shadow-edge border-regular @Surface.rim",
+    "Surface.mark": "bg-accent shadow-edge",
+    "Surface.track": "bg-track shadow-sunk",
+    "Surface.fill": "bg-linear-to-b from-accent-hi to-accent-lo"
+  },
+  "theme": {
+    "shadow": {
+      "panel": "0 0 0 1px rgb(8 10 12 / 0.9), 0 20px 44px -14px rgb(0 0 0 / 0.75)",
+      "plate": "0 0 0 1px rgb(8 10 12 / 0.85)",
+      "raise": "inset 0 1px 0 0 rgb(255 255 255 / 0.14), 0 0 0 1px rgb(8 10 12 / 0.85)",
+      "raise-hover": "inset 0 1px 0 0 rgb(255 255 255 / 0.24), 0 0 0 1px rgb(8 10 12 / 0.9)",
+      "held": "inset 0 2px 4px 0 rgb(0 0 0 / 0.6), 0 0 0 1px rgb(8 10 12 / 0.9)",
+      "key": "0 0 0 1px rgb(8 10 12 / 0.85)"
+    }
+  }
+}

@@ -1,3 +1,15 @@
 {
-  "about": "Radii for four 45-degree chamfered corners (`corner-cut4`)."
+  "about": "Radii and four 45-degree chamfered corners (`corner-cut4`).",
+  "corner": "corner-cut4",
+  "panelCorner": "corner-cut4",
+  "radius": {
+    "control": 5,
+    "field": 6,
+    "block": 8,
+    "button": 8,
+    "card": 10,
+    "panel": 14,
+    "sheet": 16,
+    "capsule": 9999
+  }
 }

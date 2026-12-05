@@ -22,6 +22,8 @@ pub enum ColorVariant {
     Vibrant,
     /// Faithful to the author's seed hue & chroma (warm wood, parchment, dusk violet).
     Fidelity,
+    /// Restrained editorial/ink palette: quiet neutral tint and calmer accent chroma.
+    Muted,
 }
 
 impl ColorVariant {
@@ -29,7 +31,17 @@ impl ColorVariant {
         match s {
             "vibrant" => Self::Vibrant,
             "fidelity" => Self::Fidelity,
+            "muted" => Self::Muted,
             _ => Self::Tonal,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Tonal => "tonal",
+            Self::Vibrant => "vibrant",
+            Self::Fidelity => "fidelity",
+            Self::Muted => "muted",
         }
     }
 }
@@ -325,6 +337,7 @@ pub fn generate_palette(spec: &PaletteSpec, dark: bool) -> Map<String, Value> {
         ColorVariant::Tonal => (0.045f32, 1.0f32),
         ColorVariant::Vibrant => (0.072f32, 1.18f32),
         ColorVariant::Fidelity => (0.095f32, 1.05f32),
+        ColorVariant::Muted => (0.032f32, 0.85f32),
     };
     let ncap = spec.neutral_chroma.unwrap_or(default_ncap).clamp(0.0, 0.14);
     let nc = neutral_seed.c.min(ncap);
@@ -1112,6 +1125,44 @@ pub const STAGE_INKS: [&str; 18] = [
     "team7",
     "team8",
 ];
+
+/// Derive both the contrast-verified base palette and its `prefers-contrast: more`
+/// ink overrides from structured seed pairs, variant, neutral chroma cap, and tone.
+pub fn palette_from_seeds(
+    seeds: &[(String, String)],
+    variant: ColorVariant,
+    neutral_chroma: Option<f32>,
+    dark: bool,
+) -> (Map<String, Value>, Map<String, Value>) {
+    let get = |name: &str| {
+        seeds
+            .iter()
+            .rev()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.trim())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let spec = PaletteSpec {
+        primary: get("primary"),
+        accent: get("accent"),
+        neutral: get("neutral"),
+        danger: get("danger"),
+        warn: get("warn"),
+        success: get("success"),
+        info: get("info"),
+        team: get("team"),
+        hud: get("hud"),
+        variant,
+        neutral_chroma,
+    };
+    let palette = generate_palette(&spec, dark);
+    let mut colors = palette.clone();
+    solve_pairs(&palette, dark, &mut colors);
+    let mut more = Map::new();
+    solve_inks(&colors, &[], dark, &mut more, true);
+    (colors, more)
+}
 
 /// The palette, dark or light (`dark`), from `--seed-*` CSS (used by
 /// `Pack::new` and `design::colors` whenever a game or pack supplies seed

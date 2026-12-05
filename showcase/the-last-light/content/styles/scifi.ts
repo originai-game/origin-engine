@@ -3,6 +3,7 @@ export default file.theme({
   "about": "Scifi: dark glass, four cut corners, a technical condensed face, snappy motion, cyan accent bars (Zenless Zone Zero, Destiny 2).",
   "color": { "source": "#3fd6ff", "accent": "#3fd6ff", "neutral": "#1f3448", "variant": "vibrant", "tone": "dark", "neutralChroma": 0.068 },
   "shape": "cut4",
+  "surface": "neon",
   "type": "condensed-tech",
   "motion": "snappy",
   "effects": "spark",
@@ -10,25 +11,6 @@ export default file.theme({
   "icons": "glow",
   "pack": {
     "variants": {
-      "Surface.window": "corner-cut4 rounded-panel bg-glass backdrop-blur-regular surface-scanlines text-fg shadow-panel",
-      "Surface.band": "bg-linear-to-r from-accent/25 to-transparent border-b border-accent/40",
-      "Surface.strip": "bg-accent/5 border-b border-accent/20",
-      "Surface.plate": "corner-cut rounded-card bg-layer-1/85 text-fg shadow-plate",
-      "Surface.well": "corner-cut rounded-field bg-accent/10 text-fg shadow-sunk",
-      "Surface.rim": "border-gradient-[linear-gradient(180deg,var(--color-accent)/45,var(--color-accent)/15)]",
-      "Surface.slot": "corner-cut rounded-card bg-bg text-fg border-regular @Surface.rim",
-      "Surface.slot.selected": "border-gradient-[linear-gradient(180deg,var(--color-accent),var(--color-accent))] shadow-glow",
-      "Surface.face": "corner-cut rounded-button bg-layer-2/90 text-accent-ink shadow-raise hover:bg-layer-3",
-      "Surface.face.accent": "bg-accent text-accent-fill-fg hover:bg-accent-hover",
-      "Surface.face.danger": "bg-danger/15 text-danger hover:bg-danger/25",
-      "Surface.key": "rounded-control bg-layer-2/90 text-accent-ink shadow-key font-display font-bold",
-      "Surface.track": "bg-accent/15",
-      "Surface.fill": "bg-accent shadow-glow-sm",
-      "Surface.row.selected": "bg-linear-to-r from-accent/25 to-transparent text-fg inset-shadow-bar",
-      "Surface.tag": "rounded-control bg-layer-2/90 text-accent-ink inset-ring-hairline inset-ring-accent/45",
-      "Surface.rule": "h-px bg-linear-to-r from-accent/60 to-transparent",
-      "Surface.mark": "bg-accent shadow-glow-sm",
-      "Type.title": "font-display text-title font-bold uppercase tracking-kicker leading-none text-fg text-shadow-glow",
       "Ability.box": "size-ability", "Ability.box.ultimate": "size-ultimate"
     },
     "theme": {

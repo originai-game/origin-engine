@@ -190,16 +190,23 @@ impl Pack {
             density: None,
             layout: None,
         };
-        let seeds: Vec<_> = layers.iter().flat_map(|l| &l.seeds).collect();
-        let derived = (!seeds.is_empty()).then(|| {
-            let mut css = String::from(":root {");
-            for (name, v) in &seeds {
-                css.push_str(&format!(" --seed-{name}: {v};"));
-            }
-            css.push_str(" }\n");
-            design::colors(&css, pack.tone == Tone::Dark)
-        });
+        let dark = pack.tone == Tone::Dark;
+        let variant = layers
+            .iter()
+            .rev()
+            .find_map(|l| l.color_variant.as_deref())
+            .map(crate::theme::ColorVariant::parse)
+            .unwrap_or_default();
+        let neutral_chroma = layers.iter().rev().find_map(|l| l.neutral_chroma);
+        let all_seeds: Vec<(String, String)> = layers
+            .iter()
+            .flat_map(|l| l.seeds.iter().cloned())
+            .collect();
+        let derived_base = (!all_seeds.is_empty())
+            .then(|| crate::theme::palette_from_seeds(&all_seeds, variant, neutral_chroma, dark));
+        let mut seen_seeds: Vec<(String, String)> = Vec::new();
         for (n, layer) in layers.iter().enumerate() {
+            seen_seeds.extend(layer.seeds.iter().cloned());
             pack.density = layer.density.or(pack.density);
             if let Some(layout) = &layer.layout {
                 pack.layout = Some(match &pack.layout {
@@ -208,8 +215,8 @@ impl Pack {
                 });
             }
             for (section, v) in &layer.theme {
-                let v = match (n, section.as_str(), &derived) {
-                    (0, "colors", Some(d)) => Value::Object(d.clone()),
+                let v = match (n, section.as_str(), &derived_base) {
+                    (0, "colors", Some((d, _))) => Value::Object(d.clone()),
                     _ => v.clone(),
                 };
                 match (pack.theme.get_mut(section), v) {
@@ -217,6 +224,33 @@ impl Pack {
                     (_, v) => {
                         pack.theme.insert(section.clone(), v);
                     }
+                }
+            }
+            if n == 0
+                && let Some((_, more)) = &derived_base
+                && !more.is_empty()
+            {
+                let mut c = Map::new();
+                c.insert("colors".into(), Value::Object(more.clone()));
+                merge(&mut pack.contrast, &c);
+            }
+            // A pure seed-override layer (e.g. `og.ui.configure({ seeds })` or `project.ts`
+            // `ui.seeds`) re-derives the active palette over any earlier theme layer's
+            // cook-time palette while preserving its tone, variant, neutral chroma, and
+            // non-palette colour tokens (such as icon colours).
+            if n > 0 && !layer.seeds.is_empty() && !layer.theme.contains_key("colors") {
+                let (derived, more) =
+                    crate::theme::palette_from_seeds(&seen_seeds, variant, neutral_chroma, dark);
+                match pack.theme.get_mut("colors") {
+                    Some(Value::Object(have)) => have.extend(derived),
+                    _ => {
+                        pack.theme.insert("colors".into(), Value::Object(derived));
+                    }
+                }
+                if !more.is_empty() {
+                    let mut c = Map::new();
+                    c.insert("colors".into(), Value::Object(more));
+                    merge(&mut pack.contrast, &c);
                 }
             }
             merge(&mut pack.contrast, &layer.contrast);
@@ -388,5 +422,48 @@ mod tests {
         assert_eq!(p.haptics["Button.plate.danger"]["hover"], "none");
         assert!(layer(r#"{ "haptics": { "press": "bogus" } }"#).is_err());
         assert!(layer(r#"{ "haptics": { "not_a_slot": { "press": "tap" } } }"#).is_err());
+    }
+
+    #[test]
+    fn runtime_seed_layer_re_derives_over_compiled_theme_palette() {
+        let recipe = serde_json::json!({
+            "color": { "source": "#e0185f", "neutral": "#5b3fb0", "variant": "vibrant", "tone": "light", "neutralChroma": 0.068 }
+        });
+        let compiled = crate::theme::compile(recipe.as_object().unwrap(), &mut |_| {
+            Err("unexpected dimension read".into())
+        })
+        .unwrap()
+        .layer()
+        .unwrap();
+        let base_pack = Pack::new(&[Layer::default_pack(), compiled.clone()]);
+        let pink_accent = base_pack.theme()["colors"]["accent"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let seed_layer = Layer::from_input(
+            serde_json::from_str::<input::PackInput>(r##"{ "seeds": { "primary": "#2f9c8a" } }"##)
+                .unwrap(),
+            Clone::clone,
+        )
+        .unwrap();
+        let reseeded = Pack::new(&[Layer::default_pack(), compiled, seed_layer]);
+        let teal_accent = reseeded.theme()["colors"]["accent"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        assert_eq!(reseeded.tone, Tone::Light);
+        assert_ne!(
+            pink_accent, teal_accent,
+            "runtime seeds must override the compiled theme's cook-time primary accent"
+        );
+        // Teal hue (~170-200 deg) instead of pink (~340-15 deg).
+        let teal_lch = crate::theme::lch(&teal_accent).unwrap();
+        assert!(
+            (140.0..=220.0).contains(&teal_lch.h),
+            "expected teal accent hue, got {teal_accent} (h={})",
+            teal_lch.h
+        );
     }
 }

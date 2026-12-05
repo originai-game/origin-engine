@@ -22,6 +22,10 @@ pub struct PackInput<R = String> {
     /// derive it. Unset takes the layers under it (the default pack's is dark).
     pub tone: Option<Tone>,
     pub seeds: Option<Seeds>,
+    /// Palette variant (`tonal`, `vibrant`, `fidelity`, `muted`) carried by a compiled recipe.
+    pub color_variant: Option<String>,
+    /// Neutral surface chroma cap carried by a compiled recipe.
+    pub neutral_chroma: Option<f32>,
     pub theme: Option<Theme>,
     pub contrast: Option<Theme>,
     /// Component.slot[.variant] -> class string; empty declares the slot.
@@ -389,6 +393,8 @@ impl super::Layer {
                 Tone::Light => super::Tone::Light,
                 Tone::Dark => super::Tone::Dark,
             }),
+            color_variant: input.color_variant,
+            neutral_chroma: input.neutral_chroma,
             fonts: input.fonts.iter().map(&id).collect(),
             icons: input
                 .icons

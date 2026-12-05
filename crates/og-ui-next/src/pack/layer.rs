@@ -15,6 +15,12 @@ pub struct Layer {
     pub tone: Option<Tone>,
     /// Seed overrides, by name.
     pub seeds: Vec<(String, String)>,
+    /// Palette variant (`tonal`, `vibrant`, `fidelity`, `muted`), kept for runtime seed re-derivation.
+    #[serde(default)]
+    pub color_variant: Option<String>,
+    /// Neutral surface OKLCH chroma cap, kept for runtime seed re-derivation.
+    #[serde(default)]
+    pub neutral_chroma: Option<f32>,
     #[serde(with = "super::cooked::theme")]
     pub theme: Map<String, Value>,
     #[serde(with = "super::cooked::theme")]

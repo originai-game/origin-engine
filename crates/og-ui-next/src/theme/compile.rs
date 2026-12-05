@@ -1,49 +1,87 @@
 //! The theme compiler: compiles a resolved theme recipe's token dimensions
-//! (`color`, `shape`, `type`, `motion`, `effects`, `sound`, `icons`,
-//! `density`, `layout`) into a native pack layer. The slots keep the default
-//! pack's classes; a recipe restyles them in its own `pack.variants`.
-
-mod shape;
+//! (`color`, `shape`, `surface`, `type`, `motion`, `effects`, `sound`, `icons`,
+//! `density`, `layout`) into a native pack layer. `shape` and `surface` dress
+//! the default pack's `Surface.*` / `Type.*` grammar; a recipe refines them in
+//! its own `pack.variants`.
 
 use super::color::*;
 use super::*;
 use serde_json::json;
-use shape::ShapeKind;
 
-/// Heavy comic/bubble display fonts collapse into unreadable blobs below ~24px
-/// and on compact tabular numerals: every default-pack slot that sets
-/// `font-display` smaller than a display heading, or on `tabular-nums`, is
-/// written again with `font-rounded`.
-fn swap_heavy_display(out: &mut Map<String, Value>) {
-    let Ok(default_pack) = serde_json::from_str::<Value>(crate::pack::design::DEFAULT_PACK) else {
-        return;
-    };
-    let Some(defaults) = default_pack.get("variants").and_then(Value::as_object) else {
-        return;
-    };
-    for (slot, val) in defaults {
-        let Some(classes) = val.as_str() else {
-            continue;
-        };
-        let tokens: Vec<&str> = classes.split_ascii_whitespace().collect();
-        if !tokens.contains(&"font-display") {
-            continue;
-        }
-        let is_large_heading = tokens.iter().any(|t| {
-            matches!(
-                *t,
-                "text-title"
-                    | "text-3xl"
-                    | "text-4xl"
-                    | "text-5xl"
-                    | "text-6xl"
-                    | "text-7xl"
-                    | "text-8xl"
-            ) || t.starts_with("text-display-")
-        });
-        let is_numeral = tokens.contains(&"tabular-nums");
-        if !is_large_heading || is_numeral {
-            let swapped = tokens
+/// Surface grammar slots whose box corners follow the `shape` dimension.
+const PANEL_CORNER_SLOTS: [&str; 1] = ["Surface.window"];
+const BOX_CORNER_SLOTS: [&str; 6] = [
+    "Surface.plate",
+    "Surface.well",
+    "Surface.slot",
+    "Surface.face",
+    "Surface.key",
+    "Surface.tag",
+];
+const CAPSULE_TRACK_SLOTS: [&str; 2] = ["Surface.track", "Surface.fill"];
+
+fn default_variants() -> Map<String, Value> {
+    serde_json::from_str::<Value>(crate::pack::design::DEFAULT_PACK)
+        .ok()
+        .and_then(|v| v.get("variants").and_then(Value::as_object).cloned())
+        .unwrap_or_default()
+}
+
+fn has_corner_token(classes: &str) -> bool {
+    classes
+        .split_ascii_whitespace()
+        .any(|t| t.starts_with("corner-"))
+}
+
+fn prepend_corner(classes: &str, corner: &str) -> String {
+    if corner.is_empty() || corner == "corner-round" || has_corner_token(classes) {
+        return classes.to_owned();
+    }
+    format!("{corner} {classes}")
+        .split_ascii_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn apply_stepped_capsule(classes: &str, corner: &str) -> String {
+    let mut replaced = classes
+        .split_ascii_whitespace()
+        .map(|t| {
+            if t == "rounded-capsule" {
+                "rounded-control"
+            } else {
+                t
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    if !corner.is_empty() && !has_corner_token(&replaced) {
+        replaced = format!("{corner} {replaced}");
+    }
+    replaced
+}
+
+fn swap_display_classes(classes: &str) -> Option<String> {
+    let tokens: Vec<&str> = classes.split_ascii_whitespace().collect();
+    if !tokens.contains(&"font-display") {
+        return None;
+    }
+    let is_large_heading = tokens.iter().any(|t| {
+        matches!(
+            *t,
+            "text-title"
+                | "text-3xl"
+                | "text-4xl"
+                | "text-5xl"
+                | "text-6xl"
+                | "text-7xl"
+                | "text-8xl"
+        ) || t.starts_with("text-display-")
+    });
+    let is_numeral = tokens.contains(&"tabular-nums");
+    if !is_large_heading || is_numeral {
+        Some(
+            tokens
                 .into_iter()
                 .map(|t| {
                     if t == "font-display" {
@@ -53,8 +91,35 @@ fn swap_heavy_display(out: &mut Map<String, Value>) {
                     }
                 })
                 .collect::<Vec<_>>()
-                .join(" ");
+                .join(" "),
+        )
+    } else {
+        None
+    }
+}
+
+/// Heavy comic/bubble display fonts collapse into unreadable blobs below ~24px
+/// and on compact tabular numerals: every default-pack or surface-compiled slot
+/// that sets `font-display` smaller than a display heading, or on
+/// `tabular-nums`, is written again with `font-rounded`.
+fn swap_heavy_display(out: &mut Map<String, Value>, defaults: &Map<String, Value>) {
+    for (slot, val) in defaults {
+        if out.contains_key(slot) {
+            continue;
+        }
+        if let Some(classes) = val.as_str()
+            && let Some(swapped) = swap_display_classes(classes)
+        {
             out.insert(slot.clone(), Value::String(swapped));
+        }
+    }
+    let existing: Vec<(String, String)> = out
+        .iter()
+        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+        .collect();
+    for (slot, classes) in existing {
+        if let Some(swapped) = swap_display_classes(&classes) {
+            out.insert(slot, Value::String(swapped));
         }
     }
 }
@@ -74,9 +139,8 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
     };
 
     // Every picked value is read, so a name with no file is an error.
-    let shape = dim("shape")?
-        .and(recipe.get("shape").and_then(Value::as_str))
-        .map(ShapeKind::parse);
+    let shape_doc = dim("shape")?;
+    let surface_doc = dim("surface")?;
     let ty = dim("type")?;
     let motion = dim("motion")?;
     let effects = dim("effects")?;
@@ -125,6 +189,11 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         ("accent", "accent"),
         ("neutral", "neutral"),
         ("danger", "danger"),
+        ("warn", "warn"),
+        ("success", "success"),
+        ("info", "info"),
+        ("team", "team"),
+        ("hud", "hud"),
     ] {
         if let Some(c) = col(key) {
             lch(c).map_err(|e| format!("color.{key}: {e}"))?;
@@ -140,14 +209,24 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         .get("neutralChroma")
         .and_then(Value::as_f64)
         .map(|v| v as f32);
+    if col("variant").is_some() {
+        pack.insert("colorVariant".into(), json!(variant.as_str()));
+    }
+    if let Some(nc) = neutral_chroma {
+        pack.insert("neutralChroma".into(), json!(nc));
+    }
     let palette_spec = PaletteSpec {
         primary: col("source").map(str::to_owned),
         accent: col("accent").map(str::to_owned),
         neutral: col("neutral").map(str::to_owned),
         danger: col("danger").map(str::to_owned),
+        warn: col("warn").map(str::to_owned),
+        success: col("success").map(str::to_owned),
+        info: col("info").map(str::to_owned),
+        team: col("team").map(str::to_owned),
+        hud: col("hud").map(str::to_owned),
         variant,
         neutral_chroma,
-        ..Default::default()
     };
 
     let palette = generate_palette(&palette_spec, dark);
@@ -165,12 +244,90 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         set_more(&mut pack, more);
     }
 
-    // 2. Shape corner radii
-    if let Some(shape) = shape {
-        theme.insert("radius".into(), shape.radius_table());
+    let defaults = default_variants();
+
+    // 2. Shape corner radii and default surface corner SDF propagation
+    let shape_corner = shape_doc
+        .as_ref()
+        .and_then(|s| s.get("corner"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let shape_panel_corner = shape_doc
+        .as_ref()
+        .and_then(|s| s.get("panelCorner"))
+        .and_then(Value::as_str)
+        .unwrap_or(shape_corner);
+    let stepped_capsule = shape_doc
+        .as_ref()
+        .and_then(|s| s.get("steppedCapsule"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    if let Some(s) = &shape_doc {
+        if let Some(radius) = s.get("radius") {
+            theme.insert("radius".into(), radius.clone());
+        }
+        if !shape_panel_corner.is_empty() && shape_panel_corner != "corner-round" {
+            for slot in PANEL_CORNER_SLOTS {
+                if let Some(base) = defaults.get(slot).and_then(Value::as_str) {
+                    variants.insert(
+                        slot.into(),
+                        Value::String(prepend_corner(base, shape_panel_corner)),
+                    );
+                }
+            }
+        }
+        if !shape_corner.is_empty() && shape_corner != "corner-round" {
+            for slot in BOX_CORNER_SLOTS {
+                if let Some(base) = defaults.get(slot).and_then(Value::as_str) {
+                    variants.insert(
+                        slot.into(),
+                        Value::String(prepend_corner(base, shape_corner)),
+                    );
+                }
+            }
+        }
+        if stepped_capsule {
+            for slot in CAPSULE_TRACK_SLOTS {
+                if let Some(base) = defaults.get(slot).and_then(Value::as_str) {
+                    variants.insert(
+                        slot.into(),
+                        Value::String(apply_stepped_capsule(base, shape_corner)),
+                    );
+                }
+            }
+        }
     }
 
-    // 3. Typography (`type` dimension)
+    // 3. Surface grammar preset (`surface` dimension), preserving `shape` corners
+    // whenever the preset does not declare an explicit `corner-*` of its own.
+    if let Some(surf) = &surface_doc {
+        if let Some(Value::Object(t)) = surf.get("theme") {
+            for (k, v) in t {
+                deep(theme.entry(k.clone()).or_insert(json!({})), v);
+            }
+        }
+        if let Some(Value::Object(v)) = surf.get("variants") {
+            for (slot, classes) in v {
+                let Some(raw) = classes.as_str() else {
+                    variants.insert(slot.clone(), classes.clone());
+                    continue;
+                };
+                let dressed = if PANEL_CORNER_SLOTS.contains(&slot.as_str()) {
+                    prepend_corner(raw, shape_panel_corner)
+                } else if BOX_CORNER_SLOTS.contains(&slot.as_str()) {
+                    prepend_corner(raw, shape_corner)
+                } else if stepped_capsule && CAPSULE_TRACK_SLOTS.contains(&slot.as_str()) {
+                    apply_stepped_capsule(raw, shape_corner)
+                } else {
+                    raw.to_owned()
+                };
+                variants.insert(slot.clone(), Value::String(dressed));
+            }
+        }
+    }
+
+    // 4. Typography (`type` dimension)
     if let Some(t) = &ty {
         for k in ["fontFamily", "tracking"] {
             if let Some(Value::Object(m)) = t.get(k)
@@ -194,10 +351,10 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         recipe.get("type").and_then(Value::as_str),
         Some("cartoon" | "bubble" | "comic" | "rounded-display")
     ) {
-        swap_heavy_display(&mut variants);
+        swap_heavy_display(&mut variants, &defaults);
     }
 
-    // 4. Layout, Motion & Density dimensions
+    // 5. Layout, Motion & Density dimensions
     for d in [&layout_doc, &motion, &density].into_iter().flatten() {
         if let Some(layout) = d.get("layout") {
             deep(pack.entry("layout").or_insert(json!({})), layout);
@@ -214,12 +371,12 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         }
     }
 
-    // 5. Sound dimension
+    // 6. Sound dimension
     if let Some(s) = sound.as_ref().and_then(|s| s.get("sounds")) {
         pack.insert("sounds".into(), s.clone());
     }
 
-    // 6. Icons dimension (resolves against the generated palette)
+    // 7. Icons dimension (resolves against the generated palette)
     if let Some(i) = &icons {
         if let Some(set) = i.get("set") {
             pack.insert("iconSet".into(), set.clone());
@@ -254,9 +411,10 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
         }
     }
 
-    // 7. Effects dimension (text glow & elevation shadow personality, by tone)
+    // 8. Effects dimension (text glow & elevation shadow personality, by tone)
+    // Surface presets that declared their own shadow tokens take precedence
+    // over the generic effects shadow fallback.
     if let Some(ef) = &effects {
-        // A pixel value's shadows are hard steps.
         let is_pixel = ef.get("pixel").and_then(Value::as_bool).unwrap_or(false);
         let accent = palette
             .get("accent")
@@ -392,7 +550,6 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
                     );
                 }
                 "drop" => {
-                    // A berry-violet drop
                     sh.insert(
                         "panel".into(),
                         pair(
@@ -417,10 +574,14 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
                 _ => {}
             }
             if !sh.is_empty() {
-                deep(
-                    theme.entry("shadow").or_insert(json!({})),
-                    &Value::Object(sh),
-                );
+                // Keep any explicit shadow token a `surface` preset already set,
+                // filling in glow/unspecified keys from `effects`.
+                let existing = theme.entry("shadow").or_insert(json!({}));
+                if let Value::Object(map) = existing {
+                    for (k, v) in sh {
+                        map.entry(k).or_insert(v);
+                    }
+                }
             }
         }
     }

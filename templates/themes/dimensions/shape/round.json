@@ -1,3 +1,15 @@
 {
-  "about": "Large soft radii (casual, cartoon)."
+  "about": "Large soft squircle radii (`corner-squircle`, casual, cartoon).",
+  "corner": "corner-squircle",
+  "panelCorner": "corner-squircle",
+  "radius": {
+    "control": 10,
+    "field": 12,
+    "block": 14,
+    "button": 14,
+    "card": 18,
+    "panel": 22,
+    "sheet": 28,
+    "capsule": 9999
+  }
 }

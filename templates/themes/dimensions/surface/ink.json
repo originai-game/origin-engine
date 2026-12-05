@@ -1,0 +1,29 @@
+{
+  "about": "Matte ink on paper grain with crisp editorial hairlines and quiet contrast (wuxia, storybook, editorial).",
+  "variants": {
+    "Surface.window": "rounded-panel bg-layer-1 surface-grain text-fg shadow-panel border-hairline border-border-strong",
+    "Surface.band": "border-b border-border-strong",
+    "Surface.strip": "border-b border-border",
+    "Surface.plate": "rounded-card bg-layer-2 surface-grain text-fg shadow-plate border-hairline border-border",
+    "Surface.face": "rounded-button bg-layer-3 text-fg shadow-raise hover:bg-layer-4",
+    "Surface.face.accent": "bg-accent text-accent-fill-fg hover:bg-accent-hover",
+    "Surface.face.danger": "bg-danger text-danger-fill-fg",
+    "Surface.key": "rounded-control bg-layer-4 text-fg shadow-key font-display font-bold",
+    "Surface.mark": "rounded-full bg-accent",
+    "Surface.rule": "h-px bg-border-strong",
+    "Type.title": "font-display text-title font-bold tracking-wide leading-none text-fg",
+    "Type.label": "font-display font-bold tracking-xs leading-none",
+    "Type.kicker": "font-display text-xs font-bold tracking-wide leading-none text-accent-ink"
+  },
+  "theme": {
+    "shadow": {
+      "panel": "0 0 0 1px rgb(40 35 30 / 0.85), 0 20px 44px -18px rgb(0 0 0 / 0.45)",
+      "plate": "0 0 0 1px rgb(40 35 30 / 0.32)",
+      "raise": "0 0 0 1px rgb(40 35 30 / 0.55)",
+      "raise-hover": "0 0 0 1px rgb(40 35 30 / 0.85)",
+      "held": "inset 0 0 0 1px rgb(40 35 30 / 0.85)",
+      "key": "0 0 0 1px rgb(40 35 30 / 0.55)",
+      "sunk": "inset 0 0 0 1px rgb(40 35 30 / 0.32)"
+    }
+  }
+}

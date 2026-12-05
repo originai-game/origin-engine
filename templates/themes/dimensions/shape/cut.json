@@ -1,3 +1,15 @@
 {
-  "about": "Radii for two chamfered corners, top-left and bottom-right (`corner-cut`)."
+  "about": "Radii and two chamfered corners, top-left and bottom-right (`corner-cut`).",
+  "corner": "corner-cut",
+  "panelCorner": "corner-cut",
+  "radius": {
+    "control": 6,
+    "field": 8,
+    "block": 8,
+    "button": 10,
+    "card": 12,
+    "panel": 16,
+    "sheet": 20,
+    "capsule": 9999
+  }
 }

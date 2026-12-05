@@ -23,6 +23,8 @@ pub struct ThemeInput {
     pub color: Option<ThemeColor>,
     /// One value of the `shape` dimension.
     pub shape: Option<String>,
+    /// One value of the `surface` dimension (`glass`, `lipped`, `wood`, `brushed`, `ink`, `neon`, `pixel`).
+    pub surface: Option<String>,
     /// One value of the `type` dimension.
     #[serde(rename = "type")]
     pub typeface: Option<String>,
@@ -62,7 +64,18 @@ input! {
         neutral: Option<String>,
         /// Any independent literal CSS colour.
         danger: Option<String>,
-        variant: Option<String>,
+        /// Any independent literal CSS colour.
+        warn: Option<String>,
+        /// Any independent literal CSS colour.
+        success: Option<String>,
+        /// Any independent literal CSS colour.
+        info: Option<String>,
+        /// Any independent literal CSS colour.
+        team: Option<String>,
+        /// Any independent literal CSS colour.
+        hud: Option<String>,
+        /// Palette saturation and tint scale (`tonal`, `vibrant`, `fidelity`, `muted`).
+        variant: Option<ThemeColorVariant>,
         /// Whether the theme's one palette is a dark or a light one: how the
         /// palette engine derives it. Unset is dark.
         tone: Option<ThemeTone>,
@@ -74,3 +87,9 @@ input! {
     }
 }
 words!(ThemeTone { Light, Dark });
+words!(ThemeColorVariant {
+    Tonal,
+    Vibrant,
+    Fidelity,
+    Muted
+});

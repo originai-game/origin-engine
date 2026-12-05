@@ -1,0 +1,26 @@
+{
+  "about": "Tactile 3D lipped toy/cartoon surfaces with bold outlines, bottom lip and crisp hard drops (casual, candy, cartoon).",
+  "variants": {
+    "Surface.window": "rounded-panel bg-linear-to-b from-glass-hi to-glass-lo text-fg shadow-panel border-thick border-border-strong",
+    "Surface.band": "bg-linear-to-b from-accent-hi to-accent-lo border-b-2 border-outline inset-shadow-lit",
+    "Surface.plate": "rounded-card bg-linear-to-b from-plate-hi to-plate-lo surface-lip text-fg shadow-plate border-regular border-border-strong",
+    "Surface.face": "rounded-button bg-linear-to-b from-raised-hi to-raised-lo surface-lip text-fg shadow-raise",
+    "Surface.slot": "rounded-card bg-tile text-fg shadow-edge border-thick @Surface.rim",
+    "Type.title": "font-display text-title font-black tracking-xs leading-none text-stage-fg text-stroke-3 text-stroke-outline text-shadow-lift",
+    "Type.label": "font-display font-black tracking-xs leading-none",
+    "Type.kicker": "font-display text-xs font-black uppercase tracking-wide leading-none text-accent-ink",
+    "Panel.subtitle": "@Type.kicker text-accent-fill-fg"
+  },
+  "theme": {
+    "shadow": {
+      "panel": "0 0 0 2px rgb(20 12 36 / 0.85), 0 6px 0 2px rgb(20 12 36 / 0.85), 0 24px 40px -10px rgb(0 0 0 / 0.45)",
+      "plate": "0 0 0 2px rgb(20 12 36 / 0.78), 0 4px 0 2px rgb(20 12 36 / 0.78)",
+      "raise": "inset 0 2px 0 0 rgb(255 255 255 / 0.4), 0 0 0 2px rgb(20 12 36 / 0.85), 0 4px 0 2px rgb(20 12 36 / 0.85)",
+      "raise-hover": "inset 0 2px 0 0 rgb(255 255 255 / 0.55), 0 0 0 2px rgb(20 12 36 / 0.9), 0 5px 0 2px rgb(20 12 36 / 0.9)",
+      "held": "inset 0 3px 0 0 rgb(0 0 0 / 0.3), 0 0 0 2px rgb(20 12 36 / 0.85)",
+      "key": "0 0 0 2px rgb(20 12 36 / 0.82), 0 3px 0 2px rgb(20 12 36 / 0.82)",
+      "edge": "0 0 0 2px rgb(20 12 36 / 0.82)",
+      "sunk": "inset 0 0 0 2px rgb(20 12 36 / 0.78), inset 0 4px 0 0 rgb(0 0 0 / 0.28)"
+    }
+  }
+}

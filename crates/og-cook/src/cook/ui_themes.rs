@@ -30,10 +30,18 @@ fn slug(name: &str) -> bool {
 }
 
 /// The token dimensions a recipe picks one value of, and what each decides.
-/// A value is one file, `dimensions/<dimension>/<value>.json`. No dimension
-/// writes a surface: a recipe's surfaces are its `pack.variants`.
-pub const DIMENSIONS: [(&str, &str); 8] = [
-    ("shape", "The corner radius of every size."),
+/// A value is one file, `dimensions/<dimension>/<value>.json`. `shape` and
+/// `surface` dress the default pack's `Surface.*` / `Type.*` grammar; a recipe
+/// refines them in its own `pack.variants`.
+pub const DIMENSIONS: [(&str, &str); 9] = [
+    (
+        "shape",
+        "The corner shape (`corner-*`) and radius of every size.",
+    ),
+    (
+        "surface",
+        "The surface grammar and depth tokens: how windows, bands, plates, wells, slots, faces and rules are dressed.",
+    ),
     (
         "type",
         "The typefaces: the font files, the family of each role, the CJK fallback, tracking and the display sizes.",
@@ -302,15 +310,60 @@ mod tests {
                 &pack["variants"],
             );
         }
-        // shape: the radius table each value compiles to is the default pack's
-        for (name, _) in values("shape") {
+        // shape: radius keys match the default pack and corner classes resolve
+        let default_pack = og_ui_next::pack::Pack::new(&[og_ui_next::pack::Layer::default_pack()]);
+        let (mut classes, _) =
+            og_ui_next::classes::Classes::new(Some(&default_pack.theme_json())).unwrap();
+        classes.set_variants(default_pack.variants().clone());
+        for (name, v) in values("shape") {
+            let at = format!("shape/{name}");
+            if keys(&v["radius"]) != keys(&pack["theme"]["radius"]) {
+                bad.push(format!("{at}: radius keys differ from the default pack's"));
+            }
+            for field in ["corner", "panelCorner"] {
+                if let Some(cls) = v.get(field).and_then(Value::as_str) {
+                    for u in classes.unknown(cls) {
+                        bad.push(format!("{at}.{field}: unknown class `{u}`"));
+                    }
+                }
+            }
             let recipe = serde_json::Map::from_iter([("shape".to_owned(), Value::from(&*name))]);
             let mut read = |src: &Source| super::read_engine(src, &mut Vec::new());
             let theme = theme::compile(&recipe, &mut read).unwrap();
             if keys(&theme.pack["theme"]["radius"]) != keys(&pack["theme"]["radius"]) {
                 bad.push(format!(
-                    "shape/{name}: radius keys differ from the default pack's"
+                    "{at}: compiled radius keys differ from the default pack's"
                 ));
+            }
+        }
+        // surface: every variant key exists in the default pack and every class resolves
+        for (name, v) in values("surface") {
+            let at = format!("surface/{name}");
+            unknown(&mut bad, &at, &v["variants"], &pack["variants"]);
+            let recipe = serde_json::Map::from_iter([
+                ("surface".to_owned(), Value::from(&*name)),
+                ("shape".to_owned(), Value::from("cut4")),
+            ]);
+            let mut read = |src: &Source| super::read_engine(src, &mut Vec::new());
+            match theme::compile(&recipe, &mut read).and_then(|t| t.layer()) {
+                Ok(layer) => {
+                    let compiled = og_ui_next::pack::Pack::new(&[
+                        og_ui_next::pack::Layer::default_pack(),
+                        layer.clone(),
+                    ]);
+                    let (mut c, ignored) =
+                        og_ui_next::classes::Classes::new(Some(&compiled.theme_json())).unwrap();
+                    for ig in ignored {
+                        bad.push(format!("{at}: ignored theme {ig}"));
+                    }
+                    c.set_variants(compiled.variants().clone());
+                    for (slot, cls) in &layer.variants {
+                        for u in c.unknown(cls) {
+                            bad.push(format!("{at}: variants.{slot}: unknown class `{u}`"));
+                        }
+                    }
+                }
+                Err(e) => bad.push(format!("{at}: failed to compile: {e}")),
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));

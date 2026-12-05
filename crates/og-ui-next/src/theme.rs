@@ -112,6 +112,32 @@ impl Theme {
     pub fn layer(&self) -> Result<Layer, String> {
         let mut pack = Value::Object(self.pack.clone());
         deep(&mut pack, &Value::Object(self.over.clone()));
+        // When `pack.theme.colors` overrides palette roles, re-verify paired
+        // `-fg` contrast and `prefers-contrast: more` ink overrides.
+        if self
+            .over
+            .get("theme")
+            .and_then(|t| t.get("colors"))
+            .and_then(Value::as_object)
+            .is_some_and(|c| !c.is_empty())
+            && let Value::Object(ref mut obj) = pack
+        {
+            let dark = obj.get("tone").and_then(Value::as_str) != Some("light");
+            let solved = obj
+                .get_mut("theme")
+                .and_then(|t| t.get_mut("colors"))
+                .and_then(Value::as_object_mut)
+                .map(|colors| {
+                    let snapshot = colors.clone();
+                    color::solve_pairs(&snapshot, dark, colors);
+                    let mut more = Map::new();
+                    color::solve_inks(colors, &[], dark, &mut more, true);
+                    more
+                });
+            if let Some(more) = solved {
+                color::set_more(obj, more);
+            }
+        }
         let input: crate::pack::input::PackInput =
             serde_json::from_value(pack).map_err(|e| format!("the compiled theme: {e}"))?;
         Layer::from_input(input, Clone::clone)
@@ -122,6 +148,6 @@ pub(crate) mod color;
 mod compile;
 pub use color::{
     ColorVariant, INKS, Lch, PaletteSpec, composite_over, contrast, generate_palette, hex, lch,
-    palette_from_seed_css, solve_ink, solve_on_fill,
+    palette_from_seed_css, palette_from_seeds, solve_ink, solve_on_fill,
 };
 pub use compile::compile;

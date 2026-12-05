@@ -1,3 +1,15 @@
 {
-  "about": "Square corners with a 2-point ease."
+  "about": "Square corners with a 2-point ease.",
+  "corner": "corner-round",
+  "panelCorner": "corner-round",
+  "radius": {
+    "control": 1,
+    "field": 2,
+    "block": 2,
+    "button": 2,
+    "card": 2,
+    "panel": 3,
+    "sheet": 4,
+    "capsule": 2
+  }
 }

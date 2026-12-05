@@ -62,9 +62,11 @@ the dimensions and no recipe: the game writes its own in `content/styles/`
 The default pack's slots are composed from a surface grammar: `Surface.*`
 (window, band, strip, plate, well, slot, rim, face, key, track, fill, row, tag,
 rule, mark, scrim) and `Type.*` (title, kicker, label, figure, stage). Every
-other slot names them with `@Surface.…` and adds only its own layout, so a
-recipe that redraws the grammar in its `variants`, and retunes the depth
-tokens in its `theme` (`shadow`), redraws every built-in. A built-in window is
+other slot names them with `@Surface.…` and adds only its own layout. A recipe
+picks a `shape` (which sets `theme.radius` and propagates its corner SDF onto
+`Surface.*`) and an optional `surface` preset (`glass`, `lipped`, `wood`,
+`brushed`, `ink`, `neon`, `pixel`) that dresses the grammar and depth tokens,
+then refines any slot in `pack.variants` or `pack.theme`. A built-in window is
 a band, an optional strip, a body and a foot (`Panel`).
 
 ### 3.3 Pack assets
