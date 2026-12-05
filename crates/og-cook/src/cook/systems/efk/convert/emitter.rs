@@ -175,8 +175,7 @@ fn emitter_element(cx: &mut Ctx<'_>, p: &Place, sch: &Schedule, e: &Emitted, lif
     cx.end = cx.end.max(at + span / FPS + life / FPS);
     let (k, size, color) = e.onset;
     if k > 0.0 {
-        cx.onsets
-            .push(Onset::new(at, size, k.min(256.0), color));
+        cx.onsets.push(Onset::new(at, size, k.min(256.0), color));
     }
 }
 
