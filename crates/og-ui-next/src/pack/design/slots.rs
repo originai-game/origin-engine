@@ -15,7 +15,9 @@ mod card;
 mod controls;
 mod feedback;
 mod hud;
+mod items;
 mod panels;
+mod social;
 mod surfaces;
 mod tools;
 mod world;
@@ -29,6 +31,8 @@ pub const SLOTS: &[&[(&str, &str, &str)]] = &[
     tools::SLOTS,
     world::SLOTS,
     panels::SLOTS,
+    items::SLOTS,
+    social::SLOTS,
     action::SLOTS,
     card::SLOTS,
     base::SLOTS,
