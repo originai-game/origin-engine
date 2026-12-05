@@ -10,15 +10,12 @@ export default defineProject({
   seed: 1,
   screens: SCREENS,
 
-  ui: {
-  "pack": "@themes/fantasy"
-},
+  ui: { pack: ref("base/styles/fantasy") },
   publish: { probe: "player", out: "dist" },
   create: {
   "form": "3d",
   "genre": "rpg",
   "view": "third-person-3d",
-  "ui": "fantasy",
   "platform": "desktop",
   "input": "keyboard-mouse",
   "players": "single",

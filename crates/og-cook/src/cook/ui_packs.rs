@@ -310,18 +310,8 @@ pub(crate) fn project<'a>(
         .map_err(|e| CookError(format!("{}: {e}", prepared[id].entry().file)))?;
         styles.insert(id.clone(), style);
     }
-    // A built-in pack cooks when project.ts's `ui.pack` names it (an
-    // unknown one is its error) or the game's code does (og.load.style); a
-    // project pack is a content root instead.
-    if let Some(crate::cook::source_schemas::procedural::UiPack::Builtin(id)) =
-        project.input.ui.as_ref().and_then(|ui| ui.pack.as_ref())
-    {
-        look::resolve_style(id, &|_| false)
-            .map_err(|e| CookError(format!("project.ts's ui.pack: {e}")))?;
-        let style = builtin(id, &cache)
-            .map_err(|e| CookError(format!("project.ts's ui.pack {id}: {e}")))?;
-        styles.insert(id.clone(), style);
-    }
+    // An engine pack cooks when the code names it (the engine's own gallery
+    // and workbench load the example recipes); a project pack is a content root.
     for id in named.filter(|id| look::resolve_style(id, &|_| false).is_ok()) {
         if !styles.contains_key(id) {
             styles.insert(id.into(), builtin(id, &cache).map_err(CookError)?);

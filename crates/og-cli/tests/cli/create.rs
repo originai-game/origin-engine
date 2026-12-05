@@ -183,8 +183,9 @@ fn create_without_a_terminal_writes_the_chosen_look() {
     assert_eq!(manifest["input"]["id"], "neon-run");
     assert_eq!(manifest["startup"]["look"], "base/looks/neon-run");
     assert_eq!(manifest["input"]["create"]["look"], "neon");
-    // The look's paired pack is the project's, not the look's.
-    assert_eq!(manifest["startup"]["ui"]["pack"], "@themes/neon");
+    // A look never brings a UI pack: the game is drawn in the default pack, in the look's seed colours.
+    assert!(manifest["startup"]["ui"].get("pack").is_none());
+    assert_eq!(manifest["startup"]["ui"]["seeds"]["primary"], "#36f1ff");
     assert!(game.join("content/looks/neon-run.ts").is_file());
     assert_eq!(
         std::fs::read_to_string(game.join("notes.txt")).unwrap(),

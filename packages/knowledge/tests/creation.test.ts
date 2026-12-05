@@ -9,14 +9,13 @@ test("creation offers the lookless engine default and only explicit style words 
     for (const premise of ["", "Third-person action", "FPS", "Racing RPG", "第三人称射击游戏", "interactive film"]) {
       const choices = resolveCreationChoices(premise, { form });
       expect(choices.look).toBeUndefined();
-      expect(choices.ui).toBe("default");
+      expect(choices).not.toHaveProperty("ui");
     }
     expect(resolveCreationChoices("pixel adventure", { form, look: "none" }).look).toBeUndefined();
   }
   expect(() => resolveCreationChoices("", { variant: "paper" })).toThrow("requires a look");
-  // A UI pack is the project's, independent of the look: realistic rendering with the pixel pack.
-  expect(resolveCreationChoices("", { ui: "pixel" })).toMatchObject({ ui: "pixel" });
-  expect(resolveCreationChoices("", { ui: "pixel" }).look).toBeUndefined();
+  // The UI is not a creation choice: a new game is drawn in the default pack and states its own colours or recipe.
+  expect(() => resolveCreationChoices("", { ui: "pixel" } as never)).toThrow("no longer a creation choice");
   const doc = creationDocument();
   expect(doc).not.toHaveProperty("schemaVersion");
   expect(doc.options.look[0]).toMatchObject({ id: "none", label: { en: "Realistic (engine default)", "zh-CN": "写实（引擎默认）" }, preview: { path: "previews/realistic-default.webp" }, variants: [] });
@@ -30,8 +29,8 @@ test("creation offers the lookless engine default and only explicit style words 
   expect(resolveCreationChoices("pixel adventure")).toMatchObject({ form: "2d", look: "pixel" });
   expect(resolveCreationChoices("cartoon platformer", { form: "2d" }).look).toBe("cartoon");
   expect(resolveCreationChoices("", { look: "pixel" })).toMatchObject({ form: "2d", look: "pixel" });
-  expect(resolveCreationChoices("pixel interactive film")).toMatchObject({ genre: "interactive-film", form: "2d", look: "pixel", ui: "pixel" });
-  expect(resolveCreationChoices("", { genre: "interactive-film", look: "anime" })).toMatchObject({ genre: "interactive-film", form: "3d", look: "anime", ui: "anime" });
+  expect(resolveCreationChoices("pixel interactive film")).toMatchObject({ genre: "interactive-film", form: "2d", look: "pixel" });
+  expect(resolveCreationChoices("", { genre: "interactive-film", look: "anime" })).toMatchObject({ genre: "interactive-film", form: "3d", look: "anime" });
   expect(() => resolveCreationChoices("", { genre: "interactive-film", form: "3d", look: "pixel" })).toThrow("does not draw 3d");
 });
 

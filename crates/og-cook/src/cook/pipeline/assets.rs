@@ -610,13 +610,8 @@ pub(crate) fn build(
                 *value = output.asset.clone();
             }
         }
-        // project.ts's built-in UI pack and layout are engine IDs, not refs.
+        // project.ts's built-in layout is an engine ID, not a ref.
         let ui = project.input.ui.as_ref();
-        if let Some(crate::cook::source_schemas::procedural::UiPack::Builtin(id)) =
-            ui.and_then(|ui| ui.pack.as_ref())
-        {
-            values.push(id.clone());
-        }
         if let Some(crate::cook::source_schemas::procedural::UiLayout::Builtin(id)) =
             ui.and_then(|ui| ui.layout.as_ref())
         {

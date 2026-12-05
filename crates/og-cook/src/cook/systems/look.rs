@@ -74,7 +74,7 @@ pub fn resolve_style(name: &str, own: &dyn Fn(&str) -> bool) -> Result<String, S
         Ok(name.into())
     } else {
         Err(format!(
-            "ui '{name}': expected a declared canonical pack ID or explicit @themes/<slug> / @styles/<slug>"
+            "ui '{name}': not a pack the project declares (a `file.theme` recipe or a `file.pack`)"
         ))
     }
 }
@@ -82,15 +82,11 @@ pub fn resolve_style(name: &str, own: &dyn Fn(&str) -> bool) -> Result<String, S
 /// The project's UI pack (project.ts's `ui.pack`) by bundle ID:
 /// `None`, the default pack. A project pack must be a declared pack.
 pub fn project_ui_style(root: &Path) -> Result<Option<String>, String> {
-    use crate::cook::source_schemas::procedural::UiPack;
     let project = crate::cook::source_project::Project::open(root).map_err(|e| e.to_string())?;
     let Some(pack) = project.input.ui.as_ref().and_then(|ui| ui.pack.as_ref()) else {
         return Ok(None);
     };
-    let name = match pack {
-        UiPack::Builtin(id) => return resolve_style(id, &|_| false).map(Some),
-        UiPack::Asset(reference) => &reference.id,
-    };
+    let name = &pack.id;
     let index =
         crate::cook::source_index::Index::open(root, &project).map_err(|e| e.to_string())?;
     resolve_style(name, &|id| {

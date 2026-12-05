@@ -13,11 +13,10 @@ import type { Style } from "./create.ts";
 /** A picture an option shows, by its path under the version root. */
 export interface PreviewSlot {
   readonly path: string;
-  readonly kind: "default" | "look" | "variant" | "ui";
+  readonly kind: "default" | "look" | "variant";
   /** The look it is drawn in: the look or variant's own. */
   readonly look?: string;
   readonly variant?: string;
-  readonly pack?: string;
 }
 
 /** What a release fills a slot with. */
@@ -42,7 +41,6 @@ export function previewSlots(catalogue: string = catalogueFile()): PreviewSlot[]
       { path: `previews/${s.slug}.webp`, kind: "look" as const, look: s.slug },
       ...(s.variants ?? []).map(v => ({ path: `previews/${s.slug}.${v.name}.webp`, kind: "variant" as const, look: s.slug, variant: v.name })),
     ]),
-    ...CREATION_CHOICES.ui.map(pack => ({ path: `previews/ui/${pack}.webp`, kind: "ui" as const, pack })),
   ];
 }
 
@@ -59,7 +57,7 @@ export interface CreationCompat {
   readonly genreDefaultView: Record<string, Partial<Record<Form, View>>>;
   /** The create block's fields, in its order; `view` may be left out by an interactive film. */
   readonly fields: readonly string[];
-  readonly looks: Record<string, { forms: Form[]; views: readonly string[]; ui: string; variants: string[] }>;
+  readonly looks: Record<string, { forms: Form[]; views: readonly string[]; variants: string[] }>;
 }
 
 /** The rules between options, as data. */
@@ -70,8 +68,8 @@ export function creationCompat(catalogue: string = catalogueFile()): CreationCom
     genreDefaultView: Object.fromEntries(CREATION_CHOICES.genre.map(g => [g, Object.fromEntries(CREATION_CHOICES.form.map(f => [f, defaultView(g, f)]))])),
     fields: CREATION_FIELDS,
     looks: Object.fromEntries([
-      ["none", { forms: [...CREATION_CHOICES.form], views: [...CREATION_CHOICES.view], ui: "default", variants: [] }],
-      ...styles(catalogue).map(s => [s.slug, { forms: lookForms(s), views: s.look.views, ui: s.ui, variants: (s.variants ?? []).map(v => v.name) }]),
+      ["none", { forms: [...CREATION_CHOICES.form], views: [...CREATION_CHOICES.view], variants: [] }],
+      ...styles(catalogue).map(s => [s.slug, { forms: lookForms(s), views: s.look.views, variants: (s.variants ?? []).map(v => v.name) }]),
     ]),
   };
 }
@@ -102,7 +100,7 @@ export function creationDocument(previews?: Readonly<Record<string, PreviewFile>
   const text = (en: string, zh: string | undefined) => (zh === undefined ? { en } : { en, "zh-CN": zh });
   return {
     /** The home page's questions, in order; `more` holds the rest behind "more settings". */
-    order: ["form", "genre", "look", "variant", "ui"],
+    order: ["form", "genre", "look", "variant"],
     more: ["view", "platform", "input", "players", "lang", "music"],
     schema: creationSchema(all.map(s => s.slug)),
     options: {
@@ -127,7 +125,6 @@ export function creationDocument(previews?: Readonly<Record<string, PreviewFile>
           preview: preview(`previews/${s.slug}.${v.name}.webp`),
         })),
       }))],
-      ui: enumOptions("ui", id => `previews/ui/${id}.webp`),
       platform: enumOptions("platform"),
       input: enumOptions("input"),
       players: enumOptions("players"),
@@ -136,8 +133,7 @@ export function creationDocument(previews?: Readonly<Record<string, PreviewFile>
     compat: creationCompat(catalogue),
     /**
      * What `og create` picks with no premise, per form. With a premise it
-     * infers from English and Chinese keywords; explicit choices win, the
-     * look's UI pack is the UI default, and languages
+     * infers from English and Chinese keywords; explicit choices win, and languages
      * follow the premise's script (kana: ja, Han: zh, else en).
      */
     defaults: {

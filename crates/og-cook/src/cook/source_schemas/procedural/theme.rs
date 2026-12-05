@@ -4,40 +4,55 @@ use super::{ContentRef, InputSchema, JsonSchema, OnceLock};
 use crate::cook::source_schemas::world::pack::PackInput;
 use serde::Deserialize;
 
-/// A recipe selects dimensions and overlays a complete structured pack patch.
-/// Dimension names are data read by the domain, not a schema-maintained list.
+/// A UI recipe: the palette's colours, one value per dimension and a pack
+/// patch over what they compile to, laid over the engine's default pack.
+/// project.ts `ui.pack` names the recipe the game is drawn in. `og api list
+/// --kind dimension` lists the dimensions with their values, and `og api list
+/// --kind theme` the engine's example recipes (`og add style <name> --from
+/// <recipe>` copies one).
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "pack"))]
 #[serde(deny_unknown_fields)]
 pub struct ThemeInput {
+    /// One line on what the recipe is, for whoever reads it next.
     pub about: Option<String>,
-    pub extends: Option<ThemeBase>,
-    /// Built-in mix-in names, applied in order after the parent recipe.
-    pub with: Option<Vec<String>>,
+    /// A recipe of the project this one starts from: its keys first, then this one's over them.
+    #[schemars(extend("x-og-ref-factories" = ["theme"]))]
+    pub extends: Option<ContentRef>,
+    /// The colours the palette is derived from.
     pub color: Option<ThemeColor>,
+    /// One value of the `material` dimension.
     pub material: Option<String>,
+    /// One value of the `shape` dimension.
     pub shape: Option<String>,
+    /// One value of the `type` dimension.
     #[serde(rename = "type")]
     pub typeface: Option<String>,
+    /// One value of the `motion` dimension.
     pub motion: Option<String>,
+    /// One value of the `ornament` dimension for every piece, or one per piece.
     pub ornament: Option<OrnamentInput>,
+    /// One value of the `effects` dimension.
     pub effects: Option<String>,
+    /// One value of the `sound` dimension.
     pub sound: Option<String>,
+    /// One value of the `icons` dimension.
     pub icons: Option<String>,
+    /// One value of the `density` dimension.
     pub density: Option<String>,
-    /// How the controls stand on the pack's drawn parts (`lipped`, `flat`).
+    /// One value of the `frame` dimension.
     pub frame: Option<String>,
-    /// How the current choice is shown (`sticker`, `ribbon`, `cursor`, `underline`).
+    /// One value of the `selection` dimension.
     pub selection: Option<String>,
-    /// The stage's ground behind the screens (`stripes`, `sunburst`, `grid`…).
+    /// One value of the `pattern` dimension.
     pub pattern: Option<String>,
-    /// The display lettering of headings and the wordmark (`drop`, `outline`, `glow`, `slant`).
+    /// One value of the `heading` dimension.
     pub heading: Option<String>,
-    /// The spatial layout defaults (`rail`, `centered`, `arcade`, `compact`).
+    /// One value of the `layout` dimension.
     pub layout: Option<String>,
-    /// Values for the holes (`{panel-pad}`) the picked dimensions' slot
-    /// classes leave, over the dimensions' own defaults.
-    pub params: Option<std::collections::BTreeMap<String, String>>,
+    /// What no dimension value has, laid last: images, materials, emitters,
+    /// slot classes (`variants`) and theme tokens. Colours written here win
+    /// over the palette `color` derives.
     pub pack: Option<PackInput>,
 }
 
@@ -48,13 +63,6 @@ impl ThemeInput {
     }
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(untagged)]
-pub enum ThemeBase {
-    Builtin(#[schemars(regex(pattern = "^@themes/[a-z0-9]+(-[a-z0-9]+)*$"))] String),
-    Asset(#[schemars(extend("x-og-ref-factories" = ["theme"]))] ContentRef),
-}
 input! {
     ThemeColor {
         /// Any independent literal CSS colour; domain parsing rejects variables.

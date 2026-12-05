@@ -263,7 +263,7 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
     });
     let theme = json!({
         "about": "Cold brass", "extends": {"$ogRef": "base/theme/common"},
-        "with": ["compact"], "type": "editorial", "material": "brass",
+        "density": "compact", "type": "editorial", "material": "brass",
         "color": {"source": "oklch(0.7 0.2 25)", "tone": "dark"},
         "ornament": {"button": "studs", "panel": "none"},
         "pack": {
@@ -381,7 +381,9 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
         );
     }
     declarations.push_str(r#"
-const builtinTheme: ThemeInput = { extends: "@themes/candy", ornament: "studs" };
+const recipe: ThemeInput = { material: "plastic", ornament: "studs" };
+// @ts-expect-error A recipe extends another recipe of its project, never an engine example by name.
+const builtinTheme: ThemeInput = { extends: "@themes/candy" };
 // @ts-expect-error A heightfield is structured data, not an embedded script path.
 const badTerrainSource: TerrainInput = { source: { kind: "heightfield", field: "generate.ts" } };
 // @ts-expect-error Geometry comes from the shared model schema, not arbitrary mesh JSON.

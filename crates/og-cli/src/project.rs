@@ -136,7 +136,7 @@ impl Project {
 /// and nothing is written back to the ordinary JSON project file.
 pub fn snapshot(root: &Path) -> Result<serde_json::Value, String> {
     use og_api::wire::{ProjectStartup, ToJson};
-    use og_cook::cook::source_schemas::procedural::{LookBase, UiLayout, UiPack};
+    use og_cook::cook::source_schemas::procedural::{LookBase, UiLayout};
     use serde_json::json;
 
     let project = source_project::Project::open(root).map_err(|e| e.to_string())?;
@@ -189,10 +189,8 @@ pub fn snapshot(root: &Path) -> Result<serde_json::Value, String> {
     }
     if let Some(ui) = &project.input.ui {
         let mut value = json!({});
-        match &ui.pack {
-            Some(UiPack::Builtin(id)) => value["pack"] = json!(id),
-            Some(UiPack::Asset(reference)) => value["pack"] = json!(asset(&reference.id, "pack")?),
-            None => {}
+        if let Some(reference) = &ui.pack {
+            value["pack"] = json!(asset(&reference.id, "pack")?);
         }
         match &ui.layout {
             Some(UiLayout::Builtin(id)) => value["layout"] = json!(id),

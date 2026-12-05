@@ -1,6 +1,7 @@
 //! Source-owned built-ins, added to the same generated reference and search
 //! index as the detailed IDL API. Installed engines need only that reference.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use og_idl::Generated;
@@ -157,26 +158,32 @@ pub fn pages(
             style,
         )?);
     }
-    out.push(data_page(
+    out.push(page(
         "theme",
         "default",
-        "The engine's default UI style pack.",
-        &json!({"source": "crates/og-ui-next/default/pack.json"}),
-    )?);
-    for dir in directories(&root.join("templates/themes"))? {
-        if !dir.join("theme.ts").is_file() {
-            continue;
-        }
-        let name = dir
-            .file_name()
-            .and_then(|s| s.to_str())
-            .ok_or("invalid theme name")?;
-        out.push(data_page(
+        "The engine's default UI pack: what every game's UI is drawn in until the game states its own. project.ts `ui.seeds` recolours it (`primary`, `accent`, `neutral`, `danger`, `warn`, `success`, `info`, `team`, each `#rrggbb`); a recipe of the game's own (`og api show file:theme`, `og add style`) restyles it.",
+    ));
+    // The recipes are examples, never a selection: a game copies one and owns it.
+    for name in og_cook::cook::ui_themes::builtin_slugs() {
+        let path = og_cook::cook::ui_themes::builtin_recipe(&name)
+            .ok_or(format!("theme recipe {name} was not found"))?;
+        let source = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        out.push(page(
             "theme",
-            name,
-            "Built-in UI theme; selected by the project's UI configuration.",
-            &json!({"source": format!("templates/themes/{name}/theme.ts")}),
-        )?);
+            &name,
+            &format!(
+                "An example UI recipe (`file.theme`): its colours, one value per dimension and the overrides no value has. Nothing selects it: `og add style <name> --from {name} --activate` copies it into the project as `content/styles/<name>.ts`, the game's own to edit, and wires project.ts `ui.pack` to it. `og api list --kind dimension` lists the dimensions and their values.\n\n```ts\n{}\n```",
+                source.trim_end()
+            ),
+        ));
+    }
+    for (dimension, what) in og_cook::cook::ui_themes::DIMENSIONS {
+        let mut body =
+            format!("{what}\n\nA recipe (`file.theme`) picks one: `{dimension}: \"<value>\"`.\n\n");
+        for (value, about) in og_cook::cook::ui_themes::dimension_values(dimension)? {
+            let _ = writeln!(body, "- `{value}` — {about}");
+        }
+        out.push(page("dimension", dimension, &body));
     }
     for dir in directories(&root.join("templates/fonts"))? {
         let manifest = dir.join("extension.json");

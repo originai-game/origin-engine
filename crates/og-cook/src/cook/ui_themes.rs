@@ -38,6 +38,95 @@ pub fn builtin_recipe(name: &str) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
+/// The dimensions a recipe picks one value of, and what each decides. A
+/// value is one file, `dimensions/<dimension>/<value>.json`.
+pub const DIMENSIONS: [(&str, &str); 14] = [
+    (
+        "material",
+        "What the surfaces are made of: the tone they are drawn for, each face's lightness and chroma, their grain and rim, and a panel's header band.",
+    ),
+    (
+        "shape",
+        "The corners: round, cut, stepped or brushed, and the radius of every size.",
+    ),
+    (
+        "type",
+        "The typefaces: the font files, the family of each role, the CJK fallback, tracking and the display sizes.",
+    ),
+    (
+        "motion",
+        "How things move: the animation of every motion slot and the HUD's duration, scale and opacity steps.",
+    ),
+    (
+        "frame",
+        "How controls stand on their drawn parts: panels, buttons, tabs, ranges, checks, bars, tooltips, toasts, rows and the prompt.",
+    ),
+    (
+        "selection",
+        "How the current choice is shown: the menu's current entry and a selected row.",
+    ),
+    (
+        "pattern",
+        "The stage's ground behind the screens: its backdrop, glow and texture.",
+    ),
+    (
+        "heading",
+        "The display lettering: the screen heading, the title wordmark and the note.",
+    ),
+    (
+        "layout",
+        "The spatial defaults: the HUD band, how screens are arranged and what changes at each breakpoint. (project.ts `ui.layout` names a `file.layout` instead and wins over it.)",
+    ),
+    (
+        "ornament",
+        "The marks on surfaces: one name for all, or one each for `button`, `panel`, `plate`, `slot` and `chip`.",
+    ),
+    (
+        "effects",
+        "The effect presets: the particle textures, text glow and shadows.",
+    ),
+    ("icons", "The icon set and the icons' colours."),
+    (
+        "sound",
+        "The UI's sounds: the clips, volume and pitch of each event.",
+    ),
+    (
+        "density",
+        "The size controls and spacing aim for: `compact`, `comfortable` or `touch`.",
+    ),
+];
+
+/// A dimension's values with the `about` line of each, by name.
+pub fn dimension_values(dimension: &str) -> Result<Vec<(String, String)>, String> {
+    let dir = themes_dir()
+        .ok_or("the engine's theme dimensions were not found")?
+        .join("dimensions")
+        .join(dimension);
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        if path.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or("a dimension value has no name")?
+            .to_string();
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let value: Value =
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let about = value["about"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or(format!("{}: no `about` line", path.display()))?;
+        out.push((name, about.to_string()));
+    }
+    out.sort();
+    Ok(out)
+}
+
 pub fn builtin_slugs() -> Vec<String> {
     let Some(dir) = themes_dir() else {
         return Vec::new();
@@ -73,7 +162,6 @@ pub(crate) fn read_engine(
                 .ok_or_else(|| format!("{id}: not an explicit engine theme ID"))?;
             format!("{name}/{RECIPE}")
         }
-        Source::Mixin(name) if slug(name) => format!("mixins/{name}.ts"),
         Source::Dimension(d, v) if slug(d) && slug(v) => {
             let path = dir.join("dimensions").join(d).join(format!("{v}.json"));
             inputs.push(path.clone());
@@ -83,10 +171,7 @@ pub(crate) fn read_engine(
             .map_err(|e| format!("{}: {e}", path.display()));
         }
         _ => {
-            return Err(format!(
-                "{}: invalid engine dimension or mix-in name",
-                src.path()
-            ));
+            return Err(format!("{}: invalid engine dimension name", src.path()));
         }
     };
     let program = generator::Program::prepare_value(dir, &path)?;

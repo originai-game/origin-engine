@@ -242,9 +242,6 @@ pub fn discover(project: &Path) -> Result<Vec<Extension>, String> {
     if let Some(styles) = og_cook::cook::look::styles_dir() {
         roots.push((styles.to_path_buf(), false));
     }
-    if let Some(themes) = og_cook::cook::ui_themes::themes_dir() {
-        roots.push((themes.to_path_buf(), false));
-    }
     if let Some(fonts) = og_cook::cook::look::fonts_dir() {
         roots.push((fonts.to_path_buf(), false));
     }

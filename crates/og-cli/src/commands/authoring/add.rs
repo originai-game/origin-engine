@@ -453,7 +453,7 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
             "--mood",
             "--activate",
         ],
-        Some("style") => &["--value", "--from", "--wire", "--parts", "--activate"],
+        Some("style") => &["--value", "--from", "--wire", "--activate"],
         Some("scene") => &["--value", "--from", "--wire", "--activate"],
         Some("screen" | "hud") => &["--builtin"],
         Some("layout") => &["--into"],
@@ -946,20 +946,15 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
             if !rest.is_empty() {
                 return Err("style takes one name".into());
             }
-            if options.flag("--from").is_some() || !extension(&options, &mut plan, "style", name)? {
+            if let Some(from) = options.flag("--from") {
                 let stage = Staging::new(&options.root, false)?;
-                let root = stage.0.to_string_lossy();
-                let mut args = vec![
-                    name.as_str(),
-                    root.as_ref(),
-                    "--from",
-                    options.flag("--from").unwrap_or("candy"),
-                ];
-                if options.flag("--parts").is_some() {
-                    args.push("--parts");
-                }
-                crate::style::init(&args)?;
+                crate::style::init(name, &stage.0, from)?;
                 stage.merge(&options.root, &mut plan, options.force)?;
+            } else if !extension(&options, &mut plan, "style", name)? {
+                return Err(format!(
+                    "og add style {name}: give --from <recipe> to copy an example recipe ({}; `og api list --kind theme`) or --value <json> to write one (`og api show file:theme`, `og api list --kind dimension`)",
+                    og_cook::cook::ui_themes::builtin_slugs().join(", ")
+                ));
             }
             // A material-only extension installs shaders/material declarations,
             // not a UI pack. Only an actual theme declaration may activate one,
@@ -1144,10 +1139,6 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
                 } else if let Some(from) = options.flag("--from") {
                     if kind == "look" && from.starts_with('@') {
                         declaration(factory, &json!({"extends":[from]}))
-                    } else if kind == "style"
-                        && og_cook::cook::ui_themes::builtin_recipe(from).is_some()
-                    {
-                        declaration(factory, &json!({"extends":format!("@themes/{from}")}))
                     } else if kind == "sfx"
                         && og_cook::cook::sfx::PRESETS.iter().any(|p| p.0 == from)
                     {

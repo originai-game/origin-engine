@@ -663,7 +663,7 @@ async function engineCommand(c: Config, args: string[], out: { report: Report; s
 }
 
 /** create's options that take a value (packages/create/bin/create.ts). */
-const CREATE_VALUES = new Set(["--name", "--id", "--premise", "--form", "--genre", "--view", "--look", "--variant", "--ui", "--platform", "--input", "--players", "--lang", "--music"]);
+const CREATE_VALUES = new Set(["--name", "--id", "--premise", "--form", "--genre", "--view", "--look", "--variant", "--platform", "--input", "--players", "--lang", "--music"]);
 
 export async function main(argv: string[]): Promise<number> {
   const out = reporterFor(argv);

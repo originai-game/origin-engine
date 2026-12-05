@@ -58,9 +58,8 @@ describe("vfx archives", () => {
         "pixel.8bit": { url: "https://origingame.ai/downloads/engine/0.2.3/previews/pixel.8bit.webp", sha256: sha("8bit"), size: 4, engine: "0.2.3" },
       },
     });
-    // Default and UI previews are the creation document's alone, not catalogue presets.
+    // The default preview is the creation document's alone, not a catalogue preset.
     expect(manifest.creation).toEqual({ url: "https://origingame.ai/downloads/engine/0.2.3/creation.json", sha256: sha(readFileSync(join(dir, "creation.json"))), size: statSync(join(dir, "creation.json")).size });
-    expect(JSON.parse(readFileSync(join(dir, "creation.json"), "utf8")).previews["previews/ui/default.webp"]).toEqual({ url: "https://origingame.ai/downloads/engine/0.2.3/previews/ui/default.webp", sha256: sha("ui"), size: 2, engine: "0.2.3" });
     expect(JSON.parse(readFileSync(join(dir, "creation.json"), "utf8")).previews["previews/realistic-default.webp"]).toEqual({ url: "https://origingame.ai/downloads/engine/0.2.3/previews/realistic-default.webp", sha256: sha("realistic"), size: 9, engine: "0.2.3" });
     expect(manifest).toMatchObject({ version: "0.2.3", checksums: "SHA256SUMS", signature: "SHA256SUMS.minisig" });
     expect(manifest).not.toHaveProperty("symbols");
@@ -71,7 +70,7 @@ describe("vfx archives", () => {
     expect(sums).toContain("  manifest.json\n");
     expect(sums).toContain(`${manifest.looks.catalogue.sha256}  looks/catalogue.json\n`);
     expect(sums).toContain(`${sha("pix")}  previews/pixel.webp\n`);
-    for (const f of ["previews/pixel.8bit.webp", "previews/ui/default.webp", "previews/realistic-default.webp", "creation.json"]) expect(sums).toContain(`  ${f}\n`);
+    for (const f of ["previews/pixel.8bit.webp", "previews/realistic-default.webp", "creation.json"]) expect(sums).toContain(`  ${f}\n`);
     // Every version carries its own launcher installers.
     for (const f of ["install.sh", "install.ps1"]) expect(sums).toContain(`${sha(readFileSync(join(dir, f)))}  ${f}\n`);
     // Every line verifies from the version's directory, as publish checks them.
@@ -83,13 +82,12 @@ describe("vfx archives", () => {
 
 const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 const LINUX = { og: sha("og"), addon: sha("addon") };
-/** The slots of a version: the engine default, two looks, a variant and a UI pack, with their bytes. */
+/** The slots of a version: the engine default, two looks and a variant, with their bytes. */
 const SLOTS: (Slot & { bytes: string })[] = [
   { path: "previews/realistic-default.webp", kind: "default", bytes: "realistic" },
   { path: "previews/pixel.webp", kind: "look", look: "pixel", bytes: "pix" },
   { path: "previews/pixel.8bit.webp", kind: "variant", look: "pixel", variant: "8bit", bytes: "8bit" },
   { path: "previews/neon.webp", kind: "look", look: "neon", bytes: "neon" },
-  { path: "previews/ui/default.webp", kind: "ui", pack: "default", bytes: "ui" },
 ];
 /** A version directory with its previews as scripts/release.sh previews leaves them, and an engine package with a catalogue. */
 function drawLooks(dir: string, version: string, revision: string) {

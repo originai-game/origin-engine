@@ -127,6 +127,7 @@ impl CommandSpec {
                     "genre",
                     "look",
                     "theme",
+                    "dimension",
                     "vfx",
                     "font",
                     "sfx",

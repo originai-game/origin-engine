@@ -410,10 +410,9 @@ export const RENDER_RECORD = "looks-render.json";
 /** One preview a version publishes: create-game's PreviewSlot (bin/creation.ts), or a catalogue look's before it. */
 export interface Slot {
   path: string;
-  kind: "default" | "look" | "variant" | "ui";
+  kind: "default" | "look" | "variant";
   look?: string;
   variant?: string;
-  pack?: string;
 }
 /** What a version publishes of its looks: manifest.json's `looks` and `creation`, and every file they bring, for SHA256SUMS. */
 export interface LooksRelease {

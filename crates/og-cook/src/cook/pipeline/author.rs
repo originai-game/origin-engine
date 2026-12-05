@@ -94,7 +94,22 @@ fn catalogue(
     let mut bindings = BTreeMap::new();
     for source in sources {
         if source.rel.starts_with('@') {
-            graph.insert_engine_asset(&source.rel, source.kind.name);
+            // A reference names its target by the kind content declares it
+            // as (`particles`), which the domain may call otherwise (`emitter`).
+            let declared = |name: &str| {
+                KINDS
+                    .iter()
+                    .any(|(n, k)| *n == name && std::ptr::eq(*k, source.kind))
+            };
+            let kind = if declared(source.kind.name) {
+                source.kind.name
+            } else {
+                KINDS
+                    .iter()
+                    .find(|(_, k)| std::ptr::eq(*k, source.kind))
+                    .map_or(source.kind.name, |(name, _)| name)
+            };
+            graph.insert_engine_asset(&source.rel, kind);
         }
     }
     for source in sources.iter().filter(|s| {

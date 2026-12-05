@@ -33,7 +33,6 @@ import { createHash } from "node:crypto";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { bundleGame } from "./build.ts";
 import { readProject } from "./project.ts";
-import { readProjectMetadata } from "./project-metadata.ts";
 import { settingsOf, webBuild } from "./web-build.ts";
 import { checkFrame, measureFrame, type UiCell, type UiFrameSnapshot } from "./ui-check.ts";
 
@@ -325,7 +324,6 @@ function startCooker(): void {
         } catch {
           continue;
         }
-        if (e.event === "watching") void warmPacks((e as { styles?: string | null }).styles ?? null);
         if (e.event !== "cook") continue;
         const edits = (e.changed ?? []).map((p) => (p.startsWith(project) ? relative(project, p).split(sep).join("/") : /^([A-Za-z]:)?[\\/]/.test(p) ? p : `assets/${p}`));
         // Save to cooked: from the newest edited file's time.
@@ -404,48 +402,6 @@ function sourceEdit(ws: Socket, message: Record<string, unknown>): void {
       startCooker();
     }
   });
-}
-
-// ── warming: the other style packs, cooked once into the shared cook cache ──
-//
-// Switching project.ts's `ui.pack` cooks the new pack's CSS, art and
-// fonts once. After the cold build, each built-in pack the project does not
-// use is cooked once in the background, at the lowest priority, in a scratch
-// project with the project's own project.ts and that pack as its `ui.pack`,
-// so a later switch hits the shared cook cache.
-
-let warming: Promise<void> | null = null;
-function warmPacks(stylesDir: string | null): Promise<void> {
-  if (!stylesDir || warming) return warming ?? Promise.resolve();
-  warming = (async () => {
-    const checked = readProject(project)!;
-    const metadata = readProjectMetadata(project);
-    const { ui } = checked.input;
-    const pack = ui?.pack;
-    const current = pack === undefined ? "default" : typeof pack === "string" ? pack.replace(/^@(themes|styles)\//, "") : null;
-    const packs = readdirSync(stylesDir)
-      .filter((d) => d !== "shared" && d !== current && stat(join(stylesDir, d))?.isDirectory() && readdirSync(join(stylesDir, d)).some((f) => f.endsWith(".css")))
-      .sort();
-    const entryRel = relative(project, entry);
-    for (const pack of packs) {
-      const dir = join(project, "og-out", "dev-web-warm", pack);
-      rmSync(dir, { recursive: true, force: true });
-      mkdirSync(dirname(join(dir, entryRel)), { recursive: true });
-      writeFileSync(join(dir, "og-project.json"), JSON.stringify(metadata));
-      const { entry: _entry, modules: _modules, packs: _packs, dependsOn: _dependsOn,
-        roots: _roots, scenes: _scenes, scene: _scene, flow: _flow, schemas: _schemas,
-        look: _look, ui: _ui, ...input } = checked.input;
-      writeFileSync(join(dir, "project.ts"), `import {defineProject} from '@origingame/engine/author';\nexport default defineProject(${JSON.stringify({ ...input, entry: entryRel, ...(pack === "default" ? {} : { ui: { pack: `@themes/${pack}` } }) })});\n`);
-      writeFileSync(join(dir, entryRel), "export default null;\n");
-      const t0 = performance.now();
-      const cmd = [og, "cook", dir, "--threads", "2"];
-      const p = Bun.spawn(process.platform === "win32" ? cmd : ["nice", "-n", "19", ...cmd], { cwd: project, stdout: "pipe", stderr: "pipe", env: process.env });
-      await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-      console.log(`warmed the cook cache for ui "${pack}" in ${Math.round(performance.now() - t0)} ms`);
-      rmSync(dir, { recursive: true, force: true });
-    }
-  })().catch((e) => console.error(`warming the style packs: ${e}`));
-  return warming;
 }
 
 // ── code: the game's own bundle on each src/ edit ───────────────────────────

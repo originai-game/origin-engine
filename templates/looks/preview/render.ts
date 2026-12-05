@@ -24,10 +24,7 @@
 // preview's sha256 and size by its path under --previews (what scripts/release.sh
 // previews records). --slots FILE draws the creation document's preview slots
 // instead of names (create-game's previewSlots(), as JSON): a look or variant
-// slot as above, a
-// ui slot as the UI gallery's item card dressed in that pack (src/node/gallery.ts,
-// 1280x720), each to --previews/<slot path>. Two ui
-// slots drawn the same fail the run: a pack must change the frame.
+// slot as above, each to --previews/<slot path>.
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -62,10 +59,9 @@ const names = args.filter((a) => !a.startsWith("--"));
 /** One preview to draw: create-game's PreviewSlot (bin/creation.ts). */
 interface Slot {
   path: string;
-  kind: "default" | "look" | "variant" | "ui";
+  kind: "default" | "look" | "variant";
   look?: string;
   variant?: string;
-  pack?: string;
 }
 
 interface Scene extends Scene2d {
@@ -122,33 +118,11 @@ function toWebp(frame: string, preview: string): boolean {
   return true;
 }
 const env = gpu ? { ...process.env, OG_RENDERER: "hardware" } : process.env;
-/** Draws a ui slot: the UI gallery's item card (src/node/gallery.ts) in the slot's pack, at 1280x720. */
-function drawUi(slot: Slot, file: string): string | null {
-  const at = join(repo, "target/look-previews", `ui@${slot.pack}`);
-  rmSync(at, { recursive: true, force: true });
-  const run = spawnSync("bun", [join(engine, "src/node/gallery.ts"), "--only", "panels/item-card · default", "--packs", slot.pack!, "--out", at, "--og", og], { encoding: "utf8", timeout: 600_000, env: { ...env, OG_ENGINE_PACKAGE: engine, OG_REPO: repo } });
-  const frame = join(at, slot.pack!, "0000.png");
-  if (run.status !== 0 || !existsSync(frame)) {
-    console.log(`${slot.path}: the gallery failed (${run.status}): ${(run.stderr || run.stdout).trim().split("\n").slice(-4).join(" | ")}`);
-    return null;
-  }
-  cpSync(frame, join(out, file));
-  // OG_RENDERER=hardware refused any software adapter before the frame was drawn.
-  if (gpu) tiers.add("vulkan");
-  return join(out, file);
-}
-
 for (const slot of slots) {
   const slug = slot.look ?? "";
   const variant = slot.variant;
-  const name = slot.kind === "default" ? "realistic-default" : slot.kind === "ui" ? `ui@${slot.pack}` : variant ? `${slug}:${variant}` : slug;
+  const name = slot.kind === "default" ? "realistic-default" : variant ? `${slug}:${variant}` : slug;
   const preview = join(previews, slot.path.replace(/^previews\//, ""));
-  if (slot.kind === "ui") {
-    const file = `${name}.png`;
-    const frame = drawUi(slot, file);
-    if (!frame || !toWebp(frame, preview)) failed++;
-    continue;
-  }
   const scene: Scene = table[`${name}@${view}`] ?? table[name] ?? table[slug] ?? { scene: "3d" };
   const captureName = `${name.replace(":", "@")}${view ? `@${view}` : ""}`;
   const dir = join(repo, "target/look-previews", captureName);
@@ -241,18 +215,6 @@ for (const slot of slots) {
   const warnings = (run.stdout + run.stderr).split("\n").filter((l) => /warning/.test(l) && !l.startsWith("{"));
   console.log(`${name}: ${join(out, file)}${warnings.length ? `\n  ${warnings.join("\n  ")}` : ""}`);
   if (webp && !toWebp(join(out, file), preview)) failed++;
-}
-// A pack that leaves the frame as another pack's drew nothing of its own.
-const uiDrawn = new Map<string, string>();
-for (const slot of webp ? slots.filter((s) => s.kind === "ui") : []) {
-  const at = join(previews, slot.path.replace(/^previews\//, ""));
-  if (!existsSync(at)) continue;
-  const digest = createHash("sha256").update(readFileSync(at)).digest("hex");
-  const same = uiDrawn.get(digest);
-  if (same) {
-    failed++;
-    console.log(`${slot.path}: the same frame as ${same}: the pack did not dress the page`);
-  } else uiDrawn.set(digest, slot.path);
 }
 if (record && !failed) {
   const sha256 = (f: string) => createHash("sha256").update(readFileSync(f)).digest("hex");

@@ -1,9 +1,12 @@
 # Theme dimensions
 
-A theme recipe picks one value per dimension; each value is one JSON file
-here, `<dimension>/<value>.json`, and the recipe compiler turns the picks
-into a pack layer. The taste lives in these files, not in engine code.
-Every file has an `about` line. og-cook's
+A UI recipe (`file.theme`) picks one value per dimension; each value is one
+JSON file here, `<dimension>/<value>.json`, and the recipe compiler turns
+the picks into a pack layer. Every file has an `about` line, which `og api
+list --kind dimension` prints beside the value; what each dimension decides
+is `og-cook`'s `ui_themes::DIMENSIONS`. The recipes beside this directory
+(`../<name>/theme.ts`) are examples a game copies with `og add style <name>
+--from <recipe>`. og-cook's
 `the_theme_dimensions_name_real_things_and_draw` test checks every value:
 the files it names exist and are pinned, fonts carry the family names the
 files give, keys are ones the default pack declares, and the art draws.
@@ -14,10 +17,10 @@ files give, keys are ones the default pack declares, and the art draws.
 | `shape` | `art` (the generator's shape: `family`, `radius`, `cut`, `step`, `wobble`), `radius` (the eight radius tokens) | the art spec's `shape`; `theme.radius` |
 | `type` | `fonts` (files), `families` (each role's family, as the file names it), `cjk` (the CJK fallback family), `fontFamily` (the pack's four lists), `tracking` (fixes per step, merged over the default's) | `fonts`, `theme.fontFamily`, `theme.tracking` |
 | `motion` | `variants` (every motion slot's classes), `theme` (the HUD's `duration`, `scale`, `opacity` and `stroke` steps), `params` (`switch-motion`, the switch's transition a frame takes) | `variants`, `theme` |
-| `frame` (lipped, flat, line, edge, gilt) | `variants` (the controls' slots on the pack's drawn parts: panels, buttons, tabs, ranges, checks, bars, tooltips, toasts, rows, the prompt), `params` | `variants` |
-| `selection` (sticker, ribbon, cursor, underline, bar) | `variants` (the menu's current entry and a selected row), `params` | `variants` |
-| `pattern` (stripes, sunburst, speed-lines, scanlines, grid, grain) | `variants` (the screen's backdrop, glow and texture), `params` | `variants` |
-| `heading` (drop, outline, glow, slant, engraved) | `variants` (the screen heading, the title wordmark and the note), `params` | `variants` |
+| `frame` (lipped, flat, line, edge, gilt) | `about` alone; the Surface Recipe compiler writes the slots: the controls' slots on the pack's drawn parts: panels, buttons, tabs, ranges, checks, bars, tooltips, toasts, rows, the prompt | `variants` |
+| `selection` (sticker, ribbon, cursor, underline, bar) | `about` alone; the Surface Recipe compiler writes the slots: the menu's current entry and a selected row | `variants` |
+| `pattern` (stripes, sunburst, speed-lines, scanlines, grid, grain) | `about` alone; the Surface Recipe compiler writes the slots: the screen's backdrop, glow and texture | `variants` |
+| `heading` (drop, outline, glow, slant, engraved) | `about` alone; the Surface Recipe compiler writes the slots: the screen heading, the title wordmark and the note | `variants` |
 | `layout` (rail, centered, arcade, compact) | `variants` (`Screen.*` and `Hud.*` layout slots), `layout` (default HUD band, screen arrangements and breakpoint overrides) | `variants`, `layout` |
 | `ornament` | `art` (one ornament: `kind`, `size`, `alpha`, `inset`); a recipe names one per slot | the art spec's `ornament`; `brackets` and `filigree`/`runes` on `panel`, `plate` or `slot` also put the GPU marks `surface-brackets` / `surface-filigree` on those surfaces |
 | `effects` | `textures` (particle textures), `textGlow`, `shadow` (`glow`, `drop`, `soft`, `none`), optional `ink` and `pixel` | the effect presets' textures, glow and shadow tokens |
@@ -25,15 +28,12 @@ files give, keys are ones the default pack declares, and the art draws.
 | `sound` | `sounds` (per event: `clips`, `volume`, `pitch`), in pack format | `sounds` |
 | `density` | `density` (`compact`, `comfortable` or `touch`) | `density`, emitted onto the UI root as `density-<name>` |
 
-The five slot dimensions (`frame`, `selection`, `pattern`, `heading`, `layout`)
-write classes with holes: `{name}` is a param. A value's `params` give
-each hole a default (a param may hold holes itself); the type, motion and
-density values may refine one, and the recipe's `params` win. A param no picked value has is an error, and two
-dimensions may not write the same slot. The type values carry the
-display `fontSize` steps in `theme`. Frames carry their ability/ultimate
-geometry in `theme.size`, not class-string params; each entry is fixed points
-or a complete `{compact, comfortable, touch, pad}` table. A pack is then its colours, one pick
-per dimension, a few params and only the overrides no value has.
+The four surface dimensions (`frame`, `selection`, `pattern`, `heading`)
+hold their `about` line alone: og-ui-next's typed Surface Recipe compiler
+(`crates/og-ui-next/src/theme/compile/`) writes their slot classes from the
+value's name. The type values carry the display `fontSize` steps in `theme`.
+A pack is then its colours, one pick per dimension and only the overrides no
+value has.
 
 Colour refs inside `art` are palette roles, `top` and `bottom` (the piece's
 face), hex, or `{"mix": [a, b, t]}`; a material's grain and rim tones mix

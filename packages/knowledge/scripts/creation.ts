@@ -11,7 +11,6 @@ export const CREATION_CHOICES = {
   form: ["2d", "2.5d", "3d"],
   genre: ["interactive-film", "action-platformer", "shooter", "rpg", "puzzle-match", "strategy-tower-defense", "racing", "runner", "roguelike-card", "idle", "rhythm", "arena", "open-world"],
   view: ["side-2d", "top-down-2d", "isometric-2.5d", "third-person-3d", "first-person-3d"],
-  ui: ["default", "anime", "candy", "cartoon", "fantasy", "neon", "pixel", "tactical"],
   platform: ["phone-portrait", "phone-landscape", "desktop", "multi"],
   input: ["touch", "keyboard-mouse", "gamepad"],
   players: ["single", "local-multiplayer", "online-lockstep"],
@@ -54,16 +53,6 @@ export const CHOICE_LABELS = {
     "isometric-2.5d": ["Isometric", "等距 2.5D", "View a 3D world from a fixed angled camera.", "通过固定斜角镜头观察三维世界。"],
     "third-person-3d": ["3D third person", "3D 第三人称", "Follow the character from an outside camera.", "通过角色外部的镜头跟随角色。"],
     "first-person-3d": ["3D first person", "3D 第一人称", "Look through the controlled character's eyes.", "通过受控角色的双眼观察世界。"],
-  },
-  ui: {
-    default: ["Core default", "核心默认", "Studio glass: graphite or porcelain frost, tight geometric corners, a pearl or obsidian primary and an ice-teal accent.", "工作室玻璃：石墨或瓷白霜面、紧致几何圆角、珍珠白或曜石黑主按钮与冰钛青点缀。"],
-    anime: ["Anime", "二次元", "Indigo velvet glass with chamfered corners, champagne-gold hairlines and filigree, and a slanted gold ribbon.", "靛墨绒面玻璃、斜切角、香槟金细边与菱角微饰，以及斜切金色飘带。"],
-    candy: ["Candy", "糖果", "Glossy toy-plastic pills with a deep lip, a yellow pill for the current choice and fat rounded lettering.", "带厚底边的光泽玩具塑料药丸按钮、黄色药丸标示当前项与圆胖字体。"],
-    cartoon: ["Cartoon", "卡通", "Cream panels under an orange header, thick outlines round glossy coloured buttons and chunky capitals.", "橙色标题栏下的奶油色面板、粗描边的光泽彩色按钮与粗壮大写字。"],
-    fantasy: ["Fantasy", "奇幻", "Bevelled wood, round corners and a classic serif.", "带倒角的木质面板、圆角与经典衬线字体。"],
-    neon: ["Neon", "霓虹", "Glowing line frames on black, wide technical capitals and a lit underline.", "黑底发光线框、宽体技术大写字与发光下划线。"],
-    pixel: ["Pixel", "像素", "Carved wood frames around parchment, a sword cursor, a pixel face and stepped motion.", "羊皮纸外的雕木像素框、剑形光标、像素字体与逐帧动效。"],
-    tactical: ["Tactical", "战术", "Smoked steel glass with micro-chamfers, corner brackets and telemetry ticks, a signal-orange primary and condensed capitals.", "熏黑钢灰玻璃、微切角、四角准星括号与遥测刻度、战术信号橙主色与紧凑技术大写字。"],
   },
   platform: {
     "phone-portrait": ["Phone portrait", "手机竖屏", "A tall mobile screen with touch by default.", "纵向手机画面，默认触控。"],
@@ -311,7 +300,7 @@ export function formOf(view: View): Form {
 }
 
 /** The create block's fields, in its order. */
-export const CREATION_FIELDS = ["form", "genre", "view", "look", "variant", "ui", "platform", "input", "players", "lang", "music"] as const;
+export const CREATION_FIELDS = ["form", "genre", "view", "look", "variant", "platform", "input", "players", "lang", "music"] as const;
 
 /** A game's default view: its genre's first view of its form. */
 export function defaultView(genre: Genre, form: Form, views: readonly string[] = FORM_VIEWS[form]): View | undefined {
@@ -376,6 +365,9 @@ export function parseCreationInput(value: unknown): CreationInput {
     if (key === "mood") {
       // Removed from the creation choices (the owner, 2026-11-20): a look draws in its own declared mood.
       throw new Error('mood is no longer a creation choice: a look draws in its own mood (its preset\'s or variant\'s); to change it, write mood "<word>" in the game\'s look file');
+    } else if (key === "ui") {
+      // Removed from the creation choices (the owner, 2026-12-05): the engine's themes are example recipes, not a selection.
+      throw new Error("ui is no longer a creation choice: a new game is drawn in the engine's default pack; state its colours in project.ts ui.seeds, or copy an example recipe with og add style <name> --from <recipe> --activate and edit it");
     } else if (key === "look" || key === "variant") {
       if (typeof item !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item)) throw new Error(`${key} must be a catalogue slug`);
     } else if (key === "lang") {
@@ -390,7 +382,7 @@ export function parseCreationInput(value: unknown): CreationInput {
 }
 
 /**
- * Deterministic suggestions, not an LLM: the caller confirms them and supplies the chosen look's UI.
+ * Deterministic suggestions, not an LLM: the caller confirms them.
  * The form comes from an explicit form or view, then the premise, then `defaults`; a game's view is
  * one of its form's (its genre's first when nothing names one). An interactive film is form 3d unless named, and has no view unless named.
  */
@@ -410,14 +402,13 @@ export function inferCreationChoices(premise: string, input: CreationInput = {},
   const form: Form = validated.form ?? viewForm(validated.view) ?? (film ? "3d" : undefined) ?? suggestions.form ?? viewForm(suggestions.view) ?? fallback.form ?? viewForm(fallback.view) ?? (players === "single" ? "3d" : "2d");
   const lang = validated.lang ?? suggestions.lang ?? fallback.lang ?? (/[\u3040-\u30ff]/u.test(premise) ? ["ja"] : /[\u4e00-\u9fff]/u.test(premise) ? ["zh"] : ["en"]);
   const view = validated.view ?? (film ? undefined : [suggestions.view, fallback.view].find(v => v && formOf(v) === form) ?? defaultView(genre, form)!);
-  const pick = <K extends "look" | "ui" | "music" | "input">(k: K, base: CreationChoices[K]) => validated[k] ?? suggestions[k] ?? fallback[k] ?? base;
+  const pick = <K extends "look" | "music" | "input">(k: K, base: CreationChoices[K]) => validated[k] ?? suggestions[k] ?? fallback[k] ?? base;
   const look = pick("look", undefined);
   const noLook = look === undefined || look === "none";
   const variant = noLook ? validated.variant : (validated.variant ?? fallback.variant);
-  const ui = noLook ? (validated.ui ?? "default") : pick("ui", "default");
   return {
     form, genre, ...(view === undefined ? {} : { view }), ...(noLook ? {} : { look }), ...(variant === undefined ? {} : { variant }),
-    ui, platform,
+    platform,
     input: pick("input", platform.startsWith("phone-") ? "touch" : "keyboard-mouse"),
     players, lang, music: pick("music", "ambient"),
   };

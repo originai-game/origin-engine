@@ -6,7 +6,7 @@ use std::process::ExitCode;
 pub fn commands() -> Vec<CommandSpec> {
     macro_rules! concat_api_options {
         ($extra:literal) => {
-            concat!("kind=module|fn|record|type|member|const|value|column|component|behavior|file|screen|control|layout|system|genre|look|theme|vfx|font|sfx|commands|creation", $extra)
+            concat!("kind=module|fn|record|type|member|const|value|column|component|behavior|file|screen|control|layout|system|genre|look|theme|dimension|vfx|font|sfx|commands|creation", $extra)
         };
     }
     macro_rules! c {
@@ -25,7 +25,7 @@ pub fn commands() -> Vec<CommandSpec> {
         c!(
             "create",
             "dir?",
-            "name=string id=string premise=string form=2d|2.5d|3d genre=string view=string look=string variant=string ui=string platform=string input=string players=string lang=string music=string force no-prompt",
+            "name=string id=string premise=string form=2d|2.5d|3d genre=string view=string look=string variant=string platform=string input=string players=string lang=string music=string force no-prompt",
             "Create a project with a connected menu shell",
             create::run
         ),
@@ -426,8 +426,8 @@ pub fn commands() -> Vec<CommandSpec> {
     add!(
         "style",
         "name",
-        "from=string value=json wire=string parts activate force",
-        "Derive or install an authored UI style"
+        "from=string value=json wire=string activate force",
+        "Copy an example UI recipe, write one, or install a style extension"
     );
     add!(
         "scene",

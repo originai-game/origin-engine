@@ -38,7 +38,6 @@ export default defineProject({
   "genre": "arena",
   "view": "third-person-3d",
   "look": "low-poly",
-  "ui": "default",
   "platform": "desktop",
   "input": "keyboard-mouse",
   "players": "single",

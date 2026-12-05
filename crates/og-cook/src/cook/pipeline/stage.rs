@@ -162,12 +162,7 @@ pub(crate) fn reachable_sources(
             .map(|s| crate::runtime::asset_id(s).to_owned()),
     );
     roots.extend(code.ids.iter().cloned());
-    // project.ts's built-in UI pack and layout (project assets are content roots).
-    if let Some(source_schemas::procedural::UiPack::Builtin(id)) =
-        project.input.ui.as_ref().and_then(|ui| ui.pack.as_ref())
-    {
-        roots.insert(id.clone());
-    }
+    // project.ts's built-in layout (project assets are content roots).
     if let Some(source_schemas::procedural::UiLayout::Builtin(id)) =
         project.input.ui.as_ref().and_then(|ui| ui.layout.as_ref())
     {
@@ -266,6 +261,21 @@ pub(crate) fn scan_sources(
     cook_index: &index::Index,
     code: &CodeGraph,
 ) -> Result<Scanned, CookError> {
+    let (scanned, external) = scan_project(project, &|path| cook_index.read(path), code)?;
+    cook_index.note_external(&external);
+    Ok(scanned)
+}
+
+/// The project's sources as every cook of it scans them, the partial ones
+/// too (`og check`'s timelines): its assets, and the looks, packs and layouts
+/// its content declares with the engine assets they name, so a reference to
+/// one resolves wherever content is bound. Answers them with the files
+/// outside the project they were read from.
+pub(crate) fn scan_project(
+    project: &Project,
+    read_file: &(impl Fn(&Path) -> std::io::Result<Vec<u8>> + Sync),
+    code: &CodeGraph,
+) -> Result<(Scanned, Vec<PathBuf>), CookError> {
     let assets_dir = &project.assets_dir;
     let (
         look::Prepared {
@@ -305,31 +315,27 @@ pub(crate) fn scan_sources(
         early_errors,
         mut external,
         mut warnings,
-    } = scan::scan_with(
-        assets_dir,
-        &|path| cook_index.read(path),
-        code,
-        &looks,
-        &pack_sources,
-    )?;
+    } = scan::scan_with(assets_dir, read_file, code, &looks, &pack_sources)?;
     sources.extend(look_sources);
     sources.extend(pack_sources);
     sources.extend(layout_sources);
     external.extend(pack_inputs);
     external.extend(layout_inputs);
     warnings.extend(pack_notes);
-    cook_index.note_external(&external);
     let mut consumed: BTreeSet<String> = BTreeSet::new();
     // Effekseer projects become composed effects and what they need (`efk/`).
     efk::expand(&mut sources, &mut consumed);
-    Ok(Scanned {
-        sources,
-        ignored,
-        early_errors,
-        consumed,
-        warnings,
-        prepared,
-    })
+    Ok((
+        Scanned {
+            sources,
+            ignored,
+            early_errors,
+            consumed,
+            warnings,
+            prepared,
+        },
+        external,
+    ))
 }
 
 /// What the model import stage keeps beside the sources it rewrote.

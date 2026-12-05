@@ -2,7 +2,7 @@
 //! Their consumers switch together in the project frontend cutover.
 use super::{
     ContentRef,
-    procedural::{LookBase, UiLayout, UiPack},
+    procedural::{LookBase, UiLayout},
 };
 use og_core::reflect::source::{InputSchema, schemars::JsonSchema};
 use serde::Deserialize;
@@ -111,9 +111,10 @@ input!(
 );
 
 input!(ProjectUi {
+    /// The game's own UI recipe or pack (`file.theme`, `file.pack`), laid over the default pack.
     #[serde(default)]
-    #[schemars(with = "UiPack")]
-    pack: Option<UiPack>,
+    #[schemars(extend("x-og-ref-kinds" = ["pack"]))]
+    pack: Option<ContentRef>,
     #[serde(default)]
     #[schemars(with = "UiLayout")]
     layout: Option<UiLayout>,
@@ -140,7 +141,7 @@ impl ProjectInput {
                         .into(),
                 );
             }
-            if let Some(UiPack::Asset(reference)) = &ui.pack
+            if let Some(reference) = &ui.pack
                 && reference.id.is_empty()
             {
                 return invalid("/ui/pack", "ui.pack must not be empty".into());
@@ -227,7 +228,7 @@ input!(
     /// balancing is selected by bootstrap; open catalogue IDs remain strings.
     Creation {
         form: Option<Form>, genre: Option<String>, view: Option<String>,
-        look: Option<String>, variant: Option<String>, ui: Option<String>,
+        look: Option<String>, variant: Option<String>,
         platform: Option<Platform>, input: Option<Controls>, players: Option<Players>,
         #[schemars(length(min = 1))]
         lang: Option<Vec<String>>,

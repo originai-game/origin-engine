@@ -225,7 +225,7 @@ function applySettings(world: World, value: ReturnType<typeof defaults>) {
   audio.music = value.music;
   audio.ui = value.uiVolume;
   // Both literal IDs, so the cook bundles both packs.
-  const style = must(og.load.style(world, value.style === "tactical" ? "@themes/tactical" : "@themes/fantasy"));
+  const style = must(og.load.style(world, value.style === "tactical" ? "base/styles/tactical" : "base/styles/fantasy"));
   const banner = BANNERS[value.banner as keyof typeof BANNERS] ?? 0;
   must(og.ui.configure(world, {
     style, seeds: banner === 0 ? null : { primary: color.fromHex(banner) },

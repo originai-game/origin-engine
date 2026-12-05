@@ -412,7 +412,7 @@ export default og.game({
 `,
       );
       project(styledGame);
-      og(step, styledGame, "add", "style", "install-check");
+      og(step, styledGame, "add", "style", "install-check", "--from", "candy");
       if (!existsSync(join(styledGame, "content", "styles", "install-check.ts"))) step.fail("og add style install-check wrote no content/styles/install-check.ts");
       const after = stylePacks(styledGame);
       if (!after.has("shared") || !after.has("cjk")) step.fail("a generated theme needs its shared assets and declared CJK fallback");

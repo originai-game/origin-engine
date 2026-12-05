@@ -23,7 +23,6 @@ export default defineProject({
     "genre": "open-world",
     "view": "third-person-3d",
     "look": "low-poly",
-    "ui": "default",
     "platform": "desktop",
     "input": "keyboard-mouse",
     "players": "single",

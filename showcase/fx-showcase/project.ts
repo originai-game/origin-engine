@@ -6,7 +6,9 @@ export default defineProject({
     "$ogRef": "base/looks/fx-showcase"
   },
   "ui": {
-    "pack": "@themes/candy",
+    "pack": {
+      "$ogRef": "base/styles/candy"
+    },
     "seeds": {
       "primary": "#2f9c8a",
       "neutral": "#8a8577"
@@ -25,7 +27,6 @@ export default defineProject({
     "genre": "open-world",
     "view": "third-person-3d",
     "look": "low-poly",
-    "ui": "candy",
     "platform": "desktop",
     "input": "keyboard-mouse",
     "players": "single",

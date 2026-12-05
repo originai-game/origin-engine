@@ -440,7 +440,7 @@ pub struct ProjectStartupFlow {
 /// project.ts's `ui`: the UI's pack, layout and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).
 #[og::strict]
 pub struct ProjectStartupUi {
-    /// The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og inspect project; omitted means the default pack.
+    /// The physical cooked ID of the project's own pack (a `file.theme` recipe or a `file.pack`), resolved by og inspect project; omitted means the default pack.
     #[og::optional]
     pub pack: String,
     /// The layout's physical cooked ID (`@layouts/<slug>` or a project `file.layout`), resolved by og inspect project; omitted means the pack's layout over the engine default.

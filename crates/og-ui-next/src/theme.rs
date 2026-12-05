@@ -1,7 +1,7 @@
 //! Theme recipes (docs/ui.md §3.2): checked `file.theme` picks one
 //! value per dimension (`templates/themes/dimensions/<dimension>/<value>.json`)
-//! and may extend another theme, mix in partial recipes and lay a pack over
-//! the result. [`resolve`] reads a recipe and everything it inherits into
+//! and may extend another recipe of its project and lay a pack over the
+//! result. [`resolve`] reads a recipe and everything it inherits into
 //! one recipe; [`compile`] compiles that through the Rust OKLCH perceptual
 //! palette engine and typed Surface Recipe compiler into a native pack layer
 //! with full light and dark mode support.
@@ -13,13 +13,11 @@ use std::collections::BTreeMap;
 /// The pieces of art an ornament may be drawn on.
 pub const ORNAMENT_SLOTS: [&str; 5] = ["button", "panel", "plate", "slot", "chip"];
 
-/// Where a recipe, a mix-in or a dimension value is read from, relative to
+/// Where a recipe or a dimension value is read from, relative to
 /// `templates/` (the engine's themes) or a game's styles.
 pub enum Source<'a> {
-    /// A theme's canonical identity, project-owned or explicitly `@themes/…`.
+    /// A recipe's canonical identity: a project's, or an engine example's `@themes/…`.
     Theme(&'a str),
-    /// A mix-in by name (`templates/themes/mixins/<name>.ts`).
-    Mixin(&'a str),
     /// One dimension's value (`templates/themes/dimensions/<dim>/<value>.json`).
     Dimension(&'a str, &'a str),
 }
@@ -29,7 +27,6 @@ impl Source<'_> {
     pub fn path(&self) -> String {
         match self {
             Source::Theme(n) => format!("{n}.ts"),
-            Source::Mixin(n) => format!("themes/mixins/{n}.ts"),
             Source::Dimension(d, v) => format!("themes/dimensions/{d}/{v}.json"),
         }
     }
@@ -72,7 +69,7 @@ fn ornaments(mut r: Map<String, Value>) -> Map<String, Value> {
 }
 
 /// Resolves a checked recipe `top`, identified by `at`, with everything it
-/// inherits merged in (`extends` -> `with` mix-ins -> own keys).
+/// inherits merged in (`extends`, then its own keys).
 pub fn resolve(
     top: Map<String, Value>,
     at: &str,
@@ -105,17 +102,6 @@ fn resolve_with(
         let p = load(read, &src)?;
         out = Value::Object(resolve_with(p, &path, read, chain)?);
         chain.pop();
-    }
-    if let Some(Value::Array(with)) = own.remove("with") {
-        for m in with {
-            let src = Source::Mixin(m.as_str().unwrap_or_default());
-            let path = src.path();
-            let mix = ornaments(load(read, &src)?);
-            if mix.contains_key("extends") || mix.contains_key("with") {
-                return Err(format!("{path}: a mix-in neither extends nor mixes in"));
-            }
-            deep(&mut out, &Value::Object(mix));
-        }
     }
     deep(&mut out, &Value::Object(own));
     let Value::Object(out) = out else {

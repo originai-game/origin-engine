@@ -49,10 +49,17 @@ needs a plate; an art frame gets no second border.
 `project.ts`'s `ui` names pack, layout and seeds, independent of the look; a
 look never changes the UI. UI drawn over the scene uses the stage roles.
 
+Every game starts in the default pack. Its `ui.pack` is a recipe of its own
+(`file.theme`): the palette's colours, one value per dimension
+(`templates/themes/dimensions/`, `og api list --kind dimension`) and a pack
+patch. The recipes in `templates/themes/` are examples, never a selection:
+creation offers none and no ID names one; `og add style <name> --from
+<recipe>` copies one into the project.
+
 ### 3.3 Pack assets
 
 `packages/design/tokens/*.css` generates the default pack
-([design package](../packages/design/README.md)). Each built-in pack supplies
+([design package](../packages/design/README.md)). Each example recipe supplies
 the resources its components' slots name.
 
 ### 3.4 Font packs
