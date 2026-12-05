@@ -192,12 +192,12 @@ fn fresh(in: VsOut) -> vec4<f32> {
 
 @fragment
 fn fs_fresh(in: VsOut) -> @location(0) vec4<f32> {
-  return fresh(in);
+  return finite_half(fresh(in));
 }
 
 @fragment
 fn fs(in: VsOut) -> @location(0) vec4<f32> {
-  return resolve(in, false);
+  return finite_half(resolve(in, false));
 }
 
 // SMAA T2x's two-frame mean (Jimenez et al., MIT:

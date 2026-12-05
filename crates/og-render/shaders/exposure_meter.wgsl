@@ -24,6 +24,45 @@ const MIN_LOG_LUM: f32 = -16.609640474;
 const MAX_LOG_LUM: f32 = 16.0;
 const LOG_RANGE: f32 = MAX_LOG_LUM - MIN_LOG_LUM;
 
+struct HistParams {
+  flags: vec4<f32>,  // x: alpha is the tone-mapped fraction
+  window: vec4<f32>, // low, high, centre weight
+};
+
+// One vote per source texel, never a filtered sample. A non-finite
+// pixel has no vote (not even a vote in the darkest bin).
+fn meter_vote(c: vec4<f32>, px: vec2<u32>, size: vec2<u32>, params: HistParams) -> vec2<u32> {
+  if (!(finite(c.x) && finite(c.y) && finite(c.z) && finite(c.w))) { return vec2<u32>(0); }
+  let a = select(4.0, round(clamp(c.a, 0.0, 1.0) * 4.0), params.flags.x > 0.5);
+  let uv = (vec2<f32>(px) + 0.5) / vec2<f32>(size);
+  let w = round(a * 4.0 * meter_centre_weight(uv, params.window.z));
+  let lum = dot(max(c.rgb, vec3<f32>(0.0)), LUMA);
+  let t = clamp((log2(max(lum, 1e-5)) - MIN_LOG_LUM) / LOG_RANGE, 0.0, 1.0);
+  return vec2<u32>(u32(t * 255.0 + 0.5), u32(w));
+}
+
+fn meter_light(bin: u32) -> f32 { return exp2(MIN_LOG_LUM + (f32(bin) / 255.0) * LOG_RANGE); }
+
+fn meter_result(sum: vec2<f32>) -> vec4<f32> {
+  var avg = MIN_LOG_LUM;
+  if (sum.y > 0.0) { avg = log2(sum.x / sum.y); }
+  return vec4<f32>(avg, 1.0, 0.0, 1.0);
+}
+
+fn meter_reduce(bins: ptr<function, array<f32, 256>>, window: vec2<f32>) -> vec4<f32> {
+  var total = 0.0;
+  for (var i = 0u; i < 256u; i++) { total += (*bins)[i]; }
+  var below = 0.0;
+  var sum = vec2<f32>(0.0);
+  for (var i = 0u; i < 256u; i++) {
+    let w = (*bins)[i];
+    let share = select(meter_window_share(below, w, total, window), w, meter_window_whole(window));
+    sum += share * vec2<f32>(meter_light(i), 1.0);
+    below += w;
+  }
+  return meter_result(sum);
+}
+
 // The weight of the pixel at `uv` under a centre weight `centre`: 1 at the
 // frame's middle, falling with the square of the distance to 1 - `centre`
 // at the edges' midpoints and beyond (0: every pixel alike).

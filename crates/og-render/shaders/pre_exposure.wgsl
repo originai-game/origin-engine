@@ -42,11 +42,13 @@ fn fs_pre_exposure(in: VsOut) -> @location(0) vec4<f32> {
     ev = seen - FIRST_ROOM;
     if (pre.mode.z > 0.5) {
       let before = textureLoad(adapted, vec2<i32>(0), 0);
-      ev = min(before.r, seen + FLASH_ROOM);
-      inverse_before = before.a;
+      ev = min(finite_or(before.r, ev), seen + FLASH_ROOM);
+      inverse_before = finite_or(before.a, 0.0);
     }
   }
+  // Both the scale and its reciprocal must fit normal f32 values.
+  ev = clamp(finite_or(ev, 0.0), -126.0, 126.0);
   let scale = exp2(ev);
-  if (inverse_before <= 0.0) { inverse_before = 1.0 / scale; }
+  if (!finite(inverse_before) || inverse_before <= 0.0) { inverse_before = 1.0 / scale; }
   return vec4<f32>(scale, 1.0 / scale, inverse_before, ev);
 }

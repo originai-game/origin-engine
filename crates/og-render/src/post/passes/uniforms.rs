@@ -67,8 +67,6 @@ impl PostPasses {
         hdr: [f32; 4],
     ) {
         let exposure = Self::exposure_rows(exposure);
-        self.untonemapped
-            .store(untonemapped, std::sync::atomic::Ordering::Relaxed);
         self.exposure_hist
             .write_params(queue, untonemapped, post.exposure_meter);
         let lit_bloom = post.bloom.filter(|b| b.intensity > 0.0);

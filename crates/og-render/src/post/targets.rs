@@ -286,7 +286,7 @@ pub(crate) fn bloom_levels(width: u32, height: u32) -> u32 {
         .clamp(1, MAX_BLOOM_LEVELS)
 }
 
-/// Levels of the fragment auto-exposure meter ([`METER_TARGETS`]).
+/// Tiled histogram, global bin counts and metered texel (luminance.wgsl).
 pub(crate) fn meter_levels() -> u32 {
-    METER_TARGETS.len() as u32
+    3
 }

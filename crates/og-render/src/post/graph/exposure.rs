@@ -5,7 +5,7 @@ use super::*;
 
 pub(super) struct Exposure {
     hist: Option<(Pair, (u32, u32))>,
-    meter: Option<Pair>,
+    meter: Option<(Pair, u32)>,
     reduce: Vec<wgpu::BindGroup>,
     adapt: Option<Pair>,
 }
@@ -19,11 +19,7 @@ impl Exposure {
             cx.group(
                 label,
                 &passes.meter_layout,
-                &[
-                    tex(view),
-                    cx.sampler(),
-                    passes.exposure_hist.params().as_entire_binding(),
-                ],
+                &[tex(view), passes.exposure_hist.params().as_entire_binding()],
             )
         };
         let hist = (auto && !fragment_reduce).then(|| {
@@ -33,8 +29,12 @@ impl Exposure {
                 cx.cfg.post,
             )
         });
-        let meter =
-            (auto && fragment_reduce).then(|| cx.pair(|slot| source(cx.source(slot), "meter")));
+        let meter = (auto && fragment_reduce).then(|| {
+            (
+                cx.pair(|slot| source(cx.source(slot), "meter")),
+                cx.cfg.post.0 * cx.cfg.post.1,
+            )
+        });
         let reduce = if auto && fragment_reduce {
             (0..meter_levels() - 1)
                 .map(|i| source(cx.view(&luminance_name(i)), "reduce"))
@@ -81,21 +81,25 @@ impl Exposure {
                             .encode(encoder, &groups[cx.slot], *size),
                     );
                 }
-                fullscreen_pass(
-                    encoder,
-                    "meter",
-                    cx.graph.view("luminance.0"),
-                    CLEAR,
-                    if passes
-                        .untonemapped
-                        .load(std::sync::atomic::Ordering::Relaxed)
-                    {
-                        passes.meter_tonemapped.get()
-                    } else {
-                        passes.meter.get()
-                    },
-                    &self.meter.as_ref().expect("metering bound")[cx.slot],
-                );
+                let (groups, pixels) = self.meter.as_ref().expect("metering bound");
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("meter votes"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: cx.graph.view("luminance.0"),
+                        resolve_target: None,
+                        depth_slice: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    ..Default::default()
+                });
+                if let Some(pipeline) = passes.meter.get() {
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(0, &groups[cx.slot], &[]);
+                    pass.draw(0..*pixels, 0..1);
+                }
             }
             FramePass::Reduce(i) => fullscreen_pass(
                 encoder,

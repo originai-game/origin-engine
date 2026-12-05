@@ -141,15 +141,12 @@ struct Frame {
   exposure: vec4<f32>,
 };
 
-// The most a half float holds: what a radiance is kept under where it is written.
-const HDR_MOST: f32 = 65504.0;
-
 // The radiance `c` as the frame's HDR target holds it: in the frame's exposure (frame.exposure, about the exposure
 // the frame before was shown with), so a night's light and a noon's are both stored near the middle of a half
 // float's range, with all of its precision. Every colour written into the HDR target is one of these; the post
 // chain shows it with what is left of its exposure (fullscreen.wgsl `exposure_from`).
 fn exposed(c: vec3<f32>) -> vec3<f32> {
-  return min(c * frame.exposure.x, vec3<f32>(HDR_MOST));
+  return finite_half(vec4<f32>(c * frame.exposure.x, 0.0)).rgb;
 }
 
 // The radiance a texel `c` of this frame's HDR target (or of a copy of it) holds.

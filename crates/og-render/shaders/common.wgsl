@@ -9,6 +9,17 @@
 // turn as 2.0 * PI and other multiples from it.
 const PI: f32 = 3.141592653589793;
 
+// Classify the exponent bits, not a floating comparison (which may assume
+// finite operands). Neither min nor clamp is a NaN filter on all hosts.
+fn finite(v: f32) -> bool { return (bitcast<u32>(v) & 0x7f800000u) != 0x7f800000u; }
+fn finite_or(v: f32, fallback: f32) -> f32 { return select(fallback, v, finite(v)); }
+
+// At an HDR/history write, also prevent overflow in the f32 -> f16 store.
+fn finite_half(v: vec4<f32>) -> vec4<f32> {
+  return clamp(vec4<f32>(finite_or(v.x, 0.0), finite_or(v.y, 0.0),
+    finite_or(v.z, 0.0), finite_or(v.w, 0.0)), vec4<f32>(-65504.0), vec4<f32>(65504.0));
+}
+
 // Texel `i` of a data texture (data_texture.rs): an array a vertex stage
 // reads, DATA_WIDTH 16-byte texels a row, since a vertex stage may read no
 // storage under WebGPU's compatibility mode.

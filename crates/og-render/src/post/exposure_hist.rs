@@ -7,20 +7,71 @@
 use super::fsr::{self, B};
 use crate::deferred::Deferred;
 
-const WGSL: &str = wgsl_library!("exposure_meter.wgsl", "exposure_hist.wgsl");
-const WGSL_SG_BODY: &str = wgsl_library!("exposure_meter.wgsl", "exposure_hist_sg.wgsl");
+pub(super) fn raster_pipeline(
+    device: &wgpu::Device,
+    module: &(impl super::AsModule + Clone + crate::deferred::Anywhere + 'static),
+    layout: &wgpu::PipelineLayout,
+) -> Deferred<wgpu::RenderPipeline> {
+    let (device, module, layout) = (device.clone(), module.clone(), layout.clone());
+    Deferred::anywhere(move || {
+        let add = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        };
+        crate::traffic::create_render_pipeline(
+            &device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some("meter votes"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: module.module(),
+                    entry_point: Some("vs_vote"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::PointList,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                fragment: Some(wgpu::FragmentState {
+                    module: module.module(),
+                    entry_point: Some("fs_vote"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: super::HDR_FORMAT,
+                        blend: Some(wgpu::BlendState {
+                            color: add,
+                            alpha: add,
+                        }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                cache: crate::pipeline_cache::of(&device).as_ref(),
+            },
+        )
+    })
+}
 
-/// Storage format of the 1x1 metered luminance target (`Rgba16Float` is
-/// universally valid as a WebGPU Compat write-only storage texture and
-/// matches `fullscreen.wgsl`'s `metered_log` r/g layout).
-pub(crate) const HIST_METER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const WGSL: &str = wgsl_library!("exposure_meter.wgsl", "exposure_hist.wgsl");
+
+/// The same 1x1 log luminance as the raster meter, in a format valid for
+/// write-only storage even on WebGPU Compat.
+pub(crate) const HIST_METER_FORMAT: wgpu::TextureFormat = super::HDR_FORMAT;
 
 pub(crate) fn source() -> String {
-    WGSL.to_string()
+    format!("const TILE_Y = 8u;\n{WGSL}")
 }
 
 pub(crate) fn source_sg() -> String {
-    format!("{}{WGSL_SG_BODY}", crate::cull_gpu::SUBGROUP_HEADER)
+    format!(
+        "{}{WGSL}{}",
+        crate::cull_gpu::SUBGROUP_HEADER,
+        wgsl!("exposure_hist_sg.wgsl")
+    )
 }
 
 #[repr(C)]
@@ -64,11 +115,7 @@ impl ExposureHistPass {
             label: Some("exposure histogram"),
             entries: &entries,
         });
-        let wgsl = if subgroup {
-            source_sg()
-        } else {
-            WGSL.to_string()
-        };
+        let wgsl = if subgroup { source_sg() } else { source() };
         let module = crate::deferred::module(device, "exposure histogram", wgsl);
         let make = |label: &'static str, entry: &'static str| {
             let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
@@ -112,7 +159,14 @@ impl ExposureHistPass {
             },
         );
         let histogram = make("exposure histogram", "cs_histogram");
-        let average = make("exposure average", "cs_average");
+        let average = make(
+            "exposure average",
+            if subgroup {
+                "cs_average_sg"
+            } else {
+                "cs_average"
+            },
+        );
         ExposureHistPass {
             layout,
             histogram,

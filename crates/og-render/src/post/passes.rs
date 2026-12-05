@@ -29,7 +29,6 @@ impl PostPasses {
         let mut items: Vec<&dyn crate::deferred::Warm> = vec![
             &self.tonemap,
             &self.meter,
-            &self.meter_tonemapped,
             &self.reduce[0],
             &self.reduce[1],
             &self.adapt,
@@ -258,33 +257,34 @@ impl PostPasses {
             ],
         });
         let stylise_pl = pipeline_layout("stylise", &stylise_layout);
-        // The fragment meter (luminance.wgsl): its source, the sampler and
-        // the meters' parameters (exposure_hist.rs `params`).
+        // Vertex scatter and fragment reductions use the same bindings.
         let meter_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("meter"),
             entries: &[
-                layout_entry(0, float_texture(true)),
-                layout_entry(1, sampler_ty),
-                layout_entry(2, UNIFORM),
-            ],
+                layout_entry(0, float_texture(false)),
+                layout_entry(1, UNIFORM),
+            ]
+            .map(|e| wgpu::BindGroupLayoutEntry {
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ..e
+            }),
         });
         let meter_pl = pipeline_layout("meter", &meter_layout);
-        let meter_pipeline = |label: &'static str, entry: &'static str| {
+        let meter_pipeline = |label: &'static str, entry: &'static str, format| {
             deferred_fullscreen(
                 device,
                 label,
                 &luminance_shader,
                 entry,
                 &meter_pl,
-                LUMINANCE_FORMAT,
+                format,
                 None,
             )
         };
-        let meter = meter_pipeline("meter", "fs_meter");
-        let meter_tonemapped = meter_pipeline("meter tonemapped", "fs_meter_tonemapped");
+        let meter = exposure_hist::raster_pipeline(device, &luminance_shader, &meter_pl);
         let reduce = [
-            meter_pipeline("meter bins", "fs_meter_bins"),
-            meter_pipeline("meter window", "fs_meter_window"),
+            meter_pipeline("meter bins", "fs_meter_bins", wgpu::TextureFormat::R32Float),
+            meter_pipeline("meter window", "fs_meter_window", HDR_FORMAT),
         ];
         let adapt_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("exposure adapt"),
@@ -604,9 +604,7 @@ impl PostPasses {
             post_layout,
             taa_layout,
             meter,
-            meter_tonemapped,
             meter_layout,
-            untonemapped: Default::default(),
             reduce,
             adapt_layout,
             adapt,

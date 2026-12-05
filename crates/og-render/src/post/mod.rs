@@ -111,11 +111,6 @@ pub(crate) const OBJECT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba3
 /// The view depth the prepass clears to (sky).
 pub(crate) const FAR_DEPTH: f32 = 1.0e9;
 
-/// The fragment meter's targets (luminance.wgsl), in order: the grid of
-/// auto exposure, its log2 luminance bins over eight slices of its rows,
-/// and the metered texel.
-const METER_TARGETS: [(u32, u32); 3] = [(64, 64), (64, 8), (1, 1)];
-const LUMINANCE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 /// The exposures (EV) temporal adaptation writes (exposure.wgsl: the
 /// adapted one, what the frame is shown with over its pre-exposure, and
 /// that whole): full precision, so a step of a fraction of a stop per tick
@@ -570,15 +565,7 @@ pub(crate) struct PostPasses {
     post_layout: wgpu::BindGroupLayout,
     taa_layout: wgpu::BindGroupLayout,
     meter: Deferred<wgpu::RenderPipeline>,
-    /// The meter weighing each tap by the lit image's alpha
-    /// (`fs_meter_tonemapped`), for a frame with untonemapped pixels.
-    meter_tonemapped: Deferred<wgpu::RenderPipeline>,
-    /// Whether this frame's lit image has untonemapped pixels (its alpha
-    /// is the fraction to tone map), as the last `write_uniform` said: the
-    /// meter then weighs by it.
-    untonemapped: std::sync::atomic::AtomicBool,
-    /// The fragment meter's group: its source, the sampler and the meters'
-    /// parameters.
+    /// The raster histogram's source texture and meter parameters.
     meter_layout: wgpu::BindGroupLayout,
     /// The fragment meter's reductions ([`FramePass::Reduce`]): the grid
     /// into its bins, the bins into the metered texel (luminance.wgsl).

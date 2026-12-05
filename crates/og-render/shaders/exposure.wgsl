@@ -81,22 +81,23 @@ fn shown(ev: f32, avg: f32) -> f32 {
 @fragment
 fn fs_adapt(in: VsOut) -> @location(0) vec4<f32> {
   let stored = textureLoad(pre_exposure, vec2<i32>(0), 0);
-  let pre = stored.w;
-  let own = metered_log(textureLoad(metered, vec2<i32>(0), 0)) - pre;
+  let pre = finite_or(stored.w, 0.0);
   let seen = incident_log(incident);
-  let avg = mix(own, seen.x, incident_share(own, seen));
-  let goal = metered_ev(avg, adapt.meter.x, adapt.meter.y, adapt.meter.z);
+  let own = finite_or(textureLoad(metered, vec2<i32>(0), 0).r - pre, seen.x);
+  let avg = mix(own, seen.x, finite_or(incident_share(own, seen), 0.0));
+  let goal = finite_or(metered_ev(avg, adapt.meter.x, adapt.meter.y, adapt.meter.z), pre);
+  let before = textureLoad(previous, vec2<i32>(0), 0);
+  let prev = finite_or(before.r, goal);
   var ev = goal;
-  if (adapt.speed.w < 0.5) { ev = adapted(goal, textureLoad(previous, vec2<i32>(0), 0).r); }
-  var show = shown(ev, avg);
+  if (adapt.speed.w < 0.5) { ev = finite_or(adapted(goal, prev), goal); }
+  var show = finite_or(shown(ev, avg), ev);
   if (adapt.speed.w < 0.5) {
     // The suppressed gain can double in 0.16 s, not recover a fixed
     // fraction of its distance in stops. The latter opens several stops
     // between strokes precisely when the initial flash was strongest.
-    let before = textureLoad(previous, vec2<i32>(0), 0);
     let excess = max(avg - adapting_log(exp2(ev)), 0.0);
-    let held = max(before.r - before.b - adapt.speed.x / 0.16, 0.0);
+    let held = max(finite_or(before.r - before.b - adapt.speed.x / 0.16, 0.0), 0.0);
     show = min(show, ev - min(excess, held));
   }
-  return vec4<f32>(ev, show - pre, show, stored.y);
+  return vec4<f32>(ev, finite_or(show - pre, 0.0), finite_or(show, ev), finite_or(stored.y, 1.0));
 }

@@ -455,11 +455,15 @@ fn effects(g: &mut RenderGraph, cx: &PlanCx) {
         g.transient(name, desc(pw, ph, HDR_FORMAT, 1, ATTACH_BIND));
     }
     if has(FramePass::Reduce(0)) {
-        for (i, (w, h)) in METER_TARGETS.into_iter().enumerate() {
-            g.transient(
-                luminance_name(i as u32),
-                desc(w, h, LUMINANCE_FORMAT, 1, ATTACH_BIND),
-            );
+        for (i, (w, h, format)) in [
+            (pw.div_ceil(32) * 32, ph.div_ceil(16) * 8, HDR_FORMAT),
+            (256, 1, wgpu::TextureFormat::R32Float),
+            (1, 1, HDR_FORMAT),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            g.transient(luminance_name(i as u32), desc(w, h, format, 1, ATTACH_BIND));
         }
     } else if has(FramePass::Meter) {
         g.transient(
