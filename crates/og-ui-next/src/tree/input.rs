@@ -224,6 +224,10 @@ pub(super) struct Per {
     /// `focusRoving`: with `focusGroup`, the group is one Tab stop
     /// (WAI-ARIA's roving tab index, NSH base's `roving.rs`).
     pub roving: bool,
+    /// `focusCursor`: it marks the focus itself (a row the list's cursor
+    /// stands behind), so the control that has the focus inside it, or
+    /// it, draws no focus ring.
+    pub cursor: bool,
 }
 
 /// An `Input`'s text and selection, as undo and redo restore them.

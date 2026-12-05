@@ -52,6 +52,8 @@ not DOM events. Controlled inputs use `value` and `onChange`; `onAction`
 receives named actions at focus. A screen's footer `HintBar` shows the
 actions it answers; a hint with `onPress` (Apply on `details`, a
 pointer-only Revert) is also a button, and on touch only those show.
+`onFocus` and `onBlur` on a container fire as the focus crosses its edge
+(a row hears the focus reach its control).
 Use checked locale declarations with `t` and
 the formatters rather than concatenating translated fragments.
 Pointer boundaries use `onPointerEnter` / `onPointerLeave`. `onScroll` carries

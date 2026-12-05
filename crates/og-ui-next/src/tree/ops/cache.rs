@@ -574,6 +574,17 @@ impl Tree {
         }
     }
 
+    /// `e` is a `focusCursor` row or inside one.
+    fn in_cursor(&self, mut e: u32) -> bool {
+        while e != NONE {
+            if self.input.per(e).is_some_and(|p| p.cursor) {
+                return true;
+            }
+            e = self.els[e as usize].parent;
+        }
+        false
+    }
+
     pub(in crate::tree) fn restyle(&mut self, e: u32) {
         let class = self.els[e as usize].class;
         let states = lit(self.input.per(e).map_or(0, |p| p.states));
@@ -591,6 +602,11 @@ impl Tree {
         {
             let ring = self.classes.get("@Focus.ring", "");
             record.skin.outline = self.classes.record(ring, 0, 0).skin.outline;
+        }
+        // Inside a `focusCursor` row the cursor behind the row is the one
+        // mark of the focus: the control draws no ring of its own.
+        if states & FOCUS_VISIBLE != 0 && self.in_cursor(e) {
+            record.skin.outline = Default::default();
         }
         if let Some(w) = self.els[e as usize].image.as_ref().and_then(|im| im.wipe) {
             record.skin.image.wipe = w;

@@ -80,7 +80,9 @@ export interface HostProps {
   onPointerLeave?: Handler;
   onPointerUp?: Handler;
   onWheel?: Handler;
+  /** The focus came to it, or came into it from outside (a row hears the focus reach its control). */
   onFocus?: Handler;
+  /** The focus left it, or left it for somewhere outside it. */
   onBlur?: Handler;
   onKey?: Handler;
   /** The key codes `onKey` takes, space separated (`"Home End PageUp"`); without it, every key. Any other key passes on: an arrow it does not list moves the focus as if it did not listen. */
@@ -98,6 +100,8 @@ export interface HostProps {
   focusGroup?: "stop" | "wrap" | undefined;
   /** With `focusGroup`: focus coming back into it lands on the member it last had. */
   focusMemory?: boolean | undefined;
+  /** It marks the focus itself (a row the list's cursor stands behind): the control that has the focus inside it, or it, draws no focus ring. */
+  focusCursor?: boolean | undefined;
   /** With `focusGroup`: the group is one Tab stop (a tab list, a radio group, a toolbar). Tab enters it at its focused member, else its selected, checked or pressed one, else the one it last had, else its first; the arrows move among them all. */
   focusRoving?: boolean | undefined;
   /** Makes it draggable, carrying this data: a press moved past the slop picks it up, as do Enter, Space or `confirm` on it when focused. */

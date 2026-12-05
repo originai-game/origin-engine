@@ -346,6 +346,10 @@ impl Tree {
                             self.input.per[e as usize].roving =
                                 !matches!(value, "" | "false" | "0" | "null");
                         }
+                        "focusCursor" => {
+                            self.input.per[e as usize].cursor =
+                                !matches!(value, "" | "false" | "0" | "null");
+                        }
                         "draggable" => self.input.per[e as usize].drag = value.trim().into(),
                         "dropTarget" => self.input.per[e as usize].drop = value.trim().into(),
                         "dropAccept" => {

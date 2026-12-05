@@ -48,9 +48,23 @@ impl Tree {
         (self.input.focus != NONE).then(|| self.els[self.input.focus as usize].js)
     }
 
+    /// `e` is `a` or inside it.
+    fn holds(&self, a: u32, mut e: u32) -> bool {
+        while e != NONE {
+            if e == a {
+                return true;
+            }
+            e = self.els[e as usize].parent;
+        }
+        false
+    }
+
     /// Moves the keyboard focus to `e` (NONE: nowhere): the old one hears
     /// `blur`, the new one `focus`; `focus:` sits on it, `focus-visible:`
     /// too when the keys moved it, and `focus-within:` on it and around.
+    /// What contains them hears it too, as the focus crosses its edge:
+    /// `blur` when the focus leaves it for somewhere outside, `focus` when
+    /// it comes in from outside (a row hears the focus reach its control).
     pub(super) fn focus(&mut self, e: u32) {
         let old = self.input.focus;
         let visible = self.input.modality == Modality::Keyboard;
@@ -80,6 +94,13 @@ impl Tree {
             if !self.els[old as usize].dead {
                 self.fire(old, OpEvent::Blur, 0.0, 0.0);
             }
+            let mut a = self.els[old as usize].parent;
+            while a != NONE {
+                if !self.els[a as usize].dead && !self.holds(a, e) {
+                    self.fire(a, OpEvent::Blur, 0.0, 0.0);
+                }
+                a = self.els[a as usize].parent;
+            }
         }
         self.input.focus = e;
         // An `Input`'s caret shows while it has the focus.
@@ -108,6 +129,13 @@ impl Tree {
                 a = self.els[a as usize].parent;
             }
             self.fire(e, OpEvent::Focus, 0.0, 0.0);
+            let mut a = self.els[e as usize].parent;
+            while a != NONE {
+                if !self.holds(a, old) {
+                    self.fire(a, OpEvent::Focus, 0.0, 0.0);
+                }
+                a = self.els[a as usize].parent;
+            }
             if self.input.drag.is_some_and(|d| d.live && d.keys) {
                 let t = self.drop_up(e);
                 let (cx, cy) = self.centre(e);
