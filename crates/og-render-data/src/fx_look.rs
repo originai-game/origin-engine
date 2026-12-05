@@ -10,6 +10,19 @@
 //! Multiply and subtract are order-free and go over the composite; a
 //! distortion bends the image last.
 
+use glam::Vec3;
+
+/// `rgb` turned `a` radians about the grey axis (Rodrigues): `hue_rotate`
+/// in `color.wgsl`, for the colours drawn without a shader to turn them.
+pub fn hue_rotated(rgb: Vec3, a: f32) -> Vec3 {
+    if a == 0.0 {
+        return rgb;
+    }
+    let k = Vec3::splat(0.57735);
+    let (s, c) = og_core::math::sin_cos(a);
+    rgb * c + k.cross(rgb) * s + k * k.dot(rgb) * (1.0 - c)
+}
+
 /// What an effect's colour means and how it covers what lies behind it.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum FxLook {

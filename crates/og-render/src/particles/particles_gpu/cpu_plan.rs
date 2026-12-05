@@ -4,16 +4,6 @@
 use super::draw_build::*;
 use super::*;
 
-/// Rodrigues hue rotation matching `hue_rotate` in `color.wgsl`.
-fn hue_rotate(rgb: Vec3, a: f32) -> Vec3 {
-    if a == 0.0 {
-        return rgb;
-    }
-    let k = Vec3::splat(0.57735);
-    let (s, c) = a.sin_cos();
-    rgb * c + k.cross(rgb) * s + k * k.dot(rgb) * (1.0 - c)
-}
-
 /// Appends the rows of `ranges`' slots (`per` items a slot) to the
 /// frame's CPU vertices; where each range starts (bytes).
 pub(super) fn pack<T: bytemuck::Pod>(
@@ -134,7 +124,7 @@ pub(super) fn push_sprites(
             color[1] * sys.tint.y,
             color[2] * sys.tint.z,
         );
-        let rgb = hue_rotate(tinted, sys.hue);
+        let rgb = og_render_data::hue_rotated(tinted, sys.hue);
         color = [rgb.x, rgb.y, rgb.z, color[3]];
         let mut pos = Vec3::from_slice(&p.pos_age[..3]);
         let mut vel = Vec3::from_slice(&p.vel_life[..3]);

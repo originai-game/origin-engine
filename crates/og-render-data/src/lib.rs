@@ -87,7 +87,7 @@ pub use environment::{
     EnvironmentEquirect, EnvironmentMapData, EnvironmentSun, EquirectIrradiance, face_direction,
     rgb9e5, rgb9e5_decode, sh9,
 };
-pub use fx_look::{FxBlend, FxLook};
+pub use fx_look::{FxBlend, FxLook, hue_rotated};
 pub use hooks::{
     MAX_SHADER_PARAMS, MaterialShader, ParamKind, SHADER_HOOKS, ShaderMode, ShaderParam,
     lit_module_source, physical_module_source, shadow_module_source, sprite_module_source,
