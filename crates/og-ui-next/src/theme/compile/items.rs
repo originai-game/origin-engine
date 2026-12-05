@@ -63,7 +63,6 @@ pub(super) fn items(look: &Look, set: &mut impl FnMut(&str, String)) {
         },
     );
 
-    set("Slot.frame", tile_surface.clone());
     set("Tile.frame", tile_surface.clone());
     set(
         "Tile.face",

@@ -204,22 +204,11 @@ const BUFFS: Record<string, { icon: string; nameKey: string; duration: number; e
   blessing: { icon: "star", nameKey: "kit.rpg.status.blessing", duration: 0, expiring: 0 },
 };
 
-/** An ability's slot as the HUD's store carries it, from the engine's own account of it (og.abilities.view). */
+/** An ability's cooldown and charges as the HUD's store carries them, from the engine's own account of it (og.abilities.view). */
 function abilityCooldownView(world: World, ability: Entity | null) {
   const v = ability === null ? null : og.abilities.view(world, ability);
-  if (!v) {
-    return { cooldown: 0, time: "", ready: false, unaffordable: false, leftSec: 0, totalSec: 1, charges: 0, maxCharges: 0 };
-  }
-  return {
-    cooldown: v.cooldownMax > 0 ? v.cooldown / v.cooldownMax : 0,
-    time: v.cooldown > 0 ? `${Math.ceil(v.cooldown)}` : "",
-    ready: v.ready,
-    unaffordable: v.unaffordable,
-    leftSec: v.cooldown,
-    totalSec: v.cooldownMax || 1,
-    charges: v.charges,
-    maxCharges: v.maxCharges,
-  };
+  if (!v) return { ready: false, unaffordable: false, leftSec: 0, totalSec: 1, charges: 0, maxCharges: 0 };
+  return { ready: v.ready, unaffordable: v.unaffordable, leftSec: v.cooldown, totalSec: v.cooldownMax || 1, charges: v.charges, maxCharges: v.maxCharges };
 }
 
 function facingQuaternion(faceX: number, faceZ: number) {
@@ -906,93 +895,13 @@ const Play = defineSystem("KitRpg", {
       nextHits = pushDamageNumber(nextHits, h, { max: 10, tick: time.tick });
     }
     return {
-      vitals: { name: "Wayfarer", portrait: 0, level: r.level, health, healthMax, mana: manaNow, manaMax: MANA_MAX, plate: "large", down: health === 0 },
+      vitals: { level: r.level, health, healthMax, mana: manaNow, manaMax: MANA_MAX, down: health === 0 },
       skillSlots: [
-        {
-          id: "heal",
-          nameKey: "kit.rpg.skill.heal",
-          icon: 0,
-          glyph: "potion",
-          key: og.input.glyph(world, "kit.heal")?.text ?? "F",
-          kind: "item",
-          cooldown: 0,
-          time: "",
-          count: healCount,
-          ready: healReady,
-          unaffordable: !healReady,
-          reasonKey: healCount === 0 ? "kit.rpg.reason.noHerbs" : health >= healthMax ? "kit.rpg.reason.fullHp" : "",
-          charges: 0,
-          chargesMax: 0,
-          charge: 0,
-        },
-        {
-          id: "strike",
-          nameKey: "kit.rpg.skill.strike",
-          icon: 0,
-          glyph: "sword",
-          key: og.input.glyph(world, "kit.attack")?.text ?? "J",
-          kind: "skill",
-          cooldown: 0,
-          time: "",
-          count: 0,
-          ready: true,
-          unaffordable: false,
-          reasonKey: "",
-          charges: 0,
-          chargesMax: 0,
-          charge: 0,
-        },
-        {
-          id: "cleave",
-          nameKey: "kit.rpg.skill.cleave",
-          icon: 0,
-          glyph: "bolt",
-          key: og.input.glyph(world, "kit.cleave")?.text ?? "Q",
-          kind: "skill",
-          cooldown: cleaveUi.cooldown,
-          time: cleaveUi.time,
-          count: 0,
-          ready: cleaveUi.ready,
-          unaffordable: cleaveUi.unaffordable,
-          reasonKey: cleaveUi.unaffordable ? "kit.rpg.reason.noMana" : "",
-          charges: cleaveUi.charges,
-          chargesMax: cleaveUi.maxCharges,
-          charge: 0,
-        },
-        {
-          id: "ward",
-          nameKey: "kit.rpg.skill.ward",
-          icon: 0,
-          glyph: "shield",
-          key: og.input.glyph(world, "kit.ward")?.text ?? "R",
-          kind: "skill",
-          cooldown: wardUi.cooldown,
-          time: wardUi.time,
-          count: 0,
-          ready: wardUi.ready,
-          unaffordable: wardUi.unaffordable,
-          reasonKey: wardUi.unaffordable ? "kit.rpg.reason.noMana" : "",
-          charges: 0,
-          chargesMax: 0,
-          charge: 0,
-        },
-        {
-          id: "bag",
-          nameKey: "kit.rpg.skill.bag",
-          icon: 0,
-          glyph: "bag",
-          key: og.input.glyph(world, "kit.bag")?.text ?? "I",
-          kind: "skill",
-          cooldown: 0,
-          time: "",
-          count: bagItems.length,
-          ready: true,
-          unaffordable: false,
-          reasonKey: "",
-          charges: 0,
-          chargesMax: 0,
-          charge: 0,
-        },
+        { id: "heal", nameKey: "kit.rpg.skill.heal", icon: "potion", action: "kit.heal", kind: "item", cooldown: 0, cooldownMax: 0, count: healCount, unaffordable: !healReady, charges: 0, maxCharges: 0 },
+        { id: "strike", nameKey: "kit.rpg.skill.strike", icon: "sword", action: "kit.attack", kind: "skill", cooldown: 0, cooldownMax: 0, count: 0, unaffordable: false, charges: 0, maxCharges: 0 },
+        { id: "cleave", nameKey: "kit.rpg.skill.cleave", icon: "bolt", action: "kit.cleave", kind: "skill", cooldown: cleaveUi.leftSec, cooldownMax: cleaveUi.totalSec, count: 0, unaffordable: cleaveUi.unaffordable, charges: cleaveUi.charges, maxCharges: cleaveUi.maxCharges },
+        { id: "ward", nameKey: "kit.rpg.skill.ward", icon: "shield", action: "kit.ward", kind: "skill", cooldown: wardUi.leftSec, cooldownMax: wardUi.totalSec, count: 0, unaffordable: wardUi.unaffordable, charges: 0, maxCharges: 0 },
+        { id: "bag", nameKey: "kit.rpg.skill.bag", icon: "bag", action: "kit.bag", kind: "skill", cooldown: 0, cooldownMax: 0, count: bagItems.length, unaffordable: false, charges: 0, maxCharges: 0 },
       ],
       cleaveTouch: {
         left: cleaveUi.leftSec,

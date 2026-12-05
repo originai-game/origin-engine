@@ -264,33 +264,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "the reticle's centre dot",
         "rounded-full bg-fg ring ring-shade-deep data-aimed:bg-foe",
     ),
-    ("HudEffect.root", "an effect's ink", "text-fg"),
-    (
-        "HudEffect.frame",
-        "an effect's frame by help or harm: a thick lit edge on a dark rim",
-        "rounded-control bg-linear-to-b from-sheen to-transparent to-50% bg-boon ring ring-shade-deep shadow-float group-data-harmful/effect:bg-foe",
-    ),
-    (
-        "HudEffect.ground",
-        "the ground behind an effect's icon: a bevelled well",
-        "rounded-control bg-linear-to-b from-raised-lo to-surface inset-ring-hairline inset-ring-border-strong",
-    ),
-    (
-        "HudEffect.icon",
-        "an effect's icon glyph",
-        "text-fg text-shadow-tag",
-    ),
-    ("HudEffect.image", "an effect's picture", "rounded-control"),
-    (
-        "HudEffect.timer",
-        "the shade sweeping an effect's time away",
-        "nine-tile bg-shade-deep",
-    ),
-    (
-        "HudEffect.label",
-        "an effect's time or stack label: display figures under the tile",
-        "font-display text-xl leading-none font-bold tabular-nums normal-case tracking-normal text-shadow-tag group-data-harmful/effect:text-foe-ink",
-    ),
     (
         "Flourish.flight",
         "the icon flying to its counter",
@@ -336,12 +309,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "a hero button's charge fill: how it eases to a new value",
         "transition-layout duration-base ease-out",
     ),
-    (
-        "HudHint.label",
-        "a hint's words beside its key: large display type over the scene",
-        "font-display text-2xl font-bold leading-none text-shadow-tag",
-    ),
-    ("HudHint.label-ink", "a hint label's ink", "text-fg"),
     (
         "HoldButton.glyph",
         "a hold button's input glyph",
@@ -448,37 +415,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "a kill's headshot mark",
         "text-sm font-black uppercase text-foe-ink text-shadow-none",
     ),
-    (
-        "HudLootEntry.root",
-        "a loot line; data-fading: is leaving",
-        "data-fading:opacity-dim",
-    ),
-    (
-        "HudLootEntry.rarity",
-        "the rarity strip at a loot line's start",
-        "bg-sheen data-uncommon:bg-uncommon data-rare:bg-rare data-epic:bg-epic data-legendary:bg-legendary data-mythic:bg-mythic",
-    ),
-    (
-        "HudLootEntry.icon-frame",
-        "the ground behind a loot icon",
-        "rounded-control bg-raised-lo",
-    ),
-    ("HudLootEntry.icon", "a loot icon glyph", "text-fg"),
-    (
-        "HudLootEntry.name",
-        "a loot item's name by rarity",
-        "text-xl font-bold text-fg text-shadow-tag data-epic:text-epic-hi data-legendary:text-legendary data-mythic:text-mythic",
-    ),
-    (
-        "HudLootEntry.label",
-        "a loot entry's rarity word",
-        "text-base font-bold uppercase",
-    ),
-    (
-        "HudLootEntry.quantity",
-        "a loot line's amount",
-        "font-display text-2xl font-black tabular-nums text-fg-muted text-shadow-tag data-legendary:text-legendary data-mythic:text-mythic",
-    ),
     ("ObjectiveList.root", "the objectives' ink", "text-fg"),
     (
         "ObjectiveList.heading.quest",
@@ -542,77 +478,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "rounded-full inset-ring-hairline inset-ring-border",
     ),
     (
-        "OverlayBar.name",
-        "the shown overlay's name over its legend",
-        "font-display text-2xl font-bold text-fg text-shadow-lift",
-    ),
-    ("OverlayBar.track", "an overlay's bar", "rounded-control"),
-    (
-        "OverlayBar.low",
-        "the legend's low end (Cold)",
-        "text-base font-semibold text-fg-muted text-shadow-lift",
-    ),
-    (
-        "OverlayBar.high",
-        "the legend's high end (Hot)",
-        "text-base font-semibold text-fg-muted text-shadow-lift",
-    ),
-    (
-        "OverlayBar.option",
-        "an overlay choice; data-selected: is the one shown",
-        "bg-linear-to-b from-plate-hi to-plate-lo shadow-float ring ring-shade-deep rounded-button inset-ring-hairline inset-ring-border-strong transition duration-control hover:bg-none hover:bg-surface-hover active:bg-none active:bg-tile-pressed data-selected:inset-ring-regular data-selected:inset-ring-accent data-selected:bg-none data-selected:bg-surface-hover",
-    ),
-    (
-        "OverlayBar.option-icon-frame",
-        "the frame round an overlay choice's icon",
-        "rounded-control bg-tile inset-ring-hairline inset-ring-border",
-    ),
-    (
-        "OverlayBar.option-icon",
-        "an overlay choice's icon glyph",
-        "text-fg",
-    ),
-    (
-        "OverlayBar.option-image",
-        "an overlay choice's picture",
-        "rounded-control",
-    ),
-    (
-        "OverlayBar.option-name",
-        "an overlay option's name",
-        "text-lg font-semibold text-fg text-shadow-lift",
-    ),
-    (
-        "PerfReadout.status.degraded",
-        "the connection status while degraded",
-        "text-warn",
-    ),
-    (
-        "PerfReadout.status.online",
-        "the connection status while online",
-        "text-success",
-    ),
-    (
-        "PerfReadout.status.offline",
-        "the connection status while offline",
-        "text-fg-muted",
-    ),
-    (
-        "PerfReadout.status",
-        "the connection's word beside its lit dot",
-        "font-display text-lg leading-none font-bold uppercase tracking-sm text-shadow-tag",
-    ),
-    (
-        "PerfReadout.value",
-        "a figure: large display figures",
-        "font-display text-4xl leading-none font-black tabular-nums text-fg text-shadow-tag",
-    ),
-    (
-        "PerfReadout.dot",
-        "the connection's lit dot, in its status ink",
-        "size-3 rounded-full bg-current shadow-glow-sm shadow-current",
-    ),
-    (
         "PickupFeed.item",
         "a pickup line's entrance: it slides in from the side (a transform only, no subtree fade, so a busy feed adds no offscreen layers)",
         "transition-transform duration-base ease-out starting:translate-x-lg",
@@ -642,52 +507,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "PickupFeed.note-ink",
         "the empty or loading note's ink",
         "text-fg-muted",
-    ),
-    (
-        "HudPortrait.frame",
-        "a portrait's rim; data-dimmed: is dimmed",
-        "rounded-panel bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft data-dimmed:opacity-dim",
-    ),
-    (
-        "HudPortrait.ground",
-        "a portrait's ground",
-        "rounded-card bg-linear-to-b from-raised-lo to-surface",
-    ),
-    (
-        "HudPortrait.icon",
-        "a portrait's fallback glyph",
-        "text-fg-muted",
-    ),
-    ("HudPortrait.image", "a portrait's picture", "rounded-card"),
-    (
-        "ProgressBar.label",
-        "a progress bar's label",
-        "text-caption text-fg",
-    ),
-    (
-        "ProgressBar.value",
-        "a progress bar's figure",
-        "text-reading font-bold tabular-nums text-fg",
-    ),
-    (
-        "ProgressBar.track",
-        "a progress bar's track",
-        "rounded-capsule bg-track shadow-sunk inset-ring-hairline inset-ring-border",
-    ),
-    (
-        "ProgressBar.ghost",
-        "the faint fill behind a progress bar's value, by tone",
-        "rounded-capsule opacity-faint bg-accent group-data-tone-success/progress:bg-success group-data-tone-warn/progress:bg-warn group-data-tone-danger/progress:bg-danger group-data-tone-info/progress:bg-info",
-    ),
-    (
-        "ProgressBar.fill",
-        "a progress bar's fill",
-        "rounded-capsule bg-linear-to-b from-sheen to-transparent to-42% bg-accent",
-    ),
-    (
-        "ProgressBar.fill-tone",
-        "a progress bar fill's tones and indeterminate shimmer",
-        "group-data-tone-success/progress:bg-none group-data-tone-success/progress:bg-success group-data-tone-warn/progress:bg-none group-data-tone-warn/progress:bg-warn group-data-tone-danger/progress:bg-none group-data-tone-danger/progress:bg-danger group-data-tone-info/progress:bg-none group-data-tone-info/progress:bg-info group-data-indeterminate/progress:animate-shimmer",
     ),
     (
         "ProgressRing.fill",
@@ -812,109 +631,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "RadialMeter.root",
         "a radial meter; data-gone: is hidden",
         "data-gone:opacity-0",
-    ),
-    ("HudSlot.time-size.long", "a long cooldown time", "text-xs"),
-    (
-        "HudSlot.time-size.medium",
-        "a medium cooldown time, or an ultimate's",
-        "text-base",
-    ),
-    (
-        "HudSlot.time-size.short",
-        "a short cooldown time",
-        "text-title",
-    ),
-    (
-        "HudSlot.charge-track",
-        "a slot's charge strip track",
-        "rounded-control bg-sheen",
-    ),
-    (
-        "HudSlot.charge-fill",
-        "a slot's charge strip fill",
-        "bg-hud-accent shadow-glow-sm",
-    ),
-    ("HudSlot.root", "an ability slot", "rounded-card"),
-    ("HudSlot.glow", "a slot's glow when ready", "shadow-glow"),
-    (
-        "HudSlot.glow.ultimate",
-        "an ultimate slot's glow when ready",
-        "shadow-glow shadow-gold",
-    ),
-    (
-        "HudSlot.rim",
-        "a slot's rim",
-        "rounded-full border-thick border-rim",
-    ),
-    (
-        "HudSlot.ring-fill",
-        "a slot's charge ring",
-        "corner-round rounded-full border-thick border-gold-fill",
-    ),
-    (
-        "HudSlot.face",
-        "a slot's face; data-ultimate: is an ultimate",
-        "rounded-field data-ultimate:rounded-capsule",
-    ),
-    (
-        "HudSlot.icon",
-        "a slot's icon glyph",
-        "text-fg text-shadow-tag",
-    ),
-    (
-        "HudSlot.art.worded",
-        "a slot's art under a reason word",
-        "opacity-faint",
-    ),
-    (
-        "HudSlot.art.dimmed",
-        "a slot's art while cooling or unaffordable",
-        "opacity-dim",
-    ),
-    (
-        "HudSlot.dim",
-        "the dim over a slot that cannot fire",
-        "bg-scrim opacity-soft",
-    ),
-    (
-        "HudSlot.sweep",
-        "the cooldown sweep over a slot",
-        "nine-disc bg-scrim",
-    ),
-    (
-        "HudSlot.time",
-        "a slot's cooldown time",
-        "leading-none font-bold tabular-nums text-fg",
-    ),
-    (
-        "HudSlot.reason",
-        "why a slot cannot fire",
-        "text-xs leading-none font-bold tracking-normal uppercase rounded-control bg-well text-info",
-    ),
-    (
-        "HudSlot.charge",
-        "an ultimate's charge percent",
-        "text-base leading-none font-bold tabular-nums text-fg",
-    ),
-    (
-        "HudSlot.count",
-        "a slot's charges count",
-        "bg-surface inset-ring-hairline inset-ring-border inset-shadow-lit text-xs font-bold tabular-nums leading-normal text-fg rounded-control",
-    ),
-    (
-        "HudSlot.key",
-        "a slot's key cap",
-        "text-xs leading-loose font-bold rounded-control shadow-key text-shadow-none",
-    ),
-    (
-        "HudSlot.key.ultimate",
-        "an ultimate's key cap ground and ink",
-        "text-gold-fill-fg bg-linear-to-b from-gold-fill to-legendary-fill",
-    ),
-    (
-        "HudSlot.key.plain",
-        "a slot's key cap ground and ink",
-        "text-key-fg bg-linear-to-b from-key-hi to-key-lo",
     ),
     (
         "StarBar.label",

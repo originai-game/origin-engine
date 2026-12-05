@@ -1,7 +1,6 @@
 import { og } from "@origingame/engine";
 import { createSignal, For, Match, Show, Switch, Text, View, type UiChild, type UiEvent, type ViewportValue } from "@origingame/engine/ui";
-import { ActionButton, AmmoCounter, Button, CardCollection, FlowChartScreen, HoldButton, HudEditorScreen, IconButton, IdlePurchases, MinimapView, NodeGraph, PuzzleLevelPath, QtePrompt, RpgCharacter, RpgQuestLog, RpgWorldMap, StrategyMinimap, TextArea, TextField, TouchControls } from "@origingame/engine/ui/components";
-import type { HudRegion } from "@origingame/engine/ui/components";
+import { ActionButton, AmmoCounter, Button, FlowChartScreen, HoldButton, IconButton, MinimapView, NodeGraph, PuzzleLevelPath, QtePrompt, RpgQuestLog, RpgWorldMap, StrategyMinimap, TextArea, TextField, TouchControls } from "@origingame/engine/ui/components";
 
 /** Test data: the box semantic-ui.test.ts reads back exactly through onLayout (`layout:11,17,123,47`). */
 const LAYOUT_PROBE = { x: 11, y: 17, width: 123, height: 47 };
@@ -11,7 +10,6 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
   const page = createSignal("loadout");
   const intent = createSignal("none");
   const tracked = createSignal("crown");
-  const amount = createSignal("10");
   const editingAccount = createSignal(false);
   const holdDisabled = createSignal(false);
   const mapInput = createSignal<"all" | "ping" | "none">("all");
@@ -24,13 +22,6 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
   const touchMounted = createSignal(true);
   const touchRemapped = createSignal(false);
   const touchModal = createSignal(false);
-  const hudRegions = createSignal<readonly HudRegion[]>([
-    { id: "vitals", label: "Vitals", zone: "top-start", offsetX: 16, offsetY: 24, scale: 1.1, opacity: 0.8 },
-    { id: "anchor", label: "Anchor", zone: "bottom-end", offsetX: 0, offsetY: 0 },
-  ]);
-  const hudGrid = createSignal(0.1);
-  const hudEditable = createSignal(true);
-  const hudAccept = createSignal(true);
   const reload = createSignal(-1);
   const moveViewport = (_event: UiEvent, value: ViewportValue) => {
     viewport.set(value);
@@ -42,7 +33,7 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
     intent.set(`${kind}:${confirmations()}`);
   };
   return (
-    <View class="absolute inset-0 p-4 gap-2" role="group" label="Semantic catalogue" agentId="catalogue" agentActions="show disableHold scale sampleTouch touchDisabled touchHidden touchMounted touchRemapped touchModal hudGrid hudEditable hudAccept reload"
+    <View class="absolute inset-0 p-4 gap-2" role="group" label="Semantic catalogue" agentId="catalogue" agentActions="show disableHold scale sampleTouch touchDisabled touchHidden touchMounted touchRemapped touchModal reload"
       onAgent={(e) => {
         if (e.key === "show") { intent.set("none"); viewport.set({ x: 0, y: 0, zoom: 1 }); viewportEnabled.set(true); page.set(e.value); }
         if (e.key === "disableHold") holdDisabled.set(true);
@@ -52,9 +43,6 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
         if (e.key === "touchMounted") touchMounted.set(e.value === "true");
         if (e.key === "touchRemapped") touchRemapped.set(e.value === "true");
         if (e.key === "touchModal") touchModal.set(e.value === "true");
-        if (e.key === "hudGrid") hudGrid.set(Number(e.value));
-        if (e.key === "hudEditable") hudEditable.set(e.value === "true");
-        if (e.key === "hudAccept") hudAccept.set(e.value === "true");
         if (e.key === "reload") reload.set(Number(e.value));
         if (e.key === "sampleTouch") {
           const vector = og.input.actionVector(e.world, e.value);
@@ -64,13 +52,6 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
       }}>
       <View class="grow shrink min-h-0">
         <Switch fallback={props.children()}>
-          <Match when={page() === "hud-editor"}>
-            <HudEditorScreen id="hud-layout" regions={hudRegions()} gridSize={hudGrid()}
-              onRegionChange={hudEditable() ? (e, region) => {
-                intent.set(`hud:${e.key}:${region.id}:${region.zone}:${(region.offsetX ?? 0).toFixed(1)},${(region.offsetY ?? 0).toFixed(1)}:${region.scale}:${region.opacity}`);
-                if (hudAccept()) hudRegions.set(hudRegions().map(r => r.id === region.id ? region : r));
-              } : undefined} />
-          </Match>
           <Match when={page() === "ammo"}>
             <AmmoCounter weapon="Wren Revolver" magazine={0} capacity={6} reserve={42} reloading={reload()} />
           </Match>
@@ -156,11 +137,6 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
             <Button onPress={() => editingAccount.set(true)}><Text>Edit account</Text></Button>
             <TextArea id="notes" label="Notes" defaultValue="Meet at dawn." required invalid />
           </Match>
-          <Match when={page() === "equipment"}>
-            <RpgCharacter title="Equipment" name="Nyx" line="Rogue" portrait={0} figure={0} selected="weapon" compact={false} dense={false}
-              slots={[{ id: "weapon", side: "start", label: "Blade", icon: "sword", rarity: "rare" }, { id: "ring", side: "end", label: "Ring", icon: "star", rarity: "rare" }]}
-              onChoose={(_e, id) => intent.set(`choose:${id}`)} onUnequip={(_e, id) => intent.set(`unequip:${id}`)} />
-          </Match>
           <Match when={page() === "quests"}>
             <RpgQuestLog title="Journal" groups={[{ id: "main", label: "Main quests", done: false }]} selected="crown"
               quests={[{ id: "crown", group: "main", name: "The Crown", tracked: tracked() === "crown", fresh: false }, { id: "bell", group: "main", name: "The Bell", tracked: tracked() === "bell", fresh: true }]}
@@ -170,15 +146,6 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
             <PuzzleLevelPath selected="l1" chapters={[{ id: "c", label: "Meadow", earned: 0, total: 6 }]}
               levels={[{ id: "l1", chapter: "c", number: 1, state: "current", stars: 0, maxStars: 3, x: 0.5 }, { id: "l2", chapter: "c", number: 2, state: "locked", stars: 0, maxStars: 3, x: 0.5 }]}
               onChoose={(_e, id) => intent.set(`choose:${id}`)} onDetails={(_e, id) => intent.set(`details:${id}`)} />
-          </Match>
-          <Match when={page() === "cards"}>
-            <CardCollection title="Collection" filters={[]} filter="" selected="fire" empty=""
-              cards={[{ id: "fire", name: "Fire", cost: "2", icon: "flame", art: 0, type: "spell", typeLabel: "Spell", rarity: "rare", text: "Deal 12 damage.", owned: 2, inDeck: 0, canAdd: true, locked: false, reason: "" }]}
-              onAdd={(_e, id) => intent.set(`add:${id}`)} onInspect={(_e, id) => intent.set(`inspect:${id}`)} />
-          </Match>
-          <Match when={page() === "shop"}>
-            <IdlePurchases title="Upgrades" amount={amount()} amounts={[{ id: "1", label: "Buy one" }, { id: "10", label: "Buy ten" }]}
-              onChooseamount={(_e, id) => amount.set(id ?? "")} />
           </Match>
         </Switch>
       </View>

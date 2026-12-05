@@ -39,6 +39,8 @@ export interface MinimapViewProps {
   markers?: ReadonlyArray<MinimapViewMarker>;
   /** The zone's name, a tag under the map and its accessible name; empty uses Minimap and shows no tag. */
   zone?: string;
+  /** A short line on a chip beside the zone (the time of day, 21:40); empty or omitted is none. */
+  detail?: string;
   /** Fires when the player presses the map with the press event only, no map position; when omitted the map is not pressable. */
   onPick?: (e: UiEvent) => void;
   /** Caller classes, applied last to the root. */
@@ -58,7 +60,7 @@ export function MinimapView(props: MinimapViewProps) {
   const cx = () => props.centerX ?? 0.5;
   const cy = () => props.centerY ?? 0.5;
   return <MapRenderer
-    texture={props.texture} label={props.zone || t("component.minimap-view.name")} caption={props.zone}
+    texture={props.texture} label={props.zone || t("component.minimap-view.name")} caption={props.zone} detail={props.detail}
     region={{ x: cx() - zoom() / 2, y: cy() - zoom() / 2, width: zoom(), height: zoom() }}
     markers={(props.markers ?? []).map((m) => ({ ...m, x: 0.5 + (m.x - cx()) / zoom(), y: 0.5 + (m.y - cy()) / zoom() }))}
     round={!props.square} circularPins={props.rotate} rim={0.5 - 10 / 192} grid={9} bezel cone clipOutside insetMarkers

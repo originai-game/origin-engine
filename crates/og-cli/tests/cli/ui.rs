@@ -580,7 +580,7 @@ fn every_builtin_ui_file_copies_into_a_game_and_checks() {
         }
     }
     names.sort();
-    assert!(names.len() > 200, "{names:?}");
+    assert!(names.len() > 100, "{names:?}");
     let add = |names: &[String]| {
         og().args(["add", "ui"])
             .args(names)

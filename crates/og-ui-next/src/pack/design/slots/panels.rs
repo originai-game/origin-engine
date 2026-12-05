@@ -2,61 +2,6 @@
 
 pub const SLOTS: &[(&str, &str, &str)] = &[
     (
-        "Carousel.stage",
-        "the ground behind a page without a picture: a dusk gradient with grain",
-        "bg-linear-to-b from-plate-hi via-well to-well surface-grain",
-    ),
-    (
-        "Carousel.side-title",
-        "a neighbouring page's title under its picture",
-        "font-display text-lg font-bold leading-tight text-fg-muted",
-    ),
-    (
-        "Carousel.crest",
-        "the hex crest a page without a picture shows: a gold bevelled medallion",
-        "bg-linear-to-b from-gold-hi to-gold surface-bevel text-gold-fg shadow-glow shadow-gold/40",
-    ),
-    (
-        "Carousel.side",
-        "a neighbouring page set back beside the current one: the page's bevelled plate, rimmed but unlit, a step darker",
-        "bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg-muted shadow-panel inset-ring-regular inset-ring-border-strong brightness-75",
-    ),
-    (
-        "Carousel.body",
-        "the current page's line",
-        "text-lg leading-relaxed text-fg-muted",
-    ),
-    (
-        "Carousel.dot",
-        "a page pip: long and lit for the current page",
-        "bg-border-strong data-active:w-xl data-active:bg-gold data-active:shadow-glow-sm data-active:shadow-gold/60",
-    ),
-    (
-        "Carousel.glow",
-        "the light behind a page's stand-in crest: a warm halo rising from the floor",
-        "bg-radial from-gold/30 via-accent/12 to-transparent to-75%",
-    ),
-    (
-        "Carousel.image",
-        "a picture in the carousel",
-        "rounded-none",
-    ),
-    (
-        "Carousel.page",
-        "the current page: a bevelled card rimmed in gold that pops in",
-        "bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-panel inset-ring-regular inset-ring-gold/70 shadow-glow-md shadow-gold/30",
-    ),
-    (
-        "Carousel.placeholder",
-        "the stand-in icon on a page's crest when it has no picture",
-        "text-gold-fg",
-    ),
-    (
-        "Carousel.title",
-        "the current page's title",
-        "font-display text-4xl font-bold uppercase leading-tight text-fg text-shadow-lift",
-    ),
-    (
         "Menu.back-label",
         "the back row's label",
         "text-lg leading-snug font-semibold",
@@ -659,56 +604,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "RpgQuestLog.title",
         "the quest log's title",
         "font-display text-3xl font-bold leading-tight text-fg text-shadow-lift",
-    ),
-    (
-        "RpgTrade.count",
-        "an item's stack count on its tile",
-        "font-display text-lg font-bold tabular-nums text-fg text-shadow-bg",
-    ),
-    (
-        "RpgTrade.empty",
-        "an empty slot of an offer grid: a recessed well",
-        "rounded-card bg-well/70 shadow-sunk inset-ring-hairline inset-ring-border-muted transition duration-control hover:inset-ring-rim-strong focus-visible:@Focus.ring",
-    ),
-    (
-        "RpgTrade.error",
-        "the warning strip",
-        "rounded-control bg-danger/20 text-danger inset-ring-regular inset-ring-danger/60",
-    ),
-    (
-        "RpgTrade.exchange",
-        "the exchange mark between the offers: lit gold once both accept",
-        "bg-linear-to-b from-raised-hi to-raised-lo surface-bevel text-fg inset-ring-regular inset-ring-rim data-ready:from-gold-hi data-ready:to-gold data-ready:text-gold-fg data-ready:shadow-glow-md data-ready:shadow-gold/60",
-    ),
-    (
-        "RpgTrade.footer",
-        "the action row and its rule",
-        "border-t border-border-muted",
-    ),
-    (
-        "RpgTrade.gold",
-        "the gold offered under an offer grid",
-        "rounded-control bg-well inset-ring-hairline inset-ring-border",
-    ),
-    (
-        "RpgTrade.offer",
-        "one side's offer: an inset board ringed by its state (accent when locked, green and glowing when accepted)",
-        "rounded-card corner-cut bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-hairline inset-ring-border-strong transition duration-base data-[state=locked]:inset-ring-regular data-[state=locked]:inset-ring-accent data-[state=accepted]:inset-ring-regular data-[state=accepted]:inset-ring-success data-[state=accepted]:shadow-glow-md data-[state=accepted]:shadow-success/50",
-    ),
-    (
-        "RpgTrade.portrait",
-        "a trader's portrait",
-        "bg-well text-fg-muted inset-ring-regular inset-ring-rim",
-    ),
-    (
-        "RpgTrade.state",
-        "a side's state plate: open, locked or accepted",
-        "bg-well text-fg-muted data-[state=locked]:bg-accent data-[state=locked]:text-accent-fg data-[state=accepted]:bg-success data-[state=accepted]:text-success-fg data-[state=accepted]:shadow-glow-sm data-[state=accepted]:shadow-success/60",
-    ),
-    (
-        "RpgTrade.title",
-        "the trade window's title",
-        "font-display text-3xl font-bold uppercase leading-tight text-fg text-shadow-lift",
     ),
     (
         "SkillTree.card",

@@ -1,6 +1,5 @@
 import { og, type World } from "@origingame/engine";
 import type { OverheadBar } from "@origingame/engine/ui/components/world/overhead-bars.tsx";
-import type { RpgVitalsProps } from "@origingame/engine/ui/components/rpg/vitals.tsx";
 import type { FloatingNumber } from "@origingame/engine/ui/components";
 import { STARTING_GOLD } from "./catalogue.ts";
 
@@ -29,22 +28,28 @@ export interface RpgQuestStep {
   readonly tag: string;
 }
 
+/** One slot of the hotbar, as AbilityBar draws it (its name is a string key). */
 export interface RpgSkillSlotState {
   readonly id: string;
   readonly nameKey: string;
-  readonly icon: 0;
-  readonly glyph: string;
-  readonly key: string;
-  readonly kind: string;
+  readonly icon: string;
+  readonly action: string;
+  readonly kind: "item" | "skill";
   readonly cooldown: number;
-  readonly time: string;
+  readonly cooldownMax: number;
   readonly count: number;
-  readonly ready: boolean;
   readonly unaffordable: boolean;
-  readonly reasonKey: string;
   readonly charges: number;
-  readonly chargesMax: number;
-  readonly charge: number;
+  readonly maxCharges: number;
+}
+
+export interface RpgVitalsState {
+  readonly level: number;
+  readonly health: number;
+  readonly healthMax: number;
+  readonly mana: number;
+  readonly manaMax: number;
+  readonly down: boolean;
 }
 
 export interface RpgTouchCooldown {
@@ -73,7 +78,7 @@ export interface RpgConversationReply {
 }
 
 export interface RpgHudState {
-  readonly vitals: RpgVitalsProps;
+  readonly vitals: RpgVitalsState;
   readonly skillSlots: readonly RpgSkillSlotState[];
   readonly cleaveTouch: RpgTouchCooldown;
   readonly wardTouch: RpgTouchCooldown;
@@ -112,7 +117,7 @@ export interface RpgHudState {
 
 export function rpgHud(world: World) {
   return og.ui.scope(world, "rpg").writable<RpgHudState>("hud", {
-    vitals: { name: "Wayfarer", portrait: 0, level: 1, health: 6, healthMax: 6, mana: 100, manaMax: 100, plate: "large", down: false },
+    vitals: { level: 1, health: 6, healthMax: 6, mana: 100, manaMax: 100, down: false },
     skillSlots: [],
     cleaveTouch: { left: 0, total: 3, charges: 2, max: 2, disabled: false },
     wardTouch: { left: 0, total: 4, charges: 1, max: 1, disabled: false },

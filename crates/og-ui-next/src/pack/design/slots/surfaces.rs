@@ -147,11 +147,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "h-full w-full max-w-pane-sm mt-0 mx-0 ms-auto rounded-none rounded-s-sheet px-xl py-safe-gutter starting:translate-x-12 starting:translate-y-0 exit:translate-x-12 exit:translate-y-0",
     ),
     (
-        "Sheet.header",
-        "a sheet's top header row",
-        "flex-row items-center justify-between gap-3 shrink-0",
-    ),
-    (
         "Sheet.grabber",
         "the subtle handle at the top of a sheet",
         "self-center w-10 h-1.5 my-xs rounded-capsule bg-fg-subtle opacity-dim",
@@ -425,11 +420,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Hero.charge.fill",
         "the charge filling it, bright against the plate",
         "h-full rounded-capsule bg-linear-to-r from-accent-fill-fg/60 to-accent-fill-fg",
-    ),
-    (
-        "HudLayout.region",
-        "one placed HUD region inside a HudLayout",
-        "",
     ),
     (
         "Layout.stack",
@@ -755,21 +745,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "SaveLoad.slot",
         "a save slot's row: type and its picture on the stage, not a card, dim until it is the current one (data-current), which the MenuList.indicator stands behind",
         "rounded-button text-fg-muted transition duration-control data-current:text-fg",
-    ),
-    (
-        "Calibration.test",
-        "the calibration test stage",
-        "rounded-card bg-well surface-grain bg-radial from-accent/15 to-transparent to-75% inset-ring-hairline inset-ring-border",
-    ),
-    (
-        "Calibration.figure",
-        "the measured figure under a calibration test",
-        "font-display text-display-md font-bold tabular-nums leading-flat text-fg text-shadow-lift",
-    ),
-    (
-        "Calibration.beat",
-        "the audio offset test's beat disc: an accent medallion that beats on each tap",
-        "bg-linear-to-b from-accent-hi to-accent-lo surface-bevel text-accent-fill-fg shadow-glow-lg shadow-accent/50",
     ),
     (
         "Tutorial.pip",

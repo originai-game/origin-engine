@@ -1,7 +1,7 @@
 import { Show, View } from "@origingame/engine/ui";
-import { BossBar, CardFace, RpgMinimap, RpgVitals } from "@origingame/engine/ui/components";
-import { fixtures as vitals, type RpgVitalsProps } from "@origingame/engine/ui/components/rpg/vitals.tsx";
-import { fixtures as minimap, type RpgMinimapProps } from "@origingame/engine/ui/components/rpg/minimap.tsx";
+import { BossBar, CardFace, MinimapView, VitalsPanel } from "@origingame/engine/ui/components";
+import { fixtures as vitals, type VitalsPanelProps } from "@origingame/engine/ui/components/hud/vitals-panel.tsx";
+import { fixtures as minimap, type MinimapViewProps } from "@origingame/engine/ui/components/world/minimap-view.tsx";
 import { PauseScreen } from "@origingame/engine/ui/screens/pause.tsx";
 import { MainMenuScreen } from "@origingame/engine/ui/screens/main-menu.tsx";
 import { fixtures as menu, type MainMenuScreenProps } from "@origingame/engine/ui/screens/main-menu.tsx";
@@ -49,14 +49,14 @@ export function Reel(props: ReelProps) {
       </Show>
       <Show when={props.mode === "rpg"}>
         <View class="absolute top-lg start-lg w-7xl">
-          <RpgVitals {...(vitals.default as RpgVitalsProps)} name="Wanderer" portrait={props.portrait} health={612} />
+          <VitalsPanel {...(vitals.default as VitalsPanelProps)} name="Wanderer" portrait={props.portrait} health={612} />
         </View>
         <View class="absolute bottom-0 inset-x-0 items-center pb-24">
           <View class="w-pane-sm"><BossBar name="The Drowned Keeper" epithet="Warden of the Reef" value={72} max={100} /></View>
         </View>
         <View class="absolute top-0 end-0 pt-44 pe-4">
           <View class="size-5xl">
-            <RpgMinimap {...(minimap.default as RpgMinimapProps)} place="Lantern Coast" clock="17:54" />
+            <MinimapView {...(minimap.default as MinimapViewProps)} zoom={0.5} zone="Lantern Coast" detail="17:54" />
           </View>
         </View>
       </Show>

@@ -241,41 +241,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-base text-fg-subtle",
     ),
     (
-        "ErrorState.root",
-        "the error state's own ink, bevelled plate and entrance",
-        "text-fg bg-linear-to-b from-plate-hi/90 to-plate-lo/90 surface-bevel shadow-plate disabled:text-fg-subtle transition duration-base ease-out starting:opacity-0 starting:translate-y-sm",
-    ),
-    (
-        "ErrorState.glow",
-        "the red light behind the warning",
-        "rounded-full bg-radial from-danger/30 via-danger/8 to-transparent to-70%",
-    ),
-    (
-        "ErrorState.icon-well",
-        "the crimson warning medallion",
-        "clip-octagon bg-linear-to-b from-danger-hi to-danger-lo surface-bevel surface-lip shadow-glow-md shadow-danger/45",
-    ),
-    (
-        "ErrorState.icon",
-        "the warning's icon",
-        "text-danger-fill-fg",
-    ),
-    (
-        "ErrorState.title",
-        "the error state's title",
-        "font-display text-3xl font-bold uppercase tracking-md text-fg",
-    ),
-    (
-        "ErrorState.body",
-        "the game's explanation",
-        "text-lg text-fg-muted",
-    ),
-    (
-        "ErrorState.code",
-        "the support code",
-        "text-sm font-semibold tabular-nums rounded-control bg-well text-fg-muted",
-    ),
-    (
         "GameTile.tile",
         "the tile's hover, focus and motion",
         "transition duration-control hover:brightness-110 hover:-translate-y-xxs focus-visible:inset-ring-regular focus-visible:inset-ring-focus",
@@ -403,77 +368,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-sm font-semibold text-fg",
     ),
     (
-        "ListItem.row",
-        "a list entry: a bevelled plate, hover and motion",
-        "corner-cut rounded-card bg-linear-to-b from-plate-hi to-plate-lo surface-bevel shadow-plate inset-ring-hairline inset-ring-border-strong text-fg transition duration-control hover:brightness-110 aria-pressed:bg-linear-to-b disabled:opacity-muted",
-    ),
-    (
-        "ListItem.row.selected",
-        "the chosen entry: a lit gold rim",
-        "inset-ring-regular inset-ring-gold aria-pressed:inset-ring-gold shadow-glow-sm shadow-gold/40",
-    ),
-    (
-        "ListItem.edge",
-        "the entry's start edge, by rarity",
-        "bg-transparent",
-    ),
-    (
-        "ListItem.edge.common",
-        "the entry's start edge, by rarity, common",
-        "bg-common",
-    ),
-    (
-        "ListItem.edge.uncommon",
-        "the entry's start edge, by rarity, uncommon",
-        "bg-uncommon",
-    ),
-    (
-        "ListItem.edge.rare",
-        "the entry's start edge, by rarity, rare",
-        "bg-rare",
-    ),
-    (
-        "ListItem.edge.epic",
-        "the entry's start edge, by rarity, epic",
-        "bg-epic",
-    ),
-    (
-        "ListItem.edge.legendary",
-        "the entry's start edge, by rarity, legendary",
-        "bg-legendary",
-    ),
-    (
-        "ListItem.edge.mythic",
-        "the entry's start edge, by rarity, mythic",
-        "bg-mythic",
-    ),
-    ("ListItem.image", "the entry's portrait socket", "text-fg"),
-    (
-        "ListItem.title",
-        "the entry's name",
-        "font-display text-xl font-bold leading-tight text-fg",
-    ),
-    (
-        "ListItem.subtitle",
-        "the entry's subtitle",
-        "text-sm leading-snug text-fg-muted",
-    ),
-    (
-        "ListItem.badge",
-        "the entry's tag",
-        "text-xs font-bold uppercase tracking-md corner-cut bg-gold text-gold-fg",
-    ),
-    (
-        "ListItem.value",
-        "the entry's figure",
-        "font-display text-2xl font-bold tabular-nums text-fg",
-    ),
-    (
-        "ListItem.check",
-        "the chosen mark",
-        "rounded-full bg-gold text-gold-fg animate-pop",
-    ),
-    (
         "Pips.root",
         "the pips' own ink and states",
         "text-fg disabled:text-fg-subtle",
@@ -504,16 +398,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "font-semibold",
     ),
     (
-        "Ribbon.root",
-        "the ribbon's holder",
-        "text-fg disabled:text-fg-subtle",
-    ),
-    (
-        "Ribbon.strip",
-        "the ribbon's strip: ground, ink, tone and entrance",
-        "font-display text-sm font-bold uppercase tracking-md bg-linear-to-b from-accent-hi to-accent-lo text-accent-fill-fg surface-bevel shadow-plate data-tone-success:bg-none data-tone-success:bg-success data-tone-success:text-success-fg data-tone-warn:bg-none data-tone-warn:bg-warn data-tone-warn:text-warn-fg data-tone-danger:bg-none data-tone-danger:bg-danger data-tone-danger:text-danger-fg data-tone-info:bg-none data-tone-info:bg-info data-tone-info:text-info-fg data-play-stamp:animate-stamp transition duration-base ease-out starting:opacity-0 starting:translate-y-sm",
-    ),
-    (
         "Spinner.track",
         "the loader's dim rune track",
         "rounded-full border-thick border-track",
@@ -542,36 +426,5 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Spinner.core",
         "the breathing diamond core",
         "clip-diamond bg-gold shadow-glow-sm shadow-gold/60 animate-breathe",
-    ),
-    (
-        "StarRating.root",
-        "the star rating's own ink and states",
-        "text-fg disabled:text-fg-subtle",
-    ),
-    ("StarRating.cell", "a star's place", ""),
-    (
-        "StarRating.cell.lit",
-        "a lit star's entrance",
-        "data-lit:animate-stamp",
-    ),
-    (
-        "StarRating.glow",
-        "the glow behind a lit star",
-        "rounded-full bg-radial from-gold/45 to-transparent to-70%",
-    ),
-    (
-        "StarRating.star",
-        "a star",
-        "transition-transform duration-instant",
-    ),
-    (
-        "StarRating.star.dim",
-        "an unearned star: a dark socket",
-        "text-shade-deep opacity-muted",
-    ),
-    (
-        "StarRating.star.lit",
-        "an earned star: gold",
-        "text-gold text-shadow-lift",
     ),
 ];

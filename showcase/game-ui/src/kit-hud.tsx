@@ -2,6 +2,7 @@ import type { World } from "@origingame/engine";
 import { useStore, Show, View, formatNumber, t } from "@origingame/engine/ui";
 import { HudDock } from "@origingame/engine/ui/layout/hud-stage.tsx";
 import {
+  AbilityBar,
   Compass,
   Currency,
   DamageNumbers,
@@ -9,9 +10,8 @@ import {
   OverheadBars,
   RpgConversation,
   RpgQuestTracker,
-  RpgSkills,
-  RpgVitals,
   StatusGrid,
+  VitalsPanel,
 } from "@origingame/engine/ui/components";
 import { rpgHud } from "./hud-state.ts";
 import { sendRpgUi } from "./kit.ts";
@@ -76,27 +76,11 @@ function renderKitHud(world: World) {
         <Currency name={t("village.gold")} icon="coin" amount={state().gold} valueText={formatNumber(state().gold)} limit="" rate="" />
       </HudDock>
       <HudDock slot="vitals" class="max-w-pane-sm">
-        <RpgVitals {...state().vitals} name={t("kit.rpg.hero")} />
+        <VitalsPanel {...state().vitals} name={t("kit.rpg.hero")} />
       </HudDock>
       <HudDock slot="abilities" class="max-w-pane-sm">
-        <RpgSkills
-          slots={state().skillSlots.map((slot) => ({
-            id: slot.id,
-            name: t(slot.nameKey),
-            icon: slot.icon,
-            glyph: slot.glyph,
-            key: slot.key,
-            kind: slot.kind,
-            cooldown: slot.cooldown,
-            time: slot.time,
-            count: slot.count,
-            ready: slot.ready,
-            unaffordable: slot.unaffordable,
-            reason: slot.reasonKey ? t(slot.reasonKey) : "",
-            charges: slot.charges,
-            chargesMax: slot.chargesMax,
-            charge: slot.charge,
-          }))}
+        <AbilityBar
+          slots={state().skillSlots.map((slot) => ({ ...slot, name: t(slot.nameKey), hotkey: "", cost: "", locked: false, active: false }))}
         />
       </HudDock>
       <Show when={state().conversation.open}>

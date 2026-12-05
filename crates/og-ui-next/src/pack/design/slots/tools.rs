@@ -101,14 +101,4 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "the moving cursor inside a timing QTE bar",
         "bg-fg",
     ),
-    (
-        "CreatorTools.pane-title",
-        "a creator tools pane's title row: its icon and name over a rule",
-        "flex-row items-center gap-sm pb-xs border-b border-border-muted font-display text-lg font-bold text-fg",
-    ),
-    (
-        "CreatorTools.workspace",
-        "the creator tools' workspace grid: hierarchy, scene view and inspector over the catalogue strip",
-        "@Layout.grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] grid-rows-[minmax(0,2fr)_minmax(0,1fr)] gap-md phone-portrait:flex phone-portrait:flex-col phone-landscape:flex phone-landscape:flex-col",
-    ),
 ];

@@ -4,10 +4,6 @@ export default file.strings({
   "direction": "ltr",
   "entries": {
     "base.empty.title": "Nothing here yet",
-    "base.error.busy": "Retrying…",
-    "base.error.retry": "Try again",
-    "base.error.title": "Something went wrong",
-    "base.loading": "Loading",
     "base.steps.current": "Current",
     "base.steps.done": "Complete",
     "base.steps.empty": "No steps yet",

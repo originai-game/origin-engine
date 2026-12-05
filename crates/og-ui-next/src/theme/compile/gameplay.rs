@@ -1,7 +1,7 @@
 //! Hero gameplay, HUD, rarity, minimap, results and meta-progression slots:
-//! `Bar.tone.*`, `Boss.*`/`BossBar.*`, `Ability.*`/`HudSlot.*`, `Tile.rarity.*`,
+//! `Bar.tone.*`, `Boss.*`/`BossBar.*`, `Ability.*`, `Tile.rarity.*`,
 //! `Card.rarity.*`, `Map.*`, `Results.*`, `Badge.frame.*`, `Shop.*`,
-//! `PassTrack.*`, `DailyRewards.*`, `Reveal.*` and `RpgParty.*`.
+//! `Reveal.*` and `RpgParty.*`.
 
 use super::look::Look;
 use super::recipe::*;
@@ -295,97 +295,6 @@ fn abilities(look: &Look, set: &mut impl FnMut(&str, String)) {
     );
     set("Ability.pip", format!("w-2 h-1 {chip_radius} bg-track"));
     set("Ability.pip.on", "bg-gold-fill".into());
-
-    // Unified HudSlot styling across themes.
-    set("HudSlot.root", format!("{c} rounded-card"));
-    set(
-        "HudSlot.face",
-        if look.is_pixel {
-            format!("{c} rounded-control")
-        } else {
-            format!("{c} rounded-field data-ultimate:rounded-capsule")
-        },
-    );
-    set(
-        "HudSlot.glow",
-        if look.is_pixel {
-            "ring-regular ring-accent".into()
-        } else {
-            "shadow-glow".into()
-        },
-    );
-    set(
-        "HudSlot.glow.ultimate",
-        if look.is_pixel {
-            "ring-regular ring-gold-fill".into()
-        } else {
-            "shadow-glow shadow-gold".into()
-        },
-    );
-    set(
-        "HudSlot.key",
-        if look.is_pixel {
-            format!(
-                "{c} text-2xs leading-snug font-display font-bold rounded-control border-hairline border-border-strong shadow-key text-shadow-none"
-            )
-        } else {
-            format!(
-                "{c} text-xs leading-loose font-bold rounded-control shadow-key text-shadow-none"
-            )
-        },
-    );
-    set(
-        "HudSlot.key.ultimate",
-        if look.is_pixel {
-            "text-gold-fill-fg bg-gold-fill".into()
-        } else {
-            "text-gold-fill-fg bg-linear-to-b from-gold-fill to-legendary-fill".into()
-        },
-    );
-    set(
-        "HudSlot.key.plain",
-        if look.is_pixel {
-            "text-key-fg bg-key-lo".into()
-        } else {
-            "text-key-fg bg-linear-to-b from-key-hi to-key-lo".into()
-        },
-    );
-    set(
-        "HudSlot.count",
-        if look.is_pixel {
-            format!(
-                "{c} bg-surface border-hairline border-border-strong text-2xs font-display font-bold tabular-nums leading-snug text-fg rounded-control"
-            )
-        } else {
-            format!(
-                "{c} bg-surface inset-ring-hairline inset-ring-border inset-shadow-lit text-xs font-bold tabular-nums leading-normal text-fg rounded-control"
-            )
-        },
-    );
-    set(
-        "HudSlot.reason",
-        if look.is_pixel {
-            format!(
-                "{c} text-2xs leading-none font-display font-bold uppercase rounded-control bg-stage text-stage-fg px-1"
-            )
-        } else {
-            format!(
-                "{c} text-2xs leading-none font-bold tracking-normal uppercase rounded-control bg-well text-info px-1"
-            )
-        },
-    );
-    set(
-        "HudSlot.charge-track",
-        format!("{c} rounded-control bg-sheen"),
-    );
-    set(
-        "HudSlot.charge-fill",
-        if look.is_pixel {
-            "bg-gold-fill".into()
-        } else {
-            "bg-hud-accent shadow-glow-sm".into()
-        },
-    );
 }
 
 fn rarities(look: &Look, set: &mut impl FnMut(&str, String)) {
@@ -730,7 +639,7 @@ fn results_and_badges(look: &Look, set: &mut impl FnMut(&str, String)) {
 }
 
 fn meta_and_rpg(look: &Look, set: &mut impl FnMut(&str, String)) {
-    let Look { c, chip_radius, .. } = look;
+    let Look { c, .. } = look;
 
     let header_rule = match (look.frame, look.material) {
         (_, MaterialKind::Wood) | (FrameKind::Gilt, _) => "border-b border-gold/35",
@@ -740,8 +649,6 @@ fn meta_and_rpg(look: &Look, set: &mut impl FnMut(&str, String)) {
         _ => "border-b border-border-muted",
     };
     set("Shop.header", header_rule.into());
-    set("PassTrack.header", header_rule.into());
-    set("DailyRewards.header", header_rule.into());
     set("Reveal.header", header_rule.into());
 
     let meta_title = if look.heavy_display {
@@ -764,46 +671,7 @@ fn meta_and_rpg(look: &Look, set: &mut impl FnMut(&str, String)) {
         }
     };
     set("Shop.title", meta_title.into());
-    set("PassTrack.title", meta_title.into());
-    set("DailyRewards.title", meta_title.into());
     set("Reveal.title", meta_title.into());
-
-    // PassTrack level emblem & lane labels.
-    set(
-        "PassTrack.level",
-        match (look.frame, look.material) {
-            (_, MaterialKind::Wood) => format!(
-                "text-title font-display font-bold text-gold-fg bg-linear-to-b from-gold-hi to-gold border-hairline border-gold-hi/70 {c} rounded-card shadow-raise"
-            ),
-            (_, MaterialKind::Pixel) => format!(
-                "text-title font-display font-bold text-accent-fill-fg bg-accent-hi border-regular border-border-strong {c} rounded-control"
-            ),
-            (FrameKind::Edge, _) => format!(
-                "text-title font-display font-bold text-accent-fill-fg bg-accent-hi {c} rounded-control"
-            ),
-            (FrameKind::Gilt, _) => format!(
-                "text-title font-display italic font-bold text-gold-fg bg-linear-to-br from-gold-hi to-gold {c} rounded-control shadow-glow-sm shadow-gold/45"
-            ),
-            (FrameKind::Lipped, MaterialKind::Flat) => format!(
-                "text-title font-rounded font-bold text-accent-fill-fg bg-accent-hi surface-lip border-regular border-border-strong {c} {chip_radius} shadow-raise"
-            ),
-            (FrameKind::Lipped, _) => format!(
-                "text-title font-rounded font-bold text-accent-fill-fg bg-linear-to-b from-accent-hi to-accent-lo surface-lip surface-rim {c} {chip_radius} shadow-raise"
-            ),
-            _ => format!(
-                "text-title font-bold text-accent-fg bg-accent {c} rounded-card shadow-glow-sm"
-            ),
-        },
-    );
-    set(
-        "PassTrack.premium",
-        if look.heavy_display {
-            "font-rounded font-bold text-gold border-s-thick border-gold-fill"
-        } else {
-            "font-display font-bold text-gold border-s-thick border-gold-fill"
-        }
-        .into(),
-    );
 
     // Shop offer art well & selection ring.
     set("Shop.offer-art", format!("text-fg-muted {c} rounded-card"));
@@ -826,18 +694,8 @@ fn meta_and_rpg(look: &Look, set: &mut impl FnMut(&str, String)) {
         set("Shop.offer-glow", "hidden".into());
     }
 
-    // DailyRewards & Reveal: pure pixel treatment without Gaussian glow + vivid gold fills.
+    // Reveal: pure pixel treatment without Gaussian glow.
     if look.is_pixel {
-        set(
-            "DailyRewards.cell-state",
-            "data-milestone:inset-ring-thick data-milestone:inset-ring-epic data-state-today:inset-ring-thick data-state-today:inset-ring-gold-fill data-claimable:hover:bg-surface-hover".into(),
-        );
-        set(
-            "DailyRewards.stamp",
-            format!(
-                "{c} rounded-control bg-accent-hi text-accent-fill-fg border-regular border-border-strong shadow-plate"
-            ),
-        );
         set(
             "Reveal.emblem",
             format!("{c} rounded-card bg-surface border-thick border-gold-fill"),
@@ -845,11 +703,6 @@ fn meta_and_rpg(look: &Look, set: &mut impl FnMut(&str, String)) {
         set(
             "Reveal.new-dot",
             format!("{c} rounded-control bg-accent-hi border-hairline border-border-strong"),
-        );
-    } else {
-        set(
-            "DailyRewards.cell-state",
-            "data-milestone:inset-ring-regular data-milestone:inset-ring-epic data-state-today:inset-ring-regular data-state-today:inset-ring-gold-fill data-claimable:hover:bg-surface-hover data-claimable:active:scale-press".into(),
         );
     }
 

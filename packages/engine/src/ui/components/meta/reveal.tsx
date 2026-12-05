@@ -1,7 +1,6 @@
 import { For, Icon, Scroll, Show, Text, View, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
 import { EmptyState } from "../base/empty-state";
-import { ErrorState } from "../base/error-state";
 import { Spinner } from "../base/spinner";
 import { Flourish } from "../hud/flourish";
 import "./meta.en.strings.ts";
@@ -65,8 +64,6 @@ export interface RevealProps {
   continueLabel?: string;
   /** Prevent opening, skipping, inspecting and continuing. Default false. */
   disabled?: boolean;
-  /** A failed reveal: non-empty shows it with Retry in place of the stage and its buttons; rewards stay hidden until the game resolves it. Empty or omitted is no error. */
-  error?: string;
   /** Fires when the player presses Continue (shown once revealed and complete); no key. */
   onContinue?: (e: UiEvent, key?: string) => void;
   /** Fires when the player presses a revealed reward's card; key is the reward's id. */
@@ -75,8 +72,6 @@ export interface RevealProps {
   onOpen?: (e: UiEvent, key?: string) => void;
   /** Fires when the player presses Reveal all (shown with canSkip while opening, or revealed but not complete); no key. */
   onSkip?: (e: UiEvent, key?: string) => void;
-  /** Fires when the player presses Retry under the error; no key. */
-  onRetry?: (e: UiEvent, key?: string) => void;
 }
 
 /**
@@ -177,76 +172,67 @@ export function Reveal(props: RevealProps) {
       </View>
 
       <Show
-        when={!props.error}
+        when={revealed()}
         fallback={
-          <View class="relative @Layout.fill items-center justify-center w-full">
-            <ErrorState body={props.error ?? ""} onRetry={(e) => props.onRetry?.(e)} />
+          <View class="relative @Layout.fill items-center justify-center w-full gap-xl" role={state() === "loading" ? "status" : undefined}>
+            {medallion("size-6xl @max-reflow/reveal-body:size-4xl")}
+            <Show
+              when={state() === "loading"}
+              fallback={
+                <Show when={opening()} fallback={
+                  <Show when={props.body}>
+                    <Text class={`max-w-pane-sm text-center ${packClass("Reveal", "body")}`}>{props.body}</Text>
+                  </Show>
+                }>
+                  <Text class={packClass("Reveal", "status")} sound="open">{t("meta.reveal.revealing")}</Text>
+                </Show>
+              }
+            >
+              <View class="flex-row items-center gap-sm">
+                <Spinner size="sm" tone="stage" name={t("meta.loading")} />
+                <Text class={packClass("Reveal", "status")}>{t("meta.loading")}</Text>
+              </View>
+            </Show>
           </View>
         }
       >
         <Show
-          when={revealed()}
+          when={rewards().length}
           fallback={
-            <View class="relative @Layout.fill items-center justify-center w-full gap-xl" role={state() === "loading" ? "status" : undefined}>
-              {medallion("size-6xl @max-reflow/reveal-body:size-4xl")}
-              <Show
-                when={state() === "loading"}
-                fallback={
-                  <Show when={opening()} fallback={
-                    <Show when={props.body}>
-                      <Text class={`max-w-pane-sm text-center ${packClass("Reveal", "body")}`}>{props.body}</Text>
-                    </Show>
-                  }>
-                    <Text class={packClass("Reveal", "status")} sound="open">{t("meta.reveal.revealing")}</Text>
-                  </Show>
-                }
-              >
-                <View class="flex-row items-center gap-sm">
-                  <Spinner size="sm" tone="stage" name={t("meta.loading")} />
-                  <Text class={packClass("Reveal", "status")}>{t("meta.loading")}</Text>
-                </View>
-              </Show>
+            <View class="relative @Layout.fill items-center justify-center w-full">
+              <EmptyState title={t("meta.reveal.empty")} icon={props.icon || "chest"} />
             </View>
           }
         >
-          <Show
-            when={rewards().length}
-            fallback={
-              <View class="relative @Layout.fill items-center justify-center w-full">
-                <EmptyState title={t("meta.reveal.empty")} icon={props.icon || "chest"} />
-              </View>
-            }
-          >
-            <View class="relative @Layout.fill w-full items-center gap-md min-h-0">
-              <View class="@Layout.content">{medallion("size-xxl")}</View>
-              <Show when={rewards().length > 6} fallback={<View class="w-full @Layout.fill justify-center">{grid()}</View>}>
-                <Scroll class="w-full @Layout.fill mask-scroll-y" contentClass="min-h-full justify-center">{grid()}</Scroll>
-              </Show>
-              <Show when={props.total}>
-                <Text class={`${packClass("Reveal", "total")} ${packClass("Count", "roll")}`} cue="beat" cueKey={props.total}>{props.total}</Text>
-              </Show>
-            </View>
-          </Show>
+          <View class="relative @Layout.fill w-full items-center gap-md min-h-0">
+            <View class="@Layout.content">{medallion("size-xxl")}</View>
+            <Show when={rewards().length > 6} fallback={<View class="w-full @Layout.fill justify-center">{grid()}</View>}>
+              <Scroll class="w-full @Layout.fill mask-scroll-y" contentClass="min-h-full justify-center">{grid()}</Scroll>
+            </Show>
+            <Show when={props.total}>
+              <Text class={`${packClass("Reveal", "total")} ${packClass("Count", "roll")}`} cue="beat" cueKey={props.total}>{props.total}</Text>
+            </Show>
+          </View>
         </Show>
-
-        <View class="relative flex-row flex-wrap items-center justify-center w-full gap-md pt-xs">
-          <Show when={state() === "sealed"}>
-            <Button variant="primary" size="lg" class="min-w-6xl px-xl" disabled={props.disabled ?? false} label={t("meta.reveal.open")} onPress={(e) => props.onOpen?.(e)}>
-              <Text class="whitespace-nowrap">{t("meta.reveal.open")}</Text>
-            </Button>
-          </Show>
-          <Show when={(opening() || (revealed() && !complete())) && (props.canSkip ?? true)}>
-            <Button size="lg" class="min-w-action px-xl" disabled={props.disabled ?? false} label={t("meta.reveal.revealAll")} onPress={(e) => props.onSkip?.(e)}>
-              <Text class="whitespace-nowrap">{t("meta.reveal.revealAll")}</Text>
-            </Button>
-          </Show>
-          <Show when={complete()}>
-            <Button variant="primary" size="lg" class="min-w-6xl px-xl" disabled={props.disabled ?? false} label={props.continueLabel || t("meta.continue")} onPress={(e) => props.onContinue?.(e)}>
-              <Text class="whitespace-nowrap">{props.continueLabel || t("meta.continue")}</Text>
-            </Button>
-          </Show>
-        </View>
       </Show>
+
+      <View class="relative flex-row flex-wrap items-center justify-center w-full gap-md pt-xs">
+        <Show when={state() === "sealed"}>
+          <Button variant="primary" size="lg" class="min-w-6xl px-xl" disabled={props.disabled ?? false} label={t("meta.reveal.open")} onPress={(e) => props.onOpen?.(e)}>
+            <Text class="whitespace-nowrap">{t("meta.reveal.open")}</Text>
+          </Button>
+        </Show>
+        <Show when={(opening() || (revealed() && !complete())) && (props.canSkip ?? true)}>
+          <Button size="lg" class="min-w-action px-xl" disabled={props.disabled ?? false} label={t("meta.reveal.revealAll")} onPress={(e) => props.onSkip?.(e)}>
+            <Text class="whitespace-nowrap">{t("meta.reveal.revealAll")}</Text>
+          </Button>
+        </Show>
+        <Show when={complete()}>
+          <Button variant="primary" size="lg" class="min-w-6xl px-xl" disabled={props.disabled ?? false} label={props.continueLabel || t("meta.continue")} onPress={(e) => props.onContinue?.(e)}>
+            <Text class="whitespace-nowrap">{props.continueLabel || t("meta.continue")}</Text>
+          </Button>
+        </Show>
+      </View>
     </View>
   );
 }
@@ -266,7 +252,6 @@ export const fixtures: Record<string, Partial<RevealProps>> = {
   opening: { title: "Abbey chest", kicker: "Expedition rewards", icon: "chestOpen", rarity: "epic", state: "opening", canSkip: true },
   arriving: { title: "Abbey chest", kicker: "Expedition rewards", icon: "chestOpen", state: "revealed", rewards: rewards.slice(0, 2), complete: false, canSkip: true },
   empty: { title: "Abbey chest", icon: "chestOpen", state: "revealed", rewards: [] },
-  error: { title: "Abbey chest", error: "Your rewards are saved. Reconnect to view them." },
 };
 
 /** The input actions it answers, with the label a hint shows for each. */
@@ -275,5 +260,4 @@ export const actions = {
   skip: "Finish the reveal early",
   inspect: "Inspect a revealed reward by its key",
   continue: "Continue after the reveal",
-  retry: "Retry the reveal",
 } as const;

@@ -205,42 +205,6 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     const show = (page: string) => act("#catalogue", "act", "show", page);
     const intent = () => ui().nodes.find((n) => n.name === "Last intent")?.value;
 
-    // HUD positioning is a controlled anchor-based intent (`zone` + pixel offsets) with grid snapping.
-    show("hud-editor");
-    const hudRegion = (id = "vitals") => ui().nodes.find(n => n.id === `hud-layout-region-${id}`)!;
-    expect(hudRegion()).toMatchObject({ role: "button", name: "Vitals", value: "top-start 16 24", agent: ["position", "anchor"] });
-    expect(hudRegion("anchor").value).toBe("bottom-end 0 0");
-    act("#hud-layout-region-vitals", "act", "anchor", "top-end");
-    expect(hudRegion().value).toBe("top-end 0 0");
-    expect(intent()).toBe("hud:anchor:vitals:top-end:0.0,0.0:1.1:0.8");
-    act("#hud-layout-region-vitals", "act", "position", "-1 2");
-    expect(hudRegion().value).toBe("bottom-start 0 0");
-    act("#hud-layout-region-vitals", "act", "position", "1 0");
-    expect(hudRegion().value).toBe("top-end 0 0");
-    act("#hud-layout-region-vitals", "act", "position", "0.5 0.5");
-    expect(hudRegion().value).toBe("center 0 0");
-    act("#catalogue", "act", "hudAccept", "false");
-    act("#hud-layout-region-vitals", "act", "anchor", "bottom-end");
-    expect(intent()).toBe("hud:anchor:vitals:bottom-end:0.0,0.0:1.1:0.8");
-    expect(hudRegion().value).toBe("center 0 0");
-    act("#catalogue", "act", "hudAccept", "true");
-    act("#catalogue", "act", "hudEditable", "false");
-    expect(hudRegion().agent ?? []).toEqual([]);
-    expect(probe("ui_act", { target: "#hud-layout-region-vitals", action: "act", name: "position", value: "0.4 0.6" }).ok).toBe(false);
-    act("#catalogue", "act", "hudEditable", "true");
-    act("#catalogue", "act", "hudGrid", "40");
-    act("#hud-layout-region-vitals", "act", "anchor", "top-start");
-    act("#hud-layout-region-vitals", "focus");
-    step("0:key_down:ArrowRight;0.02:key_up:ArrowRight");
-    expect(hudRegion().value).toBe("top-start 40 0");
-    const tile = hudRegion().rect;
-    const cx = tile.x + tile.width / 2, cy = tile.y + tile.height / 2;
-    step(`0:touch_move:${cx},${cy};0.02:touch_start;0.04:touch_move:${cx + 80},${cy + 40};0.06:touch_end`);
-    const [dragZone, dragOx, dragOy] = hudRegion().value.split(" ");
-    expect(dragZone).toBe("top-start");
-    expect(Number(dragOx)).toBeCloseTo(120, 0);
-    expect(Number(dragOy)).toBeCloseTo(40, 0);
-
     // Reload progress is reachable within the ammunition group, not just paint.
     show("ammo");
     const reloadBar = () => ui().nodes.find(n => n.role === "progressbar" && n.name === "Reloading");
@@ -548,15 +512,6 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     act("#readonly-field", "set", "", "0042");
     expect([field("Account").value, intent()]).toEqual(["0042", "agent:0042"]);
 
-    // A secondary operation must not silently activate the primary operation.
-    show("equipment");
-    act("button/Blade", "activate");
-    expect(intent()).toBe("choose:weapon");
-    act("button/Blade", "act", "unequip");
-    expect(intent()).toBe("unequip:weapon");
-    act("button/Ring", "act", "unequip");
-    expect(intent()).toBe("unequip:ring");
-
     show("quests");
     act("option/The Bell", "act", "track");
     expect(intent()).toBe("track:bell");
@@ -570,18 +525,6 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     expect(intent()).toBe("details:l1");
     const locked = levels.find((n) => n.states.includes("disabled"))!;
     expect(probe("ui_act", { target: `@${locked.ref}`, action: "act", name: "details" }).ok).toBe(false);
-
-    show("cards");
-    act("gridcell/Fire", "act", "inspect");
-    expect(intent()).toBe("inspect:fire");
-    act("gridcell/Fire", "activate");
-    expect(intent()).toBe("add:fire");
-
-    show("shop");
-    expect(ui().nodes.find((n) => n.name === "Buy ten")?.states).toContain("checked");
-    act("radio/Buy one", "activate");
-    expect(ui().nodes.find((n) => n.name === "Buy one")?.states).toContain("checked");
-    expect(ui().nodes.find((n) => n.name === "Buy ten")?.states).not.toContain("checked");
 
     expect(probe("commands", { script: "0:quit" }).warnings).toEqual([]);
     expect(await child.exited).toBe(0);

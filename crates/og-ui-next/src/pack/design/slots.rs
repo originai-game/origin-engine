@@ -16,7 +16,6 @@ mod card;
 mod controls;
 mod feedback;
 mod hud;
-mod idle;
 mod meta;
 mod panels;
 mod puzzle;
@@ -45,7 +44,6 @@ pub const SLOTS: &[&[(&str, &str, &str)]] = &[
     rpg::SLOTS,
     strategy::SLOTS,
     rhythm::SLOTS,
-    idle::SLOTS,
     card::SLOTS,
     puzzle::SLOTS,
     meta::SLOTS,

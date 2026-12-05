@@ -183,36 +183,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "self-stretch w-px my-0.5 bg-linear-to-b from-transparent via-border-strong to-transparent",
     ),
     (
-        "Slot.frame",
-        "an ability or item slot",
-        "rounded-card bg-well text-fg shadow-sunk inset-ring-hairline inset-ring-border",
-    ),
-    (
-        "Slot.frame.ultimate",
-        "an ultimate's slot under its charge ring; a pack whose slot is drawn drops the art here",
-        "",
-    ),
-    (
-        "Slot.face",
-        "the ground a slot's icon sits on, inside its frame; a pack whose drawn slot is that ground clears it",
-        "bg-tile",
-    ),
-    (
-        "Slot.face.ultimate",
-        "an ultimate's face inside its charge ring",
-        "",
-    ),
-    (
-        "Slot.face.ready",
-        "a ready slot's face: lit",
-        "bg-linear-to-b from-hud-accent-hi to-hud-accent",
-    ),
-    (
-        "Slot.glyph",
-        "the ground under a slot's glyph when it has no picture",
-        "bg-linear-to-b from-raised-lo to-surface",
-    ),
-    (
         "Ability.box",
         "an ability's side on a HUD's ability bar (combat HUD design §4.1)",
         "size-ability",
