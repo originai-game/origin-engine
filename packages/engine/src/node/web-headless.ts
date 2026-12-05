@@ -190,6 +190,9 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
     if (replay.capture && !replay.start.offscreen) throw new Error("capture needs start.offscreen dimensions and a WebGPU host");
     const hashes = [String(await call("hash"))];
     await shoot(0);
+    // The pace's origin, moved on by each shot's own time (warm-up frames
+    // and readback are no play time).
+    let paced = performance.now();
     for (let tick = 0; tick < replay.ticks; tick++) {
       for (const input of replay.inputs ?? []) if (input.tick === tick) await send({ type: "input", event: input.event });
       const deadline = performance.now() + 30_000;
@@ -203,7 +206,18 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
         await new Promise((done) => setTimeout(done, 0));
       }
       hashes.push(String(await call("hash")));
+      // A capture shows what a player sees: its ticks keep the game's pace,
+      // as a browser's frames do, so the host's fetches (a runtime bundle,
+      // a streaming group's pack) land at the ticks they would for a player,
+      // not only when a load holds the tick. Replays that compare hashes
+      // across JS engines run as fast as they can.
+      if (replay.capture) {
+        const due = paced + ((tick + 1) * 1000) / (replay.start.project?.tick ?? 60);
+        await new Promise((done) => setTimeout(done, Math.max(0, due - performance.now())));
+      }
+      const shot = performance.now();
       await shoot(tick + 1);
+      paced += performance.now() - shot;
     }
     return { host: "web", jsEngine: "Bun" in globalThis ? "JavaScriptCore" : "V8", hashes, shots, ...(dawn ? { renderer: "Dawn", gpu: dawn.adapter } : {}) };
   } finally {
