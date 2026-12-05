@@ -91,6 +91,18 @@
       "visibility": "public"
     },
     {
+      "path": "assets/fonts/FusionPixel12-Latin.ttf",
+      "sha256": "a70f8d2d917a102b7a3e7124f21d664b71965c70d20ce9e2db7e9e0d80b3686f",
+      "size": 11448,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/OFL-FusionPixel.txt",
+      "sha256": "bc518cf64b8032c07690f33cc270c35c179255a6ac8efa7c165ebae7e8f76a63",
+      "size": 4418,
+      "visibility": "public"
+    },
+    {
       "path": "assets/golem/golem.png",
       "sha256": "38bd475fdc8d5235e48f53232cd4b5edbcbe0aff7c765fcb27dd6fd5f8864960",
       "size": 11693,
@@ -238,6 +250,18 @@
       "path": "assets/slime/splat.png",
       "sha256": "74da461f55cb1b2f526d014aa741fc0a163b3eadfe15eea79992224aa9493cce",
       "size": 200477,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/sway/ferns.png",
+      "sha256": "136f617709e30b290ed1afca483fca08944cda4c7e797bc1c72206309dd9b382",
+      "size": 87002,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/sway/flower-bush.png",
+      "sha256": "a4cd6d054e8fcf1992113cae4b195ca5cc0b7808babc2bf8d558148d619df30f",
+      "size": 104871,
       "visibility": "public"
     },
     {

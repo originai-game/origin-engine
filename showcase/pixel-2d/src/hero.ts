@@ -24,8 +24,46 @@ export function defineInput(world: World): void {
   }));
 }
 
-/** Seconds an attack lasts, and when in it the blow lands. */
-export const ATTACK = { length: 0.3, strike: 0.1, reach: 2.4 };
+/** Seconds an attack holds the hero, and how far its blow reaches. The blow lands on the slash's `hit` frame. */
+export const ATTACK = { length: 0.3, reach: 2.4 };
+
+/**
+ * The hero's states by its sheet's clip names (a GraphDesc.sprite graph):
+ * the graph picks the clip from the controller's motion, and a slash plays
+ * out whole before it hands back. State indices are their order here.
+ */
+export const HERO_STATE = { idle: 0, run: 1, rise: 2, fall: 3, land: 4, attack: 5 } as const;
+export const HERO_GRAPH = {
+  params: ["speed", "grounded", "vy", "attack", "land"],
+  motions: {
+    idle: { kind: "clip", clip: "idle" }, run: { kind: "clip", clip: "run" }, rise: { kind: "clip", clip: "rise" },
+    fall: { kind: "clip", clip: "fall" }, land: { kind: "clip", clip: "land", looping: false }, attack: { kind: "clip", clip: "attack", looping: false },
+  },
+  layers: [{
+    name: "base", entry: "idle",
+    states: (["idle", "run", "rise", "fall", "land", "attack"] as const).map((s) => ({ name: s, motion: s })),
+    transitions: [
+      { to: "attack", conditions: [{ param: "attack", op: "gt", value: 0.5 }] },
+      { from: "attack", to: "fall", exit: 1, conditions: [{ param: "grounded", op: "lt", value: 0.5 }] },
+      { from: "attack", to: "run", exit: 1, conditions: [{ param: "speed", op: "gt", value: 0.6 }] },
+      { from: "attack", to: "idle", exit: 1, conditions: [{ param: "speed", op: "le", value: 0.6 }] },
+      { from: "idle", to: "rise", conditions: [{ param: "grounded", op: "lt", value: 0.5 }, { param: "vy", op: "gt", value: 0.5 }] },
+      { from: "run", to: "rise", conditions: [{ param: "grounded", op: "lt", value: 0.5 }, { param: "vy", op: "gt", value: 0.5 }] },
+      { from: "idle", to: "fall", conditions: [{ param: "grounded", op: "lt", value: 0.5 }] },
+      { from: "run", to: "fall", conditions: [{ param: "grounded", op: "lt", value: 0.5 }] },
+      { from: "rise", to: "fall", conditions: [{ param: "vy", op: "le", value: 0.5 }] },
+      { from: "rise", to: "idle", conditions: [{ param: "grounded", op: "gt", value: 0.5 }] },
+      { from: "fall", to: "land", conditions: [{ param: "grounded", op: "gt", value: 0.5 }, { param: "land", op: "gt", value: 0.5 }] },
+      { from: "fall", to: "run", conditions: [{ param: "grounded", op: "gt", value: 0.5 }, { param: "speed", op: "gt", value: 0.6 }] },
+      { from: "fall", to: "idle", conditions: [{ param: "grounded", op: "gt", value: 0.5 }] },
+      { from: "land", to: "run", conditions: [{ param: "speed", op: "gt", value: 0.6 }] },
+      { from: "land", to: "idle", exit: 1, conditions: [{ param: "speed", op: "le", value: 0.6 }] },
+      { from: "idle", to: "run", conditions: [{ param: "speed", op: "gt", value: 0.6 }] },
+      { from: "run", to: "idle", conditions: [{ param: "speed", op: "le", value: 0.6 }] },
+    ],
+  }],
+  sprite: true,
+} as const;
 
 /** Reads this tick's input into HeroState: the route's while the demo runs. */
 function readInput(world: World, hero: Entity, dt: number): void {
@@ -112,21 +150,33 @@ export function stepHero(world: World, dt: number): { x: number; y: number; dir:
     }
   }
 
-  // The attack: begun on a press, its blow at ATTACK.strike, the slash with it.
+  // Its sheet's events: a step on each footfall of the run, the blade's bite on the slash's hit frame.
   let blow: { x: number; y: number; dir: number } | null = null;
+  for (const e of world.events(og.FlipbookEvent)) {
+    if (e.entity !== hero) continue;
+    if (e.name === "step") {
+      run.steps++;
+      og.assert.reachable("the hero steps");
+    } else if (e.name === "hit") {
+      run.strikes++;
+      blow = { x: p.x, y: p.y + 1, dir: h.facing };
+      og.assert.reachable("the slash bites");
+    }
+  }
+
+  // The attack: begun on a press, the slash with it; the graph plays the clip through,
+  // and the next press waits until it has handed back.
+  const graph = must(world.get(hero, og.AnimationGraph));
+  let pressed = false;
   if (h.attackPressed && h.attack < 0) {
     h.attack = 0;
-    h.struck = false;
+    pressed = true;
     run.attacks++;
     burst(world, a.slash, p.x + h.facing * 0.9, p.y + 1.1, h.facing < 0);
   }
   if (h.attack >= 0) {
     h.attack += dt;
-    if (!h.struck && h.attack >= ATTACK.strike) {
-      h.struck = true;
-      blow = { x: p.x, y: p.y + 1, dir: h.facing };
-    }
-    if (h.attack >= ATTACK.length) h.attack = -1;
+    if (h.attack >= ATTACK.length && graph.state !== HERO_STATE.attack) h.attack = -1;
   }
 
   // Attacking on the ground plants the feet.
@@ -135,17 +185,13 @@ export function stepHero(world: World, dt: number): { x: number; y: number; dir:
   if (Math.abs(runInput) > 0.1 && h.attack < 0) h.facing = runInput > 0 ? 1 : -1;
   must(world.set(hero, og.PlatformerController, { run: runInput, jump: h.jump, down: h.down }));
 
-  // The clip.
+  // The graph's parameters: it picks the clip; the run plays at the hero's pace.
   const speed = Math.abs(pc.velocity.x);
-  let clip = a.idle;
-  if (h.attack >= 0) clip = a.attack;
-  else if (!pc.grounded) clip = pc.velocity.y > 0.5 ? a.rise : a.fall;
-  else if (h.land > 0) clip = a.land;
-  else if (speed > 0.6) clip = a.runClip;
-  const fb = must(world.get(hero, og.Flipbook));
-  const patch: { clip?: number; speed: number } = { speed: clip === a.runClip ? Math.max(0.6, speed / 6) : 1 };
-  if (fb.clip !== clip) patch.clip = clip;
-  must(world.set(hero, og.Flipbook, patch));
+  if (graph.state === HERO_STATE.attack) og.assert.reachable("the hero's graph slashes");
+  must(world.set(hero, og.AnimationGraph, {
+    p0: speed, p1: pc.grounded ? 1 : 0, p2: pc.velocity.y, p3: pressed ? 1 : 0, p4: h.land > 0 ? 1 : 0,
+    speed: graph.state === HERO_STATE.run ? Math.max(0.6, speed / 6) : 1,
+  }));
   // Blinking while guarded.
   const blink = h.guard > 0 && Math.floor(h.guard * 16) % 2 === 0;
   must(world.set(hero, og.Sprite, { flipX: h.facing < 0, opacity: blink ? 0.35 : 1 }));

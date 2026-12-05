@@ -20,6 +20,8 @@ node_modules/
 /assets/backdrop/ruins.png
 /assets/backdrop/sky.png
 /assets/ember/spin.png
+/assets/fonts/FusionPixel12-Latin.ttf
+/assets/fonts/OFL-FusionPixel.txt
 /assets/golem/golem.png
 /assets/hero/attack.png
 /assets/hero/fall.png
@@ -45,6 +47,8 @@ node_modules/
 /assets/props/vine.png
 /assets/slime/hop.png
 /assets/slime/splat.png
+/assets/sway/ferns.png
+/assets/sway/flower-bush.png
 /assets/tiles/terrain.png
 /assets/vfx/pixel-scenario/assets.json
 /assets/vfx/pixel-scenario/extension.json

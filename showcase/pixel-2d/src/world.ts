@@ -1,6 +1,6 @@
 // What the scene's modules share: its numbers, its components and
 // resources, and small helpers over the world.
-import { og, bool, defineComponent, defineResource, f32, u32, FlipbookSheet, Rig2D, VfxAsset } from "@origingame/engine";
+import { og, bool, defineComponent, defineResource, f32, u32, Font, GraphAsset, FlipbookSheet, Rig2D, VfxAsset } from "@origingame/engine";
 import type { Entity, World } from "@origingame/engine";
 
 export function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
@@ -33,8 +33,13 @@ export const LAYER = {
   fx: 12,
 };
 
+/** The hero's collision layer: the level (1) and the bridge (2) block it, nothing else. */
+export const HERO_LAYER = 8;
+
 /** The x of the places the level and the game agree on (content/tiles/level.ts). */
-export const PLACE = { pitStart: 34, pitEnd: 46, shrine: 100, arena: 112, wall: 141 };
+export const PLACE = { pitStart: 34, pitEnd: 46, shrine: 100, rubble: 106, arena: 112, wall: 141 };
+/** The arena wall's doorway that opens once the guardian breaks: its columns and rows (content/tiles/level.ts). */
+export const DOOR = { x0: 141, x1: 149, row0: 14, row1: 16 };
 
 /** One run: what happened, for the facts, the assertions and the route. */
 export const Run = defineResource("Pixel2dRun", {
@@ -54,6 +59,15 @@ export const Run = defineResource("Pixel2dRun", {
   /** True while the attract route drives the hero (src/route.ts); the player's first input ends it. */
   demo: bool(true),
   slimes: u32(),
+  /** The hero's run steps and blade hits (its flipbook's step and hit events). */
+  steps: u32(),
+  strikes: u32(),
+  /** The rockfall: pieces it broke into, blows it took, whether the way is clear. */
+  rubble: u32(),
+  rubbleHits: u32(),
+  rubbleCleared: u32(),
+  /** The arena wall's doorway cells opened once the guardian breaks. */
+  door: u32(),
   emberCount: u32(),
   wisps: u32(),
 });
@@ -63,8 +77,6 @@ export const HeroState = defineResource("Pixel2dHero", {
   hp: u32(5),
   /** Seconds into the attack; below 0 when not attacking. */
   attack: f32(-1),
-  /** Whether this attack's blow was dealt. */
-  struck: bool(false),
   /** Seconds of invulnerability left after a hit. */
   guard: f32(),
   /** Seconds the landing pose still shows. */
@@ -94,6 +106,8 @@ export const GuardianState = defineResource("Pixel2dGuardian", {
 /** The loaded handles (og.load's answers), kept in the world so a system never loads. */
 export const Assets = defineResource("Pixel2dAssets", {
   hero: FlipbookSheet(),
+  /** The hero's sprite animation graph (src/hero.ts HERO_GRAPH). */
+  heroGraph: GraphAsset(),
   heroW: f32(),
   heroH: f32(),
   slime: FlipbookSheet(),
@@ -105,11 +119,6 @@ export const Assets = defineResource("Pixel2dAssets", {
   emberW: f32(),
   golem: Rig2D(),
   idle: u32(),
-  runClip: u32(),
-  rise: u32(),
-  fall: u32(),
-  land: u32(),
-  attack: u32(),
   hop: u32(),
   splat: u32(),
   gIdle: u32(),
@@ -125,7 +134,13 @@ export const Assets = defineResource("Pixel2dAssets", {
   shrineGlow: VfxAsset(),
   victory: VfxAsset(),
   dust: VfxAsset(),
+  hud: Font(),
+  /** A tile of the terrain flipbook's conformed #sheet, in texels: what the tile set reads. */
+  tileTexels: u32(),
 });
+
+/** The last ray the `ray` command cast (og.physics.castRay): hit 1 or 0 and where. */
+export const Ray = defineResource("Pixel2dRay", { casts: u32(), hit: u32(), x: f32(), y: f32() });
 
 /** A layered effect at a point, in the sprite order at `layer`; `mirror` turns it to face left. */
 export function burst(world: World, asset: VfxAsset, x: number, y: number, mirror = false, layer = LAYER.fx): Entity {

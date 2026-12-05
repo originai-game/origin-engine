@@ -3,7 +3,9 @@
 import { og } from "@origingame/engine";
 import type { Entity, FlipbookInfo, TileObject, World } from "@origingame/engine";
 import { Slime } from "./foes.ts";
-import { Assets, Home, LAYER, Run, TEXELS, TOP, VIEW_HEIGHT, VIEW_WIDTH, must } from "./world.ts";
+import { HERO_GRAPH } from "./hero.ts";
+import { buildRubble } from "./rubble.ts";
+import { Assets, HERO_LAYER, Home, LAYER, Run, TEXELS, TOP, VIEW_HEIGHT, VIEW_WIDTH, must } from "./world.ts";
 
 /** The camera's lowest centre: the view's bottom on the map's bottom row. */
 export const CAMERA_LOW = VIEW_HEIGHT / 2;
@@ -34,8 +36,10 @@ function loadAssets(world: World): { props: FlipbookInfo } {
     wisp: wisp.sheet, wispW: wisp.frameWidth / TEXELS,
     ember: ember.sheet, emberW: ember.frameWidth / TEXELS,
     golem: golem.rig,
-    idle: clipOf(hero, "idle"), runClip: clipOf(hero, "run"), rise: clipOf(hero, "rise"),
-    fall: clipOf(hero, "fall"), land: clipOf(hero, "land"), attack: clipOf(hero, "attack"),
+    idle: clipOf(hero, "idle"), heroGraph: must(og.anim.graph(world, HERO_GRAPH)),
+    hud: must(og.load.font(world, "base/fonts/hud")),
+    // The sheet is one frame of 8 x 6 tiles (content/tiles/terrain-set.ts): a tile is an eighth of its width.
+    tileTexels: must(og.load.flipbook(world, "base/tiles/terrain")).frameWidth / 8,
     hop: clipOf(slime, "hop"), splat: clipOf(slime, "splat"),
     gIdle: rigClip("idle"), gSlam: rigClip("slam"), gHurt: rigClip("hurt"), gBreak: rigClip("break"),
     slash: fx("slash"), hit: fx("hit"), poof: fx("poof"), pickup: fx("pickup"), slam: fx("slam"),
@@ -71,9 +75,21 @@ function light(world: World, e: Entity, color: { r: number; g: number; b: number
 
 const WARM = { r: 1, g: 0.62, b: 0.28 };
 
+/**
+ * The plants og.Wind moves: a texture each, cooked with wind parts
+ * (content/sway/*.ts), at the size the cook conformed it to in texels.
+ */
+const SWAY: Record<string, { w: number; h: number }> = { ferns: { w: 32, h: 25 }, "flower-bush": { w: 48, h: 35 } };
+
 function props(world: World, info: FlipbookInfo, o: TileObject, x: number, y: number): void {
   const name = o.properties["prop"] ?? "grass";
   const e = must(world.spawn({ name: o.name, position: { x, y, z: 0 } }));
+  const sway = SWAY[name];
+  if (sway) {
+    const texture = must(og.load.texture(world, `base/sway/${name}`));
+    must(world.insert(e, og.Sprite, { texture, width: sway.w / TEXELS, height: sway.h / TEXELS, anchor: { x: 0.5, y: 0 }, layer: LAYER.props, sway: 1 }));
+    return;
+  }
   must(world.insert(e, og.Sprite, { width: info.frameWidth / TEXELS, height: info.frameHeight / TEXELS, layer: LAYER.props }));
   must(world.insert(e, og.Flipbook, { sheet: info.sheet, clip: clipOf(info, name), playing: false }));
 }
@@ -100,7 +116,9 @@ export function build(world: World): void {
         const hero = must(world.spawn({ name: "hero", position: { x, y, z: 0 } }));
         must(world.insert(hero, og.Sprite, { width: a.heroW, height: a.heroH, layer: LAYER.hero }));
         must(world.insert(hero, og.Flipbook, { sheet: a.hero, clip: a.idle }));
-        must(world.insert(hero, og.Collider, { shape: "box", size: { x: 0.9, y: 2, z: 1 }, offset: { x: 0, y: 1, z: 0 } }));
+        must(world.insert(hero, og.AnimationGraph, { asset: a.heroGraph }));
+        // Its own layer (HERO_LAYER), blocked by the level and the bridge only: the rubble's thrown pieces pass it by.
+        must(world.insert(hero, og.Collider, { shape: "box", size: { x: 0.9, y: 2, z: 1 }, offset: { x: 0, y: 1, z: 0 }, layers: HERO_LAYER, mask: 1 | 2 }));
         must(world.insert(hero, og.PlatformerController, {
           maxSpeed: 6.5, jumpHeight: 4.2, timeToApex: 0.42, oneWayMask: 2, wallJumps: false, coyoteTime: 0.12,
         }));
@@ -163,6 +181,11 @@ export function build(world: World): void {
         break;
     }
   }
+
+  buildRubble(world);
+
+  // A light breeze through the forest: the ferns and bushes lean and sway in it.
+  must(world.resource(og.Wind)).speed = 3;
 
   // Ambient life: fireflies over the meadow and the arena, leaves past the ruins.
   for (const [asset, x, y] of [["fireflies", 15, 7.5], ["leaves", 72, 13], ["fireflies", 122, 7.5]] as const) {

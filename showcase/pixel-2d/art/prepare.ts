@@ -10,6 +10,7 @@
 //                                 magenta kept: the flipbook keys and aligns them
 //   assets/slime, wisp, ember     the same for the creatures and the pickup
 //   assets/props/<name>.png       one still per prop cell, magenta kept
+//   assets/sway/<name>.png        two of the plants keyed to alpha, for og.Wind
 //   assets/backdrop/<layer>.png   parallax layers keyed to alpha, cut to whole tiles
 //   assets/golem/golem.png        the golem's stones keyed and brought to its
 //                                 own pixel grid (a 2D rig's texture keeps its size)
@@ -227,6 +228,9 @@ const band = (src: Image, y0: number, y1: number, w = src.w) => crop(src, 0, y0,
   ];
   const cut = pieces(props, 4, 4);
   names.forEach((name, i) => write(`assets/props/${name}.png`, encode(cut[i]!)));
+  // Two plants keyed to alpha as textures of their own, which the cook cuts
+  // into the parts og.Wind moves (content/sway/*.ts).
+  for (const name of ["ferns", "flower-bush"]) write(`assets/sway/${name}.png`, encode(keyed(cut[names.indexOf(name)]!)));
 }
 
 /** `src` followed by its mirror image: a strip whose two ends meet, so a repeating layer has no seam. */

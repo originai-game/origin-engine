@@ -1,9 +1,10 @@
 // Emberwood played (docs/ci.md, the showcase step). The attract route runs
 // the whole slice with no input: it jumps the brambles' pit on the bridge,
-// bursts the three slimes, gathers the embers, wakes the shrine and breaks
-// the guardian, unhurt, and two runs end on one world hash; its frames hold
-// a 60 fps p95 at 1280x720 on the release GPU. The keys then take the hero
-// over: holding down on the one-way bridge drops it into the brambles.
+// bursts the three slimes, gathers the embers, wakes the shrine, blasts the
+// rockfall and breaks the guardian, unhurt, and two runs end on one world
+// hash; its frames hold a 60 fps p95 at 1280x720 on the release GPU. The
+// keys then take the hero over: holding down on the one-way bridge drops it
+// into the brambles.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 
@@ -24,11 +25,11 @@ test("the attract route clears the slice unhurt, in budget, and replays to one h
       "7:expect:state:x>46",
       "16:expect:state:kills==3",
       "18.5:expect:state:shrine==1",
-      "30.5:expect:state:won==1",
-      "30.5:expect:state:guardianHp==0",
-      "30.5:expect:state:embers>=10",
-      "30.5:expect:state:demo==1",
-      "30.6:quit",
+      "34:expect:state:won==1",
+      "34:expect:state:guardianHp==0",
+      "34:expect:state:embers>=10",
+      "34:expect:state:demo==1",
+      "34.1:quit",
     ].join(";"),
   });
   expect(run.hashes).toHaveLength(2);

@@ -3,7 +3,20 @@
 import { og, defineComponent, f32 } from "@origingame/engine";
 import type { World } from "@origingame/engine";
 import { ATTACK, hurtHero } from "./hero.ts";
-import { Assets, GUARD, GuardianState, PLACE, Run, burst, must, position, place } from "./world.ts";
+import { Assets, DOOR, GUARD, GuardianState, PLACE, Run, burst, must, position, place } from "./world.ts";
+
+/** The arena wall's doorway: its stone cells cleared (og.tilemap.setTile on the terrain layer, which re-tiles round it). */
+function openDoor(world: World): void {
+  const level = world.find("level");
+  const run = must(world.resource(Run));
+  if (level === null) return;
+  for (let x = DOOR.x0; x <= DOOR.x1; x++)
+    for (let y = DOOR.row0; y <= DOOR.row1; y++) {
+      must(og.tilemap.setTile(world, { entity: level, layer: "stone", x, y, tile: 0 }));
+      run.door++;
+    }
+  og.assert.reachable("the arena wall opens");
+}
 
 export const Slime = defineComponent("Pixel2dSlime", {
   home: f32(),
@@ -120,6 +133,7 @@ export function stepGuardian(world: World, dt: number, blow: Blow, hero: { x: nu
       to(GUARD.broken, a.gBreak, false);
       burst(world, a.victory, gx, gy);
       if (core !== null) must(world.set(core, og.Light2D, { intensity: 0 }));
+      openDoor(world);
       og.assert.reachable("guardian broken");
       return;
     }

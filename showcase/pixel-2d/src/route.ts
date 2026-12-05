@@ -6,7 +6,7 @@
 import { og } from "@origingame/engine";
 import type { Entity, World } from "@origingame/engine";
 import { Slime } from "./foes.ts";
-import { GUARD, GuardianState, HeroState, Run, must, position } from "./world.ts";
+import { GUARD, GuardianState, HeroState, PLACE, Run, must, position } from "./world.ts";
 
 /** Where the route jumps, running right: the mound, a hop over the bridge, the ruins' step and ledge, the column, out of the dip. */
 const JUMPS = [21.4, 38.2, 63.6, 70.4, 81.2, 95.2];
@@ -43,6 +43,9 @@ export function route(world: World, hero: Entity, _dt: number): { run: number; j
     return { run: 0, jump: false, attack: safe && ready };
   }
   if (g.state === GUARD.broken) return { run: 0, jump: false, attack: false };
+
+  // The rockfall across the path: stand at its face and strike until the way is clear.
+  if (!run.rubbleCleared && p.x > PLACE.rubble - 2.8 && p.x < PLACE.rubble) return { run: 0, jump: false, attack: ready };
 
   const jump = JUMPS.some((x) => p.x >= x && p.x < x + HOLD) && (pc.grounded || pc.velocity.y > 0);
   return { run: 1, jump, attack: false };
