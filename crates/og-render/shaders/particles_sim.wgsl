@@ -622,7 +622,9 @@ fn simulate(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id)
           }
         }
         if (sub_count > 0u) {
-          let a1 = min(q.pos_age.w, q.vel_life.w);
+          // The ages this step lived through: one that died on a hit
+          // lived to the hit, not to the end of its lifetime.
+          let a1 = min(before_age + sim_entries[ei].ranges2.w, q.vel_life.w);
           let a0 = min(before_age, a1);
           for (var sk = 0u; sk < sub_count; sk++) {
             emit_counts[sk] = sub_emit_count(ei, sk, a0, a1, false, !alive, res.impact);

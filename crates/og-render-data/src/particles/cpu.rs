@@ -1156,9 +1156,15 @@ fn spawn_child(
     }
 }
 
-/// A living parent particle for [`SubTrigger::Life`]: its age before the
-/// step (`before`) and after, its position and velocity in the world.
-fn placed(p: &ParticleState, before: f32, local: bool, m: Mat4) -> (f32, f32, Vec3, Vec3) {
+/// A living parent particle for [`SubTrigger::Life`]: the ages the step
+/// lived through (from `before` to `after`, up to its lifetime: one that
+/// dies on a hit lives to the hit), its position and velocity in the world.
+fn placed(
+    p: &ParticleState,
+    (before, after): (f32, f32),
+    local: bool,
+    m: Mat4,
+) -> (f32, f32, Vec3, Vec3) {
     let (mut at, mut vel) = (
         Vec3::from_slice(&p.pos_age[..3]),
         Vec3::from_slice(&p.vel_life[..3]),
@@ -1167,7 +1173,7 @@ fn placed(p: &ParticleState, before: f32, local: bool, m: Mat4) -> (f32, f32, Ve
         at = m.transform_point3(at);
         vel = m.transform_vector3(vel);
     }
-    let age = p.pos_age[3].min(p.vel_life[3]);
+    let age = after.min(p.vel_life[3]);
     (before.min(age), age, at, vel)
 }
 
@@ -1346,7 +1352,7 @@ impl CpuParticles {
                             report(ParticleEventKind::Birth, n, p);
                         }
                         if lives {
-                            living.push(placed(p, 0.0, local, step.transform));
+                            living.push(placed(p, (0.0, p.pos_age[3]), local, step.transform));
                         }
                     }
                     None if p.alive() => {
@@ -1393,7 +1399,7 @@ impl CpuParticles {
                         }
                         // Its last step too: up to the end of its life.
                         if lives {
-                            living.push(placed(p, before, local, step.transform));
+                            living.push(placed(p, (before, before + dt), local, step.transform));
                         }
                     }
                     None => {}

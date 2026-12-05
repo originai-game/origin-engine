@@ -703,3 +703,54 @@ fn a_local_space_particle_collides_where_it_is_drawn() {
     assert!(lowest < -0.4, "met the ground above it: {lowest}");
     assert!(lowest >= -0.5 - 1e-4, "through the ground: {lowest}");
 }
+
+/// A parent that dies on a hit runs its life sub-emitter's emission up to
+/// the hit, not through the rest of the lifetime it never lived.
+#[test]
+fn a_life_sub_emitter_stops_where_its_parent_dies_on_a_hit() {
+    let forces = Forces::default();
+    let ground = [SceneCollider::Plane {
+        normal: Vec3::Y,
+        offset: 0.0,
+    }];
+    let mut falling = one(0.0, Vec3::new(0.0, -20.0, 0.0));
+    falling.lifetime = [10.0, 10.0];
+    falling.looping = false;
+    falling.collision = Some(ParticleCollision {
+        die: true,
+        ..Default::default()
+    });
+    falling.sub_emitters = vec![SubEmitter {
+        trigger: SubTrigger::Life,
+        emitter: EmitterHandle(1),
+        count: 0,
+        inherit_velocity: 0.0,
+    }];
+    let smoke = ParticleEmitter {
+        max_particles: 2000,
+        rate: 100.0,
+        lifetime: [0.1, 0.1],
+        ..Default::default()
+    };
+    let at = Mat4::from_translation(Vec3::Y * 0.5);
+    let mut cpu = CpuParticles::default();
+    for t in 0..120 {
+        let s = ParticleSystem::new(12, EmitterHandle(0), at, 1, t);
+        cpu.advance(
+            &falling,
+            &s,
+            60.0,
+            &[],
+            &ground,
+            &[Some(&smoke)],
+            None,
+            None,
+            &forces,
+        );
+    }
+    assert!(!cpu.slots[0].alive(), "never hit the ground");
+    // It falls half a metre in under a quarter of a second: some 22 puffs
+    // (not the thousand of its ten seconds).
+    let born = cpu.children[0].born;
+    assert!((18..=26).contains(&born), "{born} puffs");
+}
