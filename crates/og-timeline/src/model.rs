@@ -401,7 +401,7 @@ pub struct ShotKey {
 
 /// A key of a `vfx` track: from its time a composed effect (og.Vfx)
 /// plays, at `at`'s place as its child (empty: in the world), offset by
-/// `position`. A non-looping one plays its length; a looping one until the
+/// `position` and turned by `quaternion`. A non-looping one plays its length; a looping one until the
 /// timeline stops or ends.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VfxKey {
@@ -411,6 +411,7 @@ pub struct VfxKey {
     /// The entity it plays on (its name); empty: the world.
     pub at: String,
     pub position: Vec3,
+    pub quaternion: Quat,
     pub scale: f32,
     /// Its og.Vfx.seed; 0: one from the track and key.
     pub seed: u32,

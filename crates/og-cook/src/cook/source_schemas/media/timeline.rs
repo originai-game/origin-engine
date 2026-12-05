@@ -464,6 +464,10 @@ pub struct Vfx {
     pub effect: ContentRef,
     pub at: Option<String>,
     pub position: Option<[f32; 3]>,
+    /// Its turn, Euler XYZ degrees: a face-on circle laid on the ground,
+    /// a slash along a blade's swing.
+    #[schemars(extend("x-og-unit" = "deg"))]
+    pub rotation: Option<[f32; 3]>,
     #[schemars(extend("exclusiveMinimum" = 0))]
     pub scale: Option<f32>,
     pub seed: Option<u32>,

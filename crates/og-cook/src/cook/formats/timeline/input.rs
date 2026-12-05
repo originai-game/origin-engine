@@ -424,6 +424,9 @@ impl Prepared {
                     effect: v.effect.id,
                     at: v.at.unwrap_or_default(),
                     position: Vec3::from_array(v.position.unwrap_or([0.0; 3])),
+                    quaternion: v
+                        .rotation
+                        .map_or(Quat::IDENTITY, |r| euler_degrees(Vec3::from_array(r))),
                     scale: v.scale.unwrap_or(1.0),
                     seed: v.seed.unwrap_or(0),
                 })

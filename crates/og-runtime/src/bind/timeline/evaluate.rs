@@ -566,7 +566,12 @@ fn effects(
                 r.transform.0,
                 r.transform
                     .1
-                    .encode(None, Some(&json!({ "position": jv3(k.position) })))
+                    .encode(
+                        None,
+                        Some(
+                            &json!({ "position": jv3(k.position), "quaternion": jq(k.quaternion) }),
+                        ),
+                    )
                     .map_err(invalid)?,
             ),
         ];

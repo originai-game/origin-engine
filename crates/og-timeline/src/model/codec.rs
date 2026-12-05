@@ -421,6 +421,7 @@ fn write_track(w: &mut ByteWriter<'_>, track: &Track) {
                 w.str(&k.effect);
                 w.str(&k.at);
                 w.vec3(k.position);
+                w.quat(k.quaternion);
                 w.f32(k.scale);
                 w.u32(k.seed);
             }
@@ -707,6 +708,7 @@ fn read_track(r: &mut ByteReader<'_>) -> Result<Track, String> {
                     effect: r.str().map_err(|e| e.to_string())?.to_owned(),
                     at: r.str().map_err(|e| e.to_string())?.to_owned(),
                     position: r.vec3().map_err(|e| e.to_string())?,
+                    quaternion: r.quat().map_err(|e| e.to_string())?,
                     scale: r.f32().map_err(|e| e.to_string())?,
                     seed: r.u32().map_err(|e| e.to_string())?,
                 });
