@@ -86,7 +86,7 @@ struct El {
     line: Option<Box<Line>>,
     /// A `<Particles>`'s props and its running system; `None` for any
     /// other node.
-    particles: Option<Box<particles::Particles>>,
+    particles: Option<Box<effect::Particles>>,
     /// Where an op node with `anchor` sits in the world, how it is placed
     /// there and where it was last placed; `None` for one that sets no
     /// placement prop ([`El::anchored`] for whether it is anchored).
@@ -320,8 +320,8 @@ pub struct Tree {
     /// Last painted caret blink phase for the focused `<Input>` (1 Hz toggle).
     caret_blink: bool,
     /// The `<Particles>` nodes' tick and which wait for their emitter
-    /// ([`particles`]).
-    particles: particles::Clock,
+    /// ([`effect`]).
+    particles: effect::Clock,
     /// The theme colours toned icons have asked for, by role, resolved
     /// once a resolver ([`Tree::tone`]).
     tone_colors: std::cell::RefCell<std::collections::HashMap<Box<str>, Rgba>>,
@@ -357,7 +357,7 @@ mod input;
 mod ops;
 mod paint;
 mod para;
-mod particles;
+mod effect;
 mod stacking;
 mod thumb;
 mod vcursor;
@@ -370,7 +370,7 @@ pub use input::{Cue, HapticTable, Play, SoundTable};
 use ops::EventBit;
 pub use ops::{Event as OpEvent, Fired, Resolve};
 pub(crate) use paint::{ImageProps, Line};
-pub use particles::EmitterLayer;
+pub use effect::EmitterLayer;
 pub use vcursor::{Pad as CursorPad, Pointer as CursorPointer, VirtualCursorDesc};
 
 /// An image's source, a texture handle as the game holds it, as its
