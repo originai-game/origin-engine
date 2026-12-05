@@ -1,8 +1,8 @@
 # Test fixtures
 
 Small real-stack projects or asset sets for public subsystem contracts, not
-game templates. Each runnable project owns playtests under `tests/`; its README
-only explains setup or coverage that the source does not make obvious.
+game templates. Each runnable project owns playtests under `tests/`, each headed by what it
+checks; a README only explains setup the source does not make obvious.
 Asset-only fixtures are read by the owning Rust/TypeScript tests.
 
 `scripts/check.sh full --only fixtures` tests changed runnable fixtures and a

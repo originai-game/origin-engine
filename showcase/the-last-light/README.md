@@ -8,7 +8,7 @@ through the public API; it runs on the native and web hosts.
 ```sh
 og run .        # play it
 og test .       # its playtests
-og cook . --report
+og cook . --report og-out/cook-report.json
 ```
 
 ## Controls

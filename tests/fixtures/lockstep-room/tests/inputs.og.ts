@@ -1,3 +1,5 @@
+// Two peers through the real relay: both seats' inputs reach the world and
+// the peers end on one network hash.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 

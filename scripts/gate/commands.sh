@@ -429,8 +429,8 @@ step_bun_web() {
   return "$rc"
 }
 
-# The test fixtures (tests/fixtures/*/, one per feature, each with its
-# README and a budget of 10 s warm): `og test` in each one whose inputs
+# The test fixtures (tests/fixtures/*/, one per feature, each with a
+# budget of 10 s warm): `og test` in each one whose inputs
 # changed since it last passed (rule_fixture; --all runs every one). Runs up
 # to OG_FIXTURE_JOBS (default 2) independent fixtures concurrently. A fixture
 # that left a frame unchecked (no renderer) is reported SKIPPED and keeps no

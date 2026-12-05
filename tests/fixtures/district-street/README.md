@@ -21,8 +21,8 @@ two-second street walk fits before the camera switches.
 
 Textures are pinned by `og-assets.json`; install with the repository's
 asset tool. The source image is generated at authoring time, and the
-normal, roughness/metalness and occlusion maps come from `og materials
-make`. No image generation or building generation runs in the game.
+normal, roughness/metalness and occlusion maps come from `og bake
+materials`. No image generation or building generation runs in the game.
 
 The camera follows the ground and reports street/block coverage and an
 above-road invariant

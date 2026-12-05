@@ -1,3 +1,6 @@
+// A component composed only from og.ui behaviors (definePrimitive,
+// src/ui/loadout.tsx) by keys, pad and pointer; its slot classes are what
+// `og check` resolves (OG9105). Two runs end on one hash.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 
