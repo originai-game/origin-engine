@@ -33,6 +33,7 @@ export { HudCounter, HudDivider, HudGround, HudLabel, HudPlate, type HudPlateAcc
 export { DamageDirection } from "./hud/damage-direction";
 export { HitFeedback } from "./hud/hit-feedback";
 export { DamageNumbers, formatWorldPoint, type DamageHit } from "./hud/damage-numbers";
+export { Collect, type CollectItem } from "./hud/collect";
 export { Flourish } from "./hud/flourish";
 export { HeroButton } from "./hud/hero-button";
 export { HoldButton } from "./hud/hold-button";

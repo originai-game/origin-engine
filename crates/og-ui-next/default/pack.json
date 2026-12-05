@@ -22,7 +22,8 @@
     "flourish-shock-ring": "@styles/shared/fx/flourish/shock-ring.particles.ts",
     "flourish-twinkle": "@styles/shared/fx/flourish/twinkle.particles.ts",
     "flourish-wash": "@styles/shared/fx/flourish/wash.particles.ts",
-    "sparks": "@styles/shared/fx/sparks.particles.ts"
+    "sparks": "@styles/shared/fx/sparks.particles.ts",
+    "trail": "@styles/shared/fx/trail.particles.ts"
   },
   "iconSet": "@styles/shared/icons/game.ts",
   "icons": {
@@ -1840,6 +1841,9 @@
     "CodexPanel.title": "@Type.title text-3xl normal-case tracking-normal",
     "CodexPanel.weakness": "@Type.label text-sm text-danger",
     "CodexPanel.weakness-mark": "rotate-45 bg-danger shadow-edge",
+    "Collect.icon": "size-icon-xl",
+    "Collect.token": "@Type.figure @Type.stage text-2xl text-stroke-2 text-stage-gold animate-pop",
+    "Collect.trail": "size-0 text-stage-gold emitter-trail",
     "CombatLog.detail": "@Type.figure @Type.stage text-stroke-2 text-lg group-data-tone-damage/line:text-stage-danger group-data-tone-heal/line:text-stage-success group-data-tone-crit/line:text-stage-warn",
     "CombatLog.edge": "w-0.5 bg-current shadow-edge",
     "CombatLog.fade": "@Surface.scrim",

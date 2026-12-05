@@ -507,6 +507,17 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-stage-gold emitter-sparks",
     ),
     (
+        "Collect.token",
+        "a pickup flying from where it lay to its counter: its icon or short text, bright and outlined to read over the scene, popping in where it starts",
+        "@Type.figure @Type.stage text-2xl text-stroke-2 text-stage-gold animate-pop",
+    ),
+    ("Collect.icon", "a flying pickup's icon", "size-icon-xl"),
+    (
+        "Collect.trail",
+        "what a flying pickup leaves behind it: names its emitter and ink; a pack without one flies bare",
+        "size-0 text-stage-gold emitter-trail",
+    ),
+    (
         "Hit.ring",
         "the ring round the view's centre the hit crescents sit on: wide, so each reads as a direction",
         "size-7xl phone:size-5xl",

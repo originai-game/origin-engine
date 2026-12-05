@@ -42,7 +42,8 @@ interface Shown {
 /** The kinds the pack dresses (Damage.number.*). */
 const KINDS = ["crit", "heal", "shield", "weak", "miss"];
 
-function pointOf(at: DamageHit["at"]): [number, number, number] {
+/** A world point given as `x y z` text or a vector, as an anchor takes it; missing or unreadable parts are 0. */
+export function readWorldPoint(at: string | { readonly x: number; readonly y: number; readonly z: number } | undefined): [number, number, number] {
   if (at && typeof at === "object") return [at.x, at.y, at.z];
   const parts = (at || "").trim().split(/\s+/).map(Number);
   return [
@@ -105,7 +106,7 @@ export function DamageNumbers(props: DamageNumbersProps) {
     seen = listed;
     if (next.length !== before.length || next.some((s, i) => s !== before[i])) shown.set(next);
   });
-  const anchor = (h: DamageHit) => (h.entity ? (h.entity as Entity) : pointOf(h.at));
+  const anchor = (h: DamageHit) => (h.entity ? (h.entity as Entity) : readWorldPoint(h.at));
   const kind = (h: DamageHit) => (KINDS.includes(h.kind ?? "") ? h.kind : undefined);
   return (
     <For each={shown()} key={(s) => s.hit.id}>
