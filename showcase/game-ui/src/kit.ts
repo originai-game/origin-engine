@@ -1,27 +1,11 @@
 import { og, math, defineEvent, defineResource, defineSystem, f32, str, u32, type Color, type Entity, type TableRow, type Value, type World } from "@origingame/engine";
 import type { OverheadBar } from "@origingame/engine/ui/components/world/overhead-bars.tsx";
-import {
-  must,
-  clamp,
-  position,
-  playSfx,
-  spawnVfx,
-  formatWorldPoint,
-  pushDamageNumber,
-  stepDamageNumbers,
-  type PushDamageNumberInput,
-} from "./kit-support.ts";
+import { formatWorldPoint, pushDamageNumber, stepDamageNumbers, type PushDamageNumberInput } from "@origingame/engine/ui/components";
+import { must, clamp, position, spawnVfx } from "./kit-support.ts";
+import { defineKit } from "./kit-def.ts";
 import { finishKitRun } from "./kit-outcome.ts";
+import { kitView } from "./kit-config.ts";
 import { ShellAction } from "./shell-state.ts";
-import { actionPressed, registerRigInput } from "./rig/input.ts";
-import {
-  attachRigCamera,
-  rigCameraSystems,
-  rigMeta,
-  rigMoveDirection,
-  rigSetCameraEnabled,
-  rigUpdatePointerLock,
-} from "./rig/rig.ts";
 import { ItemRow } from "./schema/items.ts";
 import { OFFERS, STARTING_GOLD } from "./catalogue.ts";
 import { rpgHud, type RpgBagItem, type RpgBuffState, type RpgConversationReply } from "./hud-state.ts";
@@ -36,6 +20,7 @@ const CLEAVE_RANGE = 4.0;
 const GUARDIAN_STRIKE_RANGE = 2.35;
 const GUARDIAN_TELEGRAPH_TICKS = 33;
 const LEVEL_XP_GOAL = 100;
+const rig = og.rig.info(kitView);
 
 const RpgUiEvent = defineEvent("RpgUiEvent", { action: str(32), value: str(64) });
 
@@ -85,37 +70,6 @@ const Run = defineResource("RpgRun", {
   faceZ: f32(-1),
 });
 
-function build2dGardenGrid(world: World) {
-  const width = 44;
-  const height = 32;
-  const cellSize = 0.5;
-  const originX = -11;
-  const originY = -8;
-  const costs = new Uint8Array(width * height);
-  costs.fill(1);
-  for (let row = 0; row < height; row++) {
-    for (let col = 0; col < width; col++) {
-      if (col <= 1 || col >= width - 2 || row <= 1 || row >= height - 2) {
-        costs[row * width + col] = 0;
-      }
-    }
-  }
-  return must(og.nav.grid(world, {
-    width,
-    height,
-    cellSize,
-    origin: { x: originX, y: originY },
-    costs,
-  }));
-}
-
-function statValue(world: World, statEntity: Entity | null, fallback: number): number {
-  if (statEntity === null) return fallback;
-  const s = world.get(statEntity, og.Stat);
-  if (!s.ok) return fallback;
-  return s.value.value > 0 ? s.value.value : s.value.base;
-}
-
 function resolveItemId(raw: string): string {
   return raw.replace(/-\d+$/, "");
 }
@@ -132,7 +86,7 @@ function toggleEquipmentModifier(
   const existing = world.find(modName);
   if (currentlyEquipped) {
     if (existing !== null) must(world.despawn(existing));
-    playSfx(world, "ui", { pitch: 0.9 });
+    og.audio.cue(world, "ui", { pitch: 0.9 });
     og.assert.reachable(`${itemId} unequipped`);
     return false;
   }
@@ -140,7 +94,7 @@ function toggleEquipmentModifier(
     const mod = must(world.spawn({ name: modName, parent: hero, bare: true }));
     must(world.insert(mod, og.Modifier, { stat: statEntity, op: "add", amount: bonus }));
   }
-  playSfx(world, "ui", { pitch: 1.1 });
+  og.audio.cue(world, "ui", { pitch: 1.1 });
   og.assert.reachable(`${itemId} equipped`);
   return true;
 }
@@ -172,8 +126,8 @@ function consumeItem(
     periodTicks: 60,
   }));
   const p = position(world, hero);
-  playSfx(world, "shield", { pitch: isElixir ? 1.18 : 1.04 });
-  spawnVfx(world, "burst-ring", { x: p.x, y: p.y + (rigMeta.is2d ? 0 : 0.25), z: p.z }, {
+  og.audio.cue(world, "shield", { pitch: isElixir ? 1.18 : 1.04 });
+  spawnVfx(world, "burst-ring", { x: p.x, y: p.y + (rig.is2d ? 0 : 0.25), z: p.z }, {
     scale: isElixir ? 1.35 : 1.05,
     tint: isElixir ? rgba(1.0, 0.82, 0.28) : rgba(0.3, 0.92, 0.56),
   });
@@ -223,7 +177,7 @@ function finishVictory(world: World, hero: Entity, r: {
   xp: number;
 }) {
   r.ended = 1;
-  playSfx(world, "win", { gain: 1.05 });
+  og.audio.cue(world, "win", { gain: 1.05 });
   og.assert.reachable("victory results");
   const hp = must(world.get(hero, og.Health));
   const score = r.gathered * 100 + r.guardianHits * 50 + (r.cleaves + r.wards) * 25 + r.xp * 2;
@@ -271,7 +225,7 @@ function abilityCooldownView(
 }
 
 function facingQuaternion(faceX: number, faceZ: number) {
-  if (rigMeta.is2d) {
+  if (rig.is2d) {
     return og.transform.fromAxisAngle({ x: 0, y: 0, z: 1 }, math.atan2(faceZ, faceX));
   }
   return og.transform.fromAxisAngle({ x: 0, y: 1, z: 0 }, math.atan2(-faceX, -faceZ));
@@ -327,8 +281,8 @@ const Play = defineSystem("KitRpg", {
   const hero = world.find("kit-player");
   if (hero === null) return;
   if (r.ended) {
-    rigUpdatePointerLock(world, true);
-    rigSetCameraEnabled(world, hero, false);
+    og.rig.pointerLock(world, kitView, true);
+    og.rig.setEnabled(world, hero, kitView, false);
     return;
   }
 
@@ -348,7 +302,7 @@ const Play = defineSystem("KitRpg", {
   for (const uiEvent of world.events(RpgUiEvent)) {
     if (uiEvent.action === "close-dialogue") {
       r.dialogueOpen = 0;
-      playSfx(world, "ui", { pitch: 0.92 });
+      og.audio.cue(world, "ui", { pitch: 0.92 });
       if (r.pendingVictory > 0 && !r.ended) {
         r.pendingVictory = 0;
         finishVictory(world, hero, r);
@@ -363,7 +317,7 @@ const Play = defineSystem("KitRpg", {
       } else {
         r.dialogueOpen = 0;
       }
-      playSfx(world, "ui", { pitch: 1.02 });
+      og.audio.cue(world, "ui", { pitch: 1.02 });
       if (r.dialogueOpen === 0 && r.pendingVictory > 0 && !r.ended) {
         r.pendingVictory = 0;
         finishVictory(world, hero, r);
@@ -377,7 +331,7 @@ const Play = defineSystem("KitRpg", {
         );
         if (match && match.enabled) {
           must(og.story.choose(world, r.conversation, match.index));
-          playSfx(world, "ui", { pitch: 1.15 });
+          og.audio.cue(world, "ui", { pitch: 1.15 });
         }
       }
     } else if (uiEvent.action === "talk") {
@@ -385,7 +339,7 @@ const Play = defineSystem("KitRpg", {
       else talkToHealer(world, r, hero, herb);
     } else if (uiEvent.action === "close-shop") {
       r.shopOpen = 0;
-      playSfx(world, "ui", { pitch: 0.92 });
+      og.audio.cue(world, "ui", { pitch: 0.92 });
     } else if (uiEvent.action === "buy") {
       buy(world, r, hero, uiEvent.value);
     } else if (uiEvent.action === "stage-at") {
@@ -395,7 +349,7 @@ const Play = defineSystem("KitRpg", {
       must(world.set(hero, og.Transform, { position: { x, y: at.y, z } }));
     } else if (uiEvent.action === "toggle-bag") {
       r.bagOpen = r.bagOpen ? 0 : 1;
-      playSfx(world, "ui", { pitch: r.bagOpen ? 1.08 : 0.94 });
+      og.audio.cue(world, "ui", { pitch: r.bagOpen ? 1.08 : 0.94 });
     } else if (uiEvent.action === "use-item") {
       const itemId = resolveItemId(uiEvent.value);
       const itemHandle = og.table.row(world, "base/kit/items", itemId);
@@ -476,8 +430,8 @@ const Play = defineSystem("KitRpg", {
       if (statMana !== null) {
         must(world.set(statMana, og.Stat, { base: MANA_MAX }));
       }
-      playSfx(world, "shield", { pitch: 1.2 });
-      spawnVfx(world, "burst-ring", { x: p.x, y: p.y + (rigMeta.is2d ? 0 : 0.25), z: p.z }, {
+      og.audio.cue(world, "shield", { pitch: 1.2 });
+      spawnVfx(world, "burst-ring", { x: p.x, y: p.y + (rig.is2d ? 0 : 0.25), z: p.z }, {
         scale: 1.4,
         tint: rgba(1.0, 0.84, 0.32),
       });
@@ -485,8 +439,8 @@ const Play = defineSystem("KitRpg", {
     } else if (ev.arg === "supply") {
       r.healerGift = 2;
       must(og.inventory.add(world, hero, elixir, 1));
-      playSfx(world, "pickup", { pitch: 1.15 });
-      spawnVfx(world, "pickup-burst", { x: p.x, y: p.y + (rigMeta.is2d ? 0 : 0.4), z: p.z }, {
+      og.audio.cue(world, "pickup", { pitch: 1.15 });
+      spawnVfx(world, "pickup-burst", { x: p.x, y: p.y + (rig.is2d ? 0 : 0.4), z: p.z }, {
         scale: 1.15,
         tint: rgba(1.0, 0.82, 0.28),
       });
@@ -494,25 +448,25 @@ const Play = defineSystem("KitRpg", {
     }
   }
 
-  if (actionPressed(world, "kit.bag") && !r.dialogueOpen && !r.shopOpen) {
+  if (og.input.isActionJustPressed(world, "kit.bag") && !r.dialogueOpen && !r.shopOpen) {
     r.bagOpen = r.bagOpen ? 0 : 1;
-    playSfx(world, "ui", { pitch: r.bagOpen ? 1.08 : 0.94 });
+    og.audio.cue(world, "ui", { pitch: r.bagOpen ? 1.08 : 0.94 });
     og.assert.reachable("bag toggled");
   }
 
   // Pause 3D camera, pointer lock, player movement, and guardian aggro while UI panels are open.
   const uiOpen = r.dialogueOpen > 0 || r.bagOpen > 0 || r.shopOpen > 0;
-  rigUpdatePointerLock(world, uiOpen);
+  og.rig.pointerLock(world, kitView, uiOpen);
   // A full-screen panel takes the input: the UI's back closes it, and
   // neither the pause key nor the moves reach the village beneath.
   const panel = r.bagOpen > 0 || r.shopOpen > 0;
   if (panel !== (og.input.actionMaps(world)[0] === "panel")) {
     og.input.setActionMaps(world, panel ? ["panel"] : ["shell", "gameplay", "panel"]);
   }
-  rigSetCameraEnabled(world, hero, !uiOpen);
+  og.rig.setEnabled(world, hero, kitView, !uiOpen);
 
   // Sync engine-computed og.Stat values (base + og.Modifier) into melee damage, max health and mana.
-  const attackVal = Math.max(1, Math.round(statValue(world, statAttack, 1)));
+  const attackVal = Math.max(1, Math.round(og.abilities.statValue(world, statAttack, 1)));
   r.attack = attackVal;
   if (strikeMove !== null) {
     const moveComp = world.get(strikeMove, og.AttackMove);
@@ -521,7 +475,7 @@ const Play = defineSystem("KitRpg", {
     }
   }
 
-  const maxHpVal = Math.max(1, Math.round(statValue(world, statMaxHealth, 6)));
+  const maxHpVal = Math.max(1, Math.round(og.abilities.statValue(world, statMaxHealth, 6)));
   r.maxHealth = maxHpVal;
   const hpBeforeSync = must(world.get(hero, og.Health));
   if (hpBeforeSync.max !== maxHpVal && !hpBeforeSync.dead) {
@@ -539,8 +493,8 @@ const Play = defineSystem("KitRpg", {
   }
 
   // Movement via active spatial rig (collider-safe in 2D and CharacterController in 2.5D/3D).
-  const move = uiOpen ? { x: 0, y: 0, z: 0 } : rigMoveDirection(world, hero);
-  if (rigMeta.is2d) {
+  const move = uiOpen ? { x: 0, y: 0, z: 0 } : og.rig.move(world, hero, kitView);
+  if (rig.is2d) {
     moveHero2d(world, hero, move.x * MOVE_SPEED * time.scaledDt, move.y * MOVE_SPEED * time.scaledDt);
     if (Math.abs(move.x) + Math.abs(move.y) > 0.1) {
       const len = math.sqrt(move.x * move.x + move.y * move.y) || 1;
@@ -571,8 +525,8 @@ const Play = defineSystem("KitRpg", {
   if (attack.ok && attack.value.swing > r.lastSwing) {
     r.lastSwing = attack.value.swing;
     r.swings++;
-    playSfx(world, "slash", { pitch: 1.05 });
-    const slashPos = rigMeta.is2d
+    og.audio.cue(world, "slash", { pitch: 1.05 });
+    const slashPos = rig.is2d
       ? { x: at.x + r.faceX * 0.85, y: at.y + r.faceZ * 0.85, z: 0.15 }
       : { x: at.x + r.faceX * 0.85, y: at.y + 0.15, z: at.z + r.faceZ * 0.85 };
     spawnVfx(world, "slash-arc", slashPos, {
@@ -590,9 +544,9 @@ const Play = defineSystem("KitRpg", {
     if (used.owner !== hero) continue;
     if (used.ability === cleaveAbility) {
       r.cleaves++;
-      playSfx(world, "slash", { pitch: 0.82, gain: 1.15 });
+      og.audio.cue(world, "slash", { pitch: 0.82, gain: 1.15 });
       og.camera.shake(world, 0.24);
-      const cleavePos = { x: at.x, y: at.y + (rigMeta.is2d ? 0 : 0.25), z: at.z };
+      const cleavePos = { x: at.x, y: at.y + (rig.is2d ? 0 : 0.25), z: at.z };
       spawnVfx(world, "slash-arc", cleavePos, {
         scale: 1.65,
         quaternion: facingQuaternion(r.faceX, r.faceZ),
@@ -607,7 +561,7 @@ const Play = defineSystem("KitRpg", {
       if (guardian !== null) {
         const g = position(world, guardian);
         const dx = g.x - at.x;
-        const dy = rigMeta.is2d ? g.y - at.y : g.z - at.z;
+        const dy = rig.is2d ? g.y - at.y : g.z - at.z;
         if (math.sqrt(dx * dx + dy * dy) <= CLEAVE_RANGE) {
           const cleaveDamage = Math.max(2, Math.round(attackVal * 1.5));
           og.combat.damage(world, { target: guardian, amount: cleaveDamage, source: hero });
@@ -615,8 +569,8 @@ const Play = defineSystem("KitRpg", {
       }
     } else if (used.ability === wardAbility) {
       r.wards++;
-      playSfx(world, "shield", { pitch: 0.95, gain: 1.05 });
-      spawnVfx(world, "burst-ring", { x: at.x, y: at.y + (rigMeta.is2d ? 0 : 0.25), z: at.z }, {
+      og.audio.cue(world, "shield", { pitch: 0.95, gain: 1.05 });
+      spawnVfx(world, "burst-ring", { x: at.x, y: at.y + (rig.is2d ? 0 : 0.25), z: at.z }, {
         scale: 1.35,
         tint: rgba(0.3, 0.95, 0.65),
       });
@@ -654,8 +608,8 @@ const Play = defineSystem("KitRpg", {
     if (picked.collector !== hero) continue;
     const rowName = og.table.name(world, picked.item);
     const id = rowName.ok ? rowName.value.id : "";
-    playSfx(world, "pickup", { pitch: id === "elixir" ? 1.18 : 1.0 });
-    spawnVfx(world, "pickup-burst", { x: at.x, y: at.y + (rigMeta.is2d ? 0 : 0.35), z: at.z }, {
+    og.audio.cue(world, "pickup", { pitch: id === "elixir" ? 1.18 : 1.0 });
+    spawnVfx(world, "pickup-burst", { x: at.x, y: at.y + (rig.is2d ? 0 : 0.35), z: at.z }, {
       scale: 1.0,
       tint: id === "elixir" ? rgba(1.0, 0.82, 0.28) : rgba(0.32, 0.95, 0.58),
     });
@@ -689,16 +643,16 @@ const Play = defineSystem("KitRpg", {
   for (const dmg of world.events(og.Damaged)) {
     r.hitSeq++;
     const p = position(world, dmg.target);
-    const sparkPos = { x: p.x, y: p.y + (rigMeta.is2d ? 0 : 0.8), z: p.z };
+    const sparkPos = { x: p.x, y: p.y + (rig.is2d ? 0 : 0.8), z: p.z };
     if (dmg.target === guardian) {
       r.guardianHits++;
       og.time.hitStop(world, 3);
       og.camera.shake(world, 0.2);
-      playSfx(world, "hit", { pitch: dmg.amount >= 3 ? 1.12 : 0.98 });
+      og.audio.cue(world, "hit", { pitch: dmg.amount >= 3 ? 1.12 : 0.98 });
       spawnVfx(world, "hit-spark", sparkPos, { scale: 1.15, tint: rgba(1.0, 0.72, 0.3) });
     } else if (dmg.target === hero) {
       og.camera.shake(world, 0.3);
-      playSfx(world, "hurt");
+      og.audio.cue(world, "hurt");
       spawnVfx(world, "hit-spark", sparkPos, { scale: 1.05, tint: rgba(1.0, 0.3, 0.28) });
     }
     newHits.push({
@@ -711,15 +665,15 @@ const Play = defineSystem("KitRpg", {
   for (const death of world.events(og.Died)) {
     if (death.entity === guardian) {
       const gPos = position(world, guardian);
-      const dropPos = rigMeta.is2d
+      const dropPos = rig.is2d
         ? { x: gPos.x, y: gPos.y, z: 0 }
         : { x: gPos.x, y: 0.2, z: gPos.z };
       must(world.despawn(death.entity));
       guardian = null;
       r.guardianDefeated = 1;
       r.guardianTelegraphTicks = 0;
-      playSfx(world, "kill", { gain: 1.1 });
-      spawnVfx(world, "burst-ring", { x: gPos.x, y: gPos.y + (rigMeta.is2d ? 0 : 0.5), z: gPos.z }, {
+      og.audio.cue(world, "kill", { gain: 1.1 });
+      spawnVfx(world, "burst-ring", { x: gPos.x, y: gPos.y + (rig.is2d ? 0 : 0.5), z: gPos.z }, {
         scale: 1.9,
         tint: rgba(1.0, 0.52, 0.22),
       });
@@ -744,8 +698,8 @@ const Play = defineSystem("KitRpg", {
           const modHp = must(world.spawn({ name: "kit-player/mod-level-hp", parent: hero, bare: true }));
           must(world.insert(modHp, og.Modifier, { stat: statMaxHealth, op: "add", amount: 2 }));
         }
-        playSfx(world, "upgrade", { gain: 1.1 });
-        spawnVfx(world, "burst-ring", { x: at.x, y: at.y + (rigMeta.is2d ? 0 : 0.3), z: at.z }, {
+        og.audio.cue(world, "upgrade", { gain: 1.1 });
+        spawnVfx(world, "burst-ring", { x: at.x, y: at.y + (rig.is2d ? 0 : 0.3), z: at.z }, {
           scale: 1.6,
           tint: rgba(1.0, 0.86, 0.3),
         });
@@ -786,8 +740,8 @@ const Play = defineSystem("KitRpg", {
       if (desc?.state === "telegraph") {
         if (r.guardianTelegraphTicks === 0) {
           r.guardianTelegraphs++;
-          playSfx(world, "accent", { pitch: 0.65, gain: 0.72 });
-          spawnVfx(world, "burst-ring", { x: gPos.x, y: gPos.y + (rigMeta.is2d ? 0 : 0.3), z: gPos.z }, {
+          og.audio.cue(world, "accent", { pitch: 0.65, gain: 0.72 });
+          spawnVfx(world, "burst-ring", { x: gPos.x, y: gPos.y + (rig.is2d ? 0 : 0.3), z: gPos.z }, {
             scale: 1.45,
             tint: rgba(1.0, 0.36, 0.18),
           });
@@ -795,7 +749,7 @@ const Play = defineSystem("KitRpg", {
         }
         r.guardianTelegraphTicks = Math.min(GUARDIAN_TELEGRAPH_TICKS, r.guardianTelegraphTicks + 1);
         const pulse = 1 + 0.14 * (r.guardianTelegraphTicks / GUARDIAN_TELEGRAPH_TICKS);
-        if (!rigMeta.is2d) {
+        if (!rig.is2d) {
           const dx = at.x - gPos.x;
           const dz = at.z - gPos.z;
           must(world.set(guardian, og.Transform, {
@@ -815,13 +769,13 @@ const Play = defineSystem("KitRpg", {
       if (action.entity !== guardian || action.name !== "strike") continue;
       if (!uiOpen) {
         r.guardianStrikes++;
-        playSfx(world, "slash", { pitch: 0.64, gain: 1.12 });
-        spawnVfx(world, "burst-ring", { x: gPos.x, y: gPos.y + (rigMeta.is2d ? 0 : 0.35), z: gPos.z }, {
+        og.audio.cue(world, "slash", { pitch: 0.64, gain: 1.12 });
+        spawnVfx(world, "burst-ring", { x: gPos.x, y: gPos.y + (rig.is2d ? 0 : 0.35), z: gPos.z }, {
           scale: 1.75,
           tint: rgba(1.0, 0.25, 0.15),
         });
         const dx = at.x - gPos.x;
-        const dy = rigMeta.is2d ? at.y - gPos.y : at.z - gPos.z;
+        const dy = rig.is2d ? at.y - gPos.y : at.z - gPos.z;
         if (math.sqrt(dx * dx + dy * dy) <= GUARDIAN_STRIKE_RANGE) {
           og.combat.damage(world, { target: hero, amount: 1, source: guardian });
         }
@@ -854,7 +808,7 @@ const Play = defineSystem("KitRpg", {
     else if (event.target === merchant) openShop(r);
   }
 
-  if (actionPressed(world, "kit.heal") && !uiOpen) {
+  if (og.input.isActionJustPressed(world, "kit.heal") && !uiOpen) {
     if (og.inventory.count(world, hero, elixir) > 0) {
       consumeItem(world, hero, "elixir", elixir, elixirRow.healTicks, r, newHits);
     } else {
@@ -867,14 +821,14 @@ const Play = defineSystem("KitRpg", {
   const hpComp = must(world.get(hero, og.Health));
   const health = Math.max(0, Math.round(hpComp.value));
   const healthMax = Math.max(1, Math.round(hpComp.max || maxHpVal));
-  const manaNow = Math.max(0, Math.min(MANA_MAX, Math.round(statValue(world, statMana, MANA_MAX))));
+  const manaNow = Math.max(0, Math.min(MANA_MAX, Math.round(og.abilities.statValue(world, statMana, MANA_MAX))));
   r.mana = manaNow;
 
   if (health <= 0 && !r.ended) {
     r.ended = 2;
     r.dialogueOpen = 0;
     r.bagOpen = 0;
-    playSfx(world, "lose", { gain: 1.05 });
+    og.audio.cue(world, "lose", { gain: 1.05 });
     if (r.quest === 1) must(og.story.failQuest(world, "kit-heal"));
     finishKitRun(world, {
       won: false,
@@ -1167,7 +1121,7 @@ function compassView(world: World, hero: Entity) {
 /** The healer's conversation: the quest's request, its reminder, or its thanks. */
 function talkToHealer(world: World, r: Value<typeof Run>, hero: Entity, herb: Parameters<typeof og.inventory.count>[2]) {
   r.shopOpen = 0;
-  playSfx(world, "ui", { pitch: 1.06 });
+  og.audio.cue(world, "ui", { pitch: 1.06 });
   if (!r.quest) {
     must(og.story.startQuest(world, "kit-heal"));
     const existing = og.inventory.count(world, hero, herb);
@@ -1185,7 +1139,7 @@ function talkToHealer(world: World, r: Value<typeof Run>, hero: Entity, herb: Pa
     r.dialogueOpen = 1;
     r.bagOpen = 0;
     r.pendingVictory = 1;
-    playSfx(world, "beacon", { pitch: 1.1 });
+    og.audio.cue(world, "beacon", { pitch: 1.1 });
     og.assert.reachable("quest completed");
   } else if (r.quest === 1) {
     r.conversation = must(og.story.start(world, { dialogue: "kit-healer", node: "remind" }));
@@ -1208,7 +1162,7 @@ function buy(world: World, r: Value<typeof Run>, hero: Entity, row: string) {
   const item = og.table.row(world, "base/kit/items", row);
   if (!offer || merchant === null || !item.ok) return;
   if (r.gold < offer.price || og.inventory.count(world, merchant, item.value) === 0) {
-    playSfx(world, "ui", { pitch: 0.7 });
+    og.audio.cue(world, "ui", { pitch: 0.7 });
     return;
   }
   if (!og.inventory.add(world, hero, item.value, 1).ok) return;
@@ -1216,15 +1170,16 @@ function buy(world: World, r: Value<typeof Run>, hero: Entity, row: string) {
   r.gold -= offer.price;
   r.boughtSeq += 1;
   r.boughtRow = OFFERS.indexOf(offer);
-  playSfx(world, "pickup", { pitch: 1.1 });
+  og.audio.cue(world, "pickup", { pitch: 1.1 });
   og.assert.reachable("bought from the stall");
 }
 
-export const kit = {
+export const kit = defineKit({
   resources: [Run],
-  systems: [...rigCameraSystems, ...og.systems.interact, ...og.systems.inventory, ...og.systems.combat, ...og.systems.abilities, Play],
-  start(world: World) {
-    registerRigInput(world, [
+  systems: [...og.systems.rig, ...og.systems.interact, ...og.systems.inventory, ...og.systems.combat, ...og.systems.abilities, Play],
+  start(world) {
+    must(og.rig.defineInput(world, kitView));
+    for (const action of [
       { name: "kit.interact", label: "Interact", bindings: [{ control: "KeyE" }, { control: "pad.y" }] },
       { name: "kit.attack", label: "Strike", bindings: [{ control: "KeyJ" }, { control: "mouse.left" }, { control: "pad.x" }], bufferTicks: 8 },
       { name: "kit.cleave", label: "Arcane Cleave", bindings: [{ control: "KeyQ" }, { control: "Digit1" }, { control: "pad.rightBumper" }], bufferTicks: 8 },
@@ -1232,7 +1187,7 @@ export const kit = {
       { name: "kit.heal", label: "Heal", bindings: [{ control: "KeyF" }, { control: "Space" }, { control: "pad.leftBumper" }] },
       // The satchel key lives in the panel map: it still closes the satchel while a panel holds the input.
       { name: "kit.bag", label: "Satchel", actionMap: "panel", bindings: [{ control: "KeyI" }, { control: "Tab" }, { control: "pad.back" }] },
-    ]);
+    ]) must(og.input.defineAction(world, action));
     rpgHud(world);
     must(og.table.load(world, "base/kit/items", ItemRow));
     must(og.story.load(world, "base/kit/quest"));
@@ -1253,32 +1208,33 @@ export const kit = {
     const merchant = world.find("merchant")!;
     for (const offer of OFFERS) must(og.inventory.add(world, merchant, must(og.table.row(world, "base/kit/items", offer.row)), offer.stock));
 
-    attachRigCamera(world, hero, {
+    must(og.rig.attach(world, hero, {
+      view: kitView,
       height: 14,
       distance: 7.2,
       polar: 1.15,
-      shoulderX: 0,
-      shoulderY: 0.25,
+      shoulder: { x: 0, y: 0.25 },
       offset: { x: 0, y: 13.5, z: 11.5 },
       lookOffset: { x: 0, y: 0.6, z: 0 },
-    });
+    }));
 
-    if (rigMeta.is2d) {
-      const nav2d = build2dGardenGrid(world);
+    if (rig.is2d) {
+      // The garden's walls: two blocked cells along each edge of a 22 x 16 m grid.
+      const nav2d = must(og.nav.gridFromBoxes(world, { width: 44, height: 32, cellSize: 0.5, origin: { x: -11, y: -8 }, border: 2 }));
       const g = world.find("guardian");
       if (g !== null) must(world.set(g, og.NavAgent, { nav: nav2d }));
     }
   },
   commands: {
-    rpg_close_dialogue: (world: World) => sendRpgUi(world, "close-dialogue"),
-    rpg_advance_dialogue: (world: World) => sendRpgUi(world, "advance-dialogue"),
-    rpg_reply: (world: World, args: readonly string[]) => sendRpgUi(world, "choose-reply", args[0] ?? "0"),
-    rpg_equip: (world: World, args: readonly string[]) => sendRpgUi(world, "use-item", args[0] ?? ""),
-    rpg_cast: (world: World, args: readonly string[]) => sendRpgUi(world, "cast-ability", args[0] ?? ""),
-    rpg_heal: (world: World) => sendRpgUi(world, "quick-heal"),
+    rpg_close_dialogue: world => sendRpgUi(world, "close-dialogue"),
+    rpg_advance_dialogue: world => sendRpgUi(world, "advance-dialogue"),
+    rpg_reply: (world, args) => sendRpgUi(world, "choose-reply", args[0] ?? "0"),
+    rpg_equip: (world, args) => sendRpgUi(world, "use-item", args[0] ?? ""),
+    rpg_cast: (world, args) => sendRpgUi(world, "cast-ability", args[0] ?? ""),
+    rpg_heal: world => sendRpgUi(world, "quick-heal"),
     // A capture's panel opened before the tick (an intent sent then is read
     // before play starts): bag, shop or dialogue.
-    rpg_open: (world: World, args: readonly string[]) => {
+    rpg_open: (world, args) => {
       const r = must(world.resource(Run));
       const hero = world.find("kit-player")!;
       if (args[0] === "bag") r.bagOpen = 1;
@@ -1286,7 +1242,7 @@ export const kit = {
       else if (args[0] === "dialogue") talkToHealer(world, r, hero, must(og.table.row(world, "base/kit/items", "herb")));
     },
   },
-  facts(world: World) {
+  facts(world) {
     const r = must(world.resource(Run));
     const hero = world.find("kit-player")!;
     const cleaveEntity = world.find("kit-player/ability-cleave");
@@ -1326,4 +1282,4 @@ export const kit = {
       ended: r.ended,
     };
   },
-};
+});

@@ -1,26 +1,25 @@
-import { og, type World } from "@origingame/engine";
-import type { UiChild } from "@origingame/engine/ui";
+import { og } from "@origingame/engine";
 import { Shell, shellStates, startShell, sendShell, shellCommands } from "./shell-state.ts";
 import { mountShell } from "./shell.tsx";
-import { warmKitSfx, warmKitVfx } from "./kit-support.ts";
+import { warmKitVfx } from "./kit-support.ts";
+import { KIT_SFX } from "./kit-sfx.ts";
 import { kit } from "./kit.ts";
 import { cauldron } from "./cauldron.ts";
-import * as kitHud from "./kit-hud.tsx";
+import { kitHud } from "./kit-hud.tsx";
 import { Puppets, startPuppets } from "./puppets.ts";
 import { mountPanels } from "./panels.tsx";
 import { rpgHud } from "./hud-state.ts";
 
-// Only kits with on-screen controls supply the stage's touch lane.
-const touch = (kitHud as { renderKitTouch?: (world: World) => UiChild }).renderKitTouch;
+const touch = kitHud.touch;
 
 export default og.game({
   states: shellStates,
   resources: [...kit.resources, ...cauldron.resources],
   systems: [Shell, ...kit.systems, ...cauldron.systems, Puppets],
-  start(world) { const village = og.stream.request(world, "village"); if (!village.ok) throw new Error(village.reason); warmKitSfx(world); warmKitVfx(world); kit.start(world); cauldron.start(world); startPuppets(world); startShell(world); },
+  start(world) { const village = og.stream.request(world, "village"); if (!village.ok) throw new Error(village.reason); og.audio.defineCues(world, KIT_SFX); warmKitVfx(world); kit.start(world); cauldron.start(world); startPuppets(world); startShell(world); },
   ui(world) {
     const hud = rpgHud(world);
-    mountShell(world, hud, () => kitHud.renderKitHud(world), touch ? () => touch(world) : undefined);
+    mountShell(world, hud, () => kitHud.render(world), touch ? () => touch(world) : undefined);
     mountPanels(world, hud);
   },
   commands: {

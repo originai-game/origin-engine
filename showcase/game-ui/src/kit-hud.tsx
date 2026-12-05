@@ -15,9 +15,11 @@ import {
 } from "@origingame/engine/ui/components";
 import { rpgHud } from "./hud-state.ts";
 import { sendRpgUi } from "./kit.ts";
-import { RigTouchControls } from "./rig/touch.tsx";
+import { kitView } from "./kit-config.ts";
+import { defineKitHud } from "./kit-def.ts";
+import { RigTouchControls } from "./rig-touch.tsx";
 
-export function renderKitHud(world: World) {
+function renderKitHud(world: World) {
   const state = useStore(rpgHud(world));
   return (
     <View class="absolute inset-0 pointer-events-none @container text-fg">
@@ -124,13 +126,14 @@ export function renderKitHud(world: World) {
   );
 }
 
-export function renderKitTouch(world: World) {
+function renderKitTouch(world: World) {
   const state = useStore(rpgHud(world));
   const cleave = () => state().cleaveTouch;
   const ward = () => state().wardTouch;
   const heal = () => state().healTouch;
   return (
     <RigTouchControls
+      view={kitView}
       actions={[
         { id: "attack", action: "kit.attack", label: t("kit.touch.attack"), icon: "sword", role: "primary" },
         {
@@ -170,3 +173,5 @@ export function renderKitTouch(world: World) {
     />
   );
 }
+
+export const kitHud = defineKitHud({ render: renderKitHud, touch: renderKitTouch });

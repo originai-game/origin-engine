@@ -1,7 +1,7 @@
 import { og, type World } from "@origingame/engine";
 import type { OverheadBar } from "@origingame/engine/ui/components/world/overhead-bars.tsx";
 import type { RpgVitalsProps } from "@origingame/engine/ui/components/rpg/vitals.tsx";
-import type { FloatingNumber } from "./kit-support.ts";
+import type { FloatingNumber } from "@origingame/engine/ui/components";
 import { STARTING_GOLD } from "./catalogue.ts";
 
 export interface RpgBagItem {
