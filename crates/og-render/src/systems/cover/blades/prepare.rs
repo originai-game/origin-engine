@@ -210,13 +210,14 @@ impl GrassRenderer {
             else {
                 continue;
             };
-            let job_bytes = job.bytes();
             // Everything the fill reads but the terrain's tiles and their
-            // edits: a change refills every chunk.
+            // edits: a change refills every chunk. The clear key already
+            // covers the clearing bins and water raster following the header.
             let handle = |m: Option<crate::TextureHandle>| m.map_or(u64::MAX, |h| h.index() as u64);
             let key = fill_key(&[
                 bytemuck::bytes_of(&fill),
-                &job_bytes,
+                bytemuck::bytes_of(&job.gpu),
+                &clear.key.to_le_bytes(),
                 bytemuck::bytes_of(&t.transform.to_cols_array()),
                 &(di as u64).to_le_bytes(),
                 &handle(g.density_map).to_le_bytes(),
@@ -260,10 +261,11 @@ impl GrassRenderer {
                 slot,
                 pages,
                 FILL_SLICES.min(pages * PAGE / SLICE + 64),
-                job_bytes.len() as u64,
+                job.byte_len() as u64,
                 &blade_tex,
             );
             if cache.key != key {
+                crate::traffic::write_buffer(queue, &cache.job, 0, &job.bytes());
                 cache.flush();
                 cache.key = key;
                 cache.revision = revisions[di];
@@ -507,7 +509,6 @@ impl GrassRenderer {
                 }
             };
             w(&cache.fill_uniform, bytemuck::bytes_of(&fill));
-            w(&cache.job, &job_bytes);
             let work: Vec<[u32; 4]> = jobs
                 .iter()
                 .flatten()

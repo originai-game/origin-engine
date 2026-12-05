@@ -150,6 +150,7 @@ struct Planned {
 struct Job {
     job: wgpu::Buffer,
     covers: wgpu::Buffer,
+    uploaded: Option<u64>,
     /// Its group and the density maps it binds.
     group: Option<(Maps, wgpu::BindGroup)>,
 }
@@ -388,17 +389,25 @@ impl CoverField {
                     .unwrap_or(n);
                 table[n] = c.gpu(k, map);
             }
-            format!("{covers:?}{:?}{maps:?}", t.transform).hash(&mut hasher);
-            let job_bytes = job.bytes();
-            job_bytes.hash(&mut hasher);
+            let mut data = std::collections::hash_map::DefaultHasher::new();
+            bytemuck::bytes_of(&job.gpu).hash(&mut data);
+            clear.key.hash(&mut data);
+            bytemuck::cast_slice::<_, u8>(&table).hash(&mut data);
+            let fingerprint = data.finish();
+            fingerprint.hash(&mut hasher);
+            t.transform
+                .to_cols_array()
+                .map(f32::to_bits)
+                .hash(&mut hasher);
+            maps.hash(&mut hasher);
             if update.jobs.len() <= i {
                 update.jobs.push(Job::new(device));
             }
             let j = &mut update.jobs[i];
             // The job's header and the words it carries: a longer one
             // takes a larger buffer, and a group over it.
-            if j.job.size() < job_bytes.len() as u64 {
-                j.job = Job::job_buffer(device, (job_bytes.len() as u64).next_power_of_two());
+            if j.job.size() < job.byte_len() as u64 {
+                j.job = Job::job_buffer(device, (job.byte_len() as u64).next_power_of_two());
                 j.group = None;
             }
             if j.group.as_ref().is_none_or(|(m, _)| *m != maps) {
@@ -411,8 +420,11 @@ impl CoverField {
                 );
                 j.group = Some((maps, group));
             }
-            crate::traffic::write_buffer(queue, &j.job, 0, &job_bytes);
-            crate::traffic::write_buffer(queue, &j.covers, 0, bytemuck::cast_slice(&table));
+            if j.uploaded != Some(fingerprint) {
+                crate::traffic::write_buffer(queue, &j.job, 0, &job.bytes());
+                crate::traffic::write_buffer(queue, &j.covers, 0, bytemuck::cast_slice(&table));
+                j.uploaded = Some(fingerprint);
+            }
             let quads = glam::Vec2::new((layout.columns - 1) as f32, (layout.rows - 1) as f32);
             jobs.push(Some(Planned {
                 model: t.transform,
@@ -752,6 +764,7 @@ impl Job {
         };
         Job {
             job: Job::job_buffer(device, og_cover::gpu::JOB_MIN_BYTES),
+            uploaded: None,
             covers: make(
                 "cover field covers",
                 (MAX_COVERS * std::mem::size_of::<CoverGpu>()) as u64,

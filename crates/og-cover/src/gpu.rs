@@ -117,7 +117,8 @@ pub const PASS_EMIT: u32 = 2;
 /// darts and copies buffers take as many).
 pub struct Job {
     pub gpu: JobGpu,
-    pub data: Vec<u32>,
+    clearings: Vec<u32>,
+    water: std::sync::Arc<[i32]>,
     pub order: Vec<usize>,
     pub grids: Vec<Grid>,
     pub cells: usize,
@@ -130,15 +131,22 @@ pub const JOB_MIN_BYTES: u64 = std::mem::size_of::<JobGpu>() as u64 + 16;
 const _: () = assert!(std::mem::size_of::<JobGpu>() % 16 == 0);
 
 impl Job {
+    /// The binding size, without copying the water raster to measure it.
+    pub fn byte_len(&self) -> usize {
+        (size_of::<JobGpu>() + (self.clearings.len() + self.water.len()) * 4)
+            .next_multiple_of(16)
+            .max(JOB_MIN_BYTES as usize)
+    }
+
     /// Its buffer: the header, then the carried words, to
     /// [`JOB_MIN_BYTES`] at least.
     pub fn bytes(&self) -> Vec<u8> {
-        let mut out = bytemuck::bytes_of(&self.gpu).to_vec();
-        out.extend_from_slice(bytemuck::cast_slice(&self.data));
-        out.resize(
-            out.len().next_multiple_of(16).max(JOB_MIN_BYTES as usize),
-            0,
-        );
+        let len = self.byte_len();
+        let mut out = Vec::with_capacity(len);
+        out.extend_from_slice(bytemuck::bytes_of(&self.gpu));
+        out.extend_from_slice(bytemuck::cast_slice(&self.clearings));
+        out.extend_from_slice(bytemuck::cast_slice(&self.water));
+        out.resize(len, 0);
         out
     }
 
@@ -269,9 +277,7 @@ pub fn job(
     let levels = if water.levels.is_empty() {
         NONE
     } else {
-        let at = data.len() as u32;
-        data.extend(water.levels.iter().map(|&l| l as u32));
-        at
+        data.len() as u32
     };
     let mut gpu = JobGpu {
         counts: [
@@ -377,7 +383,8 @@ pub fn job(
     }
     Ok(Job {
         gpu,
-        data,
+        clearings: data,
+        water: water.levels.clone(),
         order,
         grids,
         cells,
