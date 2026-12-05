@@ -515,6 +515,11 @@ pub struct ActionMap {
     /// Previous sampled positions for look pads; world state so a restored
     /// drag produces the same next delta. Empty when no look pad is live.
     look_pointers: Vec<(u32, Vec2)>,
+    /// The keys and buttons down that a live action map took as they went
+    /// down, with that map: until let go they read nothing for another
+    /// map's actions (the Escape that paused is no `back` of the menu its
+    /// press opened). World state.
+    taken: Vec<(Control, String)>,
     /// Moves whenever an action's bindings may have changed: a define, a
     /// rebind, a reset, loaded bindings, a restore ([`ActionMap::bindings_rev`]).
     /// Session state: never saved.

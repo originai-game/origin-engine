@@ -95,6 +95,14 @@ impl ActionMap {
                 .collect::<Vec<_>>()
                 .into();
         }
+        if !self.taken.is_empty() {
+            v["taken"] = self
+                .taken
+                .iter()
+                .map(|(c, map)| json!([c.name(), map]))
+                .collect::<Vec<_>>()
+                .into();
+        }
         // Only when set: a world whose player set none saves the bytes it
         // always did (and hashes the same).
         if !self.senses.is_empty() {
@@ -176,6 +184,11 @@ impl ActionMap {
             });
         }
         out.captured = CaptureState::from_json(&v["captured"])?;
+        for t in v["taken"].as_array().into_iter().flatten() {
+            if let (Some(c), Some(map)) = (t[0].as_str().and_then(Control::parse), t[1].as_str()) {
+                out.taken.push((c, map.to_string()));
+            }
+        }
         for (k, l) in v["senses"].as_object().into_iter().flatten() {
             out.senses.insert(k.clone(), senses_of(l)?);
         }

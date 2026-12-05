@@ -506,7 +506,7 @@ pub fn moveRelative(
 ) -> Vector3 {
 }
 
-/// The action maps whose actions are live, first the one whose bindings win a control another action map also binds (`["vehicle", "gameplay"]`: E exits the car, not interacts). Empty (the default) is every action map, none winning. Takes effect from the next tick's actions.
+/// The action maps whose actions are live, first the one whose bindings win a control another action map also binds (`["vehicle", "gameplay"]`: E exits the car, not interacts). Empty (the default) is every action map, none winning. Takes effect from the next tick's actions. A key or button held across the change presses nothing new: it stays with the action map it went down for until it is let go, and an action whose map was not live reads nothing until its controls are let go.
 pub fn setActionMaps(
     /// The world.
     world: World,

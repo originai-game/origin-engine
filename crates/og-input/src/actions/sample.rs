@@ -38,6 +38,26 @@ impl ActionMap {
         }
         let claims = self.live_claims();
         let contexts = self.contexts.clone();
+        // A key or button down under a live map's binding is that map's
+        // until it is let go, whatever maps come and go meanwhile.
+        let down = |c: Control| reader.read(c, &ReadOptions::default()).value.x > 0.0;
+        self.taken.retain(|(c, _)| down(*c));
+        for &(c, _) in &claims {
+            if matches!(
+                c,
+                Control::Key(_) | Control::Mouse(_) | Control::PadButton(_)
+            ) && down(c)
+                && !self.taken.iter().any(|(t, _)| *t == c)
+            {
+                let top = claims
+                    .iter()
+                    .filter(|(o, _)| overlaps(*o, c))
+                    .map(|(_, r)| *r)
+                    .min();
+                self.taken.extend(top.map(|r| (c, contexts[r].clone())));
+            }
+        }
+        let taken = &self.taken;
         self.zone_states.clear();
         for z in &self.zones {
             let (mut r, mut state) = reader.read_zone(z);
@@ -129,6 +149,9 @@ impl ActionMap {
             };
             let muted = |c: Control| {
                 rank.is_some_and(|r| claims.iter().any(|(cc, ci)| *ci < r && overlaps(*cc, c)))
+                    || taken
+                        .iter()
+                        .any(|(t, map)| *map != a.desc.context && overlaps(*t, c))
             };
             // The binding that reads most this tick.
             let mut best = Reading::default();
