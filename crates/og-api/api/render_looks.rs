@@ -750,7 +750,7 @@ pub enum ParticleEventKind {
     birth,
     /// It reached the end of its lifetime (a particle the emitter's ring reuses before then sends none).
     death,
-    /// It hit a collider faster than 0.5 m/s into it (one settling on the ground sends none): an og.Collider box, sphere, capsule or cylinder in the tick (the emitter's `collision` line, world space).
+    /// It hit a collider faster than 0.5 m/s into it (one settling on the ground sends none): an og.Collider box, sphere, capsule or cylinder in the tick (the emitter's `collision` line, where the particle is drawn in either simulation space).
     collision,
 }
 

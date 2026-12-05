@@ -939,9 +939,12 @@ pub fn carrying_air(e: &ParticleEmitter, air: Vec3, local: Option<Mat4>) -> Vec3
 }
 
 /// One fixed step of a live particle at `time` seconds; `origin`: the
-/// render origin a world-space system is simulated relative to; `air`:
-/// what its drag closes on ([`carrying_air`]). Returns whether it had an
-/// impact exceeding [`IMPACT_SPEED`].
+/// render origin its space's noise is sampled relative to; `air`: what its
+/// drag closes on ([`carrying_air`]); `local`: where a local-space
+/// particle's space sits in the world this step (`None`: it lives in the
+/// world, where the force fields push it). It meets the colliders where
+/// it is drawn, in the world. Returns whether it had an impact exceeding
+/// [`IMPACT_SPEED`].
 #[allow(clippy::too_many_arguments)]
 fn integrate(
     e: &ParticleEmitter,
@@ -956,11 +959,12 @@ fn integrate(
     air: Vec3,
     fields: &Forces,
     scale: f32,
+    local: Option<Mat4>,
 ) -> bool {
     let mut pos = Vec3::from_slice(&p.pos_age[..3]);
     let mut vel = Vec3::from_slice(&p.vel_life[..3]);
     vel += e.gravity * (scale * dt);
-    if e.force_fields != 0.0 && e.space == SimulationSpace::World && !fields.is_empty() {
+    if e.force_fields != 0.0 && local.is_none() && !fields.is_empty() {
         vel += fields.at(pos) * (e.force_fields * dt);
     }
     if e.noise.strength != 0.0 {
@@ -986,9 +990,27 @@ fn integrate(
     let before = pos;
     let t = (p.pos_age[3] / p.vel_life[3].max(1e-6)).clamp(0.0, 1.0);
     pos += vel * (dt * e.speed_over_life.as_ref().map_or(1.0, |c| c.eval(t)));
-    let (touched, impact) = match e.collision {
-        Some(c) => collide(colliders, c, before, &mut pos, &mut vel, dt),
-        None => (false, false),
+    let (touched, impact) = match (e.collision, local) {
+        (None, _) => (false, false),
+        (Some(c), None) => collide(colliders, c, before, &mut pos, &mut vel, dt),
+        (Some(c), Some(world)) if world.determinant() != 0.0 => {
+            let (mut at, mut v) = (world.transform_point3(pos), world.transform_vector3(vel));
+            let met = collide(
+                colliders,
+                c,
+                world.transform_point3(before),
+                &mut at,
+                &mut v,
+                dt,
+            );
+            if met.0 {
+                let back = world.inverse();
+                (pos, vel) = (back.transform_point3(at), back.transform_vector3(v));
+            }
+            met
+        }
+        // A space folded flat is drawn nowhere: nothing to meet.
+        (Some(_), Some(_)) => (false, false),
     };
     // One that dies on a hit dies on ANY inward contact (matching GPU `hit`),
     // even below IMPACT_SPEED; only impacts fire collision events/sub-emitters.
@@ -1031,8 +1053,9 @@ pub struct CpuParticles {
     pub last_tick: Option<u64>,
     pub prev_transform: Option<Mat4>,
     pub clock: ParticleClock,
-    /// The render origin a world-space system's slots are relative to
-    /// (`origin.rs`): its turbulence samples the field there.
+    /// The render origin the world's particles (a world-space system's
+    /// slots, every sub-emitter's) are relative to (`origin.rs`): their
+    /// turbulence samples the field there.
     pub origin: Vec3,
     /// Per [`ParticleEmitter::sub_emitters`] entry, the particles it fired.
     pub children: Vec<ChildParticles>,
@@ -1262,6 +1285,7 @@ impl CpuParticles {
             want(ParticleEventKind::Collision),
         );
         let local = e.space == SimulationSpace::Local;
+        let own_origin = if local { Vec3::ZERO } else { self.origin };
         let needs_colliders =
             e.collision.is_some() || firing.iter().any(|&(_, _, ce)| ce.collision.is_some());
         let prepared_colliders: Vec<PreparedCollider<'_>> = if needs_colliders {
@@ -1282,6 +1306,7 @@ impl CpuParticles {
             let air = carrying_air(e, step.air, local.then_some(step.transform));
             let fscale = force_scale(e, step.transform);
             let pscale = transform_scale(step.transform);
+            let placement = local.then_some(step.transform);
             fired.clear();
             let mut report = |kind, n: u32, p: &ParticleState| {
                 let (mut at, mut vel) = (
@@ -1334,10 +1359,11 @@ impl CpuParticles {
                             step.time,
                             seed,
                             &prepared_colliders,
-                            self.origin,
+                            own_origin,
                             air,
                             fields,
                             fscale,
+                            placement,
                         );
                         if let Some(path) = path
                             && samples.1 > 0
@@ -1394,6 +1420,7 @@ impl CpuParticles {
                         c_air,
                         fields,
                         pscale,
+                        None,
                     );
                 }
                 if sub.trigger == SubTrigger::Life {

@@ -362,6 +362,49 @@ fn bounce_off_colliders(list: u32, col: vec4<f32>, before: vec3<f32>, pos: vec3<
   return Bounce(pos, vel, false, false);
 }
 
+// A world step from `before` to `pos` at `vel` against the depth prepass:
+// the surface it went behind, within a thickness, bounces it.
+fn bounce_off_depth(col: vec4<f32>, before: vec3<f32>, pos: vec3<f32>, vel: vec3<f32>, dt: f32) -> Bounce {
+  let clip = view.view_proj * vec4<f32>(pos, 1.0);
+  if (clip.w <= 0.0) { return Bounce(pos, vel, false, false); }
+  let ndc = clip.xy / clip.w;
+  let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+  if (any(uv < vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0))) { return Bounce(pos, vel, false, false); }
+  let size = vec2<i32>(textureDimensions(scene_depth));
+  let px = clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), size - 1);
+  let surface = textureLoad(scene_depth, px, 0).r;
+  let depth = dot(pos - view.cam_pos.xyz, view.cam_forward.xyz);
+  let thickness = max(0.25, length(vel) * dt * 2.0);
+  if (depth <= surface || depth >= surface + thickness) { return Bounce(pos, vel, false, false); }
+  let nrm = oct_decode(textureLoad(scene_gbuffer, px, 0).xy);
+  let vn = dot(vel, nrm);
+  if (vn >= 0.0) { return Bounce(pos, vel, false, false); }
+  let normal_part = nrm * vn;
+  let v = (vel - normal_part) * (1.0 - col.z) - normal_part * col.y;
+  return Bounce(before + v * dt, v, true, (-vn) > IMPACT_SPEED);
+}
+
+// The inverse of an affine `m` (a local space's placement in the world).
+fn affine_inverse(m: mat4x4<f32>) -> mat4x4<f32> {
+  let a = m[0].xyz;
+  let b = m[1].xyz;
+  let c = m[2].xyz;
+  let r0 = cross(b, c);
+  let r1 = cross(c, a);
+  let r2 = cross(a, b);
+  let inv_det = 1.0 / dot(a, r0);
+  let t = m[3].xyz;
+  let row0 = r0 * inv_det;
+  let row1 = r1 * inv_det;
+  let row2 = r2 * inv_det;
+  return mat4x4<f32>(
+    vec4<f32>(row0.x, row1.x, row2.x, 0.0),
+    vec4<f32>(row0.y, row1.y, row2.y, 0.0),
+    vec4<f32>(row0.z, row1.z, row2.z, 0.0),
+    vec4<f32>(-dot(row0, t), -dot(row1, t), -dot(row2, t), 1.0),
+  );
+}
+
 fn integrate(ei: u32, p: Particle) -> StepOut {
   let dt = sim_entries[ei].ranges2.w;
   var pos = p.pos_age.xyz;
@@ -390,41 +433,40 @@ fn integrate(ei: u32, p: Particle) -> StepOut {
     speed_scale = curve_at(sim_entries[ei].speed_t, sim_entries[ei].speed_v, speed_keys, t);
   }
   pos += vel * (dt * speed_scale);
-  var hit = false;
-  var impact = false;
   let col = sim_entries[ei].collision;
-  if (col.w > 0.5) {
-    let b = bounce_off_colliders(sim_entries[ei].info.z, col, before, pos, vel, dt);
-    pos = b.pos;
-    vel = b.vel;
-    hit = b.touched;
-    impact = b.impact;
-  } else if (col.x > 0.5 && sim_entries[ei].ranges2.z < 0.5) {
-    let clip = view.view_proj * vec4<f32>(pos, 1.0);
-    if (clip.w > 0.0) {
-      let ndc = clip.xy / clip.w;
-      let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-      if (all(uv >= vec2<f32>(0.0)) && all(uv < vec2<f32>(1.0))) {
-        let size = vec2<i32>(textureDimensions(scene_depth));
-        let px = clamp(vec2<i32>(uv * vec2<f32>(size)), vec2<i32>(0), size - 1);
-        let surface = textureLoad(scene_depth, px, 0).r;
-        let depth = dot(pos - view.cam_pos.xyz, view.cam_forward.xyz);
-        let thickness = max(0.25, length(vel) * dt * 2.0);
-        if (depth > surface && depth < surface + thickness) {
-          let g = textureLoad(scene_gbuffer, px, 0).xy;
-          let nrm = oct_decode(g);
-          let vn = dot(vel, nrm);
-          if (vn < 0.0) {
-            let normal_part = nrm * vn;
-            vel = (vel - normal_part) * (1.0 - col.z) - normal_part * col.y;
-            pos = before + vel * dt;
-            hit = true;
-            impact = (-vn) > IMPACT_SPEED;
-          }
-        }
+  var b = Bounce(pos, vel, false, false);
+  // A local-space particle meets what it is drawn among, in the world (a
+  // space folded flat is drawn nowhere: nothing to meet).
+  let local = sim_entries[ei].ranges2.z > 0.5;
+  let m = sim_entries[ei].transform;
+  let flat = local && determinant(mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz)) == 0.0;
+  if ((col.w > 0.5 || col.x > 0.5) && !flat) {
+    var w_before = before;
+    var w_pos = pos;
+    var w_vel = vel;
+    if (local) {
+      w_before = (m * vec4<f32>(before, 1.0)).xyz;
+      w_pos = (m * vec4<f32>(pos, 1.0)).xyz;
+      w_vel = (m * vec4<f32>(vel, 0.0)).xyz;
+    }
+    if (col.w > 0.5) {
+      b = bounce_off_colliders(sim_entries[ei].info.z, col, w_before, w_pos, w_vel, dt);
+    } else {
+      b = bounce_off_depth(col, w_before, w_pos, w_vel, dt);
+    }
+    if (b.touched) {
+      if (local) {
+        let back = affine_inverse(m);
+        pos = (back * vec4<f32>(b.pos, 1.0)).xyz;
+        vel = (back * vec4<f32>(b.vel, 0.0)).xyz;
+      } else {
+        pos = b.pos;
+        vel = b.vel;
       }
     }
   }
+  let hit = b.touched;
+  let impact = b.impact;
   var o = p;
   o.pos_age = vec4<f32>(pos, select(p.pos_age.w + dt, p.vel_life.w, hit && sim_entries[ei].counts.w > 0.5));
   o.vel_life = vec4<f32>(vel, p.vel_life.w);

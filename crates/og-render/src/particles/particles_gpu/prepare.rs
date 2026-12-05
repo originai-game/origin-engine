@@ -340,8 +340,7 @@ impl ParticleRenderer {
                 0.0
             };
             let hosted = hosted_by_id.get(&sys.id).copied();
-            let colliders: &[crate::particles::SceneCollider] = if (e.collision.is_some()
-                && e.space == SimulationSpace::World)
+            let colliders: &[crate::particles::SceneCollider] = if e.collision.is_some()
                 || subs.iter().flatten().any(|ce| ce.collision.is_some())
             {
                 &scene.world.colliders
@@ -390,7 +389,7 @@ impl ParticleRenderer {
                 SimulationSpace::Local => (Vec3::ZERO, Vec3::ZERO),
             };
             if !use_gpu {
-                state.cpu.origin = origin;
+                state.cpu.origin = scene.frame.origin;
                 if moved != Vec3::ZERO {
                     for p in &mut state.cpu.slots {
                         for (c, d) in p.pos_age.iter_mut().zip(moved.to_array()) {
@@ -442,10 +441,7 @@ impl ParticleRenderer {
             let present = sys.present_seconds(tick_rate);
             let depth = (drawn.w_axis.truncate() - eye).dot(forward);
             let to_colliders = use_gpu && e.collides_with_colliders();
-            let collide_depth = use_gpu
-                && e.collision.is_some()
-                && e.space == SimulationSpace::World
-                && !to_colliders;
+            let collide_depth = use_gpu && e.collision.is_some() && !to_colliders;
             let kind = match sprite {
                 Some(_) => DrawKind::Sprite,
                 None => draw_kind(e),

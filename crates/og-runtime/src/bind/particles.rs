@@ -435,15 +435,14 @@ fn system(
             layer: None,
         };
         let sub_collides = def.subs.iter().flatten().any(|ce| ce.collision.is_some());
-        let colliders: &[SceneCollider] =
-            if (em.collision.is_some() && em.space == SimulationSpace::World) || sub_collides {
-                if solid.is_none() {
-                    solid = Some(colliders(ctx, &places, next)?);
-                }
-                solid.as_deref().unwrap_or_default()
-            } else {
-                &[]
-            };
+        let colliders: &[SceneCollider] = if em.collision.is_some() || sub_collides {
+            if solid.is_none() {
+                solid = Some(colliders(ctx, &places, next)?);
+            }
+            solid.as_deref().unwrap_or_default()
+        } else {
+            &[]
+        };
         let subs: Vec<Option<&ParticleEmitter>> = def.subs.iter().map(Option::as_ref).collect();
         let hosted = systems.entry(e.to_bits()).or_default();
         hosted.world = em.space == SimulationSpace::World;

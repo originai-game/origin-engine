@@ -383,8 +383,8 @@ pub enum ParticleAlign {
 /// ([`ParticleSimulation::Cpu`], a host's simulation, sub-emitters) they
 /// bounce off [`crate::RenderScene::colliders`] whatever it names. A CPU
 /// system with no colliders to meet passes through and
-/// [`crate::FrameStats::particle_collision_skipped`] counts it. World
-/// space only.
+/// [`crate::FrameStats::particle_collision_skipped`] counts it. A
+/// local-space particle meets them where it is drawn, in the world.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParticleCollision {
     /// Fraction of the normal speed kept (0 sticks, 1 bounces fully).
@@ -429,14 +429,13 @@ pub enum CollisionTarget {
 }
 
 impl ParticleEmitter {
-    /// Whether its compute simulation meets the scene's colliders (world
-    /// space, `collision` against them, or a sprite-mode emitter's).
+    /// Whether its compute simulation meets the scene's colliders
+    /// (`collision` against them, or a sprite-mode emitter's).
     pub fn collides_with_colliders(&self) -> bool {
-        self.space == SimulationSpace::World
-            && self.collision.is_some_and(|c| {
-                c.against == CollisionTarget::Colliders
-                    || matches!(self.render, ParticleRender::Sprite { .. })
-            })
+        self.collision.is_some_and(|c| {
+            c.against == CollisionTarget::Colliders
+                || matches!(self.render, ParticleRender::Sprite { .. })
+        })
     }
 }
 

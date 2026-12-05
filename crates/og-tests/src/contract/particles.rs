@@ -13,7 +13,8 @@ use og_render::{
 };
 
 /// Night camp: a campfire (flames, smoke, embers bouncing on the ground), a
-/// magic fountain (local space, noise), sparkles on a sphere's surface (a
+/// magic fountain (local space, noise, falling back onto its stone),
+/// sparkles on a sphere's surface (a
 /// mesh emitter), a spark burst and a brazier's embers, colliding with the
 /// ground, the rune stone and the brazier; bloom and exposure.
 pub fn particles_scene() -> RenderScene {
@@ -59,6 +60,7 @@ pub fn particles_scene() -> RenderScene {
             scroll: 0.5,
         },
         texture: Some(spark),
+        collision: Some(ParticleCollision::default()),
         space: SimulationSpace::Local,
         look: Some(FxLook::EMISSIVE),
         ..Default::default()

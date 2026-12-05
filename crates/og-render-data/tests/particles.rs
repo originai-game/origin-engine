@@ -673,3 +673,33 @@ fn a_step_bounces_off_what_it_enters_through_the_face_it_came_in_by() {
     assert!(p.vel_life[0] < 0.0, "turned back through its side: {p:?}");
     assert!(p.pos_age[0] <= -0.5 + 1e-4, "outside the box: {p:?}");
 }
+
+/// A local-space particle meets the colliders where it is drawn: its
+/// emitter's space carried into the world, scale and all.
+#[test]
+fn a_local_space_particle_collides_where_it_is_drawn() {
+    let forces = Forces::default();
+    let ground = [SceneCollider::Plane {
+        normal: Vec3::Y,
+        offset: 0.0,
+    }];
+    let falling = ParticleEmitter {
+        space: SimulationSpace::Local,
+        ..one(0.0, Vec3::new(0.0, -10.0, 0.0))
+    };
+    // Its space one metre up and doubled: the ground is half a unit below.
+    let at = Mat4::from_translation(Vec3::Y) * Mat4::from_scale(Vec3::splat(2.0));
+    let mut cpu = CpuParticles::default();
+    let mut lowest = f32::MAX;
+    let mut bounced = false;
+    for t in 0..90 {
+        let s = ParticleSystem::new(11, EmitterHandle(0), at, 1, t);
+        cpu.advance(&falling, &s, 60.0, &[], &ground, &[], None, None, &forces);
+        let p = cpu.slots[0];
+        lowest = lowest.min(p.pos_age[1]);
+        bounced |= p.vel_life[1] > 0.0;
+    }
+    assert!(bounced, "never met the ground");
+    assert!(lowest < -0.4, "met the ground above it: {lowest}");
+    assert!(lowest >= -0.5 - 1e-4, "through the ground: {lowest}");
+}
