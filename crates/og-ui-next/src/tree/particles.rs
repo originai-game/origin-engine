@@ -18,7 +18,9 @@
 //! What draws: the emitter's shape, emission, motion and look over life,
 //! as a box of its size in the node's ink times its colour (a disc with
 //! `round true`), or its `texture` (a `sheet`'s frame) tinted by it,
-//! turned by its rotation or along its velocity (`align velocity`). What
+//! turned by its rotation or along its velocity (`align velocity`). A
+//! colour past white (the world's bloom) draws a soft additive halo round
+//! the particle. What
 //! needs the scene does not: wind and force fields, collision, lighting,
 //! distortion, meshes, effect materials, texture arrays, glow and
 //! sub-emitters; `Additive` and `Multiply` particle blend modes draw
@@ -36,6 +38,10 @@ use og_render_data::{
     ParticleRender, ParticleSystem, SimulationSpace, TRAIL_POINTS, appearance, sheet_frames,
     trail_newest,
 };
+
+/// A halo's size over its particle's, and its alpha at one stop past white.
+const HALO_SIZE: f32 = 2.6;
+const HALO_ALPHA: f32 = 0.3;
 
 /// A `<Particles>` node's props and its running system.
 #[derive(Debug)]
@@ -274,6 +280,10 @@ impl Particles {
             if local {
                 (x, y) = (x + self.centre[0], y + self.centre[1]);
             }
+            // Light past white has nowhere to go in the UI's image: it
+            // spills into a halo round the particle instead (the world's
+            // bloom, drawn here).
+            let over = (color[0].max(color[1]).max(color[2]) - 1.0).clamp(0.0, 3.0);
             let color = [
                 ink[0] * color[0].clamp(0.0, 1.0),
                 ink[1] * color[1].clamp(0.0, 1.0),
@@ -310,6 +320,20 @@ impl Particles {
                 }
                 None if e.round => quad.radius = [w.min(h) / 2.0; 4],
                 None => {}
+            }
+            if over > 0.0 && (texture.is_some() || e.round) {
+                let (gw, gh) = (w * HALO_SIZE, h * HALO_SIZE);
+                p.quads.push(PaintQuad {
+                    rect: [x - gw * 0.5, y - gh * 0.5, gw, gh],
+                    color: [color[0], color[1], color[2], color[3] * over * HALO_ALPHA],
+                    radius: if texture.is_some() {
+                        [0.0; 4]
+                    } else {
+                        [gw.min(gh) / 2.0; 4]
+                    },
+                    blend: PaintBlend::Add as u32,
+                    ..quad
+                });
             }
             if let Some(trail) = e.trail {
                 let interval = trail.interval(tps.max(1) as f32);
