@@ -2,7 +2,7 @@
 // fixture it exports, under every style pack, generated from the components themselves, and the
 // packs' asset sheets (src/node/gallery-sheets: the icon set at its sizes), which ship nothing.
 //
-//   bun packages/engine/src/node/gallery.ts [--out DIR] [--work DIR] [--packs a,b] [--only TEXT] [--size WxH] [--no-art] [--og <og>] [--project ROOT]
+//   bun packages/engine/src/node/gallery.ts [--out DIR] [--work DIR] [--packs a,b] [--only TEXT] [--size WxH] [--at TICKS] [--no-art] [--og <og>] [--project ROOT]
 //
 // `--project ROOT` (og preview style) reviews a game: its styles (`content/styles/<name>.ts`, column
 // `base/styles/<name>`) join the packs, and its own components that export `fixtures` (under its
@@ -23,6 +23,8 @@
 // whose `<dir>/<file> · <fixture>` contains TEXT (or any of TEXT,TEXT,…). The stage under every page is
 // the coast key art in the pack's Backdrop (a game's frame stands in for a picture); `--no-art` leaves
 // it and every fixture's art slot empty, so each page stands on its pack's fallback backdrop.
+// `--at TICKS` shoots each page that many ticks after it mounts instead of at rest: a transient (a
+// damage number, a flourish) in flight.
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -676,7 +678,14 @@ async function main(): Promise<number> {
   // while it still moves: most entrances end inside 0.75 s, and the last wait, 2.5 s, is longer than
   // the longest built-in entrance (the title screen's prompt: a 1.6 s delay, then 0.64 s in), so a
   // frame is judged at rest, never mid-pop.
-  const STEP = 15, SETTLE = 12, LEAD = 30, REST = [45, 150];
+  // `--at TICKS` shoots every page that many ticks after it mounts and waits for no rest: how a
+  // transient (a damage number, a flourish) is looked at in flight.
+  const fixed = arg("--at");
+  if (fixed !== undefined && !(Number.isInteger(Number(fixed)) && Number(fixed) > 0)) {
+    console.error(`--at ${fixed}: a whole number of ticks above 0`);
+    return 2;
+  }
+  const STEP = 15, SETTLE = fixed ? Number(fixed) : 12, LEAD = 30, REST = fixed ? [] : [45, 150];
   const at = (tick: number) => (tick / 60).toFixed(4);
   /** One pack's column: its frames, state sheets and defects; 2 when its run broke. */
   const column = async ({ pack, key }: { pack: string; key: string }): Promise<{ code: number; found: string[] }> => {
