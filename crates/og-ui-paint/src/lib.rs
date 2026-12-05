@@ -1599,9 +1599,17 @@ impl PaintRenderer {
                     }
                     gpu.written[plot] = revision;
                     let (x, y) = (plot as u32 % per_row * PLOT, plot as u32 / per_row * PLOT);
-                    // The plot's rows where they lie in the page's.
-                    let first = ((y * side + x) * bytes) as usize;
-                    let last = first + (((PLOT - 1) * side + PLOT) * bytes) as usize;
+                    // The plot's rows alone: what lies between them in the
+                    // page is other plots', and a web queue copies every
+                    // byte it is given.
+                    let row = (PLOT * bytes) as usize;
+                    let rows: Vec<u8> = (0..PLOT)
+                        .flat_map(|r| {
+                            let first = (((y + r) * side + x) * bytes) as usize;
+                            &page.pixels[first..first + row]
+                        })
+                        .copied()
+                        .collect();
                     og_gpu::traffic::write_texture(
                         queue,
                         wgpu::TexelCopyTextureInfo {
@@ -1610,10 +1618,10 @@ impl PaintRenderer {
                             origin: wgpu::Origin3d { x, y, z: 0 },
                             aspect: wgpu::TextureAspect::All,
                         },
-                        &page.pixels[first..last],
+                        &rows,
                         wgpu::TexelCopyBufferLayout {
                             offset: 0,
-                            bytes_per_row: Some(side * bytes),
+                            bytes_per_row: Some(PLOT * bytes),
                             rows_per_image: Some(PLOT),
                         },
                         wgpu::Extent3d {
