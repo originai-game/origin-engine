@@ -66,7 +66,12 @@ pub(super) fn art() -> Vec<(String, Value)> {
 /// (`nine-fx-sparkle bg-gold`), stretched whole.
 pub(super) fn effects() -> Vec<(String, Value)> {
     let mut out = Vec::new();
-    for name in ["sparkle", "glint", "shard", "coin", "ray", "ring"] {
+    for name in [
+        "sparkle", "glint", "shard", "coin", "ray", "ring", "impact", "shock", "streak", "star",
+        "wisp", "slash", "puff", "crystal", "flame", "bolt", "glow", "flare", "rune", "splash",
+        "drop", "bubble", "leaf", "petal", "feather", "snow", "rock", "claw", "pierce", "muzzle",
+        "pillar", "wave", "chevron", "hex",
+    ] {
         out.push((
             format!("fx-{name}"),
             json!({ "src": format!("@styles/shared/fx/{name}.png"), "slice": 0, "tint": true }),

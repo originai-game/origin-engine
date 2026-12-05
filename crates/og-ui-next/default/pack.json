@@ -3,10 +3,13 @@
   "contrast": {},
   "emitters": {
     "ambience": "@styles/shared/fx/ambience.particles.ts",
+    "bolt": "@styles/shared/fx/bolt.particles.ts",
     "celebrate-flash": "@styles/shared/fx/celebrate-flash.particles.ts",
     "celebrate-ring": "@styles/shared/fx/celebrate-ring.particles.ts",
     "confetti": "@styles/shared/fx/confetti.particles.ts",
     "embers": "@styles/shared/fx/embers.particles.ts",
+    "explosion": "@styles/shared/fx/explosion.particles.ts",
+    "fire": "@styles/shared/fx/fire.particles.ts",
     "firework": "@styles/shared/fx/firework.particles.ts",
     "flourish-charge": "@styles/shared/fx/flourish/charge.particles.ts",
     "flourish-charge-glow": "@styles/shared/fx/flourish/charge-glow.particles.ts",
@@ -37,7 +40,10 @@
     "hit-streaks": "@styles/shared/fx/hit/streaks.particles.ts",
     "hit-weak": "@styles/shared/fx/hit/weak.vfx.ts",
     "hit-wisps": "@styles/shared/fx/hit/wisps.particles.ts",
+    "magic": "@styles/shared/fx/magic.particles.ts",
+    "smoke": "@styles/shared/fx/smoke.particles.ts",
     "sparks": "@styles/shared/fx/sparks.particles.ts",
+    "splash": "@styles/shared/fx/splash.particles.ts",
     "trail": "@styles/shared/fx/trail.particles.ts"
   },
   "iconSet": "@styles/shared/icons/game.ts",
@@ -276,14 +282,104 @@
       "src": "@styles/shared/shapes/disc.svg",
       "tint": true
     },
+    "fx-bolt": {
+      "slice": 0,
+      "src": "@styles/shared/fx/bolt.png",
+      "tint": true
+    },
+    "fx-bubble": {
+      "slice": 0,
+      "src": "@styles/shared/fx/bubble.png",
+      "tint": true
+    },
+    "fx-chevron": {
+      "slice": 0,
+      "src": "@styles/shared/fx/chevron.png",
+      "tint": true
+    },
+    "fx-claw": {
+      "slice": 0,
+      "src": "@styles/shared/fx/claw.png",
+      "tint": true
+    },
     "fx-coin": {
       "slice": 0,
       "src": "@styles/shared/fx/coin.png",
       "tint": true
     },
+    "fx-crystal": {
+      "slice": 0,
+      "src": "@styles/shared/fx/crystal.png",
+      "tint": true
+    },
+    "fx-drop": {
+      "slice": 0,
+      "src": "@styles/shared/fx/drop.png",
+      "tint": true
+    },
+    "fx-feather": {
+      "slice": 0,
+      "src": "@styles/shared/fx/feather.png",
+      "tint": true
+    },
+    "fx-flame": {
+      "slice": 0,
+      "src": "@styles/shared/fx/flame.png",
+      "tint": true
+    },
+    "fx-flare": {
+      "slice": 0,
+      "src": "@styles/shared/fx/flare.png",
+      "tint": true
+    },
     "fx-glint": {
       "slice": 0,
       "src": "@styles/shared/fx/glint.png",
+      "tint": true
+    },
+    "fx-glow": {
+      "slice": 0,
+      "src": "@styles/shared/fx/glow.png",
+      "tint": true
+    },
+    "fx-hex": {
+      "slice": 0,
+      "src": "@styles/shared/fx/hex.png",
+      "tint": true
+    },
+    "fx-impact": {
+      "slice": 0,
+      "src": "@styles/shared/fx/impact.png",
+      "tint": true
+    },
+    "fx-leaf": {
+      "slice": 0,
+      "src": "@styles/shared/fx/leaf.png",
+      "tint": true
+    },
+    "fx-muzzle": {
+      "slice": 0,
+      "src": "@styles/shared/fx/muzzle.png",
+      "tint": true
+    },
+    "fx-petal": {
+      "slice": 0,
+      "src": "@styles/shared/fx/petal.png",
+      "tint": true
+    },
+    "fx-pierce": {
+      "slice": 0,
+      "src": "@styles/shared/fx/pierce.png",
+      "tint": true
+    },
+    "fx-pillar": {
+      "slice": 0,
+      "src": "@styles/shared/fx/pillar.png",
+      "tint": true
+    },
+    "fx-puff": {
+      "slice": 0,
+      "src": "@styles/shared/fx/puff.png",
       "tint": true
     },
     "fx-ray": {
@@ -296,14 +392,64 @@
       "src": "@styles/shared/fx/ring.png",
       "tint": true
     },
+    "fx-rock": {
+      "slice": 0,
+      "src": "@styles/shared/fx/rock.png",
+      "tint": true
+    },
+    "fx-rune": {
+      "slice": 0,
+      "src": "@styles/shared/fx/rune.png",
+      "tint": true
+    },
     "fx-shard": {
       "slice": 0,
       "src": "@styles/shared/fx/shard.png",
       "tint": true
     },
+    "fx-shock": {
+      "slice": 0,
+      "src": "@styles/shared/fx/shock.png",
+      "tint": true
+    },
+    "fx-slash": {
+      "slice": 0,
+      "src": "@styles/shared/fx/slash.png",
+      "tint": true
+    },
+    "fx-snow": {
+      "slice": 0,
+      "src": "@styles/shared/fx/snow.png",
+      "tint": true
+    },
     "fx-sparkle": {
       "slice": 0,
       "src": "@styles/shared/fx/sparkle.png",
+      "tint": true
+    },
+    "fx-splash": {
+      "slice": 0,
+      "src": "@styles/shared/fx/splash.png",
+      "tint": true
+    },
+    "fx-star": {
+      "slice": 0,
+      "src": "@styles/shared/fx/star.png",
+      "tint": true
+    },
+    "fx-streak": {
+      "slice": 0,
+      "src": "@styles/shared/fx/streak.png",
+      "tint": true
+    },
+    "fx-wave": {
+      "slice": 0,
+      "src": "@styles/shared/fx/wave.png",
+      "tint": true
+    },
+    "fx-wisp": {
+      "slice": 0,
+      "src": "@styles/shared/fx/wisp.png",
       "tint": true
     },
     "glow": {

@@ -1041,6 +1041,36 @@
       "visibility": "public"
     },
     {
+      "path": "styles/shared/fx/bolt-sheet.png",
+      "sha256": "b8acca114de0f621c7417d5ee26a644a607042402def4533d0da0750147284c0",
+      "size": 142367,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/bolt.png",
+      "sha256": "9f70bfa9f22b33939322563202145d1f0aa145c5d289ca003b1a160b2aba07f8",
+      "size": 15499,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/bubble.png",
+      "sha256": "82168df426d1758d5405b86dc7d5598dc167d80bfdf1a8b83045acabccfbe2cb",
+      "size": 29301,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/chevron.png",
+      "sha256": "8c3635bbab8d235d6993026c3da9b456c011f14e4fd82a5ee30f7e85bbb1d276",
+      "size": 31320,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/claw.png",
+      "sha256": "7a35ac5c01bf56cbc63183844fb676ca6532f5aab80b866d07de7050e91b57ec",
+      "size": 16121,
+      "visibility": "public"
+    },
+    {
       "path": "styles/shared/fx/coin.png",
       "sha256": "ed7d94d15153d1f5eb277679a263c429ad53135b35dd1a87ca175fe18dc0d787",
       "size": 4343,
@@ -1053,9 +1083,57 @@
       "visibility": "public"
     },
     {
+      "path": "styles/shared/fx/drop.png",
+      "sha256": "2c89e164d4c7a39bb3f9a01fb42b8153aa28f5c112f4399e96e8f885f51b3568",
+      "size": 20387,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/explosion-sheet.png",
+      "sha256": "b4141c4cd4bdf1d41f0dce0482cba1175755c07c58e4d50f9f121c45efc7bb57",
+      "size": 151946,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/feather.png",
+      "sha256": "6d1e700e1e71cf03acb44911e83cfd72d0710938e2b379882b71f5914711df7c",
+      "size": 52921,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/fire-sheet.png",
+      "sha256": "d43d26db42a7e7eb726c659d636d3e46d808d12f45096911c462291623ecaabf",
+      "size": 235684,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/flame.png",
+      "sha256": "b369883414af023ad4778adae7282506f2c7e45f0aea6d066b79f79f319943e7",
+      "size": 18290,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/flare.png",
+      "sha256": "e598850a77621642167161a85a7e48d754554ca648cf11316f9f2d61eb4d2b7c",
+      "size": 8022,
+      "visibility": "public"
+    },
+    {
       "path": "styles/shared/fx/glint.png",
       "sha256": "c184a44a2c7f8da2b2f34eb2ae0b4ecff87e4c4b3bff8dd19475683093235793",
       "size": 4316,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/glow.png",
+      "sha256": "448a0d46a6d2a2ece8228719c235855e8c1036d001cb9c21883921b51f3d3a9d",
+      "size": 12678,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/hex.png",
+      "sha256": "f72454de484c83950d5cb5ebf23f97fbe412c7d11a9e806ef5415b04627ef5e8",
+      "size": 31812,
       "visibility": "public"
     },
     {
@@ -1068,6 +1146,42 @@
       "path": "styles/shared/fx/impact.png",
       "sha256": "0b752fd4a5aab15f9768029f24839b8814eff43fc7c269302ec407067d2b67bc",
       "size": 30378,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/leaf.png",
+      "sha256": "3ec7a2139817a35551851c539687975c6a18a62d43e1324b8e885a4697791354",
+      "size": 36926,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/magic-sheet.png",
+      "sha256": "5c1831e4c06d75900ebd9746bd7f7793794ee66bd928b1e5ec06cade2f0ff46f",
+      "size": 146917,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/muzzle.png",
+      "sha256": "0c1e684270c7c64a785ff703f97720498b615b6c9f6cbb882f7eccb7f9aef32e",
+      "size": 11923,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/petal.png",
+      "sha256": "b4e8f1234eebc134e1cb40e25ea45ac487d478f2256f57a1e45a969ddb5868b3",
+      "size": 33838,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/pierce.png",
+      "sha256": "a1c55ac8741cbdb50529e3d77c1e810fc1be24e2f9987e0a25c0b4dceca5e023",
+      "size": 5904,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/pillar.png",
+      "sha256": "e64c7c1e92142bb365ab7cdcde1051da6e0aa149df4b23467a466a783bed8577",
+      "size": 14380,
       "visibility": "public"
     },
     {
@@ -1089,6 +1203,18 @@
       "visibility": "public"
     },
     {
+      "path": "styles/shared/fx/rock.png",
+      "sha256": "b371a9e46214b95ba6c0104c3a0c70999449d348d1c6a5c9e97e1750bc188444",
+      "size": 36449,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/rune.png",
+      "sha256": "0f7aae13b69c25b3a9f25cbccce5e859a3e7d159f53736eedf1d17d72d32f7f4",
+      "size": 47909,
+      "visibility": "public"
+    },
+    {
       "path": "styles/shared/fx/shard.png",
       "sha256": "f843e4e960a464ed17fdf9ebd8a43f373086c3f0c4545f966e3dd37c6ac9b74e",
       "size": 2272,
@@ -1107,9 +1233,33 @@
       "visibility": "public"
     },
     {
+      "path": "styles/shared/fx/smoke-sheet.png",
+      "sha256": "e595b4733270bb83839fc34b0c179565eaab98a248136ec2d216476a712e6f2d",
+      "size": 138829,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/snow.png",
+      "sha256": "57a948692b71fb687b1bdf0c5238c538cd2c90744f789c58eff480f059b723bd",
+      "size": 28303,
+      "visibility": "public"
+    },
+    {
       "path": "styles/shared/fx/sparkle.png",
       "sha256": "d8f2345bb0396200714afc2ae10f439ee34b973559686333f076177e06daa5ec",
       "size": 4502,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/splash-sheet.png",
+      "sha256": "52c584b09e0f5643360360651932e8602549f1178fcf1581bc97c624dd0f50fe",
+      "size": 176932,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/splash.png",
+      "sha256": "b88f81dfac7ff6a801ae49dc7004ddfcb59a11f4fb123f9f22c66e241ab59867",
+      "size": 23880,
       "visibility": "public"
     },
     {
@@ -1122,6 +1272,12 @@
       "path": "styles/shared/fx/streak.png",
       "sha256": "1f711c2ee8ffcef58a0aa9be47c05499e5933d627ca7c54c30abeaadc8e78d25",
       "size": 4124,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/wave.png",
+      "sha256": "0837768f1e96e3ce6e2f3f7918f9cc98f31de9277f7aa2909b7b1803b829fb06",
+      "size": 15185,
       "visibility": "public"
     },
     {
