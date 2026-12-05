@@ -1041,6 +1041,12 @@
       "visibility": "public"
     },
     {
+      "path": "styles/shared/fx/beam.png",
+      "sha256": "4c6f1465e1c6e0bcf1fb4421f8014b5192215a7823e09e74eb32fd1f55ecbceb",
+      "size": 13129,
+      "visibility": "public"
+    },
+    {
       "path": "styles/shared/fx/bolt-sheet.png",
       "sha256": "b8acca114de0f621c7417d5ee26a644a607042402def4533d0da0750147284c0",
       "size": 142367,
@@ -1056,6 +1062,12 @@
       "path": "styles/shared/fx/bubble.png",
       "sha256": "82168df426d1758d5405b86dc7d5598dc167d80bfdf1a8b83045acabccfbe2cb",
       "size": 29301,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/bubbles.png",
+      "sha256": "0868cb488ac879070786709b35bec3994a9466d430c626fbf5cc24177c69d1e2",
+      "size": 25320,
       "visibility": "public"
     },
     {
@@ -1077,6 +1089,12 @@
       "visibility": "public"
     },
     {
+      "path": "styles/shared/fx/crack.png",
+      "sha256": "039d9a532e2ed21f36cfe21ce5423aaa6880182d1a8d22250ea399b8b9c6aab8",
+      "size": 19215,
+      "visibility": "public"
+    },
+    {
       "path": "styles/shared/fx/crystal.png",
       "sha256": "1f60407371aaea36afb081b03e50c28ad6d841cb2a8744ca37e7425eebe389f0",
       "size": 18079,
@@ -1090,8 +1108,8 @@
     },
     {
       "path": "styles/shared/fx/explosion-sheet.png",
-      "sha256": "b4141c4cd4bdf1d41f0dce0482cba1175755c07c58e4d50f9f121c45efc7bb57",
-      "size": 151946,
+      "sha256": "bf30cb9ec059a509e631fed72e1687840e10f65741f88a2b396485d540e6e12b",
+      "size": 191669,
       "visibility": "public"
     },
     {
@@ -1143,6 +1161,18 @@
       "visibility": "public"
     },
     {
+      "path": "styles/shared/fx/ice-sheet.png",
+      "sha256": "d4cf71ed562f7a09fe5d925efd84110c87d91e290a4d2e86faa7bd004f8a9e3f",
+      "size": 122155,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/ice.png",
+      "sha256": "84210a57df588968be83a8e6b10ac6754105a20050be45adaedbaada32c1032c",
+      "size": 53076,
+      "visibility": "public"
+    },
+    {
       "path": "styles/shared/fx/impact.png",
       "sha256": "0b752fd4a5aab15f9768029f24839b8814eff43fc7c269302ec407067d2b67bc",
       "size": 30378,
@@ -1185,6 +1215,12 @@
       "visibility": "public"
     },
     {
+      "path": "styles/shared/fx/poison-sheet.png",
+      "sha256": "9dbcda5417e768aaeef1b9a4a900beb8b2d114a821e380e6b5da3f67d58cb586",
+      "size": 174689,
+      "visibility": "public"
+    },
+    {
       "path": "styles/shared/fx/puff.png",
       "sha256": "d3cc0f100bdcc79923f52643a27d9283d3829f44231f4619f186ce06f4390a83",
       "size": 43750,
@@ -1212,6 +1248,12 @@
       "path": "styles/shared/fx/rune.png",
       "sha256": "0f7aae13b69c25b3a9f25cbccce5e859a3e7d159f53736eedf1d17d72d32f7f4",
       "size": 47909,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/fx/shadow-sheet.png",
+      "sha256": "f2ba1f037bf77900de5343e4690e4bd4668c6cd8fddd98322f2596aa7b9b85fb",
+      "size": 156961,
       "visibility": "public"
     },
     {

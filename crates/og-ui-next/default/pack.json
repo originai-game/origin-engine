@@ -40,7 +40,10 @@
     "hit-streaks": "@styles/shared/fx/hit/streaks.particles.ts",
     "hit-weak": "@styles/shared/fx/hit/weak.vfx.ts",
     "hit-wisps": "@styles/shared/fx/hit/wisps.particles.ts",
+    "ice": "@styles/shared/fx/ice.particles.ts",
     "magic": "@styles/shared/fx/magic.particles.ts",
+    "poison": "@styles/shared/fx/poison.particles.ts",
+    "shadow": "@styles/shared/fx/shadow.particles.ts",
     "smoke": "@styles/shared/fx/smoke.particles.ts",
     "sparks": "@styles/shared/fx/sparks.particles.ts",
     "splash": "@styles/shared/fx/splash.particles.ts",
@@ -282,6 +285,11 @@
       "src": "@styles/shared/shapes/disc.svg",
       "tint": true
     },
+    "fx-beam": {
+      "slice": 0,
+      "src": "@styles/shared/fx/beam.png",
+      "tint": true
+    },
     "fx-bolt": {
       "slice": 0,
       "src": "@styles/shared/fx/bolt.png",
@@ -290,6 +298,11 @@
     "fx-bubble": {
       "slice": 0,
       "src": "@styles/shared/fx/bubble.png",
+      "tint": true
+    },
+    "fx-bubbles": {
+      "slice": 0,
+      "src": "@styles/shared/fx/bubbles.png",
       "tint": true
     },
     "fx-chevron": {
@@ -305,6 +318,11 @@
     "fx-coin": {
       "slice": 0,
       "src": "@styles/shared/fx/coin.png",
+      "tint": true
+    },
+    "fx-crack": {
+      "slice": 0,
+      "src": "@styles/shared/fx/crack.png",
       "tint": true
     },
     "fx-crystal": {
@@ -345,6 +363,11 @@
     "fx-hex": {
       "slice": 0,
       "src": "@styles/shared/fx/hex.png",
+      "tint": true
+    },
+    "fx-ice": {
+      "slice": 0,
+      "src": "@styles/shared/fx/ice.png",
       "tint": true
     },
     "fx-impact": {

@@ -70,7 +70,7 @@ pub(super) fn effects() -> Vec<(String, Value)> {
         "sparkle", "glint", "shard", "coin", "ray", "ring", "impact", "shock", "streak", "star",
         "wisp", "slash", "puff", "crystal", "flame", "bolt", "glow", "flare", "rune", "splash",
         "drop", "bubble", "leaf", "petal", "feather", "snow", "rock", "claw", "pierce", "muzzle",
-        "pillar", "wave", "chevron", "hex",
+        "pillar", "wave", "chevron", "hex", "beam", "crack", "ice", "bubbles",
     ] {
         out.push((
             format!("fx-{name}"),
