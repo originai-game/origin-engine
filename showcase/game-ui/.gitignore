@@ -79,4 +79,10 @@ node_modules/
 /assets/models/village/trees_A_medium.gltf
 /assets/models/village/trees_B_medium.bin
 /assets/models/village/trees_B_medium.gltf
+/assets/ui/fx/coin.png
+/assets/ui/fx/glint.png
+/assets/ui/fx/ray.png
+/assets/ui/fx/ring.png
+/assets/ui/fx/shard.png
+/assets/ui/fx/sparkle.png
 # og-assets end

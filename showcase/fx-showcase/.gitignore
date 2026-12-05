@@ -33,4 +33,9 @@ node_modules/
 /assets/fonts/latin/sv.hyph
 /assets/fonts/latin/tk.hyph
 /assets/fonts/latin/tr.hyph
+/assets/ui/fx/coin.png
+/assets/ui/fx/glint.png
+/assets/ui/fx/ray.png
+/assets/ui/fx/ring.png
+/assets/ui/fx/sparkle.png
 # og-assets end
