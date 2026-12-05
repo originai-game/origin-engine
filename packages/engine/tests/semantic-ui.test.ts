@@ -426,13 +426,15 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
       expect(viewport().value).toBe("Zoom 1; pan -32, -32");
       step("0:key_down:Equal;0.02:key_up:Equal");
       expect(viewport().value).toBe("Zoom 1.25; pan -40, -40");
-      const box = viewport().rect;
+      let box = viewport().rect;
       step(`0:touch_move:${box.x + 5},${box.y + 5};0.02:touch_start;0.04:touch_move:${box.x + 29},${box.y + 17};0.06:touch_end`);
       expect(viewport().value).toBe("Zoom 1.25; pan -16, -28");
       act("#viewport", "act", "zoom", "1");
       act("#viewport", "act", "pan", "0 0");
       step(`0:touch_move:${box.x + 60},${box.y + 50};0.02:touch_start;0.04:touch:1:down:${box.x + 140},${box.y + 50};0.06:touch_move:${box.x + 40},${box.y + 50};0.06:touch:1:move:${box.x + 160},${box.y + 50};0.08:touch_end;0.08:touch:1:up:${box.x + 160},${box.y + 50}`);
       const pinched = (intent() ?? "").slice("viewport:".length).split(",").map(Number);
+      // Two fingers make touch the device: a screen's legend drops its keycaps, and its stage is that much taller.
+      box = viewport().rect;
       expect(pinched[2]).toBeCloseTo(1.5, 3);
       expect(pinched[0]).toBeCloseTo(page === "world-map" ? -50 : box.width / 4 - 50, 1);
       expect(pinched[1]).toBeCloseTo(page === "world-map" ? -25 : box.height / 4 - 25, 1);
