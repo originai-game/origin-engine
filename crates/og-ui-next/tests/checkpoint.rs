@@ -604,6 +604,72 @@ fn pinned_world_anchor_keeps_the_point_first_seen_and_outlives_its_entity() {
 }
 
 #[test]
+fn particles_play_an_effects_emitters_each_at_its_time_and_place() {
+    use og_render_data::{Burst, ParticleEmitter};
+    let mut tree = pack_tree();
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::Particles);
+    b.class(1, "absolute left-[100px] top-[100px] size-0 text-white");
+    b.prop(1, "emitter", "7");
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
+    // One still particle a burst, 4 px across, living past the test.
+    let dot = ParticleEmitter {
+        rate: 0.0,
+        bursts: vec![Burst::once(0.0, 1)],
+        size: [4.0; 2],
+        lifetime: [10.0; 2],
+        speed: [0.0; 2],
+        duration: 0.1,
+        looping: false,
+        shape: og_render_data::EmitterShape::Point,
+        ..Default::default()
+    };
+    // The effect: one at once where the node is, one half a second later
+    // 30 units to the right and 20 up.
+    let effect = |_| {
+        let first = og_ui_next::tree::EmitterLayer::of(&dot);
+        let second = og_ui_next::tree::EmitterLayer {
+            at: 0.5,
+            offset: [30.0, 20.0],
+            seed: 1,
+            ..first.clone()
+        };
+        Some(vec![first, second])
+    };
+    let mut centres = |tree: &mut Tree, tick: u64| {
+        tree.set_tick(tick, 60);
+        tree.set_time(tick as f64 / 60.0, false);
+        tree.resolve_emitters(&effect);
+        tree.present(&mut fonts, &mut atlas, &icons);
+        tree.drawn
+            .quads
+            .iter()
+            .map(|q| {
+                [
+                    (q.rect[0] + q.rect[2] / 2.0).round(),
+                    (q.rect[1] + q.rect[3] / 2.0).round(),
+                ]
+            })
+            .collect::<Vec<_>>()
+    };
+    centres(&mut tree, 0);
+    assert_eq!(
+        centres(&mut tree, 10),
+        vec![[100.0, 100.0]],
+        "only the first has begun"
+    );
+    assert_eq!(
+        centres(&mut tree, 40),
+        vec![[100.0, 100.0], [130.0, 80.0]],
+        "the second begins at its time, at its offset with +y up"
+    );
+}
+
+#[test]
 fn flying_node_leaves_its_anchor_for_a_named_node_and_arrives_once() {
     let mut tree = pack_tree();
     let mut fonts = face();
@@ -950,11 +1016,9 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
         ..snow.clone()
     };
     let emitters = |handle| {
-        if handle == 202.0 {
-            Some(&sparks)
-        } else {
-            Some(&snow)
-        }
+        Some(vec![og_ui_next::tree::EmitterLayer::of(
+            if handle == 202.0 { &sparks } else { &snow },
+        )])
     };
     let mut fonts = face();
     let mut atlas = Atlas::default();
@@ -1073,7 +1137,10 @@ fn ui_particle_trails_draw_history_without_a_head_in_both_spaces() {
             }),
             ..Default::default()
         };
-        assert!(tree.resolve_emitters(&|_| Some(&emitter)).is_empty());
+        assert!(
+            tree.resolve_emitters(&|_| Some(vec![og_ui_next::tree::EmitterLayer::of(&emitter)]))
+                .is_empty()
+        );
         let mut fonts = face();
         let mut atlas = Atlas::default();
         let icons = IconAtlas::default();

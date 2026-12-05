@@ -108,6 +108,46 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// What a UI `<Particles>` plays of the effect `handle` names
+/// (og.load.vfx's, or a pack's): its emitter elements, each at its time
+/// and place in the effect, with the params' defaults. The rest of an
+/// effect (meshes, trails, beams, lights, decals, sounds, flipbooks,
+/// shakes) needs the scene and does not draw there. `None`: no effect of
+/// this engine's.
+pub(crate) fn ui_layers(
+    eng: &crate::engine::Engine,
+    handle: f64,
+    emitter: &dyn Fn(EmitterHandle) -> Option<og_render::ParticleEmitter>,
+) -> Option<Vec<og_ui_next::tree::EmitterLayer>> {
+    let loaded = lock(&eng.modules.vfx.0).get(index(handle as u64)?)?.clone();
+    let values = loaded.vfx.values(&[]);
+    Some(
+        loaded
+            .vfx
+            .elements
+            .iter()
+            .zip(&loaded.links)
+            .enumerate()
+            .filter(|(i, _)| loaded.vfx.plays(*i, &values))
+            .filter_map(|(i, (el, link))| {
+                let (VfxKind::Emitter { seed, .. }, Link::Emitter(_, h)) = (&el.kind, link) else {
+                    return None;
+                };
+                Some(og_ui_next::tree::EmitterLayer {
+                    emitter: emitter(*h)?,
+                    at: el.at,
+                    life: (el.life > 0.0).then_some(el.life),
+                    offset: [el.offset.x, el.offset.y],
+                    velocity: [el.velocity.x, el.velocity.y],
+                    acceleration: [el.acceleration.x, el.acceleration.y],
+                    seed: *seed,
+                    emission: loaded.vfx.amount(i, &values),
+                })
+            })
+            .collect(),
+    )
+}
+
 fn invalid(m: impl Into<String>) -> Error {
     Error::new(ErrorKind::Invalid, m.into())
 }

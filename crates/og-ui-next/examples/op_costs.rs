@@ -345,7 +345,7 @@ fn main() {
         b.insert(0, 1);
         t.apply(b.ops()).unwrap();
         assert!(t.wants_emitters());
-        t.resolve_emitters(&|_| Some(&emitter));
+        t.resolve_emitters(&|_| Some(vec![og_ui_next::tree::EmitterLayer::of(&emitter)]));
         for f in 0..180u64 {
             let a = allocations();
             let s = Instant::now();

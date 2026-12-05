@@ -232,11 +232,19 @@ pub(crate) fn mount_back(
                         (textures, &|h| scene.texture_size(h)),
                         (ui_time, t.tick),
                         t.rate.max(1),
-                        // A `<Particles>`' emitter, by the handle og.load.emitter gave.
+                        // What a `<Particles>` plays, by the handle the game
+                        // holds: og.load.vfx's effect, its emitters each at
+                        // its time and place, or og.load.emitter's one.
                         &|handle| {
-                            crate::world::assets::index_of(handle)
-                                .and_then(|i| fx.emitters.get(i))
-                                .and_then(|h| scene.emitter(*h))
+                            crate::bind::vfx::ui_layers(&eng, handle, &|h| {
+                                scene.emitter(h).cloned()
+                            })
+                            .or_else(|| {
+                                crate::world::assets::index_of(handle)
+                                    .and_then(|i| fx.emitters.get(i))
+                                    .and_then(|h| scene.emitter(*h))
+                                    .map(|e| vec![og_ui_next::tree::EmitterLayer::of(e)])
+                            })
                         },
                         &crate::author::probe::now_ms,
                         Some(&|bits| ui_world::Feed::world_pose(ctx, bits).map(|p| p.0)),

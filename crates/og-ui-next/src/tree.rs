@@ -370,6 +370,7 @@ pub use input::{Cue, HapticTable, Play, SoundTable};
 use ops::EventBit;
 pub use ops::{Event as OpEvent, Fired, Resolve};
 pub(crate) use paint::{ImageProps, Line};
+pub use particles::EmitterLayer;
 pub use vcursor::{Pad as CursorPad, Pointer as CursorPointer, VirtualCursorDesc};
 
 /// An image's source, a texture handle as the game holds it, as its

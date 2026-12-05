@@ -4,7 +4,7 @@
 // as a value. `mount` puts a component on a world's UI; `useStore` reads a store
 // as a signal; `t` and the formatters read the mount's world.
 
-import type { AnyComponent, AnyResource, Entity, ParticleEmitter, Texture, UiHudSlot, UiLayout, Value, Viewport, World } from "@origingame/engine";
+import type { AnyComponent, AnyResource, Entity, ParticleEmitter, Texture, UiHudSlot, UiLayout, Value, VfxAsset, Viewport, World } from "@origingame/engine";
 import { abi } from "../runtime/host.ts";
 import { decodeWire, encodeWireOpt } from "../runtime/wire.ts";
 import { type Renderer, Renderer as UiRenderer, RendererContext, type UiNode as RtUiNode, component, cond, each, element, insert, spread } from "./rt.ts";
@@ -60,7 +60,10 @@ export const Line = host<HostProps & { points: readonly number[]; closed?: boole
 /**
  * An engine particle emitter drawn in the UI: `emitter` is an
  * `og.load.emitter` handle (0 none), the same `type particles` asset
- * `og.ParticleSystem` runs in the world. It sits at the centre of the
+ * `og.ParticleSystem` runs in the world, or an `og.load.vfx` handle, a
+ * composed effect whose emitters play each at its time and place in the
+ * effect (its meshes, trails, beams, lights, sounds and flipbooks need the
+ * scene and do not draw). It sits at the centre of the
  * laid-out box, 1 unit `unit` CSS px (1 unless given) and +y up (`gravity 0
  * -600 0` falls down the screen); a `box` shape is the box itself. An emitter
  * authored for the world draws at a HUD's size with `unit` the px a metre
@@ -72,7 +75,7 @@ export const Line = host<HostProps & { points: readonly number[]; closed?: boole
  * draws none. What needs the scene (fields, collision, light, trails,
  * meshes) does not draw.
  */
-export const Particles = host<HostProps & { emitter?: ParticleEmitter | 0 | undefined; seed?: number | undefined; delay?: number | undefined; restart?: string | number | undefined; unit?: number | undefined }>("particles");
+export const Particles = host<HostProps & { emitter?: ParticleEmitter | VfxAsset | 0 | undefined; seed?: number | undefined; delay?: number | undefined; restart?: string | number | undefined; unit?: number | undefined }>("particles");
 /**
  * A text field the player types in: `value` its text, `onChange` each edit (`value` the new text), `placeholder` shown while empty.
  * `type` and `inputMode` choose the on-screen keyboard, `secret` masks what is typed, `multiline` takes several lines, `maxLength` caps its length.

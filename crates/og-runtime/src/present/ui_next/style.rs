@@ -104,11 +104,18 @@ pub(crate) fn pack_images(engine: u32) {
         if emitters.contains_key(src) {
             continue;
         }
+        // An emitter, or a composed effect (`file.vfx`) whose emitters the
+        // node plays each at its time and place.
         match crate::present::fx::load_emitter(&eng, src) {
             Ok(i) => {
                 emitters.insert(src.clone(), crate::world::assets::handle(i));
             }
-            Err(e) => warnings.push(format!("og.ui: the pack's emitter {src}: {e}")),
+            Err(e) => match crate::bind::vfx::load(&eng, src) {
+                Ok(i) => {
+                    emitters.insert(src.clone(), crate::bind::vfx::handle(i) as u64);
+                }
+                Err(_) => warnings.push(format!("og.ui: the pack's emitter {src}: {e}")),
+            },
         }
     }
     for image in all.images().values() {

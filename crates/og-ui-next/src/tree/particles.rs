@@ -4,6 +4,9 @@
 //! draws: the node steps og-render-data's [`CpuParticles`] on the UI's
 //! tick and paints each living particle as a quad of the tree's arena, in
 //! painter's order where the node stands and under the clip it is drawn in.
+//! A composed effect (og.load.vfx) plays here as its emitters, each a
+//! layer at its time and place in the effect ([`EmitterLayer`]): the host
+//! reads them off the effect, so the UI and the world play one asset.
 //!
 //! The emitter sits at the centre of the node's laid-out box: 1 unit is
 //! `unit` CSS px (1 unless given) and +y is up, so `gravity 0 -600 0`
@@ -60,18 +63,63 @@ pub(crate) struct Particles {
     restart: u64,
     /// `unit`: the CSS px one of the emitter's units covers.
     unit: f32,
-    /// The emitter's description, the node's own copy (a `box` shape's x
-    /// and y are written over with the node's box); `None` until resolved
+    /// What it plays, the node's own copy: one emitter, or a composed
+    /// effect's emitters each at its time and place; `None` until resolved
     /// or for a handle the host does not know.
-    emitter: Option<ParticleEmitter>,
-    /// The tick emission started; `None`: at the next step.
+    layers: Option<Vec<Layer>>,
+    /// The tick it started; `None`: at the next step.
     start: Option<u64>,
-    sim: CpuParticles,
-    /// The emitter's centre at the last step, CSS px on screen: where a
-    /// `space local` emitter's particles are drawn from.
-    centre: [f32; 2],
     /// No field reaches the UI: what the simulation is stepped with.
     forces: Forces,
+}
+
+/// One emitter of what a `<Particles>` plays ([`Tree::resolve_emitters`]):
+/// a lone emitter is one of these at time 0 where the node is; a composed
+/// effect is one for each of its emitter elements.
+#[derive(Clone, Debug)]
+pub struct EmitterLayer {
+    /// A `box` shape's x and y are written over with the node's box.
+    pub emitter: ParticleEmitter,
+    /// Seconds after the node starts that it starts.
+    pub at: f32,
+    /// Seconds it emits for (its particles live out after); `None` leaves
+    /// it to the emitter's own cycle.
+    pub life: Option<f32>,
+    /// Where it sits from the node's centre, in the emitter's units with
+    /// +y up, and how that moves: units a second, units a second².
+    pub offset: [f32; 2],
+    pub velocity: [f32; 2],
+    pub acceleration: [f32; 2],
+    /// Its own share of the node's randomness.
+    pub seed: u32,
+    /// Its share of the particles born, 0 to 1.
+    pub emission: f32,
+}
+
+impl EmitterLayer {
+    /// `emitter` alone: at once, where the node is, all of it.
+    pub fn of(emitter: &ParticleEmitter) -> EmitterLayer {
+        EmitterLayer {
+            emitter: emitter.clone(),
+            at: 0.0,
+            life: None,
+            offset: [0.0; 2],
+            velocity: [0.0; 2],
+            acceleration: [0.0; 2],
+            seed: 0,
+            emission: 1.0,
+        }
+    }
+}
+
+/// A layer and its running system.
+#[derive(Debug)]
+struct Layer {
+    desc: EmitterLayer,
+    sim: CpuParticles,
+    /// Its place at the last step, CSS px on screen: where a `space
+    /// local` emitter's particles are drawn from.
+    centre: [f32; 2],
 }
 
 impl Default for Particles {
@@ -83,10 +131,8 @@ impl Default for Particles {
             delay: 0.0,
             restart: 0,
             unit: 1.0,
-            emitter: None,
+            layers: None,
             start: None,
-            sim: CpuParticles::default(),
-            centre: [0.0; 2],
             forces: Forces::default(),
         }
     }
@@ -146,7 +192,7 @@ impl Particles {
             return false;
         }
         self.handle = handle;
-        self.emitter = None;
+        self.layers = None;
         self.again();
         true
     }
@@ -154,12 +200,14 @@ impl Particles {
     /// Starts again at the next step, from no particles.
     fn again(&mut self) {
         self.start = None;
-        self.sim.last_tick = None;
+        for layer in self.layers.iter_mut().flatten() {
+            layer.sim.last_tick = None;
+        }
     }
 
     /// The handle whose description it still needs, if any.
     fn wants(&self) -> Option<f64> {
-        (self.emitter.is_none() && !self.handle.is_nan()).then_some(self.handle)
+        (self.layers.is_none() && !self.handle.is_nan()).then_some(self.handle)
     }
 
     /// The first line of `e` the UI does not draw, for the host's warning;
@@ -198,63 +246,121 @@ impl Particles {
         checks.iter().find(|c| c.0).map(|c| c.1)
     }
 
-    /// Steps the system to `tick` (of `tps` a second) with its node's box
-    /// centred at `centre` on screen and `size` across: whether anything
-    /// of it is still to draw (a particle living, or emission to come).
-    /// Stepped again at the same tick it does nothing; after ticks it was
-    /// not stepped on (a hidden node) it catches up as the engine's
+    /// Steps what it plays to `tick` (of `tps` a second) with its node's
+    /// box centred at `centre` on screen and `size` across: whether
+    /// anything of it is still to draw (a particle living, or emission to
+    /// come). Stepped again at the same tick it does nothing; after ticks
+    /// it was not stepped on (a hidden node) it catches up as the engine's
     /// systems do.
     fn step(&mut self, tick: u64, tps: u32, centre: [f32; 2], size: [f32; 2]) -> bool {
-        let Some(e) = self.emitter.as_mut() else {
+        let Particles {
+            layers: Some(layers),
+            start,
+            delay,
+            seed,
+            unit,
+            forces,
+            ..
+        } = self
+        else {
             return false;
         };
-        if let EmitterShape::Box { half_extents } = &mut e.shape {
-            (half_extents.x, half_extents.y) =
-                (size[0] / 2.0 / self.unit, size[1] / 2.0 / self.unit);
-        }
         let rate = tps.max(1) as f32;
-        let start = *self
-            .start
-            .get_or_insert_with(|| tick + (self.delay * rate).round() as u64);
-        self.centre = centre;
+        let start = *start.get_or_insert_with(|| tick + (*delay * rate).round() as u64);
         if tick < start {
             return true;
         }
+        let mut live = false;
+        for (k, layer) in layers.iter_mut().enumerate() {
+            let seed = *seed
+                ^ layer
+                    .desc
+                    .seed
+                    .wrapping_mul(0x9e37_79b9)
+                    .wrapping_add((k as u32).wrapping_mul(0x85eb_ca6b));
+            live |= layer.step(start, tick, rate, centre, size, *unit, seed, forces);
+        }
+        live
+    }
+
+    /// Paints the living particles of every layer, in the layers' order.
+    fn paint(&self, p: &mut Paint, ink: [f32; 4], clip: [f32; 4], xf: u32, tps: u32) {
+        for layer in self.layers.iter().flatten() {
+            layer.paint(p, ink, clip, xf, tps, self.unit);
+        }
+    }
+}
+
+impl Layer {
+    /// [`Particles::step`] for one layer, the node started at `start`.
+    #[allow(clippy::too_many_arguments)]
+    fn step(
+        &mut self,
+        start: u64,
+        tick: u64,
+        rate: f32,
+        centre: [f32; 2],
+        size: [f32; 2],
+        unit: f32,
+        seed: u32,
+        forces: &Forces,
+    ) -> bool {
+        let d = &mut self.desc;
+        if let EmitterShape::Box { half_extents } = &mut d.emitter.shape {
+            (half_extents.x, half_extents.y) = (size[0] / 2.0 / unit, size[1] / 2.0 / unit);
+        }
+        let begin = start + (d.at.max(0.0) * rate).round() as u64;
+        if tick < begin {
+            self.centre = centre;
+            return true;
+        }
+        // Where it sits now: the effect moves its elements over time.
+        let t = (tick - begin) as f32 / rate;
+        let at = |i: usize| d.offset[i] + d.velocity[i] * t + 0.5 * d.acceleration[i] * t * t;
+        let (ox, oy) = (at(0), at(1));
+        self.centre = [centre[0] + ox * unit, centre[1] - oy * unit];
+        let stop = d
+            .life
+            .map(|life| begin + ((life * rate).round() as u64).max(1));
         let sys = ParticleSystem {
-            start_tick: start,
+            start_tick: begin,
+            stop_tick: stop,
+            emission: d.emission.clamp(0.0, 1.0),
             ..ParticleSystem::new(
                 0,
                 EmitterHandle(0),
                 // The simulation runs in the emitter's units: the screen
                 // over `unit`, +y up.
                 Mat4::from_translation(Vec3::new(
-                    centre[0] / self.unit,
-                    -centre[1] / self.unit,
+                    centre[0] / unit + ox,
+                    -centre[1] / unit + oy,
                     0.0,
                 )),
                 // The start is part of the seed: each play differs, and a
                 // replay's are the same.
-                u64::from(self.seed) | start << 32,
+                u64::from(seed) | begin << 32,
                 tick,
             )
         };
+        let e = &d.emitter;
         self.sim
-            .advance(e, &sys, rate, &[], &[], &[], None, None, &self.forces);
-        let elapsed = (tick + 1 - start) as f32 / rate;
-        e.looping || elapsed <= e.duration || self.sim.slots.iter().any(|p| p.alive())
+            .advance(e, &sys, rate, &[], &[], &[], None, None, forces);
+        let elapsed = (tick + 1 - begin) as f32 / rate;
+        let emitting = match stop {
+            Some(stop) => tick < stop,
+            None => e.looping || elapsed <= e.duration,
+        };
+        emitting || self.sim.slots.iter().any(|p| p.alive())
     }
 
     /// Paints the living particles into `p`: `ink` the node's ink (already
     /// faded by its opacity), `clip` what it is drawn in, `xf` its
     /// transform of `p.transforms`.
-    fn paint(&self, p: &mut Paint, ink: [f32; 4], clip: [f32; 4], xf: u32, tps: u32) {
-        let Some(e) = &self.emitter else {
-            return;
-        };
+    fn paint(&self, p: &mut Paint, ink: [f32; 4], clip: [f32; 4], xf: u32, tps: u32, unit: f32) {
+        let e = &self.desc.emitter;
         let frames = sheet_frames(&e.sheet);
         let texture = e.texture.map(|t| t.to_bits());
         let local = e.space == SimulationSpace::Local;
-        let unit = self.unit;
         let blend = match e.look() {
             FxLook::Emissive { opacity, .. } if opacity < 0.5 => PaintBlend::Add as u32,
             FxLook::Multiply => PaintBlend::Multiply as u32,
@@ -446,14 +552,15 @@ impl Tree {
         !self.particles.unresolved.is_empty()
     }
 
-    /// Gives each `<Particles>` node that waits for it its emitter's
-    /// description: `emitters` answers a handle as the game holds it
-    /// (og.load.emitter's), `None` for one it does not know, which draws
-    /// nothing. Returns each line a resolved emitter has that the UI does
-    /// not draw ([`Particles::undrawn`]), once per node, for a warning.
-    pub fn resolve_emitters<'a>(
+    /// Gives each `<Particles>` node that waits for it what it plays:
+    /// `emitters` answers a handle as the game holds it (og.load.emitter's
+    /// one emitter, og.load.vfx's emitters each at its time and place),
+    /// `None` for one it does not know, which draws nothing. Returns each
+    /// line a resolved emitter has that the UI does not draw
+    /// ([`Particles::undrawn`]), once per node, for a warning.
+    pub fn resolve_emitters(
         &mut self,
-        emitters: &dyn Fn(f64) -> Option<&'a ParticleEmitter>,
+        emitters: &dyn Fn(f64) -> Option<Vec<EmitterLayer>>,
     ) -> Vec<&'static str> {
         let mut undrawn = Vec::new();
         for e in std::mem::take(&mut self.particles.unresolved) {
@@ -466,8 +573,17 @@ impl Tree {
                 continue;
             };
             if let Some(found) = p.wants().and_then(emitters) {
-                undrawn.extend(Particles::undrawn(found));
-                p.emitter = Some(found.clone());
+                undrawn.extend(found.iter().find_map(|l| Particles::undrawn(&l.emitter)));
+                p.layers = Some(
+                    found
+                        .into_iter()
+                        .map(|desc| Layer {
+                            desc,
+                            sim: CpuParticles::default(),
+                            centre: [0.0; 2],
+                        })
+                        .collect(),
+                );
                 self.paint = true;
             }
         }
@@ -481,7 +597,7 @@ impl Tree {
         self.particles.unresolved.clear();
         for (e, el) in self.els.iter_mut().enumerate() {
             if let Some(p) = el.particles.as_deref_mut().filter(|_| !el.dead) {
-                p.emitter = None;
+                p.layers = None;
                 p.again();
                 if p.wants().is_some() {
                     self.particles.unresolved.push(e as u32);

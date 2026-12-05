@@ -451,10 +451,10 @@ impl Next {
     /// The UI's tick is ending: the tree takes the frame's input, lays
     /// out and paints. `time` is the UI tick's end in seconds, unscaled,
     /// which motion samples at, and `tick` its number, which `<Particles>`
-    /// step to; `emitters` answers a loaded emitter by the handle the game
-    /// holds; `now` times the spans only.
+    /// step to; `emitters` answers what a handle the game holds plays (a
+    /// loaded emitter, or a composed effect's emitters); `now` times the spans only.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn end<'e>(
+    pub(crate) fn end(
         &mut self,
         engine: u32,
         (faces, atlas, icons): (
@@ -466,7 +466,7 @@ impl Next {
         (textures, size_of): (&[og_render::TextureHandle], &TextureSize<'_>),
         (time, tick): (f64, u64),
         tps: u32,
-        emitters: &dyn Fn(f64) -> Option<&'e og_render::ParticleEmitter>,
+        emitters: &dyn Fn(f64) -> Option<Vec<og_ui_next::tree::EmitterLayer>>,
         now: &dyn Fn() -> f64,
         world: Option<&dyn Fn(u64) -> Option<og_core::glam::Vec3>>,
         occluded: &mut dyn FnMut(og_core::glam::Vec3, og_core::glam::Vec3, Option<u64>) -> bool,
