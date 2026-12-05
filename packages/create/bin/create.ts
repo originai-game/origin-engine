@@ -7,7 +7,6 @@ import { CREATION_CHOICES, FILM_GENRE, FORM_VIEWS, formOf, inferCreationChoices,
 import type { CreationChoices, CreationInput, View } from "./knowledge.ts";
 import { fontPackFor } from "./languages.ts";
 import type { FontPackLanguages } from "./languages.ts";
-import { installKit, kitManifest } from "./kits.ts";
 
 export { CREATION_CHOICES, CREATION_FIELDS, creationSchema, defaultView, FILM_GENRE, FORM_VIEWS, formOf, GENRE_VIEWS, inferCreationChoices, parseCreationInput } from "./knowledge.ts";
 export type { CreationChoices, CreationInput, Form, Genre, View } from "./knowledge.ts";
@@ -35,8 +34,6 @@ export interface CreateOptions {
   readonly look?: string;
   readonly premise?: string;
   readonly catalogue?: string;
-  readonly kit?: string;
-  readonly og?: string;
 }
 
 export interface Created {
@@ -45,7 +42,6 @@ export interface Created {
   readonly id: string;
   readonly choices: CreationChoices;
   readonly files: readonly string[];
-  readonly kit?: string;
 }
 
 export type Profile = "2d" | "3d";
@@ -210,31 +206,9 @@ function readPacks(packs: string): ({ dir: string } & FontPackLanguages)[] {
 }
 
 export function createProject(options: CreateOptions): Created {
-  const kitInfo = options.kit === undefined ? undefined : kitManifest(options.kit);
-  const inferredGenre = options.choices?.genre === undefined && options.kit !== undefined
-    && (CREATION_CHOICES.genre as readonly string[]).includes(options.kit)
-    ? { genre: options.kit as (typeof CREATION_CHOICES.genre)[number] }
-    : {};
-  const inferredKitShape = (() => {
-    if (kitInfo === undefined || options.choices?.view !== undefined) return {};
-    const prelim = inferCreationChoices(options.premise ?? "", { ...inferredGenre, ...options.choices });
-    const form = options.choices?.form ?? (kitInfo.forms.includes(prelim.form) ? prelim.form : kitInfo.forms[0]!);
-    const needForm = options.choices?.form === undefined && form !== prelim.form;
-    const needView = Boolean(kitInfo.views?.length) && (prelim.view === undefined || !kitInfo.views!.includes(prelim.view));
-    const view = needView ? (kitInfo.views!.find(v => formOf(v as View) === form) as View | undefined) : undefined;
-    return { ...(needForm ? { form } : {}), ...(view !== undefined ? { view } : {}) };
-  })();
   const choices = resolveCreationChoices(options.premise ?? "", {
-    ...inferredGenre, ...inferredKitShape, ...options.choices, ...(options.look === undefined ? {} : { look: options.look }),
+    ...options.choices, ...(options.look === undefined ? {} : { look: options.look }),
   }, options.catalogue);
-  if (kitInfo !== undefined) {
-    if (!kitInfo.forms.includes(choices.form)) {
-      throw new Error(`kit ${kitInfo.name} does not support ${choices.form}; choose ${kitInfo.forms.join(", ")}`);
-    }
-    if (kitInfo.views?.length && options.choices?.view !== undefined && !kitInfo.views.includes(options.choices.view)) {
-      throw new Error(`kit ${kitInfo.name} does not support view ${options.choices.view}; choose ${kitInfo.views.join(", ")}`);
-    }
-  }
   const dir = resolve(options.dir);
   const id = options.id ?? slug(options.name ?? basename(dir));
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) throw new Error(`'${id}' is not a game id: use lowercase letters, digits and single hyphens`);
@@ -360,23 +334,18 @@ ${choices.look === undefined ? "" : `  look: ref(${JSON.stringify(`base/looks/${
   const data = JSON.parse(readFileSync(pkg, "utf8"));
   data.name = id;
   writeFileSync(pkg, `${JSON.stringify(data, null, 2)}\n`);
-  if (options.kit !== undefined) {
-    const installed = installKit({ name: options.kit, project: dir, ...(options.force === undefined ? {} : { force: options.force }), ...(options.og === undefined ? {} : { og: options.og }) });
-    written.push(...installed.files);
-  }
-  return { dir, name, id, files: [...new Set(written)], choices, ...(options.kit === undefined ? {} : { kit: options.kit }) };
+  return { dir, name, id, files: [...new Set(written)], choices };
 }
 
-const USAGE = `usage: create [dir] [--name "Name"] [--id slug] [--premise "one line"] [--form 2d|2.5d|3d] [--look slug] [--kit name] [--force]
+const USAGE = `usage: create [dir] [--name "Name"] [--id slug] [--premise "one line"] [--form 2d|2.5d|3d] [--look slug] [--force]
 
 Writes an Origin Engine project with a connected menu shell (default: ./origin-game).
 The create block configures the shell's platform, input and languages.
 Without a look, rendering and UI use the engine defaults, with no stylised art contract.
 Only --look or explicit style words select stylisation; genres never do. --look none clears it.
-The optional look, variant and UI configure presentation. Only an explicit --kit adds gameplay.
+The optional look, variant and UI configure presentation. The project has no gameplay:
+og api show <genre> --kind genre lists what a genre's games usually need.
   --form      2d, 2.5d or 3d: the world's form, the view one of the form's
-  --kit       install a project-owned gameplay kit after the generic shell;
-              list names and compatible forms with og api list --kind kit
   --genre --view --look --variant --ui --platform --input --players --lang --music
               creation choices; --lang en,zh accepts comma-separated tags. A look must
               draw the form; a variant must be one of the look's. --mood is refused:
@@ -388,7 +357,7 @@ The optional look, variant and UI configure presentation. Only an explicit --kit
 const FIELDS = ["form", "genre", "view", "look", "variant", "ui", "platform", "input", "players", "lang", "music"] as const;
 
 function main(argv: string[]): number {
-  let dir: string | undefined, name: string | undefined, id: string | undefined, premise: string | undefined, kit: string | undefined;
+  let dir: string | undefined, name: string | undefined, id: string | undefined, premise: string | undefined;
   let force = false, ask = true, asJson = false;
   let choices: Record<string, unknown> = {};
   for (let i = 0; i < argv.length; i++) {
@@ -401,7 +370,6 @@ function main(argv: string[]): number {
     if (a === "--name") name = value();
     else if (a === "--id") id = value();
     else if (a === "--premise") premise = value();
-    else if (a === "--kit") kit = value();
     else if (a === "--force") force = true;
     else if (a === "--no-prompt") ask = false;
     else if (a === "--json") asJson = true;
@@ -440,9 +408,9 @@ function main(argv: string[]): number {
       }
     }
   }
-  const made = createProject({ dir: dir ?? id ?? (name ? slug(name) : "origin-game"), ...(name === undefined ? {} : { name }), ...(id === undefined ? {} : { id }), ...(premise === undefined ? {} : { premise }), ...(kit === undefined ? {} : { kit }), choices: parseCreationInput(choices), force });
+  const made = createProject({ dir: dir ?? id ?? (name ? slug(name) : "origin-game"), ...(name === undefined ? {} : { name }), ...(id === undefined ? {} : { id }), ...(premise === undefined ? {} : { premise }), choices: parseCreationInput(choices), force });
   if (asJson) { console.log(JSON.stringify({ ok: true, ...made })); return 0; }
-  console.log(`Created ${made.name} (${made.id}) in ${relative(process.cwd(), made.dir) || "."}: ${made.files.length} files.\nThe engine pin is in og-project.json; name, look, UI and creation choices are in project.ts. ${made.kit === undefined ? `Build the game with the engine API (og api show ${made.choices.genre} --kind genre lists what its genre usually needs)` : `Edit the project-owned ${made.kit} kit`}, then run og check and og run .`);
+  console.log(`Created ${made.name} (${made.id}) in ${relative(process.cwd(), made.dir) || "."}: ${made.files.length} files.\nThe engine pin is in og-project.json; name, look, UI and creation choices are in project.ts. Build the game with the engine API (og api show ${made.choices.genre} --kind genre lists what its genre usually needs), then run og check and og run .`);
   return 0;
 }
 

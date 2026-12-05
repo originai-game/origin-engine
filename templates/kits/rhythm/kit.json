@@ -1,8 +1,0 @@
-{
-  "name": "rhythm",
-  "forms": ["2d", "2.5d", "3d"],
-  "views": ["side-2d", "isometric-2.5d", "third-person-3d"],
-  "schemas": ["src/schema/chart.ts"],
-  "summary": "Four-lane rhythm highway across vertical 2D, angled 2.5D stage and perspective 3D with a table-driven beat chart, Perfect/Great/Good/Miss timing windows, combo & accuracy tracking, Fever/Overdrive Status multiplier, hit flashes, camera punch, touch lane pads and graded results.",
-  "controls": "D/F/J/K or Arrow keys (Left/Down/Up/Right), gamepad or on-screen lane buttons hit notes at the glowing strike receptors; Space activates Fever Overdrive when charged."
-}

@@ -436,16 +436,14 @@ step_bun_web() {
 # that left a frame unchecked (no renderer) is reported SKIPPED and keeps no
 # green mark, so the next gate with a GPU runs it.
 step_fixtures() {
-  local dir name log rc project form view mode variant combos ran="" unchanged="" unchecked="" bad="" t0 times=""
+  local dir name log rc project ran="" unchanged="" unchecked="" bad="" t0 times=""
   local jobs="${OG_FIXTURE_JOBS:-2}" running=0
-  local dirs=() names=() pids=() create_args=()
+  local dirs=() names=() pids=()
   require_ready fixtures native-ready || return 1
-  # Kits install explicit project-owned gameplay over the same generic shell.
-  for dir in packages/create/template templates/kits/*/ tests/fixtures/*/; do
+  for dir in packages/create/template tests/fixtures/*/; do
     dir="${dir%/}"
-    [ -f "$dir/kit.json" ] || { [ -f "$dir/og-project.json" ] && [ -d "$dir/tests" ]; } || continue
+    { [ -f "$dir/og-project.json" ] && [ -d "$dir/tests" ]; } || continue
     name="${dir##*/}"
-    [ ! -f "$dir/kit.json" ] || name="creation-kit-$name"
     if skip_unchanged "fixture.$name" "fixture $name" "$(rule_fixture "$dir")"; then
       unchanged="$unchanged $name"
       continue
@@ -468,59 +466,6 @@ step_fixtures() {
           "$OG_TARGET_DIR/debug/og" test "$project"; rc=$?
         else
           rc=1
-        fi
-      elif [ -f "$dir/kit.json" ]; then
-        # Check (scaffold + cook + og check) every declared (form, view) pair,
-        # and run full `og test` on the primary combo plus one representative
-        # secondary combo covering the opposite 2D/3D runtime profile.
-        # shellcheck disable=SC2016 # the bun script takes its argument from argv
-        combos="$(bun -e '
-          const fs = require("node:fs");
-          const { formOf } = await import("./packages/create/bin/knowledge.ts");
-          const kit = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-          const pairs = [];
-          const seen = new Set();
-          if (Array.isArray(kit.views) && kit.views.length) {
-            for (const view of kit.views) {
-              const form = formOf(view);
-              seen.add(form);
-              pairs.push([form, view]);
-            }
-          }
-          for (const form of kit.forms ?? []) {
-            if (!seen.has(form)) pairs.push([form, ""]);
-          }
-          const primary = pairs[0]?.[0];
-          const want = primary === "2d" ? "3d" : "2d";
-          let secondary = pairs.findIndex(([f], idx) => idx > 0 && f === want);
-          if (secondary < 0) secondary = pairs.findIndex(([f], idx) => idx > 0 && f !== primary);
-          if (secondary < 0 && pairs.length > 1) secondary = 1;
-          for (let idx = 0; idx < pairs.length; idx++) {
-            const [f, v] = pairs[idx];
-            console.log(`${f}|${v}|${idx === 0 || idx === secondary ? "test" : "check"}`);
-          }
-        ' "$dir/kit.json")" || rc=1
-        [ -n "$combos" ] || rc=1
-        if [ "$rc" -eq 0 ]; then
-          while IFS='|' read -r form view mode; do
-            [ -n "$form" ] || continue
-            variant="${form}${view:+-$view}"
-            project="$GATE_LOGS/$name-$variant"
-            og_say "fixture $name ($variant: $mode)"
-            create_args=(--form "$form" --kit "${dir##*/}" --no-prompt --force)
-            [ -z "$view" ] || create_args+=(--view "$view")
-            if ! OG_BIN="$OG_TARGET_DIR/debug/og" bun packages/create/bin/create.ts "$project" "${create_args[@]}"; then
-              rc=1
-              continue
-            fi
-            if [ "$mode" = test ]; then
-              "$OG_TARGET_DIR/debug/og" test "$project" || rc=1
-            else
-              "$OG_TARGET_DIR/debug/og" check "$project" || rc=1
-            fi
-          done <<EOF_KIT_COMBOS
-$combos
-EOF_KIT_COMBOS
         fi
       else
         project="$dir"

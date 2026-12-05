@@ -313,12 +313,6 @@
       "visibility": "public"
     },
     {
-      "path": "kits/interactive-film/assets/clips/opening.mp4",
-      "sha256": "079652b17b2a36df7b7363601b281cf629e9e651d65d5b1f10bf6376caa90137",
-      "size": 3838,
-      "visibility": "public"
-    },
-    {
       "path": "looks/anime/art/backdrop.jpg",
       "sha256": "15b8777107d2a73ee468fdba2cf6dad6b233343ea8677d37ce02300a63e59f4b",
       "size": 165303,

@@ -1,9 +1,0 @@
-{
-  "name": "shooter",
-  "forms": ["3d", "2.5d", "2d"],
-  "views": ["third-person-3d", "first-person-3d", "isometric-2.5d", "top-down-2d"],
-  "rigs": true,
-  "schemas": ["src/schema/weapons.ts", "src/schema/enemies.ts", "src/schema/pickups.ts"],
-  "summary": "Tactical cover shooter across 3D third-person, 3D first-person, isometric 2.5D and top-down 2D with checked weapon/enemy/supply tables, projectile and hitscan fire, dual enemy archetypes, combat supply drops, charge-limited dash, waves and results/game-over screens.",
-  "controls": "WASD move; mouse/right stick/arrows aim or look; Left Click/Space fires; Q/1 switches weapons; R reloads; Shift/E dashes. New game resets the run."
-}

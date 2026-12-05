@@ -24,13 +24,13 @@ Look things up instead of guessing:
 
 - `og api find <words>` searches; `og api show <name>` shows one entry, e.g. `og api show physics` or `og api show file:terrain`.
 - `og api show <genre> --kind genre` lists what a genre's games usually need, with the API entries and UI components that answer each. The game's genre is in `project.ts`'s `create` block. It is a catalogue to choose from: nothing in it is installed, and the game decides its rules.
-- `og api list --kind <kind>` enumerates; kinds are `module`, `file`, `component`, `behavior`, `screen`, `control`, `layout`, `system`, `genre`, `kit`, `look`, `theme`, `sfx`, `vfx` and `font`.
+- `og api list --kind <kind>` enumerates; kinds are `module`, `file`, `component`, `behavior`, `screen`, `control`, `layout`, `system`, `genre`, `look`, `theme`, `sfx`, `vfx` and `font`.
 - `og api show creation` and `og api show commands`.
 
 ## Commands
 
 - `og --help`, then `og <command> --help`.
-- Author with `og add`, `og set`, `og mv` and `og rm`. Add kinds are `content`, `asset`, `source`, `test`, `server`, `scene`, `prefab`, `look`, `style`, `strings`, `font`, `sfx`, `vfx`, `ui`, `screen`, `hud`, `layout`, `system` and `kit`.
+- Author with `og add`, `og set`, `og mv` and `og rm`. Add kinds are `content`, `asset`, `source`, `test`, `server`, `scene`, `prefab`, `look`, `style`, `strings`, `font`, `sfx`, `vfx`, `ui`, `screen`, `hud`, `layout` and `system`.
 - `og dev` or `og dev --web`, `og check`, `og test`, `og run --headless --commands "..."`, `og build`.
 
 ## Rules

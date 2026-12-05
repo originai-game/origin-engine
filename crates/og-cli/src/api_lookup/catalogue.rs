@@ -121,25 +121,6 @@ pub fn pages(
             .push_str(&format!("\n```ts\n{}\n```\n", text.trim_end()));
         out.push(generated);
     }
-    for dir in directories(&root.join("templates/kits"))? {
-        if dir
-            .file_name()
-            .and_then(|s| s.to_str())
-            .is_some_and(|name| name.starts_with('_'))
-        {
-            continue;
-        }
-        let manifest = dir.join("kit.json");
-        if !manifest.is_file() {
-            continue;
-        }
-        let data = read(&manifest)?;
-        let name = data["name"].as_str().ok_or("kit manifest has no name")?;
-        let summary = data["summary"]
-            .as_str()
-            .ok_or("kit manifest has no summary")?;
-        out.push(data_page("kit", name, summary, &data)?);
-    }
     // These are the public named system sets, including their exact usage
     // and descriptions. Their IDL entries remain available as `value` too.
     let prefix = format!("{}/", og_idl::WIKI_DIR);

@@ -67,7 +67,7 @@ impl CommandSpec {
         // Open records below represent authored or host-dependent data, not an
         // invented closed schema for values the owning subsystem may extend.
         let properties = match self.path {
-            "create" => json!({"dir":s,"name":s,"id":s,"files":strings,"choices":record,"kit":s}),
+            "create" => json!({"dir":s,"name":s,"id":s,"files":strings,"choices":record}),
             path if path.starts_with("add ") || path == "set" || path == "mv" || path == "rm" => {
                 let mut properties = json!({
                     "kind":s,"ids":strings,"files":strings,"wired":strings,"cooked":b,
@@ -85,10 +85,6 @@ impl CommandSpec {
                         }));
                         asset["required"] = json!(["id", "kind"]);
                         properties["assets"] = array_schema(asset);
-                    }
-                    "add kit" => {
-                        properties["entry"] = s.clone();
-                        properties["guidance"] = s.clone();
                     }
                     "rm" => {
                         properties["validated"] = b.clone();
@@ -129,7 +125,6 @@ impl CommandSpec {
                     "layout",
                     "system",
                     "genre",
-                    "kit",
                     "look",
                     "theme",
                     "vfx",

@@ -24,7 +24,6 @@ pub(super) mod frame;
 pub(super) mod gen_preview;
 pub(super) mod i18n;
 pub(super) mod inspect;
-pub(super) mod kit;
 pub(super) mod materials;
 pub(super) mod mcp;
 pub(super) mod migrate;

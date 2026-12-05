@@ -1,8 +1,0 @@
-{
-  "name": "puzzle-match",
-  "forms": ["2d", "2.5d", "3d"],
-  "views": ["top-down-2d", "isometric-2.5d", "third-person-3d"],
-  "schemas": ["src/schema/gems.ts"],
-  "summary": "Multi-form 6x6 faceted match-3 gem puzzle across top-down 2D, isometric 2.5D and 3D tabletop views with shape-based special gems (Line-Clear, 3x3 Bomb, Prismatic Color-Bomb), frosted ice tile objectives, 4-second idle hints, Hammer and Shuffle boosters, cascade gravity refills via deterministic og.Rng, combo pitch audio and VFX bursts, timed floating scores, and PuzzleGoals/PuzzleBoosters HUD.",
-  "controls": "Click/tap or drag adjacent gems to swap, or move cursor with WASD/Arrows, press Space/Enter to select, then WASD/Arrows to swap (Q cancels; 1 arms Hammer, 2 triggers Shuffle). Crack all frosted tiles and reach the target score before moves run out."
-}

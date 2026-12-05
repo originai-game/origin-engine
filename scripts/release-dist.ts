@@ -243,12 +243,6 @@ export function checkLayout(dir: string, t: Target): void {
     "engine/dist/web-publish/origin-engine-lanes.js",
     `engine/native/origin-engine.${platform}.node`,
     "create/bin/create.ts",
-    "create/bin/kits.ts",
-    ...["shooter", "rpg", "action-platformer", "arena", "strategy-tower-defense", "roguelike-card", "racing", "runner", "puzzle-match", "idle", "rhythm", "open-world", "interactive-film"]
-      .map(name => `create/kits/${name}/kit.json`),
-    "create/kits/_shared/src/main.ts",
-    "create/kits/_rigs/third-person-3d/src/rig/rig.ts",
-    "create/kits/interactive-film/assets/clips/opening.mp4",
     "create/template/og-project.json",
     "create/template/project.ts",
     ...(tsrs ? [`node_modules/@tsrs/${tsrs}/${exe === "og.exe" ? "tsrs.exe" : "tsrs"}`] : []),

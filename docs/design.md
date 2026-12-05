@@ -101,4 +101,4 @@ The engine's shell owns the page ([web export](web-export.md)).
 ## 5. Executors
 
 [`og-cli/src/spec.rs`](../crates/og-cli/src/spec.rs) owns commands, help and
-MCP schemas. An added kit belongs to the project.
+MCP schemas.

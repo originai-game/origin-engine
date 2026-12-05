@@ -6,7 +6,7 @@ use std::process::ExitCode;
 pub fn commands() -> Vec<CommandSpec> {
     macro_rules! concat_api_options {
         ($extra:literal) => {
-            concat!("kind=module|fn|record|type|member|const|value|column|component|behavior|file|screen|control|layout|system|genre|kit|look|theme|vfx|font|sfx|commands|creation", $extra)
+            concat!("kind=module|fn|record|type|member|const|value|column|component|behavior|file|screen|control|layout|system|genre|look|theme|vfx|font|sfx|commands|creation", $extra)
         };
     }
     macro_rules! c {
@@ -25,8 +25,8 @@ pub fn commands() -> Vec<CommandSpec> {
         c!(
             "create",
             "dir?",
-            "name=string id=string premise=string form=2d|2.5d|3d genre=string view=string look=string variant=string ui=string platform=string input=string players=string lang=string music=string kit=string force no-prompt",
-            "Create a navigation shell, optionally installing a project-owned kit",
+            "name=string id=string premise=string form=2d|2.5d|3d genre=string view=string look=string variant=string ui=string platform=string input=string players=string lang=string music=string force no-prompt",
+            "Create a project with a connected menu shell",
             create::run
         ),
         c!(
@@ -495,13 +495,6 @@ pub fn commands() -> Vec<CommandSpec> {
         "from=string force",
         "Create a project smoke playtest"
     );
-    commands.push(c!(
-        "add kit",
-        "name",
-        "force",
-        "Install project-owned gameplay, content, HUD and smoke playtest",
-        kit::run
-    ));
     for (path, step, options) in [
         (
             "process mesh",

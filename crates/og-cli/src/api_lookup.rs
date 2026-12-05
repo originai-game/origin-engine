@@ -355,7 +355,7 @@ pub fn index(dir: &Path) -> std::io::Result<SearchIndex> {
 }
 
 /// The entry kinds `og api find --kind` takes.
-pub const KINDS: [&str; 24] = [
+pub const KINDS: [&str; 23] = [
     "module",
     "fn",
     "record",
@@ -372,7 +372,6 @@ pub const KINDS: [&str; 24] = [
     "layout",
     "system",
     "genre",
-    "kit",
     "look",
     "theme",
     "vfx",

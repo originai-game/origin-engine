@@ -1,7 +1,0 @@
-{
-  "name": "interactive-film",
-  "mode": "flow",
-  "forms": ["2d", "2.5d", "3d"],
-  "summary": "A branching interactive film with footage, live scenes across 2D/2.5D/3D, inspectable clues, timed QTE choices, trust & steadiness gating, and three endings.",
-  "controls": "Inspect glowing clues, pick timed choices, press Space/E (or A) for QTE prompts, and open the shell's flow chart to revisit unlocked branches."
-}

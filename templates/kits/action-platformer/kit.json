@@ -1,9 +1,0 @@
-{
-  "name": "action-platformer",
-  "forms": ["2d", "2.5d", "3d"],
-  "views": ["side-2d", "isometric-2.5d", "third-person-3d"],
-  "rigs": true,
-  "schemas": ["src/schema/items.ts"],
-  "summary": "Side-scrolling 2D (PlatformerController with wall-jumps) and 3D/2.5D (CharacterController) action platformer with coyote-time jumps, og.Ability air/ground dash, prefab-authored 2-hit melee combo, pressure-plate og.Toggle/og.Door tween gate, PathFollower moving platform, floor spike hazards, glowing checkpoint beacon, patrolling AiAgent sentinel, aerial plasma-bolt hover drone, collectible TableRow gems, OverheadBars/HitFeedback HUD and persistent best-score outcome screens.",
-  "controls": "WASD/Arrows move; Space jumps (and wall-jumps in 2D); J/Left Click performs a 2-hit melee combo; Shift/K activates the air/ground dash ability. Leap past spikes, light the checkpoint beacon, step on the pressure plate to raise the gate, climb the vertical shaft, gather all three gems and reach the exit."
-}

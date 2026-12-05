@@ -1,7 +1,0 @@
-{
-  "name": "racing",
-  "forms": ["3d", "2.5d", "2d"],
-  "views": ["third-person-3d", "isometric-2.5d", "top-down-2d"],
-  "summary": "Multi-form circuit kart racer across 3D chase, isometric 2.5D and top-down 2D with S-chicane & hairpin circuit, 3-2-1-GO start countdown, 4-wheel Vehicle physics, drift-charge mini-turbo, turbo boost Ability, solid PathFollower AI rivals, semantic SFX/VFX and persisted best times.",
-  "controls": "W/Up accelerates; S/Down brakes or reverses; A/D or Left/Right steers; Space/Shift fires turbo boost; hold C/E while turning to charge Drift Mini-Turbo and release to boost. Complete two laps ahead of the rivals."
-}

@@ -1,9 +1,0 @@
-{
-  "name": "arena",
-  "forms": ["3d", "2.5d", "2d"],
-  "views": ["third-person-3d", "isometric-2.5d", "top-down-2d"],
-  "rigs": true,
-  "schemas": ["src/schema/waves.ts", "src/schema/pickups.ts"],
-  "summary": "Colosseum melee arena across 3D third-person, isometric 2.5D and top-down 2D with escalating gladiator waves (Skirmishers, Ranged Archers, pillar-stunnable Armored Chargers), 2-hit melee slash combo with real score multiplier, Dash i-frames, radial Shockwave, inter-wave Heal/Fury pickups, and outcome screens.",
-  "controls": "WASD move; J/Left Click/Space performs a 2-hit melee slash combo; Shift/E dashes; Q/Right Click unleashes radial Shockwave. Collect mid-arena Heal and Fury orbs and clear all three gladiator waves."
-}

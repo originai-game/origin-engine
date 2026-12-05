@@ -128,7 +128,7 @@ cmd_pack() {
   cp packages/engine/dist/pack/*.tgz "$out/" || return 1
   if [ "$target" = linux-x64 ]; then
     bun scripts/changelog.ts notes "${notes_of[@]}" > "$out/NOTES.md" || return 1
-    (cd packages/create && bun scripts/pack-template.ts >/dev/null && bun pm pack --destination "$out" --quiet --ignore-scripts >/dev/null) || return 1
+    (cd packages/create && bun pm pack --destination "$out" --quiet --ignore-scripts >/dev/null) || return 1
     (cd packages/design && bun pm pack --destination "$out" --quiet --ignore-scripts >/dev/null) || return 1
   fi
   [ "$(git diff HEAD --binary | git hash-object --stdin)" = "$before" ] || { og_err "release: tracked inputs changed during packing; discard this pack"; return 1; }

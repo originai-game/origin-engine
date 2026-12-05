@@ -39,11 +39,6 @@
     "template/tsconfig.json",
     "template/gitignore",
     "template/gitattributes",
-    "kits",
     "README.md"
-  ],
-  "scripts": {
-    "prepack": "bun scripts/pack-template.ts",
-    "test": "bun scripts/pack-template.ts"
-  }
+  ]
 }
