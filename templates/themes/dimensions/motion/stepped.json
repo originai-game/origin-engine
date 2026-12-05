@@ -42,8 +42,5 @@
     "stroke": {
       "arc": 12
     }
-  },
-  "params": {
-    "switch-motion": "transition-transform duration-0"
   }
 }

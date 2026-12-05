@@ -1,14 +1,3 @@
 {
-  "about": "Whole-point staircase pixel corners rendered natively via GPU corner-pixel SDF and nearest-neighbor sampling.",
-  "corner": "corner-pixel",
-  "radius": {
-    "control": 4,
-    "field": 4,
-    "block": 6,
-    "button": 6,
-    "card": 6,
-    "panel": 8,
-    "sheet": 8,
-    "capsule": 4
-  }
+  "about": "Whole-point stepped radii, the capsule stepped too (`corner-pixel`)."
 }

@@ -136,7 +136,7 @@ bun "$root/scripts/assets.ts" on-demand "$root/templates" styles "$here/styles"
 # them (og-cook's ui_themes.rs). The copy is ignored by Git.
 rm -rf "$here/themes"
 cp -R "$here/../../templates/themes" "$here/themes"
-[ -d "$here/themes/dimensions/material" ] || { echo "pack: theme dimensions were not copied into themes/" >&2; exit 1; }
+[ -d "$here/themes/dimensions/shape" ] || { echo "pack: theme dimensions were not copied into themes/" >&2; exit 1; }
 # The built-in UI layout presets (templates/layouts) ship in layouts/,
 # beside themes/: og's cook resolves @layouts/<slug> against them.
 rm -rf "$here/layouts"

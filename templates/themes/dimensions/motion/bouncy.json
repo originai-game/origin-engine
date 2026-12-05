@@ -42,8 +42,5 @@
     "stroke": {
       "arc": 15
     }
-  },
-  "params": {
-    "switch-motion": "transition-transform ease-spring-[460,22]"
   }
 }

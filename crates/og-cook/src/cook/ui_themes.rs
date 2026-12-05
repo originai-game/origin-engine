@@ -195,6 +195,19 @@ mod tests {
                 .unwrap_or_default()
         };
         let dims = templates.join("themes/dimensions");
+        // `og api list --kind dimension` lists exactly the dimensions there are.
+        let mut found: Vec<String> = std::fs::read_dir(&dims)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.is_dir())
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        found.sort();
+        let mut listed: Vec<String> = super::DIMENSIONS.iter().map(|d| d.0.to_owned()).collect();
+        listed.sort();
+        if found != listed {
+            bad.push(format!("dimensions {found:?}, DIMENSIONS {listed:?}"));
+        }
         let values = |dim: &str| -> Vec<(String, Value)> {
             let mut out: Vec<_> = std::fs::read_dir(dims.join(dim))
                 .unwrap()

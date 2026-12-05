@@ -1,13 +1,3 @@
 {
-  "about": "Large soft radii (casual, cartoon).",
-  "radius": {
-    "control": 10,
-    "field": 12,
-    "block": 14,
-    "button": 14,
-    "card": 18,
-    "panel": 22,
-    "sheet": 28,
-    "capsule": 9999
-  }
+  "about": "Large soft radii (casual, cartoon)."
 }
