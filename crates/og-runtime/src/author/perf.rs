@@ -348,7 +348,7 @@ pub(crate) fn frame(
         let at = now();
         let mut row = std::mem::replace(&mut pf.open, EMPTY);
         row.frame = stats.frame;
-        row.serial = stats.serial && !whole_run_serial();
+        row.serial = sampled_serial(stats);
         row.tick = tick;
         row.interval = match host_interval {
             Some(ms) if ms > 0.0 => ms as f32,
@@ -433,6 +433,13 @@ pub(crate) fn frame(
             }
         }
     });
+}
+
+/// Whether `stats` is one of the record's sampled serial frames
+/// ([`SERIAL_EVERY`]), not a run serial throughout: its times are not a
+/// real frame's.
+pub(crate) fn sampled_serial(stats: &og_render::FrameStats) -> bool {
+    stats.serial && !whole_run_serial()
 }
 
 /// Whether every frame of the run is serial (`og run --gpu-serial`,

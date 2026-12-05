@@ -78,7 +78,8 @@
 //   entity, fails the run, naming the first difference by entity path.
 // - --json's `timings`: each frame's step + render milliseconds (p50, p95)
 //   and each render pass's GPU milliseconds (the performance record's
-//   `gpu <pass>` lines), the first five frames left out. Without a renderer
+//   `gpu <pass>` lines), the first five frames left out, and from the frame
+//   times the profiler's serial frames (EngineFrameAnswer.serial). Without a renderer
 //   or GPU timestamps they are null and `missing` says why: never 0.
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
@@ -606,7 +607,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     const systemsBefore = asJson ? systemTimes() : [];
     const stepTimes: number[] = [];
     const renderTimes: number[] = [];
-    // Each rendered frame's step + render milliseconds (ProbeTimings.frameMs), the first five left out.
+    // Each rendered frame's step + render milliseconds (ProbeTimings.frameMs), the first five and the profiler's serial frames left out.
     const frameTimes: number[] = [];
     // --restart-at: the world of a fresh start, compared with the world after the restart's tick.
     type Kept = { name: string; entity?: string; start: unknown; now: unknown };
@@ -898,8 +899,9 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         if (asJson && ++framesSeen === 5 && !perfDir) boundHost()!.abi.og_engine_perf(engine.id, true);
         if (asJson && framesSeen > 5) {
           if ((answer.ticks ?? 0) > 0) stepTimes.push(answer.stepMs ?? 0);
-          if (answer.rendered) renderTimes.push(answer.renderMs ?? 0);
-          if (answer.rendered) frameTimes.push(((answer.ticks ?? 0) > 0 ? (answer.stepMs ?? 0) : 0) + (answer.renderMs ?? 0));
+          // A profiler's serial frame (its passes timed alone) is not a real frame: the perf record leaves it out, and so do these.
+          if (answer.rendered && !answer.serial) renderTimes.push(answer.renderMs ?? 0);
+          if (answer.rendered && !answer.serial) frameTimes.push(((answer.ticks ?? 0) > 0 ? (answer.stepMs ?? 0) : 0) + (answer.renderMs ?? 0));
         }
         sink.pump();
         if (listening !== undefined) extras.og_node_probe_serve(engine.id);

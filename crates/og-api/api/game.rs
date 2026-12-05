@@ -79,6 +79,11 @@ pub struct EngineFrameAnswer {
     /// Last render work in milliseconds.
     #[og::optional]
     pub renderMs: f64,
+    /// The last render was a profiler's serial frame (one in thirty while
+    /// perf records, its passes timed alone): its renderMs is not a real
+    /// frame's.
+    #[og::optional]
+    pub serial: bool,
     /// Scheduled command steps remaining.
     #[og::optional]
     pub pending: u32,

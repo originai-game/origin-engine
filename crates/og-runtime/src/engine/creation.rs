@@ -79,6 +79,7 @@ fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result
         ui_font_roles: Default::default(),
         step_ms: 0.0,
         render_ms: 0.0,
+        render_serial: false,
         pass_ms: Vec::new(),
         gpu_ms: Vec::new(),
         gpu_frame_ms: None,

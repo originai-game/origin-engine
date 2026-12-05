@@ -253,6 +253,8 @@ export interface FrameAnswer {
   /** Wall milliseconds a tick took (this frame's mean, or the last frame's that ticked) and the last render took. */
   stepMs?: number;
   renderMs?: number;
+  /** The last render was a profiler's serial frame (one in thirty while perf records): its renderMs is not a real frame's. */
+  serial?: boolean;
   /** The command channel's steps still to run (scheduled, or a screenshot waiting for its frame): a script has ended at 0, however a restore moved og.Time. */
   pending?: number;
   reason?: string;

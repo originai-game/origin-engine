@@ -289,9 +289,14 @@ fn frame_here(
         crate::present::display::page_asks(&rs)
     };
     let tick = eng.world().map(|w| w.time().tick).unwrap_or(0);
-    let (behind, step_ms, render_ms) = {
+    let (behind, step_ms, render_ms, serial) = {
         let st = eng.state.borrow();
-        (st.accumulator_ms, st.step_ms, st.render_ms)
+        (
+            st.accumulator_ms,
+            st.step_ms,
+            st.render_ms,
+            st.render_serial,
+        )
     };
     let (text, copy): (Value, Option<String>) = eng
         .render
@@ -361,6 +366,7 @@ fn frame_here(
         text: Some(frame_text_target(&text)),
         step_ms: Some(step_ms),
         render_ms: Some(render_ms),
+        serial: Some(serial),
         copy,
         pending: Some(probe.steps_left() as u32),
         pointer_lock: Some(pointer_lock),
@@ -627,6 +633,7 @@ fn render(
     }
     let mut st = eng.state.borrow_mut();
     st.render_ms = rprobe::now_ms() - t0;
+    st.render_serial = crate::author::perf::sampled_serial(&frame);
     super::trace::frame(eng.id, tick, t0, st.render_ms, &passes);
     super::trace::gpu_frames(eng.id, &gpu);
     crate::author::perf::frame(

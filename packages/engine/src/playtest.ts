@@ -106,7 +106,8 @@ export interface PlaytestPercentiles {
 
 /**
  * A run's timings (`og run --json`'s `timings`), the first five frames left out (they compile
- * pipelines). `frameMs` is each rendered frame's step + render on the CPU (ProbeTimings.frameMs);
+ * pipelines). `frameMs` is each rendered frame's step + render on the CPU (ProbeTimings.frameMs),
+ * but the profiler's serial frames (one in thirty, its passes timed alone);
  * `gpuPasses` each render pass's time alone on the GPU. Either is null without a renderer, or
  * without GPU timestamps for the passes, and `missing` says why: never 0.
  */

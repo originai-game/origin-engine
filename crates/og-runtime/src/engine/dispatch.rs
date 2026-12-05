@@ -164,6 +164,8 @@ pub(crate) struct State {
     pub ui_font_roles: [String; 4],
     pub step_ms: f64,
     pub render_ms: f64,
+    /// The last render was a profiler's serial frame (`EngineFrameAnswer.serial`).
+    pub render_serial: bool,
     /// The last frame's render-graph passes and their encoding (start, ms).
     pub pass_ms: Vec<og_render::PassTiming>,
     /// The GPU milliseconds per pass of the newest frame the GPU's
