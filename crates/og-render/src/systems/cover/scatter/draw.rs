@@ -28,6 +28,42 @@ impl ScatterRenderer {
             let q0 = encoder.used();
             place.encode(device, encoder, terrain_draws);
             timed("cover: place", q0, encoder);
+            // A placed chunk never changes in place. Read its instance count
+            // once, without waiting, so empty ground costs no further draws
+            // and sparse chunks need only their actual size in the cull list.
+            let read = crate::traffic::create_buffer(
+                device,
+                &wgpu::BufferDescriptor {
+                    label: Some("cover placement counts"),
+                    size: 4 * self.placed_chunks.len() as u64,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                },
+            );
+            let mut counts = Vec::with_capacity(self.placed_chunks.len());
+            for key in &self.placed_chunks {
+                let c = &self.chunks[key];
+                encoder.copy_buffer_to_buffer(
+                    c.buffer.as_ref().unwrap(),
+                    c.offset + crate::cover_place::TAIL + 4,
+                    &read,
+                    counts.len() as u64 * 4,
+                    4,
+                );
+                counts.push(c.placed.as_ref().unwrap().copies.clone());
+            }
+            let mapped = read.clone();
+            encoder.map_buffer_on_submit(&read, wgpu::MapMode::Read, .., move |result| {
+                if result.is_ok()
+                    && let Ok(data) = mapped.slice(..).get_mapped_range()
+                {
+                    for (count, &n) in counts.iter().zip(bytemuck::cast_slice::<_, u32>(&data)) {
+                        count.store(n, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    drop(data);
+                    mapped.unmap();
+                }
+            });
         }
         let Some(cull) = &mut self.cull else {
             return queries;

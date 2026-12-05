@@ -559,6 +559,11 @@ impl ScatterRenderer {
                         && *c.under.get_or_insert_with(|| under.clone()) == under
                     {
                         c.used = self.frame;
+                        if c.placed.as_ref().is_some_and(|p| {
+                            p.copies.load(std::sync::atomic::Ordering::Relaxed) == 0
+                        }) {
+                            continue;
+                        }
                         // A placed chunk's draw takes the mesh's index count.
                         if let (Some(p), Some(b)) = (&mut c.placed, &c.buffer)
                             && p.index_count != index_count
@@ -639,7 +644,10 @@ impl ScatterRenderer {
                             offset: slot.offset(),
                             slot: Some(slot),
                             count: 0,
-                            placed: Some(Placed { index_count }),
+                            placed: Some(Placed {
+                                index_count,
+                                copies: Arc::new(crate::scatter_cull::MAX_CHUNK_COPIES.into()),
+                            }),
                             center,
                             radius,
                             used: self.frame,
@@ -823,7 +831,9 @@ impl ScatterRenderer {
                         to_terrain: frame.inverse(),
                         offset: at,
                         extent,
-                        copies: c.count,
+                        copies: c.placed.as_ref().map_or(c.count, |p| {
+                            p.copies.load(std::sync::atomic::Ordering::Relaxed)
+                        }),
                         placed: c.placed.is_some(),
                         index_count,
                         radius: mesh_r,

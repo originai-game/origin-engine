@@ -189,8 +189,8 @@ pub(crate) struct CullItem {
     /// Its copies, the mesh's index count and radius about its origin,
     /// how far a copy moves at most and the scatter's distance (m).
     pub copies: u32,
-    /// Placed on the GPU (`cover/place.rs`): its count follows its
-    /// copies in its buffer, and `copies` is ignored.
+    /// Placed on the GPU (`cover/place.rs`): before its count lands,
+    /// `copies` is the slot capacity and the shader reads the count.
     pub placed: bool,
     pub index_count: u32,
     pub radius: f32,
@@ -231,11 +231,7 @@ impl Band {
 
 impl CullItem {
     fn places(&self) -> u32 {
-        if self.placed {
-            MAX_CHUNK_COPIES
-        } else {
-            self.copies.min(MAX_CHUNK_COPIES)
-        }
+        self.copies.min(MAX_CHUNK_COPIES)
     }
     fn levels(&self) -> u32 {
         1 + self.levels.iter().flatten().count() as u32
@@ -874,6 +870,7 @@ impl ScatterCull {
                 usage: wgpu::BufferUsages::VERTEX
                     | wgpu::BufferUsages::STORAGE
                     | wgpu::BufferUsages::INDIRECT
+                    | wgpu::BufferUsages::COPY_SRC
                     | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             },
