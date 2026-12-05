@@ -546,7 +546,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Damage.burst",
-        "the particles a number of a kind is thrown off with, at the point hit: a kind's variant names its emitter and ink; none without one",
+        "what a number of a kind is thrown off with, at the point hit and under the number: a kind's variant names its emitter or composed effect and its ink; none without one",
         "size-0",
     ),
     (
@@ -556,8 +556,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Damage.burst.crit",
-        "a critical hit's burst: gold sparks that arc and fall",
-        "text-stage-gold emitter-hit-sparks",
+        "a critical hit's burst, gold: a flash, a shock ring, streaks and sparks that arc and fall",
+        "text-stage-gold emitter-hit-crit",
     ),
     (
         "Damage.burst.heal",
@@ -566,43 +566,13 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Damage.burst.shield",
-        "shield damage's burst: blue shards",
-        "text-stage-info emitter-hit-shards",
+        "shield damage's burst, blue: a ring off the guard and its shards",
+        "text-stage-info emitter-hit-shield",
     ),
     (
         "Damage.burst.weak",
-        "a weakness hit's burst: amber streaks",
-        "text-stage-warn emitter-hit-streaks",
-    ),
-    (
-        "Damage.ring",
-        "the shock ring a kind's hit throws out, under its number; none without a kind's variant",
-        "size-0",
-    ),
-    (
-        "Damage.ring.crit",
-        "a critical hit's shock ring, gold",
-        "text-stage-gold emitter-hit-ring",
-    ),
-    (
-        "Damage.ring.shield",
-        "shield damage's ring, blue",
-        "text-stage-info emitter-hit-ring",
-    ),
-    (
-        "Damage.flash",
-        "the flash at the instant of a kind's hit, under its number; none without a kind's variant",
-        "size-0",
-    ),
-    (
-        "Damage.flash.crit",
-        "a critical hit's flash, white-gold",
-        "text-gold-hi emitter-hit-flash",
-    ),
-    (
-        "Damage.flash.weak",
-        "a weakness hit's flash, amber",
-        "text-warn-hi emitter-hit-flash",
+        "a weakness hit's burst, amber: a flash and streaks",
+        "text-stage-warn emitter-hit-weak",
     ),
     (
         "Collect.token",

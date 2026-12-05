@@ -13,7 +13,7 @@ export interface DamageHit {
   amount: number;
   /** The number's ink as #rrggbb (empty: its kind's). */
   color?: string;
-  /** normal (empty), crit (much larger, gold, tilted, with a flash, a ring and sparks), heal (green, +), shield, weak (amber) or miss: the pack's look for each (Damage.number.*, Damage.fill.*, Damage.burst.*); any other value is normal. */
+  /** normal (empty), crit (much larger, gold, tilted, with a burst of light and sparks), heal (green, +), shield, weak (amber) or miss: the pack's look for each (Damage.number.*, Damage.fill.*, Damage.burst.*); any other value is normal. */
   kind?: string;
 }
 
@@ -81,11 +81,11 @@ function formatHit(hit: DamageHit): string {
  * bright at the top to their kind's colour, inside a thick dark outline.
  * It bursts in past its size, is thrown up and to a side so several at one
  * point spread, and falls away fading (the pack's `Damage.throw`). Under
- * and over it the hit throws particles at the point: a flash, a shock ring
- * and a burst, each the emitter its kind's slot names (`Damage.flash`,
- * `Damage.ring`, `Damage.burst`): white streaks for a hit; a flash, a ring
- * and falling gold sparks for a crit; rising green motes for a heal; blue
- * shards for a shield; amber streaks for a weakness; nothing for a miss. A
+ * it the hit throws its kind's burst at the point (`Damage.burst`, the
+ * emitter or composed effect the pack names): white streaks for a hit; a
+ * flash, a shock ring, streaks and falling gold sparks for a crit; rising
+ * green motes for a heal; a ring and blue shards for a shield; a flash and
+ * amber streaks for a weakness; nothing for a miss. A
  * hit of at least `heavy` is larger. Read only.
  *
  * Also known as: floating damage, damage popups, floating text, combat text, hit numbers, damage text, scrolling combat text.
@@ -122,22 +122,17 @@ export function DamageNumbers(props: DamageNumbersProps) {
   const anchor = (h: DamageHit) => (h.entity ? (h.entity as Entity) : readWorldPoint(h.at));
   const look = (h: DamageHit) => (KINDS.includes(h.kind ?? "") ? h.kind! : "normal");
   const heavy = (h: DamageHit) => props.heavy !== undefined && h.kind !== "miss" && Math.abs(h.amount) >= props.heavy;
-  // A layer of a hit's particles: the pack's slot names its emitter and ink.
-  const layer = (h: DamageHit, slot: "flash" | "ring" | "burst") => (
-    <Particles
-      anchor={anchor(h)}
-      anchorPin
-      unit={(look(h) === "crit" ? 1 : 0.6) * (heavy(h) ? 1.3 : 1)}
-      class={`pointer-events-none ${packClass("Damage", slot)} ${packClass("Damage", slot, look(h))}`}
-      style={{ color: h.color || undefined }}
-    />
-  );
   return (
     <For each={shown()} key={(s) => s.hit.id}>
       {(s) => (
         <>
-          {layer(s().hit, "flash")}
-          {layer(s().hit, "ring")}
+          <Particles
+            anchor={anchor(s().hit)}
+            anchorPin
+            unit={(look(s().hit) === "crit" ? 1 : 0.6) * (heavy(s().hit) ? 1.3 : 1)}
+            class={`pointer-events-none ${packClass("Damage", "burst")} ${packClass("Damage", "burst", look(s().hit))}`}
+            style={{ color: s().hit.color || undefined }}
+          />
           <Text
             anchor={anchor(s().hit)}
             anchorPin
@@ -147,7 +142,6 @@ export function DamageNumbers(props: DamageNumbersProps) {
           >
             {formatHit(s().hit)}
           </Text>
-          {layer(s().hit, "burst")}
         </>
       )}
     </For>
