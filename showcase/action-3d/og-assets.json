@@ -415,21 +415,21 @@
       "visibility": "public"
     },
     {
-      "path": "assets/textures/cobblestone/arm.jpg",
-      "sha256": "519d35e6dfce0cea0fd92c79aa426f25ad098c11850d66b021c57caf06cddd51",
-      "size": 333098,
+      "path": "assets/textures/flagstone/arm.jpg",
+      "sha256": "66674e9eac9ac60e2124890f63fde95b967f9e1c6f5ee3b07df77cdb9e024457",
+      "size": 645382,
       "visibility": "public"
     },
     {
-      "path": "assets/textures/cobblestone/diff.jpg",
-      "sha256": "762dce078058ce3b9bfd6dea17ce61c944b27f2c7293d8c3122879afc38e5694",
-      "size": 369365,
+      "path": "assets/textures/flagstone/diff.jpg",
+      "sha256": "8e52ec982469ce9da312cefe3126c1dff05b7150234971bc6dff6e31c3c584ae",
+      "size": 766525,
       "visibility": "public"
     },
     {
-      "path": "assets/textures/cobblestone/nor.jpg",
-      "sha256": "1a67e84933c4197b119f66802fb5f970a653c93452d017bf288cf6b712680a78",
-      "size": 541339,
+      "path": "assets/textures/flagstone/nor.jpg",
+      "sha256": "f2f1c3e8d52c1e3a49ef59695743872f2adaa57bc0d3f64b129ce988966162c1",
+      "size": 1063115,
       "visibility": "public"
     },
     {
