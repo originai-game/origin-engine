@@ -172,7 +172,7 @@ export function PassTrack(props: PassTrackProps) {
   };
   const blocked = () => (props.disabled ?? false) || (props.loading ?? false) || !!props.error;
   const lane = (premium: boolean) => (
-    <View class={`flex-row items-center h-xxl px-xs gap-0 ${packClass("PassTrack", "lane", premium ? "premium" : "free")}`}>
+    <View class={`flex-row items-center h-xxl px-xs gap-0 ${packClass("PassTrack", "lane", premium ? "premium" : "free")}`} focusGroup="stop">
       <For each={columns()} key={(c) => c.tier}>
         {(col) => {
           const r = () => (premium ? col().premium : col().free);

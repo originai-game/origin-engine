@@ -74,7 +74,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "QuestJournal.quest",
         "a quest row: ink, hover and motion",
-        "@Surface.row transition duration-control hover:bg-hover hover:text-fg selected:@Surface.row.selected focus-visible:@Focus.ring active:scale-press",
+        "@Surface.row transition duration-control hover:bg-hover hover:text-fg selected:@Surface.row.selected focus-visible:@Focus.ring",
     ),
     (
         "Reveal.root",
@@ -706,7 +706,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "CodexPanel.entry",
         "an entry's row; the selected one lit by the selection bar",
-        "@Surface.row transition duration-control hover:bg-hover hover:text-fg selected:@Surface.row.selected focus-visible:@Focus.ring active:scale-press",
+        "@Surface.row transition duration-control hover:bg-hover hover:text-fg selected:@Surface.row.selected focus-visible:@Focus.ring",
     ),
     (
         "CodexPanel.name",

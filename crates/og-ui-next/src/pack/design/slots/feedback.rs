@@ -193,7 +193,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "HintBar.action",
         "a hint a mouse or a finger can press (Apply, Delete): over Hint.item, the same words at rest, a lit plate while hovered or pressed",
-        "-mx-2 -my-1 px-2 py-1 corner-cut rounded-control transition duration-instant hover:bg-hover hover:text-accent-ink active:bg-pressed active:scale-press",
+        "-mx-2 -my-1 px-2 py-1 corner-cut rounded-control transition duration-instant hover:bg-hover hover:text-accent-ink active:bg-pressed",
     ),
     (
         "Celebrate.heading",
@@ -534,7 +534,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Notification.dismiss-press",
         "the dismiss button's motion and press",
-        "transition duration-instant active:scale-press",
+        "transition duration-instant",
     ),
     (
         "Notification.motion",

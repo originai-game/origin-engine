@@ -112,7 +112,7 @@ export const SelectPrimitive = definePrimitive({
     option: slot<{ value: string; disabled?: boolean | undefined }>({
       role: "option",
       focus: "roving",
-      class: "py-xs transition duration-instant active:scale-nudge",
+      class: "py-xs transition duration-instant",
       attrs: (s, p) => ({ selected: s.value === p.key, autofocus: s.value === p.key, disabled: p.props.disabled }),
       press: (e, c) => {
         c.api.pick(c.key, { reason: "item-press", event: e });

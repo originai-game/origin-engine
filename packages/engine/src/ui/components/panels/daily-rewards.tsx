@@ -67,7 +67,7 @@ export function DailyRewards(props: DailyRewardsProps) {
         </>
       ) : undefined}
     >
-      <Scroll class="w-full mask-scroll-x" scrollbar={false} contentClass={`flex-row items-stretch px-4 pt-5 pb-4 gap-0 min-w-full justify-center ${packClass("List", "cascade")}`} label={title()}>
+      <Scroll class="w-full mask-scroll-x" scrollbar={false} contentClass={`flex-row items-stretch px-4 pt-5 pb-4 gap-0 min-w-full justify-center ${packClass("List", "cascade")}`} focusGroup="stop" label={title()}>
         <For each={props.days} key={(d) => d.id}>
           {(d, i) => {
             const isToday = () => d().state === "today";

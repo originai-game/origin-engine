@@ -208,7 +208,7 @@ export function CodexPanel(props: CodexPanelProps) {
           <View class="@Layout.fill min-h-0 w-full flex-row gap-5 p-5 @max-xxl/codex-body:flex-col @max-xxl/codex-body:gap-4 @max-xxl/codex-body:p-4">
             <View class="w-1/2 shrink-0 min-h-0 min-w-0 @max-xxl/codex-body:w-full @max-xxl/codex-body:h-2/5">
               <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="gap-0.5 py-1">
-                <View class="w-full gap-0.5" role="listbox" label={title()}>
+                <View class="w-full gap-0.5" role="listbox" focusGroup="stop" label={title()}>
                   <For each={visibleEntries()} key={(entry) => entry.id}>
                     {(entry) => {
                       const isSelected = () => entry().id === activeSelectedId();

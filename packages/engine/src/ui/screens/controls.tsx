@@ -1,4 +1,4 @@
-import { For, Icon, Scroll, Show, Text, View, createSignal, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, View, apiEvent, createSignal, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "../controls/input-glyph";
 import { KeybindCapture } from "../controls/keybind-capture";
 import { RowCursor } from "../controls/row-cursor";
@@ -70,6 +70,7 @@ export interface ControlsScreenProps {
  * Also known as: key bindings, rebind keys, remap controls, input mapping, keybinds, button mapping, control scheme.
  */
 export function ControlsScreen(props: ControlsScreenProps) {
+  const world = useWorld();
   const categories = () => {
     const seen: string[] = [];
     for (const b of props.bindings ?? []) if (b.category && !seen.includes(b.category)) seen.push(b.category);
@@ -144,7 +145,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
                       class="border-b-0 gap-x-xs"
                       label={t("screen.controls.title")}
                       value={props.category || ALL_TAB}
-                      onValueChange={(v, d) => props.onCategory?.(d.event!, v === ALL_TAB ? "" : v)}
+                      onValueChange={(v, d) => props.onCategory?.(d.event ?? apiEvent(world, "select"), v === ALL_TAB ? "" : v)}
                     >
                       <Tab class="@Layout.content" value={ALL_TAB}><Text class="whitespace-nowrap">{t("screen.controls.all")}</Text></Tab>
                       <For each={categories()}>

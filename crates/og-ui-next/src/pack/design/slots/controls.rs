@@ -194,7 +194,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Tab.bumper",
         "the shoulder-button cap at each end of a tab bar (Q / E, LB / RB), which a pointer presses too",
-        "@Layout.content flex-row items-center justify-center px-2 min-h-control-lg rounded-control transition duration-instant hover:bg-hover active:scale-press",
+        "@Layout.content flex-row items-center justify-center px-2 min-h-control-lg rounded-control transition duration-instant hover:bg-hover",
     ),
     (
         "Toggle.item",

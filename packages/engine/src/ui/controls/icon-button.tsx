@@ -31,7 +31,7 @@ export const IconButtonPrimitive = definePrimitive({
       role: "button",
       focus: "self",
       attrs: (s) => ({ busy: s.busy || undefined }),
-      class: (_s, p) => `focus-visible:@Focus.ring flex-row items-center justify-center p-0 @Layout.content transition-transform duration-control active:scale-press ${BOX[p.props.size ?? "md"]} ${packClass("Button", "plate", buttonVariant(p.props.variant ?? "ghost"))}`,
+      class: (_s, p) => `focus-visible:@Focus.ring flex-row items-center justify-center p-0 @Layout.content ${BOX[p.props.size ?? "md"]} ${packClass("Button", "plate", buttonVariant(p.props.variant ?? "ghost"))}`,
     }),
     icon: slot<{ size?: "sm" | "md" | "lg" | undefined }>({
       render: "icon",
@@ -63,7 +63,7 @@ export interface IconButtonProps extends IconButtonOptions, HostProps {
 /**
  * Lets the player trigger one action, or flip one setting, by pressing a square button that shows only an icon (close, settings, mute), named by `label`.
  * A square press target with only an icon (close, settings, mute): shares
- * press squash (`active:scale-press`) and `busy` press-guarding with `Button`.
+ * press squash (`@Press.feedback`) and `busy` press-guarding with `Button`.
  *
  * Also known as: icon only button, close button, settings button, tool button, round button, square button.
  */

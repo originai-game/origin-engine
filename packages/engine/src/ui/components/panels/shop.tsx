@@ -139,6 +139,7 @@ export function Shop(props: ShopProps) {
                 <View
                   class={`${packClass("List", "cascade")} @Layout.grid grid-cols-4 @max-lg/shop-body:grid-cols-3 @max-md/shop-body:grid-cols-2 @max-xs/shop-body:grid-cols-1 auto-rows-auto items-stretch content-start w-full p-xs gap-md`}
                   role="grid"
+                  focusGroup="stop"
                   label={name()}
                 >
                   <For each={props.offers}>

@@ -72,7 +72,7 @@ export const ButtonPrimitive = definePrimitive({
       pack: "plate",
       role: "button",
       focus: "self",
-      class: (_s, p) => `@Layout.content min-w-0 focus-visible:@Focus.ring flex-row items-center justify-center font-semibold transition-transform duration-control active:scale-press ${SIZE[p.props.size ?? "md"]}`,
+      class: (_s, p) => `@Layout.content min-w-0 focus-visible:@Focus.ring flex-row items-center justify-center font-semibold ${SIZE[p.props.size ?? "md"]}`,
       variant: (_s, p) => buttonVariant(p.props.variant),
       attrs: (s) => ({ busy: s.busy || undefined }),
       variants: ["primary", "danger", "warning", "outline", "contrast", "ghost", "ghost-muted", "ghost-faint"],

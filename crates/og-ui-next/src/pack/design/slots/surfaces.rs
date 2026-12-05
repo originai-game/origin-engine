@@ -737,7 +737,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "MainMenu.news",
         "the news plate at the bottom end; it lifts when pressable",
-        "@Surface.plate transition duration-control hover:brightness-110 active:scale-press focus-visible:@Focus.ring",
+        "@Surface.plate transition duration-control hover:brightness-110 focus-visible:@Focus.ring",
     ),
     (
         "MainMenu.news-art",
@@ -832,7 +832,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "ModeSelect.card",
         "a mode's socket; the selected one takes the gilt rim, a locked one stays put",
-        "@Surface.slot rounded-panel transition duration-control focus-visible:@Focus.ring hover:-translate-y-xxs active:scale-press data-selected:@Surface.slot.selected data-locked:hover:translate-y-0",
+        "@Surface.slot rounded-panel transition duration-control focus-visible:@Focus.ring hover:-translate-y-xxs data-selected:@Surface.slot.selected data-locked:hover:translate-y-0",
     ),
     (
         "ModeSelect.ground",

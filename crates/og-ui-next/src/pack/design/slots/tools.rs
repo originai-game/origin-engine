@@ -119,7 +119,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Flow.choice",
         "a choice's plate; the default one is ringed, a closed one dims",
-        "transition-transform duration-control active:scale-press disabled:opacity-100 disabled:grayscale disabled:brightness-75 data-default:ring-regular data-default:ring-accent",
+        "disabled:opacity-100 disabled:grayscale disabled:brightness-75 data-default:ring-regular data-default:ring-accent",
     ),
     (
         "Flow.choice-text",

@@ -1,9 +1,10 @@
 import {
-  Icon, Image, Scroll, Show, Text, View, apiEvent, definePrimitive, packClass,
+  Icon, Image, Scroll, Show, Text, View, apiEvent, definePrimitive, packClass, t,
   type HostProps, type UiChild, type UiEvent,
 } from "@origingame/engine/ui";
 import type { Texture } from "@origingame/engine";
 import { Button } from "../../controls/button";
+import "./notification.en.strings.ts";
 
 export interface NotificationItem {
   /** Its key: the id the stack's `onDismiss` reports for it. */
@@ -77,7 +78,7 @@ export const NotificationPrimitive = definePrimitive({
       role: "button",
       focus: "self",
       class: `focus-visible:@Focus.ring ${packClass("Notification", "dismiss-press")}`,
-      attrs: () => ({ label: "Dismiss" }),
+      attrs: () => ({ label: t("base.notification.dismiss") }),
       press: (e, c) => {
         if (c.props.onDismiss) c.props.onDismiss(e);
         else c.api.on(c.key, e);
@@ -203,7 +204,7 @@ export function Notification(props: NotificationProps): UiChild {
         <Button variant="ghost" label={props.title} class={packClass("Notification", "press")} onPress={props.onDismiss} />
       </Show>
       <Show when={props.dismissal === "close"}>
-        <NotificationPrimitive.Close id={props.id} label={props.dismissLabel ?? "Dismiss"} onDismiss={props.onDismiss}>
+        <NotificationPrimitive.Close id={props.id} label={props.dismissLabel ?? t("base.notification.dismiss")} onDismiss={props.onDismiss}>
           <Icon name="close" class="size-icon-sm" />
         </NotificationPrimitive.Close>
       </Show>

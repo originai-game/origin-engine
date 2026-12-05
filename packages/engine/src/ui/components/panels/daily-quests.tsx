@@ -62,7 +62,7 @@ export function DailyQuests(props: DailyQuestsProps) {
     >
       <Show when={!props.loading} fallback={<View class="@Layout.fill min-h-5xl items-center justify-center" role="status"><Spinner size="lg" name={t("general.quests.loading")} /></View>}>
         <Show when={props.quests.length} fallback={<View class="@Layout.fill min-h-5xl items-center justify-center"><Text class={packClass("DailyQuests", "empty")}>{t("general.quests.empty")}</Text></View>}>
-          <Scroll class="@Layout.viewport mask-scroll-y" contentClass={`px-3 py-3 gap-0 ${packClass("List", "cascade")}`} label={title()}>
+          <Scroll class="@Layout.viewport mask-scroll-y" contentClass={`px-3 py-3 gap-0 ${packClass("List", "cascade")}`} focusGroup="stop" label={title()}>
             <For each={props.quests} key={(q) => q.id}>
               {(q, i) => {
                 const done = () => q().state === "done";

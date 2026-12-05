@@ -290,8 +290,9 @@ export function createProject(options: CreateOptions): Created {
       "components/panels/node-graph",
       "components/hud/touch-controls", "components/hud/stat-bar", "components/hud/ammo-counter",
       "components/hud/crosshair", "components/hud/quest-tracker", "components/hud/combo",
-      "components/panels/backpack", "components/panels/conversation",
+      "components/panels/inventory-panel", "components/panels/inventory-parts", "components/panels/conversation",
       "components/world/world", "components/world/minimap-view",
+      "components/base/notification", "controls/dialog", "controls/field",
     ]) {
       const en = builtinTables.find(t => t.path === `${table}.en.strings.ts`);
       if (!en) throw new Error(`no built-in ${table} English table`);

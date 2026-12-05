@@ -1,5 +1,5 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Scroll, Show, Text, packClass, type UiEvent, View, createVirtualizer, formatDuration, formatNumber, t, untrack } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, apiEvent, packClass, type UiEvent, View, createVirtualizer, formatDuration, formatNumber, t, untrack, useWorld } from "@origingame/engine/ui";
 import { EmptyState } from "../components/base/empty-state";
 import { Art } from "../controls/art";
 import { Button } from "../controls/button";
@@ -90,6 +90,7 @@ export interface LeaderboardScreenProps {
  * Also known as: high scores, rankings, ladder, scoreboard, top players, league table, hall of fame.
  */
 export function LeaderboardScreen(props: LeaderboardScreenProps) {
+  const world = useWorld();
   const ranked = () => [...props.rows.filter((r) => r.rank > 0).sort((x, y) => x.rank - y.rank), ...props.rows.filter((r) => r.rank <= 0)];
   const virtual = createVirtualizer({
     count: () => ranked().length,
@@ -136,7 +137,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
             class="border-b-0 max-w-full"
             label={t("screen.leaderboard.title")}
             value={props.tab}
-            onValueChange={(v, d) => props.onTab?.(d.event!, v)}
+            onValueChange={(v, d) => props.onTab?.(d.event ?? apiEvent(world, "select"), v)}
           >
             <Tab value="global"><Text class="truncate">{t("screen.leaderboard.global")}</Text></Tab>
             <Tab value="friends"><Text class="truncate">{t("screen.leaderboard.friends")}</Text></Tab>

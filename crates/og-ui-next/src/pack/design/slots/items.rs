@@ -509,7 +509,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "LootWindow.row",
         "an item row, itself the Take press; lit while hovered or focused",
-        "@Surface.row transition duration-control hover:bg-hover focus-visible:@Surface.row.selected focus-visible:@Focus.ring active:scale-press disabled:opacity-dim",
+        "@Surface.row transition duration-control hover:bg-hover focus-visible:@Surface.row.selected focus-visible:@Focus.ring disabled:opacity-dim",
     ),
     (
         "LootWindow.edge",
@@ -1056,7 +1056,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "SkillTree.node",
         "a skill's outlined slot: locked sunk, available steel and pulsing, learned gilt; the chosen one ringed",
-        "@Surface.slot transition duration-control hover:brightness-110 active:scale-press selected:ring-regular selected:ring-focus data-locked:bg-well data-locked:shadow-sunk data-available:shadow-glow-sm data-available:shadow-accent/50 data-available:animate-breathe data-learned:@Surface.slot.selected",
+        "@Surface.slot transition duration-control hover:brightness-110 selected:ring-regular selected:ring-focus data-locked:bg-well data-locked:shadow-sunk data-available:shadow-glow-sm data-available:shadow-accent/50 data-available:animate-breathe data-learned:@Surface.slot.selected",
     ),
     (
         "SkillTree.node.round",

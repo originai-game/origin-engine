@@ -1,5 +1,5 @@
 import { og, type Texture } from "@origingame/engine";
-import { For, Icon, Scroll, Show, Text, View, createEffect, createSignal, onCleanup, packClass, t, useClock, useWorld, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Scroll, Show, Text, View, apiEvent, createEffect, createSignal, onCleanup, packClass, t, useClock, useWorld, type UiEvent } from "@origingame/engine/ui";
 import { Art } from "../controls/art";
 import { Button } from "../controls/button";
 import { HintBar, type HintEntry } from "../controls/hint-bar";
@@ -272,7 +272,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
                       class="border-b-0 gap-x-xs"
                       label={t("screen.settings.title")}
                       value={props.page}
-                      onValueChange={(v, d) => props.onPage?.(d.event!, v)}
+                      onValueChange={(v, d) => props.onPage?.(d.event ?? apiEvent(world, "select"), v)}
                     >
                       <For each={props.pages}>
                         {(p) => (
@@ -336,7 +336,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
                         </Text>
                         <View class="relative @Layout.text flex-row items-center justify-end gap-x-lg @max-reflow/settings-body:gap-x-sm">
                           <Show when={entry().kind === "toggle"}>
-                            <Switch label={entry().name} checked={entry().value === true} onCheckedChange={(on, d) => change(d.event!, on)} />
+                            <Switch label={entry().name} checked={entry().value === true} onCheckedChange={(on, d) => change(d.event ?? apiEvent(world, "select"), on)} />
                           </Show>
                           <Show when={entry().kind === "range"}>
                             <Slider
@@ -347,7 +347,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
                               step={entry().step}
                               label={entry().name}
                               formatValue={() => rangeText(entry())}
-                              onValueChange={(v, d) => change(d.event!, v)}
+                              onValueChange={(v, d) => change(d.event ?? apiEvent(world, "select"), v)}
                             />
                           </Show>
                           <Show when={entry().kind === "select"}>
@@ -356,7 +356,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
                               label={entry().name}
                               value={String(entry().value)}
                               options={(entry().options ?? []).map((o) => ({ value: o, label: o }))}
-                              onValueChange={(v, d) => change(d.event!, v)}
+                              onValueChange={(v, d) => change(d.event ?? apiEvent(world, "select"), v)}
                             />
                           </Show>
                           <Show when={entry().kind === "binding"}>

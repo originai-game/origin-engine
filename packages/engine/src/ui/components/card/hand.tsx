@@ -234,6 +234,7 @@ export function CardHand(props: CardHandProps) {
                     <View
                       class={`absolute -top-lg inset-x-sm flex-row items-center justify-center gap-1 py-0.5 px-2 cursor-pointer ${packClass("CardHand", "play")}`}
                       role="button"
+                      tabIndex={-1}
                       label={t("card.hand.play")}
                       onPress={(e) => props.onPlay?.(e, c().id)}
                     >

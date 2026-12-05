@@ -89,7 +89,7 @@ export function LootWindow(props: LootWindowProps) {
           </Show>
         }>
           <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="w-full p-xs">
-            <View class="w-full" role="list">
+            <View class="w-full" role="list" focusGroup="stop">
               <For each={items()}>
                 {(item, i) => {
                   const tier = () => rarityOf(item().rarity);

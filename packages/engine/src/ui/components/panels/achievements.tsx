@@ -100,7 +100,7 @@ export function Achievements(props: AchievementsProps) {
         fallback={<View class="@Layout.fill min-h-5xl justify-center items-center w-full"><Text class={packClass("Achievements", "empty")}>{t("general.achievements.empty")}</Text></View>}
       >
         <Scroll class="@Layout.viewport w-full mask-scroll-y" contentClass={`w-full px-3 py-3 gap-0 ${packClass("List", "cascade")}`}>
-          <View class="w-full gap-0" role="list" label={title()}>
+          <View class="w-full gap-0" role="list" focusGroup="stop" label={title()}>
             <For each={shown()} key={(a) => a.id}>
               {(a, i) => {
                 const secret = () => a().hidden && a().state !== "unlocked";

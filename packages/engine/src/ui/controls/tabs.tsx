@@ -96,7 +96,7 @@ export const TabsPrimitive = definePrimitive({
       focus: "roving",
       variant: (s) => (s.variant === "bar" ? undefined : s.variant),
       variants: ["underline", "pills"],
-      class: "@Layout.content whitespace-nowrap focus-visible:@Focus.ring relative group/tab py-xs active:scale-press",
+      class: "@Layout.content whitespace-nowrap focus-visible:@Focus.ring relative group/tab py-xs",
       attrs: () => ({ haptic: "tick" }),
       use: (api) => [api.group.item],
       bind: (_node, part) => part.api.register(part.key, () => Boolean(part.props.disabled)),

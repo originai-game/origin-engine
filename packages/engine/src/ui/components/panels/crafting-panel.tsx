@@ -245,6 +245,7 @@ export function CraftingPanel(props: CraftingPanelProps) {
               class="w-pane-xs @max-xxl/crafting:w-full @max-xxl/crafting:max-h-2/5 @Layout.content mask-scroll-y"
               contentClass={`w-full ${packClass("List", "cascade")}`}
               role="listbox"
+              focusGroup="stop"
               label={t("rpg.craft.recipes")}
             >
               <For each={recipes()} key={(r) => r.id}>

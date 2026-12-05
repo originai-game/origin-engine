@@ -37,7 +37,7 @@ export const MenuListPrimitive = definePrimitive({
     entry: slot<Lit>({
       role: "button",
       focus: "self",
-      class: `group/entry flex-row items-center font-semibold transition-transform duration-control active:scale-press min-h-control gap-2 text-base ${packClass("List", "item")}`,
+      class: `group/entry flex-row items-center font-semibold min-h-control gap-2 text-base ${packClass("List", "item")}`,
       variant: danger,
       variants: ["danger"],
       attrs: (s, p) => ({ name: p.key, current: lit(s, p) }),

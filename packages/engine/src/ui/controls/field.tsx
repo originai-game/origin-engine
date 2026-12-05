@@ -1,5 +1,6 @@
-import { Icon, Show, Text, View, apiEvent, createChange, createSignal, definePrimitive, formatNumber, packClass, type ChangeDetails, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Show, Text, View, apiEvent, createChange, createSignal, definePrimitive, formatNumber, packClass, t, type ChangeDetails, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { IconButton } from "./icon-button";
+import "./field.en.strings.ts";
 
 export interface FieldOptions {
   /** The value. Given, the game owns it and writes back each `onValueChange`. Left out, the field keeps its own, from `defaultValue`. */
@@ -187,7 +188,7 @@ function FieldShell(props: ShellProps): UiChild {
               variant="ghost-muted"
               size="sm"
               icon="close"
-              label="Clear"
+              label={t("control.field.clear")}
               onPress={(e) => void inst.api.set("", { reason: "clear", event: e })}
             />
           </Show>
@@ -196,7 +197,7 @@ function FieldShell(props: ShellProps): UiChild {
               variant="ghost-muted"
               size="sm"
               icon={revealed() ? "eyeOff" : "eye"}
-              label={revealed() ? "Hide password" : "Show password"}
+              label={revealed() ? t("control.field.hidePassword") : t("control.field.showPassword")}
               pressed={revealed()}
               onPress={() => revealed.set(!revealed())}
             />

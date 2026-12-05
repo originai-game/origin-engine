@@ -32,7 +32,7 @@ function renderSlot(slot: UiChild | (() => UiChild) | undefined): UiChild {
  */
 export function ScreenHeader(props: ScreenHeaderProps): UiChild {
   return (
-    <View class={`flex-col w-full gap-sm ${packClass("Screen", "header")} ${props.class ?? ""}`}>
+    <View class={`flex-col w-full gap-sm ${props.class ?? ""}`}>
       <View class="flex-row items-center gap-md w-full min-w-0">
         <View class="flex-col @Layout.viewport min-w-0 gap-xxs">
           <Show when={props.eyebrow}>

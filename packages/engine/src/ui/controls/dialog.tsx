@@ -1,7 +1,8 @@
-import { Icon, Portal, Scroll, Show, Text, View, apiEvent, createFocusTrap, definePrimitive, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Portal, Scroll, Show, Text, View, apiEvent, createFocusTrap, definePrimitive, packClass, t, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button, type ButtonVariant } from "./button";
 import { HintBar, type HintEntry } from "./hint-bar";
 import { IconButton } from "./icon-button";
+import "./dialog.en.strings.ts";
 
 export type DialogSize = "sm" | "md" | "lg" | "full";
 
@@ -122,7 +123,7 @@ export function Dialog(props: DialogProps): UiChild {
                     variant="ghost-muted"
                     size="sm"
                     icon="close"
-                    label="Close"
+                    label={t("control.dialog.close")}
                     class={`@Layout.content ms-auto ${packClass("Dialog", "close")}`}
                     onPress={(e) => props.onClose?.(e)}
                   />
@@ -157,7 +158,7 @@ export function Dialog(props: DialogProps): UiChild {
                     autofocus={props.actions === undefined}
                     onPress={(e) => props.onConfirm?.(e)}
                   >
-                    {props.confirmLabel ?? "Confirm"}
+                    {props.confirmLabel ?? t("control.dialog.confirm")}
                   </Button>
                 </Show>
               </View>
