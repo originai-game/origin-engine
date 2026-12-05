@@ -98,14 +98,14 @@
     },
     {
       "path": "assets/characters/knight.glb",
-      "sha256": "7b24c02c1e7f402cc779e766f1df6d36457cf25ddbc868f868d19d9be8392a93",
-      "size": 2855852,
+      "sha256": "3d3933de1b7cd9ec356ea2155c620c2e6a1dcd9068f294bd62c52b30181f6a56",
+      "size": 4792732,
       "visibility": "public"
     },
     {
       "path": "assets/characters/revenant.glb",
-      "sha256": "dfa15ebf9ed5486b1ca3445b9bfb40f937ec6d6b41c5fd5932b9b327bb36f75d",
-      "size": 2877900,
+      "sha256": "c77582ac4ceacdcfb9d126ff0575a3876cbd10ce2c3d6c411ab5bbbae82f0bcb",
+      "size": 4743384,
       "visibility": "public"
     },
     {

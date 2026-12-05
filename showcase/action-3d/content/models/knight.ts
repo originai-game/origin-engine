@@ -2,6 +2,8 @@ import { file } from "@origingame/engine/author";
 
 // The knight: a 24-joint skin with its sword-and-shield clips. The markers are
 // footfalls (where each foot is lowest), which the game turns into steps.
+// Armour, cloth and skin are separate materials over one atlas: a 2K base
+// colour (the hero the camera comes close to), 1K normal and 512 metal-roughness.
 export default file.import({
   kind: "model",
   source: "assets/characters/knight.glb",

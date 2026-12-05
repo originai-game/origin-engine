@@ -44,7 +44,8 @@ Pinned in `og-assets.json` (`bun scripts/assets.ts ensure`), not in Git.
 
 | Files | Source | Licence |
 |---|---|---|
-| `assets/characters/*.glb`, `assets/props/{sword,axe,brazier,column}.glb` | Generated with Meshy through the Origin platform; clips trimmed and characters decimated for this scene | Origin platform terms |
+| `assets/characters/*.glb` | Concept art generated through the Origin platform, then modelled, textured and rigged from it with Meshy image-to-3D through the Origin platform; skinned to the original characters' skeleton and clips, split into armour, cloth and skin materials (the revenant's alpha-cut rags), reduced to 24k triangles and their maps to the download budget (the knight's base colour 2K) for this scene | Origin platform terms |
+| `assets/props/{sword,axe,brazier,column}.glb` | Generated with Meshy through the Origin platform | Origin platform terms |
 | `assets/props/{barrel,crate,lantern}/`, `assets/textures/` | [Poly Haven](https://polyhaven.com) (`barrel_03`, `wooden_crate_01`, `Lantern_01`, monastery_stone_floor and stone-brick) | CC0 |
 | `assets/audio/*.mp3` | Generated through the Origin platform | Origin platform terms |
 | `assets/vfx/cinematic-realism/` | Origin Engine's cinematic-realism effect pack (`og add vfx`) | MIT |
