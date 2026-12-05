@@ -442,3 +442,47 @@ fn sub_emitters_scale_with_parent_colliders_push_out_and_conical_ring_normals_ti
     let _ = ParticleClock::default();
     let _ = Curve::default();
 }
+
+/// A system spawned in its start tick is first recorded the tick after it
+/// (the host records each tick as the next starts): drawn first some ticks
+/// later, from that history, it holds the burst it holds drawn every tick.
+#[test]
+fn a_burst_first_drawn_late_from_its_history_holds_the_particles_drawn_every_tick() {
+    let e = ParticleEmitter {
+        max_particles: 36,
+        rate: 0.0,
+        lifetime: [0.7, 0.7],
+        duration: 0.05,
+        looping: false,
+        bursts: vec![Burst {
+            time: 0.0,
+            count: 32,
+            cycles: 1,
+            interval: 0.0,
+        }],
+        ..Default::default()
+    };
+    let (rate, start) = (60.0, 30);
+    let forces = Forces::default();
+    let alive = |first: u64, last: u64| {
+        let mut cpu = CpuParticles::default();
+        let mut hist = ParticleHistory::default();
+        for t in start + 1..=last {
+            let s = sys(t, start, None, 1.0);
+            if t >= first {
+                cpu.advance(&e, &s, rate, &[], &[], &[], None, Some(&hist), &forces);
+            }
+            hist.record(&e, &s, rate);
+        }
+        cpu.alive()
+    };
+    for late in [2, 4, 10] {
+        let every = alive(start + 1, start + late);
+        assert_eq!(every, 32, "drawn every tick, {late} ticks in");
+        assert_eq!(
+            alive(start + late, start + late),
+            every,
+            "drawn first {late} ticks in"
+        );
+    }
+}

@@ -271,7 +271,10 @@ fn push_prewarm_steps(
 /// With `history` holding the tick before `sys.tick`, every tick before
 /// `sys.tick` steps as recorded (its transform, start, stop, scale, air,
 /// emission and clock), and `sys.tick` from the clock the tick before left;
-/// a restart replays the window from its first recorded tick. Without, the
+/// a restart replays the window from its first recorded tick, or from the
+/// start tick when that is later: a system first recorded after its start
+/// (spawned in its start tick) steps the ticks before its first record as
+/// that record (its clock runs from the start). Without, the
 /// frame's system stands for them: `clock` is re-anchored at the system's
 /// time scale, from its start on a reset or `start_tick` change, else from
 /// the first tick not yet stepped, and a moving emitter spawns along the
@@ -307,7 +310,14 @@ pub fn plan_ticks(
         .and_then(|(h, b)| Some((h, h.at(b)?)))
         .filter(|(_, prev)| prev.start_tick == sys.start_tick)
     {
-        let first = h.ticks.front().map_or(sys.tick, |t| t.tick);
+        // The ticks from the start to the first record step as that record.
+        let front = h.ticks.front().copied();
+        let first = front.map_or(sys.tick, |t| t.tick.min(sys.start_tick));
+        let rec = |t: u64| {
+            h.at(t)
+                .copied()
+                .or(front.filter(|f| t >= sys.start_tick && t < f.tick))
+        };
         let (reset, from) = match last_tick {
             Some(last)
                 if !start_changed
@@ -327,7 +337,7 @@ pub fn plan_ticks(
         };
         if (reset || just_started) && from == sys.start_tick {
             let (first_transform, first_air, first_emission) =
-                match h.at(from).filter(|_| from < sys.tick) {
+                match rec(from).filter(|_| from < sys.tick) {
                     Some(r) => (r.transform, r.air, r.emission),
                     None => (sys.transform, sys.air, sys.emission),
                 };
@@ -346,11 +356,11 @@ pub fn plan_ticks(
         *clock = advance_clock(e, prev.clock, sys, sys.tick, dt, Some(prev.transform));
         let now = *clock;
         steps.extend((from..=sys.tick).map(|t| {
-            let prev_rec = t.checked_sub(1).and_then(|p| h.at(p));
+            let prev_rec = t.checked_sub(1).and_then(rec);
             let prev_m = prev_rec
                 .map(|r| r.transform)
                 .or_else(|| (!reset && t == from).then_some(prev_transform).flatten());
-            let mut step = match h.at(t).filter(|_| t < sys.tick) {
+            let mut step = match rec(t).filter(|_| t < sys.tick) {
                 Some(r) => {
                     let at = ParticleSystem {
                         transform: r.transform,
