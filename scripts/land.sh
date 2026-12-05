@@ -238,6 +238,16 @@ base="$(git rev-parse FETCH_HEAD)"
 git rebase "$base"
 head="$(git rev-parse HEAD)"
 if [ "$head" = "$base" ]; then echo "land: already on origin/main ($head)"; exit 0; fi
+# A tracked file .gitignore excludes is a build output committed by mistake.
+if [ -n "$(git ls-files -ci --exclude-standard)" ]; then
+  echo 'land: tracked files that .gitignore excludes (git rm --cached them):' >&2
+  git ls-files -ci --exclude-standard >&2; exit 1
+fi
+# Release notes come from commit messages: only a release bump writes the changelog.
+hand="$(git log --format='%h %s' "$base..$head" -- packages/engine/changelog.json | grep -v '^[0-9a-f]* chore(release)' || true)"
+if [ -n "$hand" ]; then
+  printf 'land: only a chore(release) commit edits packages/engine/changelog.json:\n%s\n' "$hand" >&2; exit 1
+fi
 # A tree that passed the whole full lane with --all (scripts/gate/run.ts's
 # lane.full record) lands without the opening quick; a later recheck still
 # runs what a rebase onto a moved main changed.

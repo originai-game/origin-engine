@@ -13,6 +13,11 @@ templates/styles/*/art/sheet.png
 # A game's link to the engine package (og keeps it; crates/og-cli/src/project.rs LINK).
 # The checkout's own, /node_modules/@origingame/engine, is tracked.
 node_modules/
+!/node_modules/
+/node_modules/*
+!/node_modules/@origingame/
+/node_modules/@origingame/*
+!/node_modules/@origingame/engine
 
 # Local API build products. Release packages still ship these paths.
 /packages/engine/types/
