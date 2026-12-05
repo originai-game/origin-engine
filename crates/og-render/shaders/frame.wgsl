@@ -91,7 +91,7 @@ struct Frame {
   // [2i] x the body's rest level, y how high above it its shore is wet (m), z how high its swash's film glosses it (m),
   // w 1 gated by shore_mask (the seabed sea), 2 by the rectangle alone, 0 none; [2i + 1] the xz rectangle: xy min, zw max.
   shores: array<vec4<f32>, 8>,
-  shadow: vec4<f32>,          // x: the tangent of the sun's angular radius (0: a point), y: the lit surfaces' filter (shadow_filter.wgsl: 0 hard, 1 soft, 2 contact), z: how much of the sun's shadow the cover scattered away (0: none), w: 1 + the drawn frame of 16 under TAA (0: not temporal)
+  shadow: vec4<f32>,          // x: the tangent of the sun's angular radius (0: a point), z: how much of the sun's shadow the cover scattered away (0: none), w: 1 + the drawn frame of 16 under TAA (0: not temporal)
   // Stylisation (stylise.rs): the retro-3D vertex path and the material style.
   stylise: vec4<f32>,         // xy: the vertex snap grid in cells (0: none), z: affine texturing, w: depth bits (0: full)
   shadow_tint: vec4<f32>,     // rgb: the tint shadowed light moves towards, w: amount (0: off)

@@ -479,8 +479,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   let receives = look_receives(in.look);
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5 && (n_dot_l > 0.0 || s.translucency > 0.0) && receives) {
-    shadow = cascade_shadow(in.world_pos, leaf_shadow_normal(s, geo_n, l), abs(dot(geo_n, l)));
-    if (n_dot_l > 0.0) { shadow *= sun_contact(in.clip.xy); }
+    shadow = light_visibility(SUN_LIGHT, in.world_pos, leaf_shadow_normal(s, geo_n, l), ShadowReceiver(true, select(vec2f(-1), in.clip.xy, n_dot_l > 0.0)));
   }
   // Inside a tree's crown, what its leaves let through (crown_sun).
   let map_shadow = shadow;
@@ -516,7 +515,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   // outer leaves never zero out interior scattering.
   var crown_outside = map_shadow;
   if (s.translucency > 0.0 && in.crown.y > 0.02 && map_shadow < 0.99 && frame.light_dir.w > 0.5 && receives) {
-    crown_outside = cascade_shadow_lookup(in.world_pos + l * (in.crown.z + 0.6), l, 1.0, false);
+    crown_outside = light_visibility(SUN_LIGHT, in.world_pos + l * (in.crown.z + 0.6), l, INTEGRATED);
   }
   color += crown_passed_sun(s, crown_outside, in.crown.y, v, l) * sun_cloud_restore(in.world_pos);
   // The material style's shadow darkness: where the sun does not reach, the

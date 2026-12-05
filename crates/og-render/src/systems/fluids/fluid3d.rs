@@ -345,6 +345,10 @@ impl Fluid3dRenderer {
         self.composite.set_samples(samples);
     }
 
+    pub(crate) fn set_filter(&self, index: usize) {
+        self.composite.set_variant(index);
+    }
+
     pub(crate) fn warm(&self) -> bool {
         crate::deferred::warm_one(&[&self.depth, &self.thick, &self.blur, &self.composite])
     }
@@ -482,6 +486,7 @@ impl Fluid3dRenderer {
             &composite_pl,
             module,
             samples,
+            true,
             move |layout, module| crate::HdrPipeline {
                 alpha_to_coverage: false,
                 label: "fluid 3d composite",

@@ -358,6 +358,7 @@ impl Lightmaps {
         module: &wgpu::ShaderModule,
         key: LitKey,
         samples: u32,
+        filter: (&'static str, f64),
     ) {
         if self.pipelines.contains_key(&(family, key)) {
             return;
@@ -378,7 +379,7 @@ impl Lightmaps {
                 })
             });
         let (faces, blend, effects) = key;
-        let constants = &[("EFFECTS", effects as u32 as f64)];
+        let constants = &[("EFFECTS", effects as u32 as f64), filter];
         let vertices = if family == Family::Compact {
             crate::compact::LEAN_LAYOUT
         } else {

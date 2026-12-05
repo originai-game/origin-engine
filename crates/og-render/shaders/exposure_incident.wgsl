@@ -12,19 +12,22 @@ fn white_radiance(p: vec3<f32>, n: vec3<f32>, frag: vec2<f32>) -> f32 {
   let l = normalize(frame.light_dir.xyz);
   let cosine = max(dot(n, l), 0.0);
   var c = ambient_light_from(n, gi_gather(p, n, n, true, -1.0));
-  c += sun_radiance_at(p) * (cosine / PI * cascade_shadow_lookup(p, n, cosine, false));
+  c += sun_radiance_at(p) * (cosine / PI * light_visibility(SUN_LIGHT, p, n, INTEGRATED));
   let lights = frame_lights(frag, p);
   for (var k = 0u; k < lights.y; k++) {
     let light = frame_light(lights, k);
+    var incident = vec3f(0);
     if (light.color_kind.w < -0.5) {
       var s: Surface;
       s.albedo = vec3<f32>(1.0);
       s.roughness = 1.0;
-      c += area_shade(light, s, p, n, n, toward_eye(p)).diffuse * rect_shadow(light, p, n);
+      incident = area_shade(light, s, p, n, n, toward_eye(p)).diffuse;
     } else {
       let r = local_reach(light, 0.0, p, n);
-      if (r.lit) { c += r.radiance * (dot(n, r.l) / PI * local_shadow_lookup(light, p, n, false)); }
+      if (!r.lit) { continue; }
+      incident = r.radiance * (dot(n, r.l) / PI);
     }
+    c += incident * light_visibility(ShadowLight(light, false), p, n, INTEGRATED);
   }
   return dot(c, LUMA);
 }
@@ -47,7 +50,7 @@ fn fs_incident(@builtin(position) frag: vec4<f32>) -> @location(0) vec2<f32> {
     let up = vec3<f32>(0.0, 1.0, 0.0);
     let gi = gi_gather(eye, up, up, true, -1.0);
     let dome = dot(0.5 * (ambient_light_from(up, gi) + ambient_light_from(-up, gi))
-      + sun_radiance_at(eye) * (0.25 / PI * cascade_shadow_lookup(eye, sun, 1.0, false)), LUMA);
+      + sun_radiance_at(eye) * (0.25 / PI * light_visibility(SUN_LIGHT, eye, sun, INTEGRATED)), LUMA);
     return vec2<f32>(-max(finite_or(dome, 1.0), 1e-12), sky);
   }
   if (HARDWARE_DEPTH) {

@@ -67,7 +67,7 @@ pub struct DirectionalLight {
     /// The light's angular radius in degrees (0.27, the default, is the
     /// real sun's; 0 a point): its shadows' penumbra widens by its tangent
     /// per metre between caster and receiver (sharp where they touch),
-    /// under the contact filter (`og_render::ShadowFilter::Contact`).
+    /// under the layered filter (`og_render::ShadowFilter::Layered`).
     pub angular_radius: f32,
     /// How much of the sun's light a cloud cover or the weather has
     /// scattered across the sky, 0 (a clear sky, the default) to 1 (an

@@ -114,7 +114,7 @@ fn fs_mist(in: MistOut) -> @location(0) vec4<f32> {
   let l = normalize(frame.light_dir.xyz);
   let up = vec3<f32>(0.0, 1.0, 0.0);
   var sun = 1.0;
-  if (frame.light_dir.w > 0.5) { sun = cascade_shadow(at, l, 1.0); }
+  if (frame.light_dir.w > 0.5) { sun = light_visibility(SUN_LIGHT, at, l, INTEGRATED); }
   let gi = gi_sample_at(at, up);
   let sky_e = surface_irradiance(ShadeAt(at, up, up, -r, px, false, false, false), up, gi);
   let even = 0.25 / PI;

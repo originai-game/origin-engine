@@ -148,7 +148,7 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   var sun = 1.0;
   if (frame.light_dir.w > 0.5) {
     let nl = select(-ng, ng, dot(ng, l) >= 0.0);
-    sun = cascade_shadow(p, nl, abs(dot(ng, l)));
+    sun = light_visibility(SUN_LIGHT, p, nl, OFF_SURFACE);
   }
   let sun_e = frame.light_color.rgb * sun;
   let gi = gi_sample_at(p, ng);

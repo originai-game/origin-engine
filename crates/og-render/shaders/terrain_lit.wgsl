@@ -175,7 +175,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = max(dot(n, l), 0.0);
   var shadow = 1.0;
-  if (frame.light_dir.w > 0.5 && n_dot_l > 0.0) { shadow = cascade_shadow(p, n_shadow, n_dot_l) * sun_contact(clip); }
+  if (frame.light_dir.w > 0.5 && n_dot_l > 0.0) { shadow = light_visibility(SUN_LIGHT, p, n_shadow, ShadowReceiver(true, clip)); }
   // Past the cascades (and with none) the horizon map shades the ground:
   // the sun behind a ridge, soft over 1.5° (the sun's disc and the bake's
   // reads) widened to half the spread of the four texels the point lies
@@ -218,7 +218,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, co
   // and its cover leave, with what the decals on it emit, and the
   // screen's occlusion: what stands on the ground darkens it round its foot.
   let at = ShadeAt(p, n, n_shadow, v, clip, true, true, true);
-  let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow);
+  let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow, 1.0);
   let gathered = surface_gather(at, n, n, s.roughness, cover.blades);
   var around = surface_ambient_from(s, at, n, gathered);
   let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));

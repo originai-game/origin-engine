@@ -140,7 +140,7 @@ pub fn og_render_apply_quality(world: u32, preset: String) -> Result<(), String>
         "shadowFilter": match q.shadow_filter {
             og_render::ShadowFilter::Hard => "hard",
             og_render::ShadowFilter::Soft => "soft",
-            og_render::ShadowFilter::Contact => "contact",
+            og_render::ShadowFilter::Layered => "layered",
         },
         "bloomEnabled": q.bloom,
         "shadowedLights": q.shadowed_lights,

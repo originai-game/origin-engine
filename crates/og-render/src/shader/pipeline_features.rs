@@ -6,7 +6,7 @@
 //! (`OG_WEATHER`, `OG_LOCAL_LIGHTS`, `OG_AREA`, `OG_DECALS`, `OG_GI`,
 //! `OG_CAUSTICS`, the terrain's diagnostic views' `OG_DEBUG`, the cover field on
 //! the ground's `OG_COVER`, MaterialStyle's made surfaces' `OG_SURFACE` and the
-//! contact-hardening shadow filter's `OG_CONTACT_SHADOWS`, cel shading's `OG_TOON`, the dissolve's
+//! shadow filter's `OG_SHADOW_FILTER`, cel shading's `OG_TOON`, the dissolve's
 //! `OG_DISSOLVE` and the effect shader's `EFFECTS`, true by default) as well
 //! as its own runtime test (no rain, no light, no decal, no toon material,
 //! no screen AO: the code is skipped). A pipeline made with a feature's
@@ -78,7 +78,7 @@ use std::cell::{Cell as Shared, OnceCell};
 pub(crate) struct Features(u32);
 
 /// Each feature's bit and its override's name.
-const NAMES: [(Features, &str); 15] = [
+const NAMES: [(Features, &str); 14] = [
     (Features::WEATHER, "OG_WEATHER"),
     (Features::LOCAL_LIGHTS, "OG_LOCAL_LIGHTS"),
     (Features::DECALS, "OG_DECALS"),
@@ -87,7 +87,6 @@ const NAMES: [(Features, &str); 15] = [
     (Features::DEBUG, "OG_DEBUG"),
     (Features::COVER, "OG_COVER"),
     (Features::SURFACE, "OG_SURFACE"),
-    (Features::CONTACT_SHADOWS, "OG_CONTACT_SHADOWS"),
     (Features::AREA, "OG_AREA"),
     (Features::TOON, "OG_TOON"),
     (Features::DISSOLVE, "OG_DISSOLVE"),
@@ -109,9 +108,25 @@ impl Features {
     pub(crate) const COVER: Features = Features(64);
     /// MaterialStyle's made surfaces (`Stylise::material`).
     pub(crate) const SURFACE: Features = Features(128);
-    /// The contact-hardening shadow filter (`ShadowFilter::Contact`;
-    /// shadow_filter.wgsl `shadow_layered`).
-    pub(crate) const CONTACT_SHADOWS: Features = Features(256);
+    // One bit per mutually exclusive choice: another filter cannot cover this mask.
+    pub(crate) const FILTERS: Features = Features(256 | 512 | 1024);
+
+    pub(crate) fn with_filter(self, filter: crate::ShadowFilter) -> Features {
+        (self & !Self::FILTERS) | Features(256 << filter as u32)
+    }
+
+    pub(crate) fn filter_constant(self) -> (&'static str, f64) {
+        ("OG_SHADOW_FILTER", self.filter_index() as f64)
+    }
+
+    pub(crate) fn filter_index(self) -> usize {
+        let mask = (self & Self::FILTERS).0 >> 8;
+        if mask.is_power_of_two() {
+            mask.trailing_zeros() as usize
+        } else {
+            crate::ShadowFilter::default() as usize
+        }
+    }
     /// Rect lights (`LightKind::Rect`; area.wgsl's linearly transformed
     /// cosines and their shadows).
     pub(crate) const AREA: Features = Features(4096);
@@ -145,7 +160,9 @@ impl Features {
     /// [`Self::leave_out`] set false is not among them: it is out of every
     /// pipeline already.
     pub(crate) fn declared(source: &str) -> Features {
-        NAMES.iter().fold(Features::NONE, |f, (bit, name)| {
+        let filters =
+            Features::NONE.with(Self::FILTERS, source.contains("override OG_SHADOW_FILTER:"));
+        NAMES.iter().fold(filters, |f, (bit, name)| {
             f.with(
                 *bit,
                 source.contains(&format!("override {name}: bool = true;")),
@@ -203,10 +220,6 @@ impl Features {
                 scene.look.stylise.material.surface_uniform()[0] > 0.5,
             )
             .with(
-                Features::CONTACT_SHADOWS,
-                scene.frame.quality.shadow_filter == crate::ShadowFilter::Contact,
-            )
-            .with(
                 Features::AREA,
                 scene
                     .lighting
@@ -236,11 +249,15 @@ impl Features {
     /// module declaring `declared` (a constant the module does not declare
     /// is an error).
     pub(crate) fn constants(self, declared: Features) -> Vec<(&'static str, f64)> {
-        NAMES
+        let mut constants: Vec<_> = NAMES
             .iter()
             .filter(|(bit, _)| declared.contains(*bit) && !self.contains(*bit))
             .map(|(_, name)| (*name, 0.0))
-            .collect()
+            .collect();
+        if declared.contains(Self::FILTERS) {
+            constants.push(self.filter_constant());
+        }
+        constants
     }
 }
 
@@ -432,7 +449,7 @@ struct Lean<C> {
 pub(crate) struct Variants<C> {
     declared: Features,
     make: MakeCell<C>,
-    full: C,
+    full: Vec<C>,
     lean: [OnceCell<Lean<C>>; MAX_LEAN_VARIANTS],
     /// The mask drawn lately that a ready variant covers and none is made
     /// for: (mask, the first and the last frame of its run).
@@ -460,7 +477,17 @@ impl<C: Cell> Variants<C> {
     fn with(declared: Features, make: MakeCell<C>) -> Variants<C> {
         Variants {
             declared,
-            full: make(Features::ALL),
+            full: if declared.contains(Features::FILTERS) {
+                [
+                    crate::ShadowFilter::Hard,
+                    crate::ShadowFilter::Soft,
+                    crate::ShadowFilter::Layered,
+                ]
+                .map(|f| make(Features::ALL.with_filter(f)))
+                .into()
+            } else {
+                vec![make(Features::ALL)]
+            },
             make,
             lean: std::array::from_fn(|_| OnceCell::new()),
             narrowing: Shared::new(None),
@@ -472,7 +499,7 @@ impl<C: Cell> Variants<C> {
     /// always in it. Diagnostics require the full shading path immediately.
     fn wanted(&self, features: Features) -> Features {
         if features.contains(Features::DEBUG) {
-            Features::ALL
+            (Features::ALL & !Features::FILTERS) | (features & Features::FILTERS) | !self.declared
         } else {
             features | !self.declared
         }
@@ -494,7 +521,10 @@ impl<C: Cell> Variants<C> {
             .filter(|l| l.features.contains(wanted) && l.cell.poll().is_some())
             .min_by_key(|l| l.features.0.count_ones())
             .map(|l| (&l.cell, Some(l)))
-            .or_else(|| self.full.poll().map(|_| (&self.full, None)))
+            .or_else(|| {
+                let full = self.full_for(wanted);
+                full.poll().map(|_| (full, None))
+            })
     }
 
     /// Makes a lean variant for `wanted` in a free slot, asked for at
@@ -505,7 +535,7 @@ impl<C: Cell> Variants<C> {
             return None;
         };
         let cell = (self.make)(wanted);
-        cell.follow(&self.full);
+        cell.follow(self.full_for(wanted));
         cell.start_at(priority);
         let _ = slot.set(Lean {
             features: wanted,
@@ -532,12 +562,12 @@ impl<C: Cell> Variants<C> {
     /// `features` (the full one when every slot is taken).
     pub(crate) fn start(&self, features: Features) {
         let wanted = self.wanted(features & Features::ALL);
-        if wanted == Features::ALL {
-            self.full.start_at(Priority::Frame);
+        if wanted | Features::FILTERS == Features::ALL {
+            self.full_for(wanted).start_at(Priority::Frame);
         } else if let Some(lean) = self.exact(wanted) {
             lean.cell.start_at(Priority::Frame);
         } else if self.insert_lean(wanted, Priority::Frame).is_none() {
-            self.full.start_at(Priority::Frame);
+            self.full_for(wanted).start_at(Priority::Frame);
         }
     }
 
@@ -549,8 +579,9 @@ impl<C: Cell> Variants<C> {
     /// asks for.
     pub(crate) fn get(&self, features: Features) -> Option<&C::Value> {
         let wanted = self.wanted(features & Features::ALL);
-        if wanted == Features::ALL {
-            return self.full.get();
+        let full = self.full_for(wanted);
+        if wanted | Features::FILTERS == Features::ALL {
+            return full.get();
         }
         let now = now();
         let exact = self.exact(wanted);
@@ -563,7 +594,7 @@ impl<C: Cell> Variants<C> {
         if crate::deferred::waits() {
             return match exact.or_else(|| self.insert_lean(wanted, Priority::Frame)) {
                 Some(lean) => lean.cell.get(),
-                None => self.full.get(),
+                None => full.get(),
             };
         }
         let cover = self.cover(wanted);
@@ -577,7 +608,7 @@ impl<C: Cell> Variants<C> {
             (Some(lean), true) => Some(&lean.cell),
             (None, false) => Some(
                 self.insert_lean(wanted, Priority::Frame)
-                    .map_or(&self.full, |l| &l.cell),
+                    .map_or(full, |l| &l.cell),
             ),
             (None, true) => {
                 if self.settled_on(wanted) {
@@ -593,11 +624,14 @@ impl<C: Cell> Variants<C> {
             return cell.poll();
         }
         // Nothing made covers it: draw without what the variant lacks.
-        if let Some(lean) = self.leans().find(|l| l.cell.poll().is_some()) {
+        if let Some(lean) = self
+            .leans()
+            .find(|l| l.features.contains(wanted & Features::FILTERS) && l.cell.poll().is_some())
+        {
             lean.used.set(now);
             return lean.cell.poll();
         }
-        asked.unwrap_or(&self.full).get()
+        asked.unwrap_or(full).get()
     }
 
     /// Whether what a frame with `features` asked for is still compiling,
@@ -608,17 +642,21 @@ impl<C: Cell> Variants<C> {
     pub(crate) fn compiling(&self, features: Features) -> bool {
         let wanted = self.wanted(features & Features::ALL);
         let pending = |c: &C| c.asked() && c.poll().is_none();
-        if wanted == Features::ALL {
-            return pending(&self.full);
+        let full = self.full_for(wanted);
+        if wanted | Features::FILTERS == Features::ALL {
+            return pending(full);
         }
         if self.exact(wanted).is_some_and(|l| l.cell.poll().is_some())
             || (!crate::deferred::waits()
-                && (self.full.poll().is_some() || self.leans().any(|l| l.cell.poll().is_some())))
+                && (full.poll().is_some()
+                    || self.leans().any(|l| {
+                        l.features.contains(wanted & Features::FILTERS) && l.cell.poll().is_some()
+                    })))
         {
             return false;
         }
         self.exact(wanted)
-            .map_or_else(|| pending(&self.full), |l| pending(&l.cell))
+            .map_or_else(|| pending(full), |l| pending(&l.cell))
     }
 
     /// Once a frame, between frames: when a mask found every slot taken,
@@ -645,11 +683,19 @@ impl<C: Cell> Variants<C> {
     /// The full variant (what [`Renderer::warm`](crate::Renderer::warm)
     /// and the cells' sample counts reach).
     pub(crate) fn full(&self) -> &C {
-        &self.full
+        self.full_for(Features::ALL)
+    }
+
+    pub(crate) fn full_for(&self, features: Features) -> &C {
+        &self.full[if self.full.len() == 1 {
+            0
+        } else {
+            features.filter_index()
+        }]
     }
 
     /// Every variant made so far.
     pub(crate) fn each(&self) -> impl Iterator<Item = &C> {
-        std::iter::once(&self.full).chain(self.leans().map(|l| &l.cell))
+        self.full.iter().chain(self.leans().map(|l| &l.cell))
     }
 }

@@ -1558,7 +1558,8 @@ pub struct Sampled<T> {
     samples: Cell<u32>,
     /// One sample, [`crate::MSAA_SAMPLES`], and one sample with
     /// [`EXTRA_TARGET`].
-    cells: [OnceCell<Deferred<T>>; 3],
+    cells: Box<[[OnceCell<Deferred<T>>; 3]]>,
+    variant: Cell<usize>,
     make: SampledMake<T>,
 }
 
@@ -1569,15 +1570,19 @@ pub struct Sampled<T> {
 pub const EXTRA_TARGET: u32 = 1 << 16;
 
 enum SampledMake<T> {
-    Here(std::rc::Rc<dyn Fn(u32) -> T>, &'static str),
+    Here(std::rc::Rc<dyn Fn(u32, usize) -> T>, &'static str),
     #[cfg(not(target_arch = "wasm32"))]
-    Anywhere(Arc<dyn Fn(u32) -> T + Send + Sync>, &'static str),
+    Anywhere(Arc<dyn Fn(u32, usize) -> T + Send + Sync>, &'static str),
 }
 
 impl<T: AnywhereOnce + 'static> Sampled<T> {
     pub fn new<F: Fn(u32) -> T + 'static>(samples: u32, make: F) -> Sampled<T> {
         let asker = std::any::type_name::<F>();
-        Sampled::with(samples, SampledMake::Here(std::rc::Rc::new(make), asker))
+        Sampled::with(
+            samples,
+            1,
+            SampledMake::Here(std::rc::Rc::new(move |s, _| make(s)), asker),
+        )
     }
 
     /// One whose entries the host's compiler makes (natively on the compile
@@ -1585,7 +1590,11 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn anywhere<F: Fn(u32) -> T + Anywhere + 'static>(samples: u32, make: F) -> Sampled<T> {
         let asker = std::any::type_name::<F>();
-        Sampled::with(samples, SampledMake::Anywhere(Arc::new(make), asker))
+        Sampled::with(
+            samples,
+            1,
+            SampledMake::Anywhere(Arc::new(move |s, _| make(s)), asker),
+        )
     }
 
     /// One whose entries the host's compiler makes.
@@ -1594,10 +1603,29 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
         Sampled::new(samples, make)
     }
 
-    fn with(samples: u32, make: SampledMake<T>) -> Sampled<T> {
+    /// Independent pipeline specializations, each retaining its own MSAA and extra-target entries.
+    pub fn variants<F: Fn(u32, usize) -> T + Anywhere + 'static>(
+        samples: u32,
+        variants: usize,
+        make: F,
+    ) -> Self {
+        let asker = std::any::type_name::<F>();
+        #[cfg(not(target_arch = "wasm32"))]
+        let make = SampledMake::Anywhere(Arc::new(make), asker);
+        #[cfg(target_arch = "wasm32")]
+        let make = SampledMake::Here(std::rc::Rc::new(make), asker);
+        Self::with(samples, variants, make)
+    }
+
+    pub fn set_variant(&self, variant: usize) {
+        self.variant.set(variant);
+    }
+
+    fn with(samples: u32, variants: usize, make: SampledMake<T>) -> Sampled<T> {
         Sampled {
             samples: Cell::new(samples),
-            cells: [OnceCell::new(), OnceCell::new(), OnceCell::new()],
+            cells: (0..variants).map(|_| Default::default()).collect(),
+            variant: Cell::new(0),
             make,
         }
     }
@@ -1615,18 +1643,19 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
     }
 
     fn cell_at(&self, samples: u32, slot: usize) -> &Deferred<T> {
-        self.cells[slot].get_or_init(|| match &self.make {
+        let variant = self.variant.get();
+        self.cells[variant][slot].get_or_init(|| match &self.make {
             SampledMake::Here(make, asker) => {
                 let (make, asker) = (make.clone(), *asker);
                 Deferred::with(Make::Here(Box::new(move || {
-                    logged(asker, || make(samples))
+                    logged(asker, || make(samples, variant))
                 })))
             }
             #[cfg(not(target_arch = "wasm32"))]
             SampledMake::Anywhere(make, asker) => {
                 let (make, asker) = (make.clone(), *asker);
                 Deferred::with(Make::Anywhere(Box::new(move || {
-                    logged(asker, || make(samples))
+                    logged(asker, || make(samples, variant))
                 })))
             }
         })

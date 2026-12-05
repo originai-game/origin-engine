@@ -258,9 +258,7 @@ fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
       if (cascade_index(p) >= grass.rows.w) { through *= canopy; }
       shadow = cloud_shadow(p) * through;
     } else {
-      // The 2x2 PCF, not the tent of solid surfaces: a canopy's own
-      // shadows are finer than a texel.
-      shadow = cascade_shadow_lookup(p, n, n_dot_l, false) * canopy;
+      shadow = light_visibility(SUN_LIGHT, p, n, ShadowReceiver(true, in.clip.xy)) * canopy;
     }
   }
   // The sun under the frame's material style (lighting.wgsl style_sun), as

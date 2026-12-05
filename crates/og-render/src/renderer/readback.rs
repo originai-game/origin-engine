@@ -230,31 +230,21 @@ impl Renderer {
             .chain(self.prepass.prepass_pipelines.values())
             .chain(self.prepass.lean_prepass_pipelines.values())
             .chain(self.oit.pipelines.values())
-            .any(|v| v.full().warm())
+            .any(|v| v.full_for(self.frame_features).warm())
     }
 
     /// The plain material's lit and shadow pipelines (front faces, opaque),
     /// which batches otherwise make when one first draws; true when this
-    /// call made one. The lit one is made with every feature (the effect
-    /// shader's too) and stands for each of its variants.
+    /// call asked for one.
     fn warm_plain_lit(&mut self) -> bool {
         let key = (Side::Front.into(), false, false, false);
         if !self.lit.pbr_pipelines.contains_key(&key) {
-            let p = pbr_pipeline(
-                &self.device,
-                (&self.lit.pbr_layout, &self.lit.pbr_skinned_layout),
-                &self.lit.pbr_shader,
-                key,
-                self.samples,
+            let variants = batches::variants(
+                self.lit.pbr_shader.declared,
+                self.frame_features,
+                self.standard_job(key),
             );
-            let declared = self.lit.pbr_shader.declared;
-            self.lit.pbr_pipelines.insert(
-                key,
-                crate::pipeline_features::Variants::new(declared, move |_| {
-                    let p = p.clone();
-                    Deferred::new(move || p.clone())
-                }),
-            );
+            self.lit.pbr_pipelines.insert(key, variants);
             return true;
         }
         let key = (Side::Front.into(), false, false);

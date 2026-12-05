@@ -46,7 +46,7 @@ fn ground_kept(p: vec3<f32>) -> vec3<f32> {
   let sun = frame.light_color.rgb * n_dot_l / PI;
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5 && n_dot_l > 0.0) {
-    shadow = cascade_shadow(p, up, n_dot_l);
+    shadow = sun_visibility(p, up, true);
   }
   let open = ground_open(p);
   let kept = (map * open + sun * shadow) / max(map + sun, vec3<f32>(1e-6));

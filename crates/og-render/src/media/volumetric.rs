@@ -788,11 +788,12 @@ fn texture_ty(dim: wgpu::TextureViewDimension, filterable: bool) -> wgpu::Bindin
 /// else the raymarch's).
 pub(crate) fn source(froxel: bool) -> String {
     format!(
-        "{}{}{}{}{}{}",
+        "{}{}{}{}{}{}{}",
         crate::FRAME_WGSL,
         crate::clusters::wgsl(),
         crate::LIGHTING_WGSL,
         crate::AREA_WGSL,
+        og_render_data::shader_source::NO_CONTACT,
         wgsl!("volumetric.wgsl"),
         if froxel {
             wgsl!("volumetric_froxel.wgsl").to_string()

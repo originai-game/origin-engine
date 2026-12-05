@@ -404,7 +404,7 @@ fn water_shade(in: WaterOut) -> WaterShade {
 
   // 2. The key light and the light around the surface.
   var sun = 1.0;
-  if (frame.light_dir.w > 0.5) { sun = cascade_shadow(p, up, max(l.y, 0.0)); }
+  if (frame.light_dir.w > 0.5) { sun = light_visibility(SUN_LIGHT, p, up, OFF_SURFACE); }
   let sun_e = frame.light_color.rgb * sun;
   let gi = gi_sample_at(p, up);
   let at_up = ShadeAt(p, up, up, v, px, false, false, false);
@@ -464,7 +464,7 @@ fn water_shade(in: WaterOut) -> WaterShade {
     water.body.clock.x,
   );
   let s = Surface(vec3<f32>(0.0), 0.0, max(rough, 0.02), vec3<f32>(WATER_F0), 0.0, 0.0, n, 0.0);
-  spec += local_lights_on(px, s, p, n, up, v, false);
+  spec += local_lights_on(px, s, p, n, up, v, false, false, 1.0);
 
   // 6. The foam: the field's (or its sources' of the moment) and the band where the water meets what stands in it,
   // wider the more the water moves; a still pond has none.

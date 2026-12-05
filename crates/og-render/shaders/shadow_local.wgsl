@@ -7,7 +7,7 @@
 // from `direction_slot.w` (-1: none). Read through shadow_filter.wgsl.
 // After shadow_filter.wgsl and the light tables.
 
-// The contact filter's bands for a local light (shadow_filter.wgsl
+// The layered filter's bands for a local light (shadow_filter.wgsl
 // shadow_layered), as fractions of the receiver's distance to the light
 // a blocker stands from the receiver: within 5 %, to 25 %, to 50 % and
 // beyond, each spread over the penumbra its middle casts (a sphere of
@@ -61,7 +61,7 @@ fn tile_project(t: ShadowTile, q: vec3<f32>) -> TileAt {
 // point): the receiver pushed off its surface by half a texel, more as
 // the light grazes it, and compared a texel towards the light (`texel`
 // the tile's metres per texel per metre from the light, ShadowTile.lens.x),
-// through the frame's filter; under the contact filter blockers in each
+// through the frame's filter; under the layered filter blockers in each
 // LOCAL_BANDS band spread over the penumbra the source casts from the
 // middle of their band. `edge`: whether a point
 // outside the tile's square is lit (a spot's cone, a rect light's view)
@@ -79,8 +79,8 @@ fn tile_shadow(t: ShadowTile, source: vec3<f32>, size: f32, p: vec3<f32>, n: vec
   if (!a.front || (edge && !a.inside)) { return 1.0; }
   let r = tile_rect(t);
   if (!wide) { return shadow_read(r, a.uv, a.depth); }
-  let kind = shadow_filter();
-  if (kind == SHADOW_CONTACT && size > 0.0) {
+  let kind = OG_SHADOW_FILTER;
+  if (kind == SHADOW_LAYERED && size > 0.0) {
     let bands = LOCAL_BANDS * dist;
     let refs = vec4<f32>(
       a.depth,
@@ -97,35 +97,35 @@ fn tile_shadow(t: ShadowTile, source: vec3<f32>, size: f32, p: vec3<f32>, n: vec
   return shadow_tent(r, a.uv, a.depth);
 }
 
-// A point or spot light's shadow at `p` (normal `n`): 1 without one.
-// `wide` as cascade_sample's (shadow_sun.wgsl).
-fn local_shadow_lookup(light: LocalLight, p: vec3<f32>, n: vec3<f32>, wide: bool) -> f32 {
+// Surface points read the pipeline's filter. Away from the visible surface
+// there is no screen mask; integrating a medium or meter needs just one tap.
+struct ShadowReceiver { wide: bool, pixel: vec2f };
+const INTEGRATED = ShadowReceiver(false, vec2f(-1.0));
+const OFF_SURFACE = ShadowReceiver(true, vec2f(-1.0));
+struct ShadowLight { light: LocalLight, sun: bool };
+const SUN_LIGHT = ShadowLight(LocalLight(), true);
+
+fn light_visibility(source: ShadowLight, p: vec3f, n: vec3f, receiver: ShadowReceiver) -> f32 {
+  let light = source.light;
+  var contact = 1.0;
+  if (receiver.pixel.x >= 0.0) { contact = contact_visibility(light.direction_slot.w, source.sun, receiver.pixel); }
+  if (source.sun) { return contact * sun_visibility(p, n, receiver.wide); }
   let first = i32(light.direction_slot.w);
   if (first < 0) { return 1.0; }
   var tile = u32(first);
-  let spot = light.color_kind.w > 0.5;
-  if (!spot) { tile += cube_face(p - light.position_range.xyz); }
-  return tile_shadow(shadow_tile(tile), light.position_range.xyz, light.source.x, p, n, wide, spot);
-}
-
-// local_shadow_lookup with the lit surfaces' filter.
-fn local_shadow(light: LocalLight, p: vec3<f32>, n: vec3<f32>) -> f32 {
-  return local_shadow_lookup(light, p, n, true);
-}
-
-// How much of a shadowed rect light reaches `p` (normal `n`): its view
-// from its centre (the back's, the next tile, when two-sided and `p` lies
-// behind it), its penumbra from the rectangle's larger half side.
-fn rect_shadow(light: LocalLight, p: vec3<f32>, n: vec3<f32>) -> f32 {
-  let first = i32(light.direction_slot.w);
-  if (!OG_AREA || first < 0) { return 1.0; }
-  let hw = light.direction_slot.xyz;
-  let hh = light.cone.xyz;
-  var tile = u32(first);
-  if (dot(p - light.position_range.xyz, cross(hw, hh)) > 0.0) {
-    // Behind its face: lit only from the back of a two-sided panel.
-    if (light.color_kind.w > -1.5) { return 1.0; }
-    tile += 1u;
+  var size = light.source.x;
+  let point = light.color_kind.w == 0.0;
+  let delta = p - light.position_range.xyz;
+  if (point) { tile += cube_face(delta); }
+  if (light.color_kind.w < -0.5) {
+    if (!OG_AREA) { return 1.0; }
+    let hw = light.direction_slot.xyz;
+    let hh = light.cone.xyz;
+    size = max(length(hw), length(hh));
+    if (dot(delta, cross(hw, hh)) > 0.0) {
+      if (light.color_kind.w > -1.5) { return 1.0; }
+      tile += 1u;
+    }
   }
-  return tile_shadow(shadow_tile(tile), light.position_range.xyz, max(length(hw), length(hh)), p, n, true, true);
+  return contact * tile_shadow(shadow_tile(tile), light.position_range.xyz, size, p, n, receiver.wide, !point);
 }

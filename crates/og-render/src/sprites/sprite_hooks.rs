@@ -108,7 +108,13 @@ impl SpriteHooks {
     }
 
     /// Builds shader `index`'s pipelines unless they are current.
-    pub fn prepare_shader(&mut self, device: &wgpu::Device, index: usize, shader: &MaterialShader) {
+    pub fn prepare_shader(
+        &mut self,
+        device: &wgpu::Device,
+        index: usize,
+        shader: &MaterialShader,
+        filter: (&'static str, f64),
+    ) {
         let key = key_of(shader);
         if let Some(p) = self.pipelines.get_mut(&index)
             && p.key == key
@@ -144,8 +150,9 @@ impl SpriteHooks {
             let (device, layout, module) =
                 (device.clone(), self.pipeline_layout.clone(), module.clone());
             crate::post::reactive::Twin::new(self.samples, move |samples| {
-                crate::hdr_pipeline(
+                crate::hdr_pipeline_with(
                     &device,
+                    &[filter],
                     crate::HdrPipeline {
                         alpha_to_coverage: false,
                         label,

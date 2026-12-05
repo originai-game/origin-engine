@@ -23,6 +23,7 @@ impl MeshletGpu {
         batches: &[Batch],
         prepass: bool,
         samples: u32,
+        filter: (&'static str, f64),
     ) {
         if self.lit_module.as_ref().is_none_or(|(p, _)| *p != planar) {
             self.lit.clear();
@@ -48,7 +49,7 @@ impl MeshletGpu {
             .collect();
         if !soft.is_empty() {
             self.vis_buffer
-                .ensure_pipelines(device, layouts, module, soft, prepass, samples);
+                .ensure_pipelines(device, layouts, module, soft, prepass, samples, filter);
         }
         let camera = || self.frame.iter().filter(|d| d.lit);
         let missing = camera().any(|d| {
@@ -78,6 +79,7 @@ impl MeshletGpu {
                     &[
                         ("EFFECTS", b.effects as u32 as f64),
                         ("DISCARD", b.dissolve as u32 as f64),
+                        filter,
                     ],
                     b.faces.front(),
                     crate::HdrPipeline {

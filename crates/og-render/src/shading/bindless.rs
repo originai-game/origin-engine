@@ -519,6 +519,7 @@ impl BindlessTable {
         batches: &[Batch],
         materials: &[crate::GpuMaterial],
         samples: u32,
+        filter: (&'static str, f64),
     ) {
         let buffers = [Some(crate::VERTEX_LAYOUT), Some(crate::INSTANCE_LAYOUT)];
         for b in batches {
@@ -543,6 +544,7 @@ impl BindlessTable {
                     ("EFFECTS", b.effects as u32 as f64),
                     ("ANALYTIC", 1.0),
                     ("DISCARD", 0.0),
+                    filter,
                 ],
                 b.faces.front(),
                 crate::HdrPipeline {

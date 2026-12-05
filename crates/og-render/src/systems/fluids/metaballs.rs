@@ -278,6 +278,7 @@ impl MetaballRenderer {
             &composite_layout,
             module,
             samples,
+            false,
             move |layout, module| crate::HdrPipeline {
                 alpha_to_coverage: false,
                 label: "metaball composite",

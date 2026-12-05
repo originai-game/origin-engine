@@ -53,6 +53,7 @@ impl Renderer {
                 sprite_pl,
                 sprite_shader.clone(),
                 samples,
+                fs == "fs",
                 move |layout, module| HdrPipeline {
                     alpha_to_coverage: false,
                     label,
@@ -85,6 +86,7 @@ impl Renderer {
             &cover_pl,
             sprite_shader.clone(),
             samples,
+            false,
             move |layout, module| HdrPipeline {
                 alpha_to_coverage: false,
                 label: "sprite cover",
@@ -119,6 +121,7 @@ impl Renderer {
             plate_pl,
             plate_shader.clone(),
             samples,
+            false,
             move |layout, module| HdrPipeline {
                 alpha_to_coverage: false,
                 label: "plate",
@@ -139,6 +142,7 @@ impl Renderer {
             plate_pl,
             plate_shader,
             samples,
+            false,
             move |layout, module| HdrPipeline {
                 alpha_to_coverage: false,
                 label: "plate over",

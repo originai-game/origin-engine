@@ -111,7 +111,7 @@ fn custom_fragment(in: CustomOut, front: bool) -> vec4<f32> {
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = max(dot(n, l), 0.0);
   var shadow = 1.0;
-  if (frame.light_dir.w > 0.5 && n_dot_l > 0.0) { shadow = cascade_shadow(in.world, n_geo, max(dot(n_geo, l), 0.0)); }
+  if (frame.light_dir.w > 0.5 && n_dot_l > 0.0) { shadow = light_visibility(SUN_LIGHT, in.world, n_geo, ShadowReceiver(true, in.clip.xy)); }
   let sun = StyleSun(source_brdf(s, n, n_geo, v, l, l, SUN_RADIUS) * frame.light_color.rgb * shadow, 1.0);
   // The caustics, the local lights and the light around the surface, as
   // every lit surface's (surface_shade.wgsl), without the frame's material

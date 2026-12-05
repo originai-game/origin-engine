@@ -187,8 +187,7 @@ fn bent_corner(k: vec2<f32>, flash: vec4<f32>, g: vec4<f32>, fx: vec3<f32>) -> B
 // How much of a drop shadow shows at p: none where the sun's cascades
 // already shadow the ground (a shadow inside a shadow is no darker).
 fn drop_shadow_visible(p: vec3<f32>) -> f32 {
-  let l = normalize(frame.light_dir.xyz);
-  return cascade_shadow(p, vec3<f32>(0.0, 1.0, 0.0), max(l.y, 0.05));
+  return sun_visibility(p, vec3<f32>(0.0, 1.0, 0.0), true);
 }
 
 @vertex

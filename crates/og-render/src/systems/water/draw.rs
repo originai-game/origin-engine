@@ -103,7 +103,7 @@ impl WaterRenderer {
             // every feature: one twin serves every frame's features).
             let lit = self.pipelines.lit(d.shape.geometry());
             let pipeline = if marked {
-                lit.full().extra().get()
+                lit.full_for(features).extra().get()
             } else {
                 lit.get(features)
             };

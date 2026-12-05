@@ -2,6 +2,13 @@ use super::*;
 use crate::particles::blend::{HALF_RES_BLEND, blend_state};
 
 impl ParticleRenderer {
+    pub(crate) fn set_shadow_filter(&mut self, features: crate::pipeline_features::Features) {
+        self.draw.clear();
+        self.half_draw = None;
+        self.filter = features;
+        self.effect_meshes.set_shadow_filter(features);
+    }
+
     /// Makes one compute pipeline not yet made; false when all are
     /// ([`crate::Renderer::warm`]).
     pub(crate) fn warm(&self) -> bool {
@@ -320,6 +327,7 @@ impl ParticleRenderer {
             compact_pipeline,
             draw_layout,
             draw: HashMap::new(),
+            filter: Default::default(),
             reachable: (0, 0, Vec::new()),
             draw_module,
             hook_modules: HashMap::new(),
@@ -677,6 +685,7 @@ impl ParticleRenderer {
     fn make_half_draw(&mut self, device: &wgpu::Device) {
         let module = self.draw_module.get().clone();
         let (device, layout) = (device.clone(), self.draw_pl.clone());
+        let filter = self.filter.filter_constant();
         let p = crate::deferred::Deferred::anywhere(move || {
             crate::traffic::create_render_pipeline(
                 &device,
@@ -695,7 +704,10 @@ impl ParticleRenderer {
                     fragment: Some(wgpu::FragmentState {
                         module: &module,
                         entry_point: Some("fs_half"),
-                        compilation_options: Default::default(),
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            constants: &[filter],
+                            ..Default::default()
+                        },
                         targets: &[Some(wgpu::ColorTargetState {
                             format: HDR_FORMAT,
                             blend: Some(HALF_RES_BLEND),
@@ -761,9 +773,11 @@ impl ParticleRenderer {
             vec![Some(PARTICLE_LAYOUT)]
         };
         let (kind, double_sided) = (kind_of, look.double_sided);
+        let filter = self.filter.filter_constant();
         let p = crate::deferred::Deferred::anywhere(move || {
-            crate::hdr_pipeline(
+            crate::hdr_pipeline_with(
                 &device,
+                &[filter],
                 crate::HdrPipeline {
                     alpha_to_coverage: false,
                     label: "particles",

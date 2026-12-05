@@ -63,11 +63,7 @@ fn screen_occlusion(frag: vec2<f32>) -> ScreenOcclusion {
 // a contact light's shadow slot carries a quarter, a half or
 // three quarters past its layer (render.rs). Sampling at `frag * fx.screen.zw`
 // matches the jittered prepass depth that `cs_contact` traced and avoids a
-// per-light matrix multiply. A light without a shadow map (its slot -1) has
-// nothing else between it and the surface: the screen's ambient occlusion,
-// the share of the directions round the point its neighbours hide, stands
-// in for its visibility, so what stands under an unshadowed lamp meets the
-// ground it stands on instead of floating over it. 1 for every other
+// per-light matrix multiply. 1 for every other
 // light, in a reflection probe's face (no clusters: the mask is the
 // camera's), where the AO texture is the white placeholder (views,
 // reflections), and for a blended surface in the order-independent passes
@@ -77,20 +73,10 @@ fn screen_occlusion(frag: vec2<f32>) -> ScreenOcclusion {
 // one's r): what its cascades cannot resolve within their bias of a caster, where a ceiling meets a wall or a stone
 // sits on the ground. 1 where the camera's mask is not drawn (fx.motion.y 0: views, reflections, no contact pass) and
 // for a blended surface in the order-independent passes, as `contact_shadow`.
-fn sun_contact(frag: vec2<f32>) -> f32 {
-  if (fx.motion.y < 0.5 || oit_pass) { return 1.0; }
-  return textureSampleLevel(ssao_tex, fx_sampler, frag * fx.screen.zw, 1, 0.0).r;
-}
-
-fn contact_shadow(light: LocalLight, frag: vec2<f32>) -> f32 {
-  let w = light.direction_slot.w;
-  if (frame.cluster.x <= 0.0 || oit_pass) { return 1.0; }
-  if (w < 0.0) {
-    if (fx.ao.x < 0.5) { return 1.0; }
-    return textureSampleLevel(ssao_tex, fx_sampler, frag * fx.screen.zw, 0, 0.0).r;
-  }
-  let c = i32(round(fract(w) * 4.0)) - 1;
-  if (c < 0) { return 1.0; }
+fn contact_visibility(w: f32, sun: bool, frag: vec2f) -> f32 {
+  if (oit_pass) { return 1.0; }
+  let c = select(i32(round(fract(w) * 4.0)), 0, sun);
+  if (select(w < 0.0 || c == 0 || frame.cluster.x <= 0.0, fx.motion.y < 0.5, sun)) { return 1.0; }
   let m = textureSampleLevel(ssao_tex, fx_sampler, frag * fx.screen.zw, 1, 0.0);
-  return select(select(m.a, m.b, c == 1), m.g, c == 0);
+  return m[c];
 }

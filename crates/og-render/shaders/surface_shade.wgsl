@@ -284,14 +284,14 @@ fn surface_sum(s: Surface, direct: vec3<f32>, a: Ambient, emissive: vec3<f32>, i
 // The direct light on `s` at `at`: `sun` (its sun term), the caustics at
 // `sunlit` (its n.l times its shadow, their share of the sun) and the
 // local lights.
-fn surface_direct(s: Surface, at: ShadeAt, sun: vec3<f32>, sunlit: f32) -> vec3<f32> {
+fn surface_direct(s: Surface, at: ShadeAt, sun: vec3<f32>, sunlit: f32, ao: f32) -> vec3<f32> {
   let restore = sun_cloud_restore(at.p);
   var direct = sun * restore;
   // Caustics where the surface lies under the frame's water (0 without).
   direct += s.albedo * frame.light_color.rgb * restore * sunlit * caustics(at.p);
   // Point, spot and rect lights: this fragment's cluster's, or every light
   // in a reflection probe's face.
-  direct += local_lights_on(at.frag, s, at.p, at.n, at.geo, at.v, at.styled);
+  direct += local_lights_on(at.frag, s, at.p, at.n, at.geo, at.v, at.styled, at.screen && at.opaque, ao);
   return direct;
 }
 
@@ -300,7 +300,7 @@ fn surface_direct(s: Surface, at: ShadeAt, sun: vec3<f32>, sunlit: f32) -> vec3<
 // `emissive`, `intensity` and `keep` as surface_sum's; the style's shadow
 // darkness takes its share of the light around the surface as of the sun's.
 fn surface_shade(s: Surface, at: ShadeAt, sun: StyleSun, sunlit: f32, emissive: vec3<f32>, intensity: f32, keep: f32) -> Shaded {
-  let direct = surface_direct(s, at, sun.direct, sunlit);
+  let direct = surface_direct(s, at, sun.direct, sunlit, 1.0);
   return surface_sum(s, direct, surface_ambient(s, at, at.n, 0.0), emissive, intensity, keep * sun.keep);
 }
 
@@ -310,7 +310,7 @@ fn surface_shade(s: Surface, at: ShadeAt, sun: StyleSun, sunlit: f32, emissive: 
 // surfaces those were made for).
 fn surface_matte(s: Surface, at: ShadeAt, sun: vec3<f32>, sunlit: f32) -> vec3<f32> {
   let irradiance = surface_irradiance(at, at.n, gi_sample_at(at.p, at.n));
-  return surface_direct(s, at, sun, sunlit) + irradiance * s.albedo;
+  return surface_direct(s, at, sun, sunlit, 1.0) + irradiance * s.albedo;
 }
 
 fn shaded_color(o: Shaded) -> vec3<f32> {

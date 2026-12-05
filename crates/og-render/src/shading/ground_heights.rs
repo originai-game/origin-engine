@@ -91,7 +91,7 @@ impl GroundCatcher {
         });
         let module = deferred::module(device, "sky ground", crate::sky_ground_source());
         let open_source = open_source();
-        let pipeline = crate::deferred_hdr(device, &pl, module, samples, |layout, module| {
+        let pipeline = crate::deferred_hdr(device, &pl, module, samples, true, |layout, module| {
             crate::HdrPipeline {
                 alpha_to_coverage: false,
                 label: "sky ground",

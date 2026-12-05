@@ -165,6 +165,11 @@ impl Renderer {
                 self.info.without.features(),
             ));
         }
+        self.sprite
+            .sprite_arrays
+            .as_ref()
+            .unwrap()
+            .set_filter(self.frame_features.filter_index());
         let i = array.index();
         let filter = scene.texture_array_filter(array);
         if self.cache.sprite_array_groups[i]

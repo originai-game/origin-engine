@@ -136,7 +136,13 @@ impl Renderer {
                 &self.cache.textures,
                 &self.material_sampler,
             );
-            bt.ensure_pipelines(&self.device, batches, &self.cache.materials, self.samples);
+            bt.ensure_pipelines(
+                &self.device,
+                batches,
+                &self.cache.materials,
+                self.samples,
+                self.frame_features.filter_constant(),
+            );
         }
         // The instances fading in whose first frame is still to come.
         self.ensure_ahead(ahead, prepass || view_depth || face_depth);
@@ -189,6 +195,7 @@ impl Renderer {
                     module,
                     (b.faces, b.blend, b.effects),
                     self.samples,
+                    self.frame_features.filter_constant(),
                 );
             }
         }

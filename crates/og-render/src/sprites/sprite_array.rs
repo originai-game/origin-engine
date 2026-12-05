@@ -87,9 +87,10 @@ impl SpriteArrayPipelines {
         // Into the scene's HDR target: at the renderer's samples per pixel.
         let pipeline = |label: &'static str, fs: &'static str, blend: wgpu::BlendState| {
             let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
-            Sampled::new(samples, move |samples| {
-                crate::hdr_pipeline(
+            Sampled::variants(samples, 3, move |samples, index| {
+                crate::hdr_pipeline_with(
                     &device,
+                    &[("OG_SHADOW_FILTER", index as f64)],
                     crate::HdrPipeline {
                         alpha_to_coverage: false,
                         label,
@@ -174,6 +175,12 @@ impl SpriteArrayPipelines {
     pub fn set_samples(&self, samples: u32) {
         for p in [&self.alpha, &self.additive, &self.untonemapped] {
             p.set_samples(samples);
+        }
+    }
+
+    pub fn set_filter(&self, index: usize) {
+        for p in [&self.alpha, &self.additive, &self.untonemapped] {
+            p.set_variant(index);
         }
     }
 

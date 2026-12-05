@@ -301,7 +301,7 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = max(dot(n, l), 0.0);
   var shadow = 1.0;
-  if (frame.light_dir.w > 0.5) { shadow = cascade_shadow(p, n, n_dot_l); }
+  if (frame.light_dir.w > 0.5) { shadow = light_visibility(SUN_LIGHT, p, n, OFF_SURFACE); }
   let sun = StyleSun(brdf(s, n, v, l) * frame.light_color.rgb * shadow, 1.0);
   // The caustics, the local lights and the light around the body, as every
   // lit surface's (surface_shade.wgsl). It reads none of the screen's

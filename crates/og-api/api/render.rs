@@ -152,7 +152,7 @@ pub enum ShadowFilter {
     /// A 3x3 tent (four comparisons): the same soft edge at any distance from the caster. The medium preset and the default.
     soft,
     /// Contact hardening: sharp where a caster touches its receiver, spreading with the distance between them by the light's size (DirectionalLight.angularRadius, PointLight.radius, a RectAreaLight's extent). The high preset; drawn as soft on the compatibility, mini-game and WebGL2 tiers.
-    contact,
+    layered,
 }
 
 /// A ShadowFilter field: the variant's index.
@@ -717,7 +717,7 @@ pub struct DirectionalLight {
     #[og::min(1)]
     #[og::unit(m)]
     pub shadowDistance: f32,
-    /// The light's angular radius: its shadows' penumbra widens by its tangent per metre between caster and receiver (sharp where they touch) under RenderSettings.shadowFilter contact. 0.27 is the real sun's; 0 a point. A wider source, not higher graphics quality.
+    /// The light's angular radius: its shadows' penumbra widens by its tangent per metre between caster and receiver (sharp where they touch) under RenderSettings.shadowFilter layered. 0.27 is the real sun's; 0 a point. A wider source, not higher graphics quality.
     #[og::default(0.27)]
     #[og::min(0)]
     #[og::max(10)]
@@ -989,7 +989,7 @@ pub struct RenderSettings {
     )]
     /// The graphics preset og.render.applyQuality last wrote into the quality fields below (shadowFilter to upscaler), or none. A record for the settings screen and the probe: the renderer reads the fields, never this, so a field the game sets after the preset is drawn as set.
     pub quality: QualityPreset,
-    /// How lit surfaces filter shadows: hard (low), soft (medium, the default) or contact (high).
+    /// How lit surfaces filter shadows: hard (low), soft (medium, the default) or layered (high).
     #[og::default(soft)]
     pub shadowFilter: ShadowFilter,
     /// Allow RenderSettings.bloom to draw. Low disables the HDR bloom chain; medium and high allow it. The scene's bloom switch and settings are kept, and authored 2D glow is independent.

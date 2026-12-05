@@ -40,9 +40,9 @@ fn medium_light(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, g: f32, thin: f32, 
   if (frame.light_dir.w > 0.5) {
     if (chord > 0.0 && !cheap) {
       let d = v * (0.25 * chord);
-      shadow = 0.5 * (cascade_shadow_lookup(p + d, l, 1.0, false) + cascade_shadow_lookup(p - d, l, 1.0, false));
+      shadow = 0.5 * (light_visibility(SUN_LIGHT, p + d, l, INTEGRATED) + light_visibility(SUN_LIGHT, p - d, l, INTEGRATED));
     } else {
-      shadow = cascade_shadow_lookup(p, l, 1.0, false);
+      shadow = light_visibility(SUN_LIGHT, p, l, INTEGRATED);
     }
   }
   let sun_phase = dense * lit_face(v, l) * (1.0 + 0.7 * clamp(toward, -1.0, 1.0)) + t * hg_phase(dot(-v, l), g);
@@ -66,7 +66,7 @@ fn medium_light(p: vec3<f32>, v: vec3<f32>, frag: vec2<f32>, g: f32, thin: f32, 
       let to = one.position_range.xyz - p;
       let d2 = dot(to, to) + one.source.x * one.source.x;
       let spread = d2 / (d2 + radius * radius);
-      light += r.radiance * spread * local_shadow(one, p, r.l) * phase;
+      light += r.radiance * spread * light_visibility(ShadowLight(one, false), p, r.l, INTEGRATED) * phase;
     }
   }
   return light;
@@ -93,7 +93,7 @@ fn surface_light(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> v
   let l = normalize(frame.light_dir.xyz);
   let n_dot_l = max(dot(n, l), 0.0);
   var shadow = 1.0;
-  if (frame.light_dir.w > 0.5) { shadow = cascade_shadow_lookup(p, n, n_dot_l, false); }
+  if (frame.light_dir.w > 0.5) { shadow = light_visibility(SUN_LIGHT, p, n, OFF_SURFACE); }
   let at = ShadeAt(p, n, n, v, frag, false, false, false);
   return surface_matte(s, at, brdf(s, n, v, l) * frame.light_color.rgb * shadow, n_dot_l * shadow);
 }
@@ -112,7 +112,7 @@ fn surface_look(frag: vec2<f32>, p: vec3<f32>, n: vec3<f32>, c: vec4<f32>, look:
     let l = normalize(frame.light_dir.xyz);
     let n_dot_l = max(dot(n, l), 0.0);
     var shadow = 1.0;
-    if (frame.light_dir.w > 0.5) { shadow = cascade_shadow_lookup(p, n, n_dot_l, false); }
+    if (frame.light_dir.w > 0.5) { shadow = light_visibility(SUN_LIGHT, p, n, OFF_SURFACE); }
     let at = ShadeAt(p, n, n, v, frag, false, false, false);
     let lit = surface_shade(s, at, StyleSun(brdf(s, n, v, l) * frame.light_color.rgb * shadow, 1.0), n_dot_l * shadow, vec3<f32>(0.0), 1.0, 1.0);
     var spec_s = s;

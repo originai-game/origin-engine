@@ -271,6 +271,7 @@ impl GrassRenderer {
             wind_field: p.wind_field,
             trample: p.trample,
             samples: p.samples,
+            filter: crate::pipeline_features::Features::NONE,
             off: p.off,
             vertex_storage: p.vertex_storage,
             pipelines: None,
@@ -305,6 +306,14 @@ impl GrassRenderer {
         }
     }
 
+    pub(crate) fn set_filter(&mut self, features: crate::pipeline_features::Features) {
+        let filter = features & crate::pipeline_features::Features::FILTERS;
+        if self.filter != filter {
+            self.filter = filter;
+            self.pipelines = None;
+        }
+    }
+
     /// The lit, prepass and shadow pipelines, asked for when a field is in
     /// the scene (gpu/deferred.rs).
     pub(super) fn make_pipelines(
@@ -313,6 +322,7 @@ impl GrassRenderer {
     ) -> crate::deferred::Deferred<[wgpu::RenderPipeline; 3]> {
         let device = device.clone();
         let (off, samples, vertex_storage) = (self.off, self.samples, self.vertex_storage);
+        let filter = self.filter.filter_constant();
         let (lit_layout, prepass_layout, shadow_layout) = (
             self.lit_layout.clone(),
             self.prepass_layout.clone(),
@@ -331,8 +341,9 @@ impl GrassRenderer {
             };
             let lit_module = module("grass", off.leave_out(lit_source(vertex_storage)));
             let shadow_module = module("grass shadow", shadow_source(vertex_storage));
-            let lit = crate::hdr_pipeline(
+            let lit = crate::hdr_pipeline_with(
                 device,
+                &[filter],
                 crate::HdrPipeline {
                     alpha_to_coverage: samples > 1,
                     label: "grass",

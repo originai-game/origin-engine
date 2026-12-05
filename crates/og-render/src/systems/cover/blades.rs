@@ -421,6 +421,7 @@ pub(crate) struct GrassRenderer {
     prepass_layout: wgpu::PipelineLayout,
     shadow_layout: wgpu::PipelineLayout,
     samples: u32,
+    filter: crate::pipeline_features::Features,
     /// The lit features its lit module is made without (pipeline_features.rs).
     off: crate::pipeline_features::Features,
     /// The pool in a linear storage buffer on `Tier::Full`

@@ -448,6 +448,7 @@ pub(crate) struct ParticleRenderer {
     compact_layout: wgpu::BindGroupLayout,
     compact_pipeline: Deferred<[wgpu::ComputePipeline; 3]>,
     pub draw_layout: wgpu::BindGroupLayout,
+    filter: crate::pipeline_features::Features,
     pub(crate) draw:
         HashMap<(FxBlend, u32, DrawKind, Look), crate::deferred::Deferred<wgpu::RenderPipeline>>,
     reachable: (usize, usize, Vec<(FxBlend, DrawKind, Look)>),

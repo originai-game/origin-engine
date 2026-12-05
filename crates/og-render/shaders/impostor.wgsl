@@ -427,7 +427,7 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   var outside = 1.0;
   // The narrow lookup its mesh takes (scatter.wgsl): foliage is thinner
   // than a texel.
-  if (frame.light_dir.w > 0.5) { outside = cascade_shadow_lookup(surface.world + l * (max(leave, 0.0) + 0.5 * in.root_extent.w), n, max(n_dot_l, 0.05), false); }
+  if (frame.light_dir.w > 0.5) { outside = light_visibility(SUN_LIGHT, surface.world + l * (max(leave, 0.0) + 0.5 * in.root_extent.w), n, OFF_SURFACE); }
   if (n_dot_l > 0.0 || surface.agree < 1.0 || s.translucency > 0.0) { shadow = outside * own * mat.w; }
   // The crown optical depth (x sky, y sun) matches the mesh it hands off from.
   let crown = imp_crown(in, surface.world, n, l);
@@ -453,7 +453,7 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   // The light around it under its own crown, as its mesh's leaves take
   // it (scatter.wgsl crown_ambient): a card lit by the open sky stood a
   // pale band beside the meshes it hands off from.
-  let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow);
+  let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow, 1.0);
   let around = crown_ambient(surface_ambient(s, at, n, crown.x), s, clamp(dot(n, v), 1e-4, 1.0), crown.x);
   let lit = surface_sum(s, direct, around, emissive + decaled.emissive, material.flags.z, sun.keep);
   if (dbg > 0u) {

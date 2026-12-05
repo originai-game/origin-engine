@@ -275,7 +275,7 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
         shadow_filter: match s.shadow_filter {
             crate::host::wire::ShadowFilter::Hard => og_render::ShadowFilter::Hard,
             crate::host::wire::ShadowFilter::Soft => og_render::ShadowFilter::Soft,
-            crate::host::wire::ShadowFilter::Contact => og_render::ShadowFilter::Contact,
+            crate::host::wire::ShadowFilter::Layered => og_render::ShadowFilter::Layered,
         },
         bloom: s.bloom_enabled,
         shadowed_lights: s.shadowed_lights as f32 as u32,

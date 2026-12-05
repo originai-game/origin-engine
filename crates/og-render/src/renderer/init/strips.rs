@@ -47,6 +47,7 @@ impl Renderer {
                 ribbon_pl,
                 ribbon_shader.clone(),
                 samples,
+                true,
                 move |layout, module| HdrPipeline {
                     alpha_to_coverage: false,
                     label: "ribbon",
@@ -89,6 +90,7 @@ impl Renderer {
                     &strip_pl,
                     ribbon_shader.clone(),
                     samples,
+                    true,
                     move |layout, module| HdrPipeline {
                         alpha_to_coverage: false,
                         label: "strip",

@@ -144,7 +144,7 @@ fn array_fragment(in: SpriteOut) -> vec4<f32> {
   if (in.shadow > 0.5) {
     // A drop shadow inside the cascades' shadow (sprite.wgsl).
     let l = normalize(frame.light_dir.xyz);
-    c.a *= cascade_shadow(in.world, vec3<f32>(0.0, 1.0, 0.0), max(l.y, 0.05));
+    c.a *= sun_visibility(in.world, vec3<f32>(0.0, 1.0, 0.0), true);
   }
   if (c.a <= 0.0) { discard; }
   if (in.fx.y > 0.5) {

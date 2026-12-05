@@ -112,7 +112,7 @@ fn sun_scene() -> RenderScene {
     light.max_shadow_distance = 60.0;
     // A wide sun (1.7°), its penumbra spreading behind each caster.
     light.angular_radius = 1.72;
-    scene.frame.quality.shadow_filter = ShadowFilter::Contact;
+    scene.frame.quality.shadow_filter = ShadowFilter::Layered;
     scene.frame.camera = Camera {
         position: EYE,
         target: LOOK_AT,

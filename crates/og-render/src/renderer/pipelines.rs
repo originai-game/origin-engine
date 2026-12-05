@@ -158,20 +158,27 @@ pub(crate) fn deferred_hdr(
     layout: &wgpu::PipelineLayout,
     module: impl AsModule + crate::deferred::Anywhere + 'static,
     samples: u32,
+    filtered: bool,
     state: impl for<'a> Fn(&'a wgpu::PipelineLayout, &'a wgpu::ShaderModule) -> HdrPipeline<'a>
     + crate::deferred::Anywhere
     + 'static,
 ) -> Sampled<wgpu::RenderPipeline> {
     let (device, layout) = (device.clone(), layout.clone());
-    Sampled::anywhere(samples, move |samples| {
-        hdr_pipeline(
-            &device,
-            HdrPipeline {
-                samples,
-                ..state(&layout, module.module())
-            },
-        )
-    })
+    Sampled::variants(
+        samples,
+        if filtered { 3 } else { 1 },
+        move |samples, index| {
+            let filter = [("OG_SHADOW_FILTER", index as f64)];
+            hdr_pipeline_with(
+                &device,
+                if filtered { &filter } else { &[] },
+                HdrPipeline {
+                    samples,
+                    ..state(&layout, module.module())
+                },
+            )
+        },
+    )
 }
 
 /// The sprite pass's vertex buffers.
@@ -333,18 +340,7 @@ impl Faces {
     }
 }
 
-/// The lit pipeline for one (side, blending, skinned) combination.
-pub(crate) fn pbr_pipeline(
-    device: &wgpu::Device,
-    layouts: (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
-    module: &wgpu::ShaderModule,
-    key: PbrKey,
-    samples: u32,
-) -> wgpu::RenderPipeline {
-    lit_pipeline(device, layouts, module, key, samples, false, &[])
-}
-
-/// [`pbr_pipeline`] for the standard or the physical lit shader (whose
+/// The pipeline for the standard or the physical lit shader (whose
 /// vertex stages also hand on the model's scale).
 pub(crate) fn lit_pipeline(
     device: &wgpu::Device,

@@ -36,11 +36,46 @@ impl Renderer {
         self.surface_wait_ms.set(0.0);
         // A capture draws with the full variants (pipeline_features.rs):
         // what a display frame draws with depends on what has compiled.
-        self.frame_features = if self.capturing {
+        let features = if self.capturing {
             crate::pipeline_features::Features::ALL
         } else {
             super::setup::scene_features(scene)
-        };
+        }
+        .with_filter(self.shadow_filter(scene));
+        let filters = crate::pipeline_features::Features::FILTERS;
+        if features & filters != self.frame_features & filters {
+            for p in [
+                &self.sky.ground.pipeline,
+                &self.sprite.sprite_pipeline,
+                &self.sprite.sprite_additive_pipeline,
+            ]
+            .into_iter()
+            .chain(&self.strips.ribbon_pipelines)
+            .chain(self.strips.gpu_trails.iter().flat_map(|g| &g.pipelines))
+            {
+                p.set_variant(features.filter_index());
+            }
+            self.sprite.sprite_hooks = None;
+            self.sprite.sprite_normals = None;
+            self.strips.hook_pipelines.clear();
+            self.particles.gpu.set_shadow_filter(features);
+            self.lights.lightmaps.forget_pipelines();
+            self.cache.hook_pipelines.clear();
+            self.cache.physical_hook_pipelines.clear();
+            if let Some(array) = &mut self.lit.array_maps {
+                array.lit.clear();
+            }
+            if let Some(physical) = &mut self.lit.physical {
+                physical.pipelines.clear();
+            }
+            if let Some(bindless) = &mut self.lit.bindless {
+                bindless.clear_pipelines();
+            }
+            if let Some(meshlets) = &mut self.visibility.meshlet {
+                meshlets.clear_lit_pipelines();
+            }
+        }
+        self.frame_features = features;
         if let Some(t) = self.world.terrain.get_mut() {
             t.features = self.frame_features;
         }
@@ -541,6 +576,7 @@ impl Renderer {
                 samples,
                 scene.frame.debug != DebugView::None,
                 scene.shaders(),
+                self.frame_features.filter_constant(),
             );
         }
         plans.metaballs = MetaballsPass::bind(self, &mut frames.metaballs, arenas.fluids);

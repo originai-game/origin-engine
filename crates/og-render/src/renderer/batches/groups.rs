@@ -28,6 +28,7 @@ impl Renderer {
             &self.device,
             shader.index(),
             &scene.shaders()[shader.index()],
+            self.frame_features.filter_constant(),
         );
         hooks.prepare_material(&self.device, &self.queue, m.index(), params);
     }
@@ -56,6 +57,7 @@ impl Renderer {
                 &self.device,
                 [&self.frame_layout, &self.sprite.sprite_fx_layout],
                 self.samples,
+                self.frame_features.filter_constant(),
             )
         });
         if normals.groups.len() <= i {

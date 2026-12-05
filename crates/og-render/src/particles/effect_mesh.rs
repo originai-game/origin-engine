@@ -150,6 +150,7 @@ pub(crate) struct EffectMeshRenderer {
     pub(crate) module: crate::deferred::Module,
     hook_modules: HashMap<usize, wgpu::ShaderModule>,
     pipelines: HashMap<(FxBlend, u32, bool, Option<usize>), Deferred<wgpu::RenderPipeline>>,
+    filter: crate::pipeline_features::Features,
     /// Their marks in the reactive target (post/reactive.rs), by sides and
     /// hook (the blend is each instance's).
     reactive: crate::post::reactive::Pipelines<(bool, Option<usize>)>,
@@ -177,6 +178,7 @@ impl EffectMeshRenderer {
             module,
             hook_modules: HashMap::new(),
             pipelines: HashMap::new(),
+            filter: Default::default(),
             reactive: Default::default(),
             reachable: Vec::new(),
             instances: instance_buffer(device, INSTANCE_STRIDE * 64),
@@ -366,6 +368,11 @@ impl EffectMeshRenderer {
         Ok(EffectMeshFrame { batches })
     }
 
+    pub(crate) fn set_shadow_filter(&mut self, features: crate::pipeline_features::Features) {
+        self.pipelines.clear();
+        self.filter = features;
+    }
+
     pub(crate) fn ensure_pipelines(
         &mut self,
         device: &wgpu::Device,
@@ -436,9 +443,11 @@ impl EffectMeshRenderer {
         let module = self.shader_module(device, hook, shaders);
         let blend = blend_state(blend_of);
         let (device, layout) = (device.clone(), layout.clone());
+        let filter = self.filter.filter_constant();
         let p = Deferred::anywhere(move || {
-            crate::hdr_pipeline(
+            crate::hdr_pipeline_with(
                 &device,
+                &[filter],
                 crate::HdrPipeline {
                     alpha_to_coverage: false,
                     label: "effect meshes",

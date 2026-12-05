@@ -30,7 +30,7 @@ pub enum ShadowFilter {
     /// spread over the penumbra its distance and the light's size give
     /// (sharp at contact, wide far behind). The compatibility tier draws
     /// [`Self::Soft`].
-    Contact,
+    Layered,
 }
 
 /// The run-time quality of a frame (`RenderScene::quality`; the API's
@@ -381,7 +381,7 @@ impl RenderQuality {
                 ..RenderQuality::default()
             },
             QualityPreset::High => RenderQuality {
-                shadow_filter: ShadowFilter::Contact,
+                shadow_filter: ShadowFilter::Layered,
                 ssgi: true,
                 gi_cascades: 4,
                 gi_rays: 96,

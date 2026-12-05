@@ -14,11 +14,12 @@ pub(crate) fn source(hardware: bool, msaa: bool) -> String {
         "@group(1) @binding(0) var meter_depth: texture_2d<f32>; fn meter_z(p: vec2<i32>) -> f32 { return textureLoad(meter_depth, p, 0).r; }"
     };
     format!(
-        "{}{}{}{}{depth} const HARDWARE_DEPTH: bool = {hardware};\n{}",
+        "{}{}{}{}{}{depth} const HARDWARE_DEPTH: bool = {hardware};\n{}",
         crate::FRAME_WGSL,
         og_render_data::clusters::wgsl(),
         og_render_data::shader_source::LIGHTING_WGSL,
         og_render_data::shader_source::AREA_WGSL,
+        og_render_data::shader_source::NO_CONTACT,
         wgsl!("exposure_incident.wgsl")
     )
 }

@@ -222,12 +222,14 @@ impl Renderer {
         }
         if !scene.world.grass.is_empty() && !scene.world.terrains.is_empty() {
             let (g, made) = self.world.grass.make();
+            g.set_filter(features);
             if made {
                 g.set_samples(samples);
             }
         }
         if !scene.world.water.is_empty() {
             let (w, made) = self.world.water.make();
+            w.set_filter(features.filter_index());
             if made {
                 w.set_samples(samples);
             }
@@ -239,6 +241,7 @@ impl Renderer {
             .any(|f| !f.particles.is_empty() || f.visual.is_some())
         {
             let (f, made) = self.world.fluid3d.make();
+            f.set_filter(features.filter_index());
             if made {
                 f.set_samples(samples);
             }

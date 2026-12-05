@@ -456,6 +456,7 @@ impl VisBuffer {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn ensure_pipelines(
         &mut self,
         device: &wgpu::Device,
@@ -464,6 +465,7 @@ impl VisBuffer {
         effects: impl IntoIterator<Item = bool>,
         prepass: bool,
         samples: u32,
+        filter: (&'static str, f64),
     ) {
         if self.refused.is_some() {
             return;
@@ -496,6 +498,7 @@ impl VisBuffer {
                         ("EFFECTS", e as u32 as f64),
                         ("ANALYTIC", 1.0),
                         ("DISCARD", 0.0),
+                        filter,
                     ],
                     crate::HdrPipeline {
                         alpha_to_coverage: false,

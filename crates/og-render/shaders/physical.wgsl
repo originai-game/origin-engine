@@ -345,7 +345,7 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
   if (light.color_kind.w < -0.5) {
     // A rect light (area.wgsl) on the base lobes.
     let a = area_shade(light, s, p, n, geo, v);
-    let shadow = select(1.0, rect_shadow(light, p, leaf_shadow_normal(s, geo, light.position_range.xyz - p)), receives);
+    let shadow = select(1.0, light_visibility(ShadowLight(light, false), p, leaf_shadow_normal(s, geo, light.position_range.xyz - p), ShadowReceiver(true, frag)), receives);
     o.diffuse = a.diffuse * shadow;
     o.specular = a.specular * shadow;
     return o;
@@ -354,9 +354,9 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
   if (!r.lit) { return o; }
   var radiance = r.radiance;
   if (receives) {
-    radiance *= local_shadow(light, p + r.l * subsurface_reach(k), leaf_shadow_normal(s, geo, r.l));
     // The screen's contact shadow is the surface's own past the terminator.
-    if (max(k.subsurface, k.hair) <= 0.0 || dot(n, r.l) > 0.0) { radiance *= contact_shadow(light, frag); }
+    let pixel = select(vec2f(-1), frag, max(k.subsurface, k.hair) <= 0.0 || dot(n, r.l) > 0.0);
+    radiance *= light_visibility(ShadowLight(light, false), p + r.l * subsurface_reach(k), leaf_shadow_normal(s, geo, r.l), ShadowReceiver(true, pixel));
   }
   let b = physical_source_brdf(s, k, n, geo, v, r.l, light.position_range.xyz - p, light.source.x);
   o.diffuse = b.diffuse * radiance;
@@ -364,7 +364,7 @@ fn physical_local(light: LocalLight, s: Surface, k: Lobes, p: vec3<f32>, n: vec3
   if (any(b.through > vec3<f32>(0.0))) {
     // The light that comes through from behind: shadowed where it enters.
     var open = 1.0;
-    if (receives) { open = local_shadow(light, p + r.l * b.enters, r.l); }
+    if (receives) { open = light_visibility(ShadowLight(light, false), p + r.l * b.enters, r.l, OFF_SURFACE); }
     o.diffuse += b.through * r.radiance * open;
   }
   return o;
@@ -895,8 +895,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   let shadowed = frame.light_dir.w > 0.5 && receives;
   var shadow = 1.0;
   if (shadowed && (n_dot_l > 0.0 || s.translucency > 0.0 || k.subsurface > 0.0 || k.hair > 0.0)) {
-    shadow = cascade_shadow(in.world_pos + l * subsurface_reach(k), leaf_shadow_normal(s, geo_n, l), abs(dot(geo_n, l)));
-    if (n_dot_l > 0.0) { shadow *= sun_contact(in.clip.xy); }
+    shadow = light_visibility(SUN_LIGHT, in.world_pos + l * subsurface_reach(k), leaf_shadow_normal(s, geo_n, l), ShadowReceiver(true, select(vec2f(-1), in.clip.xy, n_dot_l > 0.0)));
   }
   let sun = physical_brdf(s, k, n, geo_n, v, l);
   let band_aa = style_edge(n_dot_l * shadow);
@@ -918,7 +917,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   if (any(sun.through > vec3<f32>(0.0))) {
     // The sun through it from behind: shadowed where it enters.
     var open = 1.0;
-    if (shadowed) { open = cascade_shadow(in.world_pos + l * sun.enters, l, 1.0); }
+    if (shadowed) { open = light_visibility(SUN_LIGHT, in.world_pos + l * sun.enters, l, OFF_SURFACE); }
     diffuse += sun.through * sun_color * open;
   }
   diffuse += s.albedo * sun_color * n_dot_l * shadow * caustics(in.world_pos) * keep;

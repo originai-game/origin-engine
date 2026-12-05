@@ -178,6 +178,10 @@ impl WaterRenderer {
         self.pipelines.set_samples(samples);
     }
 
+    pub(crate) fn set_filter(&self, index: usize) {
+        self.pipelines.curtain.set_variant(index);
+    }
+
     /// Whether this frame's caustics are drawn from the grid of the
     /// caustics' pass (`FrameUniform::caustics`): with compute, a lit
     /// module that reads it, a body with caustics and the quality's grid.

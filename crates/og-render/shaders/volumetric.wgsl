@@ -126,7 +126,7 @@ fn water_in(p: vec3<f32>, dir: vec3<f32>, width: f32) -> vec3<f32> {
   let depth = frame.fog_height.x - p.y;
   if (depth <= 0.0 || l.y <= 0.0) { return vec3<f32>(0.0); }
   var shadow = 1.0;
-  if (frame.light_dir.w > 0.5) { shadow = cascade_shadow_lookup(p, l, 1.0, false); }
+  if (frame.light_dir.w > 0.5) { shadow = light_visibility(SUN_LIGHT, p, l, INTEGRATED); }
   let up_light = -refract(-l, vec3<f32>(0.0, 1.0, 0.0), 1.0 / 1.33);
   let phase = 4.0 * PI * hg_phase(dot(dir, up_light), 0.35);
   let fall = exp(-frame.fog_height.y * frame.fog_sun.rgb * depth);
@@ -207,12 +207,11 @@ fn local_light(light: LocalLight, p: vec3<f32>) -> vec3<f32> {
     var facing = dot(l, normalize(side));
     if (kind < -1.5) { facing = abs(facing); }
     atten *= area * max(facing, 0.0);
-    if (atten > 0.0) { atten *= rect_shadow(light, p, l); }
   } else {
     if (kind > 0.5) { atten *= spot_cone(light, l); }
-    if (atten > 0.0) { atten *= local_shadow_lookup(light, p, l, false); }
   }
   if (atten <= 0.0) { return vec3<f32>(0.0); }
+  atten *= light_visibility(ShadowLight(light, false), p, l, INTEGRATED);
   return light.color_kind.rgb * atten * light_cookie(light, -l);
 }
 

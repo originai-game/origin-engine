@@ -14,7 +14,7 @@ export default file.look({
     autoExposureMin: -2,
     autoExposureMax: 9,
     toneMapping: "agx",
-    shadowFilter: "contact",
+    shadowFilter: "layered",
     shadowCascades: 3,
     volumetricFog: true,
     contactShadows: true,

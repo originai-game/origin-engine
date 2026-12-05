@@ -200,6 +200,7 @@ impl Renderer {
                     batches,
                     prepass,
                     self.samples,
+                    self.frame_features.filter_constant(),
                 );
                 m.ensure_shadow_pipelines(
                     &self.device,

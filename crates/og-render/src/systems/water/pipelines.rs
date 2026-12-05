@@ -159,6 +159,7 @@ impl WaterPipelines {
                 &pl,
                 module.clone(),
                 samples,
+                fs == "fs_curtain",
                 move |layout, module| crate::HdrPipeline {
                     alpha_to_coverage: false,
                     label,

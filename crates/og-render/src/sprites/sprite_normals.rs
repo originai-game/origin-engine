@@ -33,6 +33,7 @@ impl SpriteNormals {
         device: &wgpu::Device,
         layouts: [&wgpu::BindGroupLayout; 2],
         samples: u32,
+        filter: (&'static str, f64),
     ) -> SpriteNormals {
         let tex = |binding| wgpu::BindGroupLayoutEntry {
             binding,
@@ -83,8 +84,9 @@ impl SpriteNormals {
         let pipeline = |label: &'static str, mesh: bool, fs: &'static str, blend| {
             let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
             crate::post::reactive::Twin::new(samples, move |samples| {
-                crate::hdr_pipeline(
+                crate::hdr_pipeline_with(
                     &device,
+                    &[filter],
                     crate::HdrPipeline {
                         alpha_to_coverage: false,
                         label,

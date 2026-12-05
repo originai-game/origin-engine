@@ -12,9 +12,9 @@
 //! tile of the shadow atlas (its back a second when two-sided): a
 //! [`RECT_SHADOW_FOV`] perspective view from its centre along its normal,
 //! counted in the shadowed lights' budget. shadow_local.wgsl's
-//! `rect_shadow` reads it through the frame's filter, its penumbra under
-//! the contact filter the one the rectangle's larger half side casts past
-//! the blockers, so contact shadows are sharp and far ones soft. The view
+//! `light_visibility` reads it through the surface pipeline's filter. The
+//! layered filter spreads each blocker band by the penumbra the rectangle's
+//! larger half side casts beyond it. The view
 //! is from the centre, so a caster close to a large panel is shadowed as
 //! from its centre with the penumbra widened by the panel's extent, not by
 //! its true view of each part of the panel.

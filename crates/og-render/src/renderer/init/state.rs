@@ -421,6 +421,7 @@ impl StripState {
         samples: u32,
         diagnostic: bool,
         shaders: &[MaterialShader],
+        filter: (&'static str, f64),
     ) {
         for run in runs {
             let Some(hook) = run.hook else {
@@ -448,8 +449,9 @@ impl StripState {
             let blend_state = crate::particles::blend::blend_state(look.blend());
             let device = device.clone();
             let p = Deferred::anywhere(move || {
-                hdr_pipeline(
+                hdr_pipeline_with(
                     &device,
+                    &[filter],
                     HdrPipeline {
                         alpha_to_coverage: false,
                         label: if points {

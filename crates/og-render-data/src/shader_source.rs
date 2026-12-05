@@ -95,6 +95,10 @@ pub const WEATHER_SURFACE_WGSL: &str =
 /// The local lights' shadows (shadow_local.wgsl), rect lights and cookies
 /// (area.rs), after lighting.wgsl and the light tables.
 pub const AREA_WGSL: &str = concat!(wgsl!("shadow_local.wgsl"), wgsl!("area.wgsl"));
+
+/// Visibility of a receiver without the screen-space mask (media, water, meters).
+pub const NO_CONTACT: &str =
+    "fn contact_visibility(w: f32, sun: bool, frag: vec2f) -> f32 { return 1.0; }\n";
 /// The lightmap pages at group 3 and their lookup (lightmap.rs), in the
 /// standard and physical lit modules.
 const LIGHTMAP_PAGES_WGSL: &str = wgsl!("lightmap_pages.wgsl");

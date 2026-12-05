@@ -6,12 +6,12 @@
 // (shadow_local.wgsl). The atlas holds the nearest caster's depth; a
 // receiver is lit where its reference is no deeper than it.
 //
-// The filters (`frame.shadow.y`, RenderQuality::shadow_filter):
+// The filters (RenderQuality::shadow_filter):
 // - hard (0): one read, a texel's bilinear edge;
 // - soft (1): Castaño's 3x3 tent in four reads ("Shadow Mapping
 //   Summary", 2013, as Unity's SampleShadow_ComputeSamples_Tent_3x3), the
 //   same width at any distance from the caster;
-// - contact (2): the blockers sorted into depth bands, each band's
+// - layered (2): the blockers sorted into depth bands, each band's
 //   shadow filtered over the penumbra its distance gives (layered PCF):
 //   sharp where a caster touches its receiver, wide far behind it, as
 //   PCSS, without a blocker search (which a comparison sampler cannot
@@ -19,18 +19,9 @@
 
 const SHADOW_HARD: u32 = 0u;
 const SHADOW_SOFT: u32 = 1u;
-const SHADOW_CONTACT: u32 = 2u;
+const SHADOW_LAYERED: u32 = 2u;
 
-// Whether a pipeline has the contact filter's code (pipeline_features.rs).
-override OG_CONTACT_SHADOWS: bool = true;
-
-// The frame's filter for lit surfaces (the contact filter only where the
-// pipeline has it; soft otherwise).
-fn shadow_filter() -> u32 {
-  let f = u32(frame.shadow.y + 0.5);
-  if (f == SHADOW_CONTACT && !OG_CONTACT_SHADOWS) { return SHADOW_SOFT; }
-  return f;
-}
+override OG_SHADOW_FILTER: u32 = SHADOW_SOFT;
 
 // Where a shadow view's texels lie in the atlas: `lo` and `hi` its
 // corners in the atlas's uv, inset half a texel so a filter's taps stay
@@ -107,7 +98,7 @@ fn shadow_disc(r: ShadowRect, uv: vec2<f32>, ref_depth: f32, radius: f32, turn: 
   return lit * 0.25;
 }
 
-// The contact filter's `bands` bands (layered PCF, at most four):
+// The layered filter's `bands` bands (layered PCF, at most four):
 // `refs[k]` the reference depth of a blocker `k`'s band begins at (refs[0]
 // the receiver's own, past its bias), the last band open-ended;
 // `radius[k]` the penumbra (in atlas texels) of a blocker in band k. Band

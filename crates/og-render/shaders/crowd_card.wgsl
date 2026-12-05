@@ -106,7 +106,7 @@ fn fs_crowd_card(in: CardOut) -> CardLit {
   let leave = -b + sqrt(max(b * b - dot(rel, rel) + in.blend.z * in.blend.z, 0.0));
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5 && in.look.x >= 0.0 && n_dot_l > 0.0) {
-    shadow = cascade_shadow(world + l * (max(leave, 0.0) + 0.5 * in.blend.z), n, max(n_dot_l, 0.05));
+    shadow = light_visibility(SUN_LIGHT, world + l * (max(leave, 0.0) + 0.5 * in.blend.z), n, OFF_SURFACE);
   }
   // The sun under the frame's material style (lighting.wgsl style_sun), as
   // the members drawn as meshes.

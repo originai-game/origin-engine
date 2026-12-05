@@ -67,8 +67,7 @@ pub(crate) struct FrameUniform {
     /// The shores the water wets (`water::shores`, weather_surface.wgsl
     /// `shore_wetness`): two rows each, for the bodies nearest the eye.
     pub shores: [[f32; 4]; 2 * SHORES],
-    /// x: the tangent of the sun's angular radius (0: a point), y: the lit
-    /// surfaces' shadow filter (`ShadowFilter`: 0 hard, 1 soft, 2 contact),
+    /// x: the tangent of the sun's angular radius (0: a point),
     /// z: how much of the sun's shadow a cover scattered away, w: 1 + the
     /// drawn frame of 16 under TAA (0: not temporal).
     pub shadow: [f32; 4],

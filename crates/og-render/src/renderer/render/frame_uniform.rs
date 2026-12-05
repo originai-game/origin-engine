@@ -143,7 +143,7 @@ impl Renderer {
                 let (softness, fill) = light.shadow_penumbra_and_fill();
                 [
                     if cascades.is_empty() { 0.0 } else { softness },
-                    self.shadow_filter(scene) as u32 as f32,
+                    0.0,
                     fill,
                     // The shadow filters' discs turn per drawn frame under
                     // TAA (shadow_filter.wgsl shadow_turn).

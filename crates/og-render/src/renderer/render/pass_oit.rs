@@ -135,7 +135,7 @@ impl Renderer {
             // Each made by a job owning what it reads, on the compile
             // workers natively; the built-in lit shader's in the variant for
             // the frame's features and the full one (pipeline_features.rs).
-            let none = crate::pipeline_features::Features::NONE;
+            let filter = crate::pipeline_features::Features::FILTERS;
             let (declared, job) = match source {
                 Source::Lit(module, faces, skinned) => {
                     use oit::LitModule;
@@ -157,7 +157,7 @@ impl Renderer {
                             "pbr (oit)",
                             [&self.material_layout, &self.fx_layout],
                             &self.cache.shaders[sh],
-                            none,
+                            filter,
                         ),
                         LitModule::Array => {
                             let a = self.lit.array_maps.as_ref().expect("an array batch");
@@ -165,7 +165,7 @@ impl Renderer {
                                 "pbr array maps (oit)",
                                 [&a.layout, &self.fx_layout],
                                 &a.module,
-                                none,
+                                filter,
                             )
                         }
                         LitModule::Physical | LitModule::PhysicalShader(_) => {
@@ -178,7 +178,7 @@ impl Renderer {
                                 "physical (oit)",
                                 [&p.material_layout, &p.fx_layout],
                                 shader,
-                                none,
+                                filter,
                             )
                         }
                     };
@@ -249,7 +249,7 @@ impl Renderer {
                             "lightmapped (oit)",
                             [&self.material_layout, lightmap_fx],
                             &self.cache.shaders[sh],
-                            none,
+                            filter,
                         ),
                         Family::Array => {
                             let a = self.lit.array_maps.as_ref().expect("an array batch");
@@ -257,7 +257,7 @@ impl Renderer {
                                 "lightmapped array maps (oit)",
                                 [&a.layout, lightmap_fx],
                                 &a.module,
-                                none,
+                                filter,
                             )
                         }
                         Family::Physical | Family::PhysicalShader(_) => {
@@ -270,7 +270,7 @@ impl Renderer {
                                 "lightmapped physical (oit)",
                                 [&p.material_layout, &p.fx_layout],
                                 shader,
-                                none,
+                                filter,
                             )
                         }
                     };
@@ -299,10 +299,10 @@ impl Renderer {
                         )
                         .clone();
                     let shader = self.sprite.sprite_shader.get().clone();
-                    let job = variant_job(move |_| {
+                    let job = variant_job(move |off| {
                         Made::Pipeline(oit::pipeline(
                             &device,
-                            &[],
+                            off,
                             wgpu::FrontFace::Ccw,
                             HdrPipeline {
                                 alpha_to_coverage: false,
@@ -325,7 +325,7 @@ impl Renderer {
                             mode,
                         ))
                     });
-                    (none, job)
+                    (filter, job)
                 }
                 Source::Ribbon(_)
                 | Source::Strip(_)
@@ -358,10 +358,10 @@ impl Renderer {
                         None => self.strips.ribbon_shader.get().clone(),
                         Some(h) => self.strips.hook_module(&device, h, shaders),
                     };
-                    let job = variant_job(move |_| {
+                    let job = variant_job(move |off| {
                         Made::Pipeline(oit::pipeline(
                             &device,
-                            &[],
+                            off,
                             wgpu::FrontFace::Ccw,
                             HdrPipeline {
                                 alpha_to_coverage: false,
@@ -380,7 +380,7 @@ impl Renderer {
                             mode,
                         ))
                     });
-                    (none, job)
+                    (filter, job)
                 }
                 Source::Particles(kind, double_sided, hook) => {
                     let layout = self
@@ -421,10 +421,10 @@ impl Renderer {
                             (!double_sided).then_some(wgpu::Face::Back),
                         ),
                     };
-                    let job = variant_job(move |_| {
+                    let job = variant_job(move |off| {
                         Made::Pipeline(oit::pipeline(
                             &device,
-                            &[],
+                            off,
                             wgpu::FrontFace::Ccw,
                             HdrPipeline {
                                 alpha_to_coverage: false,
@@ -443,7 +443,7 @@ impl Renderer {
                             mode,
                         ))
                     });
-                    (none, job)
+                    (filter, job)
                 }
                 Source::EffectMesh(double_sided, hook) => {
                     let layout = self
@@ -465,10 +465,10 @@ impl Renderer {
                         .gpu
                         .effect_meshes
                         .shader_module(&device, hook, shaders);
-                    let job = variant_job(move |_| {
+                    let job = variant_job(move |off| {
                         Made::Pipeline(oit::pipeline(
                             &device,
-                            &[],
+                            off,
                             wgpu::FrontFace::Ccw,
                             HdrPipeline {
                                 alpha_to_coverage: false,
@@ -487,7 +487,7 @@ impl Renderer {
                             mode,
                         ))
                     });
-                    (none, job)
+                    (filter, job)
                 }
             };
             let pipeline = variants(declared, self.frame_features, job);

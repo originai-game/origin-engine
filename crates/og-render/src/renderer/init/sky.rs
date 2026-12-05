@@ -56,6 +56,7 @@ impl Renderer {
                 layout,
                 sky_shader.clone(),
                 samples,
+                false,
                 move |layout, module| HdrPipeline {
                     alpha_to_coverage: false,
                     label: "sky",
@@ -201,6 +202,7 @@ impl Renderer {
                 &over_opaque_pl,
                 sky_shader.clone(),
                 samples,
+                false,
                 move |layout, module| HdrPipeline {
                     alpha_to_coverage: false,
                     label: "clouds over opaque",

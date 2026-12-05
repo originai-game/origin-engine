@@ -223,8 +223,8 @@ fn gi_sky(d: vec3<f32>) -> vec3<f32> {
 fn gi_sun_visible(p: vec3<f32>, n: vec3<f32>, l: vec3<f32>, n_dot_l: f32, q: vec3<f32>) -> f32 {
   let c = cascade_index(p);
   if (c < CASCADES) {
-    let s = cascade_sample(c, p, n, n_dot_l, false);
-    if (s >= 0.0) { return s; }
+    let at = cascade_at(c, p, n, n_dot_l);
+    if (at.inside) { return shadow_read(cascade_rect(c), at.uv, at.depth); }
   }
   return select(0.0, 1.0, gi_trace(q, l, gp.trace.w, true).record == 0u);
 }

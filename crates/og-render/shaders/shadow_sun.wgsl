@@ -76,7 +76,7 @@ fn cascade_at(c: u32, p: vec3<f32>, n: vec3<f32>, n_dot_l: f32) -> CascadeAt {
   return o;
 }
 
-// The sun's contact filter's bands (shadow_filter.wgsl shadow_layered):
+// The sun's layered filter's bands (shadow_filter.wgsl shadow_layered):
 // blockers within 35 cm of the receiver, to 2.5 m, and beyond, each
 // spread over the penumbra the sun's disc (frame.shadow.x: the tangent of
 // its angular radius) casts from the middle of its band, at least the
@@ -93,9 +93,9 @@ fn cascade_sample(c: u32, p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) 
   if (!at.inside) { return -1.0; }
   let r = cascade_rect(c);
   if (!wide) { return shadow_read(r, at.uv, at.depth); }
-  let kind = shadow_filter();
+  let kind = OG_SHADOW_FILTER;
   var lit: f32;
-  if (kind == SHADOW_CONTACT) {
+  if (kind == SHADOW_LAYERED) {
     let refs = vec3<f32>(at.depth, at.depth - SUN_BANDS * at.per_metre);
     let radius = clamp(frame.shadow.x * SUN_BAND_MIDDLES / at.texel, vec3<f32>(1.0), vec3<f32>(24.0));
     lit = shadow_layered(r, at.uv, vec4<f32>(refs, 0.0), vec4<f32>(radius, 0.0), 3u, shadow_turn(at.uv / shadow_texel()));
@@ -145,24 +145,22 @@ fn cascade_occlusion(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) -> f3
   let count = u32(frame.light_dir.w);
   let depth = cascade_distance(p);
   let band = frame.cascade_bias[c].w;
-  var shadow = 1.0;
   let in_band = c + 1u < count && depth > band;
+  var first = c;
+  var samples = 1u;
+  var blend = 0.0;
+  if (in_band) { blend = smoothstep(band, frame.cascade_bias[c].z, depth); }
   if (in_band && frame.shadow.w > 0.5) {
-    let blend = smoothstep(band, frame.cascade_bias[c].z, depth);
     let sp = frame.cascade_view_proj[c] * vec4<f32>(p, 1.0);
     let texel_pos = vec2<f32>(sp.x * 0.5 + 0.5, 0.5 - sp.y * 0.5) / shadow_texel();
     let dither = ign(texel_pos + (frame.shadow.w - 1.0) * 5.588238);
-    let s = cascade_sample(select(c, c + 1u, blend > dither), p, n, n_dot_l, wide);
-    shadow = select(s, 1.0, s < 0.0);
-  } else {
-    let s = cascade_sample(c, p, n, n_dot_l, wide);
-    if (s < 0.0) { return 1.0; }
-    shadow = s;
-    if (in_band) {
-      var next = cascade_sample(c + 1u, p, n, n_dot_l, wide);
-      if (next < 0.0) { next = 1.0; }
-      shadow = mix(shadow, next, smoothstep(band, frame.cascade_bias[c].z, depth));
-    }
+    first = select(c, c + 1u, blend > dither);
+  } else if (in_band) { samples = 2u; }
+  var shadow = 1.0;
+  for (var i = 0u; i < samples; i++) {
+    let s = cascade_sample(first + i, p, n, n_dot_l, wide);
+    let lit = select(s, 1.0, s < 0.0);
+    shadow = mix(shadow, lit, select(blend, 1.0, i == 0u));
   }
   let last = frame.cascade_bias[count - 1u].z;
   let out = smoothstep(0.9 * last, last, depth);
@@ -171,15 +169,10 @@ fn cascade_occlusion(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) -> f3
   return mix(shadow, beyond, out);
 }
 
-// The sun's shadow on a lit surface at `p` (normal `n`, at `n_dot_l` to
-// the sun), the clouds' shadow over it included.
-fn cascade_shadow(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32) -> f32 {
-  return cascade_shadow_lookup(p, n, n_dot_l, true);
-}
-
-// cascade_shadow with `wide` as cascade_sample's.
-fn cascade_shadow_lookup(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) -> f32 {
-  return cloud_shadow(p) * cascade_occlusion(p, n, n_dot_l, wide);
+// Also used directly in sun-only modules, which have no local-light tables.
+fn sun_visibility(p: vec3f, geo: vec3f, wide: bool) -> f32 {
+  let cosine = clamp(abs(dot(geo, frame.light_dir.xyz)), 0.0, 1.0);
+  return cloud_shadow(p) * cascade_occlusion(p, geo, cosine, wide);
 }
 
 // How much of the sun at `p` (no surface: a point in a medium, a blade)

@@ -88,13 +88,16 @@ impl Renderer {
                 add_job!(jobs, Slot::ArrayLit(key), a.lit.contains_key(&key), {
                     let (d, layouts, module) =
                         (device.clone(), a.layouts.clone(), a.module.clone());
+                    let filter = self.frame_features.constants(Features::FILTERS);
                     Work::Once(Box::new(move || {
-                        Made::Pipeline(pbr_pipeline(
+                        Made::Pipeline(lit_pipeline(
                             &d,
                             (&layouts.0, &layouts.1),
                             &module,
                             key,
                             samples,
+                            false,
+                            &filter,
                         ))
                     }))
                 });
@@ -165,6 +168,7 @@ impl Renderer {
                                 let layouts = physical.layouts.clone();
                                 let d = device.clone();
                                 let module = physical.module.clone();
+                                let filter = self.frame_features.constants(Features::FILTERS);
                                 Work::Once(Box::new(move || {
                                     Made::Pipeline(lit_pipeline(
                                         &d,
@@ -173,7 +177,7 @@ impl Renderer {
                                         key,
                                         samples,
                                         true,
-                                        &[],
+                                        &filter,
                                     ))
                                 }))
                             }
@@ -191,6 +195,7 @@ impl Renderer {
                                 let layouts = physical.layouts.clone();
                                 let d = device.clone();
                                 let module = self.cache.physical_shaders[&sh].clone();
+                                let filter = self.frame_features.constants(Features::FILTERS);
                                 Work::Once(Box::new(move || {
                                     Made::Pipeline(lit_pipeline(
                                         &d,
@@ -199,7 +204,7 @@ impl Renderer {
                                         hook_key,
                                         samples,
                                         true,
-                                        &[],
+                                        &filter,
                                     ))
                                 }))
                             }
@@ -217,13 +222,16 @@ impl Renderer {
                     {
                         let (d, layouts, module) =
                             (device.clone(), pbr.clone(), self.cache.shaders[sh].clone());
+                        let filter = self.frame_features.constants(Features::FILTERS);
                         Work::Once(Box::new(move || {
-                            Made::Pipeline(pbr_pipeline(
+                            Made::Pipeline(lit_pipeline(
                                 &d,
                                 (&layouts.0, &layouts.1),
                                 &module,
                                 lit,
                                 samples,
+                                false,
+                                &filter,
                             ))
                         }))
                     }
@@ -356,21 +364,7 @@ impl Renderer {
                     jobs,
                     Slot::Pbr(key),
                     self.lit.pbr_pipelines.contains_key(&key),
-                    {
-                        let (d, layouts, module) =
-                            (device.clone(), pbr.clone(), pbr_shader.clone());
-                        Work::Variants(variant_job(move |off: &[(&'static str, f64)]| {
-                            Made::Pipeline(lit_pipeline(
-                                &d,
-                                (&layouts.0, &layouts.1),
-                                &module,
-                                key,
-                                samples,
-                                false,
-                                off,
-                            ))
-                        }))
-                    }
+                    Work::Variants(self.standard_job(key))
                 );
             }
             let uses_standard_shadow = b.cast
@@ -526,6 +520,29 @@ pub(crate) fn variants(
     });
     v.start(features);
     v
+}
+
+impl Renderer {
+    pub(in crate::renderer) fn standard_job(&self, key: PbrKey) -> VariantJob {
+        let d = self.device.clone();
+        let layouts = (
+            self.lit.pbr_layout.clone(),
+            self.lit.pbr_skinned_layout.clone(),
+        );
+        let module = self.lit.pbr_shader.clone();
+        let samples = self.samples;
+        variant_job(move |constants| {
+            Made::Pipeline(lit_pipeline(
+                &d,
+                (&layouts.0, &layouts.1),
+                &module,
+                key,
+                samples,
+                false,
+                constants,
+            ))
+        })
+    }
 }
 
 /// A batch pipeline made by `make`: an entry of the pipeline cache, asked

@@ -254,7 +254,7 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
   // stop shadowing themselves) nor smooth enough for the tent, which
   // averaged their own shadows away (probe-outdoor's meadow went flat).
   if (frame.light_dir.w > 0.5 && (n_dot_l > 0.0 || s.translucency > 0.0)) {
-    shadow = cascade_shadow_lookup(in.world, leaf_shadow_normal(s, n_geo, l), abs(dot(n_geo, l)), false);
+    shadow = light_visibility(SUN_LIGHT, in.world, leaf_shadow_normal(s, n_geo, l), ShadowReceiver(true, in.clip.xy));
   }
   // Inside its crown, what the crown's leaves let through (crown_sun).
   let map_shadow = shadow;
@@ -272,7 +272,7 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
   }
   var crown_outside = map_shadow;
   if (s.translucency > 0.0 && in.crown.y > 0.02 && map_shadow < 0.99 && frame.light_dir.w > 0.5) {
-    crown_outside = cascade_shadow_lookup(in.world + l * (in.crown.z + 0.6), l, 1.0, false);
+    crown_outside = light_visibility(SUN_LIGHT, in.world + l * (in.crown.z + 0.6), l, INTEGRATED);
   }
   sun.direct += crown_passed_sun(s, crown_outside, in.crown.y, v, l);
   // What the material's AO map keeps of the light around the copy.
@@ -286,7 +286,7 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
   // blended: then it lies over the surface they were traced for.
   let at = ShadeAt(in.world, n, n_geo, v, in.clip.xy, true, (mode & 4u) == 0u, styled);
   // The light around a leaf inside its crown (crown_ambient), as a model's.
-  let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow);
+  let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow, keep);
   var around = crown_ambient(surface_ambient(s, at, n, in.crown.x), s, clamp(dot(n_geo, v), 1e-4, 1.0), in.crown.x);
   let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));
   around.specular *= specular_horizon_occlusion(r_base, n_geo);

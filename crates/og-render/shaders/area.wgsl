@@ -140,13 +140,6 @@ fn area_shade(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: ve
   return o;
 }
 
-// A rect light shaded along `n`, its shadow looked up along the geometric
-// normal `geo` (an offset along a normal map's bumps shadowed the bumps).
-fn area_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
-  let o = area_shade(light, s, p, n, geo, v);
-  return (o.diffuse + o.specular) * rect_shadow(light, p, leaf_shadow_normal(s, geo, light.position_range.xyz - p));
-}
-
 // A cookie's colour at `uv` of its layer `layer` (frame.wgsl light_cookies).
 fn cookie_sample(layer: u32, uv: vec2<f32>) -> vec3<f32> {
   return textureSampleLevel(light_cookies, ibl_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)), layer, 0.0).rgb;
@@ -227,12 +220,16 @@ fn local_reach(light: LocalLight, translucency: f32, p: vec3<f32>, n: vec3<f32>)
 // material style (lighting.wgsl style_local: its toon bands). Shaded along
 // `n`, shadowed along the geometric normal `geo`; `ms` the surface's
 // multi-scattering compensation (lighting.wgsl `multiscatter`).
-fn surface_local_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, styled: bool, ms: vec3<f32>) -> vec3<f32> {
+fn surface_local_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, styled: bool, ms: vec3<f32>, pixel: vec2f, ao: f32) -> vec3<f32> {
   if (!OG_LOCAL_LIGHTS) { return vec3<f32>(0.0); }
-  if (light.color_kind.w < -0.5) { return area_light(light, s, p, n, geo, v); }
+  let rect = light.color_kind.w < -0.5;
   let r = local_reach(light, s.translucency, p, n);
-  if (!r.lit) { return vec3<f32>(0.0); }
-  let shadow = local_shadow(light, p, leaf_shadow_normal(s, geo, r.l));
+  if (!rect && !r.lit) { return vec3<f32>(0.0); }
+  let shadow = light_visibility(ShadowLight(light, false), p, leaf_shadow_normal(s, geo, r.l), ShadowReceiver(true, pixel)) * micro_shadow(ao, dot(n, r.l));
+  if (rect) {
+    let a = area_shade(light, s, p, n, geo, v);
+    return (a.diffuse + a.specular) * shadow;
+  }
   if (styled) { return style_local(s, n, geo, v, r.l, shadow, ms) * r.radiance; }
   return source_brdf_ms(s, n, geo, v, r.l, light.position_range.xyz - p, light.source.x, ms) * r.radiance * shadow;
 }
@@ -242,13 +239,13 @@ fn surface_local_light(light: LocalLight, s: Surface, p: vec3<f32>, n: vec3<f32>
 // scene order, or, in a reflection probe's face, whose frame has no
 // clusters (probes.rs), every light of the frame, as pbr_fs.wgsl's
 // every-light branch. A face read the main camera's first cluster before.
-fn local_lights_on(frag: vec2<f32>, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, styled: bool) -> vec3<f32> {
+fn local_lights_on(frag: vec2<f32>, s: Surface, p: vec3<f32>, n: vec3<f32>, geo: vec3<f32>, v: vec3<f32>, styled: bool, on_screen: bool, ao: f32) -> vec3<f32> {
   var color = vec3<f32>(0.0);
   let lights = frame_lights(frag, p);
   if (lights.y == 0u) { return color; }
   let ms = surface_multiscatter(s, n, v);
   for (var k = 0u; k < lights.y; k++) {
-    color += surface_local_light(frame_light(lights, k), s, p, n, geo, v, styled, ms);
+    color += surface_local_light(frame_light(lights, k), s, p, n, geo, v, styled, ms, select(vec2f(-1), frag, on_screen), ao);
   }
   return color;
 }

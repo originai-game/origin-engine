@@ -311,6 +311,8 @@ impl Shading {
                 out.push_str(&s::planar_wgsl(group));
             }
             out.push_str(s::SCREEN_AO_WGSL);
+        } else {
+            out.push_str(s::NO_CONTACT);
         }
         if self.decals {
             out.push_str(s::DECALS_WGSL);
