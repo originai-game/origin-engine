@@ -38,7 +38,7 @@ export interface ErrorStateProps {
 export function ErrorState(props: ErrorStateProps) {
   return (
     <View
-      class={`@Layout.content items-center text-center p-lg gap-md ${packClass("EmptyState", "frame")} ${packClass("ErrorState", "root")} ${props.class ?? ""}`}
+      class={`@Layout.content items-center text-center p-lg gap-md text-fg-muted ${packClass("ErrorState", "root")} ${props.class ?? ""}`}
       role="alert"
       sound="error"
       busy={props.busy ?? false}

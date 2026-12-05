@@ -33,7 +33,7 @@ export interface EmptyStateProps {
 export function EmptyState(props: EmptyStateProps) {
   return (
     <View
-      class={`@Layout.content items-center text-center p-lg gap-md ${packClass("EmptyState", "frame")} ${packClass("EmptyState", "root")} ${props.class ?? ""}`}
+      class={`@Layout.content items-center text-center p-lg gap-md text-fg-muted ${packClass("EmptyState", "root")} ${props.class ?? ""}`}
       role="status"
       label={props.title || t("base.empty.title")}
     >

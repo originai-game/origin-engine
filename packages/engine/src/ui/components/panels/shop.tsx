@@ -97,7 +97,7 @@ export function Shop(props: ShopProps) {
         <>
           <Show when={props.refresh}>
             <View class="flex-row items-center gap-xs me-auto" role="timer" label={props.refresh}>
-              <Icon class={`size-icon ${packClass("Shop", "refresh-icon")}`} name="hourglass" />
+              <Icon class={`size-icon text-fg-muted`} name="hourglass" />
               <Text class={`whitespace-nowrap ${packClass("Shop", "refresh")}`}>{props.refresh}</Text>
             </View>
           </Show>
@@ -130,7 +130,7 @@ export function Shop(props: ShopProps) {
             <Show
               when={props.offers.length}
               fallback={
-                <View class={`@Layout.fill justify-center items-center w-full p-lg ${packClass("Shop", "empty")}`} role="status">
+                <View class={`@Layout.fill justify-center items-center w-full p-lg @Surface.well`} role="status">
                   <Text class={`text-center ${packClass("Shop", "empty-text")}`}>{t("general.shop.empty")}</Text>
                 </View>
               }
@@ -215,14 +215,14 @@ function ShopOffer(props: {
       <View class={`@Layout.fill min-w-0 justify-between gap-sm ${featured() ? "py-xs" : ""}`}>
         <View class="w-full gap-xxs">
           <Show when={featured()}>
-            <Text class={packClass("Shop", "featured")}>{t("general.shop.featured")}</Text>
+            <Text class="@Type.kicker">{t("general.shop.featured")}</Text>
           </Show>
           <Text class={`text-start ${featured() ? "line-clamp-2" : "line-clamp-1"} ${packClass("Shop", "name", featured() ? "featured" : undefined)}`} data-refused={!buyable()}>{o().name}</Text>
           <Show when={o().detail}>
             <Text class={`text-start ${featured() ? "line-clamp-3" : "line-clamp-2"} ${packClass("Shop", "detail")}`}>{o().detail}</Text>
           </Show>
         </View>
-        <View class={`w-full ${packClass("Shop", "rule")}`} />
+        <View class={`w-full @Surface.rule`} />
         <View class="flex-row flex-wrap items-center justify-between w-full gap-xs" label={t("general.shop.price")}>
           <View class="flex-row flex-wrap items-center min-w-0 gap-x-sm gap-y-xxs">
             <For each={props.prices}>

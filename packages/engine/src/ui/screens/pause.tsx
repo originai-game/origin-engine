@@ -200,7 +200,7 @@ export function PauseScreen(props: PauseScreenProps) {
           {(r) => (
             <>
               <Show when={r().apart}>
-                <View class={`col-span-full w-full my-md phone-landscape:my-xs ${packClass("Screen", "divider")}`} role="separator" />
+                <View class={`col-span-full w-full my-md phone-landscape:my-xs @Surface.rule`} role="separator" />
               </Show>
               <MenuEntry
                 id={r().name}

@@ -46,7 +46,7 @@ function LegendMark(props: { kind: string }) {
       </Show>
     }>
       <Match when={props.kind === "quest"}>
-        <View class={`size-dot-lg ${packClass("WorldMap", "legend-quest")}`} />
+        <View class={`size-dot-lg @Surface.mark`} />
       </Match>
       <Match when={props.kind === "danger"}>
         <Line class={`size-icon-xs ${packClass("WorldMap", "legend-danger")}`} points={[7, 1, 13, 12, 1, 12]} closed />
@@ -79,7 +79,7 @@ function LegendMark(props: { kind: string }) {
 export function WorldMap(props: WorldMapProps) {
   let node: UiNode | undefined;
   return (
-    <View class={`@container/world-map-body @Layout.pane relative flex-col size-full ${packClass("WorldMap", "frame")} ${props.class ?? ""}`}>
+    <View class={`@container/world-map-body @Layout.pane relative flex-col size-full text-fg ${props.class ?? ""}`}>
       <ViewportPrimitive.Root
         id={props.id} panX={props.panX} panY={props.panY} zoom={props.zoom}
         minZoom={props.minZoom} maxZoom={props.maxZoom} panStep={props.panStep}

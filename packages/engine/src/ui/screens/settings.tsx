@@ -181,7 +181,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
           };
           return (
             <View class="@Layout.fill flex-col gap-md">
-              <View class={`relative @Layout.fill min-h-4xl flex-col items-center justify-center p-lg gap-md overflow-hidden ${packClass("Settings", "preview")}`} cue="pop" cueKey={item().id}>
+              <View class={`relative @Layout.fill min-h-4xl flex-col items-center justify-center p-lg gap-md overflow-hidden @Surface.well`} cue="pop" cueKey={item().id}>
                 <Show when={item().preview}>
                   <Art class="absolute inset-0 size-full object-cover" kind="levelThumb" src={item().preview!} />
                 </Show>
@@ -212,7 +212,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
               <View class="flex-col gap-xs">
                 <Text class={packClass("Settings", "name")}>{item().name}</Text>
                 <Show when={item().description}>
-                  <Text class={`text-base leading-relaxed ${packClass("Settings", "help")}`}>{item().description}</Text>
+                  <Text class={`text-base leading-relaxed text-fg-muted`}>{item().description}</Text>
                 </Show>
               </View>
             </View>
@@ -221,8 +221,8 @@ export function SettingsScreen(props: SettingsScreenProps) {
       </Show>
       <Show when={props.note !== ""}>
         <View class="flex-row items-start gap-sm">
-          <Icon class={`size-icon-sm @Layout.content mt-xxs ${packClass("Settings", "note-icon")}`} name="info" />
-          <Text class={`text-sm leading-normal @Layout.text ${packClass("Settings", "help")}`}>{props.note}</Text>
+          <Icon class={`size-icon-sm @Layout.content mt-xxs text-accent-ink`} name="info" />
+          <Text class={`text-sm leading-normal @Layout.text text-fg-muted`}>{props.note}</Text>
         </View>
       </Show>
     </View>
@@ -255,7 +255,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
             ? () => (
                 <View class="flex-row items-center gap-sm">
                   <View class={packClass("Screen", "mark")} />
-                  <Text class={`whitespace-nowrap ${packClass("Settings", "pending")}`}>{t("screen.settings.pending")}</Text>
+                  <Text class={`whitespace-nowrap @Type.kicker`}>{t("screen.settings.pending")}</Text>
                 </View>
               )
             : undefined
@@ -313,10 +313,10 @@ export function SettingsScreen(props: SettingsScreenProps) {
                   };
                   return (
                     <View class="flex-col w-full">
-                      <Show when={showSection()} fallback={<Show when={idx() > 0}><View class={`mx-md ${packClass("Settings", "rule")}`} /></Show>}>
+                      <Show when={showSection()} fallback={<Show when={idx() > 0}><View class={`mx-md @Surface.rule`} /></Show>}>
                         <View class="flex-row items-center gap-sm px-md pt-md pb-xs">
                           <Text class={`whitespace-nowrap ${packClass("Settings", "section")}`}>{entry().section}</Text>
-                          <View class={`@Layout.fill ${packClass("Settings", "rule")}`} />
+                          <View class={`@Layout.fill @Surface.rule`} />
                         </View>
                       </Show>
                       <View

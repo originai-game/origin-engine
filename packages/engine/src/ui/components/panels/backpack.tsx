@@ -152,7 +152,7 @@ export function BackpackWeight(props: { weight: string; load: number; capacity: 
   return (
     <View class="@Layout.text flex-row flex-wrap items-center gap-x-3 gap-y-1">
       <Show when={props.weight}>
-        <Icon class={`size-icon ${packClass("Backpack", "weight-icon")}`} name="strength" />
+        <Icon class={`size-icon text-fg-muted`} name="strength" />
         <Text class={`whitespace-nowrap ${packClass("Backpack", "weight-label")}`}>{t("rpg.backpack.weight")}</Text>
         <View
           class={`@Layout.content w-6xl max-w-full ${packClass("Backpack", "meter")}`}

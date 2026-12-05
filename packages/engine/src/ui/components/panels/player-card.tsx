@@ -62,14 +62,14 @@ export function PlayerCard(props: PlayerCardProps) {
       <View class="@Layout.content relative size-slot group-data-compact/card:size-xxl">
         <View class={`size-full overflow-hidden flex-row items-center justify-center ${packClass("PlayerCard", "portrait", open() ? "open" : team())}`}>
           <Show when={!open() && (props.portrait ?? 0) != 0} fallback={
-            <Icon class={`size-icon-art ${open() ? packClass("PlayerCard", "searching-icon") : packClass("PlayerCard", "portrait-icon")}`} name={open() ? "person" : (props.icon || "person")} />
+            <Icon class={`size-icon-art ${open() ? packClass("PlayerCard", "searching-icon") : "text-fg"}`} name={open() ? "person" : (props.icon || "person")} />
           }>
             <Image class="size-full object-cover" src={props.portrait ?? 0} />
           </Show>
         </View>
         <Show when={!open() && props.host}>
           <View class="absolute -top-xs -start-xs size-icon-lg items-center justify-center" label={t("arena.lobby.host")}>
-            <View class={`absolute inset-xxs ${packClass("PlayerCard", "host")}`} />
+            <View class={`absolute inset-xxs @Surface.mark.gilt`} />
             <Icon class={`relative size-icon-xs ${packClass("PlayerCard", "host-icon")}`} name="crown" />
           </View>
         </Show>
@@ -82,11 +82,11 @@ export function PlayerCard(props: PlayerCardProps) {
           <Show when={(props.rank ?? "") != "" || props.local}>
             <View class="flex-row items-center gap-x-1.5 min-w-0 max-w-full">
               <Show when={(props.rank ?? "") != ""}>
-                <Icon class={`@Layout.content size-icon-sm ${packClass("PlayerCard", "rank-icon")}`} name={props.rankIcon || "star"} />
+                <Icon class={`@Layout.content size-icon-sm text-accent-ink`} name={props.rankIcon || "star"} />
                 <Text class={`@Layout.text truncate ${packClass("PlayerCard", "rank")}`}>{props.rank}</Text>
               </Show>
               <Show when={props.local}>
-                <Text class={`@Layout.content whitespace-nowrap ${packClass("PlayerCard", "you")}`}>{t("arena.you")}</Text>
+                <Text class={`@Layout.content whitespace-nowrap @Type.kicker`}>{t("arena.you")}</Text>
               </Show>
             </View>
           </Show>

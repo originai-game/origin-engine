@@ -123,7 +123,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
                       data-empty-slot={s().empty}
                     >
                       <RowCursor when={s().id === props.selected} />
-                      <View class={`relative @Layout.content w-3xl aspect-89/50 @max-reflow/save-load-body:w-xxl overflow-hidden items-center justify-center ${packClass("SaveLoad", "thumb")}`}>
+                      <View class={`relative @Layout.content w-3xl aspect-89/50 @max-reflow/save-load-body:w-xxl overflow-hidden items-center justify-center @Surface.well`}>
                         <Show
                           when={!s().empty && s().thumb !== 0}
                           fallback={<Icon class={`size-icon-lg ${packClass("SaveLoad", "thumb-icon")}`} name={s().empty ? "plus" : s().auto ? "clock" : "map"} />}
@@ -170,7 +170,7 @@ export function SaveLoadScreen(props: SaveLoadScreenProps) {
               <Show when={current()}>
                 {(s) => (
                   <View class="flex-col gap-md w-full" cue="pop" cueKey={s().id}>
-                    <View class={`relative w-full aspect-89/50 overflow-hidden items-center justify-center ${packClass("Settings", "preview")}`}>
+                    <View class={`relative w-full aspect-89/50 overflow-hidden items-center justify-center @Surface.well`}>
                       <Show
                         when={s().thumb !== 0}
                         fallback={

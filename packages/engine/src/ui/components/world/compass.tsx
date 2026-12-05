@@ -146,7 +146,7 @@ export function Compass(props: CompassProps) {
       </View>
       <View class="relative w-full h-4xl overflow-hidden">
         <View class={`absolute inset-x-0 top-0 h-xxl pointer-events-none ${packClass("Compass", "ground")}`} />
-        <View class={`absolute inset-x-0 top-panel h-line ${packClass("Compass", "horizon")}`} />
+        <View class={`absolute inset-x-0 top-panel h-line @Surface.rule`} />
         <For each={visibleTicks()} key={(tk) => tk.deg}>
           {(tk) => (
             <>
@@ -192,7 +192,7 @@ export function Compass(props: CompassProps) {
           )}
         </For>
         <View class={`absolute top-0 h-xxl left-1/2 -translate-x-1/2 w-indicator ${packClass("Compass", "needle")}`} />
-        <View class={`absolute top-xxl left-1/2 -translate-x-1/2 -translate-y-1/2 size-icon-xs ${packClass("Compass", "caret")}`} />
+        <View class={`absolute top-xxl left-1/2 -translate-x-1/2 -translate-y-1/2 size-icon-xs @Surface.mark`} />
       </View>
     </View>
   );

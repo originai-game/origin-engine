@@ -233,7 +233,7 @@ export function CraftingPanel(props: CraftingPanelProps) {
         <Show
           when={recipes().length > 0}
           fallback={
-            <View class={`@Layout.fill items-center justify-center ${packClass("CraftingPanel", "empty")}`} role="status">
+            <View class={`@Layout.fill items-center justify-center @Surface.well`} role="status">
               <Show when={props.loading} fallback={<Text class={packClass("CraftingPanel", "empty-text")}>{t("rpg.craft.empty")}</Text>}>
                 <Spinner name={t("rpg.economy.loading")} />
               </Show>
@@ -251,7 +251,7 @@ export function CraftingPanel(props: CraftingPanelProps) {
                 {(recipe, i) => (
                   <>
                     <Show when={i() > 0}>
-                      <View class={`mx-sm ${packClass("CraftingPanel", "rule")}`} />
+                      <View class={`mx-sm @Surface.rule`} />
                     </Show>
                     <View
                       class={`group/row flex-row items-center gap-md px-sm py-xs ${packClass("CraftingPanel", "recipe")} ${packClass("List", "item")}`}
@@ -279,7 +279,7 @@ export function CraftingPanel(props: CraftingPanelProps) {
             <Show
               when={selectedRecipe()}
               fallback={
-                <View class={`@Layout.fill items-center justify-center p-lg ${packClass("CraftingPanel", "bench")}`}>
+                <View class={`@Layout.fill items-center justify-center p-lg @Surface.well`}>
                   <Text class={`text-center ${packClass("CraftingPanel", "empty-text")}`}>{t("rpg.craft.choose")}</Text>
                 </View>
               }
@@ -287,7 +287,7 @@ export function CraftingPanel(props: CraftingPanelProps) {
               {(recipe) => {
                 const tier = () => rarityOf(recipe().rarity);
                 return (
-                  <View class={`@Layout.fill min-w-0 ${packClass("CraftingPanel", "bench")}`}>
+                  <View class={`@Layout.fill min-w-0 @Surface.well`}>
                     <Scroll class="@Layout.fill min-h-0 w-full mask-scroll-y" contentClass="w-full gap-md p-lg @max-md/crafting:p-md">
                       <View class="flex-row items-center w-full gap-lg">
                         <View class="relative @Layout.content" cue="pop" cueKey={`${recipe().id}:${props.crafted ?? 0}`} sound={props.crafted ? "reward" : undefined}>
@@ -306,7 +306,7 @@ export function CraftingPanel(props: CraftingPanelProps) {
                         </View>
                       </View>
                       <Show when={(recipe().stats ?? []).length > 0}>
-                        <View class={`w-full ${packClass("CraftingPanel", "rule")}`} />
+                        <View class={`w-full @Surface.rule`} />
                         <View class="w-full" role="list">
                           <For each={recipe().stats ?? []}>
                             {(s) => (
@@ -320,7 +320,7 @@ export function CraftingPanel(props: CraftingPanelProps) {
                       </Show>
 
                       <Show when={(props.ingredients ?? []).length > 0}>
-                        <View class={`w-full ${packClass("CraftingPanel", "rule")}`} />
+                        <View class={`w-full @Surface.rule`} />
                         <Text class={packClass("CraftingPanel", "section")}>{t("rpg.craft.ingredients")}</Text>
                         <View class="flex-row flex-wrap items-start w-full gap-md">
                           <View class={`flex-row flex-wrap gap-md ${packClass("List", "cascade")}`}>

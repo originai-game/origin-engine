@@ -62,7 +62,7 @@ export function HeroButton(props: HeroButtonProps) {
         <View class={`absolute inset-y-0 start-0 ${packClass("HeroButton", "sheen")}`} />
       </Show>
       <Show when={action() !== "" || key() !== ""}>
-        <InputGlyph class={packClass("HeroButton", "key")} action={action() || undefined} keyLabel={key() || undefined} size="lg" disabled={props.disabled} />
+        <InputGlyph class="shrink-0" action={action() || undefined} keyLabel={key() || undefined} size="lg" disabled={props.disabled} />
       </Show>
       <View class="flex-col items-center gap-y-1 min-w-0">
         <Text class={`whitespace-nowrap truncate max-w-full ${packClass("Hero", "label")}`}>{props.label}</Text>

@@ -64,7 +64,7 @@ function HintRow(props: { hold?: boolean | undefined; hint: string; action: stri
       <Text class={`@Layout.content ${packClass("ActionHints", "glyph")}`} glyph={props.action} />
       <Text class={`@Layout.text text-start ${packClass("ActionHints", "label")} whitespace-nowrap truncate`}>{props.hint}</Text>
       <Show when={held()}>
-        <View class={`absolute bottom-0 start-0 h-line-thick ${packClass("ActionHints", "hold")}`} style={{ width: `${progress() * 100}%` }} />
+        <View class={`absolute bottom-0 start-0 h-line-thick @Surface.fill`} style={{ width: `${progress() * 100}%` }} />
       </Show>
     </Button>
   );

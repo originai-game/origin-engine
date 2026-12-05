@@ -125,7 +125,7 @@ export function PartyFrames(props: PartyFramesProps) {
                           <For each={(m().buffs ?? []).slice(0, 4)} key={(b) => b.id}>
                             {(b) => (
                               <View class={`relative flex items-center justify-center size-icon-lg ${packClass("PartyFrames", "buff")}`}>
-                                <Icon class={`size-icon-sm ${packClass("PartyFrames", "buff-icon")}`} name={b().icon} />
+                                <Icon class={`size-icon-sm text-accent-ink`} name={b().icon} />
                                 <Show when={(b().stacks ?? 0) > 1}>
                                   <Text class={`absolute -end-xxs -bottom-xxs ${packClass("PartyFrames", "buff-stacks")}`}>
                                     {formatNumber(b().stacks ?? 0)}

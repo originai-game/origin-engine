@@ -138,9 +138,9 @@ export function Conversation(props: ConversationProps) {
       class={`@container/conversation-body relative mt-auto w-full @Layout.content flex-col overflow-visible px-xl pb-xl pt-3xl ${props.class ?? ""}`}
       label={props.speaker ? props.speaker : t("rpg.talk.narration")}
     >
-      <View class={`relative w-full overflow-visible flex-row items-stretch gap-xl px-xl pt-lg pb-md ${packClass("Conversation", "box")}`}>
+      <View class={`relative w-full overflow-visible flex-row items-stretch gap-xl px-xl pt-lg pb-md @Surface.plate`}>
         <Show when={props.portrait}>
-          <View class={`relative w-4xl h-5xl -mt-3xl @Layout.content self-end overflow-hidden @max-reflow/conversation-body:hidden ${packClass("Conversation", "portrait")}`}>
+          <View class={`relative w-4xl h-5xl -mt-3xl @Layout.content self-end overflow-hidden @max-reflow/conversation-body:hidden @Surface.slot`}>
             <Image class="size-full object-cover object-top" src={props.portrait} />
           </View>
         </Show>
@@ -198,7 +198,7 @@ export function Conversation(props: ConversationProps) {
           </View>
 
           <Show when={props.replies.length > 0}>
-            <View class={`w-full h-line ${packClass("Conversation", "rule")}`} />
+            <View class={`w-full h-line @Surface.rule`} />
             <View
               class={`w-full flex-col gap-0.5 ${packClass("List", "cascade")}`}
               role="listbox"

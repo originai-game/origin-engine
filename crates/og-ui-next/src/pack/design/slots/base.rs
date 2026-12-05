@@ -72,7 +72,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "the name under the portrait",
         "@Type.label text-lg text-fg",
     ),
-    ("Avatar.status", "presence in words", "@Type.kicker"),
     (
         "Avatar.status-ink",
         "presence words while offline",
@@ -111,7 +110,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Card.image",
         "the card's art window",
-        "bg-tile inset-shadow-sunk",
+        "@Surface.well rounded-none bg-tile shadow-none inset-shadow-sunk",
     ),
     (
         "Card.glow",
@@ -148,7 +147,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "the light rising in the card's art, by rarity, mythic",
         "from-mythic/45",
     ),
-    ("Card.icon", "the card's icon in place of art", "text-fg"),
     (
         "Card.shade",
         "the shade under the title at the art's foot",

@@ -74,7 +74,7 @@ export function PlaceCard(props: PlaceCardProps) {
             <Text class={`@Layout.content whitespace-nowrap ${packClass("PlaceCard", "level")}`}>{props.level}</Text>
           </Show>
         </View>
-        <View class={`w-full @Layout.content ${packClass("PlaceCard", "rule")}`} />
+        <View class={`w-full @Layout.content @Surface.rule`} />
         <Show when={props.about}>
           <Text class={`line-clamp-3 ${packClass("PlaceCard", "about")}`}>{props.about}</Text>
         </Show>

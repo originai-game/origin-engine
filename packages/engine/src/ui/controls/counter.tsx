@@ -104,7 +104,7 @@ export function Counter(props: CounterProps) {
       when={wrapped()}
       fallback={
         <Text
-          class={`${packClass("Count", "roll")} ${packClass("Counter", "value")} ${props.class ?? ""}`}
+          class={`${packClass("Count", "roll")} @Type.figure ${props.class ?? ""}`}
           style={durationStyle()}
         >
           {text()}
@@ -116,7 +116,7 @@ export function Counter(props: CounterProps) {
           <Icon name={props.icon!} class="size-icon shrink-0 text-gold" />
         </Show>
         <Text
-          class={`${packClass("Count", "roll")} ${packClass("Counter", "value")}`}
+          class={`${packClass("Count", "roll")} @Type.figure`}
           style={durationStyle()}
         >
           {text()}

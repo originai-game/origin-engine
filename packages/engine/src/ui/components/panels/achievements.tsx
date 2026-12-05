@@ -73,7 +73,7 @@ export function Achievements(props: AchievementsProps) {
       title={title()}
       headerActions={props.summary ? () => (
         <View class="flex-row items-center gap-sm" label={title()}>
-          <Icon class={`size-icon-xl ${packClass("Achievements", "summary-icon")}`} name="trophy" />
+          <Icon class={`size-icon-xl text-accent-ink`} name="trophy" />
           <Text class={`whitespace-nowrap ${packClass("Achievements", "summary")} ${packClass("Count", "roll")}`} cue="beat" cueKey={props.summary}>{props.summary}</Text>
         </View>
       ) : undefined}
@@ -110,7 +110,7 @@ export function Achievements(props: AchievementsProps) {
                 return (
                   <View class={`w-full ${packClass("List", "item")}`}>
                     <Show when={i() > 0}>
-                      <View class={`mx-3 ${packClass("Achievements", "rule")}`} />
+                      <View class={`mx-3 @Surface.rule`} />
                     </Show>
                     <View
                       class={`group/row flex-row flex-wrap items-center gap-x-md gap-y-sm px-3 py-3 ${packClass("Achievements", "card")}`}
@@ -127,7 +127,7 @@ export function Achievements(props: AchievementsProps) {
                         </View>
                         <Show when={a().claimed}>
                           <View class="absolute -top-xs -start-xs size-sm items-center justify-center pointer-events-none" label={t("general.achievements.claimed")}>
-                            <View class={`size-icon-xs ${packClass("Achievements", "claimed")}`} />
+                            <View class={`size-icon-xs @Surface.mark`} />
                           </View>
                         </Show>
                       </View>

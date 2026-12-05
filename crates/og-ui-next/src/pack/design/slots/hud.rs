@@ -347,7 +347,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Ring.track",
         "the ground a progress ring fills round",
-        "rounded-full bg-well shadow-sunk",
+        "@Surface.well rounded-full",
     ),
     (
         "Ring.rest",
@@ -1424,11 +1424,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Type.label text-sm text-danger",
     ),
     (
-        "PlaceCard.rule",
-        "the gold rule under the name",
-        "@Surface.rule",
-    ),
-    (
         "PlaceCard.about",
         "the place's description",
         "text-base leading-normal text-fg-muted",
@@ -1716,7 +1711,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "a buff on a member: a small outlined slot",
         "@Surface.slot rounded-control",
     ),
-    ("PartyFrames.buff-icon", "a buff's icon", "text-accent-ink"),
     (
         "PartyFrames.buff-stacks",
         "a buff's stack count, on its slot's corner",
@@ -1848,16 +1842,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "LapHud.split.even",
         "a split delta level with the best",
         "text-stage-fg",
-    ),
-    (
-        "LapHud.rule",
-        "the rule between the head and the times",
-        "@Surface.rule",
-    ),
-    (
-        "TurnOrder.mark",
-        "the diamond at each end of the portraits' rule",
-        "@Surface.mark",
     ),
     (
         "TurnOrder.portrait-well",

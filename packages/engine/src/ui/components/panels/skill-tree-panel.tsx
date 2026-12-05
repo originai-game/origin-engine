@@ -221,13 +221,13 @@ export function SkillTreePanel(props: SkillTreePanelProps) {
         <Show
           when={visibleNodes().length > 0}
           fallback={
-            <View class={`@Layout.fill items-center justify-center p-lg ${packClass("SkillTree", "stage")}`} role="status">
+            <View class={`@Layout.fill items-center justify-center p-lg @Surface.well`} role="status">
               <Text class={packClass("SkillTree", "empty")}>{t("rpg.skillTree.empty")}</Text>
             </View>
           }
         >
           <View class="@Layout.fill min-h-0 flex-row gap-md @max-xxl/skill-tree:flex-col">
-            <View class={`relative @Layout.fill min-w-0 min-h-6xl overflow-hidden ${packClass("SkillTree", "stage")}`}>
+            <View class={`relative @Layout.fill min-w-0 min-h-6xl overflow-hidden @Surface.well`}>
               <View class="absolute inset-xxl @max-md/skill-tree:inset-xl">
                 <For each={visibleLinks()} key={(l) => l.id}>
                   {(l) => {
@@ -281,7 +281,7 @@ export function SkillTreePanel(props: SkillTreePanelProps) {
             <Show
               when={selectedNode()}
               fallback={
-                <View class={`w-pane-xs @max-xxl/skill-tree:w-full items-center justify-center p-lg ${packClass("SkillTree", "detail")}`}>
+                <View class={`w-pane-xs @max-xxl/skill-tree:w-full items-center justify-center p-lg @Surface.well`}>
                   <Text class={`text-center ${packClass("SkillTree", "empty")}`}>{t("rpg.skillTree.selectPrompt")}</Text>
                 </View>
               }
@@ -289,7 +289,7 @@ export function SkillTreePanel(props: SkillTreePanelProps) {
               {(node) => {
                 const maxed = () => node().maxRank > 0 && node().rank >= node().maxRank;
                 return (
-                  <View class={`w-pane-xs @max-xxl/skill-tree:w-full @Layout.content flex-col gap-md p-lg @max-xxl/skill-tree:p-md ${packClass("SkillTree", "detail")}`}>
+                  <View class={`w-pane-xs @max-xxl/skill-tree:w-full @Layout.content flex-col gap-md p-lg @max-xxl/skill-tree:p-md @Surface.well`}>
                     <View class="flex-row items-center gap-md" cue="pop" cueKey={node().id}>
                       <View
                         class={`@Layout.content size-xxl @max-xxl/skill-tree:size-xl items-center justify-center ${nodeClass(node())}`}
@@ -301,7 +301,7 @@ export function SkillTreePanel(props: SkillTreePanelProps) {
                       </View>
                       <View class="@Layout.fill gap-xs">
                         <Show when={node().tier}>
-                          <Text class={packClass("SkillTree", "tier")}>{node().tier}</Text>
+                          <Text class="@Type.kicker">{node().tier}</Text>
                         </Show>
                         <Text class={packClass("SkillTree", "name")}>{node().label}</Text>
                         <View class="flex-row flex-wrap items-center gap-x-sm gap-y-xxs">
@@ -312,7 +312,7 @@ export function SkillTreePanel(props: SkillTreePanelProps) {
                         </View>
                       </View>
                     </View>
-                    <View class={`w-full ${packClass("SkillTree", "rule")}`} />
+                    <View class={`w-full @Surface.rule`} />
                     <Scroll class="@Layout.fill w-full min-h-0 mask-scroll-y" contentClass="w-full gap-md">
                       <Text class={packClass("SkillTree", "description")}>{node().description}</Text>
                       <Show when={node().nextRank && !maxed()}>

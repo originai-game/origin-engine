@@ -53,11 +53,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Type.figure text-xl",
     ),
     (
-        "Backpack.weight-icon",
-        "the load's icon at the foot band's start",
-        "text-fg-muted",
-    ),
-    (
         "Backpack.weight-label",
         "the load's words at the foot band's start",
         "@Type.label text-xs tracking-kicker text-fg-muted",
@@ -213,11 +208,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-sm text-fg-muted",
     ),
     (
-        "ItemCard.rule",
-        "a rule between the card's groups",
-        "@Surface.rule",
-    ),
-    (
         "ItemCard.lead-label",
         "the word over the headline figure and over the equipped one",
         "@Type.kicker text-fg-muted",
@@ -242,7 +232,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "the headline figure's change",
         "text-2xl",
     ),
-    ("ItemCard.stat-icon", "a figure's icon", "text-fg-muted"),
     (
         "ItemCard.stat-name",
         "a figure's name",
@@ -310,24 +299,9 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "border-x-ability border-x-transparent border-t-marker border-t-accent",
     ),
     (
-        "InventoryPanel.loadout-label",
-        "the words over the row of what is worn",
-        "@Type.kicker",
-    ),
-    (
-        "InventoryPanel.compare-icon",
-        "the mark before the comparison line",
-        "text-fg-muted",
-    ),
-    (
         "InventoryPanel.compare",
         "which equipped item the card is compared with",
         "text-sm text-fg-muted",
-    ),
-    (
-        "InventoryPanel.empty",
-        "the recess where the card stands when nothing is selected",
-        "@Surface.well",
     ),
     (
         "InventoryPanel.empty-text",
@@ -482,11 +456,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Type.label text-xs tracking-kicker text-fg-muted",
     ),
     (
-        "TooltipCard.rule",
-        "a rule between the card's groups",
-        "@Surface.rule",
-    ),
-    (
         "TooltipCard.compare",
         "the plainer plate of what is equipped",
         "@Surface.plate opacity-90",
@@ -541,11 +510,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "LootWindow.row",
         "an item row, itself the Take press; lit while hovered or focused",
         "@Surface.row transition duration-control hover:bg-hover focus-visible:@Surface.row.selected focus-visible:@Focus.ring active:scale-press disabled:opacity-dim",
-    ),
-    (
-        "LootWindow.rule",
-        "the rule between item rows",
-        "@Surface.rule",
     ),
     (
         "LootWindow.edge",
@@ -629,11 +593,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Type.figure text-xl",
     ),
     (
-        "Shop.refresh-icon",
-        "the rotation clock's icon",
-        "text-fg-muted",
-    ),
-    (
         "Shop.refresh",
         "when the stock rotates, at the foot band's start",
         "@Type.label text-xs tracking-kicker text-fg-muted",
@@ -707,11 +666,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Surface.tag @Type.label text-xs px-1.5 py-0.5 text-accent-ink data-success:text-success",
     ),
     (
-        "Shop.featured",
-        "the Featured kicker over a banner offer's name",
-        "@Type.kicker",
-    ),
-    (
         "Shop.name",
         "an offer's name; muted when it cannot be bought",
         "@Type.label normal-case tracking-normal text-xl leading-tight text-fg data-refused:text-fg-muted",
@@ -725,11 +679,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Shop.detail",
         "the line under an offer's name",
         "text-sm text-fg-muted",
-    ),
-    (
-        "Shop.rule",
-        "the rule over an offer's prices",
-        "@Surface.rule",
     ),
     (
         "Shop.amount",
@@ -748,11 +697,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Type.label text-sm text-fg-muted data-owned:text-success data-short:text-danger",
     ),
     ("Shop.status-mark", "the check before Owned", "text-success"),
-    (
-        "Shop.empty",
-        "the recess when nothing is for sale",
-        "@Surface.well",
-    ),
     (
         "Shop.empty-text",
         "the line in it",
@@ -802,11 +746,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "ShopConfirm.detail",
         "what it gives",
         "text-base text-fg-muted",
-    ),
-    (
-        "ShopConfirm.rule",
-        "the rule over the cost",
-        "@Surface.rule",
     ),
     (
         "ShopConfirm.ledger",
@@ -904,19 +843,9 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-base font-semibold text-danger",
     ),
     (
-        "CraftingPanel.empty",
-        "the recess when there are no recipes",
-        "@Surface.well",
-    ),
-    (
         "CraftingPanel.empty-text",
         "the line in it, or in the bench before a recipe is chosen",
         "text-base text-fg-muted",
-    ),
-    (
-        "CraftingPanel.rule",
-        "a rule between recipes and between the bench's groups",
-        "@Surface.rule",
     ),
     (
         "CraftingPanel.recipe",
@@ -957,11 +886,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "CraftingPanel.verdict",
         "Ready to craft in green, or why not in red",
         "@Type.label text-xs tracking-kicker text-danger data-ready:text-success",
-    ),
-    (
-        "CraftingPanel.bench",
-        "the bench: the chosen recipe in a well",
-        "@Surface.well",
     ),
     (
         "CraftingPanel.glow",
@@ -1120,11 +1044,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Type.figure text-2xl text-accent-ink",
     ),
     (
-        "SkillTree.stage",
-        "the stage the tree stands in: a recess",
-        "@Surface.well",
-    ),
-    (
         "SkillTree.empty",
         "the line when there is nothing to show",
         "text-base text-fg-muted",
@@ -1170,16 +1089,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Type.label normal-case tracking-normal text-sm leading-tight text-fg text-shadow-lift data-locked:text-fg-muted data-selected:text-accent-ink",
     ),
     (
-        "SkillTree.detail",
-        "the chosen skill's detail: a well beside the stage",
-        "@Surface.well",
-    ),
-    (
-        "SkillTree.tier",
-        "the skill's tier, a kicker over its name",
-        "@Type.kicker",
-    ),
-    (
         "SkillTree.name",
         "the chosen skill's name",
         "@Type.title normal-case tracking-normal text-2xl leading-tight",
@@ -1193,11 +1102,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "SkillTree.rank",
         "its rank figure",
         "@Type.figure font-bold text-sm text-fg",
-    ),
-    (
-        "SkillTree.rule",
-        "the rule under the detail's heading",
-        "@Surface.rule",
     ),
     (
         "SkillTree.description",
@@ -1440,12 +1344,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "the level before the XP meter in the foot band",
         "@Type.label text-sm tracking-kicker text-accent-ink",
     ),
-    ("CharacterSheet.xp-track", "the XP meter", "@Surface.track"),
-    (
-        "CharacterSheet.xp-fill",
-        "the XP earned toward the next level",
-        "@Surface.fill",
-    ),
     (
         "CharacterSheet.xp",
         "the XP figures after the meter",
@@ -1482,21 +1380,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "rounded-full inset-ring-regular inset-ring-gold/50 shadow-glow-sm shadow-gold/30",
     ),
     (
-        "CharacterSheet.section",
-        "a section's kicker: attributes, set bonuses",
-        "@Type.kicker",
-    ),
-    (
-        "CharacterSheet.rule",
-        "the rule between the attributes and the set bonuses",
-        "@Surface.rule",
-    ),
-    (
-        "CharacterSheet.stat-icon",
-        "an attribute's icon",
-        "text-fg-muted",
-    ),
-    (
         "CharacterSheet.stat-name",
         "an attribute's name",
         "text-base text-fg-muted",
@@ -1525,11 +1408,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "CharacterSheet.stat-value.danger",
         "a red attribute figure",
         "text-danger",
-    ),
-    (
-        "CharacterSheet.track",
-        "an attribute's meter under its row",
-        "@Surface.track",
     ),
     (
         "CharacterSheet.fill",
@@ -1575,16 +1453,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "CharacterSheet.set-effect",
         "what a set bonus does",
         "text-sm text-fg-muted",
-    ),
-    (
-        "CharacterSheet.slot",
-        "the selected slot, in a recess under the attributes",
-        "@Surface.well",
-    ),
-    (
-        "CharacterSheet.slot-label",
-        "the selected slot's name as a kicker",
-        "@Type.kicker",
     ),
     (
         "CharacterSheet.slot-name",

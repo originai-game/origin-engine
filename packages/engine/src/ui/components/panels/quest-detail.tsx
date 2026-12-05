@@ -43,8 +43,8 @@ export interface QuestDetailProps {
 function section(title: string) {
   return (
     <View class="flex-row items-center gap-3" role="heading" level={3}>
-      <Text class={`whitespace-nowrap ${packClass("QuestDetail", "section")}`}>{title}</Text>
-      <View class={`@Layout.fill ${packClass("QuestDetail", "rule")}`} />
+      <Text class={`whitespace-nowrap @Type.kicker`}>{title}</Text>
+      <View class={`@Layout.fill @Surface.rule`} />
     </View>
   );
 }
@@ -103,7 +103,7 @@ function Rewards(props: QuestDetailProps) {
 function Scenery(props: QuestDetailProps) {
   return (
     <Show when={props.scenery !== 0}>
-      <View class={`relative w-full h-4xl @Layout.content overflow-hidden ${packClass("QuestDetail", "art")}`}>
+      <View class={`relative w-full h-4xl @Layout.content overflow-hidden @Surface.slot`}>
         <Image class="absolute inset-0 size-full object-cover" src={props.scenery} />
       </View>
     </Show>
@@ -131,12 +131,12 @@ export function QuestDetail(props: QuestDetailProps) {
     <Show
       when={!props.bare}
       fallback={
-        <View class={`@Layout.fill min-h-0 ${packClass("QuestDetail", "page")} ${props.class ?? ""}`} label={props.name}>
+        <View class={`@Layout.fill min-h-0 @Surface.well ${props.class ?? ""}`} label={props.name}>
           <Scroll class="@Layout.fill mask-scroll-y" contentClass="flex-col gap-5 p-5">
             <Scenery {...props} />
             <View class="flex-col gap-2">
               <Show when={props.label}>
-                <Text class={packClass("QuestDetail", "kind")}>{props.label}</Text>
+                <Text class="@Type.kicker">{props.label}</Text>
               </Show>
               <Text class={packClass("QuestDetail", "name")} role="heading" level={2}>{props.name}</Text>
               <Show when={props.giver}>
@@ -185,7 +185,7 @@ export function QuestDetail(props: QuestDetailProps) {
             <Objectives {...props} />
           </Scroll>
           <Show when={(props.rewards ?? []).length}>
-            <View class={`@Layout.content w-2/5 max-w-pane-sm @max-xxl/quest-detail-body:w-auto @max-xxl/quest-detail-body:max-w-full m-5 ms-0 @max-xxl/quest-detail-body:m-4 @max-xxl/quest-detail-body:mt-0 p-4 ${packClass("QuestDetail", "aside")}`}>
+            <View class={`@Layout.content w-2/5 max-w-pane-sm @max-xxl/quest-detail-body:w-auto @max-xxl/quest-detail-body:max-w-full m-5 ms-0 @max-xxl/quest-detail-body:m-4 @max-xxl/quest-detail-body:mt-0 p-4 @Surface.well`}>
               <Rewards {...props} />
             </View>
           </Show>

@@ -134,7 +134,7 @@ export function ResultsStage(props: ResultsStageProps) {
                 </Text>
               </View>
               <Show when={props.gradeLabel}>
-                <Text class={packClass("ResultsStage", "grade-label")}>{props.gradeLabel}</Text>
+                <Text class="@Type.kicker">{props.gradeLabel}</Text>
               </Show>
             </View>
           </Show>
@@ -142,7 +142,7 @@ export function ResultsStage(props: ResultsStageProps) {
 
         <Show when={props.progression} keyed>
           {(progression) => (
-            <View class={`@Layout.content flex-row items-center gap-md p-md animate-[rise_400ms_500ms] ${packClass("ResultsStage", "progression")}`}>
+            <View class={`@Layout.content flex-row items-center gap-md p-md animate-[rise_400ms_500ms] @Surface.well`}>
               <View
                 class={`@Layout.content min-w-control-lg min-h-control-lg px-sm items-center justify-center ${packClass("ResultsStage", "level")}`}
                 label={progression().label}
@@ -209,14 +209,14 @@ export function ResultsStage(props: ResultsStageProps) {
                       when={metric().count !== undefined}
                       fallback={
                         <Text
-                          class={`@Layout.text text-display-md @max-reflow/results-stage:text-title ${packClass("Results", "figure")} ${packClass("Count", "roll")}`}
+                          class={`@Layout.text text-display-md @max-reflow/results-stage:text-title @Type.figure ${packClass("Count", "roll")}`}
                         >
                           {metric().value}
                         </Text>
                       }
                     >
                       <Counter
-                        class={`@Layout.text text-display-md @max-reflow/results-stage:text-title ${packClass("Results", "figure")}`}
+                        class={`@Layout.text text-display-md @max-reflow/results-stage:text-title @Type.figure`}
                         value={metric().count?.value ?? 0}
                         from="0"
                         format={metric().count?.format}
@@ -224,7 +224,7 @@ export function ResultsStage(props: ResultsStageProps) {
                       />
                     </Show>
                     <Show when={metric().note}>
-                      <Text class={`@Layout.text text-sm ${packClass("Results", "note")}`}>{metric().note}</Text>
+                      <Text class={`@Layout.text text-sm text-fg-muted`}>{metric().note}</Text>
                     </Show>
                   </View>
                 )}
@@ -238,7 +238,7 @@ export function ResultsStage(props: ResultsStageProps) {
                 <Show
                   when={board().rows.length}
                   fallback={
-                    <Text role="status" class={`@Layout.text text-center p-md ${packClass("Results", "note")}`}>
+                    <Text role="status" class={`@Layout.text text-center p-md text-fg-muted`}>
                       {board().empty}
                     </Text>
                   }
@@ -293,7 +293,7 @@ export function ResultsStage(props: ResultsStageProps) {
                   </View>
                 </Show>
                 <Show when={board().note}>
-                  <Text class={`@Layout.text text-sm ${packClass("Results", "note")}`}>{board().note}</Text>
+                  <Text class={`@Layout.text text-sm text-fg-muted`}>{board().note}</Text>
                 </Show>
               </View>
             )}

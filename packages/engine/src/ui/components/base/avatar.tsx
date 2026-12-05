@@ -98,7 +98,7 @@ export function Avatar(props: AvatarProps) {
             when={props.loading ?? false}
             fallback={
               <Show when={props.status || props.statusText}>
-                <Text class={`text-center ${packClass("Avatar", "status")} ${packClass("Avatar", "status-ink", props.status)}`}>{statusWords()}</Text>
+                <Text class={`text-center @Type.kicker ${packClass("Avatar", "status-ink", props.status)}`}>{statusWords()}</Text>
               </Show>
             }
           >

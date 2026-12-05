@@ -94,7 +94,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Button.cost",
         "what a button's action costs, after its label: a darker inlay on the plate with the currency's icon and the figure",
-        "@Layout.content flex-row items-center gap-1 ms-1 px-2 py-0.5 rounded-control bg-shade-deep/30 font-display text-base font-bold tabular-nums leading-tight whitespace-nowrap",
+        "@Layout.content flex-row items-center gap-1 ms-1 px-2 py-0.5 rounded-control bg-shade-deep/30 @Type.figure font-bold text-base leading-tight whitespace-nowrap",
     ),
     (
         "Button.cost-icon",
@@ -184,7 +184,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Tab.count",
         "a count beside a tab's words, on its own inlay (darker on the lit tab)",
-        "font-display text-xs font-bold leading-none tabular-nums tracking-normal -mt-2 opacity-muted",
+        "@Type.figure font-bold text-xs tracking-normal -mt-2 opacity-muted",
     ),
     (
         "Tab.dot",
@@ -299,7 +299,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "NumberInput.step",
         "a quantity stepper's minus and plus: bevelled steel plates",
-        "flex items-center justify-center size-control shrink-0 @Surface.face rounded-control font-display text-xl font-bold transition duration-instant hover:from-raised-hover-hi hover:to-raised-hover-lo focus-visible:@Surface.face.accent active:translate-y-px active:shadow-held disabled:text-fg-subtle disabled:opacity-40",
+        "flex items-center justify-center size-control shrink-0 @Surface.face rounded-control @Type.label text-xl transition duration-instant hover:from-raised-hover-hi hover:to-raised-hover-lo focus-visible:@Surface.face.accent active:translate-y-px active:shadow-held disabled:text-fg-subtle disabled:opacity-40",
     ),
     (
         "Scrollbar.track",
@@ -349,7 +349,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Title.wordmark",
         "a game's name set in type where it has no logo (a title or main menu's wordmark): the pack's display face, size and treatment",
-        "font-display font-bold uppercase tracking-wide leading-none text-stage-fg bg-linear-to-b from-stage-fg via-gold-hi to-hud-accent bg-clip-text text-shadow-soft",
+        "@Type.title text-stage-fg bg-linear-to-b from-stage-fg via-gold-hi to-hud-accent bg-clip-text text-shadow-soft",
     ),
     (
         "InputGlyph.key",
@@ -434,7 +434,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Tile.face",
         "the inner artwork well of a game tile",
-        "rounded-control overflow-hidden bg-surface/60",
+        "@Surface.well rounded-control overflow-hidden bg-surface/60 shadow-none",
     ),
     (
         "Tile.rarity",
@@ -474,7 +474,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Tile.badge",
         "corner hotkey, count or cost pill on a game tile",
-        "px-1.25 py-0 rounded-control bg-well text-2xs font-bold tabular-nums text-fg inset-ring-hairline inset-ring-border",
+        "@Surface.tag px-1.25 py-0 bg-well text-2xs font-bold tabular-nums",
     ),
     (
         "Tile.cooldown",
@@ -495,31 +495,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Avatar.frame.circle",
         "a circular portrait frame",
         "rounded-full",
-    ),
-    (
-        "Avatar.frame.square",
-        "a rounded-square portrait frame",
-        "rounded-card",
-    ),
-    (
-        "EmptyState.frame",
-        "a centered empty-state container plate",
-        "text-fg-muted",
-    ),
-    (
-        "State.locked",
-        "visual filter treatment for locked or unearned content (--filter-locked)",
-        "grayscale brightness-70",
-    ),
-    (
-        "State.spent",
-        "visual filter treatment for spent or defeated content (--filter-spent)",
-        "saturate-0 brightness-55",
-    ),
-    (
-        "Counter.value",
-        "a counter's number: bold display figures, tabular so a count does not jitter",
-        "@Type.figure",
     ),
     (
         "Field.frame",

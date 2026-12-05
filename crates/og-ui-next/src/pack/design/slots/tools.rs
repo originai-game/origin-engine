@@ -82,11 +82,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "ring-regular ring-fg-muted bg-material-thin opacity-dim hover:bg-material-regular",
     ),
     (
-        "Flow.timing-track",
-        "the timing QTE bar track in interactive film choices",
-        "@Surface.track",
-    ),
-    (
         "Flow.timing-zone",
         "the target hit zone inside a timing QTE bar",
         "@Surface.fill rounded-none",

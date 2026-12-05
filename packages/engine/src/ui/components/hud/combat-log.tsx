@@ -53,7 +53,7 @@ export function CombatLog(props: CombatLogProps) {
             data-tone-heal={l().tone === "heal"}
             data-tone-crit={l().tone === "crit"}
           >
-            <View class={`absolute inset-0 pointer-events-none ${packClass("CombatLog", "fade")}`} />
+            <View class={`absolute inset-0 pointer-events-none @Surface.scrim`} />
             <View class={`absolute inset-y-0 start-0 pointer-events-none ${packClass("CombatLog", "edge")}`} />
             <Text class={`relative flex-1 min-w-0 ${packClass("CombatLog", "text")}`}>{l().text}</Text>
             <Show when={l().detail}>

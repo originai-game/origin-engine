@@ -44,7 +44,7 @@ export function CardPiles(props: CardPilesProps) {
                 <View class={`absolute ${packClass("CardPiles", "under-near")} -translate-x-xxs -translate-y-xxs inset-0`} />
               </Show>
               <View class={`flex-row items-center absolute ${packClass("CardPiles", "top", p().count === 0 ? "empty" : undefined)} justify-center inset-0 gap-0`}>
-                <Icon class={`${packClass("CardPiles", "icon")} size-14/25`} name={p().icon} />
+                <Icon class={`text-fg-muted size-14/25`} name={p().icon} />
               </View>
               <Text class={`absolute -end-xs -bottom-xxs min-w-xs text-center whitespace-nowrap ${packClass("CardPiles", "count")} py-0 px-0.5`}>
                 {formatNumber(p().count)}

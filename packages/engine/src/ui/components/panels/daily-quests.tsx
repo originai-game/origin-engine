@@ -49,7 +49,7 @@ export function DailyQuests(props: DailyQuestsProps) {
         <>
           <Show when={props.refresh}>
             <View class="flex-row items-center gap-xs min-w-0" role="timer" label={props.refresh}>
-              <Icon class={`size-icon @Layout.content ${packClass("DailyQuests", "refresh-icon")}`} name="hourglass" />
+              <Icon class={`size-icon @Layout.content text-fg-muted`} name="hourglass" />
               <Text class={`truncate ${packClass("DailyQuests", "refresh")}`}>{props.refresh}</Text>
             </View>
           </Show>
@@ -71,7 +71,7 @@ export function DailyQuests(props: DailyQuestsProps) {
                 return (
                   <View class={`w-full ${packClass("List", "item")}`}>
                     <Show when={i() > 0}>
-                      <View class={`mx-3 ${packClass("DailyQuests", "rule")}`} />
+                      <View class={`mx-3 @Surface.rule`} />
                     </Show>
                     <View
                       class={`group/row flex-row items-center w-full gap-md px-3 py-3 @max-reflow/daily-quests-body:flex-wrap ${packClass("DailyQuests", "row")}`}
@@ -95,7 +95,7 @@ export function DailyQuests(props: DailyQuestsProps) {
                           </GameTile>
                           <Show when={claimed()}>
                             <View class={`absolute -top-xs -start-xs size-sm items-center justify-center pointer-events-none`} label={t("general.quests.claimed")} cue="stamp" cueKey={`${q().id}-claimed`}>
-                              <View class={`size-icon-xs ${packClass("DailyQuests", "claimed")}`} />
+                              <View class={`size-icon-xs @Surface.mark`} />
                             </View>
                           </Show>
                         </View>

@@ -166,14 +166,14 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
         bodyClass="gap-sm"
       >
         <Show when={props.tab === "league"}>
-          <View class={`@Layout.content w-full flex-row items-center flex-wrap gap-x-md gap-y-xs px-md py-sm ${packClass("Leaderboard", "league")}`}>
-            <Icon class={`size-icon-lg ${packClass("Leaderboard", "league-icon")}`} name="trophy" />
+          <View class={`@Layout.content w-full flex-row items-center flex-wrap gap-x-md gap-y-xs px-md py-sm @Surface.well`}>
+            <Icon class={`size-icon-lg text-accent-ink`} name="trophy" />
             <Text class={packClass("Leaderboard", "league-name")}>{props.league.name}</Text>
-            <Text class={`@Layout.viewport text-sm ${packClass("Leaderboard", "league-line")}`}>
+            <Text class={`@Layout.viewport text-sm text-fg-muted`}>
               {t("screen.leaderboard.Lines", { league_demote: props.league.demote, league_promote: props.league.promote })}
             </Text>
             <View class="flex-row items-center gap-xs">
-              <Icon class={`size-icon-sm ${packClass("Leaderboard", "league-line")}`} name="clock" />
+              <Icon class={`size-icon-sm text-fg-muted`} name="clock" />
               <Text class={`text-lg ${packClass("Leaderboard", "score")}`}>{t("screen.leaderboard.Ends", { league_ends: formatDuration(props.league.ends) })}</Text>
             </View>
           </View>
@@ -202,7 +202,7 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
                   const showDemoteCut = () => inDemote() && (prevRow() === undefined || prevRow()!.rank < props.league.demote);
                   return (
                     <View class="flex-col" onLayout={measure}>
-                      <Show when={showDemoteCut()} fallback={<Show when={index() > 0}><View class={`mx-sm ${packClass("Settings", "rule")}`} /></Show>}>
+                      <Show when={showDemoteCut()} fallback={<Show when={index() > 0}><View class={`mx-sm @Surface.rule`} /></Show>}>
                         {cut("demote")}
                       </Show>
                       <View

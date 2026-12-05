@@ -54,7 +54,7 @@ export function DailyRewards(props: DailyRewardsProps) {
         <>
           <Show when={props.refresh}>
             <View class="flex-row items-center gap-xs min-w-0" role="timer" label={props.refresh}>
-              <Icon class={`size-icon @Layout.content ${packClass("DailyRewards", "refresh-icon")}`} name="hourglass" />
+              <Icon class={`size-icon @Layout.content text-fg-muted`} name="hourglass" />
               <Text class={`truncate ${packClass("DailyRewards", "refresh")}`}>{props.refresh}</Text>
             </View>
           </Show>
@@ -107,7 +107,7 @@ export function DailyRewards(props: DailyRewardsProps) {
                   />
                   <Show when={d().state === "claimed"}>
                     <View class={`absolute -top-xs -start-xs size-sm items-center justify-center pointer-events-none`}>
-                      <View class={`size-icon-xs ${packClass("DailyRewards", "stamp")}`} />
+                      <View class={`size-icon-xs @Surface.mark`} />
                     </View>
                   </Show>
                   <Show when={d().state === "missed"}>

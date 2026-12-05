@@ -77,11 +77,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Surface.face @Surface.face.accent shadow-glow shadow-accent/50",
     ),
     (
-        "Settings.preview",
-        "the focused setting's preview filling the details column: the game's picture of it, or its medallion and value in their own light, straight on the stage; a light pack's well",
-        "@Surface.well",
-    ),
-    (
         "Settings.preview-glow",
         "the light behind the preview's medallion and value",
         "bg-radial from-accent/20 to-transparent to-70%",
@@ -136,16 +131,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Sheet.frame",
         "a sheet's panel at the bottom of the screen",
         "@Layout.pane @Surface.window flex-col gap-md w-full max-w-pane-lg max-h-full mx-auto mt-auto px-safe-gutter pt-sm pb-safe-gutter overflow-hidden rounded-none rounded-t-sheet shadow-overlay transition ease-out duration-base starting:translate-y-12 starting:opacity-0 exit:translate-y-12 exit:opacity-0 exit:duration-fast exit:ease-exit",
-    ),
-    (
-        "Sheet.frame.start",
-        "a side drawer sheet anchored at the leading edge",
-        "h-full w-full max-w-pane-sm mt-0 mx-0 me-auto rounded-none rounded-e-sheet px-xl py-safe-gutter starting:-translate-x-12 starting:translate-y-0 exit:-translate-x-12 exit:translate-y-0",
-    ),
-    (
-        "Sheet.frame.end",
-        "a side drawer sheet anchored at the trailing edge",
-        "h-full w-full max-w-pane-sm mt-0 mx-0 ms-auto rounded-none rounded-s-sheet px-xl py-safe-gutter starting:translate-x-12 starting:translate-y-0 exit:translate-x-12 exit:translate-y-0",
     ),
     (
         "Sheet.grabber",
@@ -265,7 +250,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Screen.note",
         "small words set straight over the picture: a legal line, a version, a key hint",
-        "font-display text-xs font-bold uppercase tracking-kicker leading-none text-stage-muted text-shadow-lift",
+        "@Type.kicker text-stage-muted text-shadow-lift",
     ),
     (
         "Title.crest",
@@ -413,16 +398,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "basis-full",
     ),
     (
-        "Layout.master-detail",
-        "a bounded master and detail grid",
-        "grid grid-cols-[minmax(0,5fr)_minmax(0,4fr)] grid-rows-1",
-    ),
-    (
-        "Layout.master-detail.stacked",
-        "stacked master and intrinsic detail panes",
-        "grid-cols-1 grid-rows-[minmax(0,1fr)_auto]",
-    ),
-    (
         "Layout.content",
         "intrinsic in-flow content that does not surrender its height to its parent's viewport",
         "flex-none",
@@ -448,11 +423,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "grow-[1.4]",
     ),
     (
-        "Layout.fill.double",
-        "two shares of a bounded row",
-        "grow-2",
-    ),
-    (
         "Layout.pane",
         "a shrinkable pane retaining its intrinsic basis in auto grid tracks",
         "flex-initial min-w-0 min-h-0",
@@ -471,11 +441,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Layout.text",
         "bounded label or summary text, allowed to wrap or truncate within its allocated width",
         "min-w-0 shrink",
-    ),
-    (
-        "Layout.equal",
-        "equal bounded grid tracks; content grids retain intrinsic implicit rows",
-        "auto-rows-fr",
     ),
     (
         "Layout.overlay",
@@ -583,11 +548,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Surface.face @Surface.face.accent shadow-glow-lg shadow-accent/50 group-data-outcome-lost/results-stage:@Surface.face.danger group-data-outcome-lost/results-stage:via-danger group-data-outcome-lost/results-stage:shadow-danger/50",
     ),
     (
-        "ResultsStage.progression",
-        "the level and XP strip after the match",
-        "@Surface.well",
-    ),
-    (
         "ResultsStage.rule",
         "the rules above and below the verdict",
         "h-line-thick bg-linear-to-r from-transparent via-accent to-transparent group-data-outcome-lost/results-stage:via-danger",
@@ -596,11 +556,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "ResultsStage.verdict",
         "the verdict (Victory, Defeat) in huge display type: gold on a win, red on a loss",
         "@Type.title @Type.stage text-display-2xl leading-flat group-data-outcome-won/results-stage:text-hud-accent group-data-outcome-lost/results-stage:text-stage-danger",
-    ),
-    (
-        "Leaderboard.league",
-        "the league banner over the leaderboard",
-        "@Surface.well",
     ),
     (
         "Leaderboard.portrait",
@@ -755,11 +710,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "bg-linear-to-l",
     ),
     (
-        "Screen.divider",
-        "a rule between groups set on the scene",
-        "@Surface.rule",
-    ),
-    (
         "Title.tagline",
         "the line under a wordmark, set between the rule's diamonds",
         "@Type.stage text-stroke-2 @Type.kicker text-hud-accent text-base tracking-xl",
@@ -800,11 +750,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "bg-linear-to-t from-plate-lo via-transparent to-transparent pointer-events-none",
     ),
     (
-        "MainMenu.news-icon",
-        "the news icon where there is no picture, and the chevron",
-        "text-accent-ink",
-    ),
-    (
         "MainMenu.news-badge",
         "the badge over the news picture (Live)",
         "@Surface.face @Surface.face.danger @Type.label text-xs h-6 px-2 rounded-control",
@@ -812,7 +757,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "MainMenu.news-title",
         "the news line under its kicker",
-        "font-display text-2xl font-bold leading-tight text-fg",
+        "@Type.title normal-case tracking-normal text-2xl text-shadow-none leading-tight",
     ),
     (
         "MainMenu.news-dot",
@@ -925,29 +870,9 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Type.label text-2xl text-fg",
     ),
     (
-        "Settings.help",
-        "a setting's help and the screen's note",
-        "text-fg-muted",
-    ),
-    (
-        "Settings.note-icon",
-        "the icon before the screen's note",
-        "text-accent-ink",
-    ),
-    (
-        "Settings.pending",
-        "the words on the band while changes wait to be applied",
-        "@Type.kicker",
-    ),
-    (
         "Settings.section",
         "a section's name over its run of rows",
         "@Type.kicker text-fg-subtle",
-    ),
-    (
-        "Settings.rule",
-        "the rule between two rows, and after a section's name",
-        "@Surface.rule",
     ),
     (
         "Settings.split",
@@ -978,11 +903,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Hero.ready",
         "the big action when the game says it is the moment: a gilt glow that breathes",
         "shadow-slot-selected animate-breathe",
-    ),
-    (
-        "SaveLoad.thumb",
-        "the well a save's picture sits in",
-        "@Surface.well",
     ),
     (
         "SaveLoad.thumb-icon",
@@ -1025,19 +945,9 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "h-px data-[zone=promote]:bg-success/60 data-[zone=demote]:bg-danger/60",
     ),
     (
-        "Leaderboard.league-icon",
-        "the league's trophy on its banner",
-        "text-accent-ink",
-    ),
-    (
         "Leaderboard.league-name",
         "the league's name on its banner",
         "@Type.title text-2xl text-accent-ink",
-    ),
-    (
-        "Leaderboard.league-line",
-        "the league's rule of promotion and its clock",
-        "text-fg-muted",
     ),
     (
         "Confirm.warning",
@@ -1045,24 +955,9 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Type.label text-base text-danger",
     ),
     (
-        "Tutorial.art",
-        "the well the step's picture sits in",
-        "@Surface.well",
-    ),
-    (
-        "Tutorial.text",
-        "what the step asks the player to do",
-        "text-fg",
-    ),
-    (
         "Tutorial.spot",
         "the shade over the rest of the screen while a step lights an element",
         "data-lit:bg-scrim",
-    ),
-    (
-        "ResultsStage.grade-label",
-        "the word under the grade's medallion",
-        "@Type.kicker",
     ),
     (
         "ResultsStage.level",
@@ -1093,12 +988,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Results.metric-label",
         "what a metric counts, over its figure",
         "@Type.kicker text-fg-muted",
-    ),
-    ("Results.figure", "a metric's figure", "@Type.figure"),
-    (
-        "Results.note",
-        "a quiet line under a metric or the board",
-        "text-fg-muted",
     ),
     (
         "Results.column",

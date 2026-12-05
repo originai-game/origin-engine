@@ -25,11 +25,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     ("Menu.rule", "a dividing rule in the menu", "@Surface.rule"),
     (
-        "Conversation.box",
-        "the dialogue box: a dark cut board along the foot of the screen with a bevel and a lit top edge",
-        "@Surface.plate",
-    ),
-    (
         "Conversation.continue",
         "the continue arrow: pulses while waiting, hidden while the line is still typing",
         "@Surface.mark animate-pulse data-typing:opacity-0",
@@ -43,11 +38,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Conversation.nameplate",
         "the speaker's name plate on the box's top edge",
         "@Surface.plate @Surface.slot.selected border-regular",
-    ),
-    (
-        "Conversation.portrait",
-        "the speaker's portrait bust breaking out of the box",
-        "@Surface.slot",
     ),
     (
         "Conversation.reply",
@@ -102,7 +92,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "QuestLog.name",
         "a name in the quest log",
-        "font-display text-lg font-bold leading-tight group-data-done/row:line-through group-data-done/row:text-fg-subtle",
+        "@Type.title normal-case tracking-normal text-lg text-shadow-none leading-tight group-data-done/row:line-through group-data-done/row:text-fg-subtle",
     ),
     (
         "QuestLog.quest",
@@ -266,29 +256,9 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Type.title text-2xl @max-reflow/level-path-body:text-xl",
     ),
     (
-        "LevelPath.chapter-stars",
-        "a chapter's star count capsule",
-        "text-fg",
-    ),
-    (
-        "LevelPath.chapter-star",
-        "a chapter's star icon",
-        "text-accent-ink",
-    ),
-    (
         "LevelPath.chapter-count",
         "a chapter's stars earned of its total",
         "@Type.figure text-lg",
-    ),
-    (
-        "LevelPath.chapter-track",
-        "a chapter's star line track",
-        "@Surface.track",
-    ),
-    (
-        "LevelPath.chapter-fill",
-        "a chapter's star line fill",
-        "@Surface.fill",
     ),
     (
         "LevelPath.road",
@@ -307,11 +277,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     ("LevelPath.lock", "a locked node's lock", "text-fg-subtle"),
     (
-        "LevelPath.stars",
-        "the capsule of stars at a done level's foot",
-        "@Surface.plate",
-    ),
-    (
         "LevelPath.star",
         "a done level's star; data-lit: when earned",
         "text-fg-subtle data-lit:text-accent-ink",
@@ -327,11 +292,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Surface.face @Surface.face.accent @Type.label text-xl animate-breathe",
     ),
     (
-        "QuestDetail.kind",
-        "the quest's kind on a gold tag",
-        "@Type.kicker",
-    ),
-    (
         "QuestDetail.name",
         "the quest's name",
         "@Type.title text-3xl normal-case tracking-normal",
@@ -345,11 +305,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "QuestDetail.summary",
         "the quest's story so far",
         "text-base leading-relaxed text-fg-muted",
-    ),
-    (
-        "QuestDetail.section",
-        "a section heading (objectives, rewards)",
-        "@Type.kicker",
     ),
     (
         "QuestDetail.check",
@@ -370,11 +325,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "QuestDetail.progress",
         "a row's count",
         "@Type.figure text-base text-accent-ink group-data-done/obj:text-fg-subtle",
-    ),
-    (
-        "QuestDetail.aside",
-        "the rewards and actions column",
-        "@Surface.well",
     ),
     (
         "QuestDetail.reward-amount",
@@ -400,11 +350,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "DailyRewards.amount",
         "a day's amount",
         "@Type.figure text-lg data-today:text-accent-ink",
-    ),
-    (
-        "DailyRewards.stamp",
-        "the claimed stamp across a day",
-        "@Surface.mark",
     ),
     (
         "DailyRewards.missed",
@@ -443,7 +388,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "a reward's amount",
         "@Type.figure @Type.stage text-sm",
     ),
-    ("PassTrack.stamp", "the claimed stamp", "@Surface.mark"),
     (
         "PassTrack.rail",
         "the tier rail between lanes",
@@ -470,11 +414,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Surface.face @Surface.face.accent @Surface.slot.selected border-regular text-accent-fill-fg",
     ),
     (
-        "PassTrack.preview",
-        "the reward preview card",
-        "@Surface.well",
-    ),
-    (
         "PassTrack.preview-lane",
         "the preview's lane and tier",
         "@Type.kicker text-fg-muted",
@@ -487,7 +426,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "PassTrack.preview-name",
         "the previewed reward's name",
-        "font-display text-xl font-bold leading-tight text-fg",
+        "@Type.title normal-case tracking-normal text-xl text-shadow-none leading-tight",
     ),
     (
         "PassTrack.preview-amount",
@@ -520,14 +459,9 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Surface.slot text-fg",
     ),
     (
-        "Achievements.claimed",
-        "the claimed stamp across a medal's foot",
-        "@Surface.mark",
-    ),
-    (
         "Achievements.name",
         "a medal's name",
-        "font-display text-lg font-bold leading-tight text-fg",
+        "@Type.title normal-case tracking-normal text-lg text-shadow-none leading-tight",
     ),
     (
         "Achievements.description",
@@ -593,7 +527,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "DailyQuests.name",
         "a quest's name",
-        "font-display text-lg font-bold leading-tight group-data-claimed/row:line-through",
+        "@Type.title normal-case tracking-normal text-lg text-shadow-none leading-tight group-data-claimed/row:line-through",
     ),
     (
         "DailyQuests.progress-text",
@@ -611,16 +545,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "animate-pop",
     ),
     (
-        "DailyQuests.claimed",
-        "the claimed stamp over a quest's reward",
-        "@Surface.mark",
-    ),
-    (
-        "QuestLog.rule",
-        "the rule that runs on from a group's kicker",
-        "@Surface.rule",
-    ),
-    (
         "QuestLog.glyph",
         "a quest's type glyph before its name",
         "text-fg-subtle group-selected/row:text-accent-ink",
@@ -629,21 +553,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "QuestLog.empty",
         "the line that says there are no quests yet",
         "text-base text-fg-muted",
-    ),
-    (
-        "QuestDetail.rule",
-        "the rule that runs on from a section's kicker",
-        "@Surface.rule",
-    ),
-    (
-        "QuestDetail.page",
-        "the well the page stands in when a host window holds it",
-        "@Surface.well",
-    ),
-    (
-        "QuestDetail.art",
-        "the plate the quest's art sits in at the head of the page",
-        "@Surface.slot",
     ),
     (
         "QuestJournal.foot-label",
@@ -659,11 +568,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Conversation.continue-label",
         "the Continue word before the advance diamond",
         "@Type.label text-sm text-fg-muted",
-    ),
-    (
-        "Conversation.rule",
-        "the rule between the line and the replies",
-        "@Surface.rule",
     ),
     (
         "Conversation.reply-text",
@@ -742,34 +646,14 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-mythic",
     ),
     (
-        "ConversationBacklog.rule",
-        "the rule between two lines of the log",
-        "@Surface.rule",
-    ),
-    (
         "ConversationBacklog.empty",
         "the line that says nothing has been said yet",
         "text-base text-fg-muted",
     ),
     (
-        "DailyQuests.rule",
-        "the rule between two quest rows",
-        "@Surface.rule",
-    ),
-    (
-        "DailyQuests.refresh-icon",
-        "the hourglass before the reset clock",
-        "text-fg-muted",
-    ),
-    (
         "DailyQuests.empty",
         "the line that says there are no quests today",
         "text-base text-fg-muted",
-    ),
-    (
-        "DailyRewards.refresh-icon",
-        "the hourglass before the next reward's clock",
-        "text-fg-muted",
     ),
     ("DailyRewards.claim", "the foot band's Claim", "animate-pop"),
     (
@@ -818,16 +702,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Surface.well border-0 text-fg-subtle",
     ),
     (
-        "Achievements.summary-icon",
-        "the trophy before the overall count in the band",
-        "text-accent-ink",
-    ),
-    (
-        "Achievements.rule",
-        "the rule between two rows",
-        "@Surface.rule",
-    ),
-    (
         "Achievements.foot-figure",
         "the overall count after the foot band's meter",
         "@Type.figure text-base",
@@ -836,26 +710,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Achievements.empty",
         "the line that says there are no achievements yet",
         "text-base text-fg-muted",
-    ),
-    (
-        "Reveal.rule",
-        "a rule running out from the title",
-        "@Surface.rule",
-    ),
-    (
-        "Reveal.cap",
-        "a diamond capping the title at either side",
-        "@Surface.mark",
-    ),
-    (
-        "CodexPanel.section",
-        "a section's kicker on the entry's page (Weaknesses, Archive notes)",
-        "@Type.kicker",
-    ),
-    (
-        "CodexPanel.rule",
-        "the rule that runs on from a section's kicker",
-        "@Surface.rule",
     ),
     (
         "CodexPanel.foot-label",
@@ -880,7 +734,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "CodexPanel.name",
         "an entry's name on its row; quiet while undiscovered",
-        "font-display text-lg font-bold leading-tight group-data-locked/row:text-fg-subtle",
+        "@Type.title normal-case tracking-normal text-lg text-shadow-none leading-tight group-data-locked/row:text-fg-subtle",
     ),
     (
         "CodexPanel.line",
@@ -891,21 +745,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "CodexPanel.new",
         "the New word on a freshly discovered entry",
         "@Type.kicker animate-pop",
-    ),
-    (
-        "CodexPanel.page",
-        "the well the selected entry's page stands in",
-        "@Surface.well",
-    ),
-    (
-        "CodexPanel.art",
-        "the plate the entry's art sits in at the head of its page; its rim takes the rarity",
-        "@Surface.slot",
-    ),
-    (
-        "CodexPanel.kicker",
-        "the kind line over an entry's name on its page",
-        "@Type.kicker",
     ),
     (
         "CodexPanel.title",

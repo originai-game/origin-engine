@@ -45,11 +45,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Surface.slot",
     ),
     (
-        "PlayerCard.portrait-icon",
-        "a player's fallback glyph",
-        "text-fg",
-    ),
-    (
         "PlayerCard.portrait.a",
         "a first-team portrait's rim",
         "border-gradient-[linear-gradient(180deg,var(--color-team1),var(--color-rim-soft))]",
@@ -129,11 +124,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Scoreboard.portrait",
         "a player's portrait",
         "@Surface.slot",
-    ),
-    (
-        "Scoreboard.portrait-icon",
-        "a player's fallback glyph",
-        "text-fg",
     ),
     (
         "Scoreboard.portrait.a",
@@ -244,18 +234,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "the notice strip over the field",
         "@Type.kicker text-warn",
     ),
-    ("Friends.section", "a section heading", "@Type.kicker"),
     (
         "Friends.level",
         "a friend's level on the portrait's foot",
         "@Surface.tag @Type.figure text-xs",
     ),
     ("Friends.name", "a name", "@Type.label text-lg text-fg"),
-    (
-        "Friends.status",
-        "a friend's presence in words",
-        "@Type.kicker",
-    ),
     (
         "Friends.presence-ink",
         "presence words while offline",
@@ -328,11 +312,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-reading leading-normal text-fg",
     ),
     (
-        "Inbox.attachments-label",
-        "the attachments heading",
-        "@Type.kicker",
-    ),
-    (
         "Inbox.attachment-amount",
         "an attachment's amount",
         "@Type.figure text-base @Type.stage",
@@ -372,7 +351,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "an article's stand-in emblem",
         "text-fg opacity-soft",
     ),
-    ("News.pin", "the pinned mark", "text-accent-ink"),
     (
         "News.hero-title",
         "the hero's title",
@@ -383,7 +361,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "the hero's summary",
         "text-base text-fg-muted",
     ),
-    ("News.article", "the open article", "@Surface.well"),
     (
         "News.article-title",
         "the open article's title",
@@ -406,21 +383,10 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-base leading-normal text-fg-muted",
     ),
     (
-        "Profile.rank-emblem",
-        "the rank emblem",
-        "@Surface.mark.gilt",
-    ),
-    (
         "Profile.rank",
         "the rank's title",
         "@Type.label text-xl text-fg",
     ),
-    (
-        "Profile.rank-detail",
-        "the line under the rank",
-        "@Type.kicker",
-    ),
-    ("Profile.stat-icon", "a stat's icon", "text-fg-muted"),
     ("Profile.stat-label", "a stat's name", "text-base text-fg"),
     (
         "Profile.stat-value",
@@ -448,24 +414,9 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "border-0 bg-transparent shadow-none",
     ),
     (
-        "PlayerCard.host",
-        "the host's emblem behind the crown: a gilt diamond",
-        "@Surface.mark.gilt",
-    ),
-    (
         "PlayerCard.host-icon",
         "the crown on the host's emblem",
         "text-accent-fill-fg",
-    ),
-    (
-        "PlayerCard.rank-icon",
-        "the rank's icon before its words",
-        "text-accent-ink",
-    ),
-    (
-        "PlayerCard.you",
-        "the You kicker on the local player's seat",
-        "@Type.kicker",
     ),
     (
         "PlayerCard.mark",
@@ -505,11 +456,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Type.figure text-base text-fg-muted",
     ),
     (
-        "Lobby.rule",
-        "the rule under a team's name",
-        "@Surface.rule",
-    ),
-    (
         "Lobby.vs-mark",
         "the steel diamonds round the VS between the columns",
         "@Surface.mark bg-rim",
@@ -545,19 +491,9 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "bg-team2",
     ),
     (
-        "Scoreboard.rule",
-        "the rule under a team's head",
-        "@Surface.rule",
-    ),
-    (
         "Scoreboard.place",
         "a row's place in its team",
         "@Type.figure text-base text-fg-muted",
-    ),
-    (
-        "Scoreboard.mvp",
-        "the gilt diamond before the match's best player",
-        "@Surface.mark.gilt",
     ),
     (
         "Scoreboard.score.mvp",
@@ -583,11 +519,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Friends.section-count",
         "how many friends a section holds, after its kicker",
         "@Type.figure text-xs text-fg-muted",
-    ),
-    (
-        "Friends.rule",
-        "the rule under a section's kicker",
-        "@Surface.rule",
     ),
     (
         "Friends.row",
@@ -671,16 +602,10 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-danger",
     ),
     (
-        "Inbox.letter",
-        "the open letter: a well beside the list",
-        "@Surface.well",
-    ),
-    (
         "Inbox.detail-sender",
         "the open letter's sender and date over its subject",
         "@Type.kicker text-fg-muted",
     ),
-    ("Inbox.rule", "a rule in the open letter", "@Surface.rule"),
     (
         "Inbox.stamp-mark",
         "the diamond before Claimed",
@@ -690,11 +615,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Inbox.stamp-mark.expired",
         "the diamond before Attachments expired",
         "bg-danger",
-    ),
-    (
-        "News.kicker",
-        "an article's kind and date over its title",
-        "@Type.kicker",
     ),
     (
         "News.pip",
@@ -707,11 +627,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Surface.fill",
     ),
     (
-        "News.rule",
-        "the rule under the open article's title",
-        "@Surface.rule",
-    ),
-    (
         "News.row",
         "an article as a list row beside the featured plate",
         "@Surface.row px-2 py-1.5 hover:bg-hover",
@@ -720,11 +635,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "News.row.selected",
         "the open article's row: the selection bar",
         "@Surface.row.selected",
-    ),
-    (
-        "News.socket",
-        "the socket holding a row's picture",
-        "@Surface.slot",
     ),
     (
         "News.unread.on",
@@ -753,11 +663,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Surface.rim.mythic",
     ),
     (
-        "Profile.portrait-icon",
-        "the person standing in for a missing portrait",
-        "text-fg-muted",
-    ),
-    (
         "Profile.level",
         "the level on a tab at the portrait's foot",
         "@Surface.tag @Type.figure text-base",
@@ -783,7 +688,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "the mark of a player offline",
         "bg-fg-subtle",
     ),
-    ("Profile.presence", "presence in a word", "@Type.kicker"),
     ("Profile.presence-ink", "presence's colour", "text-fg-muted"),
     (
         "Profile.presence-ink.online",
@@ -797,12 +701,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "the rank's icon on its gilt emblem",
         "text-accent-fill-fg",
     ),
-    (
-        "Profile.section",
-        "the kicker over the stats and the showcase",
-        "@Type.kicker",
-    ),
-    ("Profile.rule", "a rule between stats", "@Surface.rule"),
     (
         "News.hero-foot",
         "the featured plate's words under its picture, on the shade the picture fades into",

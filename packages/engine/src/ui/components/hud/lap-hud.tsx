@@ -106,7 +106,7 @@ export function LapHud(props: LapHudProps) {
         </View>
       </View>
       {/* Times: stroked rows straight on the scene, ruled from the head. */}
-      <View class={`w-6xl max-w-full ${packClass("LapHud", "rule")}`} />
+      <View class={`w-6xl max-w-full @Surface.rule`} />
       <View class="flex-col gap-y-0.5 w-6xl max-w-full">
         <View class="flex-col gap-y-0.5 w-full" role="list" label={t("racing.lap.times")}>
           <View class="group/lastrow flex-row items-baseline justify-between gap-x-2 @Layout.text" role="listitem">

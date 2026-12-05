@@ -122,8 +122,8 @@ export function News(props: NewsProps) {
                     </View>
                     <View class={`relative @Layout.content w-full items-start gap-y-2 px-lg pb-lg ${packClass("News", "hero-foot")}`}>
                       <View class="flex-row items-center gap-x-2 max-w-full">
-                        <Show when={hero().pinned}><Icon class={`@Layout.content size-icon-sm ${packClass("News", "pin")}`} name="star" label={t("meta.news.pinned")} /></Show>
-                        <Text class={`@Layout.text truncate ${packClass("News", "kicker")}`}>{kicker(hero())}</Text>
+                        <Show when={hero().pinned}><Icon class={`@Layout.content size-icon-sm text-accent-ink`} name="star" label={t("meta.news.pinned")} /></Show>
+                        <Text class={`@Layout.text truncate @Type.kicker`}>{kicker(hero())}</Text>
                       </View>
                       <Text class={`max-w-pane-md text-start ${packClass("News", "hero-title")}`}>{hero().title}</Text>
                       <Show when={hero().summary}><Text class={`max-w-pane-sm text-start ${packClass("News", "hero-summary")}`}>{hero().summary}</Text></Show>
@@ -138,11 +138,11 @@ export function News(props: NewsProps) {
                   </View>
                   <Show when={open()}>
                     {(a) => (
-                      <View class={`w-full gap-y-3 p-lg ${packClass("News", "article")}`} label={a().title} cue="pop" cueKey={a().id}>
+                      <View class={`w-full gap-y-3 p-lg @Surface.well`} label={a().title} cue="pop" cueKey={a().id}>
                         <Show when={a().id !== hero().id}>
-                          <Text class={packClass("News", "kicker")}>{kicker(a())}</Text>
+                          <Text class="@Type.kicker">{kicker(a())}</Text>
                           <Text class={packClass("News", "article-title")}>{a().title}</Text>
-                          <View class={`w-full ${packClass("News", "rule")}`} />
+                          <View class={`w-full @Surface.rule`} />
                         </Show>
                         <Text class={packClass("News", "body")}>{a().body}</Text>
                       </View>
@@ -163,11 +163,11 @@ export function News(props: NewsProps) {
                           label={e().unread ? `${e().title}, ${t("meta.news.unread")}` : e().title}
                           onPress={(ev) => props.onChoose?.(ev, e().id)}
                         >
-                          <View class={`@Layout.content relative size-slot items-center justify-center overflow-hidden ${packClass("News", "socket")}`}>
+                          <View class={`@Layout.content relative size-slot items-center justify-center overflow-hidden @Surface.slot`}>
                             {picture(e(), "size-icon-art")}
                           </View>
                           <View class="@Layout.fill min-w-0 items-start gap-y-1.5">
-                            <Text class={`w-full truncate ${packClass("News", "kicker")}`}>{kicker(e())}</Text>
+                            <Text class={`w-full truncate @Type.kicker`}>{kicker(e())}</Text>
                             <Text class={`w-full line-clamp-2 text-start ${packClass("News", "entry-title")}`}>{e().title}</Text>
                           </View>
                           <View class={`@Layout.content size-dot-lg ${packClass("News", "unread", e().unread ? "on" : undefined)}`} label={e().unread ? t("meta.news.unread") : undefined} />

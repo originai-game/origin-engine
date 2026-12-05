@@ -54,15 +54,15 @@ export function LevelPath(props: LevelPathProps) {
                   <Text class={`@Layout.fill min-w-0 text-start truncate ${packClass("LevelPath", "chapter")}`}>
                     {c().label}
                   </Text>
-                  <View class={`flex-row items-center py-0.5 px-2 gap-0.5 ${packClass("LevelPath", "chapter-stars")}`} label={t("puzzle.path.chapterStarsName", { earned: c().earned, total: c().total })}>
-                    <Icon class={`size-icon-lg ${packClass("LevelPath", "chapter-star")}`} name="star" />
+                  <View class={`flex-row items-center py-0.5 px-2 gap-0.5 text-fg`} label={t("puzzle.path.chapterStarsName", { earned: c().earned, total: c().total })}>
+                    <Icon class={`size-icon-lg text-accent-ink`} name="star" />
                     <Text class={`whitespace-nowrap ${packClass("LevelPath", "chapter-count")}`}>
                       {t("puzzle.path.chapterStars", { earned: c().earned, total: c().total })}
                     </Text>
                   </View>
                 </View>
-                <View class={`relative w-full h-meter-lg overflow-hidden ${packClass("LevelPath", "chapter-track")}`}>
-                  <View class={`absolute top-0 left-0 h-full ${packClass("LevelPath", "chapter-fill")}`} style={{ width: `${(100 * (c().total > 0 ? (c().earned >= c().total ? 1 : c().earned / c().total) : 0))}%` }} />
+                <View class={`relative w-full h-meter-lg overflow-hidden @Surface.track`}>
+                  <View class={`absolute top-0 left-0 h-full @Surface.fill`} style={{ width: `${(100 * (c().total > 0 ? (c().earned >= c().total ? 1 : c().earned / c().total) : 0))}%` }} />
                 </View>
               </View>
               <View class="gap-0" role="listbox" label={c().label}>
@@ -105,7 +105,7 @@ export function LevelPath(props: LevelPathProps) {
                               </View>
                             </View>
                             <Show when={l().state === 'done'}>
-                              <View class={`flex-row items-end absolute top-full -mt-4 left-1/2 -translate-x-1/2 py-0.5 px-1.5 gap-0.5 ${packClass("LevelPath", "stars")}`}>
+                              <View class={`flex-row items-end absolute top-full -mt-4 left-1/2 -translate-x-1/2 py-0.5 px-1.5 gap-0.5 @Surface.plate`}>
                                 <Icon class={`size-icon-lg @max-reflow/level-path-body:size-icon-sm ${packClass("LevelPath", "star")}`} name="star" data-lit={l().stars >= 1} />
                                 <Show when={l().maxStars >= 2}>
                                   <Icon class={`size-icon-xl @max-reflow/level-path-body:size-icon ${packClass("LevelPath", "star")}`} name="star" data-lit={l().stars >= 2} />

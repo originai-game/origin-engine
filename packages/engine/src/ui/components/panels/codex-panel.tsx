@@ -103,8 +103,8 @@ export interface CodexPanelProps {
 function section(title: string) {
   return (
     <View class="flex-row items-center gap-3" role="heading" level={3}>
-      <Text class={`whitespace-nowrap ${packClass("CodexPanel", "section")}`}>{title}</Text>
-      <View class={`@Layout.fill ${packClass("CodexPanel", "rule")}`} />
+      <Text class={`whitespace-nowrap @Type.kicker`}>{title}</Text>
+      <View class={`@Layout.fill @Surface.rule`} />
     </View>
   );
 }
@@ -255,19 +255,19 @@ export function CodexPanel(props: CodexPanelProps) {
               <Show
                 when={selectedEntry()}
                 fallback={
-                  <View class={`@Layout.fill items-center justify-center p-lg ${packClass("CodexPanel", "page")}`}>
+                  <View class={`@Layout.fill items-center justify-center p-lg @Surface.well`}>
                     <Text class={packClass("CodexPanel", "empty")}>{t("rpg.codex.selectPrompt")}</Text>
                   </View>
                 }
               >
                 {(entry) => (
-                  <View class={`@Layout.fill min-h-0 ${packClass("CodexPanel", "page")}`}>
+                  <View class={`@Layout.fill min-h-0 @Surface.well`}>
                     <Show
                       when={entry().discovered}
                       fallback={
                         <View class="@Layout.fill flex-col items-center justify-center text-center gap-md p-lg">
                           <GameTile size="lg" icon={entry().icon} name={t("rpg.codex.undiscovered")} locked />
-                          <Text class={packClass("CodexPanel", "kicker")}>{t("rpg.codex.undiscovered")}</Text>
+                          <Text class="@Type.kicker">{t("rpg.codex.undiscovered")}</Text>
                           <Text class={packClass("CodexPanel", "title")}>{t("rpg.codex.lockedName")}</Text>
                           <Text class={`max-w-pane-sm text-center ${packClass("CodexPanel", "lore")}`}>{entry().hint || t("rpg.codex.lockedBody")}</Text>
                         </View>
@@ -275,7 +275,7 @@ export function CodexPanel(props: CodexPanelProps) {
                     >
                       <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="gap-5 p-5">
                         <View class="flex-row items-center gap-md">
-                          <View class={`relative size-3xl @Layout.content items-center justify-center overflow-hidden ${packClass("CodexPanel", "art")} ${packClass("Tile", "rarity", rarityOf(entry().rarity))}`}>
+                          <View class={`relative size-3xl @Layout.content items-center justify-center overflow-hidden @Surface.slot ${packClass("Tile", "rarity", rarityOf(entry().rarity))}`}>
                             <Show
                               when={(entry().image ?? 0) !== 0}
                               fallback={<Icon class="size-icon-display" name={entry().icon} />}
@@ -285,7 +285,7 @@ export function CodexPanel(props: CodexPanelProps) {
                           </View>
                           <View class="@Layout.fill min-w-0 gap-2">
                             <Show when={entry().subtitle}>
-                              <Text class={packClass("CodexPanel", "kicker")}>{entry().subtitle}</Text>
+                              <Text class="@Type.kicker">{entry().subtitle}</Text>
                             </Show>
                             <Text class={packClass("CodexPanel", "title")} role="heading" level={2}>{entry().name}</Text>
                             <View class="flex-row flex-wrap items-center gap-x-md gap-y-xs">

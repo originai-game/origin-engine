@@ -136,7 +136,7 @@ export function Inbox(props: InboxProps) {
                   )}
                 </For>
               </Scroll>
-              <Scroll class={`@Layout.viewport mask-scroll-y ${packClass("Inbox", "letter")}`} contentClass="w-full gap-md p-lg">
+              <Scroll class={`@Layout.viewport mask-scroll-y @Surface.well`} contentClass="w-full gap-md p-lg">
                 <Show when={open()} fallback={<EmptyState icon="mail" title={t("meta.inbox.select")} />}>
                   {(m) => (
                     <View class="w-full gap-md" label={m().subject}>
@@ -144,12 +144,12 @@ export function Inbox(props: InboxProps) {
                         <Text class={packClass("Inbox", "detail-sender")}>{`${m().sender} · ${m().date}`}</Text>
                         <Text class={packClass("Inbox", "detail-subject")}>{m().subject}</Text>
                       </View>
-                      <View class={`w-full ${packClass("Inbox", "rule")}`} />
+                      <View class={`w-full @Surface.rule`} />
                       <Text class={packClass("Inbox", "body")}>{m().body}</Text>
                       <Show when={m().hasAttachments}>
                         <View class="w-full gap-y-2 pt-sm" label={t("meta.inbox.attachments")}>
                           <View class="flex-row items-center gap-x-3 w-full">
-                            <Text class={`@Layout.fill ${packClass("Inbox", "attachments-label")}`}>{t("meta.inbox.attachments")}</Text>
+                            <Text class={`@Layout.fill @Type.kicker`}>{t("meta.inbox.attachments")}</Text>
                             <Show when={m().claimed || m().expired}>
                               <View class={`flex-row items-center gap-x-2 ${packClass("Inbox", "stamp", m().expired ? "expired" : undefined)}`} cue="stamp" cueKey={`${m().id}-${m().claimed}`} sound={m().claimed ? "reward" : undefined}>
                                 <View class={`size-dot-lg ${packClass("Inbox", "stamp-mark", m().expired ? "expired" : undefined)}`} />
@@ -157,7 +157,7 @@ export function Inbox(props: InboxProps) {
                               </View>
                             </Show>
                           </View>
-                          <View class={`w-full ${packClass("Inbox", "rule")}`} />
+                          <View class={`w-full @Surface.rule`} />
                           <View class={`flex-row flex-wrap gap-md pt-xs ${packClass("List", "cascade")}`}>
                             <For each={attachmentsOf(m().id)} key={(a) => a.id}>
                               {(a) => (

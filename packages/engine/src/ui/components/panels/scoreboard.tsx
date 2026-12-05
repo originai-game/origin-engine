@@ -68,7 +68,7 @@ function Band(props: { team: "a" | "b"; name: string; kda: boolean; rows: Readon
         </Show>
         <Text class={`min-w-3xl text-end whitespace-nowrap ${packClass("Scoreboard", "caption")}`} role="columnheader">{t("arena.score.score")}</Text>
       </View>
-      <View class={`w-full ${packClass("Scoreboard", "rule")}`} aria-hidden="true" />
+      <View class={`w-full @Surface.rule`} aria-hidden="true" />
       <View class={`flex-col gap-y-0.5 pt-1.5 ${packClass("List", "cascade")}`}>
         <For each={props.rows} key={(r) => r.id}>
           {(r, i) => (
@@ -80,12 +80,12 @@ function Band(props: { team: "a" | "b"; name: string; kda: boolean; rows: Readon
               <View class="@Layout.fill flex-row items-center gap-x-3 min-w-0" role="rowheader" label={r().name}>
                 <Text class={`@Layout.content min-w-icon text-center ${packClass("Scoreboard", "place")}`} aria-hidden="true">{formatNumber(i() + 1)}</Text>
                 <View class={`@Layout.content size-md overflow-hidden flex-row items-center justify-center ${packClass("Scoreboard", "portrait", props.team)}`}>
-                  <Show when={(r().portrait ?? 0) != 0} fallback={<Icon class={`size-icon-lg ${packClass("Scoreboard", "portrait-icon")}`} name={r().icon || "person"} />}>
+                  <Show when={(r().portrait ?? 0) != 0} fallback={<Icon class={`size-icon-lg text-fg`} name={r().icon || "person"} />}>
                     <Image class="size-full object-cover" src={r().portrait ?? 0} />
                   </Show>
                 </View>
                 <Show when={r().mvp === true}>
-                  <View class={`@Layout.content size-dot-lg ${packClass("Scoreboard", "mvp")}`} label={t("arena.score.mvp")} />
+                  <View class={`@Layout.content size-dot-lg @Surface.mark.gilt`} label={t("arena.score.mvp")} />
                 </Show>
                 <View class="@Layout.fill flex-col gap-y-1 min-w-0">
                   <Text class={`@Layout.text truncate ${packClass("Scoreboard", "name")}`}>{r().name}</Text>

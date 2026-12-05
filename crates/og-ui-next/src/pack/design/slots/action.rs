@@ -16,11 +16,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "a hint's action label",
         "@Type.label @Type.stage text-sm",
     ),
-    (
-        "ActionHints.hold",
-        "a hint's hold progress line",
-        "@Surface.fill",
-    ),
     ("AmmoCounter.root", "the ammo readout's ink", ""),
     (
         "AmmoCounter.secondary",
@@ -63,19 +58,9 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "rounded-control bg-track shadow-edge data-on:bg-stage-fg group-data-low/ammo:data-on:bg-warn",
     ),
     (
-        "AmmoCounter.strip",
-        "the continuous rounds strip's track",
-        "@Surface.track",
-    ),
-    (
         "AmmoCounter.strip-fill",
         "the continuous rounds strip's fill",
         "@Surface.fill group-data-low/ammo:from-warn-hi group-data-low/ammo:to-warn-lo transition-layout duration-fast ease-out",
-    ),
-    (
-        "AmmoCounter.reload-track",
-        "the reload progress track",
-        "@Surface.track",
     ),
     (
         "AmmoCounter.reload-fill",
@@ -212,11 +197,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Type.figure @Type.stage text-stroke-2 text-lg group-data-tone-damage/line:text-stage-danger group-data-tone-heal/line:text-stage-success group-data-tone-crit/line:text-stage-warn",
     ),
     (
-        "CombatLog.fade",
-        "a feed line's ground: a shade fading into the scene, solid at its start",
-        "@Surface.scrim",
-    ),
-    (
         "CombatLog.line",
         "a feed line: how it slides in and fades out",
         "transition duration-base ease-out starting:-translate-x-4 exit:opacity-0",
@@ -280,16 +260,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Flourish.flight-icon",
         "the flying icon, fading as it lands",
         "transition-opacity duration-instant starting:opacity-100 opacity-0",
-    ),
-    (
-        "Flourish.counter",
-        "the counter a flourish flies to",
-        "@Surface.slot",
-    ),
-    (
-        "HeroButton.key",
-        "the keycap before a hero button's words",
-        "shrink-0",
     ),
     (
         "HeroButton.detail",
@@ -437,7 +407,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "OrbMeter.well",
         "the orb's empty well",
-        "rounded-full bg-surface",
+        "@Surface.well rounded-full",
     ),
     (
         "OrbMeter.depth",
@@ -521,11 +491,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Type.kicker text-sm text-stroke-2 text-stroke-outline text-shadow-lift text-hud-accent",
     ),
     (
-        "QtePrompt.remaining",
-        "the presses left",
-        "text-caption font-semibold tabular-nums text-fg-muted",
-    ),
-    (
         "QtePrompt.result",
         "the pass or fail caption",
         "@Type.label @Type.stage text-base",
@@ -604,11 +569,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "StarBar.value",
         "a star bar's figure",
         "@Type.figure @Type.stage text-display-sm group-data-compact/starbar:text-xl",
-    ),
-    (
-        "StarBar.track",
-        "the track joining the stars",
-        "@Surface.track",
     ),
     (
         "StarBar.fill",
@@ -728,7 +688,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "the vitals' ink; data-down: is downed",
         "data-down:opacity-dim",
     ),
-    ("VitalsPanel.portrait", "the portrait's ground", "bg-tile"),
+    (
+        "VitalsPanel.portrait",
+        "the portrait's ground",
+        "@Surface.slot rounded-none border-0 shadow-none",
+    ),
     (
         "VitalsPanel.portrait-icon",
         "the portrait's fallback glyph",

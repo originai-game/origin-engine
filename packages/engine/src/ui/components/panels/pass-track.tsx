@@ -67,7 +67,7 @@ function RewardSlot(p: {
               </GameTile>
               <Show when={claimed()}>
                 <View class="absolute -top-xs -start-xs size-sm items-center justify-center pointer-events-none">
-                  <View class={`size-icon-xs ${packClass("PassTrack", "stamp")}`} />
+                  <View class={`size-icon-xs @Surface.mark`} />
                 </View>
               </Show>
             </View>
@@ -257,7 +257,7 @@ export function PassTrack(props: PassTrackProps) {
                   const claimed = () => sel().state === "claimed";
                   const sealed = () => sel().premium && !(props.premiumUnlocked ?? false);
                   return (
-                    <View class={`w-pane-xs @max-xxl/pass-track-body:w-full @Layout.content items-center text-center p-md gap-sm ${packClass("PassTrack", "preview")}`} label={t("meta.pass.preview")}>
+                    <View class={`w-pane-xs @max-xxl/pass-track-body:w-full @Layout.content items-center text-center p-md gap-sm @Surface.well`} label={t("meta.pass.preview")}>
                       <Text class={packClass("PassTrack", "preview-lane", sel().premium ? "premium" : undefined)}>
                         {`${sel().premium ? t("meta.pass.premium") : t("meta.pass.free")} · ${t("meta.pass.tier", { tier: sel().tier })}`}
                       </Text>
@@ -274,7 +274,7 @@ export function PassTrack(props: PassTrackProps) {
                       <View class="mt-auto w-full items-center">
                         <Show when={claimed()}>
                           <View class="flex-row items-center gap-xs">
-                            <View class={`size-icon-xs ${packClass("PassTrack", "stamp")}`} />
+                            <View class={`size-icon-xs @Surface.mark`} />
                             <Text class={packClass("PassTrack", "locked")}>{t("meta.claimed")}</Text>
                           </View>
                         </Show>

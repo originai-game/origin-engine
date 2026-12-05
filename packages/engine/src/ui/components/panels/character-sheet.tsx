@@ -194,14 +194,14 @@ export function CharacterSheet(props: CharacterSheetProps) {
         <View class="flex-row items-center gap-sm w-full">
           <Text class={`@Layout.content whitespace-nowrap ${packClass("CharacterSheet", "xp-label")}`}>{level()}</Text>
           <View
-            class={`@Layout.content w-5xl max-w-full relative h-meter overflow-hidden ${packClass("CharacterSheet", "xp-track")}`}
+            class={`@Layout.content w-5xl max-w-full relative h-meter overflow-hidden @Surface.track`}
             role="meter"
             label={props.xpText || props.name}
             valueMin={0}
             valueMax={100}
             valueNow={xpPercent()}
           >
-            <View class={`absolute inset-y-0 start-0 ${packClass("CharacterSheet", "xp-fill")}`} style={{ width: `${xpPercent()}%` }} />
+            <View class={`absolute inset-y-0 start-0 @Surface.fill`} style={{ width: `${xpPercent()}%` }} />
           </View>
           <Show when={props.xpText}>
             <Text class={`@Layout.text truncate ${packClass("CharacterSheet", "xp")}`}>{props.xpText}</Text>
@@ -257,14 +257,14 @@ export function CharacterSheet(props: CharacterSheetProps) {
           <View class="flex-col @Layout.fill gap-md min-h-0">
             <Scroll class="@Layout.fill w-full min-h-0 mask-scroll-y" contentClass="w-full gap-md pe-xs">
               <View class="flex-col w-full gap-xs">
-                <Text class={packClass("CharacterSheet", "section")}>{t("rpg.sheet.attributes")}</Text>
+                <Text class="@Type.kicker">{t("rpg.sheet.attributes")}</Text>
                 <View class="flex-col w-full" role="list" label={t("rpg.sheet.attributes")}>
                   <For each={props.stats} key={(s) => s.id}>
                     {(s) => (
                       <View class="flex-col w-full gap-xxs py-xs" role="listitem" label={s().label} description={[s().value, s().bonus ?? ""].filter((x) => x !== "").join(" ")}>
                         <View class="flex-row items-center w-full gap-sm">
                           <Show when={s().icon}>
-                            <Icon class={`@Layout.content size-icon ${packClass("CharacterSheet", "stat-icon")}`} name={s().icon!} />
+                            <Icon class={`@Layout.content size-icon text-fg-muted`} name={s().icon!} />
                           </Show>
                           <Text class={`@Layout.fill truncate ${packClass("CharacterSheet", "stat-name")}`}>{s().label}</Text>
                           <Text class={`@Layout.content whitespace-nowrap text-end ${packClass("CharacterSheet", "stat-value", toneOf(s().tone))}`}>{s().value}</Text>
@@ -275,7 +275,7 @@ export function CharacterSheet(props: CharacterSheetProps) {
                           </View>
                         </View>
                         <Show when={s().bar !== undefined}>
-                          <View class={`relative w-full h-meter-thin overflow-hidden ${packClass("CharacterSheet", "track")}`} role="meter" label={s().label} valueMin={0} valueMax={100} valueNow={clampPct(s().bar)}>
+                          <View class={`relative w-full h-meter-thin overflow-hidden @Surface.track`} role="meter" label={s().label} valueMin={0} valueMax={100} valueNow={clampPct(s().bar)}>
                             <View class={`absolute inset-y-0 start-0 ${packClass("CharacterSheet", "fill", toneOf(s().tone))}`} style={{ width: `${clampPct(s().bar)}%` }} />
                           </View>
                         </Show>
@@ -286,9 +286,9 @@ export function CharacterSheet(props: CharacterSheetProps) {
               </View>
 
               <Show when={(props.setBonuses ?? []).length > 0}>
-                <View class={`w-full ${packClass("CharacterSheet", "rule")}`} role="separator" />
+                <View class={`w-full @Surface.rule`} role="separator" />
                 <View class="flex-col w-full gap-sm">
-                  <Text class={packClass("CharacterSheet", "section")}>{t("rpg.sheet.setBonuses")}</Text>
+                  <Text class="@Type.kicker">{t("rpg.sheet.setBonuses")}</Text>
                   <For each={props.setBonuses ?? []} key={(b) => b.id}>
                     {(b) => (
                       <View class="flex-col w-full gap-xxs">
@@ -307,10 +307,10 @@ export function CharacterSheet(props: CharacterSheetProps) {
 
             <Show when={selectedSlot()}>
               {(slot) => (
-                <View class={`@Layout.content flex-col w-full gap-sm p-md ${packClass("CharacterSheet", "slot")}`} role="region" label={slot().label}>
+                <View class={`@Layout.content flex-col w-full gap-sm p-md @Surface.well`} role="region" label={slot().label}>
                   <View class="flex-row items-start w-full gap-sm">
                     <View class="flex-col gap-xxs @Layout.fill min-w-0">
-                      <Text class={packClass("CharacterSheet", "slot-label")}>{slot().label}</Text>
+                      <Text class="@Type.kicker">{slot().label}</Text>
                       <Text class={`truncate ${packClass("CharacterSheet", "slot-name")}`} data-empty={!slot().item}>
                         {slot().item ? slot().item!.name : t("rpg.sheet.emptySlot")}
                       </Text>

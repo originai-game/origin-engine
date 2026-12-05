@@ -64,7 +64,7 @@ export function TooltipCard(props: TooltipCardProps) {
         <Show when={props.compareTitle !== ""}>
           <View class={`w-pane-xs max-w-full gap-sm mt-xl p-panel-tight @max-reflow/tooltip-card-body:w-auto @max-reflow/tooltip-card-body:mt-0 ${packClass("TooltipCard", "compare")}`}>
             <Text class={packClass("TooltipCard", "compare-title")}>{props.compareTitle}</Text>
-            <View class={`w-full ${packClass("TooltipCard", "rule")}`} role="separator" />
+            <View class={`w-full @Surface.rule`} role="separator" />
             <View class="w-full">
               <For each={props.compareStats}>
                 {(s) => (
@@ -99,7 +99,7 @@ export function TooltipCard(props: TooltipCardProps) {
               </Show>
             </View>
           </View>
-          <View class={`w-full ${packClass("TooltipCard", "rule")}`} role="separator" />
+          <View class={`w-full @Surface.rule`} role="separator" />
           <View class="w-full gap-sm px-panel-tight pt-2 pb-panel-tight">
             <Show when={props.stats.length}>
               <View class="w-full">
@@ -136,7 +136,7 @@ export function TooltipCard(props: TooltipCardProps) {
               <Text class={packClass("TooltipCard", "footer")}>{props.footer}</Text>
             </Show>
             <Show when={props.hints.length}>
-              <View class={`w-full ${packClass("TooltipCard", "rule")}`} role="separator" />
+              <View class={`w-full @Surface.rule`} role="separator" />
               <View class="flex-row flex-wrap items-center w-full gap-x-4 gap-y-1">
                 <For each={props.hints}>
                   {(h) => (

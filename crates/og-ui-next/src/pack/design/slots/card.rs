@@ -25,7 +25,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "CardFace.name",
         "the card's name",
-        "font-display text-caption @max-xs/card-face-body:text-xs font-bold leading-tight text-fg",
+        "@Type.title normal-case tracking-normal text-caption @max-xs/card-face-body:text-xs text-shadow-none leading-tight",
     ),
     (
         "CardFace.kind",
@@ -84,7 +84,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "a pile's top card; an empty pile is only an outline",
         "@Surface.plate rounded-control",
     ),
-    ("CardPiles.icon", "a pile's glyph", "text-fg-muted"),
     (
         "CardPiles.count",
         "a pile's count tag; red for the discard pile",
@@ -103,7 +102,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "CardFace.lock",
         "the socket of the lock on a card that cannot be played",
-        "rounded-full bg-well shadow-edge",
+        "@Surface.well rounded-full shadow-edge",
     ),
     (
         "CardFace.lock-icon",

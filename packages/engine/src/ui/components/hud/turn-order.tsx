@@ -61,7 +61,7 @@ export function TurnOrder(props: TurnOrderProps) {
       <View class="flex-row items-center justify-center gap-1.5 w-full">
         <View class="@Layout.content flex-row items-center gap-1 pointer-events-none">
           <View class={`w-md h-line ${packClass("TurnOrder", "rule")}`} />
-          <View class={`size-dot ${packClass("TurnOrder", "mark")}`} />
+          <View class={`size-dot @Surface.mark`} />
         </View>
         <View class="flex-row items-center justify-center gap-2 py-0.5 px-1" role="list">
           <For each={props.turns ?? []} key={(u) => u.id}>
@@ -109,7 +109,7 @@ export function TurnOrder(props: TurnOrderProps) {
           </For>
         </View>
         <View class="@Layout.content flex-row items-center gap-1 pointer-events-none">
-          <View class={`size-dot ${packClass("TurnOrder", "mark")}`} />
+          <View class={`size-dot @Surface.mark`} />
           <View class={`w-md h-line ${packClass("TurnOrder", "rule-end")}`} />
         </View>
       </View>

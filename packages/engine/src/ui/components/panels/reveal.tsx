@@ -172,11 +172,11 @@ export function Reveal(props: RevealProps) {
           <Text class={packClass("Reveal", "kicker")}>{props.kicker}</Text>
         </Show>
         <View class="flex-row items-center justify-center gap-md w-full">
-          <View class={`@Layout.fill max-w-3xl ${packClass("Reveal", "rule")}`} />
-          <View class={`size-dot-lg @Layout.content ${packClass("Reveal", "cap")}`} />
+          <View class={`@Layout.fill max-w-3xl @Surface.rule`} />
+          <View class={`size-dot-lg @Layout.content @Surface.mark`} />
           <Text class={`min-w-0 ${packClass("Reveal", "title")}`}>{title()}</Text>
-          <View class={`size-dot-lg @Layout.content ${packClass("Reveal", "cap")}`} />
-          <View class={`@Layout.fill max-w-3xl ${packClass("Reveal", "rule")}`} />
+          <View class={`size-dot-lg @Layout.content @Surface.mark`} />
+          <View class={`@Layout.fill max-w-3xl @Surface.rule`} />
         </View>
       </View>
 

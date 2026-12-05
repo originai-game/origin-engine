@@ -194,7 +194,7 @@ export function Flourish(props: FlourishProps) {
 }
 
 const ICON = (name: string) => () => (
-  <View class={`size-xxl items-center justify-center ${packClass("Flourish", "counter")}`}><Icon class="size-icon-display" name={name} /></View>
+  <View class={`size-xxl items-center justify-center @Surface.slot`}><Icon class="size-icon-display" name={name} /></View>
 );
 
 export const fixtures: Record<string, Partial<FlourishProps>> = {

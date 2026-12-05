@@ -46,7 +46,7 @@ export function Card(props: CardProps) {
           fallback={
             <Show when={props.icon}>
               <View class="absolute inset-x-0 top-xl bottom-1/3 items-center justify-center">
-                <Icon class={`size-xxl ${packClass("Card", "icon")}`} name={props.icon ?? ""} />
+                <Icon class={`size-xxl text-fg`} name={props.icon ?? ""} />
               </View>
             </Show>
           }

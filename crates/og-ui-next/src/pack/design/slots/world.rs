@@ -12,11 +12,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "bg-linear-to-r from-transparent via-stage-surface/30 to-transparent",
     ),
     (
-        "Compass.horizon",
-        "the line along a compass strip under its ticks",
-        "@Surface.rule",
-    ),
-    (
         "Compass.cardinal",
         "a cardinal letter on a compass strip (N, E, S, W): big, outlined over the scene",
         "@Type.label @Type.stage text-3xl font-black",
@@ -45,11 +40,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Compass.needle",
         "the line down from the heading through a compass strip",
         "bg-linear-to-b from-accent to-transparent",
-    ),
-    (
-        "Compass.caret",
-        "the diamond under a compass strip's ticks that marks the heading",
-        "@Surface.mark",
     ),
     (
         "Compass.pip",
@@ -145,7 +135,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Map.glass",
         "a map's ground under its art and markers",
-        "bg-well shadow-sunk",
+        "@Surface.well rounded-none",
     ),
     ("Map.grid", "a line of a map's grid", "bg-rim-soft/55"),
     (
@@ -310,11 +300,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "rounded-none bg-linear-to-b from-warn to-warn/70 group-data-state-locked/cast:from-stage-fg group-data-state-locked/cast:to-stage-muted group-data-state-interrupted/cast:bg-none group-data-state-interrupted/cast:bg-danger",
     ),
     (
-        "OverheadBars.track",
-        "an overhead health or resource bar's well, dark-rimmed so it reads over any scene",
-        "@Surface.track.framed",
-    ),
-    (
         "OverheadBars.trail",
         "an overhead bar's draining trail",
         "rounded-none",
@@ -375,16 +360,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "group-data-shout:font-bold",
     ),
     (
-        "SpeechBubble.timer",
-        "the track of a speech bubble's time left",
-        "@Surface.track",
-    ),
-    (
-        "SpeechBubble.timer-fill",
-        "a speech bubble's time left",
-        "@Surface.fill",
-    ),
-    (
         "SpeechBubble.tail",
         "the tail under a speech bubble",
         "rotate-45 bg-plate-lo border-r-regular border-b-regular border-outline shadow-edge group-data-shout:border-warn",
@@ -432,7 +407,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Waypoint.core",
         "the medallion's dark inner disc, so any icon (coloured or ink) reads on it",
-        "rounded-control bg-well shadow-sunk",
+        "@Surface.well rounded-control",
     ),
     (
         "Waypoint.icon",
@@ -505,11 +480,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "rounded-full bg-accent shadow-edge",
     ),
     (
-        "WorldMap.legend-quest",
-        "a quest's mark in the legend",
-        "@Surface.mark",
-    ),
-    (
         "WorldMap.legend-danger",
         "a danger's mark in the legend",
         "stroke-danger",
@@ -519,7 +489,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "a waypoint's mark in the legend",
         "rounded-full border-thick border-info shadow-edge",
     ),
-    ("WorldMap.frame", "the map's ink", "text-fg"),
     (
         "WorldMap.marker",
         "a marker's button; stays opaque when disabled",
@@ -578,7 +547,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "WorldMap.waypoint-core",
         "a waypoint marker's centre",
-        "rounded-full bg-well",
+        "@Surface.well rounded-full shadow-none",
     ),
     (
         "WorldMap.label",
@@ -668,7 +637,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Map.ground",
         "the sunk ground of a map drawn without a texture",
-        "bg-well/80",
+        "@Surface.well rounded-none shadow-none bg-well/80",
     ),
     (
         "Map.axis",

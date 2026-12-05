@@ -64,7 +64,7 @@ function QuestRows(props: QuestLogProps) {
                     <Text class={`whitespace-nowrap text-ellipsis overflow-hidden ${packClass("QuestLog", "group")}`} data-done={g().done}>
                       {g().label}
                     </Text>
-                    <View class={`@Layout.fill ${packClass("QuestLog", "rule")}`} />
+                    <View class={`@Layout.fill @Surface.rule`} />
                   </View>
                   <View class="w-full gap-0.5" role="listbox" label={g().label}>
                     <For each={groupQuests()} key={(q) => q.id}>

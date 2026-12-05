@@ -150,7 +150,7 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
                 <View class={`relative h-3xl w-full items-center justify-center overflow-hidden ${packClass("MainMenu", "news-art")}`}>
                   <Show
                     when={(props.newsImage ?? 0) !== 0}
-                    fallback={<Icon class={`size-icon-xl ${packClass("MainMenu", "news-icon")}`} name={props.newsIcon || "star"} />}
+                    fallback={<Icon class={`size-icon-xl text-accent-ink`} name={props.newsIcon || "star"} />}
                   >
                     <Image class="absolute inset-0 size-full object-cover" src={props.newsImage} />
                   </Show>
@@ -165,7 +165,7 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
                   <View class="flex-row items-center gap-sm w-full">
                     <Text class="@Layout.viewport truncate @Type.kicker">{t("screen.main-menu.newsEyebrow")}</Text>
                     <Show when={props.onNews}>
-                      <Icon class={`size-icon-sm @Layout.content rtl:-scale-x-100 rtl:scale-y-100 ${packClass("MainMenu", "news-icon")}`} name="chevronRight" />
+                      <Icon class={`size-icon-sm @Layout.content rtl:-scale-x-100 rtl:scale-y-100 text-accent-ink`} name="chevronRight" />
                     </Show>
                   </View>
                   <Text class={`line-clamp-2 ${packClass("MainMenu", "news-title")}`}>{props.news}</Text>

@@ -215,7 +215,7 @@ export function InventoryPanel(props: InventoryPanelProps) {
           <View class="@Layout.fill w-full gap-sm">
             <Show when={(props.loadout ?? []).length > 0}>
               <View class="flex-row flex-wrap items-center gap-sm px-xs" role="group" label={t("rpg.inventory.loadout")}>
-                <Text class={`whitespace-nowrap ${packClass("InventoryPanel", "loadout-label")}`}>{t("rpg.inventory.loadout")}</Text>
+                <Text class={`whitespace-nowrap @Type.kicker`}>{t("rpg.inventory.loadout")}</Text>
                 <View class="flex-row flex-wrap items-center gap-xs">
                   <For each={props.loadout ?? []} key={(slot) => slot.id}>
                     {(slot) => (
@@ -256,7 +256,7 @@ export function InventoryPanel(props: InventoryPanelProps) {
           <Show
             when={selectedItem()}
             fallback={
-              <View class={`@Layout.fill items-center justify-center p-lg ${packClass("InventoryPanel", "empty")}`} role="status">
+              <View class={`@Layout.fill items-center justify-center p-lg @Surface.well`} role="status">
                 <Text class={`text-center ${packClass("InventoryPanel", "empty-text")}`}>{t("rpg.inventory.emptyInspect")}</Text>
               </View>
             }
@@ -278,7 +278,7 @@ export function InventoryPanel(props: InventoryPanelProps) {
                 <View class="@Layout.fill flex-col gap-xs">
                   <Show when={showingCompare()}>
                     <View class="flex-row items-center gap-xs px-xs">
-                      <Icon class={`size-icon-xs @Layout.content ${packClass("InventoryPanel", "compare-icon")}`} name="shield" />
+                      <Icon class={`size-icon-xs @Layout.content text-fg-muted`} name="shield" />
                       <Text class={`truncate ${packClass("InventoryPanel", "compare")}`}>
                         {t("rpg.inventory.equippedWith", { name: item().compareName! })}
                       </Text>

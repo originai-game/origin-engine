@@ -67,10 +67,10 @@ export function Friends(props: FriendsProps) {
   const section = (label: string, count: number) => (
     <View class="flex-col gap-y-1.5 w-full pt-sm">
       <View class="flex-row items-center gap-x-2">
-        <Text class={packClass("Friends", "section")}>{label}</Text>
+        <Text class="@Type.kicker">{label}</Text>
         <Text class={packClass("Friends", "section-count")}>{formatNumber(count)}</Text>
       </View>
-      <View class={`w-full ${packClass("Friends", "rule")}`} />
+      <View class={`w-full @Surface.rule`} />
     </View>
   );
   const portrait = (avatar: string, level: string) => (
@@ -104,7 +104,7 @@ export function Friends(props: FriendsProps) {
           <Text class={`truncate ${packClass("Friends", "name")}`}>{f().name}</Text>
           <View class="flex-row items-center gap-x-2 min-w-0">
             <View class={`@Layout.content size-dot-lg ${packClass("Friends", "mark", p())}`} />
-            <Text class={`@Layout.content whitespace-nowrap ${packClass("Friends", "status")} ${packClass("Friends", "presence-ink", p())}`}>{presenceWords(p())}</Text>
+            <Text class={`@Layout.content whitespace-nowrap @Type.kicker ${packClass("Friends", "presence-ink", p())}`}>{presenceWords(p())}</Text>
             <Show when={f().activity}>
               <Text class={`@Layout.fill truncate ${packClass("Friends", "activity")}`}>{f().activity}</Text>
             </Show>

@@ -115,7 +115,7 @@ export function Profile(props: ProfileProps) {
               <View class="@Layout.content w-pane-xs max-w-full flex-col gap-y-4 @max-xxl/profile-body:w-full @max-xxl/profile-body:flex-row @max-xxl/profile-body:items-start @max-reflow/profile-body:flex-col" label={name()}>
                 <View class="@Layout.content relative w-4xl max-w-full aspect-square self-center @max-xxl/profile-body:w-art @max-reflow/profile-body:w-4xl">
                   <View class={`size-full items-center justify-center overflow-hidden ${packClass("Profile", "portrait", FRAMES.has(props.frame ?? "") ? props.frame : undefined)}`}>
-                    <Show when={props.portrait} fallback={<Icon class={`size-icon-display ${packClass("Profile", "portrait-icon")}`} name="person" />}>
+                    <Show when={props.portrait} fallback={<Icon class={`size-icon-display text-fg-muted`} name="person" />}>
                       <Image class="size-full object-cover object-top" src={props.portrait} />
                     </Show>
                   </View>
@@ -129,19 +129,19 @@ export function Profile(props: ProfileProps) {
                   <Show when={props.status}>
                     <View class="flex-row items-center gap-x-2">
                       <View class={`@Layout.content size-dot-lg ${packClass("Profile", "mark", presence())}`} />
-                      <Text class={`${packClass("Profile", "presence")} ${packClass("Profile", "presence-ink", presence())}`}>{presenceWords()}</Text>
+                      <Text class={`@Type.kicker ${packClass("Profile", "presence-ink", presence())}`}>{presenceWords()}</Text>
                     </View>
                   </Show>
                   <Show when={props.rank}>
                     <View class="flex-row items-center gap-x-3 min-w-0" label={props.rank}>
                       <View class="@Layout.content relative size-lg items-center justify-center">
-                        <View class={`absolute inset-xs ${packClass("Profile", "rank-emblem")}`} />
+                        <View class={`absolute inset-xs @Surface.mark.gilt`} />
                         <Icon class={`relative size-icon-lg ${packClass("Profile", "rank-icon")}`} name={props.rankIcon || "rank"} />
                       </View>
                       <View class="@Layout.fill min-w-0 gap-y-1.5">
                         <Text class={`@Layout.text ${packClass("Profile", "rank")}`}>{props.rank}</Text>
                         <Show when={props.rankDetail}>
-                          <Text class={`@Layout.text ${packClass("Profile", "rank-detail")}`}>{props.rankDetail}</Text>
+                          <Text class={`@Layout.text @Type.kicker`}>{props.rankDetail}</Text>
                         </Show>
                       </View>
                     </View>
@@ -155,13 +155,13 @@ export function Profile(props: ProfileProps) {
                 <Show when={!props.privateStats} fallback={<EmptyState icon="lock" title={t("profile.private")} />}>
                   <Show when={props.stats.length} fallback={<EmptyState icon="star" title={t("profile.noStats")} />}>
                     <View class="w-full flex-col" role="list" label={t("profile.stats")}>
-                      <Text class={`pb-2 ${packClass("Profile", "section")}`}>{t("profile.stats")}</Text>
-                      <View class={`w-full ${packClass("Profile", "rule")}`} />
+                      <Text class={`pb-2 @Type.kicker`}>{t("profile.stats")}</Text>
+                      <View class={`w-full @Surface.rule`} />
                       <For each={props.stats} key={(s) => s.id}>
                         {(s) => (
                           <View class={`w-full flex-col ${packClass("List", "item")}`} role="listitem" label={`${s().label}: ${s().value}`}>
                             <View class="flex-row items-center gap-x-3 w-full min-h-row py-1.5">
-                              <Show when={s().icon}><Icon class={`@Layout.content size-icon ${packClass("Profile", "stat-icon")}`} name={s().icon ?? ""} /></Show>
+                              <Show when={s().icon}><Icon class={`@Layout.content size-icon text-fg-muted`} name={s().icon ?? ""} /></Show>
                               <View class="@Layout.fill min-w-0 gap-y-1">
                                 <Text class={packClass("Profile", "stat-label")}>{s().label}</Text>
                                 <Show when={s().detail}>
@@ -170,7 +170,7 @@ export function Profile(props: ProfileProps) {
                               </View>
                               <Text class={`@Layout.content max-w-1/2 text-end ${packClass("Profile", "stat-value")} ${packClass("Count", "roll")}`} cue="pop" cueKey={s().value}>{s().value}</Text>
                             </View>
-                            <View class={`w-full ${packClass("Profile", "rule")}`} />
+                            <View class={`w-full @Surface.rule`} />
                           </View>
                         )}
                       </For>
@@ -179,8 +179,8 @@ export function Profile(props: ProfileProps) {
                 </Show>
                 <Show when={(props.showcase ?? []).length}>
                   <View class="w-full flex-col gap-y-2" role="list" label={t("profile.showcase")}>
-                    <Text class={packClass("Profile", "section")}>{t("profile.showcase")}</Text>
-                    <View class={`w-full ${packClass("Profile", "rule")}`} />
+                    <Text class="@Type.kicker">{t("profile.showcase")}</Text>
+                    <View class={`w-full @Surface.rule`} />
                     <View class={`flex-row flex-wrap gap-sm pt-xs ${packClass("List", "cascade")}`}>
                       <For each={props.showcase ?? []} key={(b) => b.id}>
                         {(b) => (

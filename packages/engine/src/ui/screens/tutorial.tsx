@@ -97,11 +97,11 @@ function StepCard(props: TutorialScreenProps) {
             </View>
           </Show>
           <Show when={props.texture !== 0}>
-            <View class={`overflow-hidden ${packClass("Tutorial", "art")}`}>
+            <View class={`overflow-hidden @Surface.well`}>
               <Art kind="tutorial" src={props.texture} />
             </View>
           </Show>
-          <Text class={`text-lg leading-relaxed ${packClass("Tutorial", "text")}`}>
+          <Text class={`text-lg leading-relaxed text-fg`}>
             {props.text}
           </Text>
           <Show when={props.hint}>
