@@ -237,7 +237,8 @@ pub enum VectorField {
 pub const THIN_KEEP: f32 = 8.0;
 
 /// Particles emitted at once: `count` at `time` seconds into each emission
-/// cycle, repeated `cycles` times `interval` apart.
+/// cycle (below its duration), repeated `cycles` times `interval` apart (a
+/// repeat at or past the duration is cut off).
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Burst {
     pub time: f32,
@@ -529,7 +530,8 @@ pub struct ParticleEmitter {
     /// Continuous particles per second.
     pub rate: f32,
     pub bursts: Vec<Burst>,
-    /// Seconds per emission cycle.
+    /// Seconds per emission cycle: above 0 when looping; a one-shot of 0
+    /// is an instant (its bursts at 0).
     pub duration: f32,
     /// Cycles repeat forever; otherwise the emitter stops after one.
     pub looping: bool,
@@ -833,6 +835,12 @@ impl ParticleEmitter {
         if !(self.duration.is_finite() && self.duration >= 0.0) {
             return Err(format!("duration {}", self.duration));
         }
+        if self.looping && self.duration <= 0.0 {
+            return Err(
+                "a looping emitter repeats a cycle of its duration: write a duration above 0, or looping false for one instant"
+                    .into(),
+            );
+        }
         if !self.lifetime.iter().all(|&v| v.is_finite() && v >= 0.0) {
             return Err(format!("lifetime {:?}", self.lifetime));
         }
@@ -869,6 +877,13 @@ impl ParticleEmitter {
             if !(b.time.is_finite() && b.time >= 0.0 && b.interval.is_finite() && b.interval >= 0.0)
             {
                 return Err(format!("burst time {} interval {}", b.time, b.interval));
+            }
+            // A cycle of no duration is an instant: only a burst at 0 fires.
+            if b.time > 0.0 && b.time >= self.duration {
+                return Err(format!(
+                    "a burst at {} s never fires in a cycle of {} s: write a time below the duration, or a longer duration",
+                    b.time, self.duration
+                ));
             }
         }
         if self.array.is_some() && !matches!(self.render, ParticleRender::Sprite { .. }) {

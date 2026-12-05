@@ -52,26 +52,44 @@ pub(super) fn dist_spawned(e: &ParticleEmitter, distance: f64) -> u64 {
 }
 
 /// How many bursts (summed counts) have fired strictly before `end` seconds
-/// into one cycle.
+/// into one cycle of `duration` seconds (a repeat at or past it is cut off).
 fn bursts_in_cycle(bursts: &[Burst], end: f64, duration: f64) -> u64 {
-    let mut n = 0u64;
-    for b in bursts {
-        let cycles = b.cycles.max(1) as u64;
-        let interval = b.interval.max(0.0) as f64;
-        for i in 0..cycles {
-            let t = b.time.max(0.0) as f64 + i as f64 * interval;
-            if t >= duration && duration > 0.0 || t >= end {
-                break;
-            }
-            n += b.count as u64;
-        }
+    let limit = end.min(duration);
+    bursts.iter().fold(0u64, |n, b| {
+        n.saturating_add(u64::from(b.count).saturating_mul(repeats_before(b, limit)))
+    })
+}
+
+/// How many of a burst's repeats fire strictly before `limit` seconds into
+/// its cycle: closed form, however many cycles it repeats.
+fn repeats_before(b: &Burst, limit: f64) -> u64 {
+    let cycles = u64::from(b.cycles.max(1));
+    let time = f64::from(b.time.max(0.0));
+    let interval = f64::from(b.interval.max(0.0));
+    if time >= limit {
+        return 0;
     }
-    n
+    if interval <= 0.0 {
+        return cycles;
+    }
+    // Repeat `i` fires at `time + i * interval`; the division's rounding
+    // is settled against that sum, the time a repeat fires at.
+    let at = |i: u64| time + i as f64 * interval;
+    let mut k = (((limit - time) / interval).ceil() as u64).min(cycles);
+    while k > 0 && at(k - 1) >= limit {
+        k -= 1;
+    }
+    while k < cycles && at(k) < limit {
+        k += 1;
+    }
+    k
 }
 
 /// Particles spawned with a spawn time before `elapsed` seconds:
 /// (continuous, bursts).
 pub(super) fn spawned_before(e: &ParticleEmitter, elapsed: f64, stop: f64) -> (u64, u64) {
+    // A one-shot of no duration is an instant: its bursts at 0 fire. A
+    // looping emitter's cycle is never 0 ([`ParticleEmitter::validate`]).
     let duration = (e.duration.max(0.0) as f64).max(1e-6);
     let end = if e.looping {
         elapsed.min(stop)
@@ -94,7 +112,9 @@ pub(super) fn spawned_before(e: &ParticleEmitter, elapsed: f64, stop: f64) -> (u
     let bursts = if e.looping {
         let full = (end / duration).floor();
         let per_cycle = bursts_in_cycle(&e.bursts, duration, duration);
-        full as u64 * per_cycle + bursts_in_cycle(&e.bursts, end - full * duration, duration)
+        (full as u64)
+            .saturating_mul(per_cycle)
+            .saturating_add(bursts_in_cycle(&e.bursts, end - full * duration, duration))
     } else {
         bursts_in_cycle(&e.bursts, end, duration)
     };

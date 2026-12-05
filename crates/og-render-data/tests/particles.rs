@@ -503,3 +503,63 @@ fn a_negative_rate_over_time_is_refused() {
     };
     assert_eq!(ok.validate(), Ok(()));
 }
+
+/// Every emission cycle has a length and every burst fires in it: a looping
+/// emitter of no duration and a burst at or past the duration are refused,
+/// and a burst repeated four billion times counts in closed form.
+#[test]
+fn cycles_have_a_length_and_bursts_fire_within_them() {
+    let looping = ParticleEmitter {
+        duration: 0.0,
+        looping: true,
+        ..Default::default()
+    };
+    assert!(looping.validate().is_err(), "a looping cycle of 0 s");
+    let instant = ParticleEmitter {
+        duration: 0.0,
+        looping: false,
+        rate: 0.0,
+        bursts: vec![Burst::once(0.0, 5)],
+        ..Default::default()
+    };
+    assert_eq!(instant.validate(), Ok(()));
+    let late = ParticleEmitter {
+        duration: 1.0,
+        bursts: vec![Burst::once(1.0, 5)],
+        ..Default::default()
+    };
+    assert!(late.validate().is_err(), "a burst at the duration");
+    let endless = ParticleEmitter {
+        max_particles: 16,
+        rate: 0.0,
+        duration: 1.0,
+        looping: true,
+        bursts: vec![Burst {
+            time: 0.0,
+            count: 1,
+            cycles: u32::MAX,
+            interval: 0.25,
+        }],
+        ..Default::default()
+    };
+    assert_eq!(endless.validate(), Ok(()));
+    let mut cpu = CpuParticles::default();
+    let forces = Forces::default();
+    // Four repeats a second, each cycle: 0, 0.25, 0.5 and 0.75 s.
+    for t in 0..60 {
+        cpu.advance(
+            &endless,
+            &sys(t, 0, None, 1.0),
+            60.0,
+            &[],
+            &[],
+            &[],
+            None,
+            None,
+            &forces,
+        );
+    }
+    assert_eq!(cpu.clock.start_tick, 0);
+    let live = live_spawns(&endless, &sys(59, 0, None, 1.0), 60.0, &cpu.clock);
+    assert_eq!(live.end, 4, "one cycle fires its four repeats");
+}
