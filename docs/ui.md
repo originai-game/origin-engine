@@ -72,6 +72,20 @@ Built-ins are found with `og api find`; `og add ui` and `og add screen` copy
 them into the game as project-owned code. Full-screen layouts own their
 safe-area padding; do not inset them again.
 
+A built-in is in the catalogue because many kinds of game need what it does,
+or because it holds behaviour that is hard to get right: input and focus, world
+anchoring, timing, layout arithmetic. One built-in answers one function, and it
+is named and filed for that function (`base`, `hud`, `world`, `panels`, `card`,
+with `controls` and `screens`), never for a genre. The catalogue holds no genre
+copy of a generic component and no whole HUD of one genre. Each engine service
+(purchases, achievements, the player, friends and invites, the leaderboards)
+and each loop live games share (mail, the pass, daily rewards and quests, news,
+chat) has its panel; it draws what the game passes and names no host, so the
+same panel serves a game on a platform and one shipped alone. A generic
+component draws from the numbers alone and words its own labels; the game
+overrides what it wants.
+A genre's `og api` page names the built-ins its screens usually show.
+
 ## 5. Package lifecycle
 
 Engine UI fixes belong in the shared component; an ejected copy belongs to
