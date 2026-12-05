@@ -40,10 +40,15 @@ fn cover_lerp(a: i32, b: i32, f: i32) -> i32 {
   return a + (((b - a) * f) >> 8u);
 }
 
+// The host's cover_texel is large (a terrain's height reads its resident
+// pages) and a driver inlines every call site, so each function here reads
+// texels from one site, in a loop over the texels it needs.
 fn cover_sample(id: u32, x: i32, z: i32) -> i32 {
   let k = cover_corners(id, x, z);
-  let lo = cover_lerp(cover_read(id, k.c.x, k.r.x), cover_read(id, k.c.y, k.r.x), k.f.x);
-  let hi = cover_lerp(cover_read(id, k.c.x, k.r.y), cover_read(id, k.c.y, k.r.y), k.f.x);
+  var v = array<i32, 4>(0, 0, 0, 0);
+  for (var i = 0u; i < 4u; i++) { v[i] = cover_read(id, k.c[i & 1u], k.r[i >> 1u]); }
+  let lo = cover_lerp(v[0], v[1], k.f.x);
+  let hi = cover_lerp(v[2], v[3], k.f.x);
   return cover_lerp(lo, hi, k.f.y);
 }
 
@@ -71,25 +76,25 @@ fn cover_node_slope(id: u32, c: u32, r: u32, axis: u32) -> i32 {
   }
   let n = i32(hi) - i32(lo);
   if (n == 0) { return 0; }
-  var a = 0;
-  var b = 0;
-  if (axis == 0u) {
-    a = cover_read(id, lo, r);
-    b = cover_read(id, hi, r);
-  } else {
-    a = cover_read(id, c, lo);
-    b = cover_read(id, c, hi);
+  var v = array<i32, 2>(0, 0);
+  for (var i = 0u; i < 2u; i++) {
+    let at = select(lo, hi, i == 1u);
+    v[i] = cover_read(id, select(c, at, axis == 0u), select(at, r, axis == 0u));
   }
-  let dh = clamp(b - a, -(1 << 21u) + 1, (1 << 21u) - 1);
+  let dh = clamp(v[1] - v[0], -(1 << 21u) + 1, (1 << 21u) - 1);
   return clamp(dh * 1024 / (n * i32(ra.step[axis])), -COVER_STEEPEST, COVER_STEEPEST);
 }
 
 fn cover_gradient(id: u32, x: i32, z: i32) -> vec2<i32> {
   let k = cover_corners(id, x, z);
+  // Each axis' slope at the four corners, from one call site: i's low
+  // bits the corner, its high bit the axis.
+  var s = array<i32, 8>(0, 0, 0, 0, 0, 0, 0, 0);
+  for (var i = 0u; i < 8u; i++) { s[i] = cover_node_slope(id, k.c[i & 1u], k.r[(i >> 1u) & 1u], i >> 2u); }
   var g = vec2<i32>(0, 0);
   for (var a = 0u; a < 2u; a++) {
-    let lo = cover_lerp(cover_node_slope(id, k.c.x, k.r.x, a), cover_node_slope(id, k.c.y, k.r.x, a), k.f.x);
-    let hi = cover_lerp(cover_node_slope(id, k.c.x, k.r.y, a), cover_node_slope(id, k.c.y, k.r.y, a), k.f.x);
+    let lo = cover_lerp(s[a * 4u], s[a * 4u + 1u], k.f.x);
+    let hi = cover_lerp(s[a * 4u + 2u], s[a * 4u + 3u], k.f.x);
     g[a] = cover_lerp(lo, hi, k.f.y);
   }
   return g;

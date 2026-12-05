@@ -34,7 +34,9 @@ fn cover_fbm(seed: u32, inv: u32, shift: u32, x: i32, z: i32) -> u32 {
 
 fn cover_warp(seed: u32, inv: u32, shift: u32, width: u32, x: i32, z: i32) -> vec2<i32> {
   let w = i32(min(width, 1u << 16u));
-  let nx = i32(cover_fbm(cover_hash(seed ^ 0x2545f491u), inv, shift, x, z));
-  let nz = i32(cover_fbm(cover_hash(seed ^ 0x7f4a7c15u), inv, shift, x, z));
-  return vec2<i32>(((nx - 32768) * w) >> 15u, ((nz - 32768) * w) >> 15u);
+  // Both axes' noise from one call site: a driver inlines every call.
+  let salts = vec2<u32>(0x2545f491u, 0x7f4a7c15u);
+  var n = vec2<i32>(0, 0);
+  for (var i = 0u; i < 2u; i++) { n[i] = i32(cover_fbm(cover_hash(seed ^ salts[i]), inv, shift, x, z)); }
+  return vec2<i32>(((n.x - 32768) * w) >> 15u, ((n.y - 32768) * w) >> 15u);
 }

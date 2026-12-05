@@ -85,8 +85,10 @@ fn cover_grows(k: u32, x: i32, z: i32) -> vec2<u32> {
   let rule = cover_job.rules[k];
   let hole = cover_job.ground.y;
   if (hole != COVER_NONE && cover_nearest(hole, x, z) != 0u) { return vec2<u32>(0u); }
-  if (rule.masks.x != COVER_NONE && cover_share(rule.masks.x, x, z, 0u) >= rule.masks.y) { return vec2<u32>(0u); }
-  if (rule.masks.z != COVER_NONE && cover_share(rule.masks.z, x, z, 0u) >= rule.masks.w) { return vec2<u32>(0u); }
+  for (var i = 0u; i < 2u; i++) {
+    let mask = select(rule.masks.xy, rule.masks.zw, i == 1u);
+    if (mask.x != COVER_NONE && cover_share(mask.x, x, z, 0u) >= mask.y) { return vec2<u32>(0u); }
+  }
   var y = 0;
   if (cover_job.ground.x != COVER_NONE) { y = cover_sample(cover_job.ground.x, x, z); }
   if (cover_cleared(x, y, z)) { return vec2<u32>(0u); }
@@ -168,32 +170,43 @@ fn cover_suits(k: u32, x: i32, z: i32, canopy: u32) -> u32 {
 // the job's first `k` rules shut, Q16 each (rules.rs `chance` and
 // `canopy`); with `canopy_only` just the share. One loop calls
 // cover_grows and cover_suits once each for the rule and the rules
-// before it: a driver inlines every call site, and cover_grows is large.
+// before it: a driver inlines every call site, and both are large.
 fn cover_rule(k: u32, x: i32, z: i32, canopy_only: bool) -> vec3<u32> {
   var base = vec2<u32>(0u);
   var over = 0u;
   // Step 0 is the rule itself (its chance before any canopy is read),
-  // steps 1 to k the rules before it, in order.
-  for (var t = 0u; t <= k; t++) {
-    let j = select(t - 1u, k, t == 0u);
+  // steps 1 to k the rules before it, in order, and step k + 1 how the
+  // site suits the rule under the canopy they make.
+  for (var t = 0u; t <= k + 1u; t++) {
+    let last = t == k + 1u;
+    if (last && canopy_only) { break; }
     if (t == 0u && canopy_only) { continue; }
+    let j = select(select(t - 1u, k, t == 0u), k, last);
     let share = cover_job.rules[j].place.y;
-    if (t > 0u && share == 0u) { continue; }
-    let g = cover_grows(j, x, z);
+    if (t > 0u && !last && share == 0u) { continue; }
     let flags = cover_job.rules[j].rules.w & 12u;
-    if (t == 0u) {
-      base = g;
-      if (base.x == 0u || flags == 0u) { return vec3<u32>(base, 0u); }
+    var c = 0u;
+    if (!last) {
+      let g = cover_grows(j, x, z);
+      if (t == 0u) {
+        base = g;
+        if (base.x == 0u || flags == 0u) { return vec3<u32>(base, 0u); }
+        continue;
+      }
+      c = g.x;
+      if (c == 0u) { continue; }
+    }
+    // The last step's rule has flags: step 0 returned without them.
+    if (flags == 0u) {
+      over += cover_qmul(cover_qmul(c, share), COVER_ONE - over);
       continue;
     }
-    var c = g.x;
-    if (c == 0u) { continue; }
-    if (flags != 0u) { c = cover_qmul(c, cover_suits(j, x, z, over)); }
+    let s = cover_suits(j, x, z, over);
+    if (last) { return vec3<u32>(cover_qmul(base.x, s), cover_qmul(base.y, s), over); }
+    c = cover_qmul(c, s);
     over += cover_qmul(cover_qmul(c, share), COVER_ONE - over);
   }
-  if (canopy_only) { return vec3<u32>(0u, 0u, over); }
-  let s = cover_suits(k, x, z, over);
-  return vec3<u32>(cover_qmul(base.x, s), cover_qmul(base.y, s), over);
+  return vec3<u32>(0u, 0u, over);
 }
 
 // The share of the sky over (x, z) the job's first `k` rules shut, Q16
