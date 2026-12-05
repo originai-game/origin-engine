@@ -67,6 +67,23 @@ export class WireWriter {
   f64(v: number): void { this.ensure(8); this.dv.setFloat64(this.pos, v, true); this.pos += 8; }
 
   string(s: string): void {
+    // Write short ASCII fields straight into the packet. Don't make a temporary
+    // Uint8Array for each map key; keep the native encoder for long text and UTF-8.
+    if (s.length <= 64) {
+      const start = this.pos + 4;
+      this.ensure(4 + s.length);
+      let i = 0;
+      for (; i < s.length; i++) {
+        const c = s.charCodeAt(i);
+        if (c > 0x7f) break;
+        this.buf[start + i] = c;
+      }
+      if (i === s.length) {
+        this.dv.setUint32(this.pos, i, true);
+        this.pos = start + i;
+        return;
+      }
+    }
     const bytes = encoder.encode(s);
     this.u32(bytes.length);
     this.ensure(bytes.length);

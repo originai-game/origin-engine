@@ -1206,7 +1206,7 @@ pub fn primitive_ts(ix: &Index<'_>) -> String {
     for c in &u.cases {
         match c.payload.as_ref().map(TypeRef::name) {
             Some("List") => out.push_str("    if (Array.isArray(value)) {\n      w.u8(IO.TAG_ARRAY); w.u32(value.length);\n      for (const item of value) writeWireValue(w, item, depth + 1, ancestors);\n      return;\n    }\n"),
-            Some("Map") => out.push_str("    if (!Array.isArray(value)) {\n      const object = value as Record<string, unknown>;\n      const entries = Object.keys(object).map(key => [key, object[key]] as const).filter(([, v]) => v !== undefined);\n      w.u8(IO.TAG_MAP); w.u32(entries.length);\n      for (const [key, v] of entries) { w.string(key); writeWireValue(w, v, depth + 1, ancestors); }\n      return;\n    }\n"),
+            Some("Map") => out.push_str("    if (!Array.isArray(value)) {\n      const object = value as Record<string, unknown>;\n      const keys = Object.keys(object), values = new Array<unknown>(keys.length);\n      let count = 0;\n      for (let i = 0; i < keys.length; i++) {\n        const v = object[keys[i]!];\n        values[i] = v;\n        if (v !== undefined) count++;\n      }\n      w.u8(IO.TAG_MAP); w.u32(count);\n      for (let i = 0; i < keys.length; i++) {\n        const v = values[i];\n        if (v !== undefined) { w.string(keys[i]!); writeWireValue(w, v, depth + 1, ancestors); }\n      }\n      return;\n    }\n"),
             _ => {}
         }
     }
