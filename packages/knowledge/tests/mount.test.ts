@@ -139,7 +139,8 @@ test("an installed engine's knowledge is read in place: installed(dir).roots thr
   const roots = defaultRoots();
   const version = (JSON.parse(readFileSync(join(roots.engine, "package.json"), "utf8")) as { version: string }).version;
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "@origingame/engine", version }));
-  cpSync(roots.pkg, join(dir, "knowledge"), { recursive: true, filter: (s) => !s.includes("node_modules") });
+  // Without scaffold/template: an earlier pack's copy left in this checkout is not the template's text.
+  cpSync(roots.pkg, join(dir, "knowledge"), { recursive: true, filter: (s) => !s.includes("node_modules") && s !== join(roots.pkg, "scaffold", "template") });
   cpSync(roots.template, join(dir, "knowledge/scaffold/template"), { recursive: true, filter: (s) => !/\/(cooked|dist|node_modules|og-out)(\/|$)/.test(s) });
   const found = installed(dir);
   expect(found.roots).toEqual({ pkg: join(dir, "knowledge"), template: join(dir, "knowledge/scaffold/template"), engine: dir });
