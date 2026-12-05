@@ -754,3 +754,45 @@ fn a_life_sub_emitter_stops_where_its_parent_dies_on_a_hit() {
     let born = cpu.children[0].born;
     assert!((18..=26).contains(&born), "{born} puffs");
 }
+
+/// Gameplay hears the ticks a system lives, not the past a prewarm or a
+/// restart rebuilds: a prewarmed fountain started now, or one first
+/// stepped ten ticks after its start, reports only this tick's events.
+#[test]
+fn a_rebuilt_past_reports_no_events() {
+    let forces = Forces::default();
+    let fountain = ParticleEmitter {
+        max_particles: 200,
+        rate: 60.0,
+        lifetime: [0.5, 0.5],
+        prewarm: true,
+        ..Default::default()
+    };
+    for (start, tick) in [(0, 0), (0, 10)] {
+        let s = ParticleSystem {
+            start_tick: start,
+            ..ParticleSystem::new(13, EmitterHandle(0), Mat4::IDENTITY, 1, tick)
+        };
+        let mut events = Vec::new();
+        let mut cpu = CpuParticles::default();
+        let stepped = cpu.advance(
+            &fountain,
+            &s,
+            60.0,
+            &[],
+            &[],
+            &[],
+            Some(&mut events),
+            None,
+            &forces,
+        );
+        assert!(stepped > 1, "nothing replayed");
+        assert!(!events.is_empty(), "this tick's births");
+        assert!(
+            events.iter().all(|ev| ev.tick == tick),
+            "a replayed tick reported: {:?}",
+            events.iter().map(|ev| ev.tick).collect::<Vec<_>>()
+        );
+        assert!(events.len() <= 2, "{} events in one tick", events.len());
+    }
+}

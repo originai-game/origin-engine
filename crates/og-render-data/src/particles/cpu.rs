@@ -1183,7 +1183,8 @@ impl CpuParticles {
     /// the emitters of `e.sub_emitters`, in order (`None`: not fired).
     /// `events`: where to report every birth, death and collision of the
     /// system's own particles (not its sub-emitters'), in slot order per
-    /// tick. `fields`: the og.ForceFields, placed in the particles' world
+    /// tick, in the ticks it lives (not in a prewarm, nor in a restart's
+    /// replay of the ticks before `sys.tick`). `fields`: the og.ForceFields, placed in the particles' world
     /// space (relative to [`Self::origin`]).
     #[allow(clippy::too_many_arguments)]
     pub fn advance(
@@ -1472,7 +1473,10 @@ impl CpuParticles {
                     }
                 }
             }
-            if let Some(out) = events.as_deref_mut() {
+            // A replayed past fires its sub-emitters but reports nothing.
+            if let Some(out) = events.as_deref_mut()
+                && !step.replay
+            {
                 out.extend_from_slice(&fired);
             }
             self.time = step.time;

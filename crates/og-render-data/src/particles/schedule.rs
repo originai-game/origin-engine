@@ -31,6 +31,9 @@ pub struct TickStep {
     pub air: Vec3,
     /// System-level emission share during this tick (0..1).
     pub emission: f32,
+    /// A step rebuilding a past the game has already lived: a prewarm's,
+    /// or a restart's before the tick it reaches. It reports no events.
+    pub replay: bool,
 }
 
 /// Virtual elapsed seconds prepended at `start_tick` when `prewarm` is enabled
@@ -221,6 +224,7 @@ fn tick_step_at(
         velocity: Vec3::ZERO,
         air: sys.air,
         emission: sys.emission,
+        replay: false,
     }
 }
 
@@ -294,6 +298,7 @@ fn push_prewarm_steps(
             velocity: Vec3::ZERO,
             air,
             emission,
+            replay: true,
         });
     }
 }
@@ -434,6 +439,7 @@ pub fn plan_ticks(
                 step.prev_transform = Some(pm);
                 step.velocity = (step.transform.w_axis - pm.w_axis).truncate() * rate;
             }
+            step.replay = reset && t < sys.tick;
             step
         }));
         return reset;
@@ -495,6 +501,7 @@ pub fn plan_ticks(
         steps.push(TickStep {
             prev_transform: prev_m,
             velocity,
+            replay: reset && t < sys.tick,
             ..tick_step_at(e, &step_sys, t, tick_rate, transform, clock, d0, d1)
         });
     }
