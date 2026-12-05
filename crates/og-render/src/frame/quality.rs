@@ -60,6 +60,9 @@ pub struct RenderQuality {
     /// one map of [`crate::RenderDesc::shadow_map_size`] each. Changing it
     /// remakes the cascade array at the next frame. 3 by default.
     pub shadow_cascades: u32,
+    /// Refresh the moving shadows of one stable cascade each frame; new
+    /// views and changes to static casters always redraw immediately.
+    pub shadow_cascades_sliced: bool,
     /// The shadow atlas at this fraction of its full side
     /// ([`crate::RenderDesc::shadow_map_size`], the cascades'; a local
     /// light's tile is a quarter of it), within 64 texels, the device's and
@@ -252,6 +255,7 @@ impl Default for RenderQuality {
             bloom: true,
             shadowed_lights: DEFAULT_SHADOWED_LIGHTS as u32,
             shadow_cascades: 3,
+            shadow_cascades_sliced: false,
             shadow_map_scale: 1.0,
             far_shadows: true,
             volumetric_fog: true,
@@ -331,6 +335,7 @@ impl RenderQuality {
                 bloom: false,
                 shadowed_lights: 2,
                 shadow_cascades: 2,
+                shadow_cascades_sliced: true,
                 shadow_map_scale: 0.5,
                 far_shadows: false,
                 volumetric_fog: false,
@@ -367,6 +372,8 @@ impl RenderQuality {
             },
             QualityPreset::Medium => RenderQuality {
                 terrain: TerrainQuality::Medium,
+                shadow_cascades: 2,
+                shadow_cascades_sliced: true,
                 shadow_map_scale: 0.5,
                 cloud_texel: 3,
                 cloud_step_scale: 0.75,
@@ -418,6 +425,7 @@ impl RenderQuality {
             bloom: self.bloom && row.bloom,
             shadowed_lights: self.shadowed_lights.min(row.shadowed_lights),
             shadow_cascades: self.shadow_cascades.min(row.shadow_cascades),
+            shadow_cascades_sliced: self.shadow_cascades_sliced || row.shadow_cascades_sliced,
             shadow_map_scale: self.shadow_map_scale.min(row.shadow_map_scale),
             far_shadows: self.far_shadows && row.far_shadows,
             volumetric_fog: self.volumetric_fog && row.volumetric_fog,

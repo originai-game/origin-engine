@@ -105,6 +105,7 @@ impl Pass for FarShadowPass {
             &view.frustum,
             false,
             false,
+            false,
             u64::from(side).pow(2),
             0,
         );

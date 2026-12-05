@@ -710,6 +710,10 @@ pub(crate) struct Shadows {
     /// in while dynamic ones are drawn over it (`shadow_keep.rs`), with
     /// what clears a tile, saves a view and puts it back.
     pub(crate) shadow_cache: shadow_cache::ShadowCache,
+    /// Sun direction used for each live cascade, including sliced refreshes.
+    pub(crate) cascade_directions: [Vec3; crate::frame::CASCADES],
+    /// Camera clipping planes of each drawn overlay, including its guard band.
+    pub(crate) cascade_guards: [Vec<glam::Vec4>; crate::frame::CASCADES],
     pub(crate) shadow_keep: crate::shadow_keep::ShadowKeep,
     pub(crate) shadow_cache_maps: Vec<Option<crate::shadow_keep::KeptLayer>>,
     /// What the cache keys each sorted instance on, kept across frames.

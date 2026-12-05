@@ -283,6 +283,7 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
         bloom: s.bloom_enabled,
         shadowed_lights: s.shadowed_lights as f32 as u32,
         shadow_cascades: (s.shadow_cascades as f32).max(1.0) as u32,
+        shadow_cascades_sliced: s.shadow_cascades_sliced,
         shadow_map_scale: s.shadow_map_scale,
         far_shadows: s.far_shadows,
         volumetric_fog: s.volumetric_fog,

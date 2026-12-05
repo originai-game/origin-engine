@@ -386,7 +386,10 @@ impl Pass for CascadePass {
         }: CascadeIn<'_>,
     ) -> CascadeFrame {
         let mut fitted = (Vec3::ZERO, 0.0);
-        let (anchor, cascades) = if light.cast_shadows && has_casters {
+        let count = r.frame_cascades(scene).clamp(1, crate::MAX_CASCADES) as usize;
+        let sliced = scene.frame.quality.shadow_cascades_sliced && count > 1;
+        let refresh = r.frame_index as usize % count;
+        let (anchor, mut cascades) = if light.cast_shadows && has_casters {
             let bounds = match light.shadow_bounds {
                 ShadowBounds::Sphere { center, radius } => (center, radius.max(1e-3)),
                 ShadowBounds::Auto => {
@@ -411,40 +414,59 @@ impl Pass for CascadePass {
                 }
             };
             fitted = bounds;
+            let directions = &mut r.shadows.cascade_directions[..count];
+            for (i, dir) in directions.iter_mut().enumerate() {
+                // A slow day/night cycle can share the previous direction
+                // until this layer's turn. A light cut refreshes immediately.
+                if !sliced
+                    || r.capturing
+                    || i == refresh
+                    || dir.dot(to_light) < 0.5_f32.to_radians().cos()
+                {
+                    *dir = to_light;
+                }
+            }
             shadow_fit::fit_cascades(
                 camera,
                 cam,
                 aspect,
-                to_light,
+                directions,
                 bounds,
                 light.max_shadow_distance,
                 shadow_size,
-                r.frame_cascades(scene) as usize,
                 scene.frame.origin,
             )
         } else {
             (camera.position, Vec::new())
         };
         let plans: Vec<crate::shadow_cache::Plan> = cascades
-            .iter()
+            .iter_mut()
             .enumerate()
             .map(|(i, c)| {
                 let key = crate::shadow_cache::view_key(
                     &c.view_proj.to_cols_array_2d(),
-                    [0.0; 4],
+                    [f32::from(sliced), 0.0, 0.0, 0.0],
                     scene.frame.origin,
                     shadow_size,
                 );
                 let extra_static = casters.static_rest_triangles(r, &c.frustum);
-                r.shadows.shadow_cache.plan(
+                let guard = &mut r.shadows.cascade_guards[i];
+                let retain_overlay = sliced && c.guard_overlay(anchor, guard);
+                let plan = r.shadows.shadow_cache.plan(
                     i,
                     key,
                     &c.frustum,
                     casters.overlay_in(i, &c.seen),
+                    retain_overlay && !r.capturing && i != refresh,
                     true,
                     u64::from(shadow_size).pow(2),
                     extra_static,
-                )
+                );
+                if sliced && plan != crate::shadow_cache::Plan::default() {
+                    guard.clear();
+                    guard.extend_from_slice(&c.seen.0[c.frustum.0.len()..]);
+                }
+                plan
             })
             .collect();
         let mut views = Vec::new();
@@ -794,6 +816,7 @@ impl Pass for LocalFacePass {
                     key,
                     &face.frustum,
                     casters.overlay_in(slot, &face.frustum),
+                    false,
                     true,
                     u64::from(side).pow(2),
                     extra_static,

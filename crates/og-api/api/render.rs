@@ -822,7 +822,7 @@ pub struct ToneMapping;
 
 /// A graphics preset: a row of RenderSettings' quality fields that og.render.applyQuality writes (its doc has the table). A settings page offers the three.
 pub enum GraphicsQuality {
-    /// The full frame: every quality field at its default.
+    /// The full frame with medium terrain shading, coarser clouds and staggered, half-size shadow maps.
     medium,
     /// The cheapest frame: no rect-light shadows, two shadowed lights, half-size shadow maps, no far shadow (farShadows), fog lit in closed form, hard particles at half emission, half as many og.Vfx, no HDR bloom, SSR, ambient occlusion or GI, FXAA for MSAA, the terrain's low shading, the water's low row (waterQuality); if re-enabled, half-resolution AO and half the reflection and fog steps.
     low,
@@ -1010,11 +1010,13 @@ pub struct RenderSettings {
     #[og::min(0)]
     #[og::max(16)]
     pub shadowedLights: u32,
-    /// The directional light's shadow cascades, 1 to 4: more cover the same shadowDistance with finer shadows near the camera, at one more shadow pass and one more map each. The high preset draws 4, medium 3, low 2. Changing it makes the cascade maps again at the next frame.
+    /// The directional light's shadow cascades, 1 to 4: more cover the same shadowDistance with finer shadows near the camera, at one more shadow pass and one more map each. The high preset draws 4; medium and low draw 2. Changing it makes the cascade maps again at the next frame.
     #[og::default(3)]
     #[og::min(1)]
     #[og::max(4)]
     pub shadowCascades: u32,
+    /// Spread moving shadows across frames: refresh one stable directional cascade per frame. A cascade that moves or whose static casters change refreshes immediately. Moving shadows can lag by up to shadowCascades minus one frames. Low and medium set true; high and the default refresh every frame.
+    pub shadowCascadesSliced: bool,
     /// The shadow atlas at this fraction of its full side: the cascades' (RenderOptions.shadowMapSize, 2048 texels by default), a local light's view a quarter of it, within 64 texels and the device's limit (and 4096). Low and medium set 0.5, high 2. Changing it remakes the atlas next frame.
     #[og::default(1)]
     #[og::min(0.125)]

@@ -71,6 +71,28 @@ pub(crate) struct Cascade {
     pub reach: f32,
 }
 
+impl Cascade {
+    /// The camera's swept planes after the light box's planes. Pad the
+    /// clip on redraw so a small camera movement need not redraw it.
+    /// A guard covers today's receivers if each of its planes is no more
+    /// restrictive than a current plane everywhere on the receiver sphere.
+    /// Moving from such a receiver towards the same sun only increases
+    /// the guard-plane distance (the sweep below selects those normals).
+    pub(crate) fn guard_overlay(&mut self, anchor: Vec3, previous: &[glam::Vec4]) -> bool {
+        let clip = &mut self.seen.0[self.frustum.0.len()..];
+        let covers = previous.iter().all(|old| {
+            clip.iter().any(|new| {
+                let delta = *old - *new;
+                delta.dot(anchor.extend(1.0)) >= delta.truncate().length() * self.split_far
+            })
+        });
+        for p in clip {
+            p.w += self.split_far / GRID as f32;
+        }
+        covers
+    }
+}
+
 /// The camera's projection with its near and far planes moved to `n` and `f`.
 fn slice_projection(cam: &Camera, aspect: f32, n: f32, f: f32) -> Mat4 {
     let n = match cam.projection {
@@ -125,14 +147,13 @@ pub(crate) fn fit_cascades(
     cam: &Camera,
     frame: &CameraFrame,
     aspect: f32,
-    to_light: Vec3,
+    directions: &[Vec3],
     bounds: (Vec3, f32),
     max_distance: f32,
     map_size: u32,
-    count: usize,
     origin: Vec3,
 ) -> (Vec3, Vec<Cascade>) {
-    let count = count.clamp(1, CASCADES);
+    let count = directions.len();
     let forward = frame.forward;
     let near_depth = cam.near.max(0.0);
     // The anchor, the nearest and farthest distance shaded from it, and
@@ -189,19 +210,18 @@ pub(crate) fn fit_cascades(
     }
     splits[count] = far;
 
-    let up = if to_light.y.abs() > 0.99 {
-        Vec3::Z
-    } else {
-        Vec3::Y
-    };
-    // World to light space: the light looks along -to_light.
-    let rotation = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, -to_light, up);
-    let bounds_top = rotation.transform_point3(bounds.0).z + bounds.1;
-    let anchor_ls = rotation.transform_point3(anchor);
     let anchor_depth = (anchor - cam.position).dot(forward);
     let cell_texels = (map_size / GRID).max(1);
     let mut cascades = Vec::with_capacity(count);
-    for i in 0..count {
+    for (i, &to_light) in directions.iter().enumerate() {
+        let up = if to_light.y.abs() > 0.99 {
+            Vec3::Z
+        } else {
+            Vec3::Y
+        };
+        let rotation = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, -to_light, up);
+        let bounds_top = rotation.transform_point3(bounds.0).z + bounds.1;
+        let anchor_ls = rotation.transform_point3(anchor);
         let shaded = splits[i + 1];
         // Half a cell wider than what it shades (the anchor is that far
         // from the snapped centre at most), and the edge.

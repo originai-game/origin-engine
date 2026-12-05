@@ -595,6 +595,7 @@ impl ShadowCache {
         key: u64,
         frustum: &Frustum,
         overlay: bool,
+        defer_overlay: bool,
         parts: bool,
         texels: u64,
         extra_static_triangles: u64,
@@ -613,6 +614,12 @@ impl ShadowCache {
         let clean = same_key
             && !self.dirty.iter().any(reached)
             && !(parts && self.parts_dirty.iter().any(reached));
+        // A sliced cascade keeps its live composite between turns. Do not
+        // defer the first overlay, a changed view, or a static invalidation.
+        if defer_overlay && overlay && clean && !s.live_pure {
+            s.frame = frame;
+            return Plan::default();
+        }
         let kept = clean && (s.live_pure || s.cached);
         s.key = Some(key);
         s.frame = frame;

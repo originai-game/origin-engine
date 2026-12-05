@@ -145,6 +145,7 @@ pub fn og_render_apply_quality(world: u32, preset: String) -> Result<(), String>
         "bloomEnabled": q.bloom,
         "shadowedLights": q.shadowed_lights,
         "shadowCascades": q.shadow_cascades,
+        "shadowCascadesSliced": q.shadow_cascades_sliced,
         "shadowMapScale": q.shadow_map_scale,
         "farShadows": q.far_shadows,
         "volumetricFog": q.volumetric_fog,
