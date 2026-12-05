@@ -1,6 +1,7 @@
 import type { Texture } from "@origingame/engine";
-import { For, Icon, Image, Show, Text, View, formatDuration, formatNumber, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Show, Text, View, formatDuration, formatNumber, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
+import { SlotFaceContent } from "../hud/slot-base";
 import { Spinner } from "./spinner";
 
 export type GameTileRarity = "common" | "uncommon" | "rare" | "epic" | "legendary" | "mythic";
@@ -43,6 +44,8 @@ export interface GameTileProps {
   cooldown?: number | undefined;
   /** Full cooldown duration in seconds (default 1); zero or less draws the sweep full. */
   cooldownMax?: number | undefined;
+  /** Optional formatted cooldown text shown over the radial sweep instead of auto-formatting `cooldown` (pass `""` to show the sweep without a numeral). */
+  cooldownText?: string | undefined;
   /** Top-start hotkey label (e.g. `"Q"`, `"1"`). */
   hotkey?: string | undefined;
   /** Top-start input action glyph (used when `hotkey` is omitted). */
@@ -113,6 +116,12 @@ export function GameTile(props: GameTileProps): UiChild {
     const max = props.cooldownMax ?? 1;
     return max > 0 ? Math.min(Math.max((props.cooldown ?? 0) / max, 0), 1) : 1;
   };
+  const cooldownLabel = () =>
+    props.cooldownText !== undefined
+      ? props.cooldownText
+      : (props.cooldown ?? 0) < 10
+        ? formatNumber(props.cooldown ?? 0, { decimals: 1 })
+        : formatDuration(props.cooldown ?? 0);
   const rarityKey = () => (empty() || !props.rarity ? undefined : RARITIES.has(props.rarity) ? props.rarity : "common");
   const raritySlot = () => (rarityKey() ? packClass("Tile", "rarity", rarityKey()) : "");
   const frameClasses = () =>
@@ -138,38 +147,19 @@ export function GameTile(props: GameTileProps): UiChild {
               </View>
             }
           >
-            <Show
-              when={(props.image ?? 0) !== 0}
-              fallback={
-                <Show when={props.icon || locked()}>
-                  <Icon
-                    name={locked() && !props.icon ? "lock" : (props.icon ?? "")}
-                    class={`${ICON_SIZE[size()]} ${packClass("GameTile", "face-veil", cooling() || props.unaffordable ? "veiled" : undefined)} ${packClass("GameTile", "face-tint", disabled() ? "disabled" : undefined)}`}
-                  />
-                </Show>
-              }
-            >
-              <Image
-                src={props.image}
-                class={`size-full object-cover ${packClass("GameTile", "face-veil", cooling() || props.unaffordable ? "veiled" : undefined)} ${packClass("GameTile", "face-tint", disabled() ? "disabled" : undefined)}`}
-              />
-            </Show>
+            <SlotFaceContent
+              image={props.image}
+              glyph={locked() && !props.icon ? "lock" : (props.icon ?? "")}
+              iconClass={`${ICON_SIZE[size()]} ${packClass("GameTile", "face-veil", cooling() || props.unaffordable ? "veiled" : undefined)} ${packClass("GameTile", "face-tint", disabled() ? "disabled" : undefined)}`}
+              cooling={cooling()}
+              cooldownFraction={coolFraction()}
+              cooldownText={cooldownLabel()}
+              sweepClass={`${packClass("Tile", "cooldown")} ${packClass("Ability", "sweep")}`}
+              cooldownTextClass={packClass("GameTile", "cooldown-text")}
+              dimmed={Boolean(props.unaffordable || disabled())}
+              showCost={false}
+            />
           </Show>
-        </Show>
-
-        <Show when={cooling()}>
-          <View
-            class={`absolute inset-0 pointer-events-none ${packClass("Tile", "cooldown")} ${packClass("Ability", "sweep")}`}
-            wipe={coolFraction()}
-            wipeCcw
-          />
-          <View class="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <Text class={`${packClass("GameTile", "cooldown-text")} whitespace-nowrap`}>
-              {(props.cooldown ?? 0) < 10
-                ? formatNumber(props.cooldown ?? 0, { decimals: 1 })
-                : formatDuration(props.cooldown ?? 0)}
-            </Text>
-          </View>
         </Show>
 
         <Show when={locked() && props.icon && !loading()}>

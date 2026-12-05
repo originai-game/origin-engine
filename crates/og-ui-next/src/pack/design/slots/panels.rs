@@ -2,29 +2,6 @@
 
 pub const SLOTS: &[(&str, &str, &str)] = &[
     (
-        "Menu.back-label",
-        "the back row's label",
-        "@Type.label text-base",
-    ),
-    (
-        "Menu.entry-label",
-        "an entry's label",
-        "@Type.label text-base",
-    ),
-    ("Menu.heading", "a heading in the menu", "@Type.kicker"),
-    ("Menu.icon", "the menu's icons", "text-accent-ink"),
-    (
-        "Menu.mark",
-        "the check mark of a checked entry",
-        "@Surface.mark",
-    ),
-    (
-        "Menu.row",
-        "a row of the menu: ink, hover and motion",
-        "@Surface.row transition duration-control hover:@Surface.row.selected focus-visible:@Surface.row.selected active:@Surface.row.selected disabled:bg-none disabled:shadow-none disabled:inset-shadow-none disabled:text-fg-subtle data-danger:text-danger disabled:data-danger:text-fg-subtle",
-    ),
-    ("Menu.rule", "a dividing rule in the menu", "@Surface.rule"),
-    (
         "Conversation.continue",
         "the continue arrow: pulses while waiting, hidden while the line is still typing",
         "@Surface.mark animate-pulse data-typing:opacity-0",
@@ -70,32 +47,32 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-lg leading-relaxed text-fg data-narration:text-fg-muted data-narration:italic",
     ),
     (
-        "QuestLog.fresh",
+        "QuestJournal.fresh",
         "the new-quest badge's entrance",
         "@Type.kicker animate-pop",
     ),
     (
-        "QuestLog.group",
+        "QuestJournal.group",
         "a quest group heading",
         "@Type.kicker data-done:text-fg-subtle",
     ),
     (
-        "QuestLog.marker",
+        "QuestJournal.marker",
         "a quest's tracked or done mark",
         "rotate-45 inset-ring-hairline inset-ring-fg-subtle data-tracked:@Surface.mark data-tracked:inset-ring-0 data-done:bg-fg-subtle data-done:inset-ring-0",
     ),
     (
-        "QuestLog.detail",
+        "QuestJournal.detail",
         "the region or level line under a quest's name",
         "text-sm leading-none text-fg-subtle",
     ),
     (
-        "QuestLog.name",
-        "a name in the quest log",
+        "QuestJournal.row-name",
+        "a quest's name in the journal list",
         "@Type.title normal-case tracking-normal text-lg text-shadow-none leading-tight group-data-done/row:line-through group-data-done/row:text-fg-subtle",
     ),
     (
-        "QuestLog.quest",
+        "QuestJournal.quest",
         "a quest row: ink, hover and motion",
         "@Surface.row transition duration-control hover:bg-hover hover:text-fg selected:@Surface.row.selected focus-visible:@Focus.ring active:scale-press",
     ),
@@ -292,42 +269,42 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "@Surface.face @Surface.face.accent @Type.label text-xl animate-breathe",
     ),
     (
-        "QuestDetail.name",
-        "the quest's name",
+        "QuestJournal.heading",
+        "the selected quest's name in the detail pane",
         "@Type.title text-3xl normal-case tracking-normal",
     ),
     (
-        "QuestDetail.giver",
+        "QuestJournal.giver",
         "who gives the quest and where",
         "text-sm text-fg-muted",
     ),
     (
-        "QuestDetail.summary",
+        "QuestJournal.summary",
         "the quest's story so far",
         "text-base leading-relaxed text-fg-muted",
     ),
     (
-        "QuestDetail.check",
+        "QuestJournal.check",
         "a checklist row's box: ticked in the success colour when done, gold when current",
         "rotate-45 inset-ring-hairline inset-ring-fg-subtle data-current:inset-ring-regular data-current:inset-ring-accent data-done:@Surface.mark data-done:inset-ring-0",
     ),
     (
-        "QuestDetail.objective-text",
+        "QuestJournal.objective-text",
         "a checklist row's text; muted and struck when done",
         "text-base leading-snug text-fg group-data-step1/obj:text-sm group-data-step1/obj:text-fg-muted group-data-done/obj:text-fg-subtle group-data-done/obj:line-through",
     ),
     (
-        "QuestDetail.optional",
+        "QuestJournal.optional",
         "the Optional tag on a row",
         "@Type.label text-xs text-info",
     ),
     (
-        "QuestDetail.progress",
+        "QuestJournal.progress",
         "a row's count",
         "@Type.figure text-base text-accent-ink group-data-done/obj:text-fg-subtle",
     ),
     (
-        "QuestDetail.reward-amount",
+        "QuestJournal.reward-amount",
         "a reward's figure on its tile",
         "@Type.figure @Type.stage text-base",
     ),
@@ -545,12 +522,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "animate-pop",
     ),
     (
-        "QuestLog.glyph",
+        "QuestJournal.glyph",
         "a quest's type glyph before its name",
         "text-fg-subtle group-selected/row:text-accent-ink",
     ),
     (
-        "QuestLog.empty",
+        "QuestJournal.list-empty",
         "the line that says there are no quests yet",
         "text-base text-fg-muted",
     ),
@@ -817,7 +794,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-base leading-relaxed text-fg-muted",
     ),
     (
-        "QuestDetail.reward-name",
+        "QuestJournal.reward-name",
         "a reward's name under its slot, on up to two lines",
         "@Type.label text-sm leading-tight text-fg",
     ),

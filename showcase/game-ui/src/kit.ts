@@ -836,7 +836,7 @@ const Play = defineSystem("KitRpg", {
     return shown ? [{ id: s.kind, icon: shown.icon, nameKey: shown.nameKey, stacks: s.stacks, remaining: s.remaining, duration: shown.duration, expiring: s.remaining > 0 && s.remaining <= shown.expiring }] : [];
   });
 
-  // Build live Backpack items from ECS og.Container slots.
+  // Build live InventoryPanel items from ECS og.Container slots.
   const bagItems: RpgBagItem[] = [];
   for (const slotEntity of og.inventory.slots(world, hero)) {
     const stack = world.get(slotEntity, og.ItemStack);

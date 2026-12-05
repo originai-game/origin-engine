@@ -1,6 +1,6 @@
 import { og } from "@origingame/engine";
 import { createSignal, For, Match, Show, Switch, Text, View, type UiChild, type UiEvent, type ViewportValue } from "@origingame/engine/ui";
-import { ActionButton, AmmoCounter, Button, FlowChartScreen, HoldButton, IconButton, MinimapView, NodeGraph, LevelPath, QtePrompt, QuestLog, WorldMap, TacticalMap, TextArea, TextField, TouchControls } from "@origingame/engine/ui/components";
+import { ActionButton, AmmoCounter, Button, FlowChartScreen, HoldButton, IconButton, MinimapView, NodeGraph, LevelPath, QtePrompt, QuestJournal, WorldMap, TacticalMap, TextArea, TextField, TouchControls } from "@origingame/engine/ui/components";
 
 /** Test data: the box semantic-ui.test.ts reads back exactly through onLayout (`layout:11,17,123,47`). */
 const LAYOUT_PROBE = { x: 11, y: 17, width: 123, height: 47 };
@@ -138,8 +138,8 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
             <TextArea id="notes" label="Notes" defaultValue="Meet at dawn." required invalid />
           </Match>
           <Match when={page() === "quests"}>
-            <QuestLog title="Journal" groups={[{ id: "main", label: "Main quests", done: false }]} selected="crown"
-              quests={[{ id: "crown", group: "main", name: "The Crown", tracked: tracked() === "crown", fresh: false }, { id: "bell", group: "main", name: "The Bell", tracked: tracked() === "bell", fresh: true }]}
+            <QuestJournal title="Journal" groups={[{ id: "main", label: "Main quests", done: false }]} selected="crown"
+              quests={[{ id: "crown", group: "main", name: "The Crown", summary: "", tracked: tracked() === "crown", fresh: false }, { id: "bell", group: "main", name: "The Bell", summary: "", tracked: tracked() === "bell", fresh: true }]}
               onChoose={(_e, id) => intent.set(`choose:${id}`)} onTrack={(_e, id) => { tracked.set(id ?? ""); intent.set(`track:${id}`); }} />
           </Match>
           <Match when={page() === "levels"}>

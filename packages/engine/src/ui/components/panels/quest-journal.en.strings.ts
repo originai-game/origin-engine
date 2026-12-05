@@ -8,7 +8,9 @@ export default file.strings({
     "rpg.journal.completed": "{count} completed",
     "rpg.journal.empty": "Select a quest to view its objectives and rewards.",
     "rpg.journal.filters": "Quest filters",
-    "rpg.journal.title": "Quest journal"
+    "rpg.journal.title": "Quest journal",
+    "rpg.quests.empty": "No quests yet",
+    "rpg.quests.fresh": "New"
   },
   "fonts": [],
   "locale": "en"

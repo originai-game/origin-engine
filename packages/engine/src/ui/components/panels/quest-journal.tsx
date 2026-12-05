@@ -1,11 +1,10 @@
 import type { Texture } from "@origingame/engine";
-import { For, Show, Text, View, apiEvent, createMemo, createSignal, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Image, Scroll, Show, Text, View, apiEvent, createMemo, createSignal, formatNumber, packClass, t, useWorld, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
 import { Panel } from "../../controls/panel";
 import { Progress } from "../../controls/progress";
 import { Tab, Tabs } from "../../controls/tabs";
-import { QuestDetail, type QuestDetailProps } from "./quest-detail";
-import { QuestLog } from "./quest-log";
+import { GameTile } from "../base/game-tile";
 import "./quest-journal.en.strings.ts";
 import "../hud/rpg.en.strings.ts";
 
@@ -41,10 +40,10 @@ export interface QuestJournalEntry {
   label?: string;
   /** Narrative summary for the detail pane. */
   summary: string;
-  /** The checklist, passed to the detail pane as is: keyed rows of { id, text, done, optional, step, progress }: step 0 is a stage, 1 a task under it; done ticks its box; optional tags it; progress a count as the game words it (1 / 3), empty or omitted hides it. Omitted shows none. */
-  objectives?: NonNullable<QuestDetailProps["objectives"]>;
-  /** The rewards as item slots, passed to the detail pane as is: keyed rows of { id, icon, label, amount, rarity }: icon an atlas icon, label its name; amount the figure on the slot (1,200), empty or omitted hides it; rarity common, uncommon, rare, epic or legendary (the slot's rim), empty or omitted common. Omitted shows none. */
-  rewards?: NonNullable<QuestDetailProps["rewards"]>;
+  /** The checklist: keyed rows of `{ id, text, done, optional, step, progress }`: step 0 is a stage, 1 a task under it; done ticks its box; optional tags it; progress a count as the game words it (`"1 / 3"`), empty or omitted hides it. Omitted shows none. */
+  objectives?: ReadonlyArray<{ id: string; text: string; done: boolean; optional: boolean; step: number; progress?: string }>;
+  /** The rewards as item slots: keyed rows of `{ id, icon, label, amount, rarity }`: icon an atlas icon, label its name; amount the figure on the slot (`"1,200"`), empty or omitted hides it; rarity common, uncommon, rare, epic or legendary (the slot's rim), empty or omitted common. Omitted shows none. */
+  rewards?: ReadonlyArray<{ id: string; icon: string; label: string; amount?: string; rarity?: string }>;
   /** Show the Track / Stop tracking foot action while it is selected; default true, false in a done group. */
   canTrack?: boolean;
   /** Show the Show on map foot action while it is selected; default true, false in a done group. */
@@ -76,11 +75,179 @@ export interface QuestJournalProps {
   onFilter?: (e: UiEvent, groupId: string) => void;
 }
 
+function detailSection(title: string) {
+  return (
+    <View class="flex-row items-center gap-3" role="heading" level={3}>
+      <Text class="whitespace-nowrap @Type.kicker">{title}</Text>
+      <View class="@Layout.fill @Surface.rule" />
+    </View>
+  );
+}
+
+function QuestListPane(props: {
+  title: string;
+  groups: ReadonlyArray<QuestJournalGroup>;
+  quests: ReadonlyArray<QuestJournalEntry>;
+  selected: string;
+  onChoose?: ((e: UiEvent, key?: string) => void) | undefined;
+  onTrack?: ((e: UiEvent, key?: string) => void) | undefined;
+}) {
+  return (
+    <View class="@Layout.pane @Layout.fill w-full max-h-full" label={props.title}>
+      <Show
+        when={props.quests.length}
+        fallback={
+          <View class="justify-center items-center w-full py-6" role="status">
+            <Text class={packClass("QuestJournal", "list-empty")}>{t("rpg.quests.empty")}</Text>
+          </View>
+        }
+      >
+        <Scroll class="@Layout.fill w-full mask-scroll-y" contentClass="py-1 gap-4">
+          <For each={props.groups}>
+            {(g) => {
+              const groupQuests = () => props.quests.filter((q) => q.group === g().id);
+              return (
+                <Show when={groupQuests().length > 0}>
+                  <View class="w-full gap-1" label={g().label} data-done={g().done}>
+                    <View class="flex-row items-center gap-3 px-2 pb-1" role="heading" level={3}>
+                      <Text class={`whitespace-nowrap text-ellipsis overflow-hidden ${packClass("QuestJournal", "group")}`} data-done={g().done}>
+                        {g().label}
+                      </Text>
+                      <View class="@Layout.fill @Surface.rule" />
+                    </View>
+                    <View class="w-full gap-0.5" role="listbox" focusGroup="stop" label={g().label}>
+                      <For each={groupQuests()} key={(q) => q.id}>
+                        {(q) => (
+                          <View
+                            class={`group/row flex-row items-center w-full min-h-control-lg ps-3 pe-3 py-2 gap-3 ${packClass("QuestJournal", "quest")}`}
+                            role="option"
+                            tabIndex={0}
+                            data-fresh={q().fresh}
+                            selected={q().id === props.selected}
+                            label={q().name}
+                            onPress={(e) => props.onChoose?.(e, q().id)}
+                            onAction={{ details: (e) => props.onTrack?.(e, q().id) }}
+                            data-tracked={q().tracked && !g().done}
+                            data-done={g().done}
+                            current={q().tracked}
+                            agentActions={props.onTrack ? "track" : undefined}
+                            onAgent={(e) => { if (e.key === "track") props.onTrack?.(e, q().id); }}
+                          >
+                            <View class={`@Layout.content size-dot-lg ${packClass("QuestJournal", "marker")}`} data-tracked={q().tracked && !g().done} data-done={g().done} />
+                            <Show when={q().icon}>
+                              <Icon class={`@Layout.content size-icon-lg ${packClass("QuestJournal", "glyph")}`} name={q().icon!} />
+                            </Show>
+                            <View class="@Layout.fill flex-col gap-1 min-w-0">
+                              <Text class={`text-start whitespace-nowrap text-ellipsis overflow-hidden ${packClass("QuestJournal", "row-name")}`}>
+                                {q().name}
+                              </Text>
+                              <Show when={q().detail}>
+                                <Text class={`text-start whitespace-nowrap text-ellipsis overflow-hidden ${packClass("QuestJournal", "detail")}`}>
+                                  {q().detail}
+                                </Text>
+                              </Show>
+                              <Show when={q().progress !== undefined && !g().done}>
+                                <Progress size="sm" class="mt-0.5 max-w-pane-xs" value={Math.round(Math.min(1, Math.max(0, q().progress!)) * 100)} label={q().name} />
+                              </Show>
+                            </View>
+                            <Show when={q().fresh && !g().done}>
+                              <Text class={`@Layout.content ${packClass("QuestJournal", "fresh")}`}>{t("rpg.quests.fresh")}</Text>
+                            </Show>
+                          </View>
+                        )}
+                      </For>
+                    </View>
+                  </View>
+                </Show>
+              );
+            }}
+          </For>
+        </Scroll>
+      </Show>
+    </View>
+  );
+}
+
+function QuestDetailPane(props: {
+  name: string;
+  label: string;
+  giver: string;
+  summary: string;
+  objectives?: QuestJournalEntry["objectives"];
+  rewards?: QuestJournalEntry["rewards"];
+  scenery: Texture | 0;
+}) {
+  const firstStage = () => (props.objectives ?? []).findIndex((o) => o.step === 0 && !o.done);
+  return (
+    <View class="@Layout.fill min-h-0 @Surface.well" label={props.name}>
+      <Scroll class="@Layout.fill mask-scroll-y" contentClass="flex-col gap-5 p-5">
+        <Show when={props.scenery !== 0}>
+          <View class="relative w-full h-4xl @Layout.content overflow-hidden @Surface.slot">
+            <Image class="absolute inset-0 size-full object-cover" src={props.scenery} />
+          </View>
+        </Show>
+        <View class="flex-col gap-2">
+          <Show when={props.label}>
+            <Text class="@Type.kicker">{props.label}</Text>
+          </Show>
+          <Text class={packClass("QuestJournal", "heading")} role="heading" level={2}>{props.name}</Text>
+          <Show when={props.giver}>
+            <Text class={packClass("QuestJournal", "giver")}>{props.giver}</Text>
+          </Show>
+        </View>
+        <Show when={props.summary}>
+          <Text class={`max-w-pane-md ${packClass("QuestJournal", "summary")}`}>{props.summary}</Text>
+        </Show>
+        <Show when={(props.objectives ?? []).length}>
+          <View class="flex-col gap-2" role="group" label={t("rpg.quest.objectives")}>
+            {detailSection(t("rpg.quest.objectives"))}
+            <View class={`flex-col gap-1 ${packClass("List", "cascade")}`} role="list">
+              <For each={props.objectives ?? []} key={(o) => o.id}>
+                {(o, i) => (
+                  <View class={`group/obj flex-row items-baseline gap-3 py-1 data-step1:ms-6 ${packClass("List", "item")}`} role="listitem" label={o().text} checked={o().done} data-step1={o().step === 1} data-current={i() === firstStage()} data-done={o().done}>
+                    <View class={`@Layout.content size-dot-lg data-step1:size-dot ${packClass("QuestJournal", "check")}`} data-step1={o().step === 1} data-current={i() === firstStage()} data-done={o().done} cue="stamp" cueKey={o().done ? 1 : 0} />
+                    <Text class={`@Layout.fill ${packClass("QuestJournal", "objective-text")}`}>{o().text}</Text>
+                    <Show when={o().optional}>
+                      <Text class={`@Layout.content whitespace-nowrap ${packClass("QuestJournal", "optional")}`}>{t("rpg.quest.optional")}</Text>
+                    </Show>
+                    <Show when={o().progress}>
+                      <Text class={`@Layout.content whitespace-nowrap ${packClass("QuestJournal", "progress")}`}>{o().progress}</Text>
+                    </Show>
+                  </View>
+                )}
+              </For>
+            </View>
+          </View>
+        </Show>
+        <Show when={(props.rewards ?? []).length}>
+          <View class="flex-col gap-3" role="group" label={t("rpg.quest.rewards")}>
+            {detailSection(t("rpg.quest.rewards"))}
+            <View class={`flex-row flex-wrap gap-3 ${packClass("List", "cascade")}`} role="list">
+              <For each={props.rewards ?? []} key={(r) => r.id}>
+                {(r) => (
+                  <View class={`w-art items-center gap-xs ${packClass("List", "item")}`} role="listitem" label={r().amount ? `${r().amount} ${r().label}` : r().label}>
+                    <GameTile icon={r().icon} name={r().label} rarity={r().rarity || "common"} size="md">
+                      <Show when={r().amount}>
+                        <Text class={`absolute bottom-xxs end-xs ${packClass("QuestJournal", "reward-amount")}`}>{r().amount}</Text>
+                      </Show>
+                    </GameTile>
+                    <Text class={`max-w-full line-clamp-2 text-center ${packClass("QuestJournal", "reward-name")}`}>{r().label}</Text>
+                  </View>
+                )}
+              </For>
+            </View>
+          </View>
+        </Show>
+      </Scroll>
+    </View>
+  );
+}
+
 /**
  * The player's quests by group, how many are active and completed, and the
  * selected quest's story, objectives and rewards, with track and show on map.
  * A window: its band the title over the active count, its strip the
- * group tabs with their counts, its body a `QuestLog` of rows (the tracked
+ * group tabs with their counts, its body a grouped list of quest rows (the tracked
  * quest's diamond gold, the selected row lit) beside the selected quest's
  * page in a well, its foot band the completed meter at the start and the
  * keyed Show on map and Track actions at the end. Narrow, the page falls
@@ -190,10 +357,8 @@ export function QuestJournal(props: QuestJournalProps) {
       <View class="@container/quest-journal-body @Layout.fill min-h-0 w-full">
         <View class="@Layout.fill min-h-0 w-full flex-row gap-5 p-5 @max-xxl/quest-journal-body:flex-col @max-xxl/quest-journal-body:gap-4 @max-xxl/quest-journal-body:p-4">
           <View class="w-2/5 shrink-0 min-h-0 min-w-0 @max-xxl/quest-journal-body:w-full @max-xxl/quest-journal-body:h-2/5">
-            <QuestLog
-              class="@Layout.fill"
+            <QuestListPane
               title={props.title || t("rpg.journal.title")}
-              hideTitle
               groups={visibleGroups()}
               quests={visibleQuests()}
               selected={selectedId()}
@@ -201,7 +366,7 @@ export function QuestJournal(props: QuestJournalProps) {
                 if (key) localSelected.set(key);
                 props.onChoose?.(e, key);
               }}
-              {...(props.onTrack ? { onTrack: props.onTrack } : {})}
+              onTrack={props.onTrack}
             />
           </View>
           <View class="@Layout.fill min-h-0 min-w-0">
@@ -216,17 +381,13 @@ export function QuestJournal(props: QuestJournalProps) {
               {(quest) => {
                 const groupLabel = () => props.groups.find((g) => g.id === quest().group)?.label ?? "";
                 return (
-                  <QuestDetail
-                    bare
+                  <QuestDetailPane
                     name={quest().name}
                     label={quest().label ?? groupLabel()}
                     giver={quest().detail ?? ""}
                     summary={quest().summary}
-                    {...(quest().objectives ? { objectives: quest().objectives } : {})}
-                    {...(quest().rewards ? { rewards: quest().rewards } : {})}
-                    tracked={quest().tracked}
-                    canTrack={false}
-                    canLocate={false}
+                    objectives={quest().objectives}
+                    rewards={quest().rewards}
                     scenery={quest().scenery ?? 0}
                   />
                 );

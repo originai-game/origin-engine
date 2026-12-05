@@ -4,7 +4,7 @@ import { Button } from "../../controls/button";
 import { HintBar } from "../../controls/hint-bar";
 import { Panel } from "../../controls/panel";
 import { GameTile } from "../base/game-tile";
-import { BackpackGrid, BackpackPurse, BackpackTabs, BackpackWeight, type BackpackItem } from "./backpack";
+import { InventoryGrid, InventoryPurse, InventoryTabs, InventoryWeight, type InventoryGridItem } from "./inventory-parts";
 import { ItemCard, type ItemCardProps } from "./item-card";
 import "./inventory-panel.en.strings.ts";
 
@@ -19,8 +19,8 @@ const RARITY_RANK: Record<string, number> = {
 
 export type InventorySortKey = "rarity" | "name" | "recent";
 
-/** One item in the inventory: a backpack item with its category, detail card and comparison. */
-export interface InventoryItem extends BackpackItem {
+/** One item in the inventory: an item slot entry with its category, detail card and comparison. */
+export interface InventoryItem extends InventoryGridItem {
   /** Category tab id (e.g. "gear", "armour", "use", "mat"); omitted shows the item under every tab. */
   category?: string;
   /** Optional item card detail data for the right-hand inspector pane; each field left out comes from the item (name, icon, texture, rarity; buttons Equip or Unequip and Drop), except kind: left out, the card shows no kind line. */
@@ -174,9 +174,9 @@ export function InventoryPanel(props: InventoryPanelProps) {
       icon="bag"
       title={props.title || t("rpg.inventory.title")}
       subtitle={props.kicker ?? ""}
-      headerActions={props.gold ? () => <BackpackPurse gold={props.gold!} /> : undefined}
+      headerActions={props.gold ? () => <InventoryPurse gold={props.gold!} /> : undefined}
       strip={() => (
-        <BackpackTabs
+        <InventoryTabs
           tabs={props.tabs}
           tab={activeTab()}
           onChoosetab={(e, key) => {
@@ -198,7 +198,7 @@ export function InventoryPanel(props: InventoryPanelProps) {
       )}
       footer={() => (
         <>
-          <BackpackWeight weight={props.weight ?? ""} load={props.load ?? 0} capacity={props.capacity ?? ""} />
+          <InventoryWeight weight={props.weight ?? ""} load={props.load ?? 0} capacity={props.capacity ?? ""} />
           <HintBar
             class="ms-auto"
             hints={[
@@ -239,7 +239,7 @@ export function InventoryPanel(props: InventoryPanelProps) {
                 </View>
               </View>
             </Show>
-            <BackpackGrid
+            <InventoryGrid
               label={props.title || t("rpg.inventory.title")}
               items={visibleItems()}
               tab={activeTab()}

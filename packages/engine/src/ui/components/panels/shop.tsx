@@ -5,7 +5,7 @@ import { HintBar } from "../../controls/hint-bar";
 import { Panel } from "../../controls/panel";
 import { Spinner } from "../base/spinner";
 import { Flourish } from "../hud/flourish";
-import { BackpackTabs } from "./backpack";
+import { InventoryTabs } from "./inventory-parts";
 import "./general.en.strings.ts";
 
 const RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary", "mythic"]);
@@ -91,7 +91,7 @@ export function Shop(props: ShopProps) {
         </View>
       ) : undefined}
       strip={props.tabs.length ? () => (
-        <BackpackTabs label={t("general.shop.tabs")} tabs={props.tabs} tab={props.tab} onChoosetab={props.onChoosetab} onTabPrev={props.onTabPrev} onTabNext={props.onTabNext} />
+        <InventoryTabs label={t("general.shop.tabs")} tabs={props.tabs} tab={props.tab} onChoosetab={props.onChoosetab} onTabPrev={props.onTabPrev} onTabNext={props.onTabNext} />
       ) : undefined}
       footer={props.refresh || props.offers.length ? () => (
         <>

@@ -1501,11 +1501,6 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-caption leading-snug font-semibold text-danger",
     ),
     (
-        "CommandCard.count",
-        "a command's cooldown or charge figure on its tile",
-        "tabular-nums",
-    ),
-    (
         "ProductionQueue.item",
         "a queued item; data-state-blocked turns it to danger",
         "@Surface.slot transition duration-instant hover:brightness-115 data-state-blocked:border-danger",

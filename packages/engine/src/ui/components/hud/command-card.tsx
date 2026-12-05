@@ -146,26 +146,14 @@ export function CommandCard(props: CommandCardProps) {
                 action={c().key ? undefined : c().action || undefined}
                 cost={c().cooldown <= 0 && c().cost ? c().cost : undefined}
                 unaffordable={!c().affordable}
+                cooldown={c().cooldown > 0 ? c().cooldown : 0}
+                cooldownMax={1}
+                cooldownText={c().time}
                 active={c().active}
                 disabled={!c().enabled || !c().affordable}
                 valueText={c().reason || c().readyText || c().detail || undefined}
                 onPress={(e) => props.onCommand?.(e, c().id)}
-              >
-                <Show when={c().cooldown > 0}>
-                  <View
-                    class={`absolute inset-0 pointer-events-none ${packClass("Tile", "cooldown")} ${packClass("Ability", "sweep")}`}
-                    wipe={Math.min(Math.max(c().cooldown, 0), 1)}
-                    wipeCcw
-                  />
-                </Show>
-                <Show when={c().cooldown > 0 && c().time}>
-                  <View class="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <Text class={`${packClass("CommandCard", "count")} whitespace-nowrap ${packClass("Tile", "count")}`}>
-                      {c().time}
-                    </Text>
-                  </View>
-                </Show>
-              </GameTile>
+              />
             );
             return (
               <Show when={c().name} fallback={<GameTile size="md" empty />}>
