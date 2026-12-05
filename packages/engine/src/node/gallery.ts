@@ -99,16 +99,10 @@ export function gameStyles(game: string): string[] {
 /** A column's directory name: a game style's ID with its slashes as `_`. */
 const key = (pack: string) => pack.replaceAll("/", "_");
 
-/** The engine's checked theme declarations. */
-export function themes(): string[] {
-  const dir = join(repo, "templates", "themes");
-  return readdirSync(dir).filter((d) => existsSync(join(dir, d, "theme.ts"))).sort();
-}
-
 /** The default layer and explicit built-in packs. */
 export function packs(game?: string): string[] {
   const dir = join(repo, "templates", "styles");
-  return ["default", ...new Set([...themes(), ...readdirSync(dir).filter((d) => existsSync(join(dir, d, "pack.ts"))).sort()]), ...(game ? gameStyles(game) : [])];
+  return ["default", ...readdirSync(dir).filter((d) => existsSync(join(dir, d, "pack.ts"))).sort(), ...(game ? gameStyles(game) : [])];
 }
 
 /** Every key the built-in components' string tables hold. */
@@ -135,7 +129,7 @@ export default defineProject({name:'UI gallery',id:'ui-gallery',entry:'src/main.
 `;
 
 /** Each built-in pack's ID by its name: the generated code names them, which is what makes the cook bundle them. */
-const packIds = (packNames: string[]) => Object.fromEntries(packNames.filter((p) => p !== "default" && !p.includes("/")).map((p) => [p, `${themes().includes(p) ? "@themes" : "@styles"}/${p}`]));
+const packIds = (packNames: string[]) => Object.fromEntries(packNames.filter((p) => p !== "default" && !p.includes("/")).map((p) => [p, `@styles/${p}`]));
 
 /**
  * The art the gallery lays into a fixture (templates/gallery-art, pinned in the template store), by

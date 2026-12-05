@@ -427,7 +427,7 @@ pub fn commands() -> Vec<CommandSpec> {
         "style",
         "name",
         "from=string value=json wire=string activate force",
-        "Copy an example UI recipe, write one, or install a style extension"
+        "Write the game's UI recipe or install a style extension"
     );
     add!(
         "scene",

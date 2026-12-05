@@ -193,11 +193,6 @@ fn selected_cook(
     options.ui_only = ui_only;
     if ui_only {
         options.code.ids.extend(
-            og_cook::cook::ui_themes::builtin_slugs()
-                .into_iter()
-                .map(|s| format!("@themes/{s}")),
-        );
-        options.code.ids.extend(
             og_cook::cook::ui_layouts::builtin_slugs()
                 .into_iter()
                 .map(|s| format!("@layouts/{s}")),

@@ -1556,52 +1556,6 @@ mod tests {
                 }
             }
         }
-        // verify every built-in theme compiles cleanly with zero unknown classes
-        for slug in crate::cook::ui_themes::builtin_slugs() {
-            let id = format!("@themes/{slug}");
-            let mut inputs = Vec::new();
-            match crate::cook::ui_themes::read_engine(
-                &og_ui_next::theme::Source::Theme(&id),
-                &mut inputs,
-            )
-            .and_then(|value| {
-                crate::cook::ui_themes::compile(value, &id, &mut |src| {
-                    crate::cook::ui_themes::read_engine(src, &mut inputs)
-                })
-            })
-            .and_then(|t| t.layer(serde_json::Map::new()))
-            {
-                Ok(layer) => {
-                    let compiled = og_ui_next::pack::Pack::new(&[
-                        og_ui_next::pack::Layer::default_pack(),
-                        layer.clone(),
-                    ]);
-                    {
-                        let (mut classes, ignored) =
-                            og_ui_next::classes::Classes::new(Some(&compiled.theme_json()))
-                                .unwrap();
-                        for ig in ignored {
-                            bad.push(format!("{id}: ignored theme {ig}"));
-                        }
-                        classes.set_variants(compiled.variants().clone());
-                        classes.set_effects(&compiled, |_| None, |_| None);
-                        classes.set_images(
-                            compiled
-                                .images()
-                                .iter()
-                                .map(|(n, i)| (n.clone(), og_ui_next::classes::nine_slice(i, 0)))
-                                .collect(),
-                        );
-                        for (slot, cls) in &layer.variants {
-                            for u in classes.unknown(cls) {
-                                bad.push(format!("{id}: variants.{slot}: unknown class `{u}`"));
-                            }
-                        }
-                    }
-                }
-                Err(e) => bad.push(format!("{id}: failed to compile: {e}")),
-            }
-        }
         for (name, v) in values("shape") {
             if keys(&v["radius"]) != keys(&pack["theme"]["radius"]) {
                 bad.push(format!(

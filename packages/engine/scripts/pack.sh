@@ -131,7 +131,7 @@ done
 # cook installs one from the asset store when a game first names it
 # (og-cook's look_styles.rs pinned_source).
 bun "$root/scripts/assets.ts" on-demand "$root/templates" styles "$here/styles"
-# The theme recipes and their dimension values (templates/themes) ship in
+# The theme dimension values (templates/themes/dimensions) ship in
 # themes/, beside styles/: og's cook compiles a game's theme.json against
 # them (og-cook's ui_themes.rs). The copy is ignored by Git.
 rm -rf "$here/themes"

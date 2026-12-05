@@ -52,15 +52,14 @@ look never changes the UI. UI drawn over the scene uses the stage roles.
 Every game starts in the default pack. Its `ui.pack` is a recipe of its own
 (`file.theme`): the palette's colours, one value per dimension
 (`templates/themes/dimensions/`, `og api list --kind dimension`) and a pack
-patch. The recipes in `templates/themes/` are examples, never a selection:
-creation offers none and no ID names one; `og add style <name> --from
-<recipe>` copies one into the project.
+patch. The engine ships the dimensions and no recipe: the game writes its
+own in `content/styles/` (`og add style <name> --value <json>`).
 
 ### 3.3 Pack assets
 
 `packages/design/tokens/*.css` generates the default pack
-([design package](../packages/design/README.md)). Each example recipe supplies
-the resources its components' slots name.
+([design package](../packages/design/README.md)). A recipe supplies the
+resources its components' slots name, from the game's own content.
 
 ### 3.4 Font packs
 

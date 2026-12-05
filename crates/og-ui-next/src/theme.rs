@@ -16,7 +16,7 @@ pub const ORNAMENT_SLOTS: [&str; 5] = ["button", "panel", "plate", "slot", "chip
 /// Where a recipe or a dimension value is read from, relative to
 /// `templates/` (the engine's themes) or a game's styles.
 pub enum Source<'a> {
-    /// A recipe's canonical identity: a project's, or an engine example's `@themes/…`.
+    /// A project recipe's canonical identity.
     Theme(&'a str),
     /// One dimension's value (`templates/themes/dimensions/<dim>/<value>.json`).
     Dimension(&'a str, &'a str),

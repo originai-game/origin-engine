@@ -412,7 +412,7 @@ export default og.game({
 `,
       );
       project(styledGame);
-      og(step, styledGame, "add", "style", "install-check", "--from", "candy");
+      og(step, styledGame, "add", "style", "install-check", "--value", '{"about":"Glossy toy plastic.","color":{"source":"#e0185f","accent":"#ffd23a","neutral":"#5b3fb0","variant":"vibrant","tone":"light"},"material":"plastic","shape":"round","type":"bubble","motion":"bouncy","ornament":"none","effects":"sheen","sound":"cute","icons":"sticker","density":"touch","frame":"lipped","selection":"sticker","pattern":"stripes","heading":"drop","layout":"centered"}');
       if (!existsSync(join(styledGame, "content", "styles", "install-check.ts"))) step.fail("og add style install-check wrote no content/styles/install-check.ts");
       const after = stylePacks(styledGame);
       if (!after.has("shared") || !after.has("cjk")) step.fail("a generated theme needs its shared assets and declared CJK fallback");

@@ -4,9 +4,8 @@ A UI recipe (`file.theme`) picks one value per dimension; each value is one
 JSON file here, `<dimension>/<value>.json`, and the recipe compiler turns
 the picks into a pack layer. Every file has an `about` line, which `og api
 list --kind dimension` prints beside the value; what each dimension decides
-is `og-cook`'s `ui_themes::DIMENSIONS`. The recipes beside this directory
-(`../<name>/theme.ts`) are examples a game copies with `og add style <name>
---from <recipe>`. og-cook's
+is `og-cook`'s `ui_themes::DIMENSIONS`. The engine ships no recipe: a game
+writes its own. og-cook's
 `the_theme_dimensions_name_real_things_and_draw` test checks every value:
 the files it names exist and are pinned, fonts carry the family names the
 files give, keys are ones the default pack declares, and the art draws.

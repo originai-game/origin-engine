@@ -52,8 +52,6 @@ export interface Style {
   readonly descriptor: string;
   readonly premise: Readonly<Record<string, string>>;
   readonly look: { readonly presetReady: boolean; readonly support: string; readonly profiles: readonly Profile[]; readonly views: readonly string[]; readonly mood: string; readonly missing: readonly string[] };
-  /** The example UI recipe drawn for this style: a fact on its page, never applied. */
-  readonly uiRecipe: string;
   /** The seed colours a game created in this style gives its UI (project.ts's `ui.seeds`). */
   readonly uiSeeds?: Readonly<Record<string, string>>;
   readonly preview?: string;
@@ -345,7 +343,7 @@ The create block configures the shell's platform, input and languages.
 Without a look, rendering uses the engine defaults, with no stylised art contract.
 Only --look or explicit style words select stylisation; genres never do. --look none clears it.
 The UI is the engine's default pack, in the look's seed colours when it has a look: the game
-states its own colours (project.ts ui.seeds) or recipe (og add style). The project has no gameplay:
+states its own colours (project.ts ui.seeds) or writes its own recipe (og api show file:theme). The project has no gameplay:
 og api show <genre> --kind genre lists what a genre's games usually need.
   --form      2d, 2.5d or 3d: the world's form, the view one of the form's
   --genre --view --look --variant --platform --input --players --lang --music
@@ -376,7 +374,7 @@ function main(argv: string[]): number {
     else if (a === "--no-prompt") ask = false;
     else if (a === "--json") asJson = true;
     else if (a === "--mood") throw new Error('--mood is no longer a creation choice: a look draws in its own mood (its preset\'s or variant\'s); to change it, write mood "<word>" in the game\'s look file');
-    else if (a === "--ui") throw new Error("--ui is no longer a creation choice: a new game is drawn in the engine's default pack; state its colours in project.ts ui.seeds, or copy an example recipe with og add style <name> --from <recipe> --activate and edit it");
+    else if (a === "--ui") throw new Error("--ui is no longer a creation choice: a new game is drawn in the engine's default pack; state its colours in project.ts ui.seeds, or write the game's own recipe (og api show file:theme) and name it in ui.pack");
     else if (a === "--look" || a === "--variant" || a === "--lang" || Object.keys(CREATION_CHOICES).some(key => a === `--${key}`)) choices[a.slice(2)] = a === "--lang" ? value().split(",") : value();
     else if (a === "-h" || a === "--help") { console.log(USAGE); return 0; }
     else if (a.startsWith("-")) throw new Error(`unknown option ${a}. ${USAGE}`);

@@ -382,7 +382,7 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
     }
     declarations.push_str(r#"
 const recipe: ThemeInput = { material: "plastic", ornament: "studs" };
-// @ts-expect-error A recipe extends another recipe of its project, never an engine example by name.
+// @ts-expect-error A recipe extends another recipe of its project by ref; the engine ships none to name.
 const builtinTheme: ThemeInput = { extends: "@themes/candy" };
 // @ts-expect-error A heightfield is structured data, not an embedded script path.
 const badTerrainSource: TerrainInput = { source: { kind: "heightfield", field: "generate.ts" } };

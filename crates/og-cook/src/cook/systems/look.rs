@@ -65,11 +65,8 @@ pub fn style_slugs() -> Vec<&'static str> {
 /// identities must be declared, never inferred from style directories.
 pub fn resolve_style(name: &str, own: &dyn Fn(&str) -> bool) -> Result<String, String> {
     let builtin = name
-        .strip_prefix("@themes/")
-        .is_some_and(|n| crate::cook::ui_themes::builtin_recipe(n).is_some())
-        || name
-            .strip_prefix("@styles/")
-            .is_some_and(|n| style_slugs().contains(&n));
+        .strip_prefix("@styles/")
+        .is_some_and(|n| style_slugs().contains(&n));
     if builtin || !name.starts_with('@') && own(name) {
         Ok(name.into())
     } else {

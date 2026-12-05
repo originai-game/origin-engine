@@ -28,7 +28,6 @@
         "views": ["isometric-2.5d", "third-person-3d", "first-person-3d"], "mood": "bright",
         "primitives": ["StandardMaterialDesc.flatShading", "MaterialStyle.surface", "ArtShape.bevel", "PostEffects.ao", "Fog", "Sky"], "missing": []
       },
-      "uiRecipe": "candy",
       "uiSeeds": { "primary": "#2f9c8a", "neutral": "#8a8577" },
       "palette": {"size": "16 to 32 colours", "rules": "One clean colour per material; saturated accents and warm light, cooler quieter distance."},
       "assets": {"logicalResolution": "native output", "spriteScale": "chunky figures 1 to 2 m", "faceBudget": "props 50 to 500 triangles, characters 300 to 1500", "outlinePx": "0", "textureDensity": "flat colour or one palette texture"},
@@ -58,7 +57,6 @@
           {"kind": "backdrop", "what": "simple layered colour planes, lighter and less contrasted than the characters, composed for the selected side or top-down view"}
         ]
       },
-      "uiRecipe": "cartoon",
       "uiSeeds": { "primary": "#ff7a1a", "accent": "#2563eb", "neutral": "#8a7560" },
       "palette": {"size": "16 to 32 colours", "rules": "Three tones per material; saturated characters, softer backgrounds; contours dark warm brown."},
       "assets": {"logicalResolution": "native output", "spriteScale": "2D characters 96 to 160 px", "faceBudget": "3D props and characters under 30000 triangles", "outlinePx": "2 warm dark", "textureDensity": "2D illustrations at 1x; 3D flat-colour or lightly drawn textures"},
@@ -88,7 +86,6 @@
           {"kind": "backdrop", "what": "a side-view painted animation background with luminous sky and quiet layered distance, clear staging behind the character"}
         ]
       },
-      "uiRecipe": "anime",
       "uiSeeds": { "primary": "#d8a84e", "neutral": "#1d1f33" },
       "palette": {"size": "24 to 48 colours", "rules": "Two decisive tones per material, cool indigo shadows, warm light and restrained luminous accents."},
       "assets": {"logicalResolution": "native output", "spriteScale": "2D characters 192 to 320 px", "faceBudget": "3D props and characters 15000 to 40000 triangles", "outlinePx": "2.5, thinning with distance in 3D", "textureDensity": "flat or lightly painted, up to 2048 texels"},
@@ -112,7 +109,6 @@
         "layers": ["frame", "conform", "runtime"], "profiles": ["2d"], "views": ["side-2d", "top-down-2d"], "mood": "bright",
         "primitives": ["Stylise.pixelHeight", "Stylise.pixelSnap", "Antialias off", "sprite layers for parallax"], "missing": []
       },
-      "uiRecipe": "pixel",
       "uiSeeds": { "primary": "#3b5dc9", "accent": "#ffcd75", "neutral": "#333c57" },
       "palette": {"size": "32 to 64 colours", "rules": "Four to six tone ramps; cool shadows and warm highlights; characters saturated, paths and floors quieter."},
       "assets": {"logicalResolution": "480 x 270", "spriteScale": "16 x 16 tiles, 24 to 48 px characters", "faceBudget": "none (2D)", "outlinePx": "1 dark logical pixel, selectively broken by light", "textureDensity": "1 texel per logical pixel"},
@@ -142,7 +138,6 @@
           {"kind": "character", "what": "a recognisable luminous silhouette with black interior, one outline hue and one accent, no shaded textures"}
         ]
       },
-      "uiRecipe": "neon",
       "uiSeeds": { "primary": "#36f1ff", "accent": "#ff2bd6", "neutral": "#1a1830" },
       "palette": {"size": "black plus 2 to 4 saturated hues", "rules": "One meaning per hue; white only at the hottest tiny centres."},
       "assets": {"logicalResolution": "native output", "spriteScale": "line widths 1 to 3 px", "faceBudget": "line geometry", "outlinePx": "the line is the shape", "textureDensity": "none (emissive colour)"},

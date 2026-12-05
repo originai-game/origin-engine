@@ -14,7 +14,7 @@
 //               casts og.physics.castRay at the edges of floor, step and
 //               pillar cells, each hitting the cell's full face; its og.Vfx
 //               is layered at sprite layer 20, in front of the backdrop and tiles
-//   budgets     og build --publish of new en games (the pixel and candy recipes; candy's
+//   budgets     og build --publish of new en games (a pixel and a candy recipe; candy's
 //               theme declares CJK fallbacks) and a zh game: each boot
 //               download under BOOT_BUDGET; the en games ship no CJK face
 //               beyond the look's own text face, the zh game ships its
@@ -86,12 +86,14 @@ function platformerStep(e: Engine): void {
 
 function budgetsStep(e: Engine): void {
   const problems: string[] = [];
-  // The pixel recipe sets its text in Fusion Pixel, a face of @styles/cjk/ that also carries Latin: its own face, not a CJK fallback.
-  const cases = [["en-pixel", "en", "pixel", /FusionPixel12-/], ["en-candy", "en", "candy", null], ["zh", "zh", "candy", null]] as const;
+  // Two recipes a game might write. The pixel type sets its text in Fusion Pixel, a face of @styles/cjk/ that also carries Latin: its own face, not a CJK fallback.
+  const pixel = '{"about":"Retro pixel.","color":{"source":"#257a2e","accent":"#ffd23d","neutral":"#6b3415","variant":"fidelity","tone":"light"},"material":"pixel","shape":"pixel","type":"pixel","motion":"stepped","effects":"pixel-burst","sound":"chiptune","icons":"pixel","frame":"flat","selection":"cursor","pattern":"scanlines","heading":"outline","layout":"compact"}';
+  const candy = '{"about":"Glossy toy plastic.","color":{"source":"#e0185f","accent":"#ffd23a","neutral":"#5b3fb0","variant":"vibrant","tone":"light"},"material":"plastic","shape":"round","type":"bubble","motion":"bouncy","ornament":"none","effects":"sheen","sound":"cute","icons":"sticker","density":"touch","frame":"lipped","selection":"sticker","pattern":"stripes","heading":"drop","layout":"centered"}';
+  const cases = [["en-pixel", "en", pixel, /FusionPixel12-/], ["en-candy", "en", candy, null], ["zh", "zh", candy, null]] as const;
   for (const [name, lang, recipe, textFace] of cases) {
     run(e, [...e.og, "create", name, "--name", name, ...(e.release ? ["--engine", e.version] : []), "--lang", lang, "--no-prompt"], e.work);
     const game = join(e.work, name);
-    run(e, [...e.og, "add", "style", "ui", "--from", recipe, "--activate"], game);
+    run(e, [...e.og, "add", "style", "ui", "--value", recipe, "--activate"], game);
     const built = run(e, [...e.og, "build", ".", "--publish", "--json"], game).stdout.trim().split("\n").at(-1)!;
     const b = JSON.parse(built) as { files: Array<{ path: string; bytes: number }>; fontPreloads?: Array<{ path: string }>; downloads: { boot: { single: { compressed: number } } } };
     const boot = b.downloads.boot.single.compressed;

@@ -7,9 +7,8 @@ use serde::Deserialize;
 /// A UI recipe: the palette's colours, one value per dimension and a pack
 /// patch over what they compile to, laid over the engine's default pack.
 /// project.ts `ui.pack` names the recipe the game is drawn in. `og api list
-/// --kind dimension` lists the dimensions with their values, and `og api list
-/// --kind theme` the engine's example recipes (`og add style <name> --from
-/// <recipe>` copies one).
+/// --kind dimension` lists the dimensions with their values. The game writes
+/// its recipe: the engine ships none.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "pack"))]
 #[serde(deny_unknown_fields)]

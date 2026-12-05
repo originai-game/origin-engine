@@ -96,12 +96,9 @@ fn source_commands_generate_and_edit_checked_declarations() {
             factory
         );
     }
-    // Exercise the recipe-backed style branch as well as --value above.
+    // A look that extends a built-in one does not touch project.ts.
     let selected = std::fs::read(root.join("project.ts")).unwrap();
     let out = call(&["add", "look", "dungeon", "--extends", "cartoon", "--json"]);
-    assert!(out.status.success(), "{}", text(&out));
-    assert_eq!(std::fs::read(root.join("project.ts")).unwrap(), selected);
-    let out = call(&["add", "style", "recipe", "--from", "candy", "--json"]);
     assert!(out.status.success(), "{}", text(&out));
     assert_eq!(std::fs::read(root.join("project.ts")).unwrap(), selected);
     for (id, kind, data) in [

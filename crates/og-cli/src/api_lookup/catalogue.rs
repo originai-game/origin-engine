@@ -161,22 +161,8 @@ pub fn pages(
     out.push(page(
         "theme",
         "default",
-        "The engine's default UI pack: what every game's UI is drawn in until the game states its own. project.ts `ui.seeds` recolours it (`primary`, `accent`, `neutral`, `danger`, `warn`, `success`, `info`, `team`, each `#rrggbb`); a recipe of the game's own (`og api show file:theme`, `og add style`) restyles it.",
+        "The engine's default UI pack: what every game's UI is drawn in until the game states its own. project.ts `ui.seeds` recolours it (`primary`, `accent`, `neutral`, `danger`, `warn`, `success`, `info`, `team`, each `#rrggbb`); a recipe of the game's own restyles it: a `file.theme` in `content/styles/` stating its colours and one value per dimension (`og api show file:theme`, `og api list --kind dimension`), named by project.ts `ui.pack`. The engine ships no recipe: the game writes its own.",
     ));
-    // The recipes are examples, never a selection: a game copies one and owns it.
-    for name in og_cook::cook::ui_themes::builtin_slugs() {
-        let path = og_cook::cook::ui_themes::builtin_recipe(&name)
-            .ok_or(format!("theme recipe {name} was not found"))?;
-        let source = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-        out.push(page(
-            "theme",
-            &name,
-            &format!(
-                "An example UI recipe (`file.theme`): its colours, one value per dimension and the overrides no value has. Nothing selects it: `og add style <name> --from {name} --activate` copies it into the project as `content/styles/<name>.ts`, the game's own to edit, and wires project.ts `ui.pack` to it. `og api list --kind dimension` lists the dimensions and their values.\n\n```ts\n{}\n```",
-                source.trim_end()
-            ),
-        ));
-    }
     for (dimension, what) in og_cook::cook::ui_themes::DIMENSIONS {
         let mut body =
             format!("{what}\n\nA recipe (`file.theme`) picks one: `{dimension}: \"<value>\"`.\n\n");

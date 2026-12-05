@@ -31,7 +31,7 @@ Look things up instead of guessing:
 
 - Components: `og api find <what the player should see>` (a health bar, a kill feed), or the genre page's list. `og api show <Name>` gives a component's props and what each shows; `og add ui <name>...` copies them into `src/ui/` to change them.
 - A component reads the world itself: `og api show useRecord`; `og api list --kind ui` lists the hooks and elements a component is built from. Project into a store only what no record holds.
-- Look: a new game is drawn in the engine's default pack. `project.ts` `ui.seeds` states its colours. For more, `og add style <name> --from <recipe> --activate` copies an example recipe into `content/styles/` to edit: `og api list --kind theme` lists the recipes, `og api list --kind dimension` the dimensions a recipe picks from.
+- Look: a new game is drawn in the engine's default pack. `project.ts` `ui.seeds` states its colours. For more, write the game's own recipe: a `file.theme` in `content/styles/` stating its colours and one value per dimension (`og api show file:theme`, `og api list --kind dimension`), named by `ui.pack` (`og add style <name> --value <json> --activate` writes both).
 - See it: `og preview ui` renders the screens, `og inspect ui` measures them, `og ui` opens the workbench.
 
 ## Commands

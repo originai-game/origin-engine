@@ -959,18 +959,13 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
             wired.extend(plan.keys().filter(|file| **file != target).cloned());
             ids.push(id);
         }
-        "style" if options.flag("--value").is_none() => {
+        "style" if options.flag("--value").is_none() && options.flag("--from").is_none() => {
             if !rest.is_empty() {
                 return Err("style takes one name".into());
             }
-            if let Some(from) = options.flag("--from") {
-                let stage = Staging::new(&options.root, false)?;
-                crate::style::init(name, &stage.0, from)?;
-                stage.merge(&options.root, &mut plan, options.force)?;
-            } else if !extension(&options, &mut plan, "style", name)? {
+            if !extension(&options, &mut plan, "style", name)? {
                 return Err(format!(
-                    "og add style {name}: give --from <recipe> to copy an example recipe ({}; `og api list --kind theme`) or --value <json> to write one (`og api show file:theme`, `og api list --kind dimension`)",
-                    og_cook::cook::ui_themes::builtin_slugs().join(", ")
+                    "og add style {name}: the game writes its recipe; give --value <json> (its colours and one value per dimension: `og api show file:theme`, `og api list --kind dimension`) or --from <file> to copy a recipe file"
                 ));
             }
             // A material-only extension installs shaders/material declarations,

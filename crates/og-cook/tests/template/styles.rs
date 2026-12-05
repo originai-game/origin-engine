@@ -19,7 +19,7 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
     );
     write(
         "modules/north/content/parent.ts",
-        "import {file} from '@origingame/engine/author';import {gap} from '../lib/options.ts';import {ref} from '@origingame/engine/author';export default file.theme({color:{source:'#e0185f',accent:'#ffd23a',neutral:'#5b3fb0',tone:'light'},material:'plastic',shape:'round',type:'bubble',frame:'lipped',pack:{emitters:{confetti:ref('@styles/shared/fx/candy/confetti.particles.ts')},theme:{radius:{asym:gap}}}});",
+        "import {file} from '@origingame/engine/author';import {gap} from '../lib/options.ts';import {ref} from '@origingame/engine/author';export default file.theme({color:{source:'#e0185f',accent:'#ffd23a',neutral:'#5b3fb0',tone:'light'},material:'plastic',shape:'round',type:'bubble',frame:'lipped',pack:{emitters:{confetti:ref('@styles/shared/fx/confetti.particles.ts')},theme:{radius:{asym:gap}}}});",
     );
     write("modules/north/lib/options.ts", "export const gap=7;");
     let child = "import {file,ref} from '@origingame/engine/author';export default file.theme({extends:ref('north/parent'),pack:{images:{panel:{src:ref('north/paint'),slice:[1,0,2,0],width:[3,4,5,6]}},theme:{colors:{choice:'#123456'}}}});";
@@ -214,7 +214,7 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
     // without TSX or a pack that happens to name the same texture.
     let bare = crate::temp::TempDir::new("style-effect-closure");
     crate::init_project(&bare);
-    let rays = "@styles/shared/fx/candy/flourish/rays.particles.ts";
+    let rays = "@styles/shared/fx/flourish/rays.particles.ts";
     let report = cook_project(
         &bare,
         &CookOptions {
@@ -237,11 +237,5 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
     let texture = resources[0];
     let bytes = bundle.read(texture).unwrap();
     assert!(bundle.texture(texture, &bytes).is_ok());
-    assert!(
-        bundle
-            .output("@styles/shared/fx/flourish/rays.particles.ts")
-            .is_err(),
-        "an imported declaration is not a second cooked output"
-    );
     assert!(bundle.output("@styles/shared/fx/glint.png").is_err());
 }

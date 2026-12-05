@@ -41,9 +41,7 @@ fn embedded_looks_cover_the_template_catalogue() {
     files.sort();
     embedded.sort();
     assert_eq!(files, embedded);
-    let known = |id: &str| {
-        builtin(id).is_some() || id.starts_with("@styles/") || id.starts_with("@themes/")
-    };
+    let known = |id: &str| builtin(id).is_some() || id.starts_with("@styles/");
     for (file, text) in preset_documents().unwrap() {
         if file == "palettes.json" {
             continue;

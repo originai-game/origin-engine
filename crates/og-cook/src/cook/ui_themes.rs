@@ -1,5 +1,4 @@
 //! Checked theme declarations compiled to native layers and captured art.
-use super::{generator, source_schemas};
 use og_ui_next::theme::{self, Source};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -28,14 +27,6 @@ fn slug(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-}
-
-pub fn builtin_recipe(name: &str) -> Option<PathBuf> {
-    if !slug(name) {
-        return None;
-    }
-    let path = themes_dir()?.join(name).join(RECIPE);
-    path.is_file().then_some(path)
 }
 
 /// The dimensions a recipe picks one value of, and what each decides. A
@@ -127,65 +118,25 @@ pub fn dimension_values(dimension: &str) -> Result<Vec<(String, String)>, String
     Ok(out)
 }
 
-pub fn builtin_slugs() -> Vec<String> {
-    let Some(dir) = themes_dir() else {
-        return Vec::new();
-    };
-    let mut out: Vec<_> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .filter_map(|e| {
-            e.path()
-                .join(RECIPE)
-                .is_file()
-                .then(|| e.file_name().to_string_lossy().into_owned())
-        })
-        .collect();
-    out.sort();
-    out
-}
-
-/// Engine recipes use the same file.theme envelope, schema and closed evaluator
-/// as project recipes. Dimension tables are engine-owned compilation data.
+/// Dimension tables are engine-owned compilation data. A recipe is a
+/// project's: the engine ships none.
 pub(crate) fn read_engine(
     src: &Source,
     inputs: &mut Vec<PathBuf>,
 ) -> Result<Map<String, Value>, String> {
-    let dir = themes_dir().ok_or("engine themes were not found")?;
-    let path = match src {
-        Source::Theme(id) => {
-            let name = id
-                .strip_prefix("@themes/")
-                .filter(|n| slug(n))
-                .ok_or_else(|| format!("{id}: not an explicit engine theme ID"))?;
-            format!("{name}/{RECIPE}")
-        }
+    let dir = themes_dir().ok_or("the engine's theme dimensions were not found")?;
+    match src {
         Source::Dimension(d, v) if slug(d) && slug(v) => {
             let path = dir.join("dimensions").join(d).join(format!("{v}.json"));
             inputs.push(path.clone());
-            return serde_json::from_slice(
+            serde_json::from_slice(
                 &std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?,
             )
-            .map_err(|e| format!("{}: {e}", path.display()));
+            .map_err(|e| format!("{}: {e}", path.display()))
         }
-        _ => {
-            return Err(format!("{}: invalid engine dimension name", src.path()));
-        }
-    };
-    let program = generator::Program::prepare_value(dir, &path)?;
-    inputs.extend(program.dependencies.iter().map(|p| dir.join(p)));
-    let data = program.run_ir().map_err(|e| format!("{path}: {e}"))?;
-    let ir = data.root();
-    let (kind, value) = ir.unwrap_file().map_err(|e| format!("{path}: {e}"))?;
-    let schema = source_schemas::schema_for_kind(kind, None).map_err(|e| format!("{path}: {e}"))?;
-    let json = value.to_validation_json(schema.array_summary_threshold());
-    schema.check(&json).map_err(|e| format!("{path}: {e}"))?;
-    if kind != "theme" {
-        return Err(format!("{path}: expected file.theme"));
+        Source::Dimension(..) => Err(format!("{}: invalid engine dimension name", src.path())),
+        Source::Theme(id) => Err(format!("{id}: no checked file.theme declaration")),
     }
-    Ok(json.as_object().expect("checked theme").clone())
 }
 
 /// Fields have already passed the author schema. Only canonical reference

@@ -3,39 +3,6 @@ use std::path::Path;
 
 pub mod review;
 
-/// Copies the engine's example recipe `from` into the project at `root` as
-/// `content/styles/<name>.ts`: the game's own recipe from then on.
-pub fn init(name: &str, root: &Path, from: &str) -> Result<(), String> {
-    if name.is_empty()
-        || !name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    {
-        return Err("a style name is letters, digits, `-` and `_`".into());
-    }
-    if !root.join("og-project.json").is_file() {
-        return Err("no og-project.json".into());
-    }
-    let recipe = og_cook::cook::ui_themes::builtin_recipe(from).ok_or_else(|| {
-        format!(
-            "no example recipe `{from}`; the recipes are {}",
-            og_cook::cook::ui_themes::builtin_slugs().join(", ")
-        )
-    })?;
-    let target = root.join("content/styles").join(format!("{name}.ts"));
-    if target.exists() {
-        return Err(format!("{}: exists", target.display()));
-    }
-    let text =
-        std::fs::read_to_string(&recipe).map_err(|e| format!("{}: {e}", recipe.display()))?;
-    std::fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
-    std::fs::write(&target, text).map_err(|e| format!("{}: {e}", target.display()))?;
-    println!(
-        "og add style: copied the `{from}` recipe to content/styles/{name}.ts, the game's own to edit. The game draws in it once project.ts has ui: {{pack: ref(\"base/styles/{name}\")}} (--activate writes that); og preview ui shows it."
-    );
-    Ok(())
-}
-
 /// Each image of `layer` that declares its size, against its file: an
 /// image put in a part's place keeps the size its slice is measured in.
 fn sizes(
@@ -125,9 +92,7 @@ pub fn inspect(id: &str) -> Result<(), String> {
     use og_ui_next::pack::{Layer, Pack};
     let mut layers = vec![Layer::default_pack()];
     if id != "default" {
-        layers.push(
-            og_cook::cook::ui_packs::builtin(id, &std::env::temp_dir().join("og-ui-art"))?.layer,
-        );
+        layers.push(og_cook::cook::ui_packs::builtin(id)?.layer);
     }
     let pack = Pack::new(&layers);
     let theme: serde_json::Value =

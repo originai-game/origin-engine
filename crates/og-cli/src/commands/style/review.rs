@@ -2,8 +2,8 @@
 //! fixture of every built-in component, control and screen (the shell's
 //! screens among them), each on its declared ground, and every component
 //! of the game's own that exports `fixtures`, under each style: the
-//! engine's themes and the game's own (`content/styles/<name>.ts`, as
-//! `base/styles/<name>`). Each size is shot on the key art and, with
+//! engine's default pack and the game's own (`content/styles/<name>.ts`,
+//! as `base/styles/<name>`). Each size is shot on the key art and, with
 //! `--no-art` or by default as well, on each style's fallback ground. It
 //! runs packages/engine/src/node/gallery.ts once per size and ground into
 //! `<out>/<art|noart>-<WxH>/` (default `<project>/og-out/style-review`)

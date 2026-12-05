@@ -199,17 +199,7 @@ pub(crate) fn fonts(
 
 /// Resolve an explicit engine identity. This is shared by look composition,
 /// author diagnostics and cooking; no project directory wins by basename.
-pub fn builtin(id: &str, cache: &Path) -> Result<Style, String> {
-    let mut inputs = Vec::new();
-    if id.starts_with("@themes/") {
-        let value = ui_themes::read_engine(&theme::Source::Theme(id), &mut inputs)?;
-        let t = ui_themes::compile(value, id, &mut |src| {
-            ui_themes::read_engine(src, &mut inputs)
-        })?;
-        let mut style = ui_themes::cook(t, id, cache)?;
-        style.inputs = inputs;
-        return Ok(style);
-    }
+pub fn builtin(id: &str) -> Result<Style, String> {
     let name = id
         .strip_prefix("@styles/")
         .filter(|name| look::style_slugs().contains(name))
@@ -275,9 +265,7 @@ pub(crate) fn project<'a>(
                 });
             }
             let mut read = |src: &theme::Source| {
-                if let theme::Source::Theme(other_id) = src
-                    && !other_id.starts_with('@')
-                {
+                if let theme::Source::Theme(other_id) = src {
                     let other = prepared
                         .get(*other_id)
                         .ok_or_else(|| format!("{other_id}: no checked file.theme declaration"))?;
@@ -310,11 +298,11 @@ pub(crate) fn project<'a>(
         .map_err(|e| CookError(format!("{}: {e}", prepared[id].entry().file)))?;
         styles.insert(id.clone(), style);
     }
-    // An engine pack cooks when the code names it (the engine's own gallery
-    // and workbench load the example recipes); a project pack is a content root.
+    // An engine pack (`@styles/<slug>`) cooks when the code names it; a
+    // project pack is a content root.
     for id in named.filter(|id| look::resolve_style(id, &|_| false).is_ok()) {
         if !styles.contains_key(id) {
-            styles.insert(id.into(), builtin(id, &cache).map_err(CookError)?);
+            styles.insert(id.into(), builtin(id).map_err(CookError)?);
         }
     }
     Ok(styles)

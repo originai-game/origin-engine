@@ -366,8 +366,8 @@ export function parseCreationInput(value: unknown): CreationInput {
       // Removed from the creation choices (the owner, 2026-11-20): a look draws in its own declared mood.
       throw new Error('mood is no longer a creation choice: a look draws in its own mood (its preset\'s or variant\'s); to change it, write mood "<word>" in the game\'s look file');
     } else if (key === "ui") {
-      // Removed from the creation choices (the owner, 2026-12-05): the engine's themes are example recipes, not a selection.
-      throw new Error("ui is no longer a creation choice: a new game is drawn in the engine's default pack; state its colours in project.ts ui.seeds, or copy an example recipe with og add style <name> --from <recipe> --activate and edit it");
+      // Removed from the creation choices (the owner, 2026-12-05): the engine ships no theme: a game writes its own recipe.
+      throw new Error("ui is no longer a creation choice: a new game is drawn in the engine's default pack; state its colours in project.ts ui.seeds, or write the game's own recipe (og api show file:theme) and name it in ui.pack");
     } else if (key === "look" || key === "variant") {
       if (typeof item !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item)) throw new Error(`${key} must be a catalogue slug`);
     } else if (key === "lang") {
