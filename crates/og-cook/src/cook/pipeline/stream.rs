@@ -24,7 +24,9 @@
 //! the model stays hidden until the group is resident. A skinned or morphed
 //! glTF's `#anim` (its skeleton, clips and skin streams) stays in the boot
 //! bundle too, so what the skeleton drives in simulation never waits on a
-//! download; only its meshes and textures stream. A grouped texture array, flipbook (an `array true`
+//! download, and so does a fractured model's `#fracture` (its chunks' hulls
+//! and bonds, which an og.Destructible collides as from its first tick);
+//! only its meshes and textures stream. A grouped texture array, flipbook (an `array true`
 //! sheet's array and layers come with it), environment map, palette, look
 //! or colour LUT (`.cube`) has no stand-in: the runtime loads it once its
 //! group is resident and lets it go when the group unloads (og-runtime's

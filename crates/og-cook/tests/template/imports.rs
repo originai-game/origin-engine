@@ -66,3 +66,39 @@ fn typed_imports_capture_external_inputs_and_keep_canonical_identity() {
     let report = cook_project(&root, &CookOptions::default()).unwrap();
     assert!(!report.ok(), "external buffer escaped its owning module");
 }
+
+/// A fractured model streams: its meshes go in the group's pack, while its
+/// `#fracture` (the chunks' hulls and bonds) stays in the boot bundle, so an
+/// og.Destructible placed before the group is resident collides as its
+/// chunks from its first tick.
+#[test]
+fn fractured_model_streams_with_its_chunks_in_boot() {
+    let root = crate::temp::TempDir::new("fracture-stream");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    std::fs::write(
+        root.join("content/pillar.ts"),
+        "import {file} from '@origingame/engine/author';export default file.model({kind:'geometry',desc:{items:[{name:'stone',input:{kind:'material',desc:{color:[0.6,0.6,0.6]}}},{name:'shaft',input:{kind:'part',desc:{material:'stone',geometry:{kind:'cylinderGeometry',desc:{radiusTop:0.25,radiusBottom:0.25,height:3,radialSegments:12}}}}}],fracture:{style:'concrete',chunks:8,seed:5}}});",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("content/scene.ts"),
+        "import {file,ref} from '@origingame/engine/author';export default file.scene({streams:{yard:{assets:[ref('base/pillar')]}}});",
+    )
+    .unwrap();
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    assert_eq!(
+        bundle.output("base/pillar").unwrap().group.as_deref(),
+        Some("yard")
+    );
+    assert!(
+        bundle
+            .output("base/pillar#fracture")
+            .unwrap()
+            .group
+            .is_none(),
+        "base/pillar#fracture is in boot"
+    );
+}

@@ -558,9 +558,10 @@ fn intern(bytes: Vec<u8>) -> &'static [u8] {
     k
 }
 
-/// The group of a planned output: its asset's, except a glTF's `#proxy`
-/// and `#anim`, which stay in the first group (the proxy draws while the
-/// group is away; clips are small and bound at load), and the chunks of a
+/// The group of a planned output: its asset's, except a glTF's `#proxy`,
+/// `#anim` and `#fracture`, which stay in the first group (the proxy draws
+/// while the group is away; clips and a fractured prop's chunk hulls and
+/// bonds are simulation's, bound at load), and the chunks of a
 /// sound cooked in chunks after its first (`#chunk<n>`): its head goes in
 /// its group's pack and each other chunk stays a file of its own, read
 /// ahead of the sound's playheads once the group is resident, as a chunked
@@ -575,7 +576,12 @@ pub(crate) fn output_group(
         .is_some_and(|(_, n)| n.parse::<u32>().is_ok());
     // A scene's HLOD stays too: its proxies draw while a cell group's
     // sub-scene is away.
-    if id.ends_with("#proxy") || id.ends_with("#anim") || chunk || crate::hlod::is_hlod_output(id) {
+    if id.ends_with("#proxy")
+        || id.ends_with("#anim")
+        || id.ends_with("#fracture")
+        || chunk
+        || crate::hlod::is_hlod_output(id)
+    {
         return None;
     }
     group_of.get(rel).cloned()
