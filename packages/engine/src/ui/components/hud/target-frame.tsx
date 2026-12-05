@@ -1,7 +1,7 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, packClass, Show, Text, View, formatNumber, t } from "@origingame/engine/ui";
-import { HudBar } from "../hud/bar";
+import { HudBar } from "./bar";
 import "./rpg.en.strings.ts";
 
 export interface RpgEnemyInfoProps {

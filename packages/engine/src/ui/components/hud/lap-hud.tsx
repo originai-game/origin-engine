@@ -1,7 +1,7 @@
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
-import { HudTimer } from "../hud/hud-timer";
+import { HudTimer } from "./hud-timer";
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { HudCounter, HudDivider, HudLabel, HudPlate } from "../hud/hud-plate";
+import { HudCounter, HudDivider, HudLabel, HudPlate } from "./hud-plate";
 import "./racing.en.strings.ts";
 
 export interface RacingLapHudProps {

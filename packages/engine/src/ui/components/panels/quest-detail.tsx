@@ -1,7 +1,7 @@
 import { Button } from "../../controls/button";
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, packClass, Scroll, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
-import "./rpg.en.strings.ts";
+import "../hud/rpg.en.strings.ts";
 
 export interface RpgQuestDetailProps {
   /** Classes after its own on the card (a placement, a size). */

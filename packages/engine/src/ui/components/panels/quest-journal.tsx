@@ -4,7 +4,7 @@ import { Badge } from "../../controls/badge";
 import { Tab, Tabs } from "../../controls/tabs";
 import { AdaptiveSplit } from "../../layout/adaptive-split";
 import { EmptyState } from "../base/empty-state";
-import { RpgQuestDetail } from "../rpg/quest-detail";
+import { RpgQuestDetail } from "./quest-detail";
 import { RpgQuestLog } from "./quest-log";
 import "./quest-journal.en.strings.ts";
 

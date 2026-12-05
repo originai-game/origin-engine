@@ -1,7 +1,7 @@
 import { Button } from "../../controls/button";
 import { og, type Texture } from "@origingame/engine";
 import { For, Image, Line, Match, packClass, Show, Switch, t, Text, View, ViewportPrimitive, type UiEvent, type UiNode, type ViewportValue } from "@origingame/engine/ui";
-import "./rpg.en.strings.ts";
+import "../hud/rpg.en.strings.ts";
 
 export interface RpgWorldMapProps {
   /** Classes after its own on the map's root (a placement, a size). */

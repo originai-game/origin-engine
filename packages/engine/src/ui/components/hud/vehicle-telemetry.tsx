@@ -1,7 +1,7 @@
 import { For, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
 import "./racing.en.strings.ts";
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { HudCounter, HudLabel, HudPlate } from "../hud/hud-plate";
+import { HudCounter, HudLabel, HudPlate } from "./hud-plate";
 
 /** The rev strip's light segments, left to right. */
 const SEGMENTS = Array.from({ length: 24 }, (_, i) => i);

@@ -3,7 +3,7 @@ import { Button } from "../../controls/button";
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, packClass, Show, t, Text, View, type UiEvent } from "@origingame/engine/ui";
-import { HudDivider, HudLabel, HudPlate } from "../hud/hud-plate";
+import { HudDivider, HudLabel, HudPlate } from "./hud-plate";
 import "./strategy.en.strings.ts";
 
 export interface StrategyQueueProps {

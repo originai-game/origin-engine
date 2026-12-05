@@ -292,7 +292,6 @@ export function createProject(options: CreateOptions): Created {
       "components/hud/crosshair", "components/hud/quest-tracker", "components/hud/combo",
       "components/panels/backpack", "components/panels/conversation",
       "components/world/world", "components/world/minimap-view",
-      "components/shooter/shooter", "components/rpg/rpg",
     ]) {
       const en = builtinTables.find(t => t.path === `${table}.en.strings.ts`);
       if (!en) throw new Error(`no built-in ${table} English table`);

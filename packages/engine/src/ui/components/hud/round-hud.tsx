@@ -1,8 +1,8 @@
 import { Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
-import { HudTimer } from "../hud/hud-timer";
+import { HudTimer } from "./hud-timer";
 import { useDockedHudSlot } from "../../layout/hud-stage";
-import { HudDivider, HudPlate } from "../hud/hud-plate";
-import "./arena.en.strings.ts";
+import { HudDivider, HudPlate } from "./hud-plate";
+import "../panels/arena.en.strings.ts";
 
 export interface ArenaRoundHudProps {
   /** Caller classes, applied last to the root. */

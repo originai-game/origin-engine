@@ -1,7 +1,7 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, Show, Text, View, formatNumber, packClass, t } from "@origingame/engine/ui";
-import { HudCounter } from "../hud/hud-plate";
+import { HudCounter } from "./hud-plate";
 import "./rpg.en.strings.ts";
 
 export interface RpgTurnEntry {

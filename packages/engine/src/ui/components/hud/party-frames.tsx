@@ -1,7 +1,7 @@
 import type { Texture } from "@origingame/engine";
 import { For, Icon, Image, Show, Text, View, formatNumber, t, type UiEvent, packClass } from "@origingame/engine/ui";
 import { Badge } from "../../controls/badge";
-import { HudBar } from "../hud/bar";
+import { HudBar } from "./bar";
 import "./rpg.en.strings.ts";
 
 export interface RpgPartyMember {

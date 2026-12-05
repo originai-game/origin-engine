@@ -1,7 +1,7 @@
 import { t } from "@origingame/engine/ui";
-import { MapRenderer } from "../world/map-renderer";
+import { MapRenderer } from "./map-renderer";
 import { HudPlate } from "../hud/hud-plate";
-import "./racing.en.strings.ts";
+import "../hud/racing.en.strings.ts";
 
 export interface RacingTrackMapProps {
   /** The circuit as an absolute SVG M/L/C/Z path in the track's 260 by 220 box; empty also leaves out the start line. */

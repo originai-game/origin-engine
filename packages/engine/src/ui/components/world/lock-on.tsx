@@ -1,6 +1,6 @@
 import { useDockedHudSlot } from "../../layout/hud-stage";
 import { For, Show, Text, View, t, packClass } from "@origingame/engine/ui";
-import "./rpg.en.strings.ts";
+import "../hud/rpg.en.strings.ts";
 
 export interface RpgLockOnProps {
   /** Classes after its own on the root (the page's placement over the target). */

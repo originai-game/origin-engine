@@ -18,19 +18,19 @@ import { PickupFeed, fixtures as pickups } from "@origingame/engine/ui/component
 import { RpgQuestTracker, fixtures as quest } from "@origingame/engine/ui/components/hud/quest-tracker.tsx";
 import { StatusGrid, fixtures as statuses } from "@origingame/engine/ui/components/hud/status-grid.tsx";
 import { VitalsPanel, fixtures as vitals } from "@origingame/engine/ui/components/hud/vitals-panel.tsx";
-import { ArenaRoundHud, fixtures as round } from "@origingame/engine/ui/components/arena/round-hud.tsx";
+import { ArenaRoundHud, fixtures as round } from "@origingame/engine/ui/components/hud/round-hud.tsx";
 import { Currency, fixtures as currency } from "@origingame/engine/ui/components/base/currency.tsx";
 import { PromptRenderer } from "@origingame/engine/ui/components/world/prompt-renderer.tsx";
 import { Compass, fixtures as compass } from "@origingame/engine/ui/components/world/compass.tsx";
 import { MinimapView, fixtures as minimap } from "@origingame/engine/ui/components/world/minimap-view.tsx";
-import { RacingLapHud, fixtures as lap } from "@origingame/engine/ui/components/racing/lap-hud.tsx";
-import { RacingTelemetry, fixtures as telemetry } from "@origingame/engine/ui/components/racing/telemetry.tsx";
-import { RacingTrackMap, fixtures as track } from "@origingame/engine/ui/components/racing/track-map.tsx";
-import { RhythmJudgement, fixtures as judgement } from "@origingame/engine/ui/components/rhythm/judgement.tsx";
-import { StrategyCommands, fixtures as commands } from "@origingame/engine/ui/components/strategy/commands.tsx";
-import { StrategyMinimap, fixtures as strategyMinimap } from "@origingame/engine/ui/components/strategy/minimap.tsx";
-import { StrategyQueue, fixtures as queue } from "@origingame/engine/ui/components/strategy/queue.tsx";
-import { StrategySelection, fixtures as selection } from "@origingame/engine/ui/components/strategy/selection.tsx";
+import { RacingLapHud, fixtures as lap } from "@origingame/engine/ui/components/hud/lap-hud.tsx";
+import { RacingTelemetry, fixtures as telemetry } from "@origingame/engine/ui/components/hud/vehicle-telemetry.tsx";
+import { RacingTrackMap, fixtures as track } from "@origingame/engine/ui/components/world/track-map.tsx";
+import { RhythmJudgement, fixtures as judgement } from "@origingame/engine/ui/components/hud/judgement.tsx";
+import { StrategyCommands, fixtures as commands } from "@origingame/engine/ui/components/hud/command-card.tsx";
+import { StrategyMinimap, fixtures as strategyMinimap } from "@origingame/engine/ui/components/world/tactical-map.tsx";
+import { StrategyQueue, fixtures as queue } from "@origingame/engine/ui/components/hud/production-queue.tsx";
+import { StrategySelection, fixtures as selection } from "@origingame/engine/ui/components/hud/unit-selection.tsx";
 
 export interface HudShowcaseProps {
   /** Which game's HUD the screen shows. */
