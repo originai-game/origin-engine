@@ -58,32 +58,18 @@ fn fx_covering(rgb: vec3<f32>, a: f32) -> FxOut {
 // per channel). The physical sky's air (aerial.wgsl), then the integrated
 // froxel grid when active (`frame.vol_froxel.x > 0`), else the analytic
 // fog (media.wgsl `apply_fog_over`, term for term).
-struct FxAir {
-  light: vec3<f32>,
-  through: vec3<f32>,
-};
-
-fn fx_air(world: vec3<f32>, frag: vec2<f32>) -> FxAir {
-  let air = air_to(world);
-  if (frame.vol_froxel.x > 0.0) {
+fn effect_media(world: vec3<f32>, frag: vec2<f32>) -> MediaPath {
+  let ray = fog_ray(world);
+  let grid = frame.vol_froxel.x > 0.0;
+  let path = media_between(ray, select(0.0, volume_end(ray.dir), grid), 1.0, air_to(world));
+  if (grid) {
     let d = max(dot(world - frame.view_pos.xyz, frame.view_forward.xyz), 0.0);
-    let f = sqrt(d / frame.vol_froxel.x);
-    let slices = frame.vol_froxel.y;
     let uv = clamp(frag * frame.vol_froxel.zw, vec2<f32>(0.0), vec2<f32>(1.0));
-    let z = clamp(f - 0.5 / slices, 0.5 / slices, 1.0 - 0.5 / slices);
-    let s = textureSampleLevel(fx_froxel, ibl_sampler, vec3<f32>(uv, z), 0.0);
-    let vol = mix(vec4<f32>(0.0, 0.0, 0.0, 1.0), s, clamp(f * slices, 0.0, 1.0));
-    return FxAir(air.rgb * vol.a + vol.rgb, vec3<f32>(air.a * vol.a));
+    let vol = volume_path(fx_froxel, ibl_sampler, uv, d, frame.vol_froxel.x, frame.vol_froxel.y);
+    let keep = select(vol.a, 1.0, frame.fog_color.w > 1.5);
+    return MediaPath(path.light * keep + vol.rgb, path.through * keep);
   }
-  if (frame.fog_color.w > 1.5) {
-    let w = underwater_path(world);
-    return FxAir(air.rgb * w.through + w.light, air.a * w.through);
-  }
-  if (frame.fog_color.w > 0.5) {
-    let f = fog_amount(world);
-    return FxAir(air.rgb * (1.0 - f.a) + f.rgb * f.a, vec3<f32>(air.a * (1.0 - f.a)));
-  }
-  return FxAir(air.rgb, vec3<f32>(air.a));
+  return path;
 }
 
 // `o` seen through the air and the fog, as the frame holds it: what it
@@ -94,7 +80,7 @@ fn fx_air(world: vec3<f32>, frag: vec2<f32>) -> FxAir {
 // exposed already.
 fn fx_aired(o: FxOut, kind: u32, world: vec3<f32>, frag: vec2<f32>) -> FxOut {
   if (kind == FX_DISTORT) { return o; }
-  let air = fx_air(world, frag);
+  let air = effect_media(world, frag);
   if (kind == FX_MULTIPLY || kind == FX_SUBTRACT) {
     let keep = dot(air.through, vec3<f32>(1.0 / 3.0));
     let rgb = select(o.over.rgb, exposed(o.over.rgb), kind == FX_SUBTRACT);

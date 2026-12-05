@@ -197,7 +197,7 @@ impl Renderer {
             (true, false) => crate::post::reactive::Marking::Pass,
         };
         let smaa_t2x = self.temporal() == TemporalResolve::SmaaT2x && !opaque_over;
-        let (volumetric_fog, frame_fog, underwater, reflections) = self.prepare_frame_reflections(
+        let (volumetric_fog, underwater, reflections) = self.prepare_frame_reflections(
             scene,
             scene_water,
             &camera,
@@ -954,7 +954,7 @@ impl Renderer {
             light,
             to_light,
             taa,
-            frame_fog: &frame_fog,
+            volume_reach: volumetric_fog.as_ref().map_or(0.0, |m| m.reach()),
             underwater,
             scene_water,
             lights_gpu: &lights_frame.lights_gpu,

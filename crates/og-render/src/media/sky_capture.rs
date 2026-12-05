@@ -352,8 +352,11 @@ impl SkyCapture {
         let size = std::mem::size_of::<FrameUniform>();
         for face in 0u32..6u32 {
             let mut u = crate::probes::face_uniform(base, &frames[face as usize], camera.position);
-            // No stars: they would only add noise to the light. The sky
-            // as drawn: it is the environment the intensity then scales.
+            // The source of sky_mean must be incident sky light. Applying
+            // camera fog here would light the fog from its own previous
+            // capture, then attenuate the result again on every refresh.
+            u.atmosphere.fog_color[3] = 0.0;
+            // No stars: they would only add noise to the light.
             u.view_up[3] = 0.0;
             u.atmosphere.sky[2][3] = 0.0;
             u.exposure = [scale, 1.0 / scale, 1.0 / scale, 0.0];

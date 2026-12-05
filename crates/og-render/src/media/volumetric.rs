@@ -2,14 +2,14 @@
 //!
 //! Where the quality draws it ([`crate::RenderQuality::volumetric_fog`]),
 //! for a perspective camera above water, the scene's [`crate::Fog`] is
-//! drawn by this volume instead of in closed form (media.wgsl
-//! `fog_amount`). The medium (volumetric.wgsl): a density per metre plus
+//! lit within this volume using the same column as media.wgsl
+//! `media_between`. The medium (volumetric.wgsl): a density per metre plus
 //! height fog, scattering its albedo of the sun's and the local lights'
 //! light with a Henyey-Greenstein phase, out to [`FOG_REACH`] metres of
 //! view depth; light from every side comes from the environment and, where
 //! present, probe GI. Unlit air does not glow. Past the reach the fog
-//! goes on to what the pixel shows without the grid (volumetric.wgsl
-//! `far_air`), its ambient light and the unshadowed sun's light in it, and
+//! goes on to what the pixel shows without the grid (`media_between`),
+//! with ambient light and cloud-shadowed sunlight, and
 //! over the sky as far as the scene's fog covers it ([`crate::Fog::sky`]),
 //! the same closed form the fog takes where no volume is drawn.
 //! A [`FogVolume`]'s colour is an albedo alone: it takes the light from
@@ -44,10 +44,8 @@
 //! media read (froxel_light.rs) where the frame asks for it, alone where no
 //! fog is drawn.
 //!
-//! Either way the last thing the `main` pass does is blend the result over
-//! the lit image (colour × transmittance + in-scattered light) at each
-//! pixel's prepass depth, so opaque surfaces, the sky (at the reach) and
-//! whatever was blended in front of them are all seen through the volume.
+//! Both methods composite over opaque surfaces and the sky, before
+//! transparents evaluate their media at the depth of each fragment.
 //! The bodies of water are in the prepass depth (their own prepass,
 //! systems/water/draw.rs), so the fog ends at their surfaces.
 //!
@@ -60,7 +58,7 @@ use glam::Vec3;
 
 /// How far the volume lights the scene's fog from the eye, in view depth:
 /// within it the sun's shafts and the local lights; past it the fog goes
-/// on lit in closed form (volumetric.wgsl `far_air`).
+/// on lit in closed form (media.wgsl `media_between`).
 pub const FOG_REACH: f32 = 48.0;
 
 /// Fog inside a region (og.FogVolume): its extinction and colour added to
@@ -224,7 +222,7 @@ pub(crate) fn lights(method: VolumetricMethod) -> u32 {
 pub(crate) enum Medium {
     /// The scene's fog, above water (a fog of no density: its fog
     /// volumes' medium), lit out to `reach` metres of view depth.
-    Fog { fog: crate::Fog, reach: f32 },
+    Fog { reach: f32 },
     /// The water the eye is under (the frame's fog: `water::Underwater`),
     /// `clearest` the extinction per metre of the colour it lets through
     /// farthest. The frame's fog draws the water's even light and dims
@@ -233,12 +231,6 @@ pub(crate) enum Medium {
     Water { clearest: f32 },
 }
 
-/// Henyey-Greenstein g of the sun's light in water as the volume scatters
-/// it. Sea water's single scattering is far more forward than this (g
-/// about 0.9, Petzold's measurements in Mobley, Light and Water, 1994,
-/// ch. 3), but the share the volume draws stands for the sun's light
-/// after every order of scattering, each of which spreads it.
-const WATER_ANISOTROPY: f32 = 0.35;
 /// How far the water's volume reaches, in extinction lengths of its
 /// clearest colour (what lies past it reaches the eye at under 5 %).
 const WATER_REACH: f32 = 3.0;
@@ -254,33 +246,11 @@ impl Medium {
         }
     }
 
-    /// Its scattering and anisotropy, its densities, its reach, and its
-    /// isotropic scattering albedo and opacity cap (volumetric.wgsl `Vol`).
-    fn uniform(&self) -> ([f32; 4], [f32; 4], f32, [f32; 4]) {
+    /// Depth through which the main view resolves local light and extinction.
+    pub(crate) fn reach(&self) -> f32 {
         match *self {
-            Medium::Fog { fog, reach } => (
-                fog.color
-                    .max(Vec3::ZERO)
-                    .extend(fog.anisotropy.clamp(-0.95, 0.95))
-                    .to_array(),
-                [
-                    fog.density.max(0.0),
-                    fog.height,
-                    fog.height_density.max(0.0),
-                    fog.falloff.max(1e-4),
-                ],
-                reach.max(1.0),
-                fog.color
-                    .max(Vec3::ZERO)
-                    .extend(fog.max_opacity.clamp(0.0, 1.0))
-                    .to_array(),
-            ),
-            Medium::Water { clearest } => (
-                [1.0, 1.0, 1.0, WATER_ANISOTROPY],
-                [0.0; 4],
-                (WATER_REACH / clearest.max(1e-3)).clamp(4.0, 96.0),
-                [0.0; 4],
-            ),
+            Medium::Fog { reach } => reach.max(1.0),
+            Medium::Water { clearest } => (WATER_REACH / clearest.max(1e-3)).clamp(4.0, 96.0),
         }
     }
 }
@@ -300,16 +270,9 @@ const FROXEL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct VolUniform {
-    scatter: [f32; 4],
-    medium: [f32; 4],
     extent: [f32; 4],
     grid: [f32; 4],
-    /// x: how many of `volumes` are set, y: how much of the far air
-    /// covers the sky, zw: the global distance fog's start and end.
-    local: [f32; 4],
-    /// rgb: global fog's isotropic scattering albedo;
-    /// w: the global fog's maximum opacity.
-    own: [f32; 4],
+    local: [u32; 4],
     /// Previous frame unjittered view-projection relative to current origin.
     prev_view_proj: [[f32; 4]; 4],
     /// x: temporal EMA weight (0 when invalid), y: previous max distance,
@@ -972,14 +935,8 @@ impl Volumetric {
         let Some((module, layout)) = &self.module else {
             return;
         };
-        // The raymarch's apply draws in the main pass's part with the
-        // reactive target when the frame marks it (post/reactive.rs); the
-        // grid's before it.
-        let samples = if froxel {
-            samples & !crate::post::reactive::MARKED
-        } else {
-            samples
-        };
+        // Both methods apply to opaque colour, before the reactive overlays.
+        let samples = samples & !crate::post::reactive::MARKED;
         if self.apply_samples != samples {
             self.apply = [None, None];
             self.apply_samples = samples;
@@ -1038,8 +995,7 @@ impl Volumetric {
         let inject = Inject::of(water, light && self.method == VolumetricMethod::Froxel);
         let grid = froxel_grid(size, quality);
         self.ensure(device, frame_layout, (water, inject), samples, grid);
-        let (scatter, fog, distance, own) =
-            medium.map_or(([0.0; 4], [0.0; 4], FOG_REACH, [0.0; 4]), Medium::uniform);
+        let distance = medium.map_or(FOG_REACH, Medium::reach);
         self.froxel_distance = if medium.is_some() { distance } else { 0.0 };
         self.light_reach = 0.0;
         let mut temporal_blend = 0.0f32;
@@ -1090,10 +1046,6 @@ impl Volumetric {
         for (slot, v) in volumes.iter_mut().zip(&near) {
             *slot = v.record();
         }
-        let (start, end, sky) = match medium {
-            Some(Medium::Fog { fog, .. }) => (fog.start.max(0.0), fog.end.max(0.0), fog.sky),
-            _ => (0.0, 0.0, 1.0),
-        };
         let mut spot_indices = [[0u32; 4]; 16];
         let spot_count = spot_list.len().min(256);
         for (k, &idx) in spot_list[..spot_count].iter().enumerate() {
@@ -1102,8 +1054,6 @@ impl Volumetric {
             spot_indices[word / 4][word % 4] |= u32::from(idx) << shift;
         }
         let u = VolUniform {
-            scatter,
-            medium: fog,
             extent: [
                 distance,
                 quality.raymarch_steps() as f32,
@@ -1116,8 +1066,7 @@ impl Volumetric {
                 grid[2] as f32,
                 (frame % 64) as f32,
             ],
-            local: [near.len() as f32, sky.clamp(0.0, 1.0), start, end],
-            own,
+            local: [near.len() as u32, 0, 0, 0],
             prev_view_proj: prev_view_proj.to_cols_array_2d(),
             temporal: [
                 temporal_blend,

@@ -75,6 +75,9 @@ pub(crate) struct FlareUniform {
     pub sun: [f32; 4],
     pub lights: [[f32; 4]; FLARE_LIGHTS],
     pub colors: [[f32; 4]; FLARE_LIGHTS],
+    pub rays: [[f32; 4]; FLARE_LIGHTS],
+    pub fog_distance: [f32; 4],
+    pub fog_height: [f32; 4],
 }
 
 /// What places the sources on screen: the main camera without TAA's
@@ -100,8 +103,6 @@ pub(crate) struct FlareSun {
     pub irradiance: Vec3,
     /// Its disc's angular radius in degrees (0: the sky draws none).
     pub radius_degrees: f32,
-    /// What the fog leaves of the sky at its direction.
-    pub fog_clear: f32,
     /// The drawn disc's luminance at its centre, unexposed (0: not
     /// measured): under clouds the occlusion pass reads the disc as drawn
     /// against it, so a cumulus passing over the sun dims the flare by its
@@ -117,6 +118,8 @@ pub(crate) struct FlareSources {
     pub count: usize,
     pub lights: [[f32; 4]; FLARE_LIGHTS],
     pub colors: [[f32; 4]; FLARE_LIGHTS],
+    /// Eye height, ray elevation and distance for the visibility pass.
+    pub rays: [[f32; 4]; FLARE_LIGHTS],
     /// The drawn sun disc's luminance (FlareSun::disc; 0: not measured).
     pub sun_disc: f32,
 }
@@ -153,7 +156,6 @@ pub(crate) fn flare_sources(
     aspect: f32,
     sun: Option<FlareSun>,
     lights: &[LightDesc],
-    fog: &dyn Fn(Vec3) -> f32,
 ) -> FlareSources {
     let mut out = FlareSources::default();
     if let Some(s) = sun {
@@ -173,13 +175,14 @@ pub(crate) fn flare_sources(
             && horizon > 0.0
             && on_screen(uv, radius, aspect)
         {
-            let radiance = s.irradiance * s.fog_clear / (std::f32::consts::PI * theta * theta);
+            let radiance = s.irradiance / (std::f32::consts::PI * theta * theta);
             out.lights[0] = [uv.x, uv.y, -1.0, radius];
             out.colors[0] = radiance
                 .extend(flare.sun * horizon * SUN_GHOST_GAIN)
                 .to_array();
             out.count = 1;
-            out.sun_disc = s.disc * s.fog_clear;
+            out.sun_disc = s.disc;
+            out.rays[0] = [camera.eye.y, dir.y, 0.0, 0.0];
         }
     }
     let mut picked: Vec<(usize, Vec2, f32, f32, f32)> = Vec::new();
@@ -217,7 +220,9 @@ pub(crate) fn flare_sources(
     });
     for (i, uv, depth, radius, cone) in picked.into_iter().take(FLARE_LIGHTS - 1) {
         let l = &lights[i];
-        let radiance = l.color * l.intensity * cone * fog(l.position)
+        let to = l.position - camera.eye;
+        out.rays[out.count] = [camera.eye.y, to.normalize_or_zero().y, to.length(), 0.0];
+        let radiance = l.color * l.intensity * cone
             / (std::f32::consts::PI * FLARE_SOURCE_RADIUS * FLARE_SOURCE_RADIUS);
         out.lights[out.count] = [uv.x, uv.y, depth - FLARE_SOURCE_RADIUS, radius];
         out.colors[out.count] = radiance.extend(flare.lights * LIGHT_GHOST_GAIN).to_array();
@@ -236,6 +241,7 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
 pub(crate) fn flare_uniform(
     flare: &crate::LensFlare,
     sources: &FlareSources,
+    atmosphere: &crate::media::atmosphere::AtmosphereGpu,
     exposure: [f32; 4],
     post_size: (u32, u32),
     far: f32,
@@ -268,6 +274,9 @@ pub(crate) fn flare_uniform(
         sun: [sources.sun_disc.max(0.0), 0.0, 0.0, 0.0],
         lights: sources.lights,
         colors: sources.colors,
+        rays: sources.rays,
+        fog_distance: atmosphere.fog_distance,
+        fog_height: atmosphere.fog_height,
     }
 }
 
@@ -288,7 +297,7 @@ pub(crate) struct FlarePasses {
 }
 
 /// The flare module's body (`lens_flare.wgsl`).
-pub(crate) const FLARE_WGSL: &str = wgsl!("lens_flare.wgsl");
+pub(crate) const FLARE_WGSL: &str = concat!(wgsl!("fog_column.wgsl"), wgsl!("lens_flare.wgsl"));
 
 impl FlarePasses {
     pub fn new(device: &wgpu::Device) -> FlarePasses {

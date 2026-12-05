@@ -64,13 +64,9 @@ impl Renderer {
                         direction: sun.direction,
                         irradiance: sun.irradiance,
                         radius_degrees: sun.radius_degrees,
-                        fog_clear: uniform
-                            .atmosphere
-                            .sky_fog_clear(camera.position, sun.direction),
                         disc: sun.disc,
                     }),
                     &scene.lighting.lights,
-                    &|p| uniform.atmosphere.fog_clear(camera.position, p),
                 )
             } else {
                 post::FlareSources::default()
@@ -78,6 +74,7 @@ impl Renderer {
             let u = post::flare_uniform(
                 f,
                 &sources,
+                &uniform.atmosphere,
                 post::PostPasses::exposure_rows(camera.exposure),
                 self.history_size(),
                 camera.far,

@@ -48,6 +48,9 @@ struct Flare {
   // rgb: the light's radiance as seen, unexposed (flare_tap exposes it),
   // w: its ghosts' gain, the share of that radiance they hold (0: none).
   colors: array<vec4<f32>, 8>,
+  rays: array<vec4<f32>, 8>,
+  fog_distance: vec4<f32>,
+  fog_height: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> flare: Flare;
 @group(0) @binding(1) var flare_linear: sampler;
@@ -121,6 +124,14 @@ fn fs_flare_occlusion(in: VsOut) -> @location(0) vec4<f32> {
       }
       visible += seen;
     }
+  }
+  // A measured disc already includes its path. Other lights take the same
+  // distance and bounded height column as the surface at that light.
+  if (light.z >= 0.0 || flare.sun.x <= 0.0) {
+    let ray = flare.rays[i];
+    let sky = light.z < 0.0;
+    let tau = fog_depth(flare.fog_distance, flare.fog_height, ray.x, ray.y, select(ray.z, SKY_FOG_DISTANCE, sky));
+    visible *= mix(1.0, exp(-tau), select(1.0, flare.fog_height.w, sky));
   }
   return vec4<f32>(visible / max(samples, 1.0), 0.0, 0.0, 1.0);
 }

@@ -78,7 +78,7 @@ fn cloud_rain(ray: CloudRay, start: f32, end: f32, lit: CloudLit) -> CloudSpan {
     if (sigma <= 0.0) { continue; }
     var shade = 0.2;
     if (c[CLOUD_MARCH].x > 0.5) { shade = cloud_through(layer, xz + c[CLOUD_SHADOW].xy * (l0.z - h)); }
-    let light = cloud_view_fog((0.5 * (base_light + lit.sky_low) + cloud_sun(p, h, lit.to_light, lit.light, lit.physical) * shade * phase) * c[CLOUD_LOOK].rgb, ray.d, t);
+    let light = (0.5 * (base_light + lit.sky_low) + cloud_sun(p, h, lit.to_light, lit.light, lit.physical) * shade * phase) * c[CLOUD_LOOK].rgb;
     let seg = exp(-sigma * dt);
     scattered += transmittance * light * (1.0 - seg);
     depth += t * transmittance * (1.0 - seg);

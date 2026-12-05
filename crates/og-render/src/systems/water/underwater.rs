@@ -68,13 +68,10 @@ pub(crate) struct Underwater {
 impl Underwater {
     /// Makes `air`'s fog this water (media.wgsl `underwater_*`):
     /// fog_color its scattering per metre (w 2), fog_distance x its
-    /// extinction as the eye sees it (what reads one rate: the volume,
-    /// [`AtmosphereGpu::fog_clear`]), fog_height x the surface's height
+    /// extinction as the eye sees it (for the volume and the flare), fog_height x the surface's height
     /// and y the daylight's diffuse attenuation over the extinction,
     /// fog_sun its extinction per metre (rgb) and the share of the sun's
     /// light the volume draws as shafts (w).
-    ///
-    /// [`AtmosphereGpu::fog_clear`]: crate::media::atmosphere::AtmosphereGpu::fog_clear
     pub(crate) fn fog(&self, air: &mut crate::media::atmosphere::AtmosphereGpu) {
         air.fog_color = self.scattering.extend(2.0).to_array();
         air.fog_distance = [self.seen, 0.0, 0.0, 1.0];

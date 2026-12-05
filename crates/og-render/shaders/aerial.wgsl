@@ -59,7 +59,7 @@ fn sky_rolloff(c: vec3<f32>, knee: f32, chroma: f32) -> vec3<f32> {
   let w = smoothstep(0.3, 0.7, saturation);
   let rolled = knee + (m - knee) / (1.0 + (m - knee) / knee);
   let over = smoothstep(knee, 3.0 * knee, m);
-  let hue = pow(c / m, vec3<f32>(1.0 + chroma * w * over));
+  let hue = pow(max(c / m, vec3<f32>(0.0)), vec3<f32>(1.0 + chroma * w * over));
   return mix(c, hue * rolled, w);
 }
 
@@ -87,10 +87,10 @@ fn air_sun_share(p: vec3<f32>, t: f32, mean: f32) -> f32 {
 // lets them under (Clouds::light), whole again as the eye rises over them; the sun's as `air_sun_share`. A probe face
 // takes it at the background's scale, as it takes the sky.
 fn air_along(d: vec3<f32>, t: f32, steps: u32) -> vec4<f32> {
-  let sun = normalize(frame.sky_sun_dir.xyz);
+  let sun = safe_normalize(frame.sky_sun_dir.xyz, vec3<f32>(0.0, 1.0, 0.0));
   let moon_light = sky_moon_light();
   let moonlit = max(moon_light.r, max(moon_light.g, moon_light.b)) > 0.0;
-  let moon = select(sun, normalize(frame.sky_moon.xyz), frame.sky_moon.w > 0.0);
+  let moon = safe_normalize(frame.sky_moon.xyz, sun);
   var under = 1.0;
   if (clouds_on()) { under = mix(frame.clouds[CLOUD_ON].w, 1.0, cloud_above_factor()); }
   let o = vec3<f32>(0.0, scatter_row(3u).x + sky_viewer_km(), 0.0);
@@ -138,7 +138,7 @@ fn air_shafts(d: vec3<f32>, pixel: vec2<f32>, mean: f32) -> vec3<f32> {
   let rise = cloud_row(cloud_lowest(), 0u).z - cloud_viewer();
   if (rise <= 0.0) { return vec3<f32>(0.0); }
   let reach = min(rise / d.y, AIR_SHADE_FAR);
-  let sun = normalize(frame.sky_sun_dir.xyz);
+  let sun = safe_normalize(frame.sky_sun_dir.xyz, vec3<f32>(0.0, 1.0, 0.0));
   let o = vec3<f32>(0.0, scatter_row(3u).x + sky_viewer_km(), 0.0);
   let phases = scatter_phases(dot(d, sun));
   let jitter = ign(floor(pixel) + 5.588238 * f32(frame.drawn.w % 64u));
@@ -177,9 +177,9 @@ fn air_to(p: vec3<f32>) -> vec4<f32> {
 // clear sky. Zero without the physical sky.
 fn sky_radiance(d: vec3<f32>, steps: u32) -> vec3<f32> {
   if (!scatter_on()) { return vec3<f32>(0.0); }
-  let sun = normalize(frame.sky_sun_dir.xyz);
+  let sun = safe_normalize(frame.sky_sun_dir.xyz, vec3<f32>(0.0, 1.0, 0.0));
   let moon_light = sky_moon_light();
-  let moon = select(sun, normalize(frame.sky_moon.xyz), frame.sky_moon.w > 0.0);
+  let moon = safe_normalize(frame.sky_moon.xyz, sun);
   var under = 1.0;
   if (clouds_on()) { under = mix(frame.clouds[CLOUD_ON].w, 1.0, cloud_above_factor()); }
   let raw = physical_sky_lit(d, sun, frame.sky_sun.rgb * under, moon, moon_light * under, vec4<f32>(0.0, 0.0, 0.0, 1.0), sky_viewer_km(), steps);

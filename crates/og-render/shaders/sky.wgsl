@@ -47,7 +47,7 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
   let near = frame.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
   let eye = near.xyz / near.w;
   let dir = pixel_ray(in.ndc);
-  return vec4<f32>(sky_held(sky_fog(sky_background(eye, dir) * (1.0 - frame.view_up.w), dir)), sky_stored_alpha(sky_tone_fraction()));
+  return vec4<f32>(sky_held(transmitted(sky_background(eye, dir) * (1.0 - frame.view_up.w), sky_media(dir, SKY_FOG_DISTANCE, CLEAR_AIR))), sky_stored_alpha(sky_tone_fraction()));
 }
 // A background's colour as the HDR target holds it: its tone-mapped share
 // in the frame's exposure (frame.wgsl `exposed`), the rest (an authored LDR
@@ -94,33 +94,6 @@ fn sky_background(eye: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     return atlas_read(d, 0u, prefilter_lod(sky_params.look.y));
   }
   return textureSampleLevel(sky_map, ibl_sampler, d, 0.0).rgb;
-}
-// The fog over the sky: what the fog hides 5 km out along the view, times
-// the fog's sky amount (fog_height.w).
-fn sky_fog(color: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
-  if (frame.fog_color.w < 0.5) { return color; }
-  let f = fog_amount(frame.view_pos.xyz + dir * 5000.0);
-  return mix(color, f.rgb, f.a * frame.fog_height.w);
-}
-// What the procedural sky draws under the horizon (its ground, or an
-// overcast's strip: clouds_over) stands for land, which the fog hides
-// whatever it leaves of the sky (og.Fog `sky`): over the horizon's first 3°
-// the rest of the fog 5 km out that sky_fog and cloud_view_fog left, so it
-// takes the whole amount as land drawn as far off does. At the sky's share,
-// where the world's own land left the view open the overcast's strip read
-// as a flat band under the fogged hills. Not in a cube face (the live sky's
-// capture, a probe): its sky under the horizon stands for the ground round
-// the point, whose light the surfaces take from below.
-fn land_fog(color: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
-  let below = smoothstep(0.0, 0.05, -dir.y) * (1.0 - cloud_above_factor());
-  // Cube faces (`drawn.z == 1u`) keep ground colour un-fogged for IBL bounce;
-  // above clouds the lower sky is the cloud sea with its own aerial perspective.
-  if (frame.fog_color.w < 0.5 || frame.drawn.z == 1u || below <= 0.0) { return color; }
-  let f = fog_amount(frame.view_pos.xyz + dir * 5000.0);
-  // Fogged by f.a s already; the rest t takes it to f.a: (1 - f.a) = (1 - f.a s)(1 - t).
-  let shown = f.a * frame.fog_height.w;
-  let rest = (f.a - shown) / max(1.0 - shown, 1e-4);
-  return mix(color, f.rgb, rest * below);
 }
 // Hillaire 2020 §5.3 1-tap Sky-View LUT lookup matching sky_lut.wgsl's
 // continuous non-linear horizon-focused mapping, including its filter footprint.
@@ -233,12 +206,12 @@ fn sky_land(d: vec3<f32>, t: f32) -> f32 {
 // some 2 cd/m² (28 571 cd/m² a unit).
 const STAR_RADIANCE: f32 = 7.0e-5;
 fn sky_physical_look(d: vec3<f32>, pixel: vec2<f32>, pixel_angle: f32) -> vec3<f32> {
-  let sun = normalize(frame.sky_sun_dir.xyz);
+  let sun = safe_normalize(frame.sky_sun_dir.xyz, vec3<f32>(0.0, 1.0, 0.0));
   let h0 = sky_viewer_km();
   let up = clamp(d.y, -1.0, 1.0);
   let light = frame.sky_sun.rgb;
   let moon_light = sky_moon_light();
-  let moon_dir = select(sun, normalize(frame.sky_moon.xyz), frame.sky_moon.w > 0.0);
+  let moon_dir = safe_normalize(frame.sky_moon.xyz, sun);
   // The view LUT holds the air's light along every direction, the ground left out; under the horizon that air is lit
   // as the world's own air under the clouds is (sky_air_light) and the ground beyond it is lit per pixel
   // (`sky_ground`), as the world's ground is: a lookup and a few reads, no march. The LUT holds the frame's sky: the
@@ -319,11 +292,11 @@ fn sky_procedural_behind(dir: vec3<f32>, pixel: vec2<f32>, pixel_angle: f32) -> 
   let sky = aurora_over(sky_physical_look(dir, pixel, pixel_angle), dir, pixel_angle);
   // Fog.sky applies to the distant background alone; clouds integrate
   // their own view fog at each scattering sample, never a second time here.
-  return sky_fog(sky * (1.0 - frame.view_up.w), dir);
+  return transmitted(sky * (1.0 - frame.view_up.w), sky_media(dir, SKY_FOG_DISTANCE, CLEAR_AIR));
 }
 // Authored / cubemap sky behind clouds (may use textureSampleBias: call only in uniform control flow).
 fn sky_background_behind(dir: vec3<f32>) -> vec3<f32> {
-  return sky_fog(sky_background(frame.view_pos.xyz, dir) * (1.0 - frame.view_up.w), dir);
+  return transmitted(sky_background(frame.view_pos.xyz, dir) * (1.0 - frame.view_up.w), sky_media(dir, SKY_FOG_DISTANCE, CLEAR_AIR));
 }
 // The sky's radiance as the HDR target holds it (frame.wgsl `exposed`,
 // which bounds it too: no half-float infinity before bloom; the tone
@@ -345,7 +318,7 @@ fn sky_stored_alpha(tone: f32) -> f32 {
 // background. Clear authored pixels retain their untonemapped share;
 // cloud scattering uses the HDR share, like the scene's other light.
 fn sky_clouds_stored(clouds: vec4<f32>, background: vec3<f32>, dir: vec3<f32>) -> vec4<f32> {
-  if (frame.sky_sun_dir.w > 0.5) { return sky_stored(land_fog(cloud_layer_over(clouds, background), dir)); }
+  if (frame.sky_sun_dir.w > 0.5) { return sky_stored(cloud_layer_over(clouds, background)); }
   let stored = sky_stored(clouds.rgb);
   return vec4<f32>(stored.rgb + clouds.a * sky_held(background), sky_stored_alpha(mix(1.0, sky_tone_fraction(), clouds.a)));
 }

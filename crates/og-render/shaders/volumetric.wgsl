@@ -3,7 +3,7 @@
 // fog (`height density` below `height`, thinning above it by `falloff`),
 // scattering its albedo of the sun's and the local lights' light with a
 // Henyey-Greenstein phase of `anisotropy`. Both the global fog and a fog
-// volume take light from every side from the environment (`ambient_in`:
+// volume take light from every side from the environment (`media_ambient`:
 // the environment's, the probe GI's where it reaches), evenly.
 //
 // The froxel grid: `inject` lights every froxel (vol.grid: a cell per
@@ -18,8 +18,7 @@
 // RAYMARCH_LIGHTS lights of each step's cluster. Both
 // output (in-scattered light, transmittance), blended over the lit image
 // as colour × transmittance + light. Past `distance` the scene's fog goes
-// on to each pixel's depth without the grid (`far_air`): its own colour and
-// the unshadowed sun's light in it.
+// on to each pixel's depth in media_between, with the same light and column.
 //
 // Under water (`VOL_WATER`, volumetric.rs `Medium::Water`) the medium is the water the eye is in and the pass draws
 // the sun's own light in it (`water_in`): the light shafts. The frame's fog has already drawn the water's even light
@@ -39,12 +38,9 @@ struct FogVolume {
 const FOG_VOLUMES: u32 = 16u;
 
 struct Vol {
-  scatter: vec4<f32>,  // rgb: the fog's albedo, w: anisotropy
-  medium: vec4<f32>,   // x: density, y: height, z: height density, w: falloff
   extent: vec4<f32>,   // x: distance, y: raymarch steps, zw: the target's size in pixels
   grid: vec4<f32>,     // xyz: froxels across, down and deep, w: the frame's noise seed
-  local: vec4<f32>,    // x: how many of `volumes` are set, y: far-air sky coverage, zw: distance fog start/end
-  own: vec4<f32>,      // rgb: the fog's albedo for the light from every side, w: maximum opacity
+  local: vec4<u32>,    // x: number of fog volumes
   prev_view_proj: mat4x4<f32>, // previous frame unjittered view-projection (relative to current frame origin)
   temporal: vec4<f32>, // x: history EMA weight (0 when invalid), y: prev distance, z: active spot light count, w: the light grid's history weight (volumetric_froxel.wgsl)
   spot_indices: array<vec4<u32>, 16>, // compact active spot light indices (4 x u8 per u32)
@@ -70,8 +66,6 @@ fn fog_volume_weight(v: FogVolume, p: vec3<f32>) -> f32 {
 struct MediumAt {
   scatter: vec3<f32>,  // what it scatters of the sun's and the local lights' light (colour × scattering × extinction)
   sigma: f32,          // its extinction
-  own: vec3<f32>,      // global fog's environment scattering albedo × extinction
-  local: vec3<f32>,    // the fog volumes' share of `scatter`, which scatters the environment's light (`ambient_in`) too
 };
 
 // span.xy: the sample's interval in metres from the eye; span.z: the length
@@ -81,27 +75,18 @@ fn vol_medium(p: vec3<f32>, dir: vec3<f32>, span: vec3<f32>) -> MediumAt {
   // The water's, below its surface: its extinction as the eye sees it (frame.fog_distance.x).
   if (VOL_WATER) {
     let sigma = select(0.0, max(frame.fog_distance.x, 1e-5), p.y < frame.fog_height.x);
-    return MediumAt(vol.scatter.rgb * sigma, sigma, vec3<f32>(0.0), vec3<f32>(0.0));
+    return MediumAt(vec3<f32>(sigma), sigma);
   }
-  var sigma = vol.medium.x + vol.medium.z * exp(-vol.medium.w * max(p.y - vol.medium.y, 0.0));
-  // Keep the original arithmetic for start=0, no ramp and no opacity cap.
-  if (vol.local.z > 0.0) {
-    let overlap = max(span.y - max(span.x, vol.local.z), 0.0);
-    sigma = vol.medium.x * overlap / max(span.z, 1e-20)
-      + vol.medium.z * exp(-vol.medium.w * max(p.y - vol.medium.y, 0.0));
-  }
-  if (vol.local.w > vol.local.z || vol.own.w < 1.0) {
-    sigma = fog_column(dir, span.xy) / max(span.z, 1e-20);
-  }
-  var m = MediumAt(vol.scatter.rgb * sigma, sigma, vol.own.rgb * sigma, vec3<f32>(0.0));
-  let count = min(u32(vol.local.x), FOG_VOLUMES);
+  let y = frame.view_pos.y;
+  let sigma = max(global_depth(y, dir.y, span.y) - global_depth(y, dir.y, span.x), 0.0) / max(span.z, 1e-20);
+  var m = MediumAt(frame.fog_color.rgb * sigma, sigma);
+  let count = min(vol.local.x, FOG_VOLUMES);
   for (var i = 0u; i < count; i++) {
     let v = vol.volumes[i];
     let reach = v.scatter.w * fog_volume_weight(v, p);
     m.sigma += reach;
-    m.local += v.scatter.rgb * reach;
+    m.scatter += v.scatter.rgb * reach;
   }
-  m.scatter += m.local;
   return m;
 }
 
@@ -117,16 +102,16 @@ fn view_ray(uv: vec2<f32>) -> vec3<f32> {
 
 // The sun's light scattered towards the eye at p (dir: the view ray).
 fn sun_in(p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
-  let l = normalize(frame.light_dir.xyz);
+  let l = media_light_dir();
   var shadow = cloud_shadow(p);
   if (frame.light_dir.w > 0.5) { shadow *= cascade_occlusion(p, l, 1.0, false); }
-  return sun_radiance_at(p) * shadow * hg_phase(dot(dir, l), vol.scatter.w);
+  return media_sun(p, dir, shadow);
 }
 
 // The sun's light in the water at p scattered towards the eye (dir: the view ray), as a sample `width` metres
 // across holds it, per unit of the extinction the volume takes: the share of the sun's light still in its beam
 // (media.wgsl `underwater_sun`), on a level surface and fallen off with depth colour by colour as the water's path has
-// it (`underwater_path`), times the water's single scattering albedo colour by colour (the volume takes one
+// it (`water_path`), times the water's single scattering albedo colour by colour (the volume takes one
 // extinction, frame.fog_distance.x, and so the light it gathers over a long ray is the albedo's, as the path's is),
 // times what the waves make of the sun at p (caustics.wgsl `water_focus`, the light field that draws the caustics on
 // the bed), the sun's shadow there, and a Henyey-Greenstein phase about the sun's refracted direction over an even
@@ -137,13 +122,13 @@ fn sun_in(p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
 // optical effects within water using accumulation buffer", SIGGRAPH 1994; Iwasaki, Dobashi and Nishita, "An
 // efficient method for rendering underwater optical effects using graphics hardware", CGF 2002.)
 fn water_in(p: vec3<f32>, dir: vec3<f32>, width: f32) -> vec3<f32> {
-  let l = normalize(frame.light_dir.xyz);
+  let l = media_light_dir();
   let depth = frame.fog_height.x - p.y;
   if (depth <= 0.0 || l.y <= 0.0) { return vec3<f32>(0.0); }
   var shadow = 1.0;
   if (frame.light_dir.w > 0.5) { shadow = cascade_shadow_lookup(p, l, 1.0, false); }
   let up_light = -refract(-l, vec3<f32>(0.0, 1.0, 0.0), 1.0 / 1.33);
-  let phase = 4.0 * PI * hg_phase(dot(dir, up_light), vol.scatter.w);
+  let phase = 4.0 * PI * hg_phase(dot(dir, up_light), 0.35);
   let fall = exp(-frame.fog_height.y * frame.fog_sun.rgb * depth);
   let sun = frame.light_color.rgb * (l.y / PI * underwater_sun()) * fall;
   let focus = phase * shadow * max(1.0 + water_focus(p, width), 0.0);
@@ -151,115 +136,11 @@ fn water_in(p: vec3<f32>, dir: vec3<f32>, width: f32) -> vec3<f32> {
 }
 
 // The light scattered towards the eye at p (frag: its pixel; `most`: as `locals_in`), a sample `width` metres
-// across: the medium's, but for the light from every side (MediumAt's `own` and `local`).
+// across: the medium's direct lighting, before the ambient contribution.
 // span.xy bounds the integration step along dir relative to p; span.z is its uniform sample.
 fn medium_in(p: vec3<f32>, dir: vec3<f32>, frag: vec2<f32>, most: u32, width: f32, m: MediumAt, span: vec3<f32>, spots: bool) -> vec3<f32> {
   if (VOL_WATER) { return m.scatter * water_in(p, dir, width); }
   return m.scatter * sun_in(p, dir) + locals_in(p, dir, frag, most, m.scatter, span, spots);
-}
-
-// The environment's light from every side about p, as an even phase scatters it
-// towards the eye: its mean radiance, which is the mean over every direction of its irradiance over π, the
-// harmonics' even term (sky_sh.wgsl `sky_mean`). The same light the lit surfaces take along their normals
-// (surface_shade.wgsl).
-fn env_in(p: vec3<f32>) -> vec3<f32> {
-  return sky_mean() * frame.params.x;
-}
-
-// The light from every side at p that a fog volume scatters evenly towards the eye: `env` (`env_in`) and, where
-// the probe GI reaches, its light over the environment's as the lit surfaces take it (gi_probes.wgsl
-// `gi_ambient_from`): the probes' harmonics' even term, what the scene around p sends it with its sky occluded,
-// so the smoke in a closed room is as dark as the room. None in the water, whose even light the frame's fog draws.
-fn ambient_in(p: vec3<f32>, env: vec3<f32>) -> vec3<f32> {
-  if (VOL_WATER) { return vec3<f32>(0.0); }
-  if (!OG_GI || probe_data.v[GI_HEADER_AT].x < 0.5) { return env; }
-  // A point in the air has no surface: no normal to weigh the probes by and no bias off it.
-  let s = gi_gather(p, vec3<f32>(0.0), vec3<f32>(0.0), true, -1.0);
-  if (s.w <= 0.0) { return env; }
-  return mix(env, max(vec3<f32>(s.r.w, s.g.w, s.b.w), vec3<f32>(0.0)), s.w);
-}
-
-// The height fog's extinction summed over a stretch of ray `len` metres long between the heights `ya` and `yb`
-// above the height it is densest below (vol_medium's law: constant below it, thinning by `falloff` above).
-fn height_column(ya: f32, yb: f32, len: f32) -> f32 {
-  let k = vol.medium.w;
-  let lo = min(ya, yb);
-  let hi = max(ya, yb);
-  if (hi <= 0.0) { return vol.medium.z * len; }
-  // The share of the stretch above the height, from max(lo, 0) to hi.
-  let above = select(1.0, hi / max(hi - lo, 1e-6), lo < 0.0);
-  let a = max(lo, 0.0);
-  let rise = k * (hi - a);
-  var mean = exp(-k * a);
-  if (rise > 1e-4) { mean *= (1.0 - exp(-rise)) / rise; }
-  return vol.medium.z * len * (above * mean + (1.0 - above));
-}
-
-// The plain fog's distance transmittance is exp(-density * max(t-start,0))
-// times 1-clamp((t-start)/(end-start),0,1) when end>start (media.wgsl).
-// Its optical-depth difference gives a column over any interval, including
-// one crossing start or end. The floor represents full fog without infinities.
-fn distance_column(span: vec2<f32>) -> f32 {
-  var tau = vol.medium.x * max(span.y - max(span.x, vol.local.z), 0.0);
-  if (vol.local.w > vol.local.z) {
-    let clear = vec2<f32>(1.0) - clamp((span - vec2<f32>(vol.local.z)) / (vol.local.w - vol.local.z), vec2<f32>(0.0), vec2<f32>(1.0));
-    tau += log(max(clear.x, 1e-20) / max(clear.y, 1e-20));
-  }
-  return tau;
-}
-
-// Only the global fog spends the opacity budget. The plain path caps the
-// distance and height fog together; local FogVolumes are independent media.
-fn fog_column(dir: vec3<f32>, span: vec2<f32>) -> f32 {
-  let y = frame.view_pos.y - vol.medium.y;
-  let len = max(span.y - span.x, 0.0);
-  let tau = distance_column(span) + height_column(y + dir.y * span.x, y + dir.y * span.y, len);
-  if (vol.own.w >= 1.0) { return tau; }
-  let before = distance_column(vec2<f32>(0.0, span.x)) + height_column(y, y + dir.y * span.x, span.x);
-  let budget = -log(max(1.0 - vol.own.w, 1e-20));
-  return min(tau, max(budget - before, 0.0));
-}
-
-// The air past the grid along the view ray `dir` to the pixel's view depth `depth` (rgb: its in-scattered
-// light, a: its transmittance): the scene's fog going on from `distance`, its own colour and the unshadowed sun's
-// light in it (no cascade reaches there), summed in closed form. Behind the sky it is 5 km of it, as much as
-// the fog covers the sky, and all of it under the horizon, which stands for land (the frame's fog: sky.wgsl
-// `sky_fog`). The fog volumes end inside the grid.
-fn far_air(dir: vec3<f32>, depth: f32) -> vec4<f32> {
-  if (VOL_WATER) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
-  let sky = is_sky_depth(depth);
-  let stretch = 1.0 / max(dot(dir, frame.view_forward.xyz), 1e-3);
-  let t0 = vol.extent.x * stretch;
-  let t1 = select(depth * stretch, t0 + 5000.0, sky);
-  let len = t1 - t0;
-  if (len <= 0.0) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
-  let y0 = frame.view_pos.y + dir.y * t0 - vol.medium.y;
-  var tau = vol.medium.x * len + height_column(y0, y0 + dir.y * len, len);
-  if (vol.local.z > 0.0) {
-    tau = vol.medium.x * max(t1 - max(t0, vol.local.z), 0.0) + height_column(y0, y0 + dir.y * len, len);
-  }
-  if (vol.local.w > vol.local.z || vol.own.w < 1.0) { tau = fog_column(dir, vec2<f32>(t0, t1)); }
-  var hidden = 1.0 - exp(-tau);
-  if (sky) {
-    let land = smoothstep(0.0, 0.05, -dir.y) * (1.0 - cloud_above_factor());
-    hidden *= mix(vol.local.y, 1.0, land);
-  }
-  if (hidden <= 0.0) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
-  let l = normalize(frame.light_dir.xyz);
-  let middle = frame.view_pos.xyz + dir * (0.5 * (t0 + t1));
-  // 3-tap cloud shadow modulation along the distant air column so sunlit gaps
-  // cast kilometre-scale crepuscular beams past the near froxel grid.
-  var far_shadow = 1.0;
-  if (frame.clouds[CLOUD_SHADOW].z > 0.5) {
-    let span_end = min(t1, t0 + 8000.0);
-    let p0 = frame.view_pos.xyz + dir * mix(t0, span_end, 0.2);
-    let p1 = frame.view_pos.xyz + dir * mix(t0, span_end, 0.5);
-    let p2 = frame.view_pos.xyz + dir * mix(t0, span_end, 0.8);
-    far_shadow = (cloud_shadow(p0) + cloud_shadow(p1) + cloud_shadow(p2)) / 3.0;
-  }
-  let sun = vol.scatter.rgb * sun_radiance_at(middle) * far_shadow * hg_phase(dot(dir, l), vol.scatter.w);
-  let ambient = vol.own.rgb * ambient_in(middle, env_in(middle));
-  return vec4<f32>((sun + ambient) * hidden, 1.0 - hidden);
 }
 
 // Intersect a step p + t*dir with the spot's finite cone. A spot can be much
@@ -308,7 +189,7 @@ fn spot_span(light: LocalLight, p: vec3<f32>, dir: vec3<f32>, span: vec2<f32>) -
 fn local_in(light: LocalLight, p: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
   let to_light = light.position_range.xyz - p;
   let l = to_light * inverseSqrt(max(dot(to_light, to_light), 1e-4));
-  return local_light(light, p) * hg_phase(dot(dir, l), vol.scatter.w);
+  return local_light(light, p) * hg_phase(dot(dir, l), frame.fog_sun.x);
 }
 
 // One local light's light arriving at p from its direction (its irradiance there), through its falloff, cone or
@@ -380,4 +261,11 @@ fn pixel_depth(frag: vec2<f32>) -> f32 {
   let size = vec2<i32>(textureDimensions(scene_depth));
   let at = clamp(vec2<i32>(frag * vec2<f32>(size) / vol.extent.zw), vec2<i32>(0), size - 1);
   return textureLoad(scene_depth, at, 0).r;
+}
+
+fn volume_result(path: vec4<f32>, dir: vec3<f32>, depth: f32) -> vec4<f32> {
+  if (VOL_WATER) { return vec4<f32>(exposed(path.rgb), 1.0); }
+  var share = 1.0;
+  if (is_sky_depth(depth) && frame.fog_color.w > 0.5) { share = sky_share(dir); }
+  return vec4<f32>(exposed(path.rgb * share), mix(1.0, path.a, share));
 }

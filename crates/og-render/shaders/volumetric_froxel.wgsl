@@ -37,12 +37,12 @@ struct TapLight {
 };
 
 fn tap_light(p: vec3<f32>, dir: vec3<f32>, frag: vec2<f32>, scatter: vec3<f32>) -> TapLight {
-  let l = normalize(frame.light_dir.xyz);
+  let l = media_light_dir();
   var sun = cloud_shadow(p);
   if (frame.light_dir.w > 0.5) { sun *= cascade_occlusion(p, l, 1.0, false); }
   let foggy = scatter.x + scatter.y + scatter.z > 0.0;
   var fog = vec3<f32>(0.0);
-  if (foggy) { fog = scatter * sun_radiance_at(p) * sun * hg_phase(dot(dir, l), vol.scatter.w); }
+  if (foggy) { fog = scatter * media_sun(p, dir, sun); }
   var even = vec3<f32>(0.0);
   if (frame.params.z >= 0.5) {
     let word = cluster_word(cluster_at(frag, p));
@@ -56,7 +56,7 @@ fn tap_light(p: vec3<f32>, dir: vec3<f32>, frag: vec2<f32>, scatter: vec3<f32>) 
       if (foggy && light.color_kind.w <= 0.5) {
         let to_light = light.position_range.xyz - p;
         let toward = to_light * inverseSqrt(max(dot(to_light, to_light), 1e-4));
-        fog += scatter * arriving * hg_phase(dot(dir, toward), vol.scatter.w);
+        fog += scatter * arriving * hg_phase(dot(dir, toward), frame.fog_sun.x);
       }
     }
   }
@@ -83,10 +83,7 @@ fn inject_at(id: vec3<u32>, light: bool) -> Injected {
   let deep = (slice_depth(f32(id.z + 1u) / vol.grid.z) - slice_depth(f32(id.z) / vol.grid.z)) * stretch / f32(INJECT_TAPS);
   var sigma_sum = 0.0;
   var light_sum = vec3<f32>(0.0);
-  var own_sum = vec3<f32>(0.0);
-  // The fog volumes' share of what the slice scatters, for the environment's light: that changes slowly, so the
-  // froxel takes it once, at its middle.
-  var local_sum = vec3<f32>(0.0);
+  var even_albedo = vec3<f32>(0.0);
   var even_sum = vec4<f32>(0.0);
   for (var t = 0u; t < INJECT_TAPS; t++) {
     let f = (f32(id.z) + (f32(t) + jitter) / f32(INJECT_TAPS)) / vol.grid.z;
@@ -103,29 +100,25 @@ fn inject_at(id: vec3<u32>, light: bool) -> Injected {
     } else if (m.sigma > 0.0) {
       light_sum += medium_in(p, dir, uv * vol.extent.zw, 0xffffffffu, along * across, m, vec3<f32>(0.0), false);
     }
-    if (m.sigma > 0.0) {
-      local_sum += m.local;
-      own_sum += m.own;
-    }
+    if (!VOL_WATER) { even_albedo += m.scatter; }
   }
   let mid_depth = slice_depth((f32(id.z) + 0.5) / vol.grid.z);
   let middle = frame.view_pos.xyz + dir * (mid_depth * stretch);
   // Both global and local media scatter actual environment/probe light.
   // Fog colour is albedo, never an independent source of white radiance.
-  let even_albedo = own_sum + local_sum;
   var ambient = vec3<f32>(0.0);
   if (light || even_albedo.x + even_albedo.y + even_albedo.z > 0.0) {
-    ambient = ambient_in(middle, env_in(middle));
+    ambient = media_ambient(middle);
   }
   light_sum += even_albedo * ambient;
   let n = f32(INJECT_TAPS);
   var fog = vec4<f32>(light_sum / n, sigma_sum / n);
-  if (vol.local.w > vol.local.z) {
+  if (frame.fog_distance.z > frame.fog_distance.y) {
     // A finite-distance clear ramp has unbounded extinction at its end.
     // Store the finite column, not extinction per metre, in the half-float grid.
     fog *= deep * n;
   }
-  return Injected(fog, vec4<f32>(even_sum.rgb / n + ambient, even_sum.a / n), middle);
+  return Injected(min(fog, vec4<f32>(65504.0)), min(vec4<f32>(even_sum.rgb / n + ambient, even_sum.a / n), vec4<f32>(65504.0)), middle);
 }
 
 // Where the froxel's middle was in last frame's grid: xyz its coordinates there, w 1 inside it (else 0).
@@ -231,7 +224,7 @@ fn inject_light(
     let p = frame.view_pos.xyz + dir * (slice_depth((f32(id.z) + froxel_noise(id)) / vol.grid.z) * stretch);
     middle = frame.view_pos.xyz + dir * (slice_depth((f32(id.z) + 0.5) / vol.grid.z) * stretch);
     let lit = tap_light(p, dir, uv * vol.extent.zw, vec3<f32>(0.0));
-    light = vec4<f32>(lit.even.rgb + ambient_in(middle, env_in(middle)), lit.even.a);
+    light = min(vec4<f32>(lit.even.rgb + media_ambient(middle), lit.even.a), vec4<f32>(65504.0));
   }
   inject_tile[lid.y * 8u + lid.x][1] = light;
   workgroupBarrier();
@@ -257,14 +250,14 @@ fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
     near = far;
     let s = textureLoad(froxel_in, vec3<i32>(vec3<u32>(id.xy, z)), 0);
     var tr = exp(-s.a * thick);
-    if (vol.local.w > vol.local.z) {
+    if (frame.fog_distance.z > frame.fog_distance.y) {
       tr = exp(-s.a);
       acc += transmittance * s.rgb * select(1.0, (1.0 - tr) / s.a, s.a > 1e-5);
     } else {
       acc += transmittance * s.rgb * select(thick, (1.0 - tr) / s.a, s.a > 1e-5);
     }
     transmittance *= tr;
-    textureStore(froxel_sum, vec3<u32>(id.xy, z), vec4<f32>(acc, transmittance));
+    textureStore(froxel_sum, vec3<u32>(id.xy, z), vec4<f32>(min(acc, vec3<f32>(65504.0)), transmittance));
   }
 }
 
@@ -272,12 +265,7 @@ fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
 @group(1) @binding(6) var froxel_sampler: sampler;
 
 fn froxel_at(uv: vec2<f32>, d: f32) -> vec4<f32> {
-  let f = sqrt(max(d, 0.0) / vol.extent.x);
-  let z = f - 0.5 / vol.grid.z;
-  let s = textureSampleLevel(froxel_tex, froxel_sampler, vec3<f32>(uv, max(z, 0.5 / vol.grid.z)), 0.0);
-  // Nearer than the first slice's far edge: that slice's share of it.
-  let k = clamp(f * vol.grid.z, 0.0, 1.0);
-  return mix(vec4<f32>(0.0, 0.0, 0.0, 1.0), s, k);
+  return volume_path(froxel_tex, froxel_sampler, uv, d, vol.extent.x, vol.grid.z);
 }
 
 // Samples each spot's light takes along a pixel ray (`spots_in`): equi-angular
@@ -364,9 +352,5 @@ fn fs_froxel(in: VolOut) -> @location(0) vec4<f32> {
   let uv = in.pos.xy / vol.extent.zw;
   var o = froxel_at(uv, d);
   o = vec4<f32>(o.rgb + spots_in(uv, d), o.a);
-  // The air past the grid, behind what the grid holds.
-  let far = far_air(view_ray(uv), depth);
-  o = vec4<f32>(o.rgb + o.a * far.rgb, o.a * far.a);
-  // The water's fog has dimmed the scene already.
-  return vec4<f32>(exposed(o.rgb), select(o.a, 1.0, VOL_WATER));
+  return volume_result(o, view_ray(uv), depth);
 }

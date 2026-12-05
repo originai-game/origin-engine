@@ -30,6 +30,7 @@ pub const FRAME_WGSL: &str = concat!(
     wgsl!("frame.wgsl"),
     wgsl!("sky_scatter.wgsl"),
     wgsl!("aerial.wgsl"),
+    wgsl!("fog_column.wgsl"),
     wgsl!("media.wgsl"),
     wgsl!("sky_look.wgsl"),
     wgsl!("gi_common.wgsl"),

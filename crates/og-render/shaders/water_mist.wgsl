@@ -122,5 +122,5 @@ fn fs_mist(in: MistOut) -> @location(0) vec4<f32> {
   let phase = mix(lobe, even, clamp(0.3 * tau, 0.0, 0.5));
   // The light around it: the sky above, the ground and water about a third as bright below.
   let light = frame.light_color.rgb * sun * phase + sky_e * 0.65;
-  return vec4<f32>(apply_fog(light, at) * alpha, alpha);
+  return vec4<f32>(apply_fog_over(light, at) * alpha, alpha);
 }

@@ -294,11 +294,9 @@ fn a_mechanisms_shader_code_is_written_once() {
         (
             &["media.wgsl"],
             &[
-                "fn fog_amount(",
+                "fn media_between(",
                 "fn apply_fog(",
-                "fn fog_keep(",
-                "fn underwater_light(",
-                "fn underwater_body(",
+                "fn water_path(",
                 "fn hg_phase(",
                 "2.0 * g * cos",
             ],

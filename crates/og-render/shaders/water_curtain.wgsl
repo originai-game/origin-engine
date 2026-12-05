@@ -198,5 +198,5 @@ fn fs_curtain(in: CurtainOut, @builtin(front_facing) front: bool) -> @location(0
   let glint = water_glitter(vec2<f32>(0.0), vec3<f32>(spread, spread, 0.0), v * basis, l * basis, sun_e);
 
   let color = (clear + glint) * direct + white;
-  return vec4<f32>(apply_fog(color, p) * cover, cover);
+  return vec4<f32>(apply_fog_over(color, p) * cover, cover);
 }

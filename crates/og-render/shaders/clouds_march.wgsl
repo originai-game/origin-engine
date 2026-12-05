@@ -218,11 +218,7 @@ fn clouds_over(d: vec3<f32>, pixel: vec2<f32>, ndc: vec2<f32>, temporal_dither: 
   // marched deck, its top a bright line where the two met.)
   let marched = smoothstep(0.05, 0.5, 1.0 - own.own.a);
   let light = mix(dk.rgb, own.own.rgb / max(1.0 - own.own.a, 1e-3), marched);
-  var far = cloud_view_fog(light, d, 60000.0);
-  if (scatter_on()) {
-    let key = cloud_key();
-    far = cloud_air(clear, light, 0.0, 60000.0, d, key.dir, key.light).rgb;
-  }
+  let far = cloud_view_light(light, d, 60000.0);
   // The deck far off: the strip's march, its gaps filled by that deck,
   // giving way to it towards the horizon (the strip's own billows held down
   // to it drew upright streaks).
@@ -463,7 +459,6 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
     let sample_h = select(base, top_h, k % 2u == 1u);
     sun_at[k] = cloud_sun(up * (radius + sample_h), sample_h, lit.to_light, lit.light, lit.physical);
   }
-  let fog_far = cloud_fog(d, 5000.0);
   for (var i = 0u; i < u32(steps) * 8u; i++) {
     if (t >= last) { break; }
     let p = o + d * t;
@@ -575,13 +570,11 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
       let storm_grey = smoothstep(0.65, 1.0, l0.x) * smoothstep(0.3, 1.0, tau_up * 0.2) * 0.35;
       ambient = mix(ambient, vec3<f32>(luma(ambient)), storm_grey);
       ambient += (lit.aurora_top / (1.0 + CLOUD_DIFFUSION * tau_up) + lit.aurora_side * 0.6 * (1.0 - l0.x)) * open;
-      var fog = fog_far;
-      if (t < 5000.0) { fog = cloud_fog(d, t); }
-      let s = mix((sun + ambient) * c[CLOUD_LOOK].rgb * (1.0 - frame.view_up.w), fog.rgb, fog.a) * sigma;
+      let s = (sun + ambient) * c[CLOUD_LOOK].rgb;
       // Clip the final step cleanly at `end` (opaque terrain / mountain / aircraft surface).
       dt = min(min(dt, max(CLOUD_STEP_TAU / sigma, dt0 * 0.125)), max(last - t, 0.0));
       let seg = exp(-sigma * dt);
-      scattered += transmittance * (s - s * seg) / sigma;
+      scattered += transmittance * (1.0 - seg) * s;
       depth += (t + 0.5 * dt) * transmittance * (1.0 - seg);
       transmittance *= seg;
       if (transmittance < CLOUD_OPAQUE) { break; }
@@ -625,7 +618,7 @@ fn cloud_sheet(ray: CloudRay, t: f32, lit: CloudLit) -> CloudSpan {
   let sun = cloud_sun(p, h, lit.to_light, lit.light, lit.physical);
   let light = sun * (cirrus_phase(lit.cos_t, halo) * self_shade + 0.06 * (1.0 - exp(-depth)))
     + lit.sky_top * 0.85 + lit.sky_low * 0.25 * cloud_under() + lit.aurora_top * 0.8;
-  return CloudSpan(cloud_view_fog(light * c[CLOUD_LOOK].rgb, ray.d, t) * alpha, 1.0 - alpha, t);
+  return CloudSpan(light * c[CLOUD_LOOK].rgb * alpha, 1.0 - alpha, t);
 }
 
 // `span` drawn over `behind` (a layer), `start` where the span begins,
@@ -635,17 +628,14 @@ fn cloud_sheet(ray: CloudRay, t: f32, lit: CloudLit) -> CloudSpan {
 // distance fades).
 fn cloud_composite(behind: vec4<f32>, span: CloudSpan, start: f32, ray: CloudRay, lit: CloudLit, deck: vec3<f32>, deck_cover: f32, plain: bool) -> vec4<f32> {
   if (span.through >= 0.9999) { return behind; }
-  if (plain && !lit.physical) {
-    return vec4<f32>(behind.rgb * span.through + span.scattered, behind.a * span.through);
-  }
-  if (lit.physical) {
-    return cloud_air(behind, span.scattered, span.through, max(span.at, start), ray.d, lit.to_light, lit.light);
-  }
+  let alpha = 1.0 - span.through;
+  let light = cloud_view_light(span.scattered / alpha, ray.d, max(span.at, start));
+  let marched = vec4<f32>(behind.rgb * span.through + light * alpha, behind.a * span.through);
+  if (plain || lit.physical) { return marched; }
   let base = cloud_low_base();
   let haze = select(CLOUD_HAZE, clamp((base - ray.viewer) * 19.1, 2000.0, CLOUD_HAZE), ray.viewer < base);
   let fade = exp(-max(span.at, start) / haze);
-  let marched = vec4<f32>(behind.rgb * span.through + span.scattered, behind.a * span.through);
-  let mean = mix(deck, span.scattered / max(1.0 - span.through, 1e-3), smoothstep(0.05, 0.5, 1.0 - span.through));
+  let mean = mix(deck, light, smoothstep(0.05, 0.5, alpha));
   return mix(cloud_layer_mix(behind, mean, deck_cover), marched, fade);
 }
 
@@ -669,7 +659,7 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
   let low_base = cloud_low_base();
   if (viewer <= low_base && earth.x > 0.0) { return empty; }
   let physical = scatter_on();
-  var to_light = normalize(frame.light_dir.xyz);
+  var to_light = media_light_dir();
   var light = frame.light_color.rgb / max(c[CLOUD_ON].z, 9.1e-4);
   if (physical) {
     let key = cloud_key();
@@ -698,7 +688,7 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
   let lit = CloudLit(to_light, light, phase, cos_t, sky_up, sky_low, clear_top + aurora_top, aurora_top, aurora_side, physical);
   let dk = cloud_deck(d);
   let deck_cover = dk.a;
-  let deck = cloud_view_fog(dk.rgb, d, 60000.0);
+  let deck = cloud_view_light(dk.rgb, d, 60000.0);
 
   let spread = select(length(frame.view_rays[1].xyz) / 270.0, 0.5 / max(abs(frame.view_proj[1][1]) * 270.0, 1e-4), frame.view_pos.w > 0.5);
   let taa_dither = select(max(frame.shadow.w - 1.0, 0.0) * 5.588238, 0.0, temporal_dither);
@@ -813,13 +803,13 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
         let sun_far = cloud_sun(p_far, top_h, to_light, light, physical);
         let top_sun = sun_far * cloud_sunlit(0.7, 0.25, 0.9, phase, 0.85, cos_t);
         let top_amb = cloud_skylit(sky_up * 0.85, sky_low * 0.85, 0.35, 1.8) + aurora_top * 0.8;
-        let top_rad = cloud_view_fog((top_sun + top_amb) * c[CLOUD_LOOK].rgb, d, t_far);
+        let top_rad = cloud_view_light((top_sun + top_amb) * c[CLOUD_LOOK].rgb, d, t_far);
         let cover = cloud_row(lowest, 0u).x;
         let sin_el = max(-d.y, 0.03);
         let top_cover = clamp(1.0 - exp(-cover * (1.4 + 0.22 / sin_el)), 0.0, 1.0) * smoothstep(0.02, 0.15, cover) * above_w;
         if (top_cover > 1e-4) {
           if (physical) {
-            fallback = cloud_air(fallback, top_rad * top_cover, 1.0 - top_cover, t_far, d, to_light, light);
+            fallback = cloud_layer_mix(fallback, top_rad, top_cover);
           } else {
             fallback = cloud_layer_mix(fallback, top_rad, top_cover * exp(-t_far / (CLOUD_HAZE * 2.5)));
           }

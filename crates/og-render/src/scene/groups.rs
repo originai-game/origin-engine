@@ -58,7 +58,7 @@ pub struct SceneUi {
 pub struct SceneAtmosphere {
     /// The fog, a lit medium (`None`: none): drawn by the volume where
     /// [`crate::RenderQuality::volumetric_fog`] lets it (`volumetric.rs`),
-    /// else in closed form (media.wgsl `fog_amount`).
+    /// else in closed form (media.wgsl `media_between`).
     pub fog: Option<crate::Fog>,
     /// Fog inside regions (og.FogVolume), drawn in the volumetric medium
     /// with [`Self::fog`] (in its place where the scene has none).

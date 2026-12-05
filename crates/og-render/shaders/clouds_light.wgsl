@@ -296,11 +296,11 @@ struct CloudKey {
 // air at the sun's illuminance (sky_scatter[3].w) times its light. The clouds keep
 // one light column: at night the sun's added nothing.
 fn cloud_key() -> CloudKey {
-  let sun = normalize(frame.sky_sun_dir.xyz);
+  let sun = safe_normalize(frame.sky_sun_dir.xyz, vec3<f32>(0.0, 1.0, 0.0));
   let sun_light = frame.sky_scatter[3].w * frame.sky_sun.rgb;
   let moon_light = frame.sky_scatter[3].w * sky_moon_light();
   if (frame.sky_moon.w <= 0.0) { return CloudKey(sun, sun_light); }
-  let moon = normalize(frame.sky_moon.xyz);
+  let moon = safe_normalize(frame.sky_moon.xyz, sun);
   let base = frame.sky_scatter[3].x + (cloud_low_base() + cloud_sea()) * 0.001;
   let s = dot(sun_light * scatter_sun_transmittance(base, sun.y), LUMA);
   let m = dot(moon_light * scatter_sun_transmittance(base, moon.y), LUMA);
@@ -316,72 +316,10 @@ fn cloud_key() -> CloudKey {
 // fog had hardly touched: a flat cut-out with no light or shade of its
 // own, and a bright washed-out band of them at the horizon. Scale its
 // light before fog, just as the background/probe capture does.
-fn cloud_view_fog(color: vec3<f32>, d: vec3<f32>, distance: f32) -> vec3<f32> {
-  let f = cloud_fog(d, distance);
-  return mix(color * (1.0 - frame.view_up.w), f.rgb, f.a);
-}
-
-// cloud_view_fog's fog at `distance` along `d`: its colour, and how much
-// of it the cloud's light is mixed towards (none with the fog off).
-fn cloud_fog(d: vec3<f32>, distance: f32) -> vec4<f32> {
-  if (frame.fog_color.w < 0.5) { return vec4<f32>(0.0); }
-  let f = fog_amount(frame.view_pos.xyz + d * min(distance, 5000.0));
-  return vec4<f32>(f.rgb, f.a * frame.fog_height.w);
-}
-
-// Cloud light seen through the air in front of it (Hillaire 2020 §5.5,
-// aerial perspective, under the physical sky): `color` the background
-// along `d` (already holding that air's light), `scattered` and
-// `transmittance` what the cloud adds and lets through, `at` metres the
-// depth its light comes from. The cloud adds its light through the air,
-// and the air's light it hides behind it is replaced by the same air's in
-// front (no distance heuristic): lit as the sky behind is, by the sun, the
-// moon and the night's floor. The clouds shade that air (as UE's cloud
-// shadow does its aerial perspective): the sun and the sky reach the air
-// under the clouds as the cover lets them under, and under a closed deck its sky is
-// the deck, lighting it from the upper half of its directions only, so it
-// scatters half the deck's radiance as much as it hides what is behind
-// it, spectrally: a deck seen far off stays the deck's grey, darker than
-// overhead as an overcast's horizon is.
-fn cloud_air(color: vec4<f32>, scattered: vec3<f32>, transmittance: f32, at: f32, d: vec3<f32>, to_light: vec3<f32>, light: vec3<f32>) -> vec4<f32> {
-  // Its samples by the path's length, 4 to 12 over 100 km (Hillaire 2020's
-  // sample count for the sky's rays): a cloud some kilometres off has as
-  // little air to integrate in front of it as it varies over.
-  let steps = u32(round(mix(4.0, 12.0, clamp(at * 1e-5, 0.0, 1.0))));
-  let sun_dir = normalize(frame.sky_sun_dir.xyz);
-  let moon_light = sky_moon_light();
-  let moon_dir = select(sun_dir, normalize(frame.sky_moon.xyz), frame.sky_moon.w > 0.0);
-  let air = air_path(d, sun_dir, moon_dir, moon_light, sky_viewer_km(), at * 0.001, steps);
-  // The deck's base as cloud_deck lights it (the clear sky's low light,
-  // a fiftieth of the key), its key the one above the air that lights the
-  // clouds (cloud_key, `to_light` and `light`), not the scene's light:
-  // that is the clouds' own dimming of it only where the scene was lit by
-  // Clouds::light_scene, and a lightning flash turns it towards the bolt.
-  let sun_side = clear_sky_light(normalize(vec3<f32>(to_light.x, 0.0, to_light.z) + vec3<f32>(0.0, 1e-3, 0.0)));
-  let view_side = clear_sky_light(normalize(vec3<f32>(d.x, 0.0, d.z) + vec3<f32>(0.0, 1e-3, 0.0)));
-  let above = light * scatter_sun_transmittance(frame.sky_scatter[3].x + (cloud_low_base() + cloud_sea()) * 0.001, to_light.y);
-  // Keep dusk/sunset sky hue intact, only gently softening deep overcast decks.
-  let lit_base = (mix(view_side, sun_side, 0.5) * 0.21 + above * 0.02) * frame.clouds[CLOUD_LOOK].rgb * 2.0;
-  let base = mix(lit_base, vec3<f32>(dot(lit_base, LUMA)), 0.35 * smoothstep(0.65, 1.0, cloud_cover()));
-  let cover = cloud_deck(vec3<f32>(0.0, 1.0, 0.0)).a;
-  let scale = frame.sky_sun.rgb;
-  let under = 0.5 * base * (vec3<f32>(1.0) - air.through);
-  // The moonlit air and the night's floor (sky_physical_look's
-  // sky_scatter[5], in the share this path holds of it) as its sky light:
-  // the clouds hide the moon as they hide that sky, and a closed deck
-  // replaces both with its own.
-  let night = air.moon + frame.sky_scatter[5].rgb * (vec3<f32>(1.0) - air.through);
-  // Smoothly transition air illumination from dimmed under-deck light to open
-  // sunlight as the viewer rises above the cloud base.
-  // The sun reaches the air under a closing deck as it reaches the ground
-  // (Clouds::light, CLOUD_ON.z), the sky's light as the layers let it
-  // under. (Lit by the open sun, the air under an overcast drew a bright
-  // line along the horizon beneath the deck.)
-  let aloft = cloud_above_factor();
-  let lit = mix(cloud_under(), 1.0, aloft);
-  let sun_lit = mix(frame.clouds[CLOUD_ON].z, 1.0, aloft);
-  let air_light = air.sun * scale * sun_lit + mix(air.sky * scale * lit + night, under, cover);
-  return vec4<f32>(color.rgb * transmittance + scattered * air.through + air_light * (1.0 - transmittance) * (1.0 - frame.view_up.w), color.a * transmittance);
+fn cloud_view_light(color: vec3<f32>, d: vec3<f32>, distance: f32) -> vec3<f32> {
+  var air = CLEAR_AIR;
+  if (air_on()) { air = air_along(d, distance, air_steps(distance, frame.aerial.y)); }
+  return transmitted(color * (1.0 - frame.view_up.w), sky_media(d, distance, air));
 }
 
 // Energy-conserving diffuse back-scatter term (~1/pi minus multi-scatter

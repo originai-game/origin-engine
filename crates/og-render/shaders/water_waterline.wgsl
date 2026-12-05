@@ -58,14 +58,10 @@ fn fs_waterline(in: LineOut) -> @location(0) vec4<f32> {
   let level = near.y - s;
   let b = water.body.scattering.rgb;
   let c = max(water.body.absorption.rgb + b, vec3<f32>(1e-5));
-  let k = WATER_DIFFUSE * c;
-  let slant = max(c - k * dir.y, 0.2 * c);
-  let below = max(level - (frame.view_pos.y + dir.y * dist), 0.0);
-  let through = exp(-k * below - c * dist);
-  let light = b * underwater_daylight(0.0) * (1.0 - exp(-slant * dist)) / slant;
-  let fog = (1.0 - luma(through)) * under;
+  let path = water_path(FogRay(frame.view_pos.xyz, dir, dist), level, b, c, WATER_DIFFUSE, underwater_daylight(0.0));
+  let fog = (1.0 - luma(path.through)) * under;
   // The meniscus: a dark band along the line, the water's own colour seen edge on through the lens of it.
   let colour = b / c * underwater_daylight(0.0);
   let band = (1.0 - smoothstep(0.5 * MENISCUS, MENISCUS, abs(px))) * 0.85;
-  return vec4<f32>(exposed(mix(light * under, colour * 0.25, band)), mix(fog, 1.0, band));
+  return vec4<f32>(exposed(mix(path.light * under, colour * 0.25, band)), mix(fog, 1.0, band));
 }

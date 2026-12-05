@@ -9,7 +9,6 @@ fn fs_raymarch(in: VolOut) -> @location(0) vec4<f32> {
   let d = min(depth, vol.extent.x);
   let uv = in.pos.xy / vol.extent.zw;
   let dir = view_ray(uv);
-  let env = env_in(frame.view_pos.xyz);
   let length = d / max(dot(dir, frame.view_forward.xyz), 1e-3);
   let steps = max(u32(vol.extent.y), 1u);
   let dt = length / f32(steps);
@@ -27,15 +26,9 @@ fn fs_raymarch(in: VolOut) -> @location(0) vec4<f32> {
     // A step holds the water's light as far as its length.
     let span = vec3<f32>(-jitter * dt, (1.0 - jitter) * dt, jitter);
     var s = medium_in(p, dir, in.pos.xy, RAYMARCH_LIGHTS, 0.5 * dt, m, span, true);
-    let ambient = m.own + m.local;
-    if (ambient.x + ambient.y + ambient.z > 0.0) { s += ambient * ambient_in(p, env); }
+    if (!VOL_WATER) { s += m.scatter * media_ambient(p); }
     acc += transmittance * s * (1.0 - tr) / sigma;
     transmittance *= tr;
   }
-  // The air past the march, behind what it holds.
-  let far = far_air(dir, depth);
-  acc += transmittance * far.rgb;
-  transmittance *= far.a;
-  // The water's fog has dimmed the scene already.
-  return vec4<f32>(exposed(acc), select(transmittance, 1.0, VOL_WATER));
+  return volume_result(vec4<f32>(acc, transmittance), dir, depth);
 }

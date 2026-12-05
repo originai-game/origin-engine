@@ -115,10 +115,9 @@ impl Renderer {
         // particles split after transparents so heat haze refracts water,
         // volumetric fog, OIT smoke and strips too.
         let water_copy = !water_draws.is_empty() || fluid_frame.is_some();
+        let overlays = self.world.water.get().filter(|x| x.has_over(water_draws));
         let split = water_copy || transmission_view.is_some();
         let distort = particle_frame.distortion;
-        let vol_froxel_early = volumetric_fog.is_some() && self.volumetric.froxel_info().is_some();
-        let vol_raymarch_late = volumetric_fog.is_some() && !vol_froxel_early;
         let fog_depth = self.graph.try_view("fog-depth");
         let resolve_depth = |encoder: &mut crate::Encoder, target: &wgpu::TextureView| {
             self.view_depth
@@ -642,7 +641,7 @@ impl Renderer {
             // HDR one where the frame attaches it (their foam and glitter:
             // post/reactive.rs), in a part of their own.
             let water_marked = reactive.attached() && !water_draws.is_empty();
-            let keep = serial || oit.is_some() || distort;
+            let keep = serial || oit.is_some() || distort || reactive.attached();
             pass = begin(
                 encoder,
                 false,
@@ -692,21 +691,16 @@ impl Renderer {
         // Without MRT there is no linear-depth prepass. Resolve the live
         // depth where the fog composites (including water drawn so far),
         // never sample it while it is the writable attachment.
-        macro_rules! volume_depth {
-            ($marked:expr) => {{
-                if let Some(depth) = fog_depth {
-                    drop(pass);
-                    resolve_depth(encoder, depth);
-                    stats.draw_calls += 1;
-                    pass = begin(encoder, false, true, "main (fog)", $marked);
-                    depth
-                } else {
-                    self.graph.view("lindepth")
-                }
-            }};
-        }
-        if vol_froxel_early {
-            let depth = volume_depth!(false);
+        if volumetric_fog.is_some() {
+            let depth = if let Some(depth) = fog_depth {
+                drop(pass);
+                resolve_depth(encoder, depth);
+                stats.draw_calls += 1;
+                pass = begin(encoder, false, true, "main (fog)", false);
+                depth
+            } else {
+                self.graph.view("lindepth")
+            };
             self.volumetric
                 .draw_apply(&self.device, &mut pass, frame_bind_group, depth);
             stats.draw_calls += 1;
@@ -737,7 +731,6 @@ impl Renderer {
         let attached = reactive.attached()
             && (oit.is_some()
                 || half_ready
-                || vol_raymarch_late
                 || particle_frame.has_draws()
                 || !ribbon_frame.runs.is_empty()
                 || !sprite_frame.runs.is_empty()
@@ -745,6 +738,21 @@ impl Renderer {
                 || !sprite_frame.billboard_shadows.is_empty());
         // The part the pass is in carries it.
         let mut marked = false;
+        if let Some(water) = overlays {
+            if reactive.attached() {
+                drop(pass);
+                pass = begin(encoder, false, true, "main: water overlays", true);
+                pass.set_bind_group(0, frame_bind_group, &[]);
+                pass.set_bind_group(2, fx_group, &[]);
+            }
+            stats.draw_calls += water.draw_over(&mut pass, water_draws, reactive.attached());
+            if reactive.attached() {
+                drop(pass);
+                pass = begin(encoder, false, true, "main (after water overlays)", false);
+                pass.set_bind_group(0, frame_bind_group, &[]);
+                pass.set_bind_group(2, fx_group, &[]);
+            }
+        }
         match oit {
             None => {
                 // Transparent meshes and the billboards among them, back
@@ -1031,17 +1039,6 @@ impl Renderer {
         if n > 0 {
             stats.draw_calls += n;
             pass.set_bind_group(0, frame_bind_group, &[]);
-        }
-        // Raymarched volumetric fog fallback (when 3D froxels are unavailable):
-        // apply directly inside the open Main pass before 2D sprites so 2D
-        // sprites and text are never fogged and no MSAA HDR spill occurs.
-        if vol_raymarch_late {
-            let depth = volume_depth!(marked);
-            self.volumetric
-                .draw_apply(&self.device, &mut pass, frame_bind_group, depth);
-            stats.draw_calls += 1;
-            pass.set_bind_group(0, frame_bind_group, &[]);
-            pass.set_bind_group(2, fx_group, &[]);
         }
         // Sprites and text, blended over the scene in sorted order.
         stats.draw_calls += ctx.draw_sprites(

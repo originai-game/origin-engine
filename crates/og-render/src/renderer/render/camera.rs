@@ -52,7 +52,6 @@ impl Renderer {
         &aspect: &f32,
     ) -> (
         Option<crate::volumetric::Medium>,
-        Option<Fog>,
         Option<water::Underwater>,
         Vec<PlanarReflection>,
     ) {
@@ -116,24 +115,9 @@ impl Renderer {
                     (Some(_), false) => volumes.max(crate::volumetric::FOG_REACH),
                     (None, false) => volumes,
                 };
-                let fog = scene.atmosphere.fog.or_else(|| {
-                    (!local.is_empty()).then(|| crate::Fog {
-                        density: 0.0,
-                        height_density: 0.0,
-                        ..Default::default()
-                    })
-                });
-                fog.filter(|_| volume)
-                    .map(|fog| crate::volumetric::Medium::Fog { fog, reach })
+                (volume && (scene.atmosphere.fog.is_some() || !local.is_empty()))
+                    .then_some(crate::volumetric::Medium::Fog { reach })
             }
-        };
-        // The volume draws the scene's fog in place of its closed form;
-        // fog volumes alone lie over it. Under water the water is the fog
-        // (water::Underwater::fog).
-        let frame_fog = match under {
-            Some(_) => None,
-            None if volume => None,
-            None => scene.atmosphere.fog,
         };
         // Up to `planar_reflections` bodies mirror the scene, each in its own pass: those that ask
         // (`WaterReflection::Planar`) and, where the water's quality picks by itself, the largest calm body in view
@@ -214,6 +198,6 @@ impl Renderer {
                 (i, mirrored, f, view_proj, size)
             })
             .collect();
-        (volumetric_fog, frame_fog, underwater, reflections)
+        (volumetric_fog, underwater, reflections)
     }
 }

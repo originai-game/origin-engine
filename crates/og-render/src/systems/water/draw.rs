@@ -86,7 +86,7 @@ impl WaterRenderer {
         calls
     }
 
-    /// Draws `draws`, then their rivers' falls, then the waterline (group 0:
+    /// Draws the opaque bodies (group 0:
     /// the frame's or a probe face's);
     /// `marked`: in the main pass's part with the reactive target
     /// (post/reactive.rs). Returns the draw calls.
@@ -114,6 +114,23 @@ impl WaterRenderer {
             pass.set_bind_group(1, &d.group, &[]);
             calls += d.shape.draw(pass);
         }
+        calls
+    }
+
+    pub(crate) fn has_over(&self, draws: &[WaterDraw]) -> bool {
+        !draws.is_empty()
+            && (!self.falls_frame.draws.is_empty() || draws.iter().any(|d| d.waterline))
+    }
+
+    /// Composited after opaque media: the mist and curtains take the path
+    /// to the fragment, never the depth of the surface behind it.
+    pub(crate) fn draw_over(
+        &self,
+        pass: &mut wgpu::RenderPass,
+        draws: &[WaterDraw],
+        marked: bool,
+    ) -> u32 {
+        let mut calls = 0;
         use crate::post::reactive::pick;
         if let (Some(curtain), Some(mist)) = (
             pick(&self.pipelines.curtain, marked),

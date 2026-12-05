@@ -12,7 +12,7 @@ pub(super) struct WriteFrameUniformsInputs<'a> {
     pub light: &'a crate::DirectionalLight,
     pub to_light: Vec3,
     pub taa: bool,
-    pub frame_fog: &'a Option<atmosphere::Fog>,
+    pub volume_reach: f32,
     /// The underwater view, if the camera is under a surface.
     pub underwater: Option<water::Underwater>,
     pub scene_water: &'a [crate::WaterBody],
@@ -55,7 +55,7 @@ impl Renderer {
             light,
             to_light,
             taa,
-            frame_fog,
+            volume_reach,
             underwater,
             scene_water,
             lights_gpu,
@@ -110,7 +110,7 @@ impl Renderer {
             far_shadow: [0.0; 4],
             cluster: self.lights.clusters.params,
             atmosphere: atmosphere::AtmosphereGpu::new(
-                frame_fog.as_ref(),
+                scene.atmosphere.fog.as_ref(),
                 (scene.lighting.background() == Background::Procedural)
                     .then_some(&scene.lighting.environment.sky),
                 scene
@@ -344,11 +344,16 @@ impl Renderer {
         // faces', the planar reflections', the views') at its own size.
         let main = frame::FrameUniform {
             texture_lod: texture_lod((self.width, self.height), self.history_size(), taa),
-            aerial: if aerial_volume {
-                [2.0, uniform.aerial[1], uniform.aerial[2], 0.0]
-            } else {
-                uniform.aerial
-            },
+            aerial: [
+                if aerial_volume {
+                    2.0
+                } else {
+                    uniform.aerial[0]
+                },
+                uniform.aerial[1],
+                uniform.aerial[2],
+                volume_reach,
+            ],
             ..uniform
         };
         crate::traffic::write_buffer(
@@ -425,14 +430,6 @@ impl Renderer {
             u.drawn[2] = 2;
             u.origin[3] = 0.5 * (camera.position.y + mirrored.position.y) + scene.frame.origin.y;
             u.caustics = [[0.0; 4]; 4];
-            // The lit volume (volumetric.rs) is the main view's alone: a
-            // mirror draws the scene's fog in closed form, the same medium,
-            // so what stands in mist is in mist in the water too.
-            if frame_fog.is_none()
-                && let Some(fog) = &scene.atmosphere.fog
-            {
-                u.atmosphere.fog(fog);
-            }
             u.cluster = self.reflections.reflection_clusters[k].params;
             u.ssr = [0.0; 4];
             u.vol_froxel = [0.0; 4];
