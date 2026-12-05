@@ -111,11 +111,17 @@ pub(crate) fn prepare(sources: &mut [Source], graph: &source_content::Graph) -> 
                 Prepared::Effect(v) => bind_resources(&mut v.resources, &asset)?,
                 Prepared::Vfx(v) => {
                     use og_bundle::vfx::{VfxKind as K, VfxShape};
-                    for e in &mut v.elements {
+                    for (n, e) in v.elements.iter_mut().enumerate() {
                         match &mut e.kind {
-                            K::Emitter { id, .. }
-                            | K::Sound { id, .. }
-                            | K::Flipbook { id, .. } => *id = asset(id)?,
+                            K::Emitter { id, .. } => {
+                                *id = asset(id)?;
+                                if sends_events(sources, id)? {
+                                    return Err(format!(
+                                        "element {n} (emitter) plays '{id}', whose `events` line sends og.ParticleEvent, which an effect's emitter cannot: play '{id}' as an og.ParticleSystem to read its events, or write it without `events`"
+                                    ));
+                                }
+                            }
+                            K::Sound { id, .. } | K::Flipbook { id, .. } => *id = asset(id)?,
                             K::Mesh { shape, effect, .. } => {
                                 *effect = asset(effect)?;
                                 if let VfxShape::Model(id) = shape {
@@ -154,6 +160,22 @@ pub(crate) fn prepare(sources: &mut [Source], graph: &source_content::Graph) -> 
             errors.join("\n")
         )),
     }
+}
+
+/// Whether emitter source `id` names particle events (its `events` line).
+fn sends_events(sources: &[Source], id: &str) -> Result<bool, String> {
+    use source_schemas::procedural::ParticlesInput;
+    let Some(s) = sources.iter().find(|s| s.rel == id) else {
+        return Ok(false);
+    };
+    Ok(match &s.fx {
+        Some(Prepared::Emitter(e)) => !e.data.events.is_empty(),
+        _ if s.kind == &EMITTER => s
+            .input::<ParticlesInput>()?
+            .events
+            .is_some_and(|v| !v.is_empty()),
+        _ => false,
+    })
 }
 
 fn bind_resources(
