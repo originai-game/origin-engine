@@ -48,13 +48,6 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
         assert_eq!(layer.theme["colors"]["choice"], "#123456");
         assert!(!layer.fonts.is_empty());
         assert!(
-            !layer
-                .images
-                .values()
-                .any(|i| i.src.starts_with("base/styles/child#art/")),
-            "GPU-native Surface Recipe themes should not emit unused procedural #art/ PNGs"
-        );
-        assert!(
             layer
                 .variants
                 .get("Button.plate")

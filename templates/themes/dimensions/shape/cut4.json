@@ -1,11 +1,6 @@
 {
   "about": "Four 45-degree chamfered corners rendered natively via GPU corner-cut4 SDF across panels, dialogs, and buttons.",
   "corner": "corner-cut4",
-  "art": {
-    "family": "cut4",
-    "cut": { "control": 5, "panel": 5, "chip": 3, "slot": 5, "badge": 3 },
-    "radius": { "control": 0, "panel": 0, "chip": 0, "slot": 0 }
-  },
   "radius": {
     "control": 5,
     "field": 6,

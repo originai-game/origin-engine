@@ -8,7 +8,6 @@
 
 use crate::pack::Layer;
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
 
 /// The pieces of art an ornament may be drawn on.
 pub const ORNAMENT_SLOTS: [&str; 5] = ["button", "panel", "plate", "slot", "chip"];
@@ -110,16 +109,12 @@ fn resolve_with(
     Ok(out)
 }
 
-/// A compiled theme: the pack layer its dimensions & Surface Recipe compile to,
-/// optional procedural art spec (null for GPU-native themes), and the recipe's
-/// own `pack` patch laid last.
+/// A compiled theme: the pack layer its dimensions & Surface Recipe compile to
+/// and the recipe's own `pack` patch laid last.
 #[derive(Clone, Debug)]
 pub struct Theme {
     /// The structured fields the dimensions & Surface Recipe compile to.
     pub pack: Map<String, Value>,
-    /// Optional legacy art spec (`Value::Null` for GPU-native themes so zero
-    /// unused PNGs are cooked into `.ogb`).
-    pub art: Value,
     /// The recipe's own pack patch, laid last.
     pub over: Map<String, Value>,
     /// The `effects` value (its textures, text glow and shadow).
@@ -129,50 +124,9 @@ pub struct Theme {
 }
 
 impl Theme {
-    /// Ground registration hook for any custom drawn nine-slice art pieces.
-    pub fn register(&mut self, faces: &BTreeMap<String, Vec<String>>) -> Vec<String> {
-        let mut missed = Vec::new();
-        let Some(colors) = self
-            .pack
-            .get_mut("theme")
-            .and_then(|t| t.get_mut("colors"))
-            .and_then(Value::as_object_mut)
-        else {
-            return missed;
-        };
-        for (image, drawn) in faces {
-            if drawn.is_empty() {
-                continue;
-            }
-            let name = format!("art-{image}-fg");
-            if let Some(ink) = colors.get(&name).and_then(Value::as_str).map(str::to_owned) {
-                let worst = drawn
-                    .iter()
-                    .map(|g| contrast(&ink, g))
-                    .fold(f32::MAX, f32::min);
-                if worst < 4.5 {
-                    let hue = lch(&ink).unwrap_or(Lch {
-                        l: 0.5,
-                        c: 0.0,
-                        h: 0.0,
-                    });
-                    let (fixed, r) = solve(hue, drawn, 4.5);
-                    if r < 4.5 {
-                        missed.push(format!("{name} {fixed}: {r:.2}:1 on the drawn {image}"));
-                    }
-                    colors.insert(name, json!(fixed));
-                }
-            }
-        }
-        missed
-    }
-
-    /// The layer, with optional `images` under the recipe's own `pack` patch.
-    pub fn layer(&self, images: Map<String, Value>) -> Result<Layer, String> {
+    /// The layer: the compiled fields under the recipe's own `pack` patch.
+    pub fn layer(&self) -> Result<Layer, String> {
         let mut pack = Value::Object(self.pack.clone());
-        if !images.is_empty() {
-            deep(&mut pack, &json!({ "images": images }));
-        }
         deep(&mut pack, &Value::Object(self.over.clone()));
         let input: crate::pack::input::PackInput =
             serde_json::from_value(pack).map_err(|e| format!("the compiled theme: {e}"))?;

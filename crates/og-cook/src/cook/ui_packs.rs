@@ -220,8 +220,6 @@ pub fn builtin(id: &str) -> Result<Style, String> {
     Ok(Style {
         layer: Layer::from_input(input, |r| r.id.clone())?,
         theme: None,
-        art: Vec::new(),
-        notes: Vec::new(),
         inputs: program.dependencies.iter().map(|p| dir.join(p)).collect(),
     })
 }
@@ -247,7 +245,6 @@ pub(crate) fn project<'a>(
         prepared.insert(entry.id.clone(), content);
     }
     let mut styles = BTreeMap::new();
-    let cache = ui_themes::cache_dir(&root.join("assets"));
     for id in &ids {
         let mut inputs = Vec::new();
         let style = (|| -> Result<Style, String> {
@@ -259,8 +256,6 @@ pub(crate) fn project<'a>(
                 return Ok(Style {
                     layer: Layer::from_input(input, |r| r.id.clone())?,
                     theme: None,
-                    art: Vec::new(),
-                    notes: Vec::new(),
                     inputs: Vec::new(),
                 });
             }
@@ -291,9 +286,11 @@ pub(crate) fn project<'a>(
                 id,
                 &mut read,
             )?;
-            let mut style = ui_themes::cook(t, id, &cache)?;
-            style.inputs = inputs;
-            Ok(style)
+            Ok(Style {
+                layer: t.layer()?,
+                theme: Some(t),
+                inputs,
+            })
         })()
         .map_err(|e| CookError(format!("{}: {e}", prepared[id].entry().file)))?;
         styles.insert(id.clone(), style);
@@ -338,7 +335,6 @@ pub fn slot_declarations<'a>(layers: impl IntoIterator<Item = &'a Layer>) -> Str
 pub(crate) struct Sources {
     pub(crate) sources: Vec<Source>,
     pub(crate) inputs: Vec<std::path::PathBuf>,
-    pub(crate) notes: Vec<String>,
 }
 
 pub(crate) fn sources(
@@ -348,7 +344,6 @@ pub(crate) fn sources(
 ) -> Result<Sources, CookError> {
     let mut sources = Vec::new();
     let mut inputs = Vec::new();
-    let mut notes = Vec::new();
     for (id, style) in styles {
         let builtin;
         let entry = match prepared.get(&id) {
@@ -372,20 +367,9 @@ pub(crate) fn sources(
             style.layer.to_bytes().map_err(CookError)?,
         );
         sources.push(source);
-        for (resource, bytes) in style.art {
-            let mut source =
-                super::pipeline::author::declaration(root, entry, &super::texture::TEXTURE, bytes);
-            source.rel = format!("{id}#{resource}");
-            sources.push(source);
-        }
         inputs.extend(style.inputs);
-        notes.extend(style.notes.into_iter().map(|n| format!("{id}: {n}")));
     }
-    Ok(Sources {
-        sources,
-        inputs,
-        notes,
-    })
+    Ok(Sources { sources, inputs })
 }
 
 fn plan_pack<'a>(

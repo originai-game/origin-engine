@@ -621,8 +621,6 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
 
     Ok(Theme {
         pack,
-        // Themes draw on the GPU: no art spec.
-        art: Value::Null,
         over,
         effects: effects.map(|mut e| {
             e.remove("about");

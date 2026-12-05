@@ -1,11 +1,6 @@
 {
   "about": "Two chamfered corners (top-left and bottom-right) rendered natively via GPU corner-cut SDF.",
   "corner": "corner-cut",
-  "art": {
-    "family": "cut",
-    "cut": { "control": 5, "panel": 6, "chip": 3, "slot": 5, "badge": 4 },
-    "radius": { "control": 1, "panel": 1, "chip": 1, "slot": 1 }
-  },
   "radius": {
     "control": 6,
     "field": 8,

@@ -20,14 +20,11 @@ fn sizes(
             None => textures.get(&image.src).cloned(),
         };
         let Some(file) = file else {
-            // Generated theme art is already decoded by the theme compiler.
-            // Other unresolved image identities must not silently skip a check.
-            if !image.src.contains('#') {
-                problems.push(format!(
-                    "images.{part}: {} has no checked source image",
-                    image.src
-                ));
-            }
+            // An unresolved image identity must not silently skip the check.
+            problems.push(format!(
+                "images.{part}: {} has no checked source image",
+                image.src
+            ));
             continue;
         };
         match image::image_dimensions(&file) {

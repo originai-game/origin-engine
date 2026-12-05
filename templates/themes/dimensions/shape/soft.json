@@ -1,14 +1,5 @@
 {
   "about": "Small even radii (minimal, storybook).",
-  "art": {
-    "family": "rounded",
-    "radius": {
-      "control": 6,
-      "panel": 10,
-      "chip": 4,
-      "slot": 6
-    }
-  },
   "radius": {
     "control": 4,
     "field": 6,

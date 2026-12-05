@@ -1,16 +1,5 @@
 {
   "about": "A hand-drawn edge pushed in and out by noise (ink).",
-  "art": {
-    "family": "brush",
-    "wobble": 0.45,
-    "seed": 13,
-    "radius": {
-      "control": 4,
-      "panel": 6,
-      "chip": 3,
-      "slot": 4
-    }
-  },
   "radius": {
     "control": 2,
     "field": 3,

@@ -297,7 +297,6 @@ pub(crate) fn scan_project(
     let ui_packs::Sources {
         sources: pack_sources,
         inputs: pack_inputs,
-        notes: pack_notes,
     } = ui_packs::sources(root, &prepared, styles)?;
     let layouts = ui_layouts::project(
         root,
@@ -314,14 +313,13 @@ pub(crate) fn scan_project(
         ignored,
         early_errors,
         mut external,
-        mut warnings,
+        warnings,
     } = scan::scan_with(assets_dir, read_file, code, &looks, &pack_sources)?;
     sources.extend(look_sources);
     sources.extend(pack_sources);
     sources.extend(layout_sources);
     external.extend(pack_inputs);
     external.extend(layout_inputs);
-    warnings.extend(pack_notes);
     let mut consumed: BTreeSet<String> = BTreeSet::new();
     // Effekseer projects become composed effects and what they need (`efk/`).
     efk::expand(&mut sources, &mut consumed);

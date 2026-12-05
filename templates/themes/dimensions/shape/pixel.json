@@ -1,11 +1,6 @@
 {
   "about": "Whole-point staircase pixel corners rendered natively via GPU corner-pixel SDF and nearest-neighbor sampling.",
   "corner": "corner-pixel",
-  "art": {
-    "family": "pixel",
-    "step": 1,
-    "radius": { "control": 3, "panel": 4, "chip": 2, "slot": 3 }
-  },
   "radius": {
     "control": 4,
     "field": 4,

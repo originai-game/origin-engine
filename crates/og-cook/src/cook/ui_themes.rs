@@ -1,4 +1,4 @@
-//! Checked theme declarations compiled to native layers and captured art.
+//! Checked theme declarations compiled to native layers.
 use og_ui_next::theme::{self, Source};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -163,85 +163,165 @@ pub(crate) fn compile(
     theme::compile(&recipe, read).map_err(|e| format!("{at}: {e}"))
 }
 
-/// One style's native fields, optional recipe diagnostics, and generated art.
+/// One style's native fields and, for a recipe, what it compiled from.
 pub struct Style {
     pub layer: og_ui_next::pack::Layer,
     pub theme: Option<theme::Theme>,
-    pub(crate) art: Vec<(String, Vec<u8>)>,
-    pub(crate) notes: Vec<String>,
     pub(crate) inputs: Vec<PathBuf>,
 }
 
-/// Draw the same art as before; name each actual generated image as a
-/// subresource of its producer. No synthetic pack.json is ever written.
-pub(crate) fn cook(mut t: theme::Theme, id: &str, cache: &Path) -> Result<Style, String> {
-    let mut art = Vec::new();
-    let mut images = Map::new();
-    let mut notes = Vec::new();
-    if !t.art.is_null() {
-        let dir = super::ui_art::draw_cached(&t.art, cache).map_err(|e| format!("{id}: {e}"))?;
-        let read = |p: PathBuf| std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()));
-        let drawn: Map<String, Value> = serde_json::from_slice(&read(dir.join("images.json"))?)
-            .map_err(|e| format!("{id}: {e}"))?;
-        let mut faces = std::collections::BTreeMap::new();
-        for (name, entry) in &drawn {
-            let file = dir.join(format!("art/{name}.png"));
-            let img = image::open(&file)
-                .map_err(|e| format!("{}: {e}", file.display()))?
-                .to_rgba8();
-            if let Some(f) = centre_faces(&img, entry) {
-                faces.insert(name.clone(), f);
-            }
-        }
-        notes = t.register(&faces);
-        for (name, mut entry) in drawn {
-            if t.over.get("images").and_then(|i| i.get(&name)).is_some() {
-                continue;
-            }
-            let resource = format!("art/{name}");
-            entry["src"] = Value::String(format!("{id}#{resource}"));
-            art.push((resource, read(dir.join(format!("art/{name}.png")))?));
-            images.insert(name, entry);
-        }
-    }
-    Ok(Style {
-        layer: t.layer(images)?,
-        theme: Some(t),
-        art,
-        notes,
-        inputs: Vec::new(),
-    })
-}
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+    use std::path::{Path, PathBuf};
 
-fn centre_faces(img: &image::RgbaImage, entry: &Value) -> Option<Vec<String>> {
-    let s = &entry["slice"];
-    let inset = |i: usize| s.get(i).or(Some(s)).and_then(Value::as_u64).unwrap_or(0) as u32;
-    let (t, r, b, l) = (inset(0), inset(1), inset(2), inset(3));
-    let (w, h) = img.dimensions();
-    if l + r >= w || t + b >= h {
-        return None;
-    }
-    let mut px: Vec<[u8; 3]> = Vec::new();
-    for y in t..h - b {
-        for x in l..w - r {
-            let p = img.get_pixel(x, y).0;
-            if p[3] >= 200 {
-                px.push([p[0], p[1], p[2]]);
+    /// Every value of the theme dimension data (`templates/themes/dimensions/`)
+    /// names files that exist and are pinned, fonts by the family names the
+    /// files themselves give, and only keys the default pack declares.
+    ///
+    /// Ways this could fail: a family typed as it is spelt on a website
+    /// rather than in the file (a stencil display face never applied), a
+    /// clip or texture renamed or never pinned, a token or slot name the
+    /// pack does not have.
+    #[test]
+    fn the_theme_dimensions_name_real_things() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let templates = root.join("templates");
+        let read = |p: &Path| -> Value {
+            serde_json::from_str(&std::fs::read_to_string(p).unwrap())
+                .unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+        };
+        let pack = read(&root.join("crates/og-ui-next/default/pack.json"));
+        let pinned: Vec<String> = read(&templates.join("og-assets.json"))["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["path"].as_str().unwrap().to_owned())
+            .collect();
+        let mut bad = Vec::new();
+        let file = |bad: &mut Vec<String>, at: &str, name: &str| -> Option<PathBuf> {
+            let rel = name.strip_prefix('@').unwrap_or(name);
+            let p = templates.join(rel);
+            if !pinned.iter().any(|f| f == rel) {
+                bad.push(format!("{at}: {name} is not pinned"));
+            }
+            if p.exists() {
+                Some(p)
+            } else {
+                bad.push(format!(
+                    "{at}: {name} is missing (bun scripts/assets.ts ensure templates)"
+                ));
+                None
+            }
+        };
+        let keys = |v: &Value| -> Vec<String> {
+            v.as_object()
+                .map(|o| o.keys().cloned().collect())
+                .unwrap_or_default()
+        };
+        let dims = templates.join("themes/dimensions");
+        let values = |dim: &str| -> Vec<(String, Value)> {
+            let mut out: Vec<_> = std::fs::read_dir(dims.join(dim))
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .map(|p| {
+                    (
+                        p.file_stem().unwrap().to_string_lossy().into_owned(),
+                        read(&p),
+                    )
+                })
+                .collect();
+            out.sort_by(|a, b| a.0.cmp(&b.0));
+            out
+        };
+        let unknown = |bad: &mut Vec<String>, at: &str, got: &Value, of: &Value| {
+            for k in keys(got) {
+                if of.get(&k).is_none() {
+                    bad.push(format!("{at}: the default pack has no `{k}`"));
+                }
+            }
+        };
+
+        // type: fonts exist, and the families named are the files' own
+        for (name, v) in values("type") {
+            let at = format!("type/{name}");
+            let mut fonts = og_text::fonts::Collection::new();
+            let mut have = Vec::new();
+            for f in v["fonts"].as_array().unwrap() {
+                let Some(p) = file(&mut bad, &at, f.as_str().unwrap()) else {
+                    continue;
+                };
+                let id = fonts
+                    .add(std::sync::Arc::new(std::fs::read(&p).unwrap()))
+                    .unwrap();
+                have.push(fonts.family_name(id).unwrap().to_owned());
+            }
+            let named = v["families"]
+                .as_object()
+                .unwrap()
+                .values()
+                .chain(v.get("cjk"));
+            for family in named.filter_map(Value::as_str) {
+                if !have.iter().any(|h| h == family) {
+                    bad.push(format!(
+                        "{at}: no font is family \"{family}\" (the files: {have:?})"
+                    ));
+                }
+            }
+            unknown(
+                &mut bad,
+                &at,
+                &v["fontFamily"],
+                &pack["theme"]["fontFamily"],
+            );
+            unknown(&mut bad, &at, &v["tracking"], &pack["theme"]["tracking"]);
+        }
+        for (name, v) in values("sound") {
+            let at = format!("sound/{name}");
+            unknown(&mut bad, &at, &v["sounds"], &pack["sounds"]);
+            for cue in v["sounds"].as_object().unwrap().values() {
+                for c in cue["clips"].as_array().into_iter().flatten() {
+                    file(&mut bad, &at, c.as_str().unwrap());
+                }
             }
         }
+        for (name, v) in values("effects") {
+            for t in v["textures"].as_array().unwrap() {
+                file(&mut bad, &format!("effects/{name}"), t.as_str().unwrap());
+            }
+        }
+        for (name, v) in values("icons") {
+            let at = format!("icons/{name}");
+            let set = v["set"].as_str().unwrap();
+            if !templates.join(set.trim_start_matches('@')).exists() {
+                bad.push(format!("{at}: no icon set {set}"));
+            }
+            unknown(&mut bad, &at, &v["colors"], &pack["theme"]["colors"]);
+        }
+        let slots: Vec<String> = keys(&values("motion")[0].1["variants"]);
+        for (name, v) in values("motion") {
+            let at = format!("motion/{name}");
+            unknown(&mut bad, &at, &v["variants"], &pack["variants"]);
+            if keys(&v["variants"]) != slots {
+                bad.push(format!("{at}: sets other motion slots than {slots:?}"));
+            }
+        }
+        // the slot dimensions: any declared variants must exist in the default pack
+        for dim in og_ui_next::theme::SLOT_DIMENSIONS {
+            for (name, v) in values(dim) {
+                let at = format!("{dim}/{name}");
+                if let Some(vars) = v.get("variants") {
+                    unknown(&mut bad, &at, vars, &pack["variants"]);
+                }
+            }
+        }
+        for (name, v) in values("shape") {
+            if keys(&v["radius"]) != keys(&pack["theme"]["radius"]) {
+                bad.push(format!(
+                    "shape/{name}: radius keys differ from the default pack's"
+                ));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
-    if px.is_empty() {
-        return None;
-    }
-    let lum = |p: &[u8; 3]| {
-        0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])
-    };
-    px.sort_by(|a, b| lum(a).total_cmp(&lum(b)));
-    let at = |q: f32| px[((px.len() - 1) as f32 * q).round() as usize];
-    let hex = |p: [u8; 3]| format!("#{:02x}{:02x}{:02x}", p[0], p[1], p[2]);
-    Some(vec![hex(at(0.1)), hex(at(0.9))])
-}
-
-pub fn cache_dir(assets_dir: &Path) -> PathBuf {
-    assets_dir.parent().unwrap_or(assets_dir).join(".og/ui-art")
 }
