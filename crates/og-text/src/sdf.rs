@@ -46,10 +46,19 @@ pub fn field(
     out: &mut Vec<u8>,
 ) -> Option<Field> {
     out.clear();
-    let outline = font.outline_glyphs().get(id)?;
     let mut pen = ShapePen::default();
-    let settings = DrawSettings::unhinted(Size::new(EM_PX), LocationRef::new(coords));
-    outline.draw(settings, &mut pen).ok()?;
+    if id.to_u32() == 0 {
+        // A missing cluster must be visible even in a face with an empty
+        // .notdef and no U+FFFD. One solid diamond in the text's own ink.
+        pen.move_to(0.04 * EM_PX, 0.35 * EM_PX);
+        pen.line_to(0.28 * EM_PX, 0.68 * EM_PX);
+        pen.line_to(0.52 * EM_PX, 0.35 * EM_PX);
+        pen.line_to(0.28 * EM_PX, 0.02 * EM_PX);
+    } else {
+        let outline = font.outline_glyphs().get(id)?;
+        let settings = DrawSettings::unhinted(Size::new(EM_PX), LocationRef::new(coords));
+        outline.draw(settings, &mut pen).ok()?;
+    }
     pen.close();
     let shape = crate::overlap::remove_overlaps(pen.shape);
     let Some([x0, y0, x1, y1]) = bounds(&shape) else {

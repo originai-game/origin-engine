@@ -160,6 +160,7 @@ pub(super) struct RivFont {
     pub name: String,
     pub bytes: Vec<u8>,
     pub settings: super::FontSettings,
+    pub used: String,
     pub missing: String,
 }
 
@@ -213,6 +214,7 @@ fn fonts(
             name,
             bytes,
             settings,
+            used: used.clone(),
             missing,
         });
     }
@@ -249,10 +251,15 @@ pub(super) fn plan(s: &Source, base: &super::FontSettings) -> Result<Plan, Strin
     Ok((chosen, images, fonts))
 }
 
-/// Cooks a `.riv`'s font into a font blob: its file, whole.
-pub(super) fn cook_font(f: &RivFont, stamp: u64) -> Result<(Vec<u8>, Vec<String>), CookError> {
-    let (bytes, notes) = super::font::cook(&f.bytes, &f.settings, stamp)
-        .map_err(|e| CookError(format!("font{} '{}': {}", f.index, f.name, e.0)))?;
+/// Rive runs can show their authored text or game-supplied text.
+pub(super) fn cook_font(
+    f: &RivFont,
+    text: &str,
+    stamp: u64,
+) -> Result<(Vec<u8>, Vec<String>), CookError> {
+    let (bytes, notes) =
+        super::font::cook(&f.bytes, &format!("{text}{}", f.used), &f.settings, stamp)
+            .map_err(|e| CookError(format!("font{} '{}': {}", f.index, f.name, e.0)))?;
     let mut note = format!("font{} '{}': {}", f.index, f.name, notes.note);
     if !f.missing.is_empty() {
         let list: String = f.missing.chars().take(8).collect();
@@ -438,6 +445,7 @@ fn plan_rive<'a>(
                     &[Area::Vector, Area::Font],
                     &[
                         b"rive font",
+                        cx.font_text.as_bytes(),
                         &hash,
                         &f.index.to_le_bytes(),
                         f.settings.describe().as_bytes(),
@@ -448,7 +456,7 @@ fn plan_rive<'a>(
                     format!("{}#font{}", s.rel, f.index),
                     format::Font::NAME,
                     st,
-                    Box::new(RiveFontJob(Box::new(f))),
+                    Box::new(RiveFontJob(Box::new(f), cx.font_text)),
                 ));
             }
             for n in images {
@@ -501,11 +509,11 @@ impl Job for RiveImageJob<'_> {
 }
 
 /// One font a Rive file embeds.
-struct RiveFontJob(Box<RivFont>);
+struct RiveFontJob<'a>(Box<RivFont>, &'a str);
 
-impl Job for RiveFontJob {
+impl Job for RiveFontJob<'_> {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
-        let RiveFontJob(f) = self;
-        cook_font(f, p.stamp)
+        let RiveFontJob(f, text) = self;
+        cook_font(f, text, p.stamp)
     }
 }

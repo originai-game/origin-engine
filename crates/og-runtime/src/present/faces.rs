@@ -216,7 +216,7 @@ pub(crate) fn warn_missing(
     };
     let named = font.map_or_else(String::new, |f| format!(" (font {f} among those it asks)"));
     let text = format!(
-        "a text drew {which}{more}, which no font of the UI has{named}, so nothing is drawn for it: give og.ui.configure a `fallbackFonts` font that has them, add one to the style pack's `fonts`, or draw characters the UI's fonts have"
+        "a text drew {which}{more}, which no cooked font of the UI has{named}: include the characters in a game string and use a font that covers them"
     );
     let mut st = eng.state.borrow_mut();
     if st.ui_warned.insert(text.clone()) {
@@ -251,7 +251,7 @@ pub(crate) fn warn_undrawn(eng: &crate::engine::Engine, tick: u64, chars: &[char
         String::new()
     };
     let text = format!(
-        "a frame drew {which}{more}, which no font of the UI has, so nothing is drawn for them: load a font that has them and give it to og.ui.configure (`fallbackFonts`, or the role's font), add it to the style pack's `fonts`, or draw characters the UI's fonts have"
+        "a frame drew {which}{more}, which no font of the UI has: include the characters in a game string and use a font that covers them"
     );
     st.log
         .push(serde_json::json!({ "tick": tick, "warning": true, "text": text }));

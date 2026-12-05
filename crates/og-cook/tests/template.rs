@@ -229,11 +229,8 @@ fn sounds_fonts_and_scenes_load_as_authored() {
     let snr = 10.0 * (sig / err).log10();
     assert!(snr > 20.0, "QOA SNR {snr:.1} dB");
 
-    // Font: the file, whole, with its metrics; no atlas.
+    // Font: the subset with its metrics; no atlas.
     let f = b.load_font("base/fonts/NotoSansSC-Regular-subset").unwrap();
-    let source =
-        std::fs::read(template_assets().join("fonts/NotoSansSC-Regular-subset.ttf")).unwrap();
-    assert_eq!(f.file.as_deref(), Some(source.as_slice()));
     assert!(f.pages.is_empty() && f.glyphs.is_empty() && f.kerning.is_empty());
     assert!(f.meta.ascender > 0.5 && f.meta.descender < 0.0);
 

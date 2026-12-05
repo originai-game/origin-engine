@@ -451,14 +451,11 @@ pub(crate) fn resolve_missing(eng: &Engine, mut missing: Vec<char>) -> Vec<char>
         if let Some(style) = assets.styles.get_mut(i) {
             let mut fresh = BTreeSet::new();
             missing.retain(|c| {
-                if let Some(font) = style
-                    .fallback_fonts
-                    .iter()
-                    .find(|f| f.coverage.iter().any(|r| r.contains(&(*c as u32))))
-                {
-                    if !style.files.contains(&font.id) {
-                        fresh.insert(font.id.clone());
-                    }
+                if let Some(font) = style.fallback_fonts.iter().find(|f| {
+                    !style.files.contains(&f.id)
+                        && f.coverage.iter().any(|r| r.contains(&(*c as u32)))
+                }) {
+                    fresh.insert(font.id.clone());
                     return false;
                 }
                 true

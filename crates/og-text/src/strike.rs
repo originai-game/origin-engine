@@ -193,6 +193,9 @@ impl Strikes {
         form: Form,
         ink: [f32; 3],
     ) -> Option<(GlyphTier, GlyphSlot)> {
+        if id == 0 {
+            return None; // Always use the visible missing-character field.
+        }
         let q = |px: f32| (px * 64.0).round().clamp(1.0, f32::from(u16::MAX)) as u16;
         let mut key = GlyphKey {
             glyph: id,
@@ -515,10 +518,10 @@ fn lay(
     let fonts = &*fonts;
     layout.runs(fonts, |run| {
         let strike = strikes.strike(atlas, &run, 1.0, false);
-        for g in run.glyphs.iter().filter(|g| g.id != 0) {
+        for g in run.glyphs {
             // The pen in em, y up from the first baseline.
             let (x, y) = ((g.x + dx) / em, (first - g.y) / em);
-            let colour = strikes.is_color(fonts, &strike, g.id);
+            let colour = g.id != 0 && strikes.is_color(fonts, &strike, g.id);
             let found = if colour {
                 read.inked |= strikes.follows_ink(fonts, &strike, g.id);
                 strikes

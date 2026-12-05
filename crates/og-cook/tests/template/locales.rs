@@ -38,6 +38,9 @@ fn typed_locales_preserve_messages_and_resolve_font_chains() {
         let report = cook_project(&root, &options).unwrap();
         assert!(report.ok(), "{:?}", report.errors());
         let bundle = Bundle::open(&root.join("cooked")).unwrap();
+        let font = bundle.load_font("base/fonts/first").unwrap();
+        let face = ttf_parser::Face::parse(font.file.as_deref().unwrap(), 0).unwrap();
+        assert!(face.glyph_index('北').is_some() && face.glyph_index('南').is_none());
         let bytes = bundle.read("base/strings/labels").unwrap();
         let table = bundle.strings("base/strings/labels", &bytes).unwrap();
         assert_eq!(

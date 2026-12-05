@@ -1199,9 +1199,7 @@ impl Texts {
             // for a bold the face lacks.
             let em = run.size / og_text::sdf::EM_PX;
             let bold = 0.5 * strike.embolden() / scale;
-            // A character no face draws is drawn by none (the missing
-            // glyph is never shown): a font pack that has it is on its way.
-            for g in run.glyphs.iter().filter(|g| g.id != 0) {
+            for g in run.glyphs {
                 // The pen on the device grid: whole pixels at scale 1, a
                 // quarter of one above it; the baseline on a whole pixel.
                 let x = g.x * scale;

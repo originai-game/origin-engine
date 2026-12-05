@@ -151,6 +151,9 @@ input!(Sound {
 });
 vocabulary!(Codec { Qoa => "qoa", Opus => "opus" });
 input!(Font {
+    /// OpenType face. The cook retains glyphs for game strings and reached UI
+    /// text, with shaping and variations. Include any extra runtime alphabet
+    /// in a game string; an uncovered character produces a runtime warning.
     #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
     source: String,
     /// Omitted: outline font. Pixel grid changes only this font's raster mode.

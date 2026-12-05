@@ -29,13 +29,13 @@ pub(crate) fn pack_layer(s: &Source) -> Result<og_ui_next::pack::Layer, CookErro
 }
 
 /// Resolve optional font coverage from the project's languages and reached
-/// text, not a theme's fallback list. Primary role families keep their full
-/// faces; fallback-only faces are fetched when text first needs their cmap.
+/// text, not a theme's fallback list. Return the same repertoire for the
+/// face jobs and the indexes that decide whether to fetch them.
 pub(crate) fn fonts(
     sources: &mut Vec<Source>,
     project: &source_project::Project,
     code: &super::CodeGraph,
-) -> Result<(), CookError> {
+) -> Result<String, CookError> {
     use icu_properties::{CodePointMapData, PropertyNamesShort, props::Script};
     use std::collections::BTreeSet;
     let mut languages: Vec<String> = project
@@ -50,21 +50,8 @@ pub(crate) fn fonts(
             .filter(|s| !s.rel.starts_with("@ui/"))
             .filter_map(|s| s.strings.as_ref().map(|t| t.locale.clone())),
     );
-    let mut text = code.text.iter().cloned().collect::<String>();
-    for table in sources
-        .iter()
-        .filter_map(|s| s.strings.as_ref())
-        .filter(|t| {
-            languages
-                .iter()
-                .any(|l| og_i18n::locale::language(l) == og_i18n::locale::language(&t.locale))
-        })
-    {
-        for (value, _) in table.entries.values() {
-            text.push_str(value);
-        }
-    }
-    let text: BTreeSet<char> = text.chars().collect();
+    let text = super::font::game_text(sources, &languages, code);
+    let repertoire = super::font::repertoire(&text);
     let scripts = CodePointMapData::<Script>::new();
     let names = PropertyNamesShort::<Script>::new();
     let mut wanted: BTreeSet<String> = languages
@@ -178,6 +165,7 @@ pub(crate) fn fonts(
                             }))
             });
             if needed {
+                points.retain(|&p| char::from_u32(p).is_some_and(|c| repertoire.contains(&c)));
                 layer.fallback_fonts.push(og_ui_next::pack::FallbackFont {
                     id,
                     coverage: og_i18n::font_pack::ranges(points),
@@ -194,7 +182,10 @@ pub(crate) fn fonts(
     if !wanted.contains("Hani") && !text.iter().any(|&c| scripts.get(c) == Script::Han) {
         sources.retain(|s| !s.rel.starts_with("@fonts/"));
     }
-    Ok(())
+    for pack in sources.iter_mut().filter_map(|s| s.font_pack.as_mut()) {
+        pack.restrict_coverage(&repertoire);
+    }
+    Ok(repertoire.into_iter().collect())
 }
 
 /// Resolve an explicit engine identity. This is shared by look composition,

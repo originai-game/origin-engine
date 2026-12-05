@@ -102,6 +102,7 @@ impl CodeGraph {
                     // The engine's components write classes too.
                     graph.hyphens |= hyphens_auto(&refs);
                     graph.nine.extend(nine_names(strings(&refs)));
+                    graph.text.extend(strings(&refs).map(str::to_owned));
                 }
                 continue;
             }

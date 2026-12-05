@@ -26,6 +26,18 @@ pub(crate) struct Prepared {
     face_hashes: String,
 }
 
+impl Prepared {
+    pub(crate) fn restrict_coverage(&mut self, repertoire: &BTreeSet<char>) {
+        self.pack.coverage = og_i18n::font_pack::ranges(
+            repertoire
+                .iter()
+                .copied()
+                .filter(|&c| self.pack.covers(c))
+                .map(u32::from),
+        );
+    }
+}
+
 pub(crate) fn declaration(
     input: crate::cook::source_schemas::world::localization::FontExtensionInput,
     root: &Path,
@@ -429,6 +441,7 @@ fn plan_font_pack<'a>(
             b"font-pack",
             &hash,
             m.face_hashes.as_bytes(),
+            cx.font_text.as_bytes(),
             shipped.as_bytes(),
             segmentation.join(",").as_bytes(),
         ],

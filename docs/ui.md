@@ -78,6 +78,18 @@ resources its components' slots name, from the game's own content.
 Adding one font must not change another font's cooked output. Keep the
 pack's licence files.
 
+Each face ships a subset for the game's locales together: reached UI and
+code literals, messages, data-table and dialogue strings, and captions.
+The subset keeps shaping alternates, composite outlines, variations and the
+pixel grid. Dynamic numbers and labels have printable ASCII, Latin-1,
+general, CJK and fullwidth punctuation, and common Chinese numerals.
+To cover additional runtime input (for example a list of player names),
+put its alphabet in a game string. The runtime tries the cooked fallback
+faces; it never downloads a system font. For an uncovered printable glyph
+it paints a diamond and logs the character and code point. Word segmentation is independent of
+glyph coverage: the locale keeps its ICU dictionary so dynamic input
+has the same word boundaries as authored text.
+
 ## 4. Shipped catalogue
 
 Built-ins are found with `og api find`; `og add ui` and `og add screen` copy

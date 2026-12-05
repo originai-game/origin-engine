@@ -1,7 +1,5 @@
-//! TrueType/OpenType → font blobs: the face's file as its source wrote it,
-//! with its vertical metrics. UI, world and Rive text are laid out and
-//! rastered from the file at the size they are drawn (og-text), so nothing
-//! of the face is cut or cooked into an atlas.
+//! TrueType/OpenType → subset font blobs. Keep layout closure and variable
+//! axes: the runtime still shapes and rasters the face at the drawn size.
 
 use super::{
     Action, CookError, Cx, Exec, FontSettings, Job, KindDef, Out, PlanState, Planned, Source,
@@ -9,6 +7,88 @@ use super::{
 };
 use crate::format::{self, *};
 use og_blob::BlobWriter;
+use std::collections::BTreeSet;
+
+/// Read evaluated data, including imported subtitles and Yarn messages, not
+/// the spelling of their author expressions. Locale chains can share a face.
+pub(crate) fn game_text(
+    sources: &[Source],
+    languages: &[String],
+    code: &super::CodeGraph,
+) -> BTreeSet<char> {
+    let mut text: BTreeSet<char> = code.text.iter().flat_map(|s| s.chars()).collect();
+    let mut add = |s: &str| text.extend(s.chars());
+    for source in sources {
+        if let Some(t) = &source.strings
+            && languages
+                .iter()
+                .any(|l| og_i18n::locale::language(l) == og_i18n::locale::language(&t.locale))
+        {
+            for (s, _) in t.entries.values() {
+                add(s);
+            }
+        }
+        if let Some(t) = &source.table {
+            for s in t.strings.values() {
+                add(s);
+            }
+        }
+        if let Some(story) = &source.story {
+            use og_story::asset::Asset;
+            let keys = match story {
+                Asset::Dialogue(d) => {
+                    for s in d.strings.values() {
+                        add(s);
+                    }
+                    d.keys()
+                }
+                Asset::Quest(q) => q.keys(),
+            };
+            for (s, _, _) in keys {
+                add(&s);
+            }
+        }
+        if let Some(t) = &source.timeline {
+            for track in &t.timeline.tracks {
+                use og_timeline::Track;
+                match track {
+                    Track::Caption(c) => {
+                        for k in c
+                            .keys
+                            .iter()
+                            .chain(c.locales.iter().flat_map(|(_, keys)| keys))
+                        {
+                            add(&k.text);
+                            add(&k.speaker);
+                        }
+                    }
+                    Track::Hotspot(keys) => {
+                        for k in keys {
+                            add(&k.label);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    text
+}
+
+/// Leave room for computed text without making an English game's punctuation
+/// alone select a Chinese face. UI text-transform can change either case.
+pub(crate) fn repertoire(text: &BTreeSet<char>) -> BTreeSet<char> {
+    let mut chars = text.clone();
+    chars.extend(text.iter().flat_map(|c| c.to_uppercase()));
+    chars.extend(text.iter().flat_map(|c| c.to_lowercase()));
+    chars.extend(' '..='~');
+    chars.extend('\u{a0}'..='\u{ff}');
+    chars.extend('\u{2000}'..='\u{206f}');
+    chars.extend('\u{3000}'..='\u{303f}');
+    chars.extend('\u{ff01}'..='\u{ff60}');
+    chars.extend("零一二三四五六七八九十百千万亿年月日时分秒￥−�".chars());
+    chars
+}
 
 /// A font's cook notes.
 pub struct FontNotes {
@@ -16,8 +96,28 @@ pub struct FontNotes {
 }
 
 /// Cooks a font: its metrics, its file, and a pixel font's grid.
-pub fn cook(bytes: &[u8], s: &FontSettings, stamp: u64) -> Result<(Vec<u8>, FontNotes), CookError> {
-    let face = ttf_parser::Face::parse(bytes, 0).map_err(|e| CookError(format!("font: {e}")))?;
+pub fn cook(
+    bytes: &[u8],
+    text: &str,
+    s: &FontSettings,
+    stamp: u64,
+) -> Result<(Vec<u8>, FontNotes), CookError> {
+    use read_fonts::{FontRef, collections::IntSet};
+    let source = FontRef::new(bytes).map_err(|e| CookError(format!("font: {e}")))?;
+    let plan = skera::Plan::new(
+        &IntSet::empty(),
+        &text.chars().map(u32::from).collect(),
+        &source,
+        skera::SubsetFlags::SUBSET_FLAGS_NOTDEF_OUTLINE,
+        &IntSet::empty(),
+        &IntSet::all(),
+        &IntSet::all(),
+        &IntSet::all(),
+        &IntSet::all(),
+    );
+    let subset =
+        skera::subset_font(&source, &plan).map_err(|e| CookError(format!("font subset: {e}")))?;
+    let face = ttf_parser::Face::parse(&subset, 0).map_err(|e| CookError(format!("font: {e}")))?;
     let upem = f32::from(face.units_per_em());
     let meta = FontMeta {
         units_per_em: u32::from(face.units_per_em()),
@@ -36,8 +136,12 @@ pub fn cook(bytes: &[u8], s: &FontSettings, stamp: u64) -> Result<(Vec<u8>, Font
     w.table("meta", &[meta], row_hash::<FontMeta>())
         .table("glyphs", &Vec::<GlyphRow>::new(), row_hash::<GlyphRow>())
         .table("kerning", &Vec::<KernRow>::new(), row_hash::<KernRow>());
-    w.raw("file", bytes.to_vec(), 16);
-    let mut note = format!("the font file ({} bytes), whole", bytes.len());
+    let mut note = format!(
+        "{} glyphs, {} bytes ({} before subsetting)",
+        face.number_of_glyphs(),
+        subset.len(),
+        bytes.len()
+    );
     if s.pixel > 0 {
         // The grid, as text: the raster snaps the face to its multiples.
         w.raw("pixel", s.pixel.to_string().into_bytes(), 1);
@@ -52,6 +156,7 @@ pub fn cook(bytes: &[u8], s: &FontSettings, stamp: u64) -> Result<(Vec<u8>, Font
             ));
         }
     }
+    w.raw("file", subset, 16);
     Ok((w.finish(), FontNotes { note }))
 }
 
@@ -110,12 +215,20 @@ fn plan_font<'a>(
     match font_settings(s, &options.font) {
         Ok(f) => {
             // The file and its metrics, no atlas.
-            let st = stamp(&[Area::Font], &[b"font", f.describe().as_bytes(), &hash]);
+            let st = stamp(
+                &[Area::Font],
+                &[
+                    b"font",
+                    f.describe().as_bytes(),
+                    &hash,
+                    cx.font_text.as_bytes(),
+                ],
+            );
             outs.push((
                 s.rel.clone(),
                 format::Font::NAME,
                 st,
-                Box::new(FontJob(s, f)),
+                Box::new(FontJob(s, f, cx.font_text)),
             ));
         }
         Err(e) => early_errors.push((s.rel.clone(), "font", e)),
@@ -123,17 +236,15 @@ fn plan_font<'a>(
 }
 
 /// A font's one output: its file and metrics.
-struct FontJob<'a>(&'a Source, FontSettings);
+struct FontJob<'a>(&'a Source, FontSettings, &'a str);
 
 impl Job for FontJob<'_> {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
-        let FontJob(s, f) = self;
-        cook(&s.bytes, f, p.stamp).map(|(b, n)| (b, vec![n.note]))
+        let FontJob(s, f, text) = self;
+        cook(&s.bytes, text, f, p.stamp).map(|(b, n)| (b, vec![n.note]))
     }
 
-    /// The blob is the font file's and its settings' alone: one cooked
-    /// face serves every project that imports it the same way (a built-in
-    /// style pack's fonts, first cooked when a look switches to the pack).
+    /// Settings and repertoire are already in the output stamp.
     fn action(&self) -> Action<'_> {
         Action::Input(self.0.bytes.as_slice(), false)
     }

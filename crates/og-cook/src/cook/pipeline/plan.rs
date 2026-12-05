@@ -22,6 +22,7 @@ pub(crate) struct Cx<'a> {
     pub(crate) tex_desc: &'a str,
     pub(crate) mesh_desc: &'a str,
     pub(crate) font_desc: &'a str,
+    pub(crate) font_text: &'a str,
     pub(crate) budget_desc: &'a str,
     pub(crate) schema_hash: [u8; 8],
     pub(crate) story_functions_stamp: &'a [u8],

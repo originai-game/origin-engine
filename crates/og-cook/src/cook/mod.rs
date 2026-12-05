@@ -450,7 +450,7 @@ pub fn cook_project_with_texture_cache(
     if options.entry_only {
         stage::reachable_sources(&mut sources, &content, &project.source, &options.code)?;
     }
-    ui_packs::fonts(&mut sources, &project.source, &options.code)?;
+    let font_text = ui_packs::fonts(&mut sources, &project.source, &options.code)?;
     if options.entry_only {
         stage::reachable_sources(&mut sources, &content, &project.source, &options.code)?;
     }
@@ -548,6 +548,7 @@ pub fn cook_project_with_texture_cache(
         tex_desc: &tex_desc,
         mesh_desc: &mesh_desc,
         font_desc: &font_desc,
+        font_text: &font_text,
         budget_desc: &project.budget_desc,
         schema_hash,
         story_functions_stamp: &project.story_functions_stamp,
