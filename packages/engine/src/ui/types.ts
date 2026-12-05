@@ -159,6 +159,20 @@ export interface HostProps {
   onScroll?: Handler;
   /** First layout, then changes to its parent-relative border box in bounds. Before transforms; not a pointer event. Hidden nodes report again when shown. */
   onLayout?: Handler;
+  /**
+   * The node it flies to, by that node's `name`, from where `anchor` puts it (an entity, a world point or another node):
+   * centre to centre over `flyTime` seconds (0.6) after resting `flyDelay` seconds, its path `flyArc` px above the straight
+   * line at its middle. It stays there after; `onArrive` fires once. Reduced motion skips the path and arrives on time.
+   */
+  flyTo?: string | undefined;
+  /** Seconds a flight to `flyTo` takes. Default 0.6. */
+  flyTime?: number | undefined;
+  /** Seconds it rests where it is anchored before it flies. Default 0. */
+  flyDelay?: number | undefined;
+  /** Px its flight rises above the straight line at its middle; negative dips. Default 0. */
+  flyArc?: number | undefined;
+  /** It reached its `flyTo` node: x and y that node's centre. */
+  onArrive?: Handler;
   /** The actions an agent may call on it (the probe's `ui_act`), space separated; a definePrimitive root publishes its `agent.actions` here. */
   agentActions?: string | undefined;
   /** The stable id the probe's `#id` selector names it by; a definePrimitive root carries its instance id. */

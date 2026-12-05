@@ -604,6 +604,77 @@ fn pinned_world_anchor_keeps_the_point_first_seen_and_outlives_its_entity() {
 }
 
 #[test]
+fn flying_node_leaves_its_anchor_for_a_named_node_and_arrives_once() {
+    let mut tree = pack_tree();
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+
+    let mut b = Batch::default();
+    // The counter it flies to: 40 by 20 at 600, 400.
+    b.create(1, UiHostTag::View);
+    b.class(
+        1,
+        "absolute left-[600px] top-[400px] w-[40px] h-[20px] bg-surface",
+    );
+    b.prop(1, "name", "coins");
+    b.insert(0, 1);
+    b.create(2, UiHostTag::View);
+    b.class(2, "w-[20px] h-[10px] bg-surface");
+    b.prop(2, "anchor", "100 200 0");
+    b.prop(2, "flyTo", "coins");
+    b.prop(2, "flyTime", "1");
+    b.prop(2, "flyDelay", "0.5");
+    b.prop(2, "flyArc", "80");
+    b.listen(2, UiEventKind::Arrive);
+    b.insert(0, 2);
+    assert!(tree.apply(b.ops()).is_ok());
+
+    let mut at = |tree: &mut Tree, time: f64| {
+        tree.set_time(time, false);
+        tree.place_anchors(|target, _, _| match target {
+            AnchorTarget::Point(p) => Some(Sighting {
+                at: [p[0], p[1]],
+                depth: 10.0,
+                world: p,
+                ..Default::default()
+            }),
+            _ => None,
+        });
+        tree.present(&mut fonts, &mut atlas, &icons);
+        let r = tree.drawn.quads[1].rect;
+        ([r[0] + r[2] / 2.0, r[1] + r[3] / 2.0], tree.take_events())
+    };
+    let arrivals = |events: &[og_api::wire::UiFiredEvent]| {
+        events
+            .iter()
+            .filter(|e| e.event == UiEventKind::Arrive)
+            .map(|e| (e.id, e.x, e.y))
+            .collect::<Vec<_>>()
+    };
+
+    // Two frames settle its box; it rests where it is anchored.
+    at(&mut tree, 0.0);
+    let (rest, events) = at(&mut tree, 0.25);
+    assert!(arrivals(&events).is_empty());
+    // Still resting at the end of its delay, then half way and above the
+    // straight line by its arc.
+    let (held, _) = at(&mut tree, 0.5);
+    assert_eq!(held, rest, "it rests through flyDelay");
+    let (mid, events) = at(&mut tree, 1.0);
+    assert!(arrivals(&events).is_empty());
+    assert!((mid[0] - (rest[0] + 620.0) / 2.0).abs() < 1.0);
+    assert!((mid[1] - ((rest[1] + 410.0) / 2.0 - 80.0)).abs() < 1.0);
+    // It lands on the counter's centre and says so once.
+    let (end, events) = at(&mut tree, 1.5);
+    assert_eq!(end, [620.0, 410.0]);
+    assert_eq!(arrivals(&events), vec![(2, 620.0, 410.0)]);
+    let (after, events) = at(&mut tree, 2.0);
+    assert_eq!(after, end);
+    assert!(arrivals(&events).is_empty(), "it arrives once");
+}
+
+#[test]
 fn world_anchor_honours_max_distance_scale_at_and_lod() {
     let mut tree = pack_tree();
     let mut fonts = face();

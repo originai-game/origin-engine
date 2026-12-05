@@ -74,6 +74,8 @@ pub enum UiEventKind {
     agent,
     /// First layout and changed parent-relative border box, before transforms, in bounds.
     layout,
+    /// A flying node reached its flyTo node; x/y that node's centre.
+    arrive,
 }
 
 /// A node creation.

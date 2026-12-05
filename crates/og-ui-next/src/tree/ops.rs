@@ -500,6 +500,7 @@ impl Tree {
                             let was = a.target.is_some();
                             if a.target != target {
                                 a.pinned = None;
+                                (a.fly_from, a.arrived) = (None, false);
                             }
                             a.target = target;
                             match target {
@@ -557,6 +558,8 @@ impl Tree {
                         // `anchorMatchWidth`/`anchorConstrainSize`/
                         // `anchorSafeArea` floating positioning middleware,
                         // `anchorPin` keeps the world point first seen,
+                        // `flyTo` the node it flies to over `flyTime`
+                        // seconds after `flyDelay`, `flyArc` px high,
                         // `scaleAt` / `scaleMin` / `scaleMax` distance scaling,
                         // `maxDistance` depth culling, `lod` `[near, far]`.
                         "lift"
@@ -572,16 +575,27 @@ impl Tree {
                         | "anchorConstrainSize"
                         | "anchorSafeArea"
                         | "anchorPin"
+                        | "flyTo"
+                        | "flyTime"
+                        | "flyDelay"
+                        | "flyArc"
                         | "scaleAt"
                         | "scaleMin"
                         | "scaleMax"
                         | "maxDistance"
                         | "lod" => {
+                            let v = value.trim();
+                            let fly =
+                                (name == "flyTo" && !v.is_empty()).then(|| self.name_index(v));
                             let a = self.els[e as usize]
                                 .anchor
                                 .get_or_insert_with(|| Box::new(super::Anchor::new()));
-                            let v = value.trim();
                             match name {
+                                "flyTo" => {
+                                    if a.fly != fly {
+                                        (a.fly, a.fly_from, a.arrived) = (fly, None, false);
+                                    }
+                                }
                                 "lift" => {
                                     a.lift = [0.0; 3];
                                     for (l, t) in a
@@ -647,6 +661,27 @@ impl Tree {
                                     if !a.pin {
                                         a.pinned = None;
                                     }
+                                }
+                                "flyTime" => {
+                                    a.fly_time = v
+                                        .parse::<f32>()
+                                        .ok()
+                                        .filter(|n| n.is_finite() && *n > 0.0)
+                                        .unwrap_or(super::anchors::FLY_TIME);
+                                }
+                                "flyDelay" => {
+                                    a.fly_delay = v
+                                        .parse::<f32>()
+                                        .ok()
+                                        .filter(|n| n.is_finite() && *n > 0.0)
+                                        .unwrap_or(0.0);
+                                }
+                                "flyArc" => {
+                                    a.fly_arc = v
+                                        .parse::<f32>()
+                                        .ok()
+                                        .filter(|n| n.is_finite())
+                                        .unwrap_or(0.0);
                                 }
                                 "anchorSafeArea" => {
                                     a.safe_area = match v {

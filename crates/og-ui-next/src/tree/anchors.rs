@@ -2,6 +2,7 @@
 //! `autoFlip`, `shift`, `availableSize`, `matchTriggerWidth`), 4-sided
 //! safe-area edge clamping, decluttering, and tutorial spotlight cutouts.
 
+use super::ops::{Event, EventBit, Fired};
 use super::paint::{affine, radii};
 use super::{El, NONE, Tree};
 
@@ -134,6 +135,8 @@ pub(crate) const CLAMP_MARGIN: f32 = 24.0;
 
 /// The space two decluttered nodes keep between them, CSS px.
 const DECLUTTER_GAP: f32 = 2.0;
+/// A flight's seconds when `flyTime` gives none.
+pub(super) const FLY_TIME: f32 = 0.6;
 
 /// An anchored node: its target, world offset and placement props as its
 /// props set them, what the host last saw of its target, and its top left
@@ -178,6 +181,21 @@ pub(crate) struct Anchor {
     pub(crate) pin: bool,
     /// The point a pinned node keeps; `None` until its target is first seen.
     pub(crate) pinned: Option<[f32; 3]>,
+    /// `flyTo`: the UI node it flies to from where it is anchored, by
+    /// its `name` (an index into the tree's names).
+    pub(crate) fly: Option<u32>,
+    /// `flyTime`: the flight's seconds.
+    pub(crate) fly_time: f32,
+    /// `flyDelay`: seconds it rests where it is anchored first.
+    pub(crate) fly_delay: f32,
+    /// `flyArc`: CSS px its path rises above the straight line at the
+    /// middle of the flight (negative dips).
+    pub(crate) fly_arc: f32,
+    /// The UI time it was first shown with somewhere to fly; `None` until
+    /// then.
+    pub(crate) fly_from: Option<f64>,
+    /// Its `arrive` fired.
+    pub(crate) arrived: bool,
     /// The last sighting, `None` when there was none (no camera, a dead
     /// entity).
     pub(crate) seen: Option<Sighting>,
@@ -231,6 +249,12 @@ impl Anchor {
             lod: [0.0; 2],
             pin: false,
             pinned: None,
+            fly: None,
+            fly_time: FLY_TIME,
+            fly_delay: 0.0,
+            fly_arc: 0.0,
+            fly_from: None,
+            arrived: false,
             seen: None,
             edge: None,
             edge_angle: None,
@@ -830,8 +854,46 @@ impl Tree {
                 }
             }
 
+            // A flying node leaves where it is anchored for its `flyTo`
+            // node: centre to centre, eased, over an arc. Reduced motion
+            // keeps it where it is anchored and arrives on time.
+            let mut flight = None;
+            if shown
+                && let Some(n) = a.fly
+                && let Some([dx, dy, dw, dh]) = self
+                    .named(&self.names[n as usize])
+                    .filter(|&t| t != e)
+                    .and_then(|t| self.drawn_box(t))
+            {
+                let from = a.fly_from.unwrap_or(self.time);
+                let t = (((self.time - from) as f32 - a.fly_delay) / a.fly_time.max(1e-3))
+                    .clamp(0.0, 1.0);
+                let q = if self.particles.reduced {
+                    t.floor()
+                } else {
+                    t * t * (3.0 - 2.0 * t)
+                };
+                let half = [ox + bw * 0.5, oy + bh * 0.5];
+                let to = [dx + dw * 0.5, dy + dh * 0.5];
+                at = [
+                    at[0] + (to[0] - half[0] - at[0]) * q,
+                    at[1] + (to[1] - half[1] - at[1]) * q - a.fly_arc * 4.0 * q * (1.0 - q),
+                ];
+                flight = Some((from, t >= 1.0, to));
+            }
+
             let el = &mut self.els[e as usize];
             let a = el.anchor.as_deref_mut().expect("anchored");
+            if let Some((from, landed, to)) = flight {
+                a.fly_from = Some(from);
+                if landed && !a.arrived {
+                    a.arrived = true;
+                    if el.listens & Event::Arrive.bit() != 0 {
+                        self.events
+                            .push(Fired::at(el.js, Event::Arrive, to[0], to[1]));
+                    }
+                }
+            }
             let ds = a.dist_scale();
             if shown != a.shown || at != a.at || (ds - a.last_scale).abs() > 1e-4 {
                 (a.shown, a.at, a.last_scale) = (shown, at, ds);
