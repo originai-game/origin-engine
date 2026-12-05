@@ -30,6 +30,15 @@ export default file.theme({
       "sparks": ref('base/styles/fx/sparks'), "firework": ref('base/styles/fx/firework')
     },
     "variants": {
+      "Surface.window": "corner-scoop rounded-panel bg-linear-to-b from-glass-hi to-glass-lo surface-wood text-fg shadow-panel border-thick border-gradient-[linear-gradient(180deg,var(--color-accent-edge-hi),var(--color-accent-active)_40%,var(--color-accent-edge-lo))]",
+      "Surface.band": "bg-linear-to-b from-layer-4 to-layer-2 surface-wood border-b-2 border-accent-border inset-shadow-lit",
+      "Surface.strip": "bg-bg/60 border-b border-accent-border/50",
+      "Surface.plate": "rounded-card bg-linear-to-b from-plate-hi to-plate-lo surface-bevel text-fg shadow-plate inset-ring-hairline inset-ring-accent-border/60",
+      "Surface.face": "rounded-button bg-linear-to-b from-raised-hi to-raised-lo surface-bevel text-fg shadow-raise",
+      "Surface.key": "rounded-full bg-linear-to-b from-accent-hi to-accent-lo text-accent-fill-fg shadow-key font-display font-bold",
+      "Surface.rule": "h-px bg-linear-to-r from-transparent via-accent-border to-transparent",
+      "Type.title": "font-display text-title font-bold tracking-xs leading-none text-fg text-shadow-lift",
+      "Type.label": "font-display font-bold tracking-xs leading-none",
       "Flourish.target": "corner-round rounded-field bg-surface text-fg border-hairline border-gold/60",
       "Flourish.aura": "corner-round rounded-field bg-gold opacity-muted shadow-glow-lg shadow-gold animate-pulse",
       "Flourish.edge": "corner-round rounded-field",

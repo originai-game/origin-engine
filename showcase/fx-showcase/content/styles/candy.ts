@@ -30,6 +30,14 @@ export default file.theme({
       "sparks": ref('base/styles/fx/sparks'), "firework": ref('base/styles/fx/firework')
     },
     "variants": {
+      "Surface.window": "rounded-panel bg-linear-to-b from-glass-hi to-glass-lo text-fg shadow-panel",
+      "Surface.band": "bg-linear-to-b from-accent-hi to-accent-lo border-b-2 border-outline inset-shadow-lit",
+      "Surface.face": "rounded-button bg-linear-to-b from-raised-hi to-raised-lo surface-lip text-fg shadow-raise",
+      "Surface.slot": "rounded-card bg-tile text-fg shadow-edge border-thick @Surface.rim",
+      "Type.title": "font-display text-title font-black tracking-xs leading-none text-stage-fg text-stroke-3 text-stroke-outline text-shadow-lift",
+      "Type.label": "font-display font-black tracking-xs leading-none",
+      "Type.kicker": "font-display text-xs font-black uppercase tracking-wide leading-none text-accent-ink",
+      "Panel.subtitle": "@Type.kicker text-accent-fill-fg",
       "Flourish.target": "corner-squircle rounded-capsule bg-surface-raised text-fg",
       "Flourish.aura": "corner-squircle rounded-capsule bg-accent opacity-soft shadow-glow-lg shadow-accent animate-pulse",
       "Flourish.edge": "corner-squircle rounded-capsule",
@@ -40,6 +48,16 @@ export default file.theme({
       "Celebrate.value": "font-display text-display-4xl phone:text-display-3xl font-black leading-flat text-accent text-shadow-soft animate-[fade-out_100ms_1300ms]"
     },
     "theme": {
+      "shadow": {
+        "panel": "0 0 0 3px #2a1a5e, 0 8px 0 3px #2a1a5e, 0 28px 44px -10px rgb(0 0 0 / 0.55)",
+        "plate": "0 0 0 2px #2a1a5e, 0 4px 0 2px #2a1a5e",
+        "raise": "inset 0 2px 0 0 rgb(255 255 255 / 0.4), 0 0 0 2px #2a1a5e, 0 5px 0 2px #2a1a5e",
+        "raise-hover": "inset 0 2px 0 0 rgb(255 255 255 / 0.55), 0 0 0 2px #2a1a5e, 0 6px 0 2px #2a1a5e",
+        "held": "inset 0 3px 0 0 rgb(0 0 0 / 0.3), 0 0 0 2px #2a1a5e",
+        "key": "0 0 0 2px #2a1a5e, 0 3px 0 2px #2a1a5e",
+        "edge": "0 0 0 2px #2a1a5e",
+        "sunk": "inset 0 0 0 2px #2a1a5e, inset 0 4px 0 0 rgb(0 0 0 / 0.3)"
+      },
       "size": { "ultimate": { "compact": 64, "comfortable": 108, "touch": 108, "pad": 108 } },
       "colors": {
         "bg": "#efeafd",

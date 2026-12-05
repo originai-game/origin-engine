@@ -13,10 +13,26 @@ export default file.theme({
   "layout": "compact",
   "pack": {
     "variants": {
+      "Surface.window": "corner-cut rounded-panel bg-linear-to-b from-glass-hi to-glass-lo surface-brushed surface-brackets text-fg shadow-panel border-hairline border-edge",
+      "Surface.band": "bg-layer-3 surface-brushed surface-ticks border-b border-outline",
+      "Surface.plate": "corner-cut rounded-card bg-layer-2 surface-brushed text-fg shadow-plate",
+      "Surface.face": "corner-cut rounded-button bg-linear-to-b from-raised-hi to-raised-lo surface-brushed text-fg shadow-raise",
+      "Surface.slot": "corner-cut rounded-card bg-tile text-fg shadow-edge border-regular @Surface.rim",
+      "Surface.mark": "bg-accent shadow-edge",
+      "Surface.track": "bg-track shadow-sunk",
+      "Surface.fill": "bg-linear-to-b from-accent-hi to-accent-lo",
       "Celebrate.title": "font-display text-display-3xl phone:text-display-xl font-bold uppercase tracking-label leading-flat text-fg text-shadow-tag animate-[fade-out_100ms_1300ms]",
       "Celebrate.value": "font-display text-display-4xl phone:text-display-3xl font-bold leading-flat tabular-nums text-accent-hi text-shadow-tag animate-[fade-out_100ms_1300ms]"
     },
     "theme": {
+      "shadow": {
+        "panel": "0 0 0 1px #04060a, 0 20px 44px -14px rgb(0 0 0 / 0.75)",
+        "plate": "0 0 0 1px #04060a",
+        "raise": "inset 0 1px 0 0 rgb(255 255 255 / 0.14), 0 0 0 1px #04060a",
+        "raise-hover": "inset 0 1px 0 0 rgb(255 255 255 / 0.24), 0 0 0 1px #04060a",
+        "held": "inset 0 2px 4px 0 rgb(0 0 0 / 0.6), 0 0 0 1px #04060a",
+        "key": "0 0 0 1px #04060a"
+      },
       "colors": {
         "bg": "#080a0d",
         "bg-subtle": "#0d1014",
