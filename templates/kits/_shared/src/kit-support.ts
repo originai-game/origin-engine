@@ -189,6 +189,15 @@ export interface SpawnVfxOptions {
 }
 
 /**
+ * Load every shared VFX once at startup (before the shell's reset snapshot):
+ * the renderer makes a loaded effect's pipelines while the loading screen
+ * shows (og.render.compile), not on the frame that first spawns one.
+ */
+export function warmKitVfx(world: World): void {
+  for (const id of Object.values(VFX_IDS)) og.load.vfx(world, id);
+}
+
+/**
  * Spawn one of the shared pure-geometry VFX assets at `pos`.
  * Systems calling this must declare `og.Transform` and `og.Vfx` in `writes`
  * (plus `og.Parent` when passing `opts.parent`).

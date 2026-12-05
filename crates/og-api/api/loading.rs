@@ -61,7 +61,7 @@ pub fn done(
 ) -> Result<Void> {
 }
 
-/// Whether the renderer has nothing left that would make a frame draw less than the scene: no pipelines compiling, no textures waiting to upload, no font faces fetched for the locale, no streamed model still fading in (og.render.reveal). True on a host that makes them at once (natively, and without a renderer).
+/// Whether the renderer has nothing left that would make a frame draw less than the scene: no pipelines compiling, no textures waiting to upload, no font faces fetched for the locale, no streamed model still fading in (og.render.reveal). False natively too while og.render.compile's pipelines compile on the compile workers; always true without a renderer. Presentation only: a tick that waits for it differs between hosts, so gate play on og.load.progress.
 pub fn idle(
     /// The world.
     world: World,

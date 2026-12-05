@@ -255,6 +255,8 @@ function applySettings(world: World, value: ReturnType<typeof defaults>) {
 function enterLoading(world: World) {
   must(shellStores(world).loading.set({ shown: 0, progress: 0 }));
   go(world, "loading");
+  // The renderer makes the pipelines play reaches while this screen shows. Presentation only: no tick waits for it.
+  og.render.compile(world);
 }
 
 export function startShell(world: World) {

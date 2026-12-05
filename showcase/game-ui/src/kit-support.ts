@@ -166,6 +166,23 @@ export function sound(world: World): void {
 export type VfxEffect = "hit-spark" | "burst-ring" | "pickup-burst" | "slash-arc" | "beam-flash";
 
 // Literal content IDs so static publish bundling retains every shared VFX asset.
+const VFX_IDS: Readonly<Record<VfxEffect, string>> = {
+  "hit-spark": "base/kit/vfx/hit-spark",
+  "burst-ring": "base/kit/vfx/burst-ring",
+  "pickup-burst": "base/kit/vfx/pickup-burst",
+  "slash-arc": "base/kit/vfx/slash-arc",
+  "beam-flash": "base/kit/vfx/beam-flash",
+};
+
+/**
+ * Load every shared VFX once at startup (before the shell's reset snapshot):
+ * the renderer makes a loaded effect's pipelines while the loading screen
+ * shows (og.render.compile), not on the frame that first spawns one.
+ */
+export function warmKitVfx(world: World): void {
+  for (const id of Object.values(VFX_IDS)) og.load.vfx(world, id);
+}
+
 export interface SpawnVfxOptions {
   readonly scale?: number;
   readonly tint?: Color;
@@ -191,7 +208,7 @@ export function spawnVfx(
   pos: Vector3,
   opts?: SpawnVfxOptions,
 ): Entity | null {
-  const loaded = og.load.vfx(world, `base/kit/vfx/${effect}`);
+  const loaded = og.load.vfx(world, VFX_IDS[effect]);
   if (!loaded.ok) return null;
   let quaternion = opts?.quaternion;
   let params = opts?.params ? [...opts.params] : undefined;

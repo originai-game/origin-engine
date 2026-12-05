@@ -2,7 +2,7 @@ import { og, type World } from "@origingame/engine";
 import type { UiChild } from "@origingame/engine/ui";
 import { Shell, shellStates, startShell, sendShell, shellCommands } from "./shell-state.ts";
 import { mountShell } from "./shell.tsx";
-import { warmKitSfx } from "./kit-support.ts";
+import { warmKitSfx, warmKitVfx } from "./kit-support.ts";
 import { kit } from "./kit.ts";
 import * as kitHud from "./kit-hud.tsx";
 import { Puppets, startPuppets } from "./puppets.ts";
@@ -16,7 +16,7 @@ export default og.game({
   states: shellStates,
   resources: kit.resources,
   systems: [Shell, ...kit.systems, Puppets],
-  start(world) { const village = og.stream.request(world, "village"); if (!village.ok) throw new Error(village.reason); warmKitSfx(world); kit.start(world); startPuppets(world); startShell(world); },
+  start(world) { const village = og.stream.request(world, "village"); if (!village.ok) throw new Error(village.reason); warmKitSfx(world); warmKitVfx(world); kit.start(world); startPuppets(world); startShell(world); },
   ui(world) {
     const hud = rpgHud(world);
     mountShell(world, hud, () => kitHud.renderKitHud(world), touch ? () => touch(world) : undefined);
