@@ -426,7 +426,8 @@ fn system(
             start_tick: start,
             stop_tick: (stop > 0).then_some(stop),
             tick,
-            time_scale: ctx.group_dt(groups.as_ref(), e, 1.0),
+            // The global scale times its group's: hit stop does not hold it.
+            time_scale: ctx.time_scale().scale * ctx.group_dt(groups.as_ref(), e, 1.0),
             // The tick's air where the system is (`wind::before_tick`).
             air: air.at(transform.w_axis.truncate()),
             tint,

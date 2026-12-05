@@ -573,9 +573,10 @@ pub(crate) fn extract_particles(
             start_tick: u64::from(start),
             stop_tick: (stop > 0).then_some(u64::from(stop)),
             tick,
-            time_scale: groups
-                .as_ref()
-                .map_or(1.0, |g| world.group_scale(g, Entity::from_bits(e))),
+            time_scale: world.time_scale().scale
+                * groups
+                    .as_ref()
+                    .map_or(1.0, |g| world.group_scale(g, Entity::from_bits(e))),
             tint,
             emission,
             hue,
@@ -825,10 +826,12 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                     start_tick: u64::from(start),
                     stop_tick: (stop > 0).then_some(u64::from(stop)),
                     tick,
-                    // Its time group's scale (og.TimeGroup): slowed sparks.
-                    time_scale: groups
-                        .as_ref()
-                        .map_or(1.0, |g| world.group_scale(g, Entity::from_bits(e))),
+                    // The global scale times its time group's (og.TimeGroup):
+                    // slowed sparks; hit stop does not hold them.
+                    time_scale: world.time_scale().scale
+                        * groups
+                            .as_ref()
+                            .map_or(1.0, |g| world.group_scale(g, Entity::from_bits(e))),
                     tint,
                     emission,
                     hue,
