@@ -1,6 +1,6 @@
 import { og, math, defineEvent, defineResource, defineSystem, f32, str, u32, type Color, type Entity, type TableRow, type Value, type World } from "@origingame/engine";
 import type { OverheadBar } from "@origingame/engine/ui/components/world/overhead-bars.tsx";
-import { formatWorldPoint, pushDamageNumber, stepDamageNumbers, type PushDamageNumberInput } from "@origingame/engine/ui/components";
+import { formatWorldPoint, type DamageHit } from "@origingame/engine/ui/components";
 import { must, clamp, position, spawnVfx } from "./kit-support.ts";
 import { defineKit } from "./kit-def.ts";
 import { finishKitRun } from "./kit-outcome.ts";
@@ -108,7 +108,7 @@ function consumeItem(
   itemHandle: TableRow,
   healTicks: number,
   r: { hitSeq: number; elixirUsed: number },
-  hits: PushDamageNumberInput[],
+  hits: DamageHit[],
 ): boolean {
   const hp = must(world.get(hero, og.Health));
   if (og.inventory.count(world, hero, itemHandle) <= 0 || hp.value >= hp.max) return false;
@@ -284,7 +284,7 @@ const Play = defineSystem("KitRpg", {
   const elixir = must(og.table.row(world, "base/kit/items", "elixir"));
   const herbRow = must(og.table.get(world, herb, ItemRow));
   const elixirRow = must(og.table.get(world, elixir, ItemRow));
-  const newHits: PushDamageNumberInput[] = [];
+  const newHits: DamageHit[] = [];
 
   for (const uiEvent of world.events(RpgUiEvent)) {
     if (uiEvent.action === "close-dialogue") {
@@ -890,10 +890,6 @@ const Play = defineSystem("KitRpg", {
       ];
 
   must(rpgHud(world).update((prev) => {
-    let nextHits = stepDamageNumbers(prev.hits);
-    for (const h of newHits) {
-      nextHits = pushDamageNumber(nextHits, h, { max: 10, tick: time.tick });
-    }
     return {
       vitals: { level: r.level, health, healthMax, mana: manaNow, manaMax: MANA_MAX, down: health === 0 },
       skillSlots: [
@@ -950,7 +946,7 @@ const Play = defineSystem("KitRpg", {
       attack: r.attack,
       maxHealth: r.maxHealth,
       compass: compassView(world, hero),
-      hits: nextHits,
+      hits: newHits,
     };
   }));
 });

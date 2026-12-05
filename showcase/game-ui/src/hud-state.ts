@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
 import type { OverheadBar } from "@origingame/engine/ui/components/world/overhead-bars.tsx";
-import type { FloatingNumber } from "@origingame/engine/ui/components";
+import type { DamageHit } from "@origingame/engine/ui/components";
 import { STARTING_GOLD } from "./catalogue.ts";
 
 export interface RpgBagItem {
@@ -112,7 +112,7 @@ export interface RpgHudState {
   readonly maxHealth: number;
   /** The camera's heading and the village's marks, in radians clockwise from north (-z). */
   readonly compass: { readonly heading: number; readonly pois: ReadonlyArray<{ readonly id: string; readonly bearing: number; readonly distance: number; readonly kind: string; readonly icon: string }> };
-  readonly hits: readonly FloatingNumber[];
+  readonly hits: readonly DamageHit[];
 }
 
 export function rpgHud(world: World) {

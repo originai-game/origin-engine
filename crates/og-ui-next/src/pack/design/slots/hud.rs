@@ -497,6 +497,16 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-4xl text-stage-muted",
     ),
     (
+        "Damage.burst",
+        "what a number of a kind is thrown off with, at the point hit: a kind's variant names its emitter and ink; none without one",
+        "size-0",
+    ),
+    (
+        "Damage.burst.crit",
+        "a critical hit's burst of sparks",
+        "text-stage-gold emitter-sparks",
+    ),
+    (
         "Hit.ring",
         "the ring round the view's centre the hit crescents sit on: wide, so each reads as a direction",
         "size-7xl phone:size-5xl",

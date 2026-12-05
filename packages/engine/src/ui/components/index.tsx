@@ -32,7 +32,7 @@ export { Crosshair } from "./hud/crosshair";
 export { HudCounter, HudDivider, HudGround, HudLabel, HudPlate, type HudPlateAccent, type HudPlateProps, type HudPlateTone, type HudPlateVariant } from "./hud/hud-plate";
 export { DamageDirection } from "./hud/damage-direction";
 export { HitFeedback } from "./hud/hit-feedback";
-export { DamageNumbers, formatWorldPoint, pushDamageNumber, stepDamageNumbers, type FloatingNumber, type PushDamageNumberInput } from "./hud/damage-numbers";
+export { DamageNumbers, formatWorldPoint, type DamageHit } from "./hud/damage-numbers";
 export { Flourish } from "./hud/flourish";
 export { HeroButton } from "./hud/hero-button";
 export { HoldButton } from "./hud/hold-button";

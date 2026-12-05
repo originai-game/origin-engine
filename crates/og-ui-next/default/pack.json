@@ -2017,6 +2017,8 @@
     "DailyRewards.refresh": "@Type.label text-sm text-fg-muted tabular-nums",
     "DailyRewards.refresh-icon": "text-fg-muted",
     "DailyRewards.stamp": "@Surface.mark",
+    "Damage.burst": "size-0",
+    "Damage.burst.crit": "text-stage-gold emitter-sparks",
     "Damage.number": "@Type.figure @Type.stage text-6xl text-stroke-4 animate-float",
     "Damage.number.crit": "text-display-2xl text-stage-gold -rotate-6 animate-[float_1200ms]",
     "Damage.number.heal": "text-5xl text-stage-success",
